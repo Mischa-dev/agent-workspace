@@ -409,24 +409,14 @@ fn request_id_for<O: Operation>(
     }
 }
 
-/// The field a decode error names, when serde says.
-fn decode_error(error: &serde_json::Error) -> OpError {
-    let text = error.to_string();
-    let field = text
-        .split('`')
-        .nth(1)
-        .filter(|field| {
-            !field.is_empty()
-                && field
-                    .chars()
-                    .all(|character| character.is_ascii_alphanumeric() || character == '_')
-        })
-        .unwrap_or("input")
-        .to_owned();
-    // serde's text names the line and column of a JSON value; drop it.
-    let message = text.split(" at line ").next().unwrap_or(&text).to_owned();
+/// A decode error as a refusal: the argument it is about (`input` when
+/// the decoder can't say) and plain words for what was wrong with it.
+fn decode_error(error: &serde_path_to_error::Error<serde_json::Error>) -> OpError {
+    let path = error.path().to_string();
+    let (field, message) =
+        super::decode_words::plain(&error.inner().to_string(), Some(path.as_str()));
     OpError::Invalid {
-        field: field.into(),
+        field: field.unwrap_or_else(|| "input".to_owned()).into(),
         message: message.into(),
     }
 }
@@ -620,8 +610,8 @@ async fn pipeline<O: Operation>(
     }
     let mut input = space_keys_to_ids(state, &request, input).await?;
     O::resolve_refs(state, &request.caller, request.workspace, &mut input).await?;
-    let decoded =
-        serde_json::from_value::<O::Input>(input).map_err(|error| decode_error(&error))?;
+    let decoded = serde_path_to_error::deserialize::<_, O::Input>(input)
+        .map_err(|error| decode_error(&error))?;
     // The input as the operation reads it: what the request id is held to.
     let canonical = serde_json::to_value(&decoded).map_err(|_| OpError::Unavailable)?;
     let target = match decoded.target() {
@@ -1558,12 +1548,25 @@ mod tests {
         #[allow(dead_code)]
         struct Input {
             title: String,
+            #[serde(default)]
+            limit: Option<u16>,
         }
-        let error = serde_json::from_value::<Input>(serde_json::json!({})).expect_err("missing");
+        let decode = |value: serde_json::Value| serde_path_to_error::deserialize::<_, Input>(value);
+        let error = decode(serde_json::json!({})).expect_err("missing");
         match decode_error(&error) {
             OpError::Invalid { field, message } => {
                 assert_eq!(field, "title");
-                assert!(message.contains("missing field"), "{message}");
+                assert_eq!(message, "`title` is required.");
+            }
+            other => panic!("{other:?}"),
+        }
+        // A wrong type names the argument it sat in, and no Rust type.
+        let error = decode(serde_json::json!({"title": "A", "limit": "ten"})).expect_err("type");
+        match decode_error(&error) {
+            OpError::Invalid { field, message } => {
+                assert_eq!(field, "limit");
+                assert!(!message.contains("u16"), "{message}");
+                assert!(message.contains("whole number"), "{message}");
             }
             other => panic!("{other:?}"),
         }

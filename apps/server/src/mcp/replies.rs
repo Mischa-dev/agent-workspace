@@ -40,12 +40,14 @@ pub(super) struct InboxListArguments {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplyClaimArguments {
     /// The reply request to claim, from inbox_list.
+    #[serde(alias = "replyRequestId")]
     pub request_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplySendArguments {
+    #[serde(alias = "replyRequestId")]
     pub request_id: String,
     /// The generation returned by reply_claim.
     pub generation: i32,
@@ -68,6 +70,7 @@ pub(crate) struct ReplySendArguments {
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplyProgressArguments {
+    #[serde(alias = "replyRequestId")]
     pub request_id: String,
     /// The generation returned by reply_claim.
     pub generation: i32,
@@ -79,6 +82,7 @@ pub(crate) struct ReplyProgressArguments {
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplyPassArguments {
+    #[serde(alias = "replyRequestId")]
     pub request_id: String,
     pub generation: Option<i32>,
     /// Optional note on why you have nothing to add. Not shown as a message.
@@ -88,6 +92,7 @@ pub(crate) struct ReplyPassArguments {
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplyReleaseArguments {
+    #[serde(alias = "replyRequestId")]
     pub request_id: String,
     pub generation: Option<i32>,
     /// Why you can't answer. Shown to the people in the conversation.
@@ -99,6 +104,7 @@ pub(crate) struct ReplyReleaseArguments {
 pub(crate) struct ReplyRetryArguments {
     /// The agent's reply request to ask again: one that expired, was
     /// released, or was stopped.
+    #[serde(alias = "replyRequestId")]
     pub request_id: String,
 }
 
@@ -107,6 +113,7 @@ pub(crate) struct ReplyRetryArguments {
 pub(crate) struct ReplyStopArguments {
     /// The agent's reply request to stop, from conversation_open's reply
     /// requests or a reply.* event.
+    #[serde(alias = "replyRequestId")]
     pub request_id: String,
 }
 

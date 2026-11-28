@@ -96,7 +96,7 @@ token is not printed or typed into shell history:
 ```bash
 umask 077
 ssh <user>@<server> "sudo -n /opt/agent-workspace/current/bin/agent-workspace-service-command mcp-credential-create --project-id <project-uuid> --actor-id <actor-uuid> --client-name codex-m6-local --scopes read,write --expires-days 1" > "$CODEX_HOME/mcp-credential.json"
-export AGENT_WORKSPACE_MCP_TOKEN="$(jq -er .token < "$CODEX_HOME/mcp-credential.json")"
+export AGENT_WORKSPACE_TOKEN="$(jq -er .token < "$CODEX_HOME/mcp-credential.json")"
 ```
 
 Use this profile entry instead of the OAuth entry:
@@ -104,7 +104,7 @@ Use this profile entry instead of the OAuth entry:
 ```toml
 [mcp_servers.agent_workspace]
 url = "http://127.0.0.1:3100/api/v1/mcp"
-bearer_token_env_var = "AGENT_WORKSPACE_MCP_TOKEN"
+bearer_token_env_var = "AGENT_WORKSPACE_TOKEN"
 default_tools_approval_mode = "writes"
 required = false
 ```
@@ -124,7 +124,7 @@ Revoke without putting the token on the command line:
 
 ```bash
 ssh <user>@<server> "sudo -n /opt/agent-workspace/current/bin/agent-workspace-service-command mcp-credential-revoke --credential-id <credential-uuid> --expected-version <version>"
-unset AGENT_WORKSPACE_MCP_TOKEN
+unset AGENT_WORKSPACE_TOKEN
 ```
 
 Delete the owner-only JSON file after revocation. If output was lost before the

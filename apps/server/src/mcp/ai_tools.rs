@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{
     McpPrincipal,
-    common::{ToolResult, parse_id},
+    common::{ToolResult, parse_id, public_url},
     planning::reader,
     tasks::command_actor,
     writes::{WriteAccess, check_access_for, check_write_access},
@@ -93,6 +93,27 @@ fn value(serialized: impl serde::Serialize) -> ToolResult<Value> {
     match serde_json::to_value(serialized) {
         Ok(value) => ToolResult::ok(value),
         Err(_) => ToolResult::unavailable(),
+    }
+}
+
+/// Gives everything with an `href` (a path in the app, as the web reads
+/// it) a `url` too: the whole link, as every other tool gives one.
+fn with_urls(origin: &str, value: &mut Value) {
+    match value {
+        Value::Object(object) => {
+            if !object.contains_key("url")
+                && let Some(path) = object.get("href").and_then(Value::as_str)
+                && path.starts_with('/')
+            {
+                let url = format!("{}{path}", origin.trim_end_matches('/'));
+                object.insert("url".to_owned(), url.into());
+            }
+            object
+                .values_mut()
+                .for_each(|value| with_urls(origin, value));
+        }
+        Value::Array(items) => items.iter_mut().for_each(|value| with_urls(origin, value)),
+        _ => {}
     }
 }
 
@@ -454,7 +475,11 @@ pub(crate) async fn task_ready_list(
             },
         )
         .await?;
-        Ok::<_, AppError>(value(ranking))
+        let mut ranked = value(ranking);
+        if let ToolResult::Ok { value } = &mut ranked {
+            with_urls(&public_url(state, ""), value);
+        }
+        Ok::<_, AppError>(ranked)
     }
     .await;
     result.unwrap_or_else(|error| ToolResult::from_error(error, "task_ready_list"))

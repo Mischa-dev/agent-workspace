@@ -341,7 +341,7 @@ pub(crate) async fn workflow_update(
         }
         if membership.project_archived_at.is_some() {
             return Ok(ToolResult::conflict(
-                "That project is archived. Restore it with project_archive (archived: false) first.",
+                "That project is archived. Restore it with space_restore first.",
             ));
         }
         let transitions = if arguments.all_transitions == Some(true) {
@@ -475,7 +475,7 @@ pub(crate) struct MemberLine {
     pub role: String,
     /// False once someone is removed from the project.
     pub active: bool,
-    /// Pass as expectedVersion to project_member_set.
+    /// Pass as expectedVersion to space_member_update.
     pub version: i64,
     pub joined_at: String,
 }
@@ -744,7 +744,7 @@ pub(crate) async fn project_layout_set(
         .await?;
         if archived {
             return Ok(ToolResult::conflict(
-                "That project is archived. Restore it with project_archive first.",
+                "That project is archived. Restore it with space_restore first.",
             ));
         }
         if let Some(rules) = arguments.rules.as_deref() {

@@ -250,6 +250,7 @@ pub(crate) struct ReplySend;
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplySendInput {
+    #[serde(alias = "replyRequestId")]
     pub request_id: String,
     /// The generation returned by reply_claim.
     pub generation: i32,

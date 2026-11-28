@@ -52,7 +52,9 @@ pub(super) struct ConversationListArguments {
     #[allow(dead_code)]
     /// Only this project. Leave it out to list everything you can see.
     pub project_id: Option<String>,
-    /// channel, thread, dm, group, or direct (DMs and groups together).
+    /// channel, thread, dm, group, direct (DMs and groups together), or
+    /// comments (the comments on tasks and pages, which are left out
+    /// otherwise: read those with task_get or page_comment_list).
     pub kind: Option<String>,
     /// Only conversations with this person: an actor ID or @handle.
     pub with_person: Option<String>,
@@ -235,7 +237,19 @@ pub(crate) struct ConversationSummary {
     pub muted: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_message: Option<LastMessage>,
+    /// For the comments on something: what they are about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<About>,
     pub url: String,
+}
+
+/// What a comment stream is about: a task (task_get takes the id) or a
+/// page (page_get).
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct About {
+    pub kind: String,
+    pub id: String,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -270,6 +284,8 @@ pub(super) struct ConversationRow {
     last_text: Option<String>,
     last_removed: Option<bool>,
     member_names: Option<String>,
+    about_kind: Option<String>,
+    about_id: Option<Uuid>,
     /// From `read_state::unread_summary` (C2.3), filled after the query.
     #[sqlx(skip)]
     unread: Option<crate::read_state::UnreadRow>,
@@ -560,12 +576,22 @@ pub(super) async fn conversation_list(
         Ok(offset) => offset.unwrap_or(0).max(0),
         Err(_) => return ToolResult::invalid("cursor", "Pass the nextCursor you were given."),
     };
+    // The comments on a task or a page are conversations too, and read
+    // where the task or page is: listed only when asked for.
+    let mut comments = Comments::LeftOut;
     let kinds: Option<Vec<&str>> = match arguments.kind.as_deref().map(str::trim) {
         None | Some("") => None,
         Some("direct") => Some(vec!["dm", "group"]),
         Some(kind @ ("channel" | "thread" | "dm" | "group")) => Some(vec![kind]),
+        Some("comments") => {
+            comments = Comments::Only;
+            None
+        }
         Some(_) => {
-            return ToolResult::invalid("kind", "Use channel, thread, dm, group, or direct.");
+            return ToolResult::invalid(
+                "kind",
+                "Use channel, thread, dm, group, direct, or comments.",
+            );
         }
     };
     let result = async {
@@ -606,6 +632,7 @@ pub(super) async fn conversation_list(
                 status: arguments.status.clone(),
                 query: arguments.query.clone().unwrap_or_default(),
                 only_id: None,
+                comments,
             },
             offset,
             limit + 1,
@@ -633,6 +660,16 @@ pub(super) struct ListFilter {
     pub status: Option<String>,
     pub query: String,
     pub only_id: Option<Uuid>,
+    pub comments: Comments,
+}
+
+/// Whether a list holds the comments on tasks and pages (a comment stream
+/// and the threads under it).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Comments {
+    Listed,
+    LeftOut,
+    Only,
 }
 
 pub(super) async fn list_rows(
@@ -658,7 +695,9 @@ pub(super) async fn list_rows(
                CASE WHEN last_message.removed_at IS NOT NULL THEN 'Message removed'
                     ELSE last_message.plain_text END AS last_text,
                last_message.removed_at IS NOT NULL AS last_removed,
-               members.names AS member_names
+               members.names AS member_names,
+               COALESCE(conversation.subject_kind, parent.subject_kind) AS about_kind,
+               COALESCE(conversation.subject_id, parent.subject_id) AS about_id
         FROM conversations conversation
         LEFT JOIN projects project ON project.id = conversation.project_id
         LEFT JOIN project_memberships me
@@ -705,6 +744,8 @@ pub(super) async fn list_rows(
           AND ($7 = '' OR conversation.name ILIKE '%' || $7 || '%'
                        OR members.names ILIKE '%' || $7 || '%')
           AND ($8::uuid IS NULL OR conversation.id = $8)
+          AND ($11::boolean IS NULL
+               OR (COALESCE(parent.kind, conversation.kind) = 'comments') = $11)
         ORDER BY COALESCE(last_entry.created_at, conversation.created_at) DESC, conversation.id
         OFFSET $9
         LIMIT $10
@@ -726,6 +767,11 @@ pub(super) async fn list_rows(
     .bind(filter.only_id)
     .bind(offset)
     .bind(limit)
+    .bind(match filter.comments {
+        Comments::Listed => None,
+        Comments::LeftOut => Some(false),
+        Comments::Only => Some(true),
+    })
     .fetch_all(crate::db::scoped(&state.pool))
     .await?;
     // A DM or group is in no space, so a credential's limit can't narrow
@@ -817,6 +863,10 @@ pub(super) fn summary(
             }),
             _ => None,
         },
+        about: row.about_kind.zip(row.about_id).map(|(kind, id)| About {
+            kind,
+            id: id.to_string(),
+        }),
         url: public_url(
             state,
             &conversation_path(state, row.project_id, &row.kind, row.id, direct),
@@ -1305,6 +1355,7 @@ async fn conversation_detail(
             status: None,
             query: String::new(),
             only_id: Some(conversation.id),
+            comments: Comments::Listed,
         },
         0,
         1,
@@ -2067,6 +2118,7 @@ pub(super) async fn conversation_start(
                 status: None,
                 query: String::new(),
                 only_id: Some(conversation_id),
+                comments: Comments::Listed,
             },
             0,
             1,

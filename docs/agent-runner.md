@@ -12,8 +12,9 @@ filled in.
 
 ## Setup
 
-On the Agents page, **Add a runner** and pick Claude Code, Codex or Custom.
-Give it a handle and the URL your runner listens on. You get, once:
+On the Agents page, under **Add an agent**, pick the kind of agent: Claude
+Code, Codex or Custom runner. Give it a handle and the URL your runner
+listens on. You get, once:
 
 | Setting | What it is |
 |---|---|

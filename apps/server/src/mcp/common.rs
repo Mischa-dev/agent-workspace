@@ -25,7 +25,7 @@ pub(super) const MESSAGE_CHARACTERS: usize = 8_000;
 pub(super) const READ_ONLY_MESSAGE: &str =
     "This connection is read-only. Reconnect it with full access to make changes.";
 pub(super) const ARCHIVED_PROJECT_MESSAGE: &str =
-    "This project is archived. Restore it with project_archive (archived: false) first.";
+    "This project is archived. Restore it with space_restore first.";
 
 /// Someone else changed a task between the caller's read and write.
 pub(super) fn version_conflict_message(task: &str, version: i64) -> String {

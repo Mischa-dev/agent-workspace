@@ -143,11 +143,22 @@ async fn call(
         serde_json::from_slice::<Value>(body).map_err(|_| AppError::Invalid("JSON body"))?
     };
     match mcp::call_tool_direct(state, principal, tool, arguments).await {
-        Ok(result) => {
+        Ok(mut result) => {
             let status = status_for(&result);
+            // Every time in an answer is written one way.
+            mcp::times::as_rfc3339(&mut result);
             Ok((status, Json(result)).into_response())
         }
-        Err(DirectCallError::UnknownTool) => Err(AppError::NotFound("api_route")),
+        // As a tool call to that name is answered: with the names near it.
+        Err(DirectCallError::UnknownTool) => Ok((
+            StatusCode::NOT_FOUND,
+            Json(json!({
+                "outcome": "not_found",
+                "message": mcp::no_such_tool(tool),
+                "retryCategory": "fix_input",
+            })),
+        )
+            .into_response()),
         Err(DirectCallError::InvalidArguments(message)) => Ok((
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({
@@ -202,33 +213,46 @@ fn outcome_status(outcome: &str) -> Option<StatusCode> {
 // ---------------------------------------------------------------------------
 // The OpenAPI document
 
-/// Groups operations by the noun their tool starts with.
+/// Groups operations by the noun their tool starts with. The groups are
+/// the sections of the tool reference (`/mcp-tools.md`) and of the OpenAPI
+/// document, so a new noun gets a line here next to its neighbours rather
+/// than landing in "Other".
 pub(crate) fn tag_for(tool: &str) -> &'static str {
     if matches!(tool, "permissions_get" | "app_limit_set") {
         return "Roles and access";
     }
     let noun = tool.split('_').next().unwrap_or(tool);
     match noun {
-        "briefing" | "inbox" | "notification" | "mark" | "ask" | "question" => {
-            "Inbox and notifications"
+        "briefing" | "inbox" | "notification" | "mark" | "ask" | "question" | "later"
+        | "request" | "proposal" | "triage" => "Inbox and notifications",
+        "project" | "projects" | "workflow" | "settings" | "space" | "sidebar" | "layout"
+        | "initiative" | "cycle" | "place" => "Projects",
+        "role" | "group" | "invitation" | "invite" | "guard" | "credential" | "person" | "app" => {
+            "Roles and access"
         }
-        "project" | "projects" | "workflow" | "settings" => "Projects",
-        "role" => "Roles and access",
-        "workspace" => "Workspace",
-        "conversation" | "message" | "file" | "thread" | "channel" | "pin" | "people" => {
-            "Conversations"
+        "workspace" | "setting" | "theme" | "custom" | "budget" | "model" => "Workspace",
+        "conversation" | "conversations" | "message" | "file" | "thread" | "channel" | "pin"
+        | "people" | "dm" | "scheduled" | "saved" => "Conversations",
+        "reply" | "session" | "agent" | "host" | "memory" | "status" | "profile" | "account" => {
+            "Agents and replies"
         }
-        "reply" | "session" | "agent" => "Agents and replies",
-        "task" | "label" | "field" | "milestone" | "view" | "my" | "template" => "Tasks",
-        "page" | "skill" | "decision" | "search" => "Pages and search",
-        "collection" | "record" => "Collections",
+        "event" | "connection" | "follow" | "schedule" | "incoming" => "Events and connections",
+        "task" | "label" | "field" | "milestone" | "view" | "my" | "template" | "recurring"
+        | "dependency" | "plan" | "bug" => "Tasks",
+        "page" | "skill" | "decision" | "search" | "doc" | "comment" => "Pages and search",
+        "thing" | "history" | "change" | "activity" => "Things, links and history",
+        "collection" | "record" | "form" | "formula" | "button" => "Collections",
         "sheet" => "Sheets",
-        "run" | "launch" | "approval" | "environment" | "external" | "usage" => {
+        "whiteboard" => "Whiteboards",
+        "dashboard" | "data" | "directory" => "Dashboards and outside data",
+        "run" | "launch" | "approval" | "environment" | "external" | "usage" | "job" => {
             "Runs and launching"
         }
-        "repository" | "pull" => "Code",
+        "repository" | "pull" | "github" => "Code",
         "webhook" => "Webhooks",
         "automation" => "Automations",
+        "module" | "package" | "connected" => "Modules and packages",
+        "ai" => "Suggestions and summaries",
         _ => "Other",
     }
 }

@@ -108,6 +108,7 @@ pub(crate) mod search_answer;
 pub(crate) mod sheet_tools;
 pub(crate) mod talk;
 pub(crate) mod task_batch;
+pub(crate) mod times;
 pub(crate) mod workspace_template_tools;
 pub(crate) use common::content_from_text;
 pub(crate) use task_batch::{ImportTask, create_for_import};
@@ -942,7 +943,18 @@ impl ServerHandler for McpServer {
         context: RequestContext<RoleServer>,
     ) -> Result<rmcp::model::CallToolResponse, ErrorData> {
         let scope = tool_scope(&self.state, &context).await?;
-        crate::tenancy::scoped(scope, run_tool(self, request, context)).await
+        let mut answered = crate::tenancy::scoped(scope, run_tool(self, request, context)).await;
+        // Every time in an answer is written one way (`times`).
+        if let Ok(rmcp::model::CallToolResponse::Complete(result)) = &mut answered
+            && let Some(structured) = result.structured_content.as_mut()
+            && times::as_rfc3339(structured)
+            && let [block] = result.content.as_mut_slice()
+            && block.as_text().is_some()
+        {
+            // The text is the same answer for clients that read only text.
+            *block = rmcp::model::ContentBlock::text(structured.to_string());
+        }
+        answered
     }
 
     /// K2.21: one of the caller's long calls (`ops::long`), from any
@@ -1440,14 +1452,64 @@ fn slim_for_listing(mut tool: rmcp::model::Tool) -> rmcp::model::Tool {
             _ => {}
         }
     }
+    /// A number's schema says how the server stores it (`"format":
+    /// "uint16"`, `"maximum": 65535`): nothing a caller can use, and a
+    /// maximum that contradicts the real one in the description. The type
+    /// and a minimum of 0 stay.
+    fn plain_numbers(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(object) => {
+                let stored = object
+                    .get("format")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|format| {
+                        matches!(
+                            format,
+                            "int8"
+                                | "int16"
+                                | "int32"
+                                | "int64"
+                                | "uint8"
+                                | "uint16"
+                                | "uint32"
+                                | "uint64"
+                                | "uint"
+                                | "float"
+                                | "double"
+                        )
+                    });
+                if stored {
+                    object.remove("format");
+                    if object.get("maximum").is_some_and(|maximum| {
+                        matches!(maximum.as_u64(), Some(255 | 65_535 | 4_294_967_295))
+                    }) {
+                        object.remove("maximum");
+                    }
+                }
+                for (key, value) in object.iter_mut() {
+                    if !matches!(key.as_str(), "const" | "default" | "enum" | "examples") {
+                        plain_numbers(value);
+                    }
+                }
+            }
+            serde_json::Value::Array(items) => items.iter_mut().for_each(plain_numbers),
+            _ => {}
+        }
+    }
     if let Some(output) = tool.output_schema.take() {
         let mut output = serde_json::Value::Object(std::sync::Arc::unwrap_or_clone(output));
         strip(&mut output, &["description", "title", "$schema"]);
+        plain_numbers(&mut output);
         if let serde_json::Value::Object(output) = output {
             tool.output_schema = Some(std::sync::Arc::new(output));
         }
     }
-    let mut input = std::sync::Arc::unwrap_or_clone(tool.input_schema);
+    let mut input = serde_json::Value::Object(std::sync::Arc::unwrap_or_clone(tool.input_schema));
+    plain_numbers(&mut input);
+    let mut input = match input {
+        serde_json::Value::Object(input) => input,
+        _ => rmcp::model::JsonObject::new(),
+    };
     input.remove("$schema");
     tool.input_schema = std::sync::Arc::new(input);
     tool
@@ -1499,6 +1561,22 @@ async fn run_tool(
         return Ok(rmcp::model::CallToolResponse::Complete(
             rmcp::model::CallToolResult::structured(
                 crate::ops::OpError::invalid("spaceId", message).to_json(),
+            ),
+        ));
+    }
+    // A name nothing here could have: say so, with the names nearest it.
+    // (One shaped like a connected module's operation is that call's to
+    // answer, in the same words.)
+    if !crate::ops::mcp::is_operation(&request.name)
+        && !McpServer::tools().has_route(&request.name)
+        && !remote_declared(&request.name)
+    {
+        return Ok(rmcp::model::CallToolResponse::Complete(
+            rmcp::model::CallToolResult::structured(
+                crate::ops::OpError::Missing {
+                    message: no_such_tool(&request.name).into(),
+                }
+                .to_json(),
             ),
         ));
     }
@@ -1785,6 +1863,8 @@ async fn run_tool(
         }
     }
     let request_name = request.name.clone();
+    // Kept to say which argument didn't fit, should the tool refuse them.
+    let sent_arguments = request.arguments.clone();
     let state = server.state.clone();
     let call = McpServer::tools().call(rmcp::handler::server::tool::ToolCallContext::new(
         server, request, context,
@@ -1836,7 +1916,182 @@ async fn run_tool(
     {
         give_back_review(&state, hold).await;
     }
-    answered
+    arguments_refused(&request_name, sent_arguments.as_ref(), answered)
+}
+
+/// The words the tool router puts before an argument error.
+const ARGUMENTS_REFUSED: &str = "failed to deserialize parameters: ";
+
+/// A hand-written tool's arguments that didn't decode, answered as an
+/// operation answers them: `invalid_request` naming the argument, in plain
+/// words. Any other answer is returned as it is.
+fn arguments_refused(
+    tool: &str,
+    sent: Option<&rmcp::model::JsonObject>,
+    answered: Result<rmcp::model::CallToolResponse, ErrorData>,
+) -> Result<rmcp::model::CallToolResponse, ErrorData> {
+    let raw = match &answered {
+        Ok(rmcp::model::CallToolResponse::Complete(result)) if result.is_error == Some(true) => {
+            result.content.iter().find_map(|block| {
+                block
+                    .as_text()
+                    .map(|text| text.text.as_str())
+                    .filter(|text| text.starts_with(ARGUMENTS_REFUSED))
+                    .map(str::to_owned)
+            })
+        }
+        Err(error) if error.message.starts_with(ARGUMENTS_REFUSED) => {
+            Some(error.message.to_string())
+        }
+        _ => None,
+    };
+    let Some(raw) = raw else {
+        return answered;
+    };
+    let (named, message) = crate::ops::decode_words::plain(&raw, None);
+    // The decoder names a missing or unknown argument, never one of the
+    // wrong type: that is the one whose value doesn't fit the tool's schema.
+    let field = named.or_else(|| misfit_argument(tool, sent?));
+    let message = match (&field, message.strip_prefix("An argument should be ")) {
+        (Some(field), Some(rest)) => format!("`{field}` should be {rest}"),
+        _ => message,
+    };
+    let field = field.unwrap_or_else(|| "input".to_owned());
+    Ok(rmcp::model::CallToolResponse::Complete(
+        match invalid_arguments_body(tool, &field, &message) {
+            Some(body) => rmcp::model::CallToolResult::structured(body),
+            None => {
+                rmcp::model::CallToolResult::error(vec![rmcp::model::ContentBlock::text(message)])
+            }
+        },
+    ))
+}
+
+/// The `invalid_request` answer for hand-written `tool`, or `None` when its
+/// results can't say that (a few older tools have shapes of their own).
+fn invalid_arguments_body(tool: &str, field: &str, message: &str) -> Option<serde_json::Value> {
+    let schema = McpServer::tools().get(tool)?.output_schema.clone()?;
+    serde_json::to_string(&schema)
+        .ok()?
+        .contains("invalid_request")
+        .then(|| {
+            serde_json::json!({
+                "outcome": "invalid_request",
+                "field": field,
+                "message": message,
+                "retryCategory": "fix_input",
+            })
+        })
+}
+
+/// The first argument sent to hand-written `tool` whose JSON type its input
+/// schema doesn't take.
+fn misfit_argument(tool: &str, sent: &rmcp::model::JsonObject) -> Option<String> {
+    let tool = McpServer::tools().get(tool)?.clone();
+    let properties = tool.input_schema.get("properties")?.as_object()?;
+    sent.iter()
+        .find(|(name, value)| {
+            properties
+                .get(name.as_str())
+                .is_some_and(|schema| !schema_takes(schema, value))
+        })
+        .map(|(name, _)| name.clone())
+}
+
+/// Whether a property's schema could take a value of this JSON type. A
+/// schema that names no type (a reference, a choice of shapes) takes any.
+fn schema_takes(schema: &serde_json::Value, value: &serde_json::Value) -> bool {
+    let kinds: Vec<&str> = match schema.get("type") {
+        Some(serde_json::Value::String(kind)) => vec![kind.as_str()],
+        Some(serde_json::Value::Array(kinds)) => {
+            kinds.iter().filter_map(serde_json::Value::as_str).collect()
+        }
+        _ => return true,
+    };
+    kinds.iter().any(|kind| match *kind {
+        "string" => value.is_string(),
+        "integer" => value.is_i64() || value.is_u64(),
+        "number" => value.is_number(),
+        "boolean" => value.is_boolean(),
+        "array" => value.is_array(),
+        "object" => value.is_object(),
+        "null" => value.is_null(),
+        _ => true,
+    })
+}
+
+/// What a call to a name no tool has is told: the nearest names, when any
+/// are near.
+pub(crate) fn no_such_tool(asked: &str) -> String {
+    let asked: String = asked.chars().take(80).collect();
+    let near = closest_tools(&asked);
+    match near.split_last() {
+        None => {
+            format!("There's no tool called `{asked}`. Your tool list has every tool you can use.")
+        }
+        Some((only, [])) => format!("There's no tool called `{asked}`. Did you mean {only}?"),
+        Some((last, rest)) => format!(
+            "There's no tool called `{asked}`. Did you mean {} or {last}?",
+            rest.join(", ")
+        ),
+    }
+}
+
+/// Up to five tool names nearest `asked`, nearest first: the ones sharing
+/// most of its words (`get_task` finds `task_get`), then the fewest letters
+/// apart (`tasks_list` finds `task_list`).
+fn closest_tools(asked: &str) -> Vec<String> {
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        tool_catalog()
+            .into_iter()
+            .map(|tool| tool.name.to_string())
+            .collect()
+    });
+    let words = |name: &str| {
+        name.split('_')
+            .map(|word| word.strip_suffix('s').unwrap_or(word).to_owned())
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()
+    };
+    let asked = asked.to_ascii_lowercase().replace(['-', '.', ' '], "_");
+    let asked_words = words(&asked);
+    let mut near = names
+        .iter()
+        .filter_map(|name| {
+            let shared = words(name)
+                .iter()
+                .filter(|word| asked_words.contains(word))
+                .count();
+            let apart = letters_apart(&asked, name);
+            (shared > 0 || apart <= 2).then_some((std::cmp::Reverse(shared), apart, name))
+        })
+        .collect::<Vec<_>>();
+    near.sort();
+    near.into_iter()
+        .take(5)
+        .map(|(_, _, name)| name.clone())
+        .collect()
+}
+
+/// How many single-letter changes turn one name into the other.
+fn letters_apart(one: &str, other: &str) -> usize {
+    let (one, other) = (one.as_bytes(), other.as_bytes());
+    let mut row: Vec<usize> = (0..=other.len()).collect();
+    for (index, &letter) in one.iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = index + 1;
+        for (at, &against) in other.iter().enumerate() {
+            let above = row[at + 1];
+            row[at + 1] = if letter == against {
+                diagonal
+            } else {
+                1 + diagonal.min(above).min(row[at])
+            };
+            diagonal = above;
+        }
+    }
+    row[other.len()]
 }
 
 /// The refusals of the shared result shape: nothing was changed. Any other
@@ -2756,7 +3011,15 @@ async fn log_refused_bearer(state: &AppState, headers: &HeaderMap) {
 }
 
 fn unauthorized_response(state: &AppState, had_token: bool) -> Response {
-    let mut response = StatusCode::UNAUTHORIZED.into_response();
+    let origin = oauth::public_origin(state);
+    // The header is for a client that signs in by itself. The body is for an
+    // agent holding a token, which otherwise learns nothing from a bare 401:
+    // what is wrong and who can put it right.
+    let mut response = (
+        StatusCode::UNAUTHORIZED,
+        axum::Json(unauthorized_body(&origin, had_token)),
+    )
+        .into_response();
     // With a token that no longer works, say so (RFC 6750), so the client
     // refreshes instead of treating the server as broken.
     let error = if had_token {
@@ -2765,13 +3028,37 @@ fn unauthorized_response(state: &AppState, had_token: bool) -> Response {
         ""
     };
     let challenge = format!(
-        "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource/api/v1/mcp\"{error}",
-        oauth::public_origin(state)
+        "Bearer resource_metadata=\"{origin}/.well-known/oauth-protected-resource/api/v1/mcp\"{error}"
     );
     if let Ok(value) = HeaderValue::from_str(&challenge) {
         response.headers_mut().insert(WWW_AUTHENTICATE, value);
     }
     response
+}
+
+/// What a refused request is told, in the shape tools answer in: which of
+/// the two it is (no token, or one that isn't accepted) and what to do.
+fn unauthorized_body(origin: &str, had_token: bool) -> serde_json::Value {
+    let message = if had_token {
+        format!(
+            "This token isn't accepted: it is mistyped, expired, replaced or revoked. \
+             An agent with its own token asks its person for a new one (in the app, \
+             under Agents); an app that signed in for a person signs in again. \
+             Connecting is described at {origin}/connect.md."
+        )
+    } else {
+        format!(
+            "This server needs a token: send `Authorization: Bearer <token>` with an \
+             agent's token, or sign in for a person with OAuth (the WWW-Authenticate \
+             header says where). Connecting is described at {origin}/connect.md."
+        )
+    };
+    serde_json::json!({
+        "outcome": "unauthenticated",
+        "message": message,
+        "retryCategory": "reauthenticate",
+        "guide": format!("{origin}/connect.md"),
+    })
 }
 
 /// The account a request's bearer credential names, if it still may use
@@ -4363,6 +4650,166 @@ mod tests {
             "refusals that don't fit the tool's schema: {misfits:?}"
         );
     }
+
+    /// A hand-written tool whose arguments don't decode answers as an
+    /// operation does, in a shape its own output schema takes.
+    #[test]
+    fn refused_arguments_fit_each_hand_written_tools_output_schema() {
+        let mut plain_errors = Vec::new();
+        for tool in super::McpServer::tools().list_all() {
+            let Some(body) = super::invalid_arguments_body(&tool.name, "limit", "no") else {
+                plain_errors.push(tool.name.to_string());
+                continue;
+            };
+            let schema = serde_json::Value::Object(
+                tool.output_schema
+                    .as_deref()
+                    .cloned()
+                    .expect("output schema"),
+            );
+            assert!(fits(&schema, &schema, &body), "{}", tool.name);
+        }
+        // The shared result shape covers them all today; a new tool with a
+        // shape of its own would answer in plain text, which this notices.
+        assert!(plain_errors.is_empty(), "{plain_errors:?}");
+    }
+
+    #[test]
+    fn a_refused_argument_is_named_in_plain_words() {
+        let sent = serde_json::json!({"limit": "abc"});
+        let answered = Ok(rmcp::model::CallToolResponse::Complete(
+            rmcp::model::CallToolResult::error(vec![rmcp::model::ContentBlock::text(
+                "failed to deserialize parameters: invalid type: string \"abc\", expected u16",
+            )]),
+        ));
+        let Ok(rmcp::model::CallToolResponse::Complete(result)) =
+            super::arguments_refused("conversation_list", sent.as_object(), answered)
+        else {
+            panic!("an answer");
+        };
+        let body = result.structured_content.expect("structured");
+        assert_eq!(body["outcome"], "invalid_request");
+        assert_eq!(body["field"], "limit");
+        let message = body["message"].as_str().expect("message");
+        assert!(
+            message.starts_with("`limit` should be a whole number"),
+            "{message}"
+        );
+        assert!(!message.contains("u16"), "{message}");
+    }
+
+    #[test]
+    fn a_name_no_tool_has_is_answered_with_the_nearest_names() {
+        assert!(super::no_such_tool("get_task").contains("task_get"));
+        assert!(super::no_such_tool("tasks_list").contains("Did you mean task_list"));
+        assert!(super::no_such_tool("zzz").contains("Your tool list"));
+        assert_eq!(super::letters_apart("task_list", "tasks_list"), 1);
+    }
+
+    /// The tool list says what a caller can send, not how a number is
+    /// stored: no `uint16`, and no maximum of 65535 beside a description
+    /// that says "at most 200".
+    #[test]
+    fn the_listing_has_no_storage_number_formats() {
+        for tool in super::tool_catalog() {
+            let name = tool.name.to_string();
+            let listed = super::slim_for_listing(tool);
+            let text = format!(
+                "{} {}",
+                serde_json::to_string(&*listed.input_schema).expect("input schema"),
+                listed
+                    .output_schema
+                    .as_deref()
+                    .map(|schema| serde_json::to_string(schema).expect("output schema"))
+                    .unwrap_or_default()
+            );
+            for stored in ["\"uint16\"", "\"int64\"", "\"double\"", "\"maximum\":65535"] {
+                assert!(!text.contains(stored), "{name} lists {stored}");
+            }
+        }
+    }
+
+    /// A description that sends an agent to a tool names one that exists:
+    /// a word shaped like a tool's name (a tool's first word, then a verb)
+    /// is a tool. Renaming a tool is how these go stale.
+    #[test]
+    fn descriptions_name_only_tools_that_exist() {
+        fn described(value: &serde_json::Value, into: &mut String) {
+            match value {
+                serde_json::Value::Object(object) => {
+                    for (key, value) in object {
+                        match value {
+                            serde_json::Value::String(text) if key == "description" => {
+                                into.push(' ');
+                                into.push_str(text);
+                            }
+                            other => described(other, into),
+                        }
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    items.iter().for_each(|value| described(value, into))
+                }
+                _ => {}
+            }
+        }
+        let tools = super::tool_catalog();
+        let names: std::collections::BTreeSet<String> =
+            tools.iter().map(|tool| tool.name.to_string()).collect();
+        let things: std::collections::BTreeSet<&str> = names
+            .iter()
+            .filter_map(|name| name.split('_').next())
+            .collect();
+        let verbs: Vec<&str> = crate::ops::conventions::VERBS
+            .iter()
+            .flat_map(|(_, verbs)| verbs.iter().copied())
+            .collect();
+        let stale = |text: &str| {
+            text.split(|letter: char| !(letter.is_ascii_lowercase() || letter == '_'))
+                .filter(|word| {
+                    let mut parts = word.split('_');
+                    let (Some(thing), Some(_)) = (parts.next(), parts.next()) else {
+                        return false;
+                    };
+                    things.contains(thing)
+                        && verbs.iter().any(|verb| {
+                            word.strip_suffix(verb)
+                                .is_some_and(|rest| rest.ends_with('_'))
+                        })
+                        && !names.contains(*word)
+                        && !NOT_TOOL_NAMES.contains(word)
+                })
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let mut found = Vec::new();
+        for tool in &tools {
+            let mut text = tool.description.as_deref().unwrap_or_default().to_owned();
+            described(
+                &serde_json::Value::Object((*tool.input_schema).clone()),
+                &mut text,
+            );
+            if let Some(output) = tool.output_schema.as_deref() {
+                described(&serde_json::Value::Object(output.clone()), &mut text);
+            }
+            let hits = stale(&text);
+            if !hits.is_empty() {
+                found.push(format!("{}: {hits:?}", tool.name));
+            }
+        }
+        let hits = stale(super::SERVER_INSTRUCTIONS);
+        if !hits.is_empty() {
+            found.push(format!("SERVER_INSTRUCTIONS: {hits:?}"));
+        }
+        assert!(
+            found.is_empty(),
+            "descriptions name tools that don't exist: {found:#?}"
+        );
+    }
+
+    /// Words shaped like a tool's name that are something else (an event's
+    /// kind, a field), for `descriptions_name_only_tools_that_exist`.
+    const NOT_TOOL_NAMES: &[&str] = &[];
 
     /// Creates that don't take a `clientRequestId` yet. The list only
     /// shrinks: give a tool one and take it off here. Each is safe to retry

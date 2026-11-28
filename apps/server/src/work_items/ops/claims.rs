@@ -555,7 +555,12 @@ impl Operation for TaskClaimNext {
                         title: task.title.clone(),
                         priority: task.priority.clone(),
                         why: task.reasons.clone(),
-                        url: task.href.clone(),
+                        // The whole link, as every other tool gives one.
+                        url: format!(
+                            "{}{}",
+                            crate::events::public_origin(call.state).trim_end_matches('/'),
+                            task.href
+                        ),
                     }),
                     claim: Some(claim),
                 });

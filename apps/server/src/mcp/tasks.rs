@@ -61,8 +61,7 @@ const UPDATED_SINCE_MESSAGE: &str = "Use a date (YYYY-MM-DD), a timestamp such a
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct TaskListArguments {
     /// Only this project (ID, link, or key such as AWD). Leave it out for
-    /// tasks across all your projects. The MCP middleware also scopes the
-    /// call to it.
+    /// tasks across all your projects.
     pub project_id: Option<String>,
     /// Several projects at once (IDs, links, or keys), 1 to 50. Not together
     /// with projectId.
