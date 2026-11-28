@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 
+import writes from '../../api/generated/writes.json'
 import {
   Avatar,
   Button,
@@ -18,9 +19,12 @@ import {
   formatDateTime,
   formatTime,
 } from '../../ui'
-import { OTHER_CHANGE, actionDetail, actionPhrase, targetWords } from '../auditActions'
+import { OTHER_CHANGE, actionDetail, actionPhrase, derivedPhrase, targetWords } from '../auditActions'
 import type { SettingsPageProps } from '../types'
 import { getAuditFacets, listAuditEvents, workspaceKeys, type AuditEvent, type AuditFilters } from './api'
+
+/** What each operation is called, for the ones the audit phrases don't cover: "used “Send message”". */
+const OPERATION_TITLES = new Map((writes as Array<{ name: string; title: string }>).map((write) => [write.name, write.title]))
 
 function appLabel(app: AuditEvent['app']) {
   if (app.clientName) return app.clientName
@@ -203,6 +207,7 @@ export default function AuditLogPage({ workspace }: SettingsPageProps) {
 function AuditRow({ event }: { event: AuditEvent }) {
   const [open, setOpen] = useState(false)
   const phrase = actionPhrase(event.action)
+  const operation = OPERATION_TITLES.get(event.action)
   const detail = actionDetail(event.action, event.metadata)
   const via = appLabel(event.app)
   const who = event.actor?.displayName ?? 'The server'
@@ -225,7 +230,7 @@ function AuditRow({ event }: { event: AuditEvent }) {
       </span>
       <div className="aw-row__main">
         <div className="aw-row__title">
-          <strong>{who}</strong> {phrase ?? <span title={event.action}>{OTHER_CHANGE}</span>}
+          <strong>{who}</strong> {phrase ?? (operation ? `used “${operation}”` : <span title={event.action}>{derivedPhrase(event.action) ?? OTHER_CHANGE}</span>)}
           {detail && (
             <>
               {' '}

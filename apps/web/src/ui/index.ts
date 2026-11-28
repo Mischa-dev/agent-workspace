@@ -17,6 +17,7 @@ export {
   type ButtonVariant,
 } from './controls'
 export { ButtonLink, DetailList, PageHeader, PageTabs, Row, RowList, Section } from './page'
+export { PageIconContext } from './pageIcon'
 export { ConfirmDialog } from './confirm'
 export {
   Banner,

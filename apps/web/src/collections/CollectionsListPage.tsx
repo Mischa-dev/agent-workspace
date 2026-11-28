@@ -52,11 +52,14 @@ export function CollectionsListPage() {
       showToast({ tone: 'danger', title: `${collection.name} wasn’t restored`, description: describeError(error).message })
     }
   }
-  const newCollection = canBuild ? (
-    <Button icon="plus" onClick={() => setCreating(true)} variant="primary">
-      New collection
-    </Button>
-  ) : null
+  // One primary button per view: the header's. The empty state offers the same step quietly.
+  const newButton = (variant?: 'primary') =>
+    canBuild ? (
+      <Button icon="plus" onClick={() => setCreating(true)} variant={variant}>
+        New collection
+      </Button>
+    ) : null
+  const newCollection = newButton('primary')
 
   return (
     <>
@@ -77,7 +80,7 @@ export function CollectionsListPage() {
         {collections.isPending ? <ListSkeleton label="Loading collections" rows={3} /> : null}
         {collections.isError ? <ErrorState error={collections.error} onRetry={() => void collections.refetch()} title="Collections didn’t load" /> : null}
         {collections.isSuccess && visible.length === 0 ? (
-          <EmptyState action={shown === 'archived' ? undefined : newCollection} icon="table" title={shown === 'archived' ? 'No archived collections' : 'No collections yet'}>
+          <EmptyState action={shown === 'archived' ? undefined : newButton()} icon="table" title={shown === 'archived' ? 'No archived collections' : 'No collections yet'}>
             {shown === 'archived'
               ? 'Archived collections show up here.'
               : 'A collection is a list of things this project keeps track of, such as playtest feedback, builds or recipes, with the fields you choose. People and agents add to it.'}

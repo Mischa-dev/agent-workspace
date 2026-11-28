@@ -29,7 +29,9 @@ import {
   DocumentSkeleton,
   EmptyState,
   ErrorState,
+  IconButton,
   ListSkeleton,
+  Menu,
   PageHeader,
   Row,
   RowList,
@@ -43,6 +45,7 @@ import {
   formatRelative,
   plainPreview,
   showToast,
+  type MenuEntry,
 } from '../ui'
 import { Markdown, MarkdownEditor } from '../ui/markdown'
 import type { Embed } from '../ui/markdown/parse'
@@ -67,7 +70,8 @@ import {
 } from './api'
 import { discussionKey, getDiscussion, type CommentAnchor } from './discussion/api'
 import { PageEmbed } from './embeds/PageEmbed'
-import { PageDownloadMenu, PageImportButton } from './PageTransfer'
+import { pageDownloadItems } from './pageDownloads'
+import { PageImportButton } from './PageTransfer'
 import { pageTree, parentChoices, type TreePage } from './pageTree'
 import type { LiveDiscussion } from './live/LivePage'
 import { useAuthenticatedSession } from '../auth/session'
@@ -108,11 +112,17 @@ function When({ at }: { at: string }) {
  * A page's excerpt as plain words. The server sends the start of the page on
  * one line, so the breaks go back in where a Markdown block starts (a
  * heading, list item or quote) for the markers to drop out, and a link the
- * cut ended inside keeps its words.
+ * cut ended inside keeps its words. A page that opens with its own title as
+ * a heading doesn't say it twice.
  */
-function excerptText(excerpt: string) {
+function excerptText(excerpt: string, title = '') {
   const whole = excerpt.replace(/\[([^\]]*)\]\([^)]*$/, '$1').replace(/\[([^\]]*)$/, '$1')
-  const blocks = whole.split(/\s+(?=(?:#{1,6}|[-*+]|\d+[.)]|>)\s)/).map((block) => plainPreview(block))
+  const blocks = whole
+    .split(/\s+(?=(?:#{1,6}|[-*+]|\d+[.)]|>)\s)/)
+    .map((block) => plainPreview(block))
+    .filter(Boolean)
+  const name = title.trim().toLowerCase()
+  if (name && blocks[0]?.toLowerCase().startsWith(name)) blocks[0] = blocks[0].slice(name.length).trimStart()
   return plainPreview(blocks.filter(Boolean).join(' · '), 240)
 }
 
@@ -187,7 +197,7 @@ function pageThing(page: TreePage, base: string): Thing {
     title: [...page.path, page.title].join(' / '),
     href: `${base}/${encodeURIComponent(page.id)}`,
     owner: page.updatedBy ? { id: page.updatedBy, name: page.updatedBy } : undefined,
-    fields: { tags, updatedAt: page.updatedAt, excerpt: excerptText(page.excerpt) },
+    fields: { tags, updatedAt: page.updatedAt, excerpt: excerptText(page.excerpt, page.title) },
   }
 }
 
@@ -234,7 +244,7 @@ function PagesList({ projectId, space }: { projectId: string; space?: boolean })
         <EmptyState
           action={
             canEdit ? (
-              <Button icon="pencil" onClick={() => setCreating({ title: space ? '' : 'Project guide' })} variant="primary">
+              <Button icon="pencil" onClick={() => setCreating({ title: space ? '' : 'Project guide' })}>
                 {space ? 'New page' : 'Write the guide'}
               </Button>
             ) : null
@@ -507,6 +517,14 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
       source={current.body}
     />
   )
+  const moreItems: MenuEntry[] = [
+    ...(canEdit && live ? [{ label: 'Edit details…', icon: 'settings' as const, onSelect: () => setEditing(true) }] : []),
+    ...(showsMove && canEdit && !current.archived && !current.isGuide ? [{ label: 'Move…', icon: FolderInput, onSelect: () => setMoving(true) }] : []),
+  ]
+  if (experience.shows('page.import_export')) {
+    if (moreItems.length) moreItems.push({ separator: true })
+    moreItems.push(...pageDownloadItems(pageId))
+  }
   return (
     <>
       {inChannel ? null : <RememberPlace location={{ kind: 'page', pageId }} project={project} />}
@@ -525,32 +543,22 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
           editing ? null : (
             <>
               {live && showsRecent ? <RecentEditsToggle on={allEdits} onChange={setAllEdits} /> : null}
-              {experience.shows('page.import_export') ? <PageDownloadMenu pageId={pageId} /> : null}
-              {showsMove && canEdit && !current.archived && !current.isGuide ? (
-                <Button icon={FolderInput} onClick={() => setMoving(true)}>
-                  Move
-                </Button>
-              ) : null}
               {showsSharing && canEdit && !current.archived ? (
                 <Button icon="users" onClick={() => setSharing(true)}>
                   Share
                 </Button>
               ) : null}
-              {canEdit ? (
-                live ? (
-                  <Button icon="settings" onClick={() => setEditing(true)}>
-                    Edit details
-                  </Button>
-                ) : (
-                  <Button icon="pencil" onClick={() => setEditing(true)} variant="primary">
-                    Edit
-                  </Button>
-                )
-              ) : suggestOnly && !current.archived ? (
+              {canEdit && !live ? (
+                <Button icon="pencil" onClick={() => setEditing(true)} variant="primary">
+                  Edit
+                </Button>
+              ) : !canEdit && suggestOnly && !current.archived ? (
                 <Button icon="pencil" onClick={() => setEditing(true)}>
                   Suggest edits
                 </Button>
               ) : null}
+              {/* The rest sits in one menu, so a long title keeps its row. */}
+              {moreItems.length ? <Menu items={moreItems} label="More page actions" placement="bottom-end" trigger={<IconButton icon="more" label="More page actions" />} /> : null}
             </>
           )
         }

@@ -110,7 +110,7 @@ function SmtpSection({ organizationId, settings }: { organizationId: string; set
     >
       <form className="aw-form" onSubmit={submit}>
         <TextField autoComplete="off" hint="Such as smtp.fastmail.com or smtp.gmail.com" id="smtp-host" label="Server" maxLength={253} onChange={(event) => setHost(event.target.value)} required spellCheck={false} value={host} />
-        <div className="aw-form__row">
+        <div className="aw-form__pair">
           <SelectField id="smtp-security" label="Security" onChange={(event) => changeSecurity(event.target.value as MailSecurity)} value={security}>
             <option value="starttls">STARTTLS (usually port 587)</option>
             <option value="tls">TLS (usually port 465)</option>
@@ -118,7 +118,7 @@ function SmtpSection({ organizationId, settings }: { organizationId: string; set
           </SelectField>
           <TextField id="smtp-port" inputMode="numeric" label="Port" maxLength={5} onChange={(event) => setPort(event.target.value.replace(/\D/g, ''))} required value={port} />
         </div>
-        <div className="aw-form__row">
+        <div className="aw-form__pair">
           <TextField autoComplete="off" hint="Leave empty for a relay that needs no sign-in." id="smtp-username" label="Username" maxLength={254} onChange={(event) => setUsername(event.target.value)} spellCheck={false} value={username} />
           <TextField
             autoComplete="new-password"
@@ -132,7 +132,7 @@ function SmtpSection({ organizationId, settings }: { organizationId: string; set
             value={password}
           />
         </div>
-        <div className="aw-form__row">
+        <div className="aw-form__pair">
           <TextField autoComplete="off" id="smtp-from" inputMode="email" label="Send from" maxLength={254} onChange={(event) => setFromAddress(event.target.value)} placeholder="workspace@example.com" required spellCheck={false} type="email" value={fromAddress} />
           <TextField id="smtp-from-name" label="Sender name" maxLength={120} onChange={(event) => setFromName(event.target.value)} value={fromName} />
         </div>

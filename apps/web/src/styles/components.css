@@ -616,6 +616,8 @@
 /* Fields */
 .aw-field {
   display: grid;
+  /* One column that can shrink: a select is as wide as its longest option otherwise. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-1-5);
   min-width: 0;

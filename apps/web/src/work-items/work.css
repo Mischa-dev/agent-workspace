@@ -1193,6 +1193,20 @@
   color: var(--danger);
 }
 
+/* An overdue date and the word for it share the row. */
+.aw-prop__value:has(> .aw-due) {
+  flex-wrap: nowrap;
+}
+
+.aw-taskprops .aw-prop__value:has(> .aw-due) .aw-prop__button {
+  flex: 0 1 auto;
+  width: auto;
+}
+
+.aw-prop__value > .aw-due {
+  flex: none;
+}
+
 .aw-prop__empty {
   color: var(--content-fg-muted);
 }
@@ -1560,6 +1574,14 @@ span.aw-taskstart__fix {
   .aw-criterion__actions,
   .aw-taskdesc > .aw-tip {
     opacity: 1;
+  }
+
+  /* The edit button is always there on a touch screen: the first lines wrap around it, not under it. */
+  .aw-taskdesc.is-editable > .aw-taskdesc__body::before {
+    content: "";
+    float: right;
+    width: var(--size-control-sm);
+    height: calc(var(--size-control-sm) - var(--space-2));
   }
 }
 

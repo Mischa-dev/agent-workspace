@@ -13,6 +13,15 @@
   place-items: center;
 }
 
+/* A flat list (nothing holds anything) needs no column for the arrows. */
+.aw-docs__rows:not(:has(.aw-docs__twist > *)) .aw-docs__twist {
+  display: none;
+}
+
+.aw-docs__rows:not(:has(.aw-docs__twist > *)) .aw-docs__row {
+  padding-left: var(--space-4);
+}
+
 .aw-docs__kind {
   min-width: 24px;
   color: var(--content-fg-muted);

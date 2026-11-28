@@ -323,28 +323,7 @@ function ProviderAccountCard({
         <AccountRunDefaults account={account} harness={harness} onSaved={onChange} projectId={projectId} />
       ) : null}
       <footer className="aw-profile__actions">
-        {!account.preferred ? (
-          <Button disabled={pending || !harness} onClick={() => use.mutate()}>
-            Use in this project
-          </Button>
-        ) : null}
-        {renaming === null ? (
-          <Button disabled={pending} icon="pencil" onClick={() => setRenaming(account.name)} variant="ghost">
-            Rename
-          </Button>
-        ) : null}
-        <Button disabled={pending || account.activeRuns > 0} icon="trash" onClick={() => setConfirmingDelete(true)} variant="ghost">
-          Delete
-        </Button>
-        {ceremony?.state === 'pending' ? (
-          <Button disabled={pending} onClick={() => cancel.mutate()} variant="ghost">
-            Cancel sign-in
-          </Button>
-        ) : current?.accountState === 'authenticated' ? (
-          <Button disabled={pending} icon="log-out" onClick={() => logout.mutate()} variant="ghost">
-            Sign out
-          </Button>
-        ) : (
+        {ceremony?.state !== 'pending' && current?.accountState !== 'authenticated' ? (
           <>
             <div className="aw-profile__options">
               {methods
@@ -380,7 +359,32 @@ function ProviderAccountCard({
               </>
             ) : null}
           </>
-        )}
+        ) : null}
+        {/* The account's own actions, in one row under whatever signing in needs. */}
+        <div className="aw-profile__buttons">
+          {!account.preferred ? (
+            <Button disabled={pending || !harness} onClick={() => use.mutate()}>
+              Use in this project
+            </Button>
+          ) : null}
+          {renaming === null ? (
+            <Button disabled={pending} icon="pencil" onClick={() => setRenaming(account.name)} variant="ghost">
+              Rename
+            </Button>
+          ) : null}
+          {ceremony?.state === 'pending' ? (
+            <Button disabled={pending} onClick={() => cancel.mutate()} variant="ghost">
+              Cancel sign-in
+            </Button>
+          ) : current?.accountState === 'authenticated' ? (
+            <Button disabled={pending} icon="log-out" onClick={() => logout.mutate()} variant="ghost">
+              Sign out
+            </Button>
+          ) : null}
+          <Button disabled={pending || account.activeRuns > 0} icon="trash" onClick={() => setConfirmingDelete(true)} variant="ghost">
+            Delete
+          </Button>
+        </div>
       </footer>
       <ConfirmDialog
         busy={remove.isPending}
