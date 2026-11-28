@@ -1,6 +1,22 @@
 {
   "components": {
     "schemas": {
+      "About": {
+        "description": "What a comment stream is about: a task (task_get takes the id) or a\npage (page_get).",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "type": "object"
+      },
       "AcceptanceCriterionProjection": {
         "properties": {
           "completed": {
@@ -3039,6 +3055,17 @@
       },
       "ConversationSummary": {
         "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/About"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For the comments on something: what they are about."
+          },
           "id": {
             "type": "string"
           },
@@ -10488,7 +10515,7 @@
       "ProjectLine": {
         "properties": {
           "archived": {
-            "description": "Only listed with includeArchived. Restore one with project_archive.",
+            "description": "Only listed with includeArchived. Restore one with space_restore.",
             "type": "boolean"
           },
           "id": {
@@ -10519,7 +10546,7 @@
             "type": "string"
           },
           "version": {
-            "description": "Pass as expectedVersion to project_update or project_archive.",
+            "description": "Pass as expectedVersion to space_update or space_archive.",
             "format": "int64",
             "type": "integer"
           }
@@ -108751,7 +108778,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "projectId": {
-                    "description": "Only this project (ID, link or key). Leave it out for all of yours.\nThe MCP middleware scopes the call to it.",
+                    "description": "Only this project (ID, link or key). Leave it out for all of yours.",
                     "type": [
                       "string",
                       "null"
@@ -124121,7 +124148,7 @@
     },
     "/api/v2/w/{workspace}/ops/project_list": {
       "post": {
-        "description": "List the spaces you can work in, with their keys, your role, and open task and unread counts. The Messages space holds DMs and groups. includeArchived also lists archived ones, which project_archive can restore.",
+        "description": "List the spaces you can work in, with their keys, your role, and open task and unread counts. The Messages space holds DMs and groups. includeArchived also lists archived ones, which space_restore brings back.",
         "operationId": "project_list",
         "parameters": [
           {
@@ -125760,7 +125787,7 @@
     },
     "/api/v2/w/{workspace}/ops/project_template_list": {
       "post": {
-        "description": "The workspace's space templates (name a space in it): each one's workflow, how many labels, settings and task templates it sets up, and its channels. Start a space from one with project_create's template.",
+        "description": "The workspace's space templates (name a space in it): each one's workflow, how many labels, settings and task templates it sets up, and its channels. Start a space from one with space_create (templateId).",
         "operationId": "project_template_list",
         "parameters": [
           {
@@ -181996,7 +182023,7 @@
                     ]
                   },
                   "projectId": {
-                    "description": "Only this project (ID, link, or key such as AWD). Leave it out for\ntasks across all your projects. The MCP middleware also scopes the\ncall to it.",
+                    "description": "Only this project (ID, link, or key such as AWD). Leave it out for\ntasks across all your projects.",
                     "type": [
                       "string",
                       "null"

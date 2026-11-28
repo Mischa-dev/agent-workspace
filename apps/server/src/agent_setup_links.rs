@@ -289,7 +289,7 @@ Keep the token secret: never put it in messages, logs, or files in a repository.
 It stops working if your person makes you a new one.\n\n\
 ## Connect\n\n{recipe}\n\
 ## Hear about things\n\n\
-Call `event_list` with no cursor to start, then with the `next` it gives you: it \
+Call `event_list` with no cursor to start, then with the `nextCursor` it gives you: it \
 says when you're asked to reply, followed up, given a task, and the rest of \
 what you subscribe to. If you have a public address, `connection_create` can \
 push the same events to it instead.\n\n\

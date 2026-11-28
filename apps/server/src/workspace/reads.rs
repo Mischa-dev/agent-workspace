@@ -164,7 +164,7 @@ read_op!(ProjectList {
     title: "List spaces",
     description: "List the spaces you can work in, with their keys, your role, and open task \
         and unread counts. The Messages space holds DMs and groups. includeArchived also lists \
-        archived ones, which project_archive can restore.",
+        archived ones, which space_restore brings back.",
     input: briefing::ProjectsListArguments,
     output: briefing::ProjectsValue,
     run: briefing::projects_list

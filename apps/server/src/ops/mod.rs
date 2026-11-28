@@ -38,6 +38,7 @@ pub mod access_shim;
 pub mod codegen;
 pub mod context;
 pub mod conventions;
+pub(crate) mod decode_words;
 pub mod dispatch;
 pub mod envelope;
 pub mod error;

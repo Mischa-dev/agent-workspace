@@ -15,7 +15,7 @@ use super::{
     McpPrincipal,
     common::{ToolResult, accessible_project_ids, link_url, parse_id, project_role, truncate_text},
     replies::{InboxItem, InboxListArguments, ReplyToolResult, inbox_list},
-    talk::{ConversationSummary, ListFilter, list_rows, summary},
+    talk::{Comments, ConversationSummary, ListFilter, list_rows, summary},
 };
 use crate::{
     AppState, error::AppError, layouts, memory, modules::state::ProjectModules, policy::ActorKind,
@@ -114,7 +114,7 @@ pub(crate) struct ThreadUpdate {
     pub changed_at: String,
 }
 
-const NEXT_STEPS: &str = "Open anything here with conversation_open or task_get. Answer reply requests with reply_claim then reply_send. When a discussion settles, set the thread's status and outcome with thread_update or record a decision with decision_record, so nobody has to reread it. Claim a task with task_claim before working on it.";
+const NEXT_STEPS: &str = "Open anything here with conversation_open or task_get. Answer reply requests with reply_claim then reply_send. When a discussion settles, set the thread's status and outcome with thread_update or record a decision with decision_record, so nobody has to reread it. Claim a task with task_claim before working on it; task_ready_list shows the tasks that are ready, and task_claim_next claims the next one for you.";
 
 pub(crate) async fn briefing(
     state: &AppState,
@@ -208,6 +208,7 @@ pub(crate) async fn briefing(
                 status: None,
                 query: String::new(),
                 only_id: None,
+                comments: Comments::Listed,
             },
             0,
             15,
@@ -292,7 +293,10 @@ pub(crate) async fn task_lines(
         TaskFilter::Assigned => {
             "item.assignee_actor_id = $2 AND status.semantic_category NOT IN ('completed', 'canceled')"
         }
-        TaskFilter::Claimed => "claim.actor_id = $2",
+        // A finished task isn't being worked on, whatever is left of its claim.
+        TaskFilter::Claimed => {
+            "claim.actor_id = $2 AND status.semantic_category NOT IN ('completed', 'canceled')"
+        }
     };
     let projects = crate::search::projects_showing_tasks(&state.pool, actor_id, projects).await?;
     Ok(sqlx::query_as::<_, TaskLine>(&format!(
@@ -331,10 +335,10 @@ pub(crate) struct ProjectLine {
     pub role: String,
     /// True for the Messages space that holds DMs and groups.
     pub messages_space: bool,
-    /// Only listed with includeArchived. Restore one with project_archive.
+    /// Only listed with includeArchived. Restore one with space_restore.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
-    /// Pass as expectedVersion to project_update or project_archive.
+    /// Pass as expectedVersion to space_update or space_archive.
     pub version: i64,
     pub open_tasks: i64,
     pub unread_conversations: i64,
@@ -366,7 +370,7 @@ pub(crate) async fn projects_list(
         let mut projects = accessible_project_ids(state, principal).await?;
         if arguments.include_archived.unwrap_or(false) && principal.account_wide {
             // Archived projects are out of reach for everything except
-            // project_archive, which brings them back.
+            // space_restore, which brings them back.
             projects.extend(
                 sqlx::query_scalar::<_, Uuid>(
                     r#"
@@ -736,6 +740,7 @@ pub(crate) async fn project_open(
                 status: None,
                 query: String::new(),
                 only_id: None,
+                comments: Comments::Listed,
             },
             0,
             200,
@@ -906,7 +911,12 @@ async fn project_tasks(
             format!("(item.blocked_reason IS NOT NULL OR {HAS_OPEN_BLOCKER})"),
             10,
         ),
-        ProjectTaskFilter::Claimed => ("claim.actor_id IS NOT NULL".to_owned(), 10),
+        ProjectTaskFilter::Claimed => (
+            "claim.actor_id IS NOT NULL \
+             AND status.semantic_category NOT IN ('completed', 'canceled')"
+                .to_owned(),
+            10,
+        ),
     };
     Ok(sqlx::query_as::<_, TaskLine>(&format!(
         r#"

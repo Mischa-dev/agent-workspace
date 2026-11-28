@@ -53,7 +53,7 @@ mcp_servers:
   agent_workspace:
     url: "http://127.0.0.1:13101/api/v1/mcp"
     headers:
-      Authorization: "Bearer ${AGENT_WORKSPACE_MCP_TOKEN}"
+      Authorization: "Bearer ${AGENT_WORKSPACE_TOKEN}"
     enabled: true
     timeout: 120
     connect_timeout: 30

@@ -18,6 +18,8 @@ export type Envelope<T> =
   | { outcome: 'ok'; value: T; requestId?: string; replayed?: boolean; replaySafe?: boolean; preview?: boolean }
   | OpError
 
+export type About = { id: string; kind: string }
+
 export type AcceptanceCriterionProjection = { completed: boolean; id: string; position: number; text: string }
 
 export type AccountLine = { accountId: string; bankedResets?: number | null; connected: boolean; harness: string; name: string; readyTasks: number; windows: WindowLine[] }
@@ -150,7 +152,7 @@ export type ConversationFile = { contentType: string; createdAt: string; height?
 
 export type ConversationMember = { displayName: string; handle: string; id: string; kind: string; manager: boolean }
 
-export type ConversationSummary = { id: string; kind: string; lastMessage?: LastMessage | null; members?: string | null; muted?: boolean; name: string; outcome?: string | null; parentId?: string | null; parentName?: string | null; projectId: string; projectName: string; status?: string | null; unreadCount: number; url: string }
+export type ConversationSummary = { about?: About | null; id: string; kind: string; lastMessage?: LastMessage | null; members?: string | null; muted?: boolean; name: string; outcome?: string | null; parentId?: string | null; parentName?: string | null; projectId: string; projectName: string; status?: string | null; unreadCount: number; url: string }
 
 export type ConversationTab = { id: string; kind: string; position: number; title: string }
 

@@ -413,7 +413,11 @@ async fn the_agent_guides_are_public_and_current() {
     };
     for (path, needle) in [
         ("/llms.txt", "/mcp-tools.md"),
-        ("/mcp-tools.md", "### `skill_get`"),
+        // The reference opens on an index of every tool; one tool, or a
+        // group of them, is a page with its arguments.
+        ("/mcp-tools.md", "- `skill_get`"),
+        ("/mcp-tools.md?tool=skill_get", "### `skill_get`"),
+        ("/mcp-tools.md?all=1", "### `skill_get`"),
     ] {
         let response = setup
             .app

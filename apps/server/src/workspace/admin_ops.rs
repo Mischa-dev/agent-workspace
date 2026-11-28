@@ -304,7 +304,7 @@ tool_op!(ProjectTemplateList {
     title: "List space templates",
     description: "The workspace's space templates (name a space in it): each one's workflow, \
         how many labels, settings and task templates it sets up, and its channels. Start a \
-        space from one with project_create's template.",
+        space from one with space_create (templateId).",
     emits: [],
     input: project_template_tools::ProjectTemplateListArguments,
     output: project_template_tools::ProjectTemplateListValue,

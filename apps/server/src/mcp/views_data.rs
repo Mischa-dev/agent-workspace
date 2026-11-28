@@ -63,7 +63,6 @@ fn to_value(value: impl Serialize) -> Result<Value, AppError> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct MyWorkArguments {
     /// Only this project (ID, link or key). Leave it out for all of yours.
-    /// The MCP middleware scopes the call to it.
     #[allow(dead_code)]
     pub project_id: Option<String>,
 }

@@ -22,7 +22,19 @@ use crate::{error::AppError, ops::OpError};
 pub struct Context {
     pub reply_request_id: Option<Uuid>,
     pub run_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "event_id")]
     pub event_id: Option<Uuid>,
+}
+
+/// An event's id as `event_list` gives it, or as a delivery writes it
+/// (`evt_<id>`).
+fn event_id<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Uuid>, D::Error> {
+    let Some(text) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Uuid::parse_str(text.strip_prefix("evt_").unwrap_or(&text))
+        .map(Some)
+        .map_err(serde::de::Error::custom)
 }
 
 const SHAPE: &str = "context names one of replyRequestId, runId or eventId, by id.";
@@ -46,8 +58,7 @@ pub fn schema() -> Value {
             },
             "eventId": {
                 "type": "string",
-                "format": "uuid",
-                "description": "An event you were shown.",
+                "description": "An event you were shown, by its id (a delivery's evt_ id works too).",
             },
         },
         "additionalProperties": false,
@@ -178,4 +189,25 @@ pub async fn acting_for_request(
     }
     let _ = connection.commit().await;
     acting
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Context;
+
+    #[test]
+    fn an_event_is_named_by_its_id_or_as_a_delivery_writes_it() {
+        let id = uuid::Uuid::now_v7();
+        for written in [id.to_string(), format!("evt_{id}")] {
+            let context: Context =
+                serde_json::from_value(serde_json::json!({ "eventId": written })).expect("context");
+            assert_eq!(context.event_id, Some(id));
+        }
+        let none: Context = serde_json::from_value(serde_json::json!({})).expect("context");
+        assert_eq!(none.event_id, None);
+        assert!(
+            serde_json::from_value::<Context>(serde_json::json!({ "eventId": "evt_nope" }))
+                .is_err()
+        );
+    }
 }

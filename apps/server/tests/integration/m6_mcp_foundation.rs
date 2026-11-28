@@ -1077,7 +1077,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     )
     .expect("guide UTF-8");
     assert!(guide.contains("url = \"http://127.0.0.1:3100/api/v1/mcp\""));
-    assert!(guide.contains("${AGENT_WORKSPACE_MCP_TOKEN}"));
+    assert!(guide.contains("${AGENT_WORKSPACE_TOKEN}"));
     assert!(!guide.contains("{origin}"));
 
     let redirect_uri = "http://127.0.0.1:45678/callback";

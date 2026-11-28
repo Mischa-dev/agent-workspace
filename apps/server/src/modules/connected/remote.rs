@@ -360,7 +360,11 @@ pub(crate) async fn call(
     let state = call.state;
     let workspace = call.ctx.workspace_id;
     let caller = call.ctx.caller.clone();
-    let not_found = || OpError::not_found("That connected module operation");
+    // Any name shaped like a declared operation's lands here, a mistyped
+    // tool name among them, so the answer names the tools nearest it.
+    let not_found = || OpError::Missing {
+        message: crate::mcp::no_such_tool(name).into(),
+    };
     // Read what's needed, check access and reveal the secret, then let the
     // connection go before the module is called.
     let (install, spec, secret) = crate::db::scoped_one(&state.pool, async |connection| {

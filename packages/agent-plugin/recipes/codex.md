@@ -5,10 +5,10 @@ order: 20
 ---
 
 1. Save the token where only you can read it, for example as
-   `AGENT_WORKSPACE_MCP_TOKEN` in the environment Codex starts in:
+   `AGENT_WORKSPACE_TOKEN` in the environment Codex starts in:
 
 ```bash
-export AGENT_WORKSPACE_MCP_TOKEN='{token}'
+export AGENT_WORKSPACE_TOKEN='{token}'
 ```
 
 2. Add this to `~/.codex/config.toml`, then restart Codex:
@@ -16,7 +16,7 @@ export AGENT_WORKSPACE_MCP_TOKEN='{token}'
 ```toml
 [mcp_servers.agent_workspace]
 url = "{mcp}"
-bearer_token_env_var = "AGENT_WORKSPACE_MCP_TOKEN"
+bearer_token_env_var = "AGENT_WORKSPACE_TOKEN"
 ```
 
 To add the skills too, download `{origin}/agent-plugin.zip`, unzip it and
