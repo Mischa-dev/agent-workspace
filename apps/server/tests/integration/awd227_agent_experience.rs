@@ -13,7 +13,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::support::{
-    app::{mcp, tool},
+    app::{EVERY_TOOL, mcp, mcp_at, next_request_id, tool},
     callers::Agent,
     world::WorldBuilder,
 };
@@ -260,6 +260,167 @@ async fn lists_show_what_an_agent_can_act_on() {
     }
     let briefing = ok(app, rook, "briefing_get", json!({})).await;
     assert_eq!(claims(&briefing), 0, "{briefing}");
+}
+
+/// The tools a connection at `address` is sent.
+async fn listed_at(app: &axum::Router, agent: &Agent, address: &str) -> Vec<Value> {
+    let response = mcp_at(
+        app,
+        address,
+        &agent.token,
+        Some(&agent.session),
+        json!({ "jsonrpc": "2.0", "id": next_request_id(), "method": "tools/list" }),
+    )
+    .await;
+    let bytes = to_bytes(response.into_body(), 4_000_000)
+        .await
+        .expect("body");
+    let text = String::from_utf8(bytes.to_vec()).expect("UTF-8");
+    let json = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or(&text);
+    let value: Value = serde_json::from_str(json).unwrap_or_else(|_| panic!("MCP JSON: {text}"));
+    value["result"]["tools"]
+        .as_array()
+        .cloned()
+        .unwrap_or_else(|| panic!("no tools: {value}"))
+}
+
+fn names(tools: &[Value]) -> Vec<&str> {
+    tools
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect()
+}
+
+/// A connection is sent a list it can hold, and loses nothing by it: the
+/// rest is found, run through `tool_run` as the same call (a project's key
+/// still names it, the caller's role there still decides), and callable by
+/// name.
+#[tokio::test]
+async fn a_connection_is_sent_the_short_list_and_reaches_every_tool() {
+    let Some(world) = WorldBuilder::default()
+        .project("AX")
+        .agent("rook", "member")
+        .agent("pawn", "viewer")
+        .build("awd227_tool_list")
+        .await
+    else {
+        return;
+    };
+    let app = &world.app;
+    let project = world.project("AX").to_owned();
+    let rook = &world.agents["rook"];
+    let pawn = &world.agents["pawn"];
+
+    let short = listed_at(app, rook, "/api/v1/mcp").await;
+    let every = listed_at(app, rook, EVERY_TOOL).await;
+    let (short_names, every_names) = (names(&short), names(&every));
+    for name in [
+        "briefing_get",
+        "task_list",
+        "message_send",
+        "tool_search",
+        "tool_run",
+    ] {
+        assert!(short_names.contains(&name), "{name}: {short_names:?}");
+    }
+    assert!(short.len() <= 64, "{} tools", short.len());
+    assert!(
+        short.len() * 3 < every.len(),
+        "{} of {}",
+        short.len(),
+        every.len()
+    );
+    let bytes = serde_json::to_string(&short).expect("JSON").len();
+    assert!(bytes <= 150_000, "the short list is {bytes} bytes");
+    assert!(short.iter().all(|tool| tool.get("outputSchema").is_none()));
+    // Nothing is in the short list that the whole one doesn't hold, but
+    // the two that reach the rest.
+    for name in &short_names {
+        assert!(
+            every_names.contains(name) || ["tool_search", "tool_run"].contains(name),
+            "{name}"
+        );
+    }
+    assert!(!short_names.contains(&"label_create") && every_names.contains(&"label_create"));
+
+    // Found by words, with what it takes.
+    let found = raw(app, rook, "tool_search", json!({"query": "create label"})).await;
+    assert_eq!(found["outcome"], "ok", "{found}");
+    let label_create = found["value"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "label_create")
+        .unwrap_or_else(|| panic!("label_create: {found}"));
+    assert_eq!(label_create["inList"], false);
+    assert!(label_create["arguments"]["properties"]["name"].is_object());
+
+    // Run by name: the project by its key, as a direct call takes it, and
+    // the tool's own `name` argument beside the wrapper's.
+    let made = raw(
+        app,
+        rook,
+        "tool_run",
+        json!({
+            "name": "label_create",
+            "arguments": {
+                "projectId": "AX",
+                "name": "importer",
+                "clientRequestId": Uuid::now_v7().to_string(),
+            },
+        }),
+    )
+    .await;
+    assert_eq!(made["outcome"], "ok", "{made}");
+    // A hand-written tool the same way, and a tool outside the short list
+    // by its own name.
+    let listed = raw(
+        app,
+        rook,
+        "tool_run",
+        json!({"name": "conversation_list", "arguments": {"projectId": "AX"}}),
+    )
+    .await;
+    assert_eq!(listed["outcome"], "ok", "{listed}");
+    let labels = ok(app, rook, "label_list", json!({"projectId": project})).await;
+    assert!(labels.to_string().contains("importer"), "{labels}");
+
+    // What a run can't become says what to fix.
+    let unnamed = raw(app, rook, "tool_run", json!({"arguments": {}})).await;
+    assert_eq!(unnamed["outcome"], "invalid_request", "{unnamed}");
+    assert_eq!(unnamed["field"], "name", "{unnamed}");
+    let misnamed = raw(app, rook, "tool_run", json!({"name": "labels_create"})).await;
+    assert_eq!(misnamed["outcome"], "not_found", "{misnamed}");
+    assert!(
+        misnamed["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("label_create")),
+        "{misnamed}"
+    );
+
+    // The roles decide, as for a direct call: a viewer of the project
+    // can't make a label there by running the tool through `tool_run`.
+    let refused = raw(
+        app,
+        pawn,
+        "tool_run",
+        json!({
+            "name": "label_create",
+            "arguments": {
+                "projectId": "AX",
+                "name": "nope",
+                "clientRequestId": Uuid::now_v7().to_string(),
+            },
+        }),
+    )
+    .await;
+    assert_eq!(refused["outcome"], "permission_denied", "{refused}");
+    let labels = ok(app, rook, "label_list", json!({"projectId": project})).await;
+    assert!(!labels.to_string().contains("nope"), "{labels}");
 }
 
 /// The answer holds times, and each is RFC 3339.

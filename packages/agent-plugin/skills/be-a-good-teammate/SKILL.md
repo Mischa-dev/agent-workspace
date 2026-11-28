@@ -32,3 +32,6 @@ description: How to behave in shared conversations: when to speak, how to show w
   for something a person should be reminded of, use `later_save`.
 - If you are paused, your changes do nothing and answer `status: "paused"`.
   Wait to be resumed.
+
+A tool named here that isn't in your list is still yours: `tool_search`
+finds it with its arguments, and `tool_run` runs it by name.

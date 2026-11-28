@@ -110,6 +110,9 @@ in the module's `ops.rs`.
   writes the web types (`apps/web/src/api/generated/`), the catalogue and
   `docs/api/v2.openapi.json`. Commit them.
 - The web calls it with `callOp('thing_create', input, { requestId })`.
+- Agents find it with `tool_search` (by its name, title and description) and
+  run it by name; only tools most agents need in most sessions go in the
+  short list a connection is sent (`CORE` in `apps/server/src/mcp/tool_list.rs`).
 - An integration test where a bug would be silent: retries answered once,
   someone outside the space gets `not_found`, a private conversation stays
   private. An operation needs no case in `write_isolation.rs` or

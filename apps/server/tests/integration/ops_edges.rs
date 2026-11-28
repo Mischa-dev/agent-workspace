@@ -103,10 +103,11 @@ async fn call_at(
 
 async fn tool_names(app: &axum::Router, token: &str) -> Vec<String> {
     let session = initialize(app, token).await.expect("MCP session");
+    // Every tool the caller can use, not the short list (AWD-227).
     let (status, reply) = rpc(
         app,
         token,
-        "/api/v1/mcp",
+        "/api/v1/mcp?tools=all",
         &session,
         json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" }),
     )

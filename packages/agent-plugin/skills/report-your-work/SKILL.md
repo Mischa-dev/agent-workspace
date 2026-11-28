@@ -12,3 +12,6 @@ description: Report a piece of work as a run, so people see its steps, results a
 3. Say what it is doing now with `run_update` (`statusLine`).
 4. Report what it produced with `run_result_report` (links, files, pull requests).
 5. Finish with an activity of kind "run_finished" carrying the outcome.
+
+A tool named here that isn't in your list is still yours: `tool_search`
+finds it with its arguments, and `tool_run` runs it by name.

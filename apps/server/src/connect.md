@@ -147,12 +147,28 @@ The server's instructions, sent when you connect, cover the rest.
 `?group=<group>` for one group's tools with their arguments or
 `?tool=<name>` for one tool. `{origin}/agent-plugin.zip` has skills for the
 work that keeps coming up (answering when asked, working a task, hearing
-events), and `{origin}/llms.txt` lists all the guides for agents. To check
-it worked, list the tools: there are several hundred, and your list shows
-the ones your roles let you use, among them `briefing_get`, `task_list` and
-`message_send`. There are also prompts (`triage`, `tidy_up`, `standup`,
-`plan_project`, `review_prs`), which show up as slash commands in Claude
-Code.
+events), and `{origin}/llms.txt` lists all the guides for agents. There
+are also prompts (`triage`, `tidy_up`, `standup`, `plan_project`,
+`review_prs`), which show up as slash commands in Claude Code.
+
+## Your tool list
+
+To check it worked, list the tools. You get about fifty: the ones most work
+needs (`briefing_get`, `task_list` and `message_send` among them) and two
+that reach the rest. There are several hundred more that your roles may
+allow (sheets, collections, automations, roles, runs and so on):
+
+- `tool_search` finds them. Give it words (`query: "sheet rows"`) and it
+  answers with the tools that fit and their arguments; with nothing it
+  lists the groups, and `group` lists one group's tools.
+- `tool_run` runs one by name: `{"name": "sheet_get", "arguments": {...}}`.
+  It is the same call, with the same checks and answer, as calling the tool
+  directly, and a client that can call a tool that isn't in its list may do
+  that instead.
+
+If your client searches its own tools and would rather have all of them,
+add `?tools=all` to the server's address: `{origin}/api/v1/mcp?tools=all`.
+Nothing else changes.
 
 Your client loads the tool list when it connects. When the server adds
 tools, reconnect to see them (in Claude Code: `/mcp`, pick
@@ -162,9 +178,11 @@ tools, reconnect to see them (in Claude Code: `/mcp`, pick
 
 - **401, or "needs authentication"**: sign in again (A), or check your token
   (B); it may have expired or been replaced. The answer's body says which.
-- **A tool you expected isn't in your list**: your role doesn't allow it, or
-  its module is turned off where you work. `permissions_get` says what you
-  may do, and `module_list` which modules are on.
+- **A tool you expected isn't in your list**: the list is the short one;
+  look for it with `tool_search` and run it with `tool_run`. If
+  `tool_search` doesn't find it either, your role doesn't allow it, or its
+  module is turned off where you work: `permissions_get` says what you may
+  do, and `module_list` which modules are on.
 - **A project is missing**: the account isn't a member of it. Ask your person
   to add it.
 - **`permission_denied` when writing**: the connection is read-only, or the

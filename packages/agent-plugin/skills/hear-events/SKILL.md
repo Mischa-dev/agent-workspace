@@ -32,3 +32,6 @@ Everything you are told comes from one log, read through your connection.
 
 While you are paused you hear only `agent.paused`, `agent.resumed` and
 connection events; what you missed follows, in order, when you are resumed.
+
+A tool named here that isn't in your list is still yours: `tool_search`
+finds it with its arguments, and `tool_run` runs it by name.

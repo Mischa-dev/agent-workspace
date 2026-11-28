@@ -380,12 +380,38 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     // No exact tool count, so branches that each add a tool merge in either
     // order. Every tool must instead describe itself and carry valid schemas.
     // See docs/plans/mcp-tools.md for the tool list.
-    assert_tools_are_well_formed(
-        tools
-            .pointer("/result/tools")
-            .and_then(Value::as_array)
-            .expect("tool list"),
+    let short = tools
+        .pointer("/result/tools")
+        .and_then(Value::as_array)
+        .expect("tool list");
+    assert_tools_are_well_formed(short);
+    // That was the list a connection is sent: the core tools and the two
+    // that find and run the rest (AWD-227). One that asks is sent them all.
+    let every = protocol_json(
+        mcp_request_at(
+            &application,
+            "/api/v1/mcp?tools=all",
+            Some(&token),
+            Some(&session_id),
+            &json!({"jsonrpc":"2.0","id":22,"method":"tools/list","params":{}}),
+        )
+        .await,
+    )
+    .await;
+    let every = every
+        .pointer("/result/tools")
+        .and_then(Value::as_array)
+        .expect("every tool");
+    assert_tools_are_well_formed(every);
+    let named = |tools: &[Value], name: &str| tools.iter().any(|tool| tool["name"] == name);
+    assert!(
+        short.len() < every.len() / 2,
+        "{} of {}",
+        short.len(),
+        every.len()
     );
+    assert!(named(short, "tool_search") && named(short, "tool_run"));
+    assert!(!named(short, "label_create") && named(every, "label_create"));
     assert_eq!(
         project_tool.pointer("/annotations/readOnlyHint"),
         Some(&json!(true))
@@ -1773,9 +1799,19 @@ async fn mcp_request(
     session_id: Option<&str>,
     payload: &Value,
 ) -> axum::response::Response {
+    mcp_request_at(application, MCP_PATH, token, session_id, payload).await
+}
+
+async fn mcp_request_at(
+    application: &axum::Router,
+    address: &str,
+    token: Option<&str>,
+    session_id: Option<&str>,
+    payload: &Value,
+) -> axum::response::Response {
     let mut builder = Request::builder()
         .method("POST")
-        .uri(MCP_PATH)
+        .uri(address)
         .header(header::HOST, "127.0.0.1")
         .header(header::ACCEPT, "application/json, text/event-stream")
         .header(header::CONTENT_TYPE, "application/json");

@@ -85,6 +85,12 @@ Writes set `read_only_hint = false` plus `destructive_hint` and
 to `SERVER_INSTRUCTIONS`. Name its group in `public_api::tag_for` if its noun
 is new; `/mcp-tools.md` and the OpenAPI document pick it up from there.
 
+A connection is sent a short list (`CORE` in `mcp/tool_list.rs`) and finds
+every other tool with `tool_search`, so a new tool needs nothing to be
+reachable: its name, title and description are what a search matches. Add
+it to `CORE` only when most agents need it in most sessions; a test holds
+that list's size.
+
 ## 4. Tests
 
 - Every read-only tool needs a two-workspace isolation case:
