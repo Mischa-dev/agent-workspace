@@ -53,7 +53,7 @@ export function InitiativesPage() {
       {data && initiatives.length === 0 ? (
         <EmptyState
           action={
-            <Button onClick={() => setStarting(true)} variant="primary">
+            <Button onClick={() => setStarting(true)}>
               Start an initiative
             </Button>
           }

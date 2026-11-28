@@ -878,6 +878,8 @@ button.aw-sidebar__title[aria-expanded="true"] {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  /* As tall as a button, so what's under the header sits at one height with or without actions. */
+  min-height: var(--size-control);
   margin: 0;
   font: var(--t-headline);
   letter-spacing: var(--tracking-tight);
@@ -915,6 +917,17 @@ button.aw-sidebar__title[aria-expanded="true"] {
   gap: var(--space-3);
   padding: var(--space-6) 0;
   border-top: 1px solid var(--content-border);
+}
+
+/* A switch straight under the header keeps a gap above the list it filters. */
+.aw-page > .aw-seg {
+  margin-bottom: var(--space-3);
+}
+
+/* The first section follows the header's own gap: no rule between a title and what it titles. */
+.aw-pagehead + .aw-pagesection {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .aw-pagesection__head {
@@ -1336,6 +1349,11 @@ button.aw-sidebar__title[aria-expanded="true"] {
     justify-content: flex-start;
     width: 100%;
     padding-left: 44px;
+  }
+
+  /* With no icon or avatar to step past, the actions line up with the title. */
+  .aw-row:not(.aw-row--link, :has(> .aw-row__lead)) .aw-row__actions {
+    padding-left: 0;
   }
 }
 

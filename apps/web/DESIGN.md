@@ -136,7 +136,8 @@ Phones (860px and below): the rail and sidebar open together as one drawer from
 the menu button, and it stays open when you pick a Project or Messages so the
 next tap chooses a channel. Conversation headers carry that button (a thread
 shows a back arrow to its channel instead); other pages get a thin bar with it
-and the page's name. Details open as a drawer on the right when the page's own
+and the name of the space you're in (the project, Home, Messages, Settings):
+the page's own header names the page, so the bar never repeats it. Details open as a drawer on the right when the page's own
 toggle is pressed. Swipe right to open the drawer, left to close it. Touch
 screens get 44px controls and menu items (40px buttons), no tooltips or
 hover-only controls, 16px fields (iOS zooms into smaller ones), and a tap on a
@@ -168,8 +169,14 @@ Toolbars on phones keep one row (search, Filter and a View options button that
 opens a sheet with the rest), and list rows go to two lines: the title, then
 the key and status.
 
-Project settings are tabs (`PageTabs`, addressed by
-`?tab=`), so each part is one short page. A task reads like a document: the
+Settings are one area with its own navigation in three groups (Account,
+Workspace, Project). A group's name opens and closes it and says which
+workspace or project it is about; the group you're in starts open and the
+others closed, so the list fits a window. A settings page's header shows the
+icon its navigation row shows (`PageIconContext`). A page header's title is as
+tall as a button, so tabs and lists under it sit at the same height whether
+or not the page has actions; the first section under a header has no rule
+above it. A task reads like a document: the
 title and description are edited in place, a properties panel sits on the right
 (under the title below 1100px), and a save bar appears at the bottom only when
 there are unsaved edits.
@@ -181,7 +188,7 @@ The core set, with what each one is for. Their variants and states are all on
 
 | Component | Variants and sizes | States | Notes |
 | --- | --- | --- | --- |
-| `Button`, `ButtonLink` | primary, secondary, ghost, danger; sm 28, md 32, lg 40 (36/40/44 on touch) | hover, pressed, focus, disabled (grey in every variant), busy (keeps its color, shows a spinner) | One primary per view. Ghost in rows, toolbars and section headers. Danger only to confirm what can't be undone. Labels are verbs. |
+| `Button`, `ButtonLink` | primary, secondary, ghost, danger; sm 28, md 32, lg 40 (36/40/44 on touch) | hover, pressed, focus, disabled (grey in every variant), busy (keeps its color, shows a spinner) | One primary per view. An empty state's button is secondary when the header already has the primary. Ghost in rows, toolbars and section headers. Danger only to confirm what can't be undone. Labels are verbs. |
 | `IconButton` | sm, md; `pressed` | hover, pressed, expanded, focus, disabled | `label` is its name and tooltip. |
 | `TextField`, `TextArea`, `SelectField` | 40px; `compact` 32px for toolbars; `prefix`, `mono` | focus, invalid (`error` replaces `hint`), disabled | Always a visible label, or an `aria-label` in a toolbar. |
 | `Checkbox`, `Switch`, `SegmentedControl` | — | checked, focus, disabled | Checkbox saves with a form; Switch applies at once; SegmentedControl switches views (arrow keys move). |

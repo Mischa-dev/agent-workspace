@@ -1,7 +1,8 @@
-import type { ComponentProps, ReactNode } from 'react'
+import { useContext, type ComponentProps, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { Icon, type IconName } from './icons'
+import { PageIconContext } from './pageIcon'
 
 /**
  * The top of every page: an icon tile (or a mark), the title and actions on
@@ -24,14 +25,15 @@ export function PageHeader({
   mark?: ReactNode
   title: string
 }) {
+  const shown = useContext(PageIconContext) ?? icon
   return (
     <header className="aw-pagehead">
       <div className="aw-pagehead__text">
         <h1 className="aw-pagehead__title" id="workspace-heading">
           {mark ??
-            (icon ? (
+            (shown ? (
               <span className="aw-pagehead__icon">
-                <Icon name={icon} size={20} />
+                <Icon name={shown} size={20} />
               </span>
             ) : null)}
           {title}

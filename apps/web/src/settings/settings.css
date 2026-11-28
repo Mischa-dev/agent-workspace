@@ -19,8 +19,10 @@
   position: sticky;
   top: 0;
   display: grid;
+  /* A long workspace or project name is cut, never widens the list. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: var(--space-5);
+  gap: var(--space-3);
   max-height: 100dvh;
   overflow-y: auto;
   padding: var(--space-8) var(--space-3) var(--space-8) var(--space-4);
@@ -28,14 +30,61 @@
 
 .aw-settings__group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
 }
 
 .aw-settings__grouplabel {
-  margin: 0 0 var(--space-1);
-  padding: 0 var(--space-2);
-  font: var(--t-caption);
+  margin: 0;
+  font: var(--t-label);
+}
+
+/* A group's name: it opens and closes the group, and says which workspace or project it's about. */
+.aw-settings__grouptoggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  width: 100%;
+  min-height: 32px;
+  padding: var(--space-1-5) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  color: var(--content-fg);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
+}
+
+.aw-settings__grouptoggle:hover {
+  background: var(--content-hover);
+}
+
+.aw-settings__grouptoggle > .aw-icon {
+  flex: none;
   color: var(--content-fg-muted);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.aw-settings__grouptoggle[aria-expanded='true'] > .aw-icon {
+  transform: rotate(90deg);
+}
+
+.aw-settings__groupabout {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-settings__groupbody:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
 }
 
 .aw-settings__links,
@@ -348,6 +397,20 @@
   gap: var(--space-2);
 }
 
+/* Two fields that go together (a server and its port, a name and its address), in even halves. */
+.aw-form__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: var(--space-4) var(--space-3);
+}
+
+@media (max-width: 560px) {
+  .aw-form__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .aw-token-expiry {
   display: flex;
   flex-wrap: wrap;
@@ -544,7 +607,8 @@
     border-left: 0;
   }
 
-  .aw-settings__link {
+  .aw-settings__link,
+  .aw-settings__grouptoggle {
     min-height: 44px;
   }
 
@@ -574,7 +638,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .aw-setting,
-  .aw-settings__link {
+  .aw-settings__link,
+  .aw-settings__grouptoggle,
+  .aw-settings__grouptoggle > .aw-icon {
     transition: none;
   }
 }

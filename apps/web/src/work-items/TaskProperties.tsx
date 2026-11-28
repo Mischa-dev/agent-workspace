@@ -168,7 +168,7 @@ export function TaskProperties({
             ) : (
               <>
                 <Icon name="unassigned" size={16} />
-                {rail ? 'Not handed to anyone' : 'Delegate'}
+                {rail ? 'No delegate' : 'Delegate'}
               </>
             ),
             !delegate,

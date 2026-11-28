@@ -53,11 +53,14 @@ export function SheetsListPage() {
       })
     }
   }
-  const newSheet = canEdit ? (
-    <Button icon="plus" onClick={() => setCreating(true)} variant="primary">
-      New sheet
-    </Button>
-  ) : null
+  // One primary button per view: the header's. The empty state offers the same step quietly.
+  const newButton = (variant?: 'primary') =>
+    canEdit ? (
+      <Button icon="plus" onClick={() => setCreating(true)} variant={variant}>
+        New sheet
+      </Button>
+    ) : null
+  const newSheet = newButton('primary')
 
   return (
     <>
@@ -88,7 +91,7 @@ export function SheetsListPage() {
         {sheets.isPending ? <ListSkeleton label="Loading sheets" rows={3} /> : null}
         {sheets.isError ? <ErrorState error={sheets.error} onRetry={() => void sheets.refetch()} title="Sheets didn’t load" /> : null}
         {sheets.isSuccess && visible.length === 0 ? (
-          <EmptyState action={shown === 'archived' ? undefined : newSheet} icon="table" title={shown === 'archived' ? 'No archived sheets' : 'No sheets yet'}>
+          <EmptyState action={shown === 'archived' ? undefined : newButton()} icon="table" title={shown === 'archived' ? 'No archived sheets' : 'No sheets yet'}>
             {shown === 'archived'
               ? 'Archived sheets show up here.'
               : 'A sheet is a spreadsheet for this project, with formulas worked out as you type. People and agents fill it in together.'}

@@ -26,11 +26,14 @@ export function DashboardsListPage() {
 
   const open = !project.data.archivedAt
   const { shared, own } = splitDashboards(list.data?.dashboards ?? [])
-  const newDashboard = open ? (
-    <Button icon="plus" onClick={() => setCreating(true)} variant="primary">
-      New dashboard
-    </Button>
-  ) : null
+  // One primary button per view: the header's. The empty state offers the same step quietly.
+  const newButton = (variant?: 'primary') =>
+    open ? (
+      <Button icon="plus" onClick={() => setCreating(true)} variant={variant}>
+        New dashboard
+      </Button>
+    ) : null
+  const newDashboard = newButton('primary')
   const actions = (
     <>
       <OutsideDataLink projectId={projectId} />
@@ -56,7 +59,7 @@ export function DashboardsListPage() {
       {list.isPending ? <ListSkeleton label="Loading dashboards" rows={3} /> : null}
       {list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} title="Dashboards didn’t load" /> : null}
       {list.isSuccess && shared.length + own.length === 0 ? (
-        <EmptyState action={newDashboard} icon="chart" title="No dashboards yet">
+        <EmptyState action={newButton()} icon="chart" title="No dashboards yet">
           A dashboard puts charts, counts and notes from this project’s collections on one page. Each tile reads the records live, as whoever looks at it can see them.
         </EmptyState>
       ) : null}

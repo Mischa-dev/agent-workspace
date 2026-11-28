@@ -137,7 +137,7 @@ export function WhiteboardsPage() {
           ) : (
             <EmptyState
               action={
-                <Button icon="plus" onClick={() => setCreating(true)} variant="primary">
+                <Button icon="plus" onClick={() => setCreating(true)}>
                   New whiteboard
                 </Button>
               }
