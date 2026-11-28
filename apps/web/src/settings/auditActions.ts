@@ -210,6 +210,32 @@ const PHRASES: Record<string, string> = {
   'project_membership.changed': 'changed a project membership',
   'project_membership.removed': 'removed someone from a project',
   'workspace.invitation.accept': 'joined the workspace',
+  'project.invitation.accept': 'joined a project',
+  'identity.bootstrap_admin': 'set up the first administrator',
+  'conversation.comments_opened': 'opened comments on something',
+  'task.commented': 'commented on a task',
+  'task.delegated': 'handed a task to an agent',
+  'comment.created': 'commented',
+  'message.created': 'sent a message',
+  'message.updated': 'edited a message',
+  'message.reacted': 'reacted to a message',
+  'message.mentioned': 'mentioned someone',
+  'page.commented': 'commented on a page',
+  'reply.requested': 'asked for a reply',
+  'automation.ran': 'ran an automation rule',
+  'doc.tree_changed': 'rearranged the docs',
+  'recurring.created': 'created a recurring task',
+  'recurring.updated': 'changed a recurring task',
+  'later.changed': 'changed their saved-for-later list',
+  'sidebar.changed': 'rearranged their sidebar',
+  'dm_rules.changed': 'changed who can message them',
+  'triage.rules_changed': 'changed the triage rules',
+  'space.member.changed': 'changed who’s in a space',
+  'workspace.member_changed': 'changed a workspace member',
+  'thing.share_changed': 'changed who something is shared with',
+  'run.cancel_requested': 'asked to stop a run',
+  'pull_request.requested': 'asked for a pull request',
+  'account.ref_changed': 'changed an agent’s outside reference',
 }
 
 /** What an audit event was about, in words: "task" for `work_item`. */
@@ -245,9 +271,25 @@ export function actionPhrase(action: string): string | null {
   return PHRASES[action] ?? PHRASES[action.replace('.mcp_', '.')] ?? null
 }
 
+/**
+ * Words for an event name that has no phrase of its own, read off its shape:
+ * `label.created` is "created a label", `thread.status_changed` is "changed
+ * a thread’s status". Null when the name doesn't end in what happened.
+ */
+export function derivedPhrase(action: string): string | null {
+  const [kind, ...rest] = action.replace('.mcp_', '.').split('.')
+  const words = rest.join('_').split('_').filter(Boolean)
+  const happened = words.pop()
+  if (!kind || !happened || !/ed$/.test(happened)) return null
+  const verb = happened === 'updated' ? 'changed' : happened
+  const thing = targetWords(kind)
+  const named = thing === 'workspace' ? 'the workspace' : thing.endsWith('s') ? thing : `${/^[aeio]/.test(thing) ? 'an' : 'a'} ${thing}`
+  return words.length ? `${verb} ${named}’s ${words.join(' ')}` : `${verb} ${named}`
+}
+
 /** "Signed in": an action on its own, starting with a capital. "Other change" for a code with no words yet. */
 export function actionSentence(action: string) {
-  const phrase = actionPhrase(action)
+  const phrase = actionPhrase(action) ?? derivedPhrase(action)
   if (!phrase) return 'Other change'
   return phrase.charAt(0).toUpperCase() + phrase.slice(1)
 }

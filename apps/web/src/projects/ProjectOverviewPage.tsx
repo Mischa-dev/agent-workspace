@@ -326,7 +326,7 @@ function Channels({ base, project }: { base: string; project: Project }) {
           <EmptyState
             action={
               canCreate ? (
-                <Button icon="plus" onClick={() => setCreating(true)} variant="primary">
+                <Button icon="plus" onClick={() => setCreating(true)}>
                   New channel
                 </Button>
               ) : null

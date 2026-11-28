@@ -4,6 +4,11 @@
   gap: var(--space-6);
 }
 
+/* The column's gap spaces the header; its own margin would double it. */
+.aw-runs > .aw-pagehead {
+  margin-bottom: 0;
+}
+
 .aw-runs__filters {
   display: flex;
   flex-wrap: wrap;
@@ -37,6 +42,12 @@
 
   .aw-runs__details .aw-dl__row:nth-child(n + 3) {
     border-top: 1px solid var(--content-border);
+  }
+
+  /* An odd row left on its own takes the whole line, so its rule isn't cut in half. */
+  .aw-runs__details .aw-dl__row:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(96px, 128px) minmax(0, 1fr);
   }
 }
 

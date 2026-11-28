@@ -125,7 +125,7 @@ export function ProjectsPage() {
             <EmptyState
               action={
                 canCreate ? (
-                  <ButtonLink icon="plus" to={here('/projects/new')} variant="primary">
+                  <ButtonLink icon="plus" to={here('/projects/new')}>
                     New project
                   </ButtonLink>
                 ) : null

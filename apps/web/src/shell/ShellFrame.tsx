@@ -1,13 +1,13 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 
+import { useWorkspace } from '../app/workspace'
 import type { RouteHandle } from '../app/routes'
 import type { SessionUser } from '../auth/session'
 import type { Project } from '../projects/types'
 import { useOptionalRealtime } from '../realtime/realtimeContext'
 import { syncThemeColor } from '../theme/themeColor'
 import { Banner, Icon } from '../ui'
-import { staticPageTitle } from './documentTitleModel'
 import { loadShellLazy } from './loadShellLazy'
 import { MenuButton } from './MenuButton'
 import { MOBILE_QUERY, ShellHeaderContext, isMobileWidth, useMobileWidth } from './mobileNavigation'
@@ -113,6 +113,7 @@ export function ShellFrame({
 }: ShellFrameProps) {
   useKeyboardViewport()
   const location = useLocation()
+  const workspace = useWorkspace()
   const navigation = useNavigationDrawer()
   const navOpen = navigation.open
   const setNavOpen = navigation.setOpen
@@ -353,7 +354,8 @@ export function ShellFrame({
           ) : null}
           {conversationLayout ? null : (
             <div className="aw-mobilebar">
-              <MenuButton label={project ? project.name : direct ? 'Messages' : staticPageTitle(location.pathname) || (home ? 'Home' : 'Agent Workspace')} />
+              {/* The bar names where you are (the space); the page's own header names the page. */}
+              <MenuButton label={project ? project.name : direct ? 'Messages' : home ? 'Home' : space === 'settings' ? 'Settings' : (workspace?.name ?? 'Agent Workspace')} />
             </div>
           )}
           {realtime?.connection === 'retrying' && (

@@ -9,7 +9,7 @@ import { useProject, useProjects } from '../projects/hooks'
 import { projectLocationHref } from '../projects/locations'
 import type { Project } from '../projects/types'
 import { useShellPage } from '../shell/shellStore'
-import { Button, ButtonLink, EmptyState, Icon, SettingsSkeleton } from '../ui'
+import { Button, ButtonLink, EmptyState, Icon, PageIconContext, SettingsSkeleton } from '../ui'
 import { useSettingsRegistry } from './api'
 import { isArchiving } from './archiving'
 import { accountSettingsHref, projectSettingsHref, workspaceSettingsHref } from './paths'
@@ -252,7 +252,10 @@ function PageBody({ entry, props }: { entry: SettingsPage; props: SettingsPagePr
   return (
     <div className="aw-page aw-page--settings aw-settings__page">
       <Suspense fallback={<SettingsSkeleton label={`Loading ${entry.label.toLocaleLowerCase()}`} />}>
-        <Page {...props} />
+        {/* The header shows the icon the navigation shows for this page. */}
+        <PageIconContext.Provider value={entry.icon}>
+          <Page {...props} />
+        </PageIconContext.Provider>
       </Suspense>
     </div>
   )
@@ -320,6 +323,26 @@ function SettingsNav({
   const [query, setQuery] = useState('')
   const workspaceId = useId()
   const projectId = useId()
+  const groupId = useId()
+  const navRef = useRef<HTMLElement>(null)
+  // Three groups and some forty pages don't fit a window: only the group
+  // you're in starts open, and the others open from their names.
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<SettingsGroup>>(() => new Set([currentGroup]))
+  const [shownGroup, setShownGroup] = useState(currentGroup)
+  if (shownGroup !== currentGroup) {
+    setShownGroup(currentGroup)
+    if (!openGroups.has(currentGroup)) setOpenGroups(new Set([...openGroups, currentGroup]))
+  }
+  const toggleGroup = (group: SettingsGroup) =>
+    setOpenGroups((current) => {
+      const next = new Set(current)
+      if (!next.delete(group)) next.add(group)
+      return next
+    })
+  // The page you're on is always in sight in the list, however you got there.
+  useEffect(() => {
+    navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [currentGroup, currentSection])
   // Where Projects is off, the spaces that remain are called spaces (W1.39).
   const spaceWord = contexts.workspace.modules?.moduleOn('projects') === false ? 'space' : 'project'
   const searching = query.trim().length > 0
@@ -342,20 +365,35 @@ function SettingsNav({
   const links = (group: SettingsGroup) =>
     clustersIn(group, contexts[group]).flatMap((cluster, at) => cluster.map((entry, index) => link(entry, at > 0 && index === 0)))
 
+  // A group's name opens and closes it; beside it, which workspace or project
+  // it's about, unless the open group's own picker already says so.
+  const groupHead = (group: SettingsGroup, label: string, about?: string) => (
+    <h2 className="aw-settings__grouplabel">
+      <button aria-controls={`${groupId}-${group}`} aria-expanded={openGroups.has(group)} className="aw-settings__grouptoggle" onClick={() => toggleGroup(group)} type="button">
+        <Icon name="chevron-right" size={14} />
+        <span>{label}</span>
+        {about ? <span className="aw-settings__groupabout">{about}</span> : null}
+      </button>
+    </h2>
+  )
+
   return (
-    <nav aria-label="Settings" className="aw-settings__nav" id="settings-nav">
+    <nav aria-label="Settings" className="aw-settings__nav" id="settings-nav" ref={navRef}>
       <SettingsSearch contexts={contexts} onQuery={setQuery} pickerProjectId={pickerProject?.id ?? null} query={query} />
       {!searching && (
         <>
           <div className="aw-settings__group">
-            <h2 className="aw-settings__grouplabel">{GROUP_LABELS.account}</h2>
-            <ul aria-label="Account settings" className="aw-settings__links">
-              {links('account')}
-            </ul>
+            {groupHead('account', GROUP_LABELS.account)}
+            <div hidden={!openGroups.has('account')} id={`${groupId}-account`}>
+              <ul aria-label="Account settings" className="aw-settings__links">
+                {links('account')}
+              </ul>
+            </div>
           </div>
           {workspace && (
             <div className="aw-settings__group">
-              <h2 className="aw-settings__grouplabel">{GROUP_LABELS.workspace}</h2>
+              {groupHead('workspace', GROUP_LABELS.workspace, openGroups.has('workspace') && session.organizations.length > 1 ? undefined : workspace.name)}
+              <div className="aw-settings__groupbody" hidden={!openGroups.has('workspace')} id={`${groupId}-workspace`}>
               {session.organizations.length > 1 && (
                 <div className="aw-settings__picker">
                   <label className="visually-hidden" htmlFor={workspaceId}>
@@ -374,11 +412,13 @@ function SettingsNav({
               <ul aria-label="Workspace settings" className="aw-settings__links">
                 {links('workspace')}
               </ul>
+              </div>
             </div>
           )}
           {projects.length > 0 && (
             <div className="aw-settings__group">
-              <h2 className="aw-settings__grouplabel">{spaceWord === 'project' ? GROUP_LABELS.project : 'Space settings'}</h2>
+              {groupHead('project', spaceWord === 'project' ? GROUP_LABELS.project : 'Space settings', openGroups.has('project') ? undefined : pickerProject?.name)}
+              <div className="aw-settings__groupbody" hidden={!openGroups.has('project')} id={`${groupId}-project`}>
               <div className="aw-settings__picker">
                 <label className="visually-hidden" htmlFor={projectId}>
                   {spaceWord === 'project' ? 'Project' : 'Space'}
@@ -401,6 +441,7 @@ function SettingsNav({
                   {links('project')}
                 </ul>
               )}
+              </div>
             </div>
           )}
         </>
