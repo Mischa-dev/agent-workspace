@@ -590,6 +590,12 @@ async fn consent(
     Ok(redirect_to_client(&redirect))
 }
 
+/// Whether `resource` names this server's MCP endpoint. A connection's
+/// address may carry a query (`?tools=all`); it is the same endpoint.
+fn names_endpoint(resource: &str, endpoint: &str) -> bool {
+    resource.split('?').next() == Some(endpoint)
+}
+
 async fn validate_authorize_request(
     state: &AppState,
     request: &AuthorizeRequest,
@@ -603,7 +609,7 @@ async fn validate_authorize_request(
     validate_code_challenge(&request.code_challenge)?;
     validate_redirect(&request.redirect_uri)?;
     if let Some(resource) = &request.resource
-        && resource != &format!("{}{MCP_PATH}", public_origin(state))
+        && !names_endpoint(resource, &format!("{}{MCP_PATH}", public_origin(state)))
     {
         return Err(OAuthError::invalid_request(
             "resource does not match this MCP endpoint",
@@ -2013,6 +2019,22 @@ mod tests {
         );
 
         assert_eq!(csrf_cookie(&config, &headers).as_deref(), Some("current"));
+    }
+
+    #[test]
+    fn a_resource_names_the_endpoint_with_or_without_a_query() {
+        let endpoint = "https://w.test/api/v1/mcp";
+        assert!(names_endpoint(endpoint, endpoint));
+        assert!(names_endpoint(
+            "https://w.test/api/v1/mcp?tools=all",
+            endpoint
+        ));
+        assert!(!names_endpoint("https://w.test/api/v1/mcp/other", endpoint));
+        assert!(!names_endpoint(
+            "https://w.test/api/v1/mcpx?tools=all",
+            endpoint
+        ));
+        assert!(!names_endpoint("https://other.test/api/v1/mcp", endpoint));
     }
 
     fn authorize_query(resources: &[&str]) -> String {

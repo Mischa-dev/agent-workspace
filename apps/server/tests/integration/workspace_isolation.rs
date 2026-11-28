@@ -3947,7 +3947,12 @@ pub(super) async fn mcp_post(
             .oneshot(
                 Request::builder()
                     .method("POST")
-                    .uri(MCP_PATH)
+                    // A list is every tool the caller can use (AWD-227).
+                    .uri(if payload["method"] == "tools/list" {
+                        "/api/v1/mcp?tools=all"
+                    } else {
+                        MCP_PATH
+                    })
                     .header(header::HOST, "127.0.0.1")
                     .header(header::AUTHORIZATION, format!("Bearer {token}"))
                     .header(header::ACCEPT, "application/json, text/event-stream")

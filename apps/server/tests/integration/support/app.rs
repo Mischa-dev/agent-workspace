@@ -334,10 +334,12 @@ pub(crate) async fn tool(
     content
 }
 
-/// The tools this caller's `tools/list` offers, as the server describes them.
+/// Every tool this caller can use, as the server describes them: the list
+/// a connection that asks for all of them is sent.
 pub(crate) async fn tools_list(app: &axum::Router, token: &str, session: &str) -> Vec<Value> {
-    let response = mcp(
+    let response = mcp_at(
         app,
+        EVERY_TOOL,
         token,
         Some(session),
         // Its own id: `tool` lists after every call, and two calls
@@ -554,15 +556,30 @@ fn conforms(root: &Value, schema: &Value, value: &Value, path: &str) -> Result<(
     Ok(())
 }
 
+/// The MCP server's address for a connection that asks for every tool,
+/// where the plain one is sent the core list (AWD-227).
+pub(crate) const EVERY_TOOL: &str = "/api/v1/mcp?tools=all";
+
 pub(crate) async fn mcp(
     app: &axum::Router,
     token: &str,
     session: Option<&str>,
     payload: Value,
 ) -> axum::response::Response {
+    mcp_at(app, MCP_PATH, token, session, payload).await
+}
+
+/// `mcp`, at the address given (`EVERY_TOOL`).
+pub(crate) async fn mcp_at(
+    app: &axum::Router,
+    address: &str,
+    token: &str,
+    session: Option<&str>,
+    payload: Value,
+) -> axum::response::Response {
     let mut request = Request::builder()
         .method("POST")
-        .uri(MCP_PATH)
+        .uri(address)
         .header(header::HOST, "127.0.0.1")
         .header(header::AUTHORIZATION, format!("Bearer {token}"))
         .header(header::ACCEPT, "application/json, text/event-stream")

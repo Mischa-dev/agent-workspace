@@ -13,6 +13,9 @@ Authorization: Bearer {token}
 
 - MCP server: `{mcp}`
 - Name it `agent-workspace`, or `agent_workspace` where hyphens aren't allowed.
+- The tool list is short on purpose: about fifty tools, with `tool_search`
+  and `tool_run` for the several hundred others. An app that searches its
+  own tools can ask for all of them with `{mcp}?tools=all`.
 
 **If it doesn't** (it calls functions, plain HTTP or a shell), every tool is
 also `POST {origin}/api/public/v1/<tool>` with a JSON body and the same

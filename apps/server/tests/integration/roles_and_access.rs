@@ -504,13 +504,15 @@ pub(super) async fn public_call(
     )
 }
 
+/// Every tool the caller can use, by name (the short list a connection is
+/// sent by default leaves most out, whatever its roles: AWD-227).
 pub(super) async fn listed_tools(app: &axum::Router, token: &str, session: &str) -> Vec<String> {
     let response = app
         .clone()
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/api/v1/mcp")
+                .uri(super::support::app::EVERY_TOOL)
                 .header(header::HOST, "127.0.0.1")
                 .header(header::AUTHORIZATION, format!("Bearer {token}"))
                 .header(header::ACCEPT, "application/json, text/event-stream")

@@ -54,7 +54,9 @@ pub const MAX_MODEL_CALLS: usize = 16;
 const MAX_TOOL_OUTPUT_CHARS: usize = 20_000;
 /// The most of the conversation the model is shown up front.
 const MAX_CONTEXT_CHARS: usize = 16_000;
-const MCP_PATH: &str = "/api/v1/mcp";
+/// Every tool the account can use is listed here, not the short list: the
+/// working set above is picked from them by name.
+const MCP_PATH: &str = "/api/v1/mcp?tools=all";
 const MCP_PROTOCOL: &str = "2025-06-18";
 
 /// What a start asks of the assistant.

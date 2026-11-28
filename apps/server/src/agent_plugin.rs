@@ -247,6 +247,7 @@ mod tests {
         let known: std::collections::BTreeSet<String> = crate::mcp::tool_catalog()
             .into_iter()
             .map(|tool| tool.name.to_string())
+            .chain(crate::mcp::LIST_TOOLS.map(str::to_owned))
             .collect();
         let mut count = 0;
         for (name, text) in skills() {
