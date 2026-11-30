@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f4f3ed">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./lab.css">
+  <script type="module" src="./lab.mjs"></script>
+  <title>Organization simulator · Agent Workspace</title>
+</head>
+<body>
+  <a class="skip" href="#work">Skip to tasks</a>
+  <main class="sheet">
+    <header class="intro">
+      <p class="product">Agent Workspace</p>
+      <h1>Organization simulator</h1>
+      <p>Give a simulated team a project. Follow its decisions one tick at a time, or run ahead to the next approval or outcome.</p>
+    </header>
+
+    <section aria-label="Simulation controls" class="controls">
+      <div class="settings">
+        <div>
+          <label for="scenario">Project scenario</label>
+          <select id="scenario" aria-describedby="scenario-description settings-note"></select>
+          <p class="description" id="scenario-description"></p>
+        </div>
+        <div>
+          <label for="organization">Organization</label>
+          <select id="organization" aria-describedby="organization-description settings-note"></select>
+          <p class="description" id="organization-description"></p>
+          <details class="roster">
+            <summary id="roster-title">Team roster</summary>
+            <div class="roster-editor">
+              <label for="actor">Team member</label>
+              <select id="actor"></select>
+              <fieldset>
+                <legend>Assignments this member can take</legend>
+                <div class="skills" id="skills"></div>
+                <label class="review-toggle"><input id="can-review" type="checkbox"> Can review a peer’s work</label>
+              </fieldset>
+              <div class="buttons">
+                <button id="apply-roster" type="button">Apply &amp; restart</button>
+                <button id="restore-roster" type="button" class="quiet">Restore preset</button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+      <div class="control-bar">
+        <div class="buttons">
+          <button class="primary" id="run" type="button">Run to decision</button>
+          <button id="step" type="button">Step one tick</button>
+          <button class="quiet" id="reset" type="button">Reset</button>
+        </div>
+        <p id="settings-note">Changing a selection starts a fresh run.</p>
+      </div>
+    </section>
+
+    <noscript>Enable JavaScript to run the local simulation.</noscript>
+    <section class="run-summary" aria-labelledby="status" aria-live="polite" aria-atomic="true">
+      <p class="tick" id="tick">Tick 0</p>
+      <div>
+        <h2 id="status">Loading simulation</h2>
+        <p id="reason"></p>
+      </div>
+    </section>
+    <section id="approval" aria-labelledby="approval-heading" hidden>
+      <div>
+        <h2 id="approval-heading" tabindex="-1">Approval request</h2>
+        <p id="question"></p>
+      </div>
+      <div class="buttons">
+        <button id="approve" class="primary" type="button">Approve</button>
+        <button id="decline" type="button">Decline</button>
+      </div>
+    </section>
+
+    <section id="work" aria-labelledby="tasks-heading">
+      <div class="section-heading">
+        <h2 id="tasks-heading">Task board</h2>
+        <span class="count" id="task-count"></span>
+      </div>
+      <p class="empty" id="empty-tasks">Step the simulation to see the planner break down the project.</p>
+      <div class="task-list" id="task-list"></div>
+    </section>
+
+    <section class="activity" aria-labelledby="trace-heading">
+      <div class="section-heading">
+        <h2 id="trace-heading">Decision log</h2>
+        <span class="count" id="event-count"></span>
+      </div>
+      <dl class="metrics" id="metrics"></dl>
+      <p class="empty" id="empty-log">Events appear here as the team works.</p>
+      <div class="log-window" id="log-window" role="region" aria-label="Chronological events" tabindex="0">
+        <ol class="log" id="log"></ol>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
