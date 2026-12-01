@@ -91,8 +91,9 @@ fn libpq_environment(database_url: &str) -> anyhow::Result<Vec<(&'static str, St
             "sslkey" => "PGSSLKEY",
             // libpq reads a key's passphrase only from a connection string,
             // never the environment, and the URL stays out of the command
-            // line: say so rather than fail later on a locked key.
-            "sslpassword" => anyhow::bail!(
+            // line: say so rather than fail later on a locked key. An empty
+            // one means no passphrase, so it's skipped like any other key.
+            "sslpassword" if !value.is_empty() => anyhow::bail!(
                 "backups can't use an encrypted client key (sslpassword): give the service an unencrypted key file only it can read"
             ),
             _ => continue,
@@ -1104,6 +1105,10 @@ mod tests {
         assert_eq!(environment["PGSSLROOTCERT"], "/etc/ca.pem");
         assert_eq!(environment["PGSSLCERT"], "/etc/client.pem");
         assert_eq!(environment["PGSSLKEY"], "/etc/client.key");
+        // A key's passphrase can't be passed on, so one is refused; an empty
+        // one means the key isn't encrypted.
+        assert!(libpq_environment("postgres://app@db/aw?sslkey=/k&sslpassword=x").is_err());
+        assert!(libpq_environment("postgres://app@db/aw?sslkey=/k&sslpassword=").is_ok());
         let command =
             pg_command("pg_dump", "postgres://user:secret@127.0.0.1/database").expect("command");
         assert!(
