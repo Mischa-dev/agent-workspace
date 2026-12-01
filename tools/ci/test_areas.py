@@ -144,7 +144,14 @@ class AreaValidationTests(unittest.TestCase):
         run = [c for c in tests if c.startswith("cargo-nextest nextest run")]
         self.assertEqual(len(run), 1, tests)
         self.assertIn(f"--archive-file {self.env['CI_NEXTEST_ARCHIVE']}", run[0])
-        self.assertIn("--partition slice:2/4", run[0])
+        # The slice's tests are listed and chosen by time (rust_shard.py),
+        # then run as one filter.
+        self.assertTrue(any(c.startswith("cargo-nextest nextest list ") for c in tests), tests)
+        self.assertTrue(
+            any(c.startswith("python3 -I tools/ci/rust_shard.py 2/4 tools/ci/rust-test-times.tsv") for c in tests),
+            tests,
+        )
+        self.assertIn("--extract-overwrite -E ", run[0])
         self.assertIn("--profile ci", run[0])
         self.assertTrue(any(c.startswith("createdb ") for c in tests), tests)
         for call in ("pnpm lint", "pnpm typecheck", "pnpm test", "pnpm build"):
