@@ -132,6 +132,10 @@ test('triages twenty tasks without the mouse, then undoes a change with ⌘Z', a
   await page.keyboard.type('In Progress')
   await page.keyboard.press('Enter')
   await expect.poll(statusOf).toBe('In Progress')
+  // ⌘Z is the picker's own while it is open (or still closing), so the
+  // view's undo waits for it to go: pressed before then, nothing happens.
+  await expect(page.getByPlaceholder('Status')).toHaveCount(0)
+  await expect(page.locator('.aw-popover, .aw-dialog-layer')).toHaveCount(0)
   await page.keyboard.press('ControlOrMeta+z')
   await expect(page.getByText(`Undone: Changed the status of ${first.key}`)).toBeVisible()
   await expect.poll(statusOf).toBe(accepted)

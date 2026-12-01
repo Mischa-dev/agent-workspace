@@ -106,7 +106,19 @@ async fn events_follow_access_when_read_and_dms_stay_private() {
     let start_rook = read(&world, rook, None).await["nextCursor"].clone();
     let start_mara = read(&world, mara, None).await["nextCursor"].clone();
 
-    // Rook asks to hear everything it can see, DMs included.
+    // Rook asks to hear everything it can see, DMs included, on the
+    // connection it reads through, which connection_list gives first. Its
+    // default connection was made in the same transaction; made earlier
+    // still, it stays second (by time and ids alone it came first about
+    // once in 150 runs, and this test failed).
+    sqlx::query(
+        "UPDATE agent_connections SET created_at = created_at - interval '1 minute' \
+         WHERE account_id = $1 AND source_connection_id IS NULL",
+    )
+    .bind(rook.actor)
+    .execute(world.pool())
+    .await
+    .expect("an older default connection");
     let (_, connections) = rook
         .call(
             &world.app,
@@ -116,6 +128,10 @@ async fn events_follow_access_when_read_and_dms_stay_private() {
             },
         )
         .await;
+    assert_eq!(
+        connections["value"]["connections"][0]["forCredential"], true,
+        "{connections}"
+    );
     let rook_connection = connections["value"]["connections"][0]["id"].clone();
     let (_, widened) = rook
         .call(
@@ -697,6 +713,13 @@ async fn a_webhook_an_app_set_up_stops_when_the_app_is_disconnected() {
     agent_workspace_server::jobs::run_due(&state, &registry, &options)
         .await
         .expect("run jobs");
+    // The app reads through the person's default connection, so that one is
+    // listed first, even behind an older webhook.
+    sqlx::query("UPDATE agent_connections SET created_at = now() - interval '1 day' WHERE id = $1")
+        .bind(connection)
+        .execute(world.pool())
+        .await
+        .expect("an older webhook");
     let (_, listed) = laptop
         .call(
             &world.app,
@@ -713,6 +736,10 @@ async fn a_webhook_an_app_set_up_stops_when_the_app_is_disconnected() {
         .find(|item| item["id"] == connection.to_string())
         .expect("the hook")
         .clone();
+    assert_eq!(
+        listed["value"]["connections"][0]["isDefault"], true,
+        "{listed}"
+    );
     assert_eq!(hook["lastTest"]["ok"], true, "{hook}");
     assert_eq!(hook["lastTest"]["status"], 204, "{hook}");
     let before = received.lock().expect("lock").len();
