@@ -2581,7 +2581,7 @@ async fn authenticate_mcp(
                 }
             }
             if request.method() == http::Method::POST {
-                let (parts, body) = request.into_parts();
+                let (mut parts, body) = request.into_parts();
                 let bytes = match axum::body::to_bytes(body, MAX_MCP_BODY_BYTES).await {
                     Ok(bytes) => bytes,
                     Err(_) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
@@ -2597,6 +2597,12 @@ async fn authenticate_mcp(
                     // AWD-227: `tool_run` becomes the call it names, here, so
                     // everything after treats it as that call.
                     let unwrapped = tool_list::unwrap_run(body);
+                    if unwrapped {
+                        // AWD-233: on the stateless revision the client also
+                        // names the tool in `Mcp-Name`, which the transport
+                        // checks against the body; it named `tool_run`.
+                        tool_list::rename_header(&mut parts.headers, body);
+                    }
                     // People name projects and tasks by key ("AWD", "AWD-12");
                     // tools take IDs.
                     let tool = body["params"]["name"]

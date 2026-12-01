@@ -893,7 +893,10 @@ async fn delete_in_scope(
     // The accounts it owned leave every workspace they joined, which
     // reaches past this workspace's scope.
     let own_scope = tenancy::widen_to_system(&mut *connection, "workspace.delete").await?;
-    let retired_accounts = retire_owned_accounts(connection, workspace).await?;
+    let (retired_accounts, left) = retire_owned_accounts(connection, workspace).await?;
+    // R39: whoever manages members where they worked is told they left.
+    tell_workspaces_they_left(&mut transaction, &left).await?;
+    let connection = &mut *transaction;
     tenancy::restore(&mut *connection, &own_scope).await?;
     sqlx::query(
         "UPDATE users SET default_organization_id = NULL, updated_at = now() \
@@ -1002,10 +1005,13 @@ async fn remove_bytes(state: &AppState, workspace: Uuid) -> Result<(), AppError>
 /// Retire the agent and app accounts the workspace owns: disabled, with no
 /// owner, their credentials revoked and their memberships everywhere
 /// ended. People own themselves, so this never touches a person.
+///
+/// Also returns, for each retired account, the other workspaces it was an
+/// enabled member of, as `(workspace, account)` pairs.
 async fn retire_owned_accounts(
     connection: &mut PgConnection,
     workspace: Uuid,
-) -> Result<Vec<Uuid>, AppError> {
+) -> Result<(Vec<Uuid>, Vec<(Uuid, Uuid)>), AppError> {
     let owned = sqlx::query_scalar::<_, Uuid>(
         r#"
         UPDATE actors
@@ -1018,8 +1024,17 @@ async fn retire_owned_accounts(
     .fetch_all(&mut *connection)
     .await?;
     if owned.is_empty() {
-        return Ok(owned);
+        return Ok((owned, Vec::new()));
     }
+    let left = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT organization_id, actor_id FROM organization_memberships \
+         WHERE actor_id = ANY($1) AND enabled AND organization_id <> $2 \
+         ORDER BY organization_id, actor_id",
+    )
+    .bind(&owned)
+    .bind(workspace)
+    .fetch_all(&mut *connection)
+    .await?;
     for statement in [
         "UPDATE organization_memberships SET enabled = false, version = version + 1, \
          updated_at = now() WHERE actor_id = ANY($1) AND enabled",
@@ -1037,7 +1052,72 @@ async fn retire_owned_accounts(
             .execute(&mut *connection)
             .await?;
     }
-    Ok(owned)
+    Ok((owned, left))
+}
+
+/// R39: in each other workspace a retired account worked in, everyone who
+/// may manage its members is told it left. Recipients are whoever holds that
+/// permission there now (the policy decides, not a role name); the retired
+/// accounts themselves are no longer active, so they aren't among them.
+async fn tell_workspaces_they_left(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    left: &[(Uuid, Uuid)],
+) -> Result<(), AppError> {
+    let mut by_workspace = BTreeMap::<Uuid, Vec<Uuid>>::new();
+    for (other, account) in left {
+        by_workspace.entry(*other).or_default().push(*account);
+    }
+    for (other, accounts) in by_workspace {
+        let members = sqlx::query_scalar::<_, Uuid>(
+            "SELECT membership.actor_id FROM organization_memberships membership \
+             JOIN actors actor ON actor.id = membership.actor_id AND actor.status = 'active' \
+             WHERE membership.organization_id = $1 AND membership.enabled \
+             ORDER BY membership.created_at, membership.actor_id",
+        )
+        .bind(other)
+        .fetch_all(&mut **transaction)
+        .await?;
+        let mut managers = Vec::new();
+        for member in members {
+            // Accounts `standing` doesn't cover (the system) aren't told.
+            let Ok(standing) = crate::roles::standing(transaction, other, member).await else {
+                continue;
+            };
+            if standing.may(crate::policy::Permission::MembersManage) {
+                managers.push(member);
+            }
+        }
+        if managers.is_empty() {
+            continue;
+        }
+        let space = crate::spaces::workspace::ensure(transaction, other).await?;
+        for manager in managers {
+            let mut told = false;
+            for account in &accounts {
+                let notification = crate::notifications::NewNotification {
+                    project_id: space,
+                    recipient_actor_id: manager,
+                    kind: crate::notifications::kind::ACCOUNT_RETIRED,
+                    subject_kind: "actor",
+                    subject_id: *account,
+                    actor_id: Some(*account),
+                    conversation_id: None,
+                    message_id: None,
+                    work_item_id: None,
+                    agent_run_id: None,
+                    pull_request_id: None,
+                    detail: serde_json::json!({}),
+                    group_key: format!("account_retired:{account}"),
+                    dedupe_key: format!("account_retired:{other}:{account}"),
+                };
+                told |= crate::notifications::deliver(transaction, &notification).await?;
+            }
+            if told {
+                crate::notifications::announce(transaction, space, manager).await?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One foreign key, as the catalog describes it.

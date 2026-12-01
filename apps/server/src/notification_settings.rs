@@ -103,9 +103,10 @@ impl Group {
             }
             kind::DIRECT_MESSAGE => Self::DirectMessages,
             kind::THREAD_REPLY => Self::Threads,
-            kind::CONNECTION_PROBLEM | kind::AGENT_UNRESPONSIVE | kind::BUDGET_WARNING => {
-                Self::Agents
-            }
+            kind::CONNECTION_PROBLEM
+            | kind::AGENT_UNRESPONSIVE
+            | kind::BUDGET_WARNING
+            | kind::ACCOUNT_RETIRED => Self::Agents,
             kind::THING_UPDATE => Self::Following,
             kind::REMINDER | kind::SCHEDULED_SEND_FAILED => Self::Reminders,
             kind::RUN_WAITING | kind::REQUEST_RAISED | kind::REQUEST_ANSWERED => Self::Approvals,
