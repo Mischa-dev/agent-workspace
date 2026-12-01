@@ -29,7 +29,7 @@ export const queryKeys = {
   myWork: ['my-work'] as const,
   /** Search results, by query and the project they're narrowed to. */
   searchAll: ['search'] as const,
-  search: (query: string, projectId: string | undefined) => ['search', query, projectId] as const,
+  search: (query: string, projectId: string | undefined, workspaceId?: string) => ['search', query, projectId, workspaceId] as const,
   /** Everything cached about one workspace (its settings, members, agents' managers). */
   organization: (organizationId: string) => ['organization', organizationId] as const,
   /** A workspace's module switches (Settings › Modules). */

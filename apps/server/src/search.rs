@@ -131,6 +131,12 @@ pub struct SearchFilter {
     /// The caller's credential reaches one project only: workspace boards,
     /// which are in no project, are out of its reach.
     pub confined: bool,
+    /// Only what lives in this workspace: its spaces, its own boards, DMs
+    /// and groups kept there, and the caller's personal DMs and groups,
+    /// which belong to no workspace. Applied inside each source, before the
+    /// limit, so another workspace's better matches can't crowd it out
+    /// (AWD-224). The caller still narrows `projects` to the workspace.
+    pub workspace: Option<Uuid>,
 }
 
 impl SearchFilter {
@@ -466,6 +472,9 @@ pub async fn search(
         .bind(&on)
         .fetch_all(&mut *connection)
         .await?
+        .into_iter()
+        .filter(|workspace| filter.workspace.is_none_or(|only| only == *workspace))
+        .collect()
     } else {
         Vec::new()
     };
@@ -526,7 +535,8 @@ pub async fn search(
         .bind(&task_projects[..])
         .bind(&conversation_projects[..])
         .bind(&board_workspaces[..])
-        .bind(&filter.flags[..]);
+        .bind(&filter.flags[..])
+        .bind(filter.workspace);
     for projects in &arm_projects {
         query = query.bind(&projects[..]);
     }
@@ -556,9 +566,13 @@ pub async fn search(
 // attached to tasks, and $9, the projects whose conversations show with the
 // modules on for the viewer, for files sent in a conversation; whiteboards
 // read $10, the workspaces whose own boards show; messages, threads and
-// files read $11, the grammar's `has:` and `is:` filters. `{projects}`
-// becomes the source's own list of projects, from $12 on.
-const FIRST_PROJECTS_PARAMETER: usize = 12;
+// files read $11, the grammar's `has:` and `is:` filters; messages,
+// threads and files read $12, the one workspace a search is kept to, for
+// DMs and groups kept there (personal ones, in the direct scope, show in
+// every workspace, as they do in Messages; a space's rows are kept by
+// `{projects}`). `{projects}`
+// becomes the source's own list of projects, from $13 on.
+const FIRST_PROJECTS_PARAMETER: usize = 13;
 
 const MESSAGES_SQL: &str = r#"
     WITH query AS (SELECT search_tsquery('english', $2) AS q)
@@ -590,6 +604,7 @@ const MESSAGES_SQL: &str = r#"
     WHERE ($2 = '' OR message.search_vector @@ query.q)
       AND message.removed_at IS NULL
       AND COALESCE(message.project_id, direct_scope_id()) = ANY({projects})
+      AND ($12::uuid IS NULL OR message.project_id IS NOT NULL OR conversation.workspace_id IN ($12, direct_scope_id()))
       AND conversation.archived_at IS NULL
       AND conversation_visible_to(conversation.id, $1)
       AND ($3::uuid[] IS NULL OR conversation.id = ANY($3) OR conversation.parent_channel_id = ANY($3))
@@ -654,6 +669,7 @@ const THREADS_SQL: &str = r#"
       AND ($2 = ''
            OR to_tsvector('english', thread.name || ' ' || COALESCE(thread.thread_outcome, '')) @@ query.q)
       AND COALESCE(thread.project_id, direct_scope_id()) = ANY({projects})
+      AND ($12::uuid IS NULL OR thread.project_id IS NOT NULL OR thread.workspace_id IN ($12, direct_scope_id()))
       AND thread.archived_at IS NULL
       AND conversation_visible_to(thread.id, $1)
       AND ($3::uuid[] IS NULL OR parent.id = ANY($3) OR thread.id = ANY($3))
@@ -908,6 +924,7 @@ const FILES_SQL: &str = r#"
     LEFT JOIN LATERAL place_profile(file.project_id, file.uploaded_by_actor_id) uploader ON true
     WHERE (file.search_vector @@ query.q OR file.name ILIKE query.pattern)
       AND COALESCE(file.project_id, direct_scope_id()) = ANY({projects})
+      AND ($12::uuid IS NULL OR file.project_id IS NOT NULL OR file.organization_id IN ($12, direct_scope_id()))
       AND file.attached_at IS NOT NULL
       AND file.removed_at IS NULL
       -- A page's own files are found through the page (C1.28 adds them).
@@ -1022,6 +1039,9 @@ pub async fn reachable_projects(
 struct SearchQuery {
     q: String,
     project_id: Option<Uuid>,
+    /// Keep the search to one workspace, as the search page does for the
+    /// one on screen. Left out, it reaches every workspace.
+    workspace_id: Option<Uuid>,
     kinds: Option<String>,
     limit: Option<i64>,
 }
@@ -1040,6 +1060,16 @@ async fn search_http(
     let mut projects = browser_projects(&state.pool, principal.actor_id).await?;
     if let Some(project_id) = query.project_id {
         projects.retain(|id| *id == project_id);
+    }
+    if let Some(workspace) = query.workspace_id {
+        let in_workspace = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM projects WHERE id = ANY($1) AND organization_id = $2",
+        )
+        .bind(&projects)
+        .bind(workspace)
+        .fetch_all(crate::db::scoped(&state.pool))
+        .await?;
+        projects.retain(|id| *id == crate::spaces::DIRECT || in_workspace.contains(id));
     }
     let kinds = query
         .kinds
@@ -1065,7 +1095,12 @@ async fn search_http(
         &projects,
         &parsed,
         &kinds,
-        SearchFilter::default(),
+        SearchFilter {
+            // A space picked keeps the workspace's own boards out too.
+            confined: query.project_id.is_some(),
+            workspace: query.workspace_id,
+            ..SearchFilter::default()
+        },
     )
     .await?
     else {

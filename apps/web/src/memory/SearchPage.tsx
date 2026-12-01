@@ -128,11 +128,13 @@ export function SearchPage() {
     setDraft(query)
   }
   const results = useQuery({
-    queryKey: queryKeys.search(query, projectId),
-    queryFn: () => {
+    // The list covers the workspace on screen, as the answer under it does (AWD-224).
+    queryKey: queryKeys.search(query, projectId, workspaceId ?? undefined),
+    queryFn: ({ signal }) => {
       const search = new URLSearchParams({ q: query })
       if (projectId) search.set('projectId', projectId)
-      return requestJson<{ hits: SearchHit[] }>(`/api/v1/search?${search}`)
+      if (workspaceId) search.set('workspaceId', workspaceId)
+      return requestJson<{ hits: SearchHit[] }>(`/api/v1/search?${search}`, { signal })
     },
     // A filter typed wrong is shown on its chip, not sent.
     enabled: query.trim().length > 0 && parseSearchQuery(query).errors.length === 0,
@@ -294,7 +296,7 @@ export function SearchPage() {
             </EmptyState>
           ) : null}
           {/* An answer needs words to answer, not only filters. */}
-          {answers.shows('search.answers') && parseSearchQuery(query).text.trim() && results.data && results.data.hits.length > 0 ? <SearchAnswer key={workspaceId ?? ''} projectId={projectId} query={query} /> : null}
+          {answers.shows('search.answers') && parseSearchQuery(query).text.trim() && results.data && results.data.hits.length > 0 ? <SearchAnswer key={`${workspaceId ?? ''}:${projectId}:${query}`} projectId={projectId} query={query} /> : null}
           {results.data && results.data.hits.length > 0 ? (
             <RowList label="Results">
               {results.data.hits.map((hit, _index, hits) => {

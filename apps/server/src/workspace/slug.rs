@@ -106,6 +106,14 @@ pub async fn readable_for_new(
     name: &str,
 ) -> Result<String, AppError> {
     let base = from_name(name);
+    // Two workspaces made at once with the same name would both find the
+    // same slug free and one would fail on the unique index (AWD-179): the
+    // second waits here until the first commits, then sees it taken. The
+    // lock is the transaction's, so a pooled connection never keeps it.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("workspace.slug:{base}"))
+        .execute(&mut *connection)
+        .await?;
     for suffix in 1..=50_u32 {
         let candidate = if suffix == 1 {
             base.clone()

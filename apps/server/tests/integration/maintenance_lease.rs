@@ -143,3 +143,68 @@ async fn the_keyring_lease_refuses_a_second_holder_until_it_expires() {
 
     db.finish().await;
 }
+
+/// AWD-182: the new release backs up an install that is still on the old
+/// schema, before it migrates: no lease table yet, and nothing there can
+/// rotate keys under the dump, so the backup goes ahead without the lease.
+#[tokio::test]
+async fn a_database_from_before_the_lease_table_is_still_backed_up() {
+    let Some(db) = support::db::db("maintenance_lease_before").await else {
+        return;
+    };
+    sqlx::query("DROP TABLE maintenance_leases")
+        .execute(&db.pool)
+        .await
+        .expect("go back to before the lease table");
+    assert!(
+        !agent_workspace_server::maintenance_lease::table_exists(&db.pool)
+            .await
+            .expect("look for the table")
+    );
+    let server_major = sqlx::query_scalar::<_, String>("SHOW server_version_num")
+        .fetch_one(&db.pool)
+        .await
+        .expect("server version")
+        .parse::<u32>()
+        .expect("version number")
+        / 10_000;
+    let dump_major = std::process::Command::new("pg_dump")
+        .arg("--version")
+        .output()
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .and_then(|text| {
+            text.split_whitespace()
+                .find(|word| word.starts_with(|c: char| c.is_ascii_digit()))?
+                .split(|c: char| !c.is_ascii_digit())
+                .next()?
+                .parse::<u32>()
+                .ok()
+        });
+    if dump_major.is_none_or(|major| major < server_major) {
+        eprintln!("skipping the dump: no pg_dump for PostgreSQL {server_major}");
+        db.finish().await;
+        return;
+    }
+    let data_root = tempfile::tempdir().expect("data root");
+    let config = AppConfig::from_values(&BTreeMap::from([
+        ("AGENT_WORKSPACE_DATABASE_URL".to_owned(), db.url.clone()),
+        (
+            "AGENT_WORKSPACE_DATA_ROOT".to_owned(),
+            data_root.path().display().to_string(),
+        ),
+    ]))
+    .expect("config");
+    let sets = tempfile::tempdir().expect("backup folder");
+    backup::create(
+        &config,
+        &backup::CreateOptions {
+            to: sets.path().to_owned(),
+            recipients: None,
+            data_paths: Vec::new(),
+        },
+    )
+    .await
+    .expect("a backup without the lease table");
+    db.finish().await;
+}

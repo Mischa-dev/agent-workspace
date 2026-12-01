@@ -22,6 +22,13 @@ describe("a view's filter groups", () => {
     })
   })
 
+  it('keeps a lone clause through a sort change and a save (AWD-180)', () => {
+    const config = normalizeConfig({ filters: bug, sort: [] })
+    expect(config.filters).toEqual([bug])
+    const resorted = { ...config, sort: [{ field: 'title', direction: 'desc' as const }] }
+    expect(configJson(resorted).filters).toEqual([bug])
+  })
+
   it('shows the clauses that all hold and keeps the groups beside them', () => {
     const config = normalizeConfig({ filters: { and: [mine, { or: [bug, urgent] }] } })
     expect(config.filters).toEqual([mine])

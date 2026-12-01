@@ -193,11 +193,16 @@ const isGroup = (item: FilterItem): item is FilterGroup => 'and' in item || 'or'
  */
 export function splitFilter(value: unknown): Pick<ViewConfig, 'filters' | 'filterGroups'> {
   const top = Array.isArray(value) ? { and: value } : asRecord(value)
+  // A single clause on its own (`{field, op, values}`) is a filter of one,
+  // as the server reads it (AWD-180).
+  const lone = !Array.isArray(top.and) && !Array.isArray(top.or) ? asClause(value) : null
   const items = Array.isArray(top.and)
     ? top.and.flatMap((item) => asFilterItem(item) ?? [])
     : Array.isArray(top.or)
       ? [{ or: top.or.flatMap((item) => asFilterItem(item) ?? []) }]
-      : []
+      : lone
+        ? [lone]
+        : []
   const groups = items.filter(isGroup)
   return { filters: items.filter((item): item is FieldClause => !isGroup(item)), ...(groups.length ? { filterGroups: groups } : {}) }
 }

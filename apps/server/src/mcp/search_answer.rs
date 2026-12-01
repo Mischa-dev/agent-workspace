@@ -108,6 +108,7 @@ pub(crate) async fn answer_tool(
             SearchFilter {
                 // A space picked by name keeps the workspace's own boards out too.
                 confined: principal.project_explicit || confined_project(principal).is_some(),
+                workspace: Some(workspace),
                 ..SearchFilter::default()
             },
         )

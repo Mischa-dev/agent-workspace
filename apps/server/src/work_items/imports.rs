@@ -930,7 +930,8 @@ fn read_text(
                 }
                 None => auto_mapping(headers),
             };
-            let rows = csv_rows(&records, &mapping).map_err(|message| ("mapping", message))?;
+            let mut rows = csv_rows(&records, &mapping).map_err(|message| ("mapping", message))?;
+            read_own_export(headers, &mut rows);
             Ok((rows, mapping))
         }
         "markdown" => {
@@ -2014,9 +2015,10 @@ fn exported_choices(raw: &str) -> Option<Value> {
 /// A custom field value's cell as it was before the export guarded it: one
 /// leading apostrophe comes off when another apostrophe or a formula
 /// character (= + - @) follows, undoing `csv_field`'s guard ("'@ana" is
-/// "@ana") or `field_cell`'s extra one ("''=Plan" is "'=Plan"). Custom fields
-/// only (a multiple choice reads its JSON list instead); the built-in
-/// columns, such as the title, keep what the file says.
+/// "@ana") or `field_cell`'s extra one ("''=Plan" is "'=Plan"). For custom
+/// fields (a multiple choice reads its JSON list instead), and for the title
+/// and description of a file this app exported (`read_own_export`); the
+/// other built-in columns keep what the file says.
 ///
 /// Exports from before `field_cell` added that extra apostrophe wrote a
 /// value like "'=Plan" as "'=Plan" too, the same cell as "=Plan" guarded;
@@ -2025,6 +2027,43 @@ fn unguarded(raw: &str) -> &str {
     match raw.strip_prefix('\'') {
         Some(rest) if rest.starts_with(['\'', '=', '+', '-', '@']) => rest,
         _ => raw,
+    }
+}
+
+/// A title or description as the export writes it: one that starts with an
+/// apostrophe gets one more, as `field_cell` does for a custom field, so
+/// `read_own_export` can tell it from `csv_field`'s formula guard (AWD-105).
+fn apostrophe_kept(text: &str) -> String {
+    if text.starts_with('\'') {
+        format!("'{text}")
+    } else {
+        text.to_owned()
+    }
+}
+
+/// Whether a CSV's header row is this app's own export: its built-in
+/// columns first, in order, as `tasks_csv` writes them.
+fn is_own_export(headers: &[String]) -> bool {
+    headers.len() >= CSV_HEADERS.len()
+        && headers
+            .iter()
+            .zip(CSV_HEADERS)
+            .all(|(header, own)| header.trim() == own)
+}
+
+/// In a file this app exported, a title or description comes back as it
+/// was: the apostrophe the export put before a formula character, or before
+/// another apostrophe, comes off ("'=SUM(A1)" is "=SUM(A1)"). Any other
+/// file keeps what it says, since another tool's leading apostrophe may be
+/// the text itself. An export from before `apostrophe_kept` wrote "'=x" for
+/// a title "'=x" too; such a title reads as "=x".
+fn read_own_export(headers: &[String], rows: &mut [ImportRow]) {
+    if !is_own_export(headers) {
+        return;
+    }
+    for row in rows {
+        row.title = unguarded(&row.title).to_owned();
+        row.description = unguarded(&row.description).to_owned();
     }
 }
 
@@ -2071,8 +2110,8 @@ fn tasks_csv(tasks: &[ExportTask], definitions: &[FieldDefinition]) -> String {
             |value: Option<NaiveDate>| value.map(|date| date.to_string()).unwrap_or_default();
         let cells = [
             task.key.clone(),
-            task.title.clone(),
-            task.description.clone(),
+            apostrophe_kept(&task.title),
+            apostrophe_kept(&task.description),
             task.status.clone(),
             task.priority.replace('_', " "),
             task.type_name.clone(),
@@ -2368,8 +2407,12 @@ mod tests {
         let text = tasks_csv(&[task], &definitions);
         let records = parse_csv(&text).expect("test input is valid");
         let mapping = auto_mapping(&records[0]);
-        let rows = csv_rows(&records, &mapping).expect("test input is valid");
+        let mut rows = csv_rows(&records, &mapping).expect("test input is valid");
+        // The file says the title is "'=SUM…", guarded so a spreadsheet
+        // doesn't run it; read back as this app's own export, it's the title.
         assert_eq!(rows[0].title, "'=SUM(A1), \"quoted\"");
+        read_own_export(&records[0], &mut rows);
+        assert_eq!(rows[0].title, "=SUM(A1), \"quoted\"");
         assert_eq!(rows[0].description, "two\nlines");
         assert_eq!(rows[0].labels.len(), 2);
         assert_eq!(rows[0].milestone.as_deref(), Some("Launch"));
@@ -2680,6 +2723,56 @@ mod tests {
         };
         assert_ne!(chosen(json!("=Plan")), chosen(json!("'=Plan")));
         assert_eq!(unguarded("'Not a formula"), "'Not a formula");
+    }
+
+    /// A title or description that starts with an apostrophe or a formula
+    /// character comes back from the app's own export as it was; another
+    /// tool's file keeps its leading apostrophe (AWD-105).
+    #[test]
+    fn titles_and_descriptions_come_back_from_an_export() {
+        let titles = ["=SUM(A1)", "'quoted", "'=Plan", "-1 day", "@ana", "plain"];
+        let tasks = titles
+            .iter()
+            .enumerate()
+            .map(|(index, title)| ExportTask {
+                key: format!("AW-{}", index + 1),
+                number: index as i64 + 1,
+                title: (*title).to_owned(),
+                description: (*title).to_owned(),
+                status: "Todo".to_owned(),
+                status_category: "unstarted".to_owned(),
+                type_name: "Task".to_owned(),
+                priority: "no_priority".to_owned(),
+                labels: vec![],
+                assignee: None,
+                milestone: None,
+                start_date: None,
+                due_date: None,
+                estimate: None,
+                parent: None,
+                blocked_by: vec![],
+                acceptance_criteria: vec![],
+                archived: false,
+                created_at: Utc::now(),
+                updated_at: Utc::now(),
+                field_values: Value::Null,
+                fields: serde_json::Map::new(),
+            })
+            .collect::<Vec<_>>();
+        let text = tasks_csv(&tasks, &[]);
+        let records = parse_csv(&text).expect("test input is valid");
+        let mut rows = csv_rows(&records, &auto_mapping(&records[0])).expect("test input is valid");
+        read_own_export(&records[0], &mut rows);
+        for (row, title) in rows.iter().zip(titles) {
+            assert_eq!(row.title, title);
+            assert_eq!(row.description, title);
+        }
+        // Another tool's file isn't touched.
+        let records = parse_csv("Summary,Description\r\n'=x,'@y\r\n").expect("test input is valid");
+        let mut rows = csv_rows(&records, &auto_mapping(&records[0])).expect("test input is valid");
+        read_own_export(&records[0], &mut rows);
+        assert_eq!(rows[0].title, "'=x");
+        assert_eq!(rows[0].description, "'@y");
     }
 
     /// A field named with more semicolons than the file has columns still

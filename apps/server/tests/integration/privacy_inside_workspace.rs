@@ -3412,6 +3412,88 @@ async fn search_answers_read_only_what_the_asker_sees() {
     world.finish().await;
 }
 
+/// AWD-224: the search page keeps to the workspace on screen. Kept to
+/// another workspace, a search finds nothing of this one but the
+/// searcher's personal DMs, which belong to no workspace.
+#[tokio::test]
+async fn search_keeps_to_the_workspace_asked_for() {
+    let Some(world) = super::support::world::WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("mara", "member")
+        .dm("lena", "mara")
+        .build("privacy_search_workspace")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let lena = &world.people["lena"];
+    let (status, page) = send(
+        &world.app,
+        world.owner.browser.request(
+            "POST",
+            &format!("/api/v1/projects/{work}/pages"),
+            None,
+            json!({"title": "Narwhal plan", "body": "The narwhal launch."}),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {page}");
+    let dm = world.conversations["lena+mara"].clone();
+    let (status, sent) = send(
+        &world.app,
+        lena.browser.request(
+            "POST",
+            &format!("/api/v1/conversations/{dm}/messages"),
+            Some("narwhal-dm"),
+            json!({"content": text("narwhal in a DM")}),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{status} {sent}");
+    let kinds = async |query: String| {
+        let (status, found) = send(
+            &world.app,
+            lena.browser.request(
+                "GET",
+                &format!("/api/v1/search?q=narwhal{query}"),
+                None,
+                Value::Null,
+            ),
+        )
+        .await;
+        assert!(status.is_success(), "{status} {found}");
+        let mut kinds = found["hits"]
+            .as_array()
+            .expect("hits")
+            .iter()
+            .map(|hit| hit["kind"].as_str().expect("kind").to_owned())
+            .collect::<Vec<_>>();
+        kinds.sort();
+        kinds
+    };
+    let everywhere = kinds(String::new()).await;
+    assert!(
+        everywhere.iter().any(|kind| kind == "message")
+            && everywhere.iter().any(|kind| kind == "page"),
+        "{everywhere:?}"
+    );
+    assert_eq!(
+        kinds(format!("&workspaceId={}", world.organization)).await,
+        everywhere,
+        "kept to its own workspace, it finds the same"
+    );
+    // Kept to another workspace, nothing of this one shows; a personal DM
+    // belongs to no workspace, so it shows wherever its member searches.
+    assert_eq!(
+        kinds(format!("&workspaceId={}", Uuid::now_v7())).await,
+        ["message"],
+        "another workspace finds nothing of this one"
+    );
+    world.finish().await;
+}
+
 /// A2.11: a follow-up is its account's alone, and only about what that
 /// account can see. Another member can't change, cancel or list it, nor set
 /// one about a DM they aren't in.

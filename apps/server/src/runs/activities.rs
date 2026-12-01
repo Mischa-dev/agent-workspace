@@ -278,27 +278,39 @@ pub fn clean(activity: NewActivity, still_open: i64) -> Result<CleanActivity, Ru
         ),
         MAX_SUMMARY_CHARS,
     );
-    let payload =
-        if serde_json::to_vec(&payload).map_or(usize::MAX, |bytes| bytes.len()) > payload_limit {
-            // Keep what says what it was; drop the bulk.
-            let mut kept = Map::new();
-            for key in [
-                "outcome",
-                "toolCallRef",
-                "tool",
-                "status",
-                "requestId",
-                "name",
-            ] {
-                if let Some(value) = payload.get(key) {
-                    kept.insert(key.to_owned(), value.clone());
-                }
+    let oversized =
+        serde_json::to_vec(&payload).map_or(usize::MAX, |bytes| bytes.len()) > payload_limit;
+    // Cut down, an interrupt would lose the request it asks (AWD-147) and
+    // leave the run waiting on a question nobody can see or answer.
+    if oversized && kind == "interrupt" && payload.get("request").is_some() {
+        return Err(refused(
+            "activities.payload.request",
+            format!(
+                "An interrupt's payload must stay under {} KiB: shorten the request's detail.",
+                payload_limit / 1024
+            ),
+        ));
+    }
+    let payload = if oversized {
+        // Keep what says what it was; drop the bulk.
+        let mut kept = Map::new();
+        for key in [
+            "outcome",
+            "toolCallRef",
+            "tool",
+            "status",
+            "requestId",
+            "name",
+        ] {
+            if let Some(value) = payload.get(key) {
+                kept.insert(key.to_owned(), value.clone());
             }
-            kept.insert("truncated".to_owned(), Value::Bool(true));
-            Value::Object(kept)
-        } else {
-            payload
-        };
+        }
+        kept.insert("truncated".to_owned(), Value::Bool(true));
+        Value::Object(kept)
+    } else {
+        payload
+    };
     Ok(CleanActivity {
         client_id,
         kind,
@@ -368,7 +380,7 @@ mod tests {
     use chrono::Utc;
     use serde_json::json;
 
-    use super::{NewActivity, clean};
+    use super::{MAX_PAYLOAD_BYTES, NewActivity, clean};
     use crate::runs::state::{ActivityEffect, Outcome};
 
     fn activity(kind: &str, payload: serde_json::Value) -> NewActivity {
@@ -464,5 +476,29 @@ mod tests {
         let mut blank = activity("run_started", json!({}));
         blank.client_id = "  ".to_owned();
         assert!(clean(blank, 0).is_err());
+    }
+
+    #[test]
+    fn an_interrupt_too_big_to_keep_whole_is_refused_not_cut() {
+        // Each string is capped on its own, so the bulk is many of them.
+        let big = vec!["x".repeat(2_000); MAX_PAYLOAD_BYTES / 2_000 + 1];
+        assert!(
+            clean(
+                activity(
+                    "interrupt",
+                    json!({"request": {"title": "Go?", "options": big}})
+                ),
+                0,
+            )
+            .is_err(),
+            "cut down, it would lose the request it asks"
+        );
+        // Any other step is still cut down to what says what it was.
+        let kept = clean(
+            activity("tool_call", json!({"toolCallRef": "a", "output": big})),
+            0,
+        )
+        .expect("a big step is kept");
+        assert_eq!(kept.payload["truncated"], true);
     }
 }

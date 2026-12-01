@@ -397,7 +397,9 @@ async fn off_for_caller(
             set
         }
         Scope::Workspace(organization_id) => {
-            if !caller_can_see(state, headers, scope).await? {
+            // On the connection already held (AWD-149): asking the pool
+            // for a second one here can starve a small pool.
+            if !workspace_member(&mut connection, *organization_id, actor.actor_id).await? {
                 return Ok(None);
             }
             state::for_member(&mut connection, *organization_id, actor.actor_id).await?
@@ -430,26 +432,35 @@ async fn caller_can_see(
         }
         Scope::Workspace(organization_id) => {
             crate::db::scoped_one(&state.pool, async |connection| {
-                sqlx::query_scalar::<_, bool>(
-                    r#"
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM organization_memberships membership
-                    JOIN actors actor ON actor.id = membership.actor_id AND actor.status = 'active'
-                    WHERE membership.organization_id = $1 AND membership.actor_id = $2
-                      AND membership.enabled
-                )
-                "#,
-                )
-                .bind(organization_id)
-                .bind(actor.actor_id)
-                .fetch_one(connection)
-                .await
+                workspace_member(connection, *organization_id, actor.actor_id).await
             })
             .await?
         }
     };
     Ok(visible)
+}
+
+/// Whether `actor` is an active, enabled member of the workspace.
+async fn workspace_member(
+    connection: &mut sqlx::PgConnection,
+    organization_id: uuid::Uuid,
+    actor_id: uuid::Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (
+            SELECT 1
+            FROM organization_memberships membership
+            JOIN actors actor ON actor.id = membership.actor_id AND actor.status = 'active'
+            WHERE membership.organization_id = $1 AND membership.actor_id = $2
+              AND membership.enabled
+        )
+        "#,
+    )
+    .bind(organization_id)
+    .bind(actor_id)
+    .fetch_one(connection)
+    .await
 }
 
 /// Routes that answer whatever is off, because they say what is: opening
