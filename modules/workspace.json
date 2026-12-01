@@ -124,8 +124,6 @@
     "role_assign": "change",
     "app_limit_set": "change",
     "permissions_get": "describe",
-    "workspace_template_list": "query",
-    "workspace_template_apply": "change",
     "workspace_template_save": "create",
     "package_export": "query",
     "package_preview": "query",
