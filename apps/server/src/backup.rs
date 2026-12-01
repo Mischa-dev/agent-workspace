@@ -85,6 +85,17 @@ fn libpq_environment(database_url: &str) -> anyhow::Result<Vec<(&'static str, St
             "user" => "PGUSER",
             "dbname" => "PGDATABASE",
             "sslrootcert" => "PGSSLROOTCERT",
+            // A client certificate (AWD-184): without these, pg_dump and
+            // pg_restore only find one at libpq's default paths.
+            "sslcert" => "PGSSLCERT",
+            "sslkey" => "PGSSLKEY",
+            // libpq reads a key's passphrase only from a connection string,
+            // never the environment, and the URL stays out of the command
+            // line: say so rather than fail later on a locked key. An empty
+            // one means no passphrase, so it's skipped like any other key.
+            "sslpassword" if !value.is_empty() => anyhow::bail!(
+                "backups can't use an encrypted client key (sslpassword): give the service an unencrypted key file only it can read"
+            ),
             _ => continue,
         };
         environment.push((name, value.into_owned()));
@@ -124,6 +135,9 @@ fn pg_command(program: &str, database_url: &str) -> anyhow::Result<Command> {
         "PGDATABASE",
         "PGSERVICE",
         "PGSSLMODE",
+        "PGSSLROOTCERT",
+        "PGSSLCERT",
+        "PGSSLKEY",
         "PGOPTIONS",
     ] {
         command.env_remove(name);
@@ -354,9 +368,21 @@ async fn create_set(
         // Hold the keyring lease for the length of the dump, so it sees
         // every secret before or after a key rotation, never half of each.
         // A rotation running now refuses this backup rather than waiting.
-        let lease = maintenance_lease::Lease::take(&pool, maintenance_lease::KEYRING)
+        // A database from before the lease table (an install being backed
+        // up before its upgrade, AWD-182) can't rotate keys under the
+        // backup either: its server has no rotation that takes the lease.
+        let lease = if maintenance_lease::table_exists(&pool)
             .await
-            .context("take the keyring lease")?;
+            .context("look for the lease table")?
+        {
+            Some(
+                maintenance_lease::Lease::take(&pool, maintenance_lease::KEYRING)
+                    .await
+                    .context("take the keyring lease")?,
+            )
+        } else {
+            None
+        };
         let suffix = if options.recipients.is_some() { ".age" } else { "" };
         let dump = work.join(format!("database.dump{suffix}"));
         let mut pg_dump = pg_command("pg_dump", database_url)?;
@@ -373,8 +399,13 @@ async fn create_set(
         };
         // Lost during the dump, a rotation may have run inside it: the set
         // is discarded rather than kept with keys no backup holds together.
-        let dumped = lease.hold_while(&pool, dumping).await;
-        let _ = lease.release(&pool).await;
+        let dumped = match &lease {
+            Some(lease) => lease.hold_while(&pool, dumping).await,
+            None => Ok(dumping.await),
+        };
+        if let Some(lease) = lease {
+            let _ = lease.release(&pool).await;
+        }
         pool.close().await;
         let dumped = dumped
             .context("hold the keyring lease during the dump")?
@@ -1064,6 +1095,20 @@ mod tests {
         assert_eq!(environment["PGPASSWORD"], "p@ss");
         assert_eq!(environment["PGDATABASE"], "agent_workspace");
         assert_eq!(environment["PGSSLMODE"], "require");
+        // A client certificate reaches them too (AWD-184).
+        let environment = libpq_environment(
+            "postgres://app@db.example/aw?sslmode=verify-full&sslrootcert=/etc/ca.pem&sslcert=/etc/client.pem&sslkey=/etc/client.key",
+        )
+        .expect("environment")
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+        assert_eq!(environment["PGSSLROOTCERT"], "/etc/ca.pem");
+        assert_eq!(environment["PGSSLCERT"], "/etc/client.pem");
+        assert_eq!(environment["PGSSLKEY"], "/etc/client.key");
+        // A key's passphrase can't be passed on, so one is refused; an empty
+        // one means the key isn't encrypted.
+        assert!(libpq_environment("postgres://app@db/aw?sslkey=/k&sslpassword=x").is_err());
+        assert!(libpq_environment("postgres://app@db/aw?sslkey=/k&sslpassword=").is_ok());
         let command =
             pg_command("pg_dump", "postgres://user:secret@127.0.0.1/database").expect("command");
         assert!(

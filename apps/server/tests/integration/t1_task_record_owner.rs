@@ -328,6 +328,20 @@ async fn a_task_has_one_revision_whichever_side_writes_it() {
     .await;
     assert_eq!(status, StatusCode::OK, "{listed}");
     assert_eq!(listed["records"][0]["version"], 4, "{listed}");
+
+    // Archiving and changing it in one write is refused, not two revisions
+    // (AWD-175); archived on its own, it's one: 5.
+    let (status, body) = edit_record(
+        "archive-and-rename",
+        json!({"expectedVersion": 4, "archived": true, "title": "Fix the new bridge"}),
+    )
+    .await;
+    assert!(status.is_client_error(), "{status} {body}");
+    assert_eq!(revision().await, (4, Some(4)));
+    let (status, body) =
+        edit_record("archive", json!({"expectedVersion": 4, "archived": true})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(revision().await, (5, Some(5)));
 }
 
 /// A task's words are its record's and its description's, searched as one

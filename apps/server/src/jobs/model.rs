@@ -3,7 +3,7 @@
 //! its lease, so two workers never run the same job at once.
 //!
 //! Time moves in sixths of the lease, the smallest span the code uses: a
-//! worker waits `renewal_wait` (a third) between renewals and gives one up
+//! worker waits `renewal_wait` (a sixth) between renewals and gives one up
 //! after `renewal_patience` (a sixth). A renewal takes anything up to that
 //! long. Its statement runs at any moment in between, extending the lease
 //! from then or finding it gone, or never reaches the database; its answer
@@ -416,8 +416,7 @@ fn a_job_whose_handler_stopped_is_run_again() {
 
 /// A failed renewal doesn't always cost the job its run: when it and the
 /// renewal before it were quick, the worker tries again while its lease is
-/// sure to hold. (When the two took a sixth of the lease or more between
-/// them, the handler stops: a second try couldn't be sure to end in time.)
+/// sure to hold.
 #[test]
 fn a_blip_does_not_stop_the_handler() {
     let wait = ticks(renewal_wait(LEASE));
@@ -431,6 +430,26 @@ fn a_blip_does_not_stop_the_handler() {
     assert!(
         survived.is_some(),
         "a worker stopped at its first failed renewal"
+    );
+}
+
+/// A slow database doesn't cost a job its run either (AWD-225): after a
+/// renewal that took its whole patience to succeed, one that takes its whole
+/// patience to fail still leaves room for another try.
+#[test]
+fn a_slow_failure_after_a_slow_renewal_does_not_stop_the_handler() {
+    let wait = ticks(renewal_wait(LEASE));
+    let patience = ticks(renewal_patience(LEASE));
+    let survived = explore(&TODAY, STATE_LIMIT).reaches(|world| {
+        matches!(
+            world.workers[0],
+            Worker::Running { renewed_at, wakes_at, .. }
+                if wakes_at - renewed_at >= 2 * (wait + patience)
+        )
+    });
+    assert!(
+        survived.is_some(),
+        "a worker stopped after one slow failure"
     );
 }
 
@@ -455,8 +474,8 @@ fn a_late_claim_started_a_second_handler() {
             "time passes: 3 sixths of a lease",
             "time passes: 4 sixths of a lease",
             "time passes: 5 sixths of a lease",
-            "worker 1 starts the handler",
             "time passes: 6 sixths of a lease",
+            "worker 1 starts the handler",
             "time passes: 7 sixths of a lease",
             "worker 2 claims the job",
             "worker 2 starts the handler",

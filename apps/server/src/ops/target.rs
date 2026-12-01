@@ -455,12 +455,21 @@ pub async fn workspace_named(connection: &mut PgConnection, name: &str) -> Resul
     if name.is_empty() || name.len() > 100 {
         return Err(OpError::not_found("That workspace"));
     }
-    sqlx::query_scalar::<_, Uuid>("SELECT id FROM organizations WHERE slug = $1")
-        .bind(name.to_ascii_lowercase())
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(|error| OpError::logged("locate", &error.into()))?
-        .ok_or(OpError::not_found("That workspace"))
+    // A slug it had before still finds it (AWD-171), so an agent or a tab
+    // holding the old address keeps working after a rename; the current
+    // holder of a slug wins.
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM ( \
+           SELECT id, 0 AS rank FROM organizations WHERE slug = $1 \
+           UNION ALL \
+           SELECT workspace_id, 1 FROM workspace_slugs WHERE slug = $1 AND NOT current \
+         ) found ORDER BY rank LIMIT 1",
+    )
+    .bind(name.to_ascii_lowercase())
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(|error| OpError::logged("locate", &error.into()))?
+    .ok_or(OpError::not_found("That workspace"))
 }
 
 async fn thing(

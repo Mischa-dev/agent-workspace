@@ -6,9 +6,9 @@ import { DatePicker } from '../ui/pickers'
 import { priorityLabel, priorityRank } from './constants'
 import { FieldPicker, type PickerField } from './FieldPicker'
 import { pickToPatch } from './taskEdits'
-import { useFields } from '../fields/api'
 import { isEmpty } from '../fields/fieldModel'
 import { TaskCustomFields } from './TaskCustomFields'
+import { useTaskCustomFields } from './useTaskCustomFields'
 import { EstimateField } from './TaskFields'
 import { TaskGlyph } from './TaskGlyph'
 import { isOverdue } from './taskDisplay'
@@ -57,7 +57,9 @@ export function TaskProperties({
   const showDates = experience.shows('task.dates')
   const showEstimate = experience.shows('task.estimate')
   const showCustom = experience.shows('task.custom_fields')
-  const customFields = useFields({ projectId: item.projectId }).data?.fields ?? []
+  // The same fields the custom-field pills show, a task-like collection's
+  // included, so More counts what it hides (AWD-172).
+  const customFields = useTaskCustomFields(item)
   const hidden = [
     showMilestone && tucked(!item.milestone) ? 'Milestone' : null,
     showDates && tucked(!item.startDate) ? 'Start date' : null,

@@ -447,6 +447,35 @@ pub async fn stage(
         },
     )
     .await?;
+    // A task in a collection that acts like a task is also that
+    // collection's record, with the same ID: its created or changed fact is
+    // the record's too, for whoever follows the collection's records (views,
+    // other tabs, rules on records) (AWD-173).
+    if let (P::WorkItemUpdated(p), Some((task_ty, _, task_actor))) = (payload, &task)
+        && [catalog::TASK_CREATED.name, catalog::TASK_UPDATED.name].contains(&task_ty.name)
+        && let Some(collection_id) = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT collection_id FROM work_items WHERE project_id = $1 AND id = $2",
+        )
+        .bind(project_id)
+        .bind(p.work_item_id)
+        .fetch_optional(&mut *connection)
+        .await?
+        .flatten()
+    {
+        let record_ty = if task_ty.name == catalog::TASK_CREATED.name {
+            &catalog::RECORD_CREATED
+        } else {
+            &catalog::RECORD_UPDATED
+        };
+        let mut event = NewEvent::thing(record_ty, project_id, "record", p.work_item_id)
+            .version(p.version)
+            .changes(&changes)
+            .payload(json!({ "collectionId": collection_id }));
+        if let Some(actor) = task_actor {
+            event = event.actor(*actor);
+        }
+        super::emit(connection, event).await?;
+    }
     // A message in a thing's comments is also a comment on that thing
     // (C1.28), heard by the comments' readers: rules can ask about it.
     if let P::MessageCreated(p) = payload

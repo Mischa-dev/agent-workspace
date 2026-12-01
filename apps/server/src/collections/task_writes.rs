@@ -518,6 +518,19 @@ async fn update(
     {
         return Ok(Err(forbidden("archive")));
     }
+    // One write is one revision (R53): archiving or restoring and changing
+    // the task in one call would advance it twice, so the archive goes on
+    // its own, as the task tools take it (AWD-175).
+    if edits
+        && input
+            .archived
+            .is_some_and(|archived| archived != current.archived)
+    {
+        return Ok(Err(invalid(
+            "archived",
+            "Archive or restore a task's record on its own, then change it with the version that gives.",
+        )));
+    }
     let mut version = current.version;
     if let Some(expected) = input.expected_version
         && expected != version

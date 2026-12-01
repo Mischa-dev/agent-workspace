@@ -63,6 +63,20 @@ pub struct Lease {
     holder: Uuid,
 }
 
+/// Whether the database has the lease table yet: a database from before
+/// migration 20261114230000 doesn't, and is backed up before it upgrades.
+pub async fn table_exists(pool: &PgPool) -> Result<bool, sqlx::Error> {
+    tenancy::system(
+        "maintenance.lease",
+        db::scoped_one(pool, async |connection| {
+            sqlx::query_scalar::<_, bool>("SELECT to_regclass('maintenance_leases') IS NOT NULL")
+                .fetch_one(connection)
+                .await
+        }),
+    )
+    .await
+}
+
 impl Lease {
     /// Takes `name` if nobody holds it or its holder let it expire.
     pub async fn take(pool: &PgPool, name: &'static str) -> Result<Self, LeaseError> {

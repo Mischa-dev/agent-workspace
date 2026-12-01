@@ -277,6 +277,14 @@ async fn slug_rename_keeps_old_links() {
     let (status, body) = send(&world.app, get(&world.people["lena"].browser, &new_slug)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["slug"], new_slug);
+    // An operation addressed by the old slug still reaches it (AWD-171).
+    for slug in [&old_slug, &new_slug] {
+        let (status, body) = world.people["lena"]
+            .browser
+            .op_in(&world.app, slug, "space_list", json!({}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{slug}: {body}");
+    }
 
     // Another workspace can take neither the retired slug nor the current
     // one, by any writer.

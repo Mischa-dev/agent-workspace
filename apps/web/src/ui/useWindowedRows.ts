@@ -50,9 +50,15 @@ export function useWindowedRows(listRef: RefObject<HTMLElement | null>, heights:
   const [view, setView] = useState({ top: 0, height: typeof window === 'undefined' ? 800 : window.innerHeight })
   const [scroller, setScroller] = useState<HTMLElement | null>(null)
 
+  // Looked for after every render, not once: the list may not be in the
+  // page yet on the first one (a loading state draws first), and a scroller
+  // found then (none, so the window) would never hear the page scroll, so
+  // rows past the first screen never drew (AWD-230). Setting the same
+  // element again doesn't render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- on purpose after every render; the same element doesn't render again
   useLayoutEffect(() => {
-    setScroller(scrollParent(listRef.current))
-  }, [listRef])
+    if (listRef.current) setScroller(scrollParent(listRef.current))
+  })
 
   const measure = useCallback(() => {
     const list = listRef.current

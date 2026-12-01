@@ -1,7 +1,8 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 import { useWorkspace } from '../app/workspace'
+import { workspaceSettingsPageHref } from '../app/href'
 import type { RouteHandle } from '../app/routes'
 import type { SessionUser } from '../auth/session'
 import type { Project } from '../projects/types'
@@ -363,6 +364,19 @@ export function ShellFrame({
               Live updates are paused for a moment. Anything you send still goes through.
             </Banner>
           )}
+          {/* Settings › General says the same with the date, so the shell stays quiet there (AWD-198). */}
+          {space !== 'settings' && workspace?.lifecycle === 'suspended' ? (
+            <Banner className="aw-shell__banner" title="This workspace is suspended." tone="warning">
+              You can read everything, but nothing can be changed until the server’s operators resume it.{' '}
+              <Link to={workspaceSettingsPageHref('general', workspace.slug)}>Details</Link>
+            </Banner>
+          ) : null}
+          {space !== 'settings' && workspace?.lifecycle === 'deleting' ? (
+            <Banner className="aw-shell__banner" title="This workspace is being deleted." tone="danger">
+              Nothing in it can be changed. An owner can keep it from{' '}
+              <Link to={workspaceSettingsPageHref('general', workspace.slug)}>Settings</Link>.
+            </Banner>
+          ) : null}
           {children}
         </main>
         {phone && !conversationLayout ? (

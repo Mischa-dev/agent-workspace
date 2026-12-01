@@ -823,9 +823,12 @@ async fn execute(
     }
 }
 
-/// How long a worker waits between renewals of a lease.
+/// How long a worker waits between renewals of a lease. A sixth, as long
+/// as one renewal may take, so a renewal that fails slowly after one that
+/// succeeded slowly still leaves room for a second try before the handler
+/// has to stop (AWD-225; `jobs::model` checks the pair).
 fn renewal_wait(lease: Duration) -> Duration {
-    lease / 3
+    lease / 6
 }
 
 /// How long a worker waits for one renewal before giving it up.

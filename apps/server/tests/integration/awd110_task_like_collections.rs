@@ -51,6 +51,38 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     .await;
     assert_eq!(chores["value"]["total"], 1, "{chores}");
     assert_eq!(chores["value"]["records"][0]["title"], "Water the plants");
+    // Its record's followers hear of it as a record too (AWD-173): the
+    // task's fact and the record's, both about the same ID.
+    let chore_id = chores["value"]["records"][0]["id"]
+        .as_str()
+        .expect("chore record id")
+        .parse::<Uuid>()
+        .expect("chore record id");
+    let changed = call(
+        "task_update",
+        json!({"taskId": chore_id.to_string(), "priority": "high", "expectedVersion": chore["value"]["task"]["version"].as_i64().or(chore["value"]["version"].as_i64()).expect("version")}),
+    )
+    .await;
+    assert_eq!(changed["outcome"], "ok", "{changed}");
+    let facts = sqlx::query_as::<_, (String, Vec<String>)>(
+        "SELECT type, changes FROM (SELECT type, changes, thing_id, position AS at FROM events \
+           UNION ALL SELECT type, changes, thing_id, ordinal FROM event_staging) logged \
+         WHERE thing_id = $1 ORDER BY at",
+    )
+    .bind(chore_id)
+    .fetch_all(pool)
+    .await
+    .expect("chore events");
+    let kinds = facts.iter().map(|(ty, _)| ty.as_str()).collect::<Vec<_>>();
+    assert!(kinds.contains(&"record.created"), "{facts:?}");
+    let updated = facts
+        .iter()
+        .find(|(ty, _)| ty == "record.updated")
+        .unwrap_or_else(|| panic!("record.updated: {facts:?}"));
+    assert!(
+        updated.1.iter().any(|change| change == "priority"),
+        "{facts:?}"
+    );
 
     // A plain task next, so the project's task numbers are ahead of the
     // records' own.
