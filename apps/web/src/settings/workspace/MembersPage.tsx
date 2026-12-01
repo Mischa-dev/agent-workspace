@@ -246,7 +246,7 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
                 meta={
                   <span className="aw-row__metaline aw-wrap">
                     <span>@{member.handle}</span>
-                    {member.agentLimit ? <span>Apps limited</span> : null}
+                    {member.agentLimit || member.managedAgentLimit ? <span>Apps limited</span> : null}
                     {projectsOn ? <span>In {countLabel(member.projectCount, 'project')}</span> : null}
                     <span title={formatFullDate(member.joinedAt)}>Joined {formatShortDate(member.joinedAt)}</span>
                   </span>
@@ -305,6 +305,9 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
   )
 }
 
+/** Permission labels as one readable list. */
+const listOf = (labels: string[]) => new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(labels)
+
 /** The roles a member can be given here: their own, and any the server says you may give (it applies the tiers). */
 function rolesFor(data: RolesResponse, member: WorkspaceMember) {
   return workspaceAssignable(data.roles).filter(
@@ -312,7 +315,11 @@ function rolesFor(data: RolesResponse, member: WorkspaceMember) {
   )
 }
 
-/** What apps acting for one person may do in the workspace, on top of their role's limit. */
+/**
+ * What apps acting for one person may do in the workspace, on top of their role's limit. Your
+ * own apps: your own cap, which you set and lift. Someone else's: the cap you set as their
+ * manager, which they can't lift (AWD-100). Both apply.
+ */
 function AppsDialog({
   member,
   onClose,
@@ -326,10 +333,12 @@ function AppsDialog({
   organizationId: string
   roles: RolesResponse
 }) {
-  const [limited, setLimited] = useState(member.agentLimit !== null)
-  const [chosen, setChosen] = useState<PermissionKey[]>(
-    (member.agentLimit as PermissionKey[] | null) ?? roles.permissions.map((permission) => permission.key),
-  )
+  // You edit your own cap; a manager edits the one they set, which you can't lift.
+  const editing = ((member.isYou ? member.agentLimit : member.managedAgentLimit) ?? null) as PermissionKey[] | null
+  const other = ((member.isYou ? member.managedAgentLimit : member.agentLimit) ?? null) as PermissionKey[] | null
+  const labelOf = (key: string) => roles.permissions.find((permission) => permission.key === key)?.label ?? key
+  const [limited, setLimited] = useState(editing !== null)
+  const [chosen, setChosen] = useState<PermissionKey[]>(editing ?? roles.permissions.map((permission) => permission.key))
   const [error, setError] = useState<string | null>(null)
   const save = useMutation({
     mutationFn: () => setAgentLimit(organizationId, member.actorId, limited ? chosen : null),
@@ -382,6 +391,15 @@ function AppsDialog({
             ))
           : null}
         <p className="aw-quiet">Reading what they can open always stays allowed.</p>
+        {other ? (
+          <Banner tone="info">
+            {member.isYou
+              ? `An owner or admin also limits your apps, and only they can lift that. Your apps can’t go beyond: ${listOf(other.map(labelOf))}.`
+              : `${member.displayName} also limits their own apps to: ${listOf(other.map(labelOf))}. That one is theirs to change.`}
+          </Banner>
+        ) : !member.isYou && limited ? (
+          <p className="aw-quiet">{member.displayName} can narrow this further for their apps, but can’t lift it.</p>
+        ) : null}
         {error ? <Banner tone="danger">{error}</Banner> : null}
       </div>
     </Dialog>

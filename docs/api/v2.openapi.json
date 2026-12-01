@@ -28203,7 +28203,7 @@
     },
     "/api/v2/w/{workspace}/ops/app_limit_set": {
       "post": {
-        "description": "Cap what apps connected by a person may do, or lift the cap. Your own, or anyone's if you manage members (an owner for an admin's). Through an app you can only narrow the cap it runs under; lifting it takes the web.",
+        "description": "Cap what apps connected by a person may do, or lift the cap. Your own cap is yours to set and lift (through an app only narrowed; lifting it takes the web). Setting someone else's, if you manage members (an owner for an admin's), sets the cap they can't lift or widen; they can still narrow their own. Both apply.",
         "operationId": "app_limit_set",
         "parameters": [
           {
@@ -28298,8 +28298,12 @@
                             "accountId": {
                               "type": "string"
                             },
+                            "managed": {
+                              "description": "True when it is the cap whoever manages them sets, which they can't\nlift or widen themselves; false for their own.",
+                              "type": "boolean"
+                            },
                             "permissions": {
-                              "description": "The keys their apps are capped to now; absent for no cap.",
+                              "description": "The keys the cap this call set holds now; absent for no cap.",
                               "items": {
                                 "type": "string"
                               },
@@ -28310,7 +28314,8 @@
                             }
                           },
                           "required": [
-                            "accountId"
+                            "accountId",
+                            "managed"
                           ],
                           "title": "AgentLimitView",
                           "type": "object"
@@ -28450,8 +28455,12 @@
                             "accountId": {
                               "type": "string"
                             },
+                            "managed": {
+                              "description": "True when it is the cap whoever manages them sets, which they can't\nlift or widen themselves; false for their own.",
+                              "type": "boolean"
+                            },
                             "permissions": {
-                              "description": "The keys their apps are capped to now; absent for no cap.",
+                              "description": "The keys the cap this call set holds now; absent for no cap.",
                               "items": {
                                 "type": "string"
                               },
@@ -28462,7 +28471,8 @@
                             }
                           },
                           "required": [
-                            "accountId"
+                            "accountId",
+                            "managed"
                           ],
                           "title": "AgentLimitView",
                           "type": "object"
@@ -120509,6 +120519,16 @@
                             "actorId": {
                               "type": "string"
                             },
+                            "managedAgentLimit": {
+                              "description": "The cap someone who manages them set on their apps, if any. They\ncan narrow their apps further with their own, but can't lift this.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
                             "personalAgentLimit": {
                               "description": "Their own limit on their apps, if they set one.",
                               "items": {
@@ -120674,6 +120694,16 @@
                           "properties": {
                             "actorId": {
                               "type": "string"
+                            },
+                            "managedAgentLimit": {
+                              "description": "The cap someone who manages them set on their apps, if any. They\ncan narrow their apps further with their own, but can't lift this.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
                             },
                             "personalAgentLimit": {
                               "description": "Their own limit on their apps, if they set one.",

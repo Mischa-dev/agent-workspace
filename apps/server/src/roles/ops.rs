@@ -588,8 +588,11 @@ impl Targeted for AgentLimitSetInput {
 pub struct AgentLimitView {
     #[schemars(with = "String")]
     pub account_id: Uuid,
-    /// The keys their apps are capped to now; absent for no cap.
+    /// The keys the cap this call set holds now; absent for no cap.
     pub permissions: Option<Vec<&'static str>>,
+    /// True when it is the cap whoever manages them sets, which they can't
+    /// lift or widen themselves; false for their own.
+    pub managed: bool,
 }
 
 impl Operation for AppLimitSet {
@@ -600,8 +603,10 @@ impl Operation for AppLimitSet {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Set app limit";
     const DESCRIPTION: &'static str = "Cap what apps connected by a person may do, or lift the \
-        cap. Your own, or anyone's if you manage members (an owner for an admin's). Through an \
-        app you can only narrow the cap it runs under; lifting it takes the web.";
+        cap. Your own cap is yours to set and lift (through an app only narrowed; lifting it \
+        takes the web). Setting someone else's, if you manage members (an owner for an \
+        admin's), sets the cap they can't lift or widen; they can still narrow their own. Both \
+        apply.";
 
     const EMITS: &'static [&'static str] = &["workspace.member_changed"];
 
@@ -661,7 +666,7 @@ impl Operation for AppLimitSet {
                 }
             }
         }
-        let permissions = super::set_agent_limit(
+        let (cap, permissions) = super::set_agent_limit(
             tx,
             &Auditor::Op(ctx),
             caller,
@@ -690,6 +695,7 @@ impl Operation for AppLimitSet {
         Ok(AgentLimitView {
             account_id: target,
             permissions,
+            managed: cap == super::AppCap::Managed,
         })
     }
 }

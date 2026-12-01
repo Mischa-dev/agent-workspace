@@ -48,8 +48,10 @@ export type WorkspaceMember = {
   /** The custom role they hold, and the name of the role they hold (AWD-74). */
   roleId: string | null
   roleName: string
-  /** What apps acting for them may do, when limited; shown to managers and to them. */
+  /** Their own cap on what apps acting for them may do; shown to managers and to them. */
   agentLimit: string[] | null
+  /** The cap an owner or admin set on their apps, which they can't lift (AWD-100). */
+  managedAgentLimit?: string[] | null
   enabled: boolean
   version: number
   joinedAt: string

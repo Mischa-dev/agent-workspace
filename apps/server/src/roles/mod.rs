@@ -96,6 +96,20 @@ fn stored_limit(keys: Option<&[String]>) -> PermissionSet {
     })
 }
 
+/// What apps acting for someone may do in a workspace: their role's
+/// limit, the cap whoever manages them set, and their own cap, all at once
+/// (AWD-100: the person narrows with theirs but can't lift the managed one).
+fn workspace_limit(
+    role: Option<&[String]>,
+    managed: Option<&[String]>,
+    personal: Option<&[String]>,
+) -> PermissionSet {
+    stored_limit(role)
+        .intersect(stored_limit(managed))
+        .intersect(stored_limit(personal))
+        .union(PermissionSet::required())
+}
+
 #[derive(Debug, FromRow)]
 struct LimitRow {
     scope_id: Uuid,
@@ -104,6 +118,7 @@ struct LimitRow {
     role_permissions: Option<Vec<String>>,
     role_limit: Option<Vec<String>>,
     personal_limit: Option<Vec<String>>,
+    managed_limit: Option<Vec<String>>,
 }
 
 /// The role (custom, or the built-in row) a membership holds, for its
@@ -136,7 +151,8 @@ pub(crate) async fn app_access(
         r#"
         SELECT membership.organization_id AS scope_id, membership.organization_id,
                membership.role, workspace_role_permissions(membership.role_id) AS role_permissions,
-               held.agent_limit AS role_limit, membership.agent_limit AS personal_limit
+               held.agent_limit AS role_limit, membership.agent_limit AS personal_limit,
+               membership.managed_agent_limit AS managed_limit
         FROM organization_memberships membership
         {held}
         WHERE membership.actor_id = $1 AND membership.enabled
@@ -150,7 +166,8 @@ pub(crate) async fn app_access(
         r#"
         SELECT membership.project_id AS scope_id, project.organization_id,
                membership.role, workspace_role_permissions(membership.role_id) AS role_permissions,
-               held.agent_limit AS role_limit, NULL::text[] AS personal_limit
+               held.agent_limit AS role_limit, NULL::text[] AS personal_limit,
+               NULL::text[] AS managed_limit
         FROM project_memberships membership
         JOIN projects project ON project.id = membership.project_id
         {held}
@@ -167,9 +184,11 @@ pub(crate) async fn app_access(
     };
     let mut union = PermissionSet::EMPTY;
     for row in &organizations {
-        let limit = stored_limit(row.role_limit.as_deref())
-            .intersect(stored_limit(row.personal_limit.as_deref()))
-            .union(PermissionSet::required());
+        let limit = workspace_limit(
+            row.role_limit.as_deref(),
+            row.managed_limit.as_deref(),
+            row.personal_limit.as_deref(),
+        );
         limits.organizations.insert(row.scope_id, limit);
         if let Ok(grant) = RoleGrant::stored(&row.role, row.role_permissions.as_deref()) {
             union = union.union(effective(grant, Some(limit)));
@@ -1625,6 +1644,7 @@ struct TargetRow {
     enabled: bool,
     version: i64,
     agent_limit: Option<Vec<String>>,
+    managed_agent_limit: Option<Vec<String>>,
 }
 
 async fn lock_target(
@@ -1635,7 +1655,8 @@ async fn lock_target(
     sqlx::query_as::<_, TargetRow>(&format!(
         r#"
         SELECT actor.kind, membership.role, custom_role_id(membership.role_id) AS role_id, held.name AS role_name,
-               membership.enabled, membership.version, membership.agent_limit
+               membership.enabled, membership.version, membership.agent_limit,
+               membership.managed_agent_limit
         FROM organization_memberships membership
         JOIN actors actor ON actor.id = membership.actor_id
          AND actor.kind IN ('human', 'external_agent') -- // kind-check: mechanical (accounts that sign in; the system and workers aren't members to manage)
@@ -1981,10 +2002,21 @@ async fn apply_to_their_projects(
     Ok((changed, skipped))
 }
 
+/// Which cap on someone's apps a change set (AWD-100).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AppCap {
+    /// Their own: they set and lift it as they like.
+    Own,
+    /// The one an owner or admin who manages them set: they can't lift or
+    /// widen it, only narrow their apps further with their own.
+    Managed,
+}
+
 /// Set what apps and agents acting for one person may do in the workspace,
-/// on top of their roles' limits. People set their own; owners and admins
-/// set others' (only owners an admin's). Owners' apps aren't limited by
-/// anyone else.
+/// on top of their roles' limits. Someone setting their own sets their own
+/// cap; owners and admins setting someone else's (only owners an admin's)
+/// set the managed cap, which the person can't lift. Both apply. Owners'
+/// apps aren't limited by anyone else.
 pub(crate) async fn set_agent_limit(
     transaction: &mut Transaction<'_, Postgres>,
     auditor: &Auditor<'_>,
@@ -1992,7 +2024,7 @@ pub(crate) async fn set_agent_limit(
     organization_id: Uuid,
     actor_id: Uuid,
     limit: Option<Vec<String>>,
-) -> Result<Option<Vec<&'static str>>, AppError> {
+) -> Result<(AppCap, Option<Vec<&'static str>>), AppError> {
     let target = lock_target(transaction, organization_id, actor_id).await?;
     let connects_apps = target.kind == "human"; // kind-check: mechanical (apps act for the person who connected them)
     if !connects_apps {
@@ -2001,7 +2033,12 @@ pub(crate) async fn set_agent_limit(
             message: "Agents with their own identity follow their role; limits are for people's apps.",
         });
     }
-    if actor_id != caller.actor_id
+    let cap = if actor_id == caller.actor_id {
+        AppCap::Own
+    } else {
+        AppCap::Managed
+    };
+    if cap == AppCap::Managed
         && (!caller.may(Permission::MembersManage)
             || (crate::access::tier::stored_high(&target.role) && !caller.is_owner())
             || crate::access::tier::stored_owner(&target.role))
@@ -2009,24 +2046,30 @@ pub(crate) async fn set_agent_limit(
         return Err(AppError::Forbidden);
     }
     let keys = limit_keys(limit.as_deref())?;
-    let before = target
-        .agent_limit
-        .as_deref()
-        .map(|keys| PermissionSet::from_keys(keys).keys());
+    let stored = match cap {
+        AppCap::Own => target.agent_limit.as_deref(),
+        AppCap::Managed => target.managed_agent_limit.as_deref(),
+    };
+    let before = stored.map(|keys| PermissionSet::from_keys(keys).keys());
     if before == keys {
-        return Ok(keys);
+        return Ok((cap, keys));
     }
-    sqlx::query(
-        r#"
-        UPDATE organization_memberships SET agent_limit = $3, version = version + 1, updated_at = now()
-        WHERE organization_id = $1 AND actor_id = $2
-        "#,
-    )
-    .bind(organization_id)
-    .bind(actor_id)
-    .bind(&keys)
-    .execute(&mut **transaction)
-    .await?;
+    let update = match cap {
+        AppCap::Own => {
+            "UPDATE organization_memberships SET agent_limit = $3, version = version + 1, \
+             updated_at = now() WHERE organization_id = $1 AND actor_id = $2"
+        }
+        AppCap::Managed => {
+            "UPDATE organization_memberships SET managed_agent_limit = $3, version = version + 1, \
+             updated_at = now() WHERE organization_id = $1 AND actor_id = $2"
+        }
+    };
+    sqlx::query(update)
+        .bind(organization_id)
+        .bind(actor_id)
+        .bind(&keys)
+        .execute(&mut **transaction)
+        .await?;
     auditor
         .record(
             transaction,
@@ -2034,10 +2077,14 @@ pub(crate) async fn set_agent_limit(
             "workspace_membership.agent_limit_changed",
             "actor",
             actor_id,
-            json!({ "before": before, "after": keys }),
+            json!({
+                "cap": match cap { AppCap::Own => "own", AppCap::Managed => "managed" },
+                "before": before,
+                "after": keys,
+            }),
         )
         .await?;
-    Ok(keys)
+    Ok((cap, keys))
 }
 
 /// On arriving in a project, join its auto-join channels, and the private
@@ -2105,6 +2152,9 @@ pub struct PermissionsView {
     pub project: Option<ScopePermissions>,
     /// Their own limit on their apps, if they set one.
     pub personal_agent_limit: Option<Vec<&'static str>>,
+    /// The cap someone who manages them set on their apps, if any. They
+    /// can narrow their apps further with their own, but can't lift this.
+    pub managed_agent_limit: Option<Vec<&'static str>>,
 }
 
 #[derive(Debug, FromRow)]
@@ -2116,6 +2166,7 @@ struct HeldRow {
     role_permissions: Option<Vec<String>>,
     role_limit: Option<Vec<String>>,
     personal_limit: Option<Vec<String>>,
+    managed_limit: Option<Vec<String>>,
 }
 
 /// What `actor_id` may do in the workspace and, if named, one of its
@@ -2130,7 +2181,8 @@ pub(crate) async fn permissions_of(
         r#"
         SELECT actor.kind, membership.role, custom_role_id(membership.role_id) AS role_id, held.name AS role_name,
                workspace_role_permissions(membership.role_id) AS role_permissions,
-               held.agent_limit AS role_limit, membership.agent_limit AS personal_limit
+               held.agent_limit AS role_limit, membership.agent_limit AS personal_limit,
+               membership.managed_agent_limit AS managed_limit
         FROM organization_memberships membership
         JOIN actors actor ON actor.id = membership.actor_id
         {held}
@@ -2144,9 +2196,11 @@ pub(crate) async fn permissions_of(
     .await?
     .ok_or(AppError::NotFound("workspace member"))?;
     let connects_apps = workspace.kind == "human"; // kind-check: mechanical (apps act for the person who connected them)
-    let workspace_limit = stored_limit(workspace.role_limit.as_deref())
-        .intersect(stored_limit(workspace.personal_limit.as_deref()))
-        .union(PermissionSet::required());
+    let workspace_limit = workspace_limit(
+        workspace.role_limit.as_deref(),
+        workspace.managed_limit.as_deref(),
+        workspace.personal_limit.as_deref(),
+    );
     let scope = |row: &HeldRow, limit: PermissionSet| -> Result<ScopePermissions, AppError> {
         let grant = RoleGrant::stored(&row.role, row.role_permissions.as_deref())?;
         let own = effective(grant, None);
@@ -2169,7 +2223,8 @@ pub(crate) async fn permissions_of(
                 r#"
                 SELECT actor.kind, membership.role, custom_role_id(membership.role_id) AS role_id, held.name AS role_name,
                        workspace_role_permissions(membership.role_id) AS role_permissions,
-                       held.agent_limit AS role_limit, NULL::text[] AS personal_limit
+                       held.agent_limit AS role_limit, NULL::text[] AS personal_limit,
+                       NULL::text[] AS managed_limit
                 FROM project_memberships membership
                 JOIN projects project ON project.id = membership.project_id
                  AND project.organization_id = $1
@@ -2197,6 +2252,10 @@ pub(crate) async fn permissions_of(
         project,
         personal_agent_limit: workspace
             .personal_limit
+            .as_deref()
+            .map(|keys| PermissionSet::from_keys(keys).keys()),
+        managed_agent_limit: workspace
+            .managed_limit
             .as_deref()
             .map(|keys| PermissionSet::from_keys(keys).keys()),
     })

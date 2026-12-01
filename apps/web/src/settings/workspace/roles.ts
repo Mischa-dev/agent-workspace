@@ -100,6 +100,7 @@ export type PermissionsView = {
   workspace: ScopePermissions
   project: ScopePermissions | null
   personalAgentLimit: PermissionKey[] | null
+  managedAgentLimit?: PermissionKey[] | null
 }
 
 export const roleKeys = {
@@ -173,7 +174,7 @@ export const setAgentLimit = async (organizationId: string, actorId: string, per
     permissions === null ? { account: actorId, lift: true } : { account: actorId, permissions },
     inWorkspace(organizationId),
   )
-  return { permissions: (set.permissions ?? null) as PermissionKey[] | null }
+  return { permissions: (set.permissions ?? null) as PermissionKey[] | null, managed: set.managed === true }
 }
 
 export const getPermissions = async (organizationId: string, options: { actorId?: string; projectId?: string } = {}) =>
