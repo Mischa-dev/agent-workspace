@@ -55,6 +55,7 @@ export function useWindowedRows(listRef: RefObject<HTMLElement | null>, heights:
   // found then (none, so the window) would never hear the page scroll, so
   // rows past the first screen never drew (AWD-230). Setting the same
   // element again doesn't render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- on purpose after every render; the same element doesn't render again
   useLayoutEffect(() => {
     if (listRef.current) setScroller(scrollParent(listRef.current))
   })
