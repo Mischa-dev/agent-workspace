@@ -1080,8 +1080,7 @@ async fn tell_workspaces_they_left(
         let mut managers = Vec::new();
         for member in members {
             // Accounts `standing` doesn't cover (the system) aren't told.
-            let Ok(standing) = crate::roles::standing(&mut **transaction, other, member).await
-            else {
+            let Ok(standing) = crate::roles::standing(transaction, other, member).await else {
                 continue;
             };
             if standing.may(crate::policy::Permission::MembersManage) {
