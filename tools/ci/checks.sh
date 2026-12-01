@@ -613,10 +613,20 @@ if has rust && runs rust-tests && [ "${part}" != all ]; then
   step "install cargo-nextest" install_tool cargo-nextest
   test_database
   extracted="$(mktemp -d)"
+  nextest=("${CARGO_HOME:-${HOME}/.cargo}/bin/cargo-nextest" nextest)
+  archived=(--archive-file "${nextest_archive}" --workspace-remap . --extract-to "${extracted}")
+  # A slice's tests are chosen by how long they take (tools/ci/rust_shard.py),
+  # so the slices finish together instead of one waiting on all the slow ones.
+  slice=()
+  if [ -n "${shard}" ]; then
+    listing="$(mktemp)"
+    "${nextest[@]}" list "${archived[@]}" --message-format json >"${listing}"
+    filter="$(python3 -I tools/ci/rust_shard.py "${shard}" tools/ci/rust-test-times.tsv <"${listing}")" ||
+      { echo "ci: couldn't choose slice ${shard}'s tests" >&2; exit 1; }
+    slice=(--extract-overwrite -E "${filter}")
+  fi
   step "rust tests${shard:+ (slice ${shard})}" \
-    "${CARGO_HOME:-${HOME}/.cargo}/bin/cargo-nextest" nextest run \
-    --archive-file "${nextest_archive}" --workspace-remap . --extract-to "${extracted}" \
-    --profile ci ${shard:+--partition "slice:${shard}"}
+    "${nextest[@]}" run "${archived[@]}" --profile ci "${slice[@]}"
 fi
 
 if has rust && runs lint; then

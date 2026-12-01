@@ -81,12 +81,14 @@ test('every bottom-bar destination opens', async ({ page }) => {
     // A chat (a new message, a DM) gives the bottom of the screen to its box,
     // with no bar; everywhere else the bar marks where you are.
     await expect
-      .poll(async () =>
-        (await page.locator('html').getAttribute('data-chrome')) === 'conversation'
-          ? (await bar.isVisible())
-            ? 'chat with a bar'
-            : 'chat'
-          : await tab.getAttribute('aria-current'),
+      .poll(
+        async () =>
+          (await page.locator('html').getAttribute('data-chrome')) === 'conversation'
+            ? (await bar.isVisible())
+              ? 'chat with a bar'
+              : 'chat'
+            : await tab.getAttribute('aria-current'),
+        { message: `${name} (${to}) marks where you are` },
       )
       .toMatch(/^(chat|page)$/)
     if (!(await bar.isVisible())) await page.goto(at('/home'))
