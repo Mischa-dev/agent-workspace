@@ -713,6 +713,13 @@ async fn a_webhook_an_app_set_up_stops_when_the_app_is_disconnected() {
     agent_workspace_server::jobs::run_due(&state, &registry, &options)
         .await
         .expect("run jobs");
+    // The app reads through the person's default connection, so that one is
+    // listed first, even behind an older webhook.
+    sqlx::query("UPDATE agent_connections SET created_at = now() - interval '1 day' WHERE id = $1")
+        .bind(connection)
+        .execute(world.pool())
+        .await
+        .expect("an older webhook");
     let (_, listed) = laptop
         .call(
             &world.app,
@@ -729,6 +736,10 @@ async fn a_webhook_an_app_set_up_stops_when_the_app_is_disconnected() {
         .find(|item| item["id"] == connection.to_string())
         .expect("the hook")
         .clone();
+    assert_eq!(
+        listed["value"]["connections"][0]["isDefault"], true,
+        "{listed}"
+    );
     assert_eq!(hook["lastTest"]["ok"], true, "{hook}");
     assert_eq!(hook["lastTest"]["status"], 204, "{hook}");
     let before = received.lock().expect("lock").len();

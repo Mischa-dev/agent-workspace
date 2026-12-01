@@ -314,14 +314,17 @@ impl Operation for ConnectionList {
         let account = account_for(call, input.account.map(IdRef::id)).await?;
         let own = call.ctx.caller.connection_id;
         let tx = call.tx().await?;
-        // The one the caller reads through comes first: an agent's
+        // The one the caller reads through comes first (as `for_caller`
+        // picks it: the credential's own, else the default): an agent's
         // credential connection and its default one are made in the same
         // transaction, so by time alone their order was a coin toss weighted
         // by their ids, and "update the first one" changed the wrong one
         // about once in 150 tries.
         let found = sqlx::query_as::<_, Connection>(&format!(
             "SELECT {} FROM agent_connections WHERE account_id = $1 AND state <> 'removed' \
-             ORDER BY source_connection_id IS NOT DISTINCT FROM $2 DESC, created_at, id",
+             ORDER BY COALESCE(CASE WHEN $2::uuid IS NULL \
+                 THEN is_default AND source_connection_id IS NULL \
+                 ELSE source_connection_id = $2 END, false) DESC, created_at, id",
             connections::COLUMNS
         ))
         .bind(account)

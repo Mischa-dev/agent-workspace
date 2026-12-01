@@ -620,7 +620,9 @@ if has rust && runs rust-tests && [ "${part}" != all ]; then
   slice=()
   if [ -n "${shard}" ]; then
     listing="$(mktemp)"
-    "${nextest[@]}" list "${archived[@]}" --message-format json >"${listing}"
+    # Listing unpacks the archive too (a few seconds), so it waits its turn
+    # like any step; the run then unpacks over it.
+    admitted "list rust tests" "${nextest[@]}" list "${archived[@]}" --message-format json >"${listing}"
     filter="$(python3 -I tools/ci/rust_shard.py "${shard}" tools/ci/rust-test-times.tsv <"${listing}")" ||
       { echo "ci: couldn't choose slice ${shard}'s tests" >&2; exit 1; }
     slice=(--extract-overwrite -E "${filter}")
