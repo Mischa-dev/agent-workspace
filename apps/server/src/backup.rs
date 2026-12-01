@@ -89,7 +89,12 @@ fn libpq_environment(database_url: &str) -> anyhow::Result<Vec<(&'static str, St
             // pg_restore only find one at libpq's default paths.
             "sslcert" => "PGSSLCERT",
             "sslkey" => "PGSSLKEY",
-            "sslpassword" => "PGSSLPASSWORD",
+            // libpq reads a key's passphrase only from a connection string,
+            // never the environment, and the URL stays out of the command
+            // line: say so rather than fail later on a locked key.
+            "sslpassword" => anyhow::bail!(
+                "backups can't use an encrypted client key (sslpassword): give the service an unencrypted key file only it can read"
+            ),
             _ => continue,
         };
         environment.push((name, value.into_owned()));
@@ -132,7 +137,6 @@ fn pg_command(program: &str, database_url: &str) -> anyhow::Result<Command> {
         "PGSSLROOTCERT",
         "PGSSLCERT",
         "PGSSLKEY",
-        "PGSSLPASSWORD",
         "PGOPTIONS",
     ] {
         command.env_remove(name);

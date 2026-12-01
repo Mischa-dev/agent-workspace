@@ -924,7 +924,7 @@ const FILES_SQL: &str = r#"
     LEFT JOIN LATERAL place_profile(file.project_id, file.uploaded_by_actor_id) uploader ON true
     WHERE (file.search_vector @@ query.q OR file.name ILIKE query.pattern)
       AND COALESCE(file.project_id, direct_scope_id()) = ANY({projects})
-      AND ($12::uuid IS NULL OR file.project_id IS NOT NULL OR file.organization_id IN ($12, direct_scope_id()))
+      AND ($12::uuid IS NULL OR file.project_id IS NOT NULL OR COALESCE(conversation.workspace_id, file.organization_id) IN ($12, direct_scope_id()))
       AND file.attached_at IS NOT NULL
       AND file.removed_at IS NULL
       -- A page's own files are found through the page (C1.28 adds them).
