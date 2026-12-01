@@ -253,6 +253,30 @@ pub(super) fn unwrap_run(body: &mut Value) -> bool {
     true
 }
 
+/// After [`unwrap_run`], the `Mcp-Name` header a client sends on the
+/// stateless revision names the tool the body now calls, as the transport
+/// checks it against the body. A request without the header (the older
+/// revisions) is left without it.
+pub(super) fn rename_header(headers: &mut http::HeaderMap, body: &Value) {
+    const MCP_NAME: &str = "mcp-name";
+    if !headers.contains_key(MCP_NAME) {
+        return;
+    }
+    let Some(name) = body.pointer("/params/name").and_then(Value::as_str) else {
+        return;
+    };
+    // Tool names are plain tokens; anything else isn't one of ours and is
+    // answered as an unknown tool once the header matches.
+    match http::HeaderValue::from_str(name) {
+        Ok(value) => {
+            headers.insert(MCP_NAME, value);
+        }
+        Err(_) => {
+            headers.remove(MCP_NAME);
+        }
+    }
+}
+
 /// What a `tool_run` that couldn't be rewritten is told.
 pub(super) fn run_refused(arguments: Option<&JsonObject>) -> CallToolResult {
     let named = arguments
@@ -662,6 +686,22 @@ mod tests {
         assert_eq!(wrong["field"], "group");
         let wrong = answer(json!({"limit": "many", "query": "task"}));
         assert_eq!(wrong["field"], "limit", "{wrong}");
+    }
+
+    #[test]
+    fn the_name_header_follows_the_rewritten_call() {
+        let mut body = json!({"method": "tools/call", "params": {
+            "name": "tool_run", "arguments": {"name": "whiteboard_read", "arguments": {}}}});
+        assert!(unwrap_run(&mut body));
+        // The stateless revision names the tool in a header too.
+        let mut headers = http::HeaderMap::new();
+        headers.insert("mcp-name", http::HeaderValue::from_static("tool_run"));
+        rename_header(&mut headers, &body);
+        assert_eq!(headers["mcp-name"], "whiteboard_read");
+        // Older revisions send none, and get none.
+        let mut headers = http::HeaderMap::new();
+        rename_header(&mut headers, &body);
+        assert!(!headers.contains_key("mcp-name"));
     }
 
     #[test]

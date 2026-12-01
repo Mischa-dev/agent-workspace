@@ -103,6 +103,9 @@ pub mod kind {
     pub const THING_UPDATE: &str = "thing_update";
     /// T1.29: a public form you made reached its daily limit and paused.
     pub const FORM_PAUSED: &str = "form_paused";
+    /// AWD-197 (R39): an agent or app in a workspace you manage members
+    /// of was retired because the workspace that owned it was deleted.
+    pub const ACCOUNT_RETIRED: &str = "account_retired";
 
     /// Kinds that ask something of you (C2.4): someone mentioned or
     /// messaged you, gave you a task or a review, a request or a waiting run
@@ -2562,6 +2565,14 @@ fn view(addresses: Addresses, row: NotificationRow) -> NotificationView {
                 }
                 _ => None,
             },
+        ),
+        // The account's name is read live; nothing else is stored.
+        kind::ACCOUNT_RETIRED => (
+            format!("{who} left this workspace"),
+            Some(
+                "The workspace that owned it was deleted, so it was retired everywhere it worked."
+                    .to_owned(),
+            ),
         ),
         // Its words come from the limit it hit, not stored text (rule 10).
         kind::FORM_PAUSED => (

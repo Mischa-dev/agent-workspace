@@ -881,5 +881,25 @@ async fn a_manager_keeps_an_agent_its_deleted_workspace_owned() {
         state(untaken).await,
         ("disabled".to_owned(), None, None, false)
     );
+    // R39 (AWD-197): B's owner, who manages B's members, is told the
+    // retired one left; nobody is told about the one kept.
+    let told = sqlx::query_as::<_, (Uuid, String, Uuid)>(
+        "SELECT recipient_actor_id, kind, subject_id FROM notifications \
+         WHERE kind = 'account_retired'",
+    )
+    .fetch_all(&t.pool)
+    .await
+    .expect("notices");
+    assert_eq!(
+        told,
+        vec![(b_owner, "account_retired".to_owned(), untaken)],
+        "{told:?}"
+    );
+    let (_, inbox) = send(
+        &t.app,
+        b.browser.request("GET", "/api/v1/inbox", None, Value::Null),
+    )
+    .await;
+    assert!(inbox.to_string().contains("left this workspace"), "{inbox}");
     t.finish().await;
 }
