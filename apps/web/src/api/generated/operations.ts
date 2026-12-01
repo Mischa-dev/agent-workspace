@@ -992,7 +992,7 @@ export type AppConsentSetOutput = { appAccountId: string; changed: boolean; conv
 
 export type AppLimitSetInput = { account?: string | null; lift?: boolean; permissions?: string[] | null }
 
-export type AppLimitSetOutput = { accountId: string; permissions?: string[] | null }
+export type AppLimitSetOutput = { accountId: string; managed: boolean; permissions?: string[] | null }
 
 export type AutomationCreateInput = { actions: Action[]; conditions?: Conditions | null; enabled?: boolean | null; name: string; projectId: string; trigger: Trigger }
 
@@ -1900,7 +1900,7 @@ export type PeopleSearchOutput = { people: PersonFound[] }
 
 export type PermissionsGetInput = { account?: string | null; spaceId?: string | null }
 
-export type PermissionsGetOutput = { actorId: string; personalAgentLimit?: string[] | null; project?: ScopePermissions | null; workspace: ScopePermissions }
+export type PermissionsGetOutput = { actorId: string; managedAgentLimit?: string[] | null; personalAgentLimit?: string[] | null; project?: ScopePermissions | null; workspace: ScopePermissions }
 
 export type PersonCreateInput = { displayName: string; handle: string; roleId?: string | null }
 

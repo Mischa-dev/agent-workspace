@@ -191,6 +191,36 @@ async fn set_expiry(
     Ok(())
 }
 
+/// A space's own owner or admin (AWD-100) only restricts: they may end a
+/// membership sooner, never make it last longer.
+async fn only_sooner(
+    connection: &mut PgConnection,
+    space: Uuid,
+    account: Uuid,
+    expires_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> Result<(), OpError> {
+    let current = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+        "SELECT expires_at FROM project_memberships WHERE project_id = $1 AND actor_id = $2",
+    )
+    .bind(space)
+    .bind(account)
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(AppError::from)?
+    .flatten();
+    let sooner = match (expires_at, current) {
+        (None, None) => true,
+        (None, Some(_)) => false,
+        (Some(_), None) => true,
+        (Some(next), Some(current)) => next <= current,
+    };
+    if sooner {
+        Ok(())
+    } else {
+        Err(refused(AppError::Forbidden))
+    }
+}
+
 /// A deadline that already passed would end a membership brought back
 /// again at once: bringing someone back clears it. One still ahead stays.
 async fn clear_lapsed(
@@ -219,7 +249,9 @@ fn refused(error: AppError) -> OpError {
             },
             message: "You can't give or change that access: only a role within your own, admins \
                 manage members and viewers, only owners manage admins, and nobody changes \
-                their own."
+                their own. A space's own owners and admins, who don't manage the workspace's \
+                members, only restrict those below them there: a lesser role, out, or an \
+                earlier end."
                 .into(),
         },
         AppError::NotFound("project") => OpError::not_found("That space"),
@@ -398,7 +430,7 @@ impl Operation for SpaceMemberUpdate {
         let account = account_in(tx, space, &input.account).await?;
         let (role, role_id) = role_named(tx, space, &input.role).await?;
         let expires_at = input.expires_at.as_deref().map(expiry).transpose()?;
-        memberships::change_member(
+        let authority = memberships::change_member(
             tx,
             caller,
             space,
@@ -410,8 +442,17 @@ impl Operation for SpaceMemberUpdate {
         )
         .await
         .map_err(refused)?;
+        let restricts_only = authority == memberships::ManageAuthority::Project;
         match expires_at {
-            Some(expires_at) => set_expiry(tx, space, account, expires_at).await?,
+            Some(expires_at) => {
+                if restricts_only {
+                    only_sooner(tx, space, account, expires_at).await?;
+                }
+                set_expiry(tx, space, account, expires_at).await?
+            }
+            // Clearing a deadline that passed lets someone stay: the
+            // workspace's call, not a space's own owner's.
+            None if restricts_only => {}
             None => clear_lapsed(tx, space, account).await?,
         }
         let view = member(tx, space, account).await?;

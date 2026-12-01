@@ -397,6 +397,7 @@ struct MemberRow {
     role_id: Option<Uuid>,
     role_name: Option<String>,
     agent_limit: Option<Vec<String>>,
+    managed_agent_limit: Option<Vec<String>>,
     enabled: bool,
     version: i64,
     joined_at: DateTime<Utc>,
@@ -416,8 +417,12 @@ struct MemberView {
     /// hold, custom or built-in.
     role_id: Option<Uuid>,
     role_name: String,
-    /// What apps acting for them may do in the workspace, when limited.
+    /// Their own cap on what apps acting for them may do in the workspace,
+    /// when they set one.
     agent_limit: Option<Vec<String>>,
+    /// The cap an owner or admin who manages them set on their apps, which
+    /// they can't lift (AWD-100). Both apply.
+    managed_agent_limit: Option<Vec<String>>,
     enabled: bool,
     version: i64,
     joined_at: DateTime<Utc>,
@@ -439,7 +444,7 @@ const MEMBER_COLUMNS: &str = r#"
     COALESCE(profile.display_name, user_account.display_name, 'Unknown') AS display_name,
     COALESCE(profile.handle, user_account.login_name, 'unknown') AS handle,
     user_account.login_name, membership.role, custom_role_id(membership.role_id) AS role_id, held.name AS role_name,
-    membership.agent_limit, membership.enabled, membership.version,
+    membership.agent_limit, membership.managed_agent_limit, membership.enabled, membership.version,
     membership.created_at AS joined_at,
     (SELECT count(*) FROM project_memberships project_membership
       JOIN projects project ON project.id = project_membership.project_id
@@ -489,6 +494,9 @@ fn member_view(
         role_id: row.role_id,
         agent_limit: (caller.may(Permission::MembersManage) || is_you)
             .then_some(row.agent_limit)
+            .flatten(),
+        managed_agent_limit: (caller.may(Permission::MembersManage) || is_you)
+            .then_some(row.managed_agent_limit)
             .flatten(),
         may_own,
         enabled: row.enabled,
