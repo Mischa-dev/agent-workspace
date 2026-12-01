@@ -1,10 +1,8 @@
-//! AWD-76: workspace templates for agents and apps. Anyone in a workspace
-//! can read its templates, built in and saved, with what each does in plain
-//! words, and suggest one. Only a person who manages the workspace's
-//! settings and roles uses or saves one, through an app acting for them;
-//! an agent acting as itself never does. Everything goes through
-//! `crate::workspace_templates`, the same code the web app uses, and is
-//! audited the same way.
+//! AWD-76: saving the workspace as a template, or removing a saved one.
+//! Only a person who manages the workspace's settings and roles saves one,
+//! through an app acting for them; an agent acting as itself never does.
+//! Templates are listed and used through the directory like any package
+//! (directory_list, package_preview, package_install; AWD-205).
 
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
@@ -18,9 +16,7 @@ use crate::{
     AppState,
     error::AppError,
     roles::{self, Auditor},
-    workspace_templates::{
-        self as templates, Applied, ApplyError, SaveOutcome, TemplateUse, TemplateView,
-    },
+    workspace_templates::{self as templates, SaveOutcome, TemplateView},
 };
 
 const HELD_TO_ONE_SPACE: &str = "This connection is held to one space, so it can't use or save workspace templates. Reconnect it for your whole account.";
@@ -48,135 +44,6 @@ async fn workspace_of(
             .fetch_optional(crate::db::scoped(&state.pool))
             .await?,
     )
-}
-
-// ---------------------------------------------------------------------------
-// workspace_template_list
-
-#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct WorkspaceTemplateListArguments {
-    /// A project in the workspace: its ID, link or key (such as "AWD").
-    pub project_id: String,
-}
-
-#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct WorkspaceTemplateListValue {
-    /// Built-in templates first (Everything first), then the workspace's
-    /// saved ones.
-    pub templates: Vec<TemplateView>,
-    /// The last template used here, and what it did.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_used: Option<TemplateUse>,
-    /// Whether this connection may use and save templates. When it can't,
-    /// suggest one to a workspace owner or admin.
-    pub can_use: bool,
-}
-
-pub(crate) async fn workspace_template_list(
-    state: &AppState,
-    principal: &McpPrincipal,
-    arguments: WorkspaceTemplateListArguments,
-) -> ToolResult<WorkspaceTemplateListValue> {
-    if !principal.can_read() {
-        return ToolResult::denied("This connection can't read.");
-    }
-    let result = async {
-        let Some(organization_id) = workspace_of(state, principal, &arguments.project_id).await?
-        else {
-            return Ok(ToolResult::not_found("That project"));
-        };
-        let mut connection = crate::db::scoped_tx(&state.pool).await?;
-        let caller = roles::standing(&mut connection, organization_id, principal.actor_id).await?;
-        Ok::<_, AppError>(ToolResult::ok(WorkspaceTemplateListValue {
-            templates: templates::list(&mut connection, organization_id).await?,
-            last_used: templates::last_use(&mut connection, organization_id).await?,
-            can_use: principal.can_write() && templates::may_use(caller),
-        }))
-    }
-    .await;
-    result.unwrap_or_else(|error| ToolResult::from_error(error, "workspace_template_list"))
-}
-
-// ---------------------------------------------------------------------------
-// workspace_template_apply
-
-#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct WorkspaceTemplateApplyArguments {
-    /// A project in the workspace: its ID, link or key.
-    pub project_id: String,
-    /// The template: a built-in one's id or name (such as "software_team"
-    /// or "Software team"), or a saved one's ID or name, from
-    /// workspace_template_list.
-    pub template: String,
-}
-
-pub(crate) async fn workspace_template_apply(
-    state: &AppState,
-    principal: &McpPrincipal,
-    arguments: WorkspaceTemplateApplyArguments,
-) -> ToolResult<Applied> {
-    if !principal.can_write() {
-        return ToolResult::read_only();
-    }
-    // A template reaches the whole workspace; a connection held to one
-    // space can't.
-    if crate::access::Caller::of_principal(principal, None)
-        .confined_space
-        .is_some()
-    {
-        return ToolResult::denied(HELD_TO_ONE_SPACE);
-    }
-    let result = async {
-        let Some(organization_id) = workspace_of(state, principal, &arguments.project_id).await?
-        else {
-            return Ok(ToolResult::not_found("That project"));
-        };
-        let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-        let caller = roles::standing(&mut transaction, organization_id, principal.actor_id).await?;
-        if !templates::may_use(caller) {
-            return Ok(ToolResult::denied(MANAGERS_USE_TEMPLATES));
-        }
-        let Some(template) =
-            templates::find(&mut transaction, organization_id, &arguments.template).await?
-        else {
-            return Ok(ToolResult::not_found("That template"));
-        };
-        let auditor = Auditor::App(principal);
-        let maker = crate::events::Caller::mcp(principal);
-        let installer = crate::packages::apply::Installer {
-            workspace: organization_id,
-            actor: principal.actor_id,
-            standing: caller,
-            auditor: &auditor,
-            writer: crate::memory::Writer {
-                actor_id: principal.actor_id,
-                actor_kind: principal.actor_kind,
-                via_grant_id: principal.via_grant_id(),
-                confined_project: super::common::confined_project(principal),
-            },
-            maker,
-            template: None,
-            source: "builtin",
-            source_ref: None,
-            confined: None,
-        };
-        // M1.11: a template is used by installing it as a package.
-        match crate::packages::apply::use_template(&mut transaction, installer, &template).await {
-            Ok(applied) => {
-                transaction.commit().await?;
-                Ok(ToolResult::ok(applied))
-            }
-            Err(ApplyError::Problem(problem)) => {
-                Ok(ToolResult::invalid(&problem.field, problem.message))
-            }
-            Err(ApplyError::App(error)) => Err(error),
-        }
-    }
-    .await;
-    result.unwrap_or_else(|error| ToolResult::from_error(error, "workspace_template_apply"))
 }
 
 // ---------------------------------------------------------------------------

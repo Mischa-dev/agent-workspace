@@ -4,8 +4,8 @@ import { toastError } from '../app/toastError'
 import { onboardingKeys, updateOnboarding, type Onboarding } from '../onboarding/api'
 import { changeRole, listRoles, roleKeys, workspaceAssignable, type WorkspaceRoleView } from '../settings/workspace/roles'
 import { Button, ButtonLink, ErrorState, Row, RowList, SelectField, SettingsSkeleton, StatusChip, countLabel } from '../ui'
+import { AvailablePackages } from '../settings/workspace/AvailablePackages'
 import { ShapePicker } from './ShapePicker'
-import { TemplatePicker } from './TemplatePicker'
 import './templates.css'
 
 // AWD-76: the first two steps of setup. Pick what the workspace is for
@@ -34,7 +34,7 @@ export function TemplateStep({ onboarding }: { onboarding: Onboarding }) {
       <details className="aw-templates__other">
         <summary>Or start from a template</summary>
         <p className="aw-templates__description">A template also sets up roles and a first project. You can use one later in settings too.</p>
-        <TemplatePicker confirm={false} leads={false} organizationId={onboarding.organizationId} />
+        <AvailablePackages canManage organizationId={onboarding.organizationId} />
       </details>
     </div>
   )

@@ -4,12 +4,14 @@ import { Package } from 'lucide-react'
 
 import { can } from '../../auth/can'
 import { Button, Icon, PageHeader, Section, SelectField, TextField, describeError, showToast } from '../../ui'
-import { saveTemplate, templateKeys } from '../../workspace-templates/api'
-import { TemplatePicker } from '../../workspace-templates/TemplatePicker'
+import { opPrefix } from '../../api/ops'
+import { saveTemplate } from '../../workspace-templates/api'
+import { AvailablePackages } from './AvailablePackages'
 import type { SettingsPageProps } from '../types'
 
-// AWD-76: Workspace › Workspace templates. Use a template on the workspace,
-// or save the workspace as one: its modules, layout, roles and default role,
+// AWD-76: Workspace › Workspace templates. Install a template (built in or
+// saved here) from the directory, the same way as any package (AWD-205), or
+// save the workspace as one: its modules, layout, roles and default role,
 // and optionally a project's channels and collections.
 
 export default function TemplatesPage({ projects, workspace }: SettingsPageProps) {
@@ -30,7 +32,7 @@ export default function TemplatesPage({ projects, workspace }: SettingsPageProps
         people get, and a starter project. Agents can read these and suggest one; owners and admins use them.
       </PageHeader>
       <Section title="Templates">
-        <TemplatePicker confirm organizationId={workspace.id} />
+        <AvailablePackages canManage={manages} organizationId={workspace.id} />
       </Section>
       {manages ? <SaveForm key={workspace.id} organizationId={workspace.id} projects={ownProjects} /> : null}
     </>
@@ -45,7 +47,7 @@ function SaveForm({ organizationId, projects }: { organizationId: string; projec
   const save = useMutation({
     mutationFn: () => saveTemplate(organizationId, { name: name.trim(), description: description.trim(), ...(projectId ? { projectId } : {}) }),
     onSuccess: (template) => {
-      void queryClient.invalidateQueries({ queryKey: templateKeys.workspace(organizationId) })
+      void queryClient.invalidateQueries({ queryKey: opPrefix('directory_list', organizationId) })
       setName('')
       setDescription('')
       setProjectId('')
