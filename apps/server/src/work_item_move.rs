@@ -2673,6 +2673,7 @@ mod tests {
                 inverse: None,
                 rollup: None,
                 rules: None,
+                project_labels: false,
             },
             position: 0,
             archived: false,

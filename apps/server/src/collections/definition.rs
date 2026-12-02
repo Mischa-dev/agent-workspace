@@ -51,7 +51,9 @@ pub struct FieldWrite {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// For a new field: text, long_text, number, date, single_choice,
-    /// multiple_choice, status, person, url, email, phone, checkbox, link or
+    /// multiple_choice, labels (a multiple choice of the space's labels,
+    /// the ones its tasks use; give no options), status, person, url,
+    /// email, phone, checkbox, link or
     /// file (the record's own files, uploaded to it first); created_time, edited_time, created_by, edited_by or auto_id, which
     /// show the record's own and take no values; formula, worked out from
     /// the record's other fields (give `formula`); or button, which runs
@@ -406,9 +408,9 @@ pub async fn describe(
             .filter(|field| !field.archived)
             .map(|field| FieldWrite {
                 name: Some(field.name.clone()),
-                field_type: Some(field.field_type.as_str().to_owned()),
+                field_type: Some(field.made_as().as_str().to_owned()),
                 description: (!field.description.is_empty()).then(|| field.description.clone()),
-                options: field.field_type.has_options().then(|| {
+                options: field.made_as().has_options().then(|| {
                     field
                         .config
                         .options
@@ -989,13 +991,13 @@ pub async fn apply(
                 .field_type
                 .as_deref()
                 .and_then(FieldType::parse)
-                .filter(|field_type| field_type.is_stored())
+                .filter(|field_type| field_type.can_add())
             else {
                 return Ok(stop(
                     ProblemKind::Invalid,
                     format!("{at}.type"),
                     format!(
-                        "\"{name}\" is a new field: give its type, one of text, long_text, number, date, single_choice, multiple_choice, status, person, url, email, phone, checkbox, link, file, created_time, edited_time, created_by, edited_by, auto_id, formula or button."
+                        "\"{name}\" is a new field: give its type, one of text, long_text, number, date, single_choice, multiple_choice, labels, status, person, url, email, phone, checkbox, link, file, created_time, edited_time, created_by, edited_by, auto_id, formula or button."
                     ),
                 ));
             };
@@ -1088,7 +1090,7 @@ pub async fn apply(
         };
         // Change a field.
         if let Some(written) = write.field_type.as_deref()
-            && FieldType::parse(written) != Some(current.field_type)
+            && FieldType::parse(written) != Some(current.made_as())
         {
             return Ok(stop(
                 ProblemKind::Invalid,
@@ -1096,7 +1098,7 @@ pub async fn apply(
                 format!(
                     "\"{}\" is a {} field, and a field's type never changes. Add a new field with the type you want.",
                     current.name,
-                    current.field_type.as_str()
+                    current.made_as().as_str()
                 ),
             ));
         }
@@ -1514,6 +1516,7 @@ mod tests {
                 inverse: None,
                 rollup: None,
                 rules: None,
+                project_labels: false,
             },
             position: 0,
             archived: false,

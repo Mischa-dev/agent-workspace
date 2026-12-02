@@ -515,7 +515,7 @@ async fn create_field(
     let Some(field_type) = FieldType::parse(&request.field_type) else {
         return Ok(invalid(
             "type",
-            "Pick a type: text, number, date, single_choice, multiple_choice, person, url, checkbox, link, formula or button.",
+            "Pick a type: text, number, date, single_choice, multiple_choice, labels, person, url, checkbox, link, formula or button.",
         ));
     };
     let Some(description) = fields::normalize_description(&request.description) else {

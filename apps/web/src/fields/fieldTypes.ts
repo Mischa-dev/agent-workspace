@@ -140,7 +140,7 @@ export const FIELD_TYPE_INFO: Record<FieldType, FieldTypeInfo> = {
   auto_id: system({ label: 'ID', hint: 'The record’s number', behavesAs: 'number', ops: RANGE_OPS, sort: ONE_TO_NINE, grouping: null, width: 90 }),
   // Named by module manifests only, for now.
   people: info({ label: 'People', hint: 'Several people', creatable: false, tasks: false, behavesAs: 'people', ops: ID_OPS, sort: A_TO_Z, grouping: null, width: 220 }),
-  labels: info({ label: 'Labels', hint: 'The project’s labels', creatable: false, tasks: false, behavesAs: 'labels', ops: ID_OPS, sort: A_TO_Z, grouping: null, width: 220 }),
+  labels: info({ label: 'Labels', hint: 'The space’s labels, shared with its tasks', tasks: false, behavesAs: 'labels', ops: ID_OPS, sort: A_TO_Z, grouping: null, width: 220 }),
 }
 
 /** A type's entry; an unknown type (from a newer server) reads as text. */

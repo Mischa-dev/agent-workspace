@@ -1079,3 +1079,124 @@ async fn ids_from_another_project_never_match() {
             .expect("side record");
     assert_eq!(side_record, "Crash");
 }
+
+/// AWD-176: a collection's Labels field shows the space's labels, the ones
+/// its tasks use. A label added later is there at once, records hold labels
+/// by name, a list groups by them, and the options change only as labels.
+#[tokio::test]
+async fn a_labels_field_shows_the_spaces_labels() {
+    let Some(setup) = setup("awd176_labels").await else {
+        return;
+    };
+    let work = create_project(&setup, "WORK", "Work").await;
+    let label = async |name: &str| {
+        let (status, label) = write(
+            &setup,
+            &setup.browser,
+            "POST",
+            "/api/v2/ops/label_create",
+            json!({"projectId": work, "name": name}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{label}");
+        label["value"]["label"]["id"]
+            .as_str()
+            .expect("label id")
+            .to_owned()
+    };
+    let backend = label("Backend").await;
+    let base = format!("/api/v1/projects/{work}/collections");
+    let (status, created) = write(
+        &setup,
+        &setup.browser,
+        "POST",
+        &base,
+        json!({"name": "Bugs", "fields": [{"name": "Area", "type": "labels"}]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let collection = created["collection"]["id"].as_str().expect("id").to_owned();
+    let field = &created["fields"][0];
+    assert_eq!(field["type"], "multiple_choice", "{field}");
+    assert_eq!(field["projectLabels"], true, "{field}");
+    assert_eq!(field["options"][0]["id"], backend.as_str(), "{field}");
+    let field_id = field["id"].as_str().expect("field").to_owned();
+    let uri = format!("{base}/{collection}");
+    let stored =
+        sqlx::query_scalar::<_, Value>("SELECT config FROM field_definitions WHERE id = $1::uuid")
+            .bind(&field_id)
+            .fetch_one(&setup.pool)
+            .await
+            .expect("stored config");
+    assert_eq!(
+        stored,
+        json!({"projectLabels": true}),
+        "labels aren't copied in"
+    );
+
+    // A label made afterwards is an option at once.
+    let docs = label("Docs").await;
+    let (status, read) = get(&setup, &setup.browser, &uri).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    let names = read["fields"][0]["options"]
+        .as_array()
+        .expect("options")
+        .iter()
+        .map(|option| option["name"].as_str().expect("name"))
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["Backend", "Docs"]);
+
+    for (title, area) in [
+        ("Crash", json!(["Docs", "Backend"])),
+        ("Typo", json!(["Docs"])),
+    ] {
+        let (status, record) = write(
+            &setup,
+            &setup.browser,
+            "POST",
+            &format!("{uri}/records"),
+            json!({"title": title, "values": {"Area": area}}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{record}");
+    }
+    let (status, grouped) = get(
+        &setup,
+        &setup.browser,
+        &format!("{uri}/records?groupBy={field_id}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{grouped}");
+    let groups = grouped["groups"]
+        .as_array()
+        .unwrap_or_else(|| panic!("groups: {grouped}"))
+        .iter()
+        .map(|group| (group["label"].clone(), group["count"].clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        groups,
+        [(json!("Backend"), json!(1)), (json!("Docs"), json!(2))],
+        "{grouped}"
+    );
+
+    // The options are the labels: they can't be edited here.
+    let (status, refused) = write(
+        &setup,
+        &setup.browser,
+        "PATCH",
+        &format!("{uri}/fields/{field_id}"),
+        json!({"expectedVersion": 1, "options": [{"id": docs, "name": "Documentation"}]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    let (status, renamed) = write(
+        &setup,
+        &setup.browser,
+        "PATCH",
+        &format!("{uri}/fields/{field_id}"),
+        json!({"expectedVersion": 1, "name": "Areas"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    assert_eq!(renamed["projectLabels"], true, "{renamed}");
+}

@@ -1791,9 +1791,16 @@ async fn presence_follows_connections_across_instances() {
     assert!(online(0).await.contains(&mara));
 
     drop(on_a);
-    let went = ephemeral_of(&mut watcher, "presence", Duration::from_secs(3))
-        .await
-        .expect("Mara heard the owner go offline");
+    // The owner may be announced online again first (the snapshot and the
+    // live frame can both arrive); what matters is that offline follows.
+    let went = loop {
+        let frame = ephemeral_of(&mut watcher, "presence", Duration::from_secs(3))
+            .await
+            .expect("Mara heard the owner go offline");
+        if frame["accountId"] == owner_id.to_string() && frame["online"] == false {
+            break frame;
+        }
+    };
     assert_eq!(went["online"], false, "{went}");
     assert!(!online(1).await.contains(&owner_id));
 
