@@ -37,7 +37,9 @@ pub enum MessageNode {
         actor_id: Uuid,
     },
     WorkItemRef {
-        #[serde(rename = "workItemId", alias = "work_item_id")]
+        // Agents see `taskId` in a tool's schema (`mcp::vocabulary`), and a
+        // message's content reaches the tool as they wrote it.
+        #[serde(rename = "workItemId", alias = "work_item_id", alias = "taskId")]
         #[schemars(with = "String")]
         work_item_id: Uuid,
     },

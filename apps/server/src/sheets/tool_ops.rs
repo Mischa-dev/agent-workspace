@@ -87,6 +87,7 @@ tool_op!(SheetCreate {
     idempotency: Command,
     audited: true,
     guard_kind: "sheet",
+    left_out: ["sheet", "archived"],
     title: "Create sheet",
     description: "Make a sheet: a name, and optionally its tabs, cells (as you'd type them, \
         formulas starting with \"=\"), rows by header, formats, conditional formats and \
@@ -111,6 +112,7 @@ tool_op!(SheetUpdate {
     idempotency: Command,
     audited: true,
     guard_kind: "sheet",
+    requires: ["sheet"],
     title: "Update sheet",
     description: "Change a sheet (by name or ID): rename, describe, archive or restore it; add, \
         rename, move or remove tabs, insert or delete rows and columns, freeze rows and set \

@@ -31,13 +31,13 @@ describe('PanelHost', () => {
     expect(screen.getByLabelText(/Branch/)).toHaveValue('main')
     expect(screen.getByRole('button', { name: 'Start build' })).toBeVisible()
     expect(screen.getByRole('link', { name: 'Build 214' })).toHaveAttribute('href', 'https://builds.example.com/214')
-    expect(callOp).toHaveBeenCalledWith('module_panel_open', expect.objectContaining(place), expect.anything())
+    expect(callOp).toHaveBeenCalledWith('module_panel_get', expect.objectContaining(place), expect.anything())
     expect(await axeViolations(container)).toEqual([])
   })
 
   it('sends a form with the panel’s state, shows the module’s errors, then its done', async () => {
     const onDone = vi.fn()
-    callOp.mockImplementation(async (name: string) => (name === 'module_panel_open' ? opened(sample) : null))
+    callOp.mockImplementation(async (name: string) => (name === 'module_panel_get' ? opened(sample) : null))
     renderPiece(<PanelHost label="Builds" onDone={onDone} place={place} />)
     await screen.findByRole('button', { name: 'Start build' })
 
@@ -66,7 +66,7 @@ describe('PanelHost', () => {
       },
       submit: { label: 'Save', action: { id: 'save' } },
     }
-    callOp.mockImplementation(async (name: string) => (name === 'module_panel_open' ? opened({ blocks: [form] }) : null))
+    callOp.mockImplementation(async (name: string) => (name === 'module_panel_get' ? opened({ blocks: [form] }) : null))
     renderPiece(<PanelHost label="Sizes" place={place} />)
     const size = await screen.findByRole('combobox', { name: /Size/ })
     expect(size).toHaveValue('')
@@ -84,7 +84,7 @@ describe('PanelHost', () => {
   })
 
   it('asks before a button with a confirmation, and draws the next panel it answers', async () => {
-    callOp.mockImplementation(async (name: string) => (name === 'module_panel_open' ? opened(sample) : null))
+    callOp.mockImplementation(async (name: string) => (name === 'module_panel_get' ? opened(sample) : null))
     renderPiece(<PanelHost label="Builds" place={place} />)
     fireEvent.click(await screen.findByRole('button', { name: 'Rerun' }))
     expect(callOp).toHaveBeenCalledTimes(1)

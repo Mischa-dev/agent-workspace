@@ -104,7 +104,7 @@ async fn column(app: &axum::Router, token: &str, session: &str, status: &str) ->
         token,
         session,
         "task_list",
-        json!({"projectId": "WORK", "status": status}),
+        json!({"spaceId": "WORK", "status": status}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -153,7 +153,7 @@ async fn an_agent_lays_out_a_plan_and_reorganizes_the_board() {
         async move { tool(app, &codex, &session, name, arguments).await }
     };
     for name in ["Mobile", "Sync"] {
-        let label = call("label_create", json!({"projectId": "WORK", "name": name})).await;
+        let label = call("label_create", json!({"spaceId": "WORK", "name": name})).await;
         assert_eq!(label["outcome"], "ok", "{label}");
     }
     for (title, status) in [
@@ -163,7 +163,7 @@ async fn an_agent_lays_out_a_plan_and_reorganizes_the_board() {
     ] {
         let created = call(
             "task_create",
-            json!({"projectId": "WORK", "title": title, "status": status}),
+            json!({"spaceId": "WORK", "title": title, "status": status}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -172,7 +172,7 @@ async fn an_agent_lays_out_a_plan_and_reorganizes_the_board() {
     // One call sets everything, as one change: version 1 and one activity,
     // audit row and outbox event.
     let plan = json!({
-        "projectId": "WORK",
+        "spaceId": "WORK",
         "title": "Offline mode",
         "type": "bug",
         "status": "ready",
@@ -197,7 +197,7 @@ async fn an_agent_lays_out_a_plan_and_reorganizes_the_board() {
         json!(["Mobile", "Sync"]),
         "{created}"
     );
-    let offline = id(&created["value"]["workItemId"]);
+    let offline = id(&created["value"]["taskId"]);
     assert!(
         created["value"]["url"]
             .as_str()
@@ -242,7 +242,7 @@ async fn an_agent_lays_out_a_plan_and_reorganizes_the_board() {
         scalar(&setup, "SELECT count(*) FROM work_items").await,
     );
     let refuse = |extra: Value| {
-        let mut arguments = json!({"projectId": "WORK", "title": "Refused"});
+        let mut arguments = json!({"spaceId": "WORK", "title": "Refused"});
         for (key, value) in extra.as_object().expect("object") {
             arguments[key] = value.clone();
         }
@@ -326,7 +326,7 @@ async fn an_agent_lays_out_a_plan_and_reorganizes_the_board() {
     assert_eq!(subtask["value"]["key"], "WORK-6");
     let opened = call("task_get", json!({"taskId": "WORK-6"})).await;
     let task = &opened["value"]["task"];
-    assert_eq!(id(&task["parentWorkItemId"]), offline, "{opened}");
+    assert_eq!(id(&task["parentTaskId"]), offline, "{opened}");
     assert_eq!(task["priority"], "high");
     assert!(task["assignee"].is_object(), "{opened}");
     assert_eq!(task["status"]["name"], "Ready");
@@ -523,14 +523,14 @@ async fn reparenting_refuses_cycles_and_never_names_projects_out_of_reach() {
         async move {
             let created = call("task_create", arguments).await;
             assert_eq!(created["outcome"], "ok", "{created}");
-            id(&created["value"]["workItemId"])
+            id(&created["value"]["taskId"])
         }
     };
-    let a = create(json!({"projectId": "WORK", "title": "A"})).await;
+    let a = create(json!({"spaceId": "WORK", "title": "A"})).await;
     let b = create(json!({"parentId": "WORK-1", "title": "B"})).await;
     let c = create(json!({"parentId": "WORK-2", "title": "C"})).await;
-    create(json!({"projectId": "OTHER", "title": "Elsewhere"})).await;
-    let secret = create(json!({"projectId": "SECRET", "title": "Codename"})).await;
+    create(json!({"spaceId": "OTHER", "title": "Elsewhere"})).await;
+    let secret = create(json!({"spaceId": "SECRET", "title": "Codename"})).await;
 
     // A can't go under its own grandchild; nothing changes.
     assert_refused(
@@ -569,10 +569,10 @@ async fn reparenting_refuses_cycles_and_never_names_projects_out_of_reach() {
     assert_refused(
         &call(
             "task_create",
-            json!({"projectId": "WORK", "parentId": "OTHER-1", "title": "Stray"}),
+            json!({"spaceId": "WORK", "parentId": "OTHER-1", "title": "Stray"}),
         )
         .await,
-        "parentWorkItemId",
+        "parentTaskId",
         "The parent is in another space than projectId.",
     );
     assert_eq!(parent(&setup, c).await, Some(b));
@@ -603,7 +603,7 @@ async fn reparenting_refuses_cycles_and_never_names_projects_out_of_reach() {
             &mara_token,
             &mara_session,
             "task_create",
-            json!({"projectId": work, "parentId": secret, "title": "Stray"}),
+            json!({"spaceId": work, "parentId": secret, "title": "Stray"}),
         )
         .await;
         assert_ne!(created["outcome"], "ok", "{created}");
@@ -612,7 +612,7 @@ async fn reparenting_refuses_cycles_and_never_names_projects_out_of_reach() {
     assert_eq!(version(&setup, c).await, 1);
 
     // An archived parent, and both ways of setting a parent at once.
-    let archived = create(json!({"projectId": "WORK", "title": "Shelved"})).await;
+    let archived = create(json!({"spaceId": "WORK", "title": "Shelved"})).await;
     let shelved = call(
         "task_update",
         json!({"taskId": archived, "expectedVersion": 1, "archived": true}),
@@ -648,7 +648,7 @@ async fn reparenting_refuses_cycles_and_never_names_projects_out_of_reach() {
     assert_eq!(cleared["value"]["version"], 2);
     let opened = call("task_get", json!({"taskId": "WORK-3"})).await;
     assert!(
-        opened["value"]["task"]["parentWorkItemId"].is_null(),
+        opened["value"]["task"]["parentTaskId"].is_null(),
         "{opened}"
     );
     let payload = sqlx::query_scalar::<_, Value>(
@@ -693,7 +693,7 @@ async fn reparenting_refuses_cycles_and_never_names_projects_out_of_reach() {
 
     // Trees stop at 20 levels, counting the top-level task as the first:
     // creating a 21st level and moving a task under the 20th are refused.
-    let mut level = create(json!({"projectId": "WORK", "title": "Level 1"})).await;
+    let mut level = create(json!({"spaceId": "WORK", "title": "Level 1"})).await;
     let top = level;
     let mut nineteenth = level;
     for depth in 2..=20 {
@@ -707,9 +707,9 @@ async fn reparenting_refuses_cycles_and_never_names_projects_out_of_reach() {
         json!({"parentId": level, "title": "Level 21"}),
     )
     .await;
-    assert_refused(&too_deep, "parentWorkItemId", "more than 20 levels deep");
+    assert_refused(&too_deep, "parentTaskId", "more than 20 levels deep");
     create(json!({"parentId": nineteenth, "title": "Also level 20"})).await;
-    let loose = create(json!({"projectId": "WORK", "title": "Loose"})).await;
+    let loose = create(json!({"spaceId": "WORK", "title": "Loose"})).await;
     assert_refused(
         &call(
             "task_update",
@@ -732,11 +732,7 @@ async fn reparenting_refuses_cycles_and_never_names_projects_out_of_reach() {
 
     // A parent's link works as its ID or key does, in task_create as in
     // task_update, and so does the task's own link.
-    let shelf = call(
-        "task_create",
-        json!({"projectId": "WORK", "title": "Shelf"}),
-    )
-    .await;
+    let shelf = call("task_create", json!({"spaceId": "WORK", "title": "Shelf"})).await;
     assert_eq!(shelf["outcome"], "ok", "{shelf}");
     let book = call(
         "task_create",
@@ -745,8 +741,8 @@ async fn reparenting_refuses_cycles_and_never_names_projects_out_of_reach() {
     .await;
     assert_eq!(book["outcome"], "ok", "{book}");
     assert_eq!(
-        parent(&setup, id(&book["value"]["workItemId"])).await,
-        Some(id(&shelf["value"]["workItemId"]))
+        parent(&setup, id(&book["value"]["taskId"])).await,
+        Some(id(&shelf["value"]["taskId"]))
     );
     let renamed = call(
         "task_update",
@@ -783,18 +779,18 @@ async fn labels_change_in_one_version_and_only_members_change_them() {
     };
     let mut gamma = Uuid::nil();
     for name in ["Alpha", "Beta", "Gamma"] {
-        let label = call("label_create", json!({"projectId": "WORK", "name": name})).await;
+        let label = call("label_create", json!({"spaceId": "WORK", "name": name})).await;
         if name == "Gamma" {
             gamma = id(&label["value"]["label"]["id"]);
         }
     }
     let created = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Relabel me", "labels": ["Gamma"]}),
+        json!({"spaceId": "WORK", "title": "Relabel me", "labels": ["Gamma"]}),
     )
     .await;
     assert_eq!(created["value"]["labels"], json!(["Gamma"]), "{created}");
-    let task = id(&created["value"]["workItemId"]);
+    let task = id(&created["value"]["taskId"]);
 
     let relabel = json!({
         "taskId": "WORK-1",
@@ -845,7 +841,7 @@ async fn labels_change_in_one_version_and_only_members_change_them() {
     );
     let archived = call(
         "label_update",
-        json!({"projectId": "WORK", "label": "Gamma", "archived": true}),
+        json!({"spaceId": "WORK", "label": "Gamma", "archived": true}),
     )
     .await;
     assert_eq!(archived["outcome"], "ok", "{archived}");
@@ -887,7 +883,7 @@ async fn labels_change_in_one_version_and_only_members_change_them() {
         &vic_token,
         &vic_session,
         "task_create",
-        json!({"projectId": work, "title": "Viewer task", "labels": ["Alpha"]}),
+        json!({"spaceId": work, "title": "Viewer task", "labels": ["Alpha"]}),
     )
     .await;
     assert_eq!(
@@ -941,11 +937,7 @@ async fn archiving_through_task_update_releases_claims_and_keeps_moved_originals
         let session = session.clone();
         async move { tool(app, &codex, &session, name, arguments).await }
     };
-    call(
-        "task_create",
-        json!({"projectId": "OLD", "title": "Parent"}),
-    )
-    .await;
+    call("task_create", json!({"spaceId": "OLD", "title": "Parent"})).await;
     call(
         "task_create",
         json!({"parentId": "OLD-1", "title": "First part"}),
@@ -956,7 +948,7 @@ async fn archiving_through_task_update_releases_claims_and_keeps_moved_originals
         json!({"parentId": "OLD-1", "title": "Second part"}),
     )
     .await;
-    let original = id(&second["value"]["workItemId"]);
+    let original = id(&second["value"]["taskId"]);
     let claimed = call("task_claim", json!({"taskId": "OLD-1"})).await;
     assert_eq!(claimed["outcome"], "ok", "{claimed}");
 
@@ -987,7 +979,7 @@ async fn archiving_through_task_update_releases_claims_and_keeps_moved_originals
         0,
         "archiving lets go of the claim"
     );
-    let listed = call("task_list", json!({"projectId": "OLD"})).await;
+    let listed = call("task_list", json!({"spaceId": "OLD"})).await;
     assert!(
         !strings(&listed["value"]["tasks"]).contains(&"OLD-1".to_owned()),
         "{listed}"
@@ -1029,7 +1021,7 @@ async fn archiving_through_task_update_releases_claims_and_keeps_moved_originals
     assert_eq!(restored["outcome"], "ok", "{restored}");
     assert_eq!(restored["value"]["changedFields"], json!(["archived"]));
     assert_eq!(restored["value"]["version"], 3);
-    let listed = call("task_list", json!({"projectId": "OLD"})).await;
+    let listed = call("task_list", json!({"spaceId": "OLD"})).await;
     assert!(
         strings(&listed["value"]["tasks"]).contains(&"OLD-1".to_owned()),
         "{listed}"
@@ -1052,11 +1044,7 @@ async fn archiving_through_task_update_releases_claims_and_keeps_moved_originals
     // A moved task's original stays archived: restoring it would make a
     // live copy whose old key opens the moved task. Only someone who can
     // reach the new project is told where it went.
-    let moved = call(
-        "task_move",
-        json!({"taskId": "OLD-3", "toProjectId": "NEW"}),
-    )
-    .await;
+    let moved = call("task_move", json!({"taskId": "OLD-3", "toSpaceId": "NEW"})).await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
     assert_eq!(moved["value"]["moved"][0]["to"], "NEW-1", "{moved}");
     let current = version(&setup, original).await;
@@ -1119,9 +1107,9 @@ async fn an_agents_task_comment_mentions_people_and_references_tasks() {
     };
     let mut tasks = Vec::new();
     for title in ["Ship it", "Write the notes"] {
-        let created = call("task_create", json!({"projectId": "WORK", "title": title})).await;
+        let created = call("task_create", json!({"spaceId": "WORK", "title": title})).await;
         assert_eq!(created["outcome"], "ok", "{created}");
-        tasks.push(id(&created["value"]["workItemId"]));
+        tasks.push(id(&created["value"]["taskId"]));
     }
     let comment = json!({
         "taskId": tasks[0],

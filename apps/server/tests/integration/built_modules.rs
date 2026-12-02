@@ -217,7 +217,7 @@ async fn a_module_switched_off_hides_its_parts_and_loses_nothing() {
     let opened = tool(
         &world,
         "builder",
-        "thing_open",
+        "thing_get",
         json!({"kind": "record", "id": record}),
     )
     .await;
@@ -544,7 +544,7 @@ async fn a_part_from_another_workspace_never_joins() {
     let opened = tool(
         &world,
         "builder",
-        "module_open",
+        "module_get",
         json!({"moduleId": wide["value"]["id"]}),
     )
     .await;
@@ -582,7 +582,7 @@ async fn a_part_from_another_workspace_never_joins() {
     let opened = tool(
         &world,
         "builder",
-        "module_open",
+        "module_get",
         json!({"moduleId": wide["value"]["id"]}),
     )
     .await;

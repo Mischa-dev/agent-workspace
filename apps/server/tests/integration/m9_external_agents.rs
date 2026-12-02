@@ -297,7 +297,7 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
         &application,
         &first_token,
         &session_id,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId":seed.thread_id.to_string(),"limit":10}),
     )
     .await;

@@ -1086,7 +1086,7 @@ async fn a_kept_dm_ends_with_workspace_membership_and_no_role_reads_a_dm() {
                 &app,
                 &token,
                 &session,
-                "conversation_read",
+                "conversation_get",
                 json!({ "conversationId": dm }),
             )
             .await
@@ -1172,7 +1172,7 @@ async fn a_kept_dm_ends_with_workspace_membership_and_no_role_reads_a_dm() {
         Some(&mara.session),
         json!({
             "jsonrpc": "2.0", "id": 3, "method": "tools/call",
-            "params": { "name": "conversation_read", "arguments": { "conversationId": dm } }
+            "params": { "name": "conversation_get", "arguments": { "conversationId": dm } }
         }),
     )
     .await;
@@ -1820,7 +1820,7 @@ async fn handles_tokens_and_pins_hold_across_workspaces() {
         matches!(posted["outcome"].as_str(), Some("ok" | "applied")),
         "{posted}"
     );
-    let read_file = call("file_read", json!({"fileId": kept_file})).await;
+    let read_file = call("file_get", json!({"fileId": kept_file})).await;
     assert_ne!(
         read_file["outcome"], "ok",
         "a token read another workspace's DM file: {read_file}"

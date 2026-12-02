@@ -631,9 +631,9 @@ async fn conversation_tools_follow_the_module_where_the_conversation_lives() {
     .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
     for (name, arguments) in [
-        ("conversation_read", json!({"conversationId": channel})),
+        ("conversation_get", json!({"conversationId": channel})),
         (
-            "conversation_open",
+            "conversation_get",
             json!({"conversationId": channel_thread}),
         ),
         (
@@ -668,13 +668,9 @@ async fn conversation_tools_follow_the_module_where_the_conversation_lives() {
     assert_eq!(posted, 0, "a message went into a channel that's off");
 
     // As things too: the channel's thread is turned off, a DM thread isn't.
-    let hidden = call(
-        "thing_open",
-        json!({"kind": "thread", "id": channel_thread}),
-    )
-    .await;
+    let hidden = call("thing_get", json!({"kind": "thread", "id": channel_thread})).await;
     assert_eq!(hidden["outcome"], "not_found", "{hidden}");
-    let shown = call("thing_open", json!({"kind": "thread", "id": dm_thread})).await;
+    let shown = call("thing_get", json!({"kind": "thread", "id": dm_thread})).await;
     assert_eq!(shown["outcome"], "ok", "{shown}");
     // It links where DM threads open, not to the Channels page.
     assert_eq!(
@@ -715,7 +711,7 @@ async fn conversation_tools_follow_the_module_where_the_conversation_lives() {
     let in_group = say(&setup, &setup.browser, &group, "awd75-g1", text("Plans?")).await;
     let group_thread = start_thread(&setup, &group, &in_group, "awd75-gt").await;
     let group_href = format!("/w/-/dm/{group}?thread={group_thread}");
-    let opened = call("thing_open", json!({"kind": "thread", "id": group_thread})).await;
+    let opened = call("thing_get", json!({"kind": "thread", "id": group_thread})).await;
     assert_eq!(opened["value"]["thing"]["href"], group_href, "{opened}");
     let created = call(
         "task_create",
@@ -744,7 +740,7 @@ async fn conversation_tools_follow_the_module_where_the_conversation_lives() {
     .execute(&setup.pool)
     .await
     .expect("link");
-    let linked = call("thing_open", json!({"kind": "task", "id": task})).await;
+    let linked = call("thing_get", json!({"kind": "task", "id": task})).await;
     assert_eq!(linked["outcome"], "ok", "{linked}");
     assert!(
         linked["value"]["links"]
@@ -769,9 +765,9 @@ async fn conversation_tools_follow_the_module_where_the_conversation_lives() {
     assert!(!listed.to_string().contains("Release notes"), "{listed}");
 
     // DMs and their threads follow Messages, which is on.
-    let read = call("conversation_read", json!({"conversationId": dm})).await;
+    let read = call("conversation_get", json!({"conversationId": dm})).await;
     assert_eq!(read["outcome"], "ok", "{read}");
-    let opened = call("conversation_open", json!({"conversationId": dm_thread})).await;
+    let opened = call("conversation_get", json!({"conversationId": dm_thread})).await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     let sent = call(
         "message_send",
@@ -820,7 +816,7 @@ async fn conversation_tools_follow_the_module_where_the_conversation_lives() {
         };
         async move { tool(app, &token, &session, name, arguments).await }
     };
-    for name in ["conversation_read", "conversation_open", "message_send"] {
+    for name in ["conversation_get", "conversation_get", "message_send"] {
         let hidden = ask(name, unseen.clone(), "awd75-unseen").await;
         let missing = ask(name, Uuid::now_v7().to_string(), "awd75-missing").await;
         assert!(
@@ -839,7 +835,7 @@ async fn conversation_tools_follow_the_module_where_the_conversation_lives() {
     // A conversation that isn't there still says only that.
     let nowhere = Uuid::now_v7().to_string();
     for (name, arguments) in [
-        ("conversation_read", json!({"conversationId": nowhere})),
+        ("conversation_get", json!({"conversationId": nowhere})),
         (
             "message_send",
             json!({"conversationId": nowhere, "text": "Hello", "clientRequestId": "awd75-none"}),
@@ -857,7 +853,7 @@ async fn conversation_tools_follow_the_module_where_the_conversation_lives() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
-    let read = call("conversation_read", json!({"conversationId": channel})).await;
+    let read = call("conversation_get", json!({"conversationId": channel})).await;
     assert_eq!(read["outcome"], "ok", "{read}");
     assert!(read.to_string().contains("Release notes"), "{read}");
 }
@@ -1040,7 +1036,7 @@ async fn things_follow_the_modules_of_their_own_project() {
                 app,
                 &token,
                 &session,
-                "thing_open",
+                "thing_get",
                 json!({"kind": "channel", "id": channel}),
             )
             .await
@@ -1361,9 +1357,9 @@ async fn a_project_role_s_modules_reach_boards_links_and_module_list() {
         let session = session.clone();
         async move { tool(app, &token, &session, name, arguments).await }
     };
-    let read = call("whiteboard_read", json!({"whiteboardId": in_other})).await;
+    let read = call("whiteboard_get", json!({"whiteboardId": in_other})).await;
     assert_eq!(read["outcome"], "ok", "{read}");
-    let opened = call("thing_open", json!({"kind": "whiteboard", "id": in_work})).await;
+    let opened = call("thing_get", json!({"kind": "whiteboard", "id": in_work})).await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     assert!(opened.to_string().contains("Harbour survey"), "{opened}");
     let listed = call("module_list", json!({"projectId": other})).await;
@@ -1379,7 +1375,7 @@ async fn a_project_role_s_modules_reach_boards_links_and_module_list() {
     )
     .await;
     for (name, arguments) in [
-        ("whiteboard_read", json!({"whiteboardId": in_other})),
+        ("whiteboard_get", json!({"whiteboardId": in_other})),
         (
             "whiteboard_update",
             json!({"whiteboardId": in_other, "title": "Renamed"}),
@@ -1389,7 +1385,7 @@ async fn a_project_role_s_modules_reach_boards_links_and_module_list() {
         assert_eq!(refused["outcome"], "permission_denied", "{name}: {refused}");
         assert_eq!(refused["retryCategory"], "module", "{name}: {refused}");
     }
-    let still = call("whiteboard_read", json!({"whiteboardId": in_work})).await;
+    let still = call("whiteboard_get", json!({"whiteboardId": in_work})).await;
     assert_eq!(still["outcome"], "ok", "{still}");
     let renamed =
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM whiteboards WHERE title = 'Renamed'")
@@ -1398,7 +1394,7 @@ async fn a_project_role_s_modules_reach_boards_links_and_module_list() {
             .expect("count");
     assert_eq!(renamed, 0, "a board in a module that's off was changed");
     // Work's board still opens, but its link to Other's task is left out.
-    let opened = call("thing_open", json!({"kind": "whiteboard", "id": in_work})).await;
+    let opened = call("thing_get", json!({"kind": "whiteboard", "id": in_work})).await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     assert!(!opened.to_string().contains("Harbour survey"), "{opened}");
     // module_list says so for Other, not for Work or the workspace.
@@ -1487,7 +1483,7 @@ async fn boards_across_a_workspace_follow_its_modules_and_credential_scope() {
         app,
         &confined.token,
         &confined_session,
-        "thing_open",
+        "thing_get",
         json!({"kind": "whiteboard", "id": in_work}),
     )
     .await;
@@ -1496,7 +1492,7 @@ async fn boards_across_a_workspace_follow_its_modules_and_credential_scope() {
         app,
         &confined.token,
         &confined_session,
-        "thing_open",
+        "thing_get",
         json!({"kind": "whiteboard", "id": across}),
     )
     .await;
@@ -1512,7 +1508,7 @@ async fn boards_across_a_workspace_follow_its_modules_and_credential_scope() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
-    let hidden = call("thing_open", json!({"kind": "whiteboard", "id": across})).await;
+    let hidden = call("thing_get", json!({"kind": "whiteboard", "id": across})).await;
     assert_eq!(hidden["outcome"], "not_found", "{hidden}");
     let (status, body) = send(
         app,
@@ -1525,7 +1521,7 @@ async fn boards_across_a_workspace_follow_its_modules_and_credential_scope() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
-    let shown = call("thing_open", json!({"kind": "whiteboard", "id": in_second})).await;
+    let shown = call("thing_get", json!({"kind": "whiteboard", "id": in_second})).await;
     assert_eq!(shown["outcome"], "ok", "{shown}");
     let listed = call("whiteboard_list", json!({})).await;
     assert_eq!(listed["outcome"], "ok", "{listed}");

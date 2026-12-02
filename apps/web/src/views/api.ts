@@ -386,7 +386,7 @@ export function listProjectTemplates(organizationId: string, includeArchived = f
 }
 
 export async function saveAsProjectTemplate(projectId: string, input: { name: string; description: string }, idempotencyKey: string) {
-  const { template } = await callOp('project_template_create', { projectId, ...input }, { requestId: idempotencyKey })
+  const { template } = await callOp('space_template_create', { projectId, ...input }, { requestId: idempotencyKey })
   return template
 }
 
@@ -398,7 +398,7 @@ export async function updateProjectTemplate(
 ): Promise<ProjectTemplate> {
   const { template: line } = ranOrThrow(
     await callOp(
-      'project_template_update',
+      'space_template_update',
       { projectId: 'workspace', template: template.id, expectedVersion: template.version, ...changes },
       { workspaceId: template.organizationId, requestId: idempotencyKey },
     ),

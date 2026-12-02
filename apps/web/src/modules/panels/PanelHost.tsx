@@ -1,5 +1,5 @@
 // A connected module's panel (M1.14): asks the module for it through
-// `module_panel_open`, draws its blocks, and sends a press or a form
+// `module_panel_get`, draws its blocks, and sends a press or a form
 // through `module_panel_press`. The module answers with the next panel,
 // errors for its form, `done` (the flow is finished; whoever opened the
 // panel gets its result) or `close`. The panel's `state` goes back with
@@ -19,7 +19,7 @@ import { PanelBlocks, type PanelAction, type PanelBlock } from './StopgapBlocks'
 
 const FrameHost = lazy(() => import('./FrameHost'))
 
-type Answer = OpOutput<'module_panel_open'>['answer']
+type Answer = OpOutput<'module_panel_get'>['answer']
 
 export type PanelPlace = {
   moduleId: string
@@ -62,8 +62,8 @@ export function PanelHost({
     [moduleId, panel, spaceId, thingKind, thingId],
   )
   const opened = useQuery({
-    queryKey: opKey('module_panel_open', input, workspaceId),
-    queryFn: ({ signal }) => callOp('module_panel_open', input, { workspaceId, signal, retries: 0 }),
+    queryKey: opKey('module_panel_get', input, workspaceId),
+    queryFn: ({ signal }) => callOp('module_panel_get', input, { workspaceId, signal, retries: 0 }),
     // An app's panel is asked for when it's shown, not kept.
     gcTime: 0,
     staleTime: Infinity,
@@ -146,7 +146,7 @@ export function PanelHost({
         void refetch()
         return
       }
-      callOp('module_panel_open', { ...input, state }, { workspaceId, retries: 0 }).then(
+      callOp('module_panel_get', { ...input, state }, { workspaceId, retries: 0 }).then(
         (value) => {
           if (!pressing.current) take(value.answer)
         },

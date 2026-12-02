@@ -113,11 +113,11 @@ async fn criteria_change_all_together_and_retry_safely() {
     };
     let created = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Export archived items"}),
+        json!({"spaceId": "WORK", "title": "Export archived items"}),
     )
     .await;
     assert_eq!(created["value"]["version"], 1, "{created}");
-    let task = id(&created["value"]["workItemId"]);
+    let task = id(&created["value"]["taskId"]);
 
     // Three adds are one change: one version, one audit row, one outbox
     // event, and an activity each.
@@ -420,26 +420,26 @@ async fn criteria_follow_roles_tasks_and_archives() {
         &codex_session,
         "task_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "title": "Guard the criteria",
             "acceptanceCriteria": ["Only members change it"]
         }),
     )
     .await;
-    let task = id(&created["value"]["workItemId"]);
+    let task = id(&created["value"]["taskId"]);
     let other = tool(
         app,
         &codex,
         &codex_session,
         "task_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "title": "Another task",
             "acceptanceCriteria": ["Stays as it is"]
         }),
     )
     .await;
-    let other_task = id(&other["value"]["workItemId"]);
+    let other_task = id(&other["value"]["taskId"]);
     let check = |task: Value, version: i64| {
         json!({
             "taskId": task, "expectedVersion": version,
@@ -588,10 +588,10 @@ async fn history_shows_who_did_what_and_hides_private_threads() {
     };
     let created = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Offline mode"}),
+        json!({"spaceId": "WORK", "title": "Offline mode"}),
     )
     .await;
-    let task = id(&created["value"]["workItemId"]);
+    let task = id(&created["value"]["taskId"]);
     let ready = call(
         "task_update",
         json!({"taskId": "WORK-1", "expectedVersion": 1, "status": "Ready"}),
@@ -736,12 +736,12 @@ async fn history_shows_who_did_what_and_hides_private_threads() {
     );
     let second = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Another task"}),
+        json!({"spaceId": "WORK", "title": "Another task"}),
     )
     .await;
     let commented = call(
         "task_comment_create",
-        json!({"taskId": second["value"]["workItemId"], "text": "Noted", "clientRequestId": "history-other"}),
+        json!({"taskId": second["value"]["taskId"], "text": "Noted", "clientRequestId": "history-other"}),
     )
     .await;
     assert_eq!(commented["outcome"], "ok", "{commented}");
@@ -770,7 +770,7 @@ async fn history_shows_who_did_what_and_hides_private_threads() {
     // members-only: history names it for the owner but not for Mara.
     let channel = call(
         "channel_create",
-        json!({"projectId": "WORK", "name": "offline"}),
+        json!({"spaceId": "WORK", "name": "offline"}),
     )
     .await;
     let channel_id = channel["value"]["id"].as_str().expect("channel").to_owned();
@@ -891,16 +891,16 @@ async fn history_of_a_moved_task_points_back_only_where_the_reader_reaches() {
         &codex,
         &session,
         "task_create",
-        json!({"projectId": "OLD", "title": "Private mirrors"}),
+        json!({"spaceId": "OLD", "title": "Private mirrors"}),
     )
     .await;
-    let original = id(&created["value"]["workItemId"]);
+    let original = id(&created["value"]["taskId"]);
     let moved = tool(
         app,
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "OLD-1", "toProjectId": "NEW"}),
+        json!({"taskId": "OLD-1", "toSpaceId": "NEW"}),
     )
     .await;
     assert_eq!(moved["value"]["moved"][0]["to"], "NEW-1", "{moved}");
@@ -954,7 +954,7 @@ async fn history_of_a_moved_task_points_back_only_where_the_reader_reaches() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "NEW-1", "toProjectId": "THIRD"}),
+        json!({"taskId": "NEW-1", "toSpaceId": "THIRD"}),
     )
     .await;
     assert_eq!(moved_on["value"]["moved"][0]["to"], "THIRD-1", "{moved_on}");

@@ -1,13 +1,20 @@
-//! Orientation tools: `briefing` answers "what needs me?", `projects_list`
-//! shows where the caller can work, and `project_open` gets them oriented in
-//! one project.
+//! Orientation tools: `briefing_get` answers "what should I do next?",
+//! `space_list` shows where the caller can work, and `space_overview_get` gets them
+//! oriented in one space.
 //!
-//! The briefing pushes pointers, not whole conversations: each item is one
-//! line the caller can open. What must not be missed (direct asks, mentions)
-//! comes first.
+//! The briefing is where an agent starts (AWD-228). It reads the caller's
+//! whole situation in one call and leads with `next`: what to do, in
+//! order, each with the call that does it, so an agent that is new, one
+//! with nothing to do, one coming back, one with work assigned, one that is
+//! blocked and one that was interrupted each get a clear first step. Below
+//! it each part is a short list of pointers to open (requests, mentions,
+//! work in hand, work assigned, unread conversations, notifications, ready
+//! work, settled threads); empty parts are left out, so a briefing with
+//! nothing waiting costs almost nothing to read.
 
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -23,69 +30,131 @@ use crate::{
 };
 
 const GUIDE_CHARACTERS: usize = 20_000;
-/// The most label names project_get lists.
+/// The most label names space_overview_get lists.
 const PROJECT_LABELS: i64 = 100;
+/// How many of each part the briefing shows; `more` counts the rest.
+const SHOWN: usize = 10;
+/// How many next steps it suggests.
+const STEPS: usize = 5;
+/// How much of a message a pointer quotes.
+const EXCERPT: usize = 200;
 
 #[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct BriefingArguments {
-    // Read by the MCP middleware, which scopes the call to this project.
+    // Read by the MCP middleware, which scopes the call to this space.
     #[allow(dead_code)]
-    /// Only this project. Leave it out for everything.
+    /// Only this space. Leave it out for everything.
     pub project_id: Option<String>,
 }
 
-#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Briefing {
     pub you: You,
-    /// Agents only: messages people asked you to answer. Claim one with
-    /// reply_claim.
+    /// What to do now, most pressing first: each says why, and the call
+    /// that does it. Make the first one unless you know better.
+    pub next: Vec<Step>,
+    /// Agents: people waiting for your answer. reply_claim one to answer
+    /// it (it brings the conversation); a claimed one is yours to finish
+    /// with reply_send.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub reply_requests: Vec<InboxItem>,
-    /// Unread notifications from your inbox: mentions, assignments,
-    /// approvals, runs and pull requests. Change them with
-    /// notification_update; notification_list shows the rest.
-    pub notifications: Vec<super::notifications::NotificationLine>,
-    /// Messages that @mention you and that you haven't read.
+    pub requests: Vec<ReplyRequestLine>,
+    /// Messages that @mention you that you haven't read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mentions: Vec<Mention>,
-    /// Conversations with messages you haven't read, most recent first.
-    pub unread: Vec<ConversationSummary>,
-    /// Open tasks assigned to you, most recently changed first.
-    pub tasks: Vec<TaskLine>,
-    /// Tasks you've claimed and are working on.
+    /// Tasks you hold a claim on, and claims of yours that ran out on
+    /// unfinished work (`lapsed`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub claims: Vec<TaskLine>,
-    /// Threads whose status or outcome changed in the last week.
+    pub working: Vec<TaskLine>,
+    /// Open tasks assigned or handed to you that you aren't working on;
+    /// a blocked one says what it waits on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assigned: Vec<TaskLine>,
+    /// Spaces with tasks nobody has taken that can start now:
+    /// task_claim_next takes the best one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ready: Vec<ReadyLine>,
+    /// Spaces you joined recently and haven't worked in: read their guide
+    /// with space_overview_get first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_here: Vec<SpaceLine>,
+    /// Unread notifications: assignments, approvals, runs, pull requests.
+    /// notification_update marks them; notification_list has the rest.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notifications: Vec<NotificationPointer>,
+    /// Conversations with messages you haven't read, most recent first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<UnreadLine>,
+    /// Threads whose status or outcome someone else changed this week.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thread_updates: Vec<ThreadUpdate>,
-    pub next_steps: &'static str,
+    /// How many more of a part there are than it shows, by part.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    #[schemars(with = "std::collections::BTreeMap<String, i64>")]
+    pub more: Map<String, Value>,
 }
 
-#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct You {
-    pub actor_id: String,
+    pub account_id: String,
     pub name: String,
     pub handle: String,
     /// person or agent
     pub kind: String,
+    /// The app you act through, when a person connected one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub connected_through: Option<String>,
-    /// full or read
-    pub access: String,
+    /// Missing when you may change things; "read" when you may only read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access: Option<&'static str>,
+}
+
+/// One thing to do: why, and the call that does it.
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Step {
+    /// What and why, in a line.
+    pub why: String,
+    /// The tool to call.
+    pub tool: &'static str,
+    /// Its arguments, ready to send.
+    #[schemars(with = "std::collections::BTreeMap<String, serde_json::Value>")]
+    pub arguments: Value,
+}
+
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReplyRequestLine {
+    pub request_id: String,
+    /// Who asked.
+    pub from: String,
+    /// Where: a channel's name, a group's name, or "DM".
+    #[serde(rename = "in")]
+    pub place: String,
+    pub text: String,
+    /// waiting, or claimed (by you: finish it).
+    pub status: String,
+    /// Needs a reply or a release; one that isn't may be passed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
+    /// A claimed one: when your hold on it ends.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    pub at: String,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Mention {
     pub conversation_id: String,
+    #[serde(rename = "in")]
     pub conversation: String,
-    pub project: String,
-    pub sequence: i64,
     pub message_id: String,
-    pub author: String,
+    pub from: String,
     pub text: String,
-    pub sent_at: String,
+    pub at: String,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema, FromRow)]
@@ -95,11 +164,65 @@ pub(crate) struct TaskLine {
     pub key: String,
     pub title: String,
     pub status: String,
-    pub priority: String,
-    pub project: String,
-    pub updated_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
+    /// Working: when your claim ends (or ended, when `lapsed`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub claim_until: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lapsed: bool,
+    /// What it waits on: its blocked reason, or the unfinished tasks
+    /// blocking it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
+    /// Someone else is working on it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub claimed_by: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReadyLine {
+    #[serde(rename = "spaceId")]
+    pub space_id: String,
+    pub space: String,
+    /// How many can start now that nobody holds.
+    pub count: i64,
+    /// The one task_claim_next would most likely take.
+    pub top: String,
+}
+
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SpaceLine {
+    #[serde(rename = "spaceId")]
+    pub space_id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NotificationPointer {
+    pub id: String,
+    pub kind: String,
+    pub title: String,
+    /// What it is about: a task, conversation, run or pull request, and
+    /// its id.
+    pub about: String,
+    pub about_id: String,
+    pub at: String,
+}
+
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct UnreadLine {
+    pub conversation_id: String,
+    pub name: String,
+    pub kind: String,
+    /// The space it is in; missing for DMs and groups.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub space: Option<String>,
+    pub unread: i64,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema, FromRow)]
@@ -108,13 +231,40 @@ pub(crate) struct ThreadUpdate {
     pub thread_id: String,
     pub name: String,
     pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
-    pub under: String,
-    pub changed_by: Option<String>,
-    pub changed_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    pub at: String,
 }
 
-const NEXT_STEPS: &str = "Open anything here with conversation_open or task_get. Answer reply requests with reply_claim then reply_send. When a discussion settles, set the thread's status and outcome with thread_update or record a decision with decision_record, so nobody has to reread it. Claim a task with task_claim before working on it; task_ready_list shows the tasks that are ready, and task_claim_next claims the next one for you.";
+fn step(why: impl Into<String>, tool: &'static str, arguments: Value) -> Step {
+    Step {
+        why: why.into(),
+        tool,
+        arguments,
+    }
+}
+
+fn excerpt(text: &str) -> String {
+    let (text, cut) = truncate_text(text.trim(), EXCERPT);
+    if cut { format!("{text}…") } else { text }
+}
+
+/// Keeps the first `SHOWN` of a part and counts the rest under `more`.
+fn shown<T>(
+    part: &'static str,
+    mut items: Vec<T>,
+    total: usize,
+    more: &mut Map<String, Value>,
+) -> Vec<T> {
+    let total = total.max(items.len());
+    items.truncate(SHOWN);
+    if total > items.len() {
+        more.insert(part.to_owned(), json!(total - items.len()));
+    }
+    items
+}
 
 pub(crate) async fn briefing(
     state: &AppState,
@@ -130,13 +280,16 @@ pub(crate) async fn briefing(
         } else {
             accessible_project_ids(state, principal).await?
         };
-        // AWD-75: each section reads only where its module is on.
+        // AWD-75: each part reads only where its module is on.
         let modules = {
             let mut connection = crate::db::scoped_tx(&state.pool).await?;
             ProjectModules::load(&mut connection, principal.actor_id, &projects).await?
         };
         let talk_projects = modules.with_conversations(&projects);
         let task_projects = modules.with(&projects, "tasks");
+        let task_projects =
+            crate::search::projects_showing_tasks(&state.pool, principal.actor_id, &task_projects)
+                .await?;
         let (name, handle) = sqlx::query_as::<_, (String, String)>(
             "SELECT display_name, handle FROM project_memberships WHERE project_id = $1 AND actor_id = $2",
         )
@@ -145,10 +298,12 @@ pub(crate) async fn briefing(
         .fetch_optional(crate::db::scoped(&state.pool))
         .await?
         .unwrap_or_else(|| (principal.client_name.clone(), String::new()));
-        let answers_requests = principal.actor_kind == ActorKind::ExternalAgent; // kind-check: mechanical (agents are told about reply requests in their briefing)
-        let reply_requests = if answers_requests {
-            match inbox_list(state, principal, InboxListArguments { limit: Some(20) }).await {
-                ReplyToolResult::Ok { value } => value.requests,
+        let answers_requests = principal.actor_kind == ActorKind::ExternalAgent; // kind-check: mechanical (reply requests are addressed to an agent's connection)
+        let mut more = Map::new();
+
+        let requests: Vec<ReplyRequestLine> = if answers_requests {
+            match inbox_list(state, principal, InboxListArguments { limit: Some(50), cursor: None }).await {
+                ReplyToolResult::Ok { value } => value.requests.into_iter().map(request_line).collect(),
                 _ => Vec::new(),
             }
         } else {
@@ -157,13 +312,13 @@ pub(crate) async fn briefing(
         let mentions = sqlx::query_as::<_, Mention>(
             r#"
             SELECT conversation.id::text AS conversation_id,
-                   CASE WHEN conversation.kind = 'dm' THEN 'DM' ELSE conversation.name END
+                   CASE WHEN conversation.kind = 'dm' THEN 'DM'
+                        ELSE COALESCE(project.name || ' / ', '') || conversation.name END
                        AS conversation,
-                   COALESCE(project.name, 'Messages') AS project,
-                   entry.sequence, message.id::text AS message_id,
-                   COALESCE(author.display_name, 'Someone') AS author,
+                   message.id::text AS message_id,
+                   COALESCE(author.display_name, 'Someone') AS "from",
                    left(message.plain_text, 280) AS text,
-                   message.created_at::text AS sent_at
+                   message.created_at::text AS at
             FROM message_mentions mention
             JOIN messages message ON message.id = mention.message_id
             JOIN conversations conversation ON conversation.id = message.conversation_id
@@ -185,8 +340,13 @@ pub(crate) async fn briefing(
               -- workspace it is kept in.
               AND ($3::uuid[] IS NULL OR message.project_id IS NOT NULL
                    OR conversation.workspace_id = ANY($3))
+              -- A mention that is also a reply request is listed there.
+              AND NOT EXISTS (SELECT 1 FROM reply_requests request
+                              WHERE request.message_id = message.id
+                                AND request.agent_actor_id = $1
+                                AND request.status IN ('pending', 'claimed'))
             ORDER BY message.created_at DESC
-            LIMIT 20
+            LIMIT 50
             "#,
         )
         .bind(principal.actor_id)
@@ -196,8 +356,33 @@ pub(crate) async fn briefing(
             crate::policy::Permission::ProjectsView,
         ))
         .fetch_all(crate::db::scoped(&state.pool))
-        .await?;
-        let unread = list_rows(
+        .await?
+        .into_iter()
+        .map(|mut mention| {
+            mention.text = excerpt(&mention.text);
+            mention
+        })
+        .collect::<Vec<_>>();
+        let working = task_lines(state, &task_projects, principal.actor_id, TaskFilter::Working).await?;
+        let assigned = task_lines(state, &task_projects, principal.actor_id, TaskFilter::Assigned).await?;
+        let ready = ready_lines(state, &task_projects).await?;
+        let new_here = new_spaces(state, principal.actor_id, &projects).await?;
+        let notifications: Vec<NotificationPointer> =
+            super::notifications::unread_lines(state, principal, &projects)
+                .await?
+                .into_iter()
+                // Mentions are listed above, with what they say.
+                .filter(|line| !matches!(line.kind.as_str(), "mention" | "comment_mention"))
+                .map(|line| NotificationPointer {
+                    id: line.id,
+                    kind: line.kind,
+                    title: line.title,
+                    about: line.subject_kind,
+                    about_id: line.subject_id,
+                    at: line.at,
+                })
+                .collect();
+        let unread_rows = list_rows(
             state,
             principal.actor_id,
             &talk_projects,
@@ -211,25 +396,22 @@ pub(crate) async fn briefing(
                 comments: Comments::Listed,
             },
             0,
-            15,
+            50,
         )
-        .await?
-        .into_iter()
-        .map(|row| summary(state, principal.actor_id, row))
-        .collect();
-        let notifications =
-            super::notifications::unread_lines(state, principal, &projects).await?;
-        let tasks = task_lines(state, &task_projects, principal.actor_id, TaskFilter::Assigned).await?;
-        let claims = task_lines(state, &task_projects, principal.actor_id, TaskFilter::Claimed).await?;
+        .await?;
+        let unread: Vec<UnreadLine> = unread_rows
+            .into_iter()
+            .map(|row| summary(state, principal.actor_id, row))
+            .filter(|summary| !summary.muted)
+            .map(unread_line)
+            .collect();
         let thread_updates = sqlx::query_as::<_, ThreadUpdate>(
             r#"
             SELECT thread.id::text AS thread_id, thread.name, thread.thread_status AS status,
                    thread.thread_outcome AS outcome,
-                   CASE WHEN parent.kind = 'dm' THEN 'a DM' ELSE parent.name END AS under,
-                   changer.display_name AS changed_by,
-                   thread.thread_status_changed_at::text AS changed_at
+                   changer.display_name AS by,
+                   thread.thread_status_changed_at::text AS at
             FROM conversations thread
-            JOIN conversations parent ON parent.id = thread.parent_channel_id
             LEFT JOIN LATERAL place_profile(thread.project_id, thread.thread_status_changed_by_actor_id) changer ON true
             WHERE thread.kind = 'thread'
               AND thread.project_id = ANY($2)
@@ -238,49 +420,245 @@ pub(crate) async fn briefing(
               AND thread.archived_at IS NULL
               AND conversation_visible_to(thread.id, $1)
             ORDER BY thread.thread_status_changed_at DESC
-            LIMIT 10
+            LIMIT 5
             "#,
         )
         .bind(principal.actor_id)
         .bind(&talk_projects)
         .fetch_all(crate::db::scoped(&state.pool))
         .await?;
+
+        let next = next_steps(
+            &requests,
+            &mentions,
+            &working,
+            &assigned,
+            &ready,
+            &new_here,
+            &unread,
+            &notifications,
+            principal.can_write(),
+        );
+        let (requests_total, mentions_total, unread_total, notifications_total) =
+            (requests.len(), mentions.len(), unread.len(), notifications.len());
         Ok::<_, AppError>(ToolResult::ok(Briefing {
             you: You {
-                actor_id: principal.actor_id.to_string(),
+                account_id: principal.actor_id.to_string(),
                 name,
                 handle,
-                kind: if answers_requests {
-                    "agent".to_owned()
-                } else {
-                    "person".to_owned()
-                },
+                kind: if answers_requests { "agent" } else { "person" }.to_owned(),
                 connected_through: principal
                     .via_grant_id()
                     .map(|_| principal.client_name.clone()),
-                access: if principal.can_write() {
-                    "full".to_owned()
-                } else {
-                    "read".to_owned()
-                },
+                access: (!principal.can_write()).then_some("read"),
             },
-            reply_requests,
-            notifications,
-            mentions,
-            unread,
-            tasks,
-            claims,
+            next,
+            requests: shown("requests", requests, requests_total, &mut more),
+            mentions: shown("mentions", mentions, mentions_total, &mut more),
+            working,
+            assigned,
+            ready,
+            new_here,
+            notifications: shown("notifications", notifications, notifications_total, &mut more),
+            unread: shown("unread", unread, unread_total, &mut more),
             thread_updates,
-            next_steps: NEXT_STEPS,
+            more,
         }))
     }
     .await;
     result.unwrap_or_else(|error| ToolResult::from_error(error, "briefing"))
 }
 
+fn request_line(item: InboxItem) -> ReplyRequestLine {
+    let claimed = item.status == "claimed";
+    ReplyRequestLine {
+        request_id: item.request_id,
+        from: item.message_author,
+        place: if item.conversation_kind == "dm" {
+            "DM".to_owned()
+        } else {
+            item.conversation_name
+        },
+        text: excerpt(&item.message_excerpt),
+        status: if claimed { "claimed" } else { "waiting" }.to_owned(),
+        required: item.required,
+        until: if claimed { item.lease_expires_at } else { None },
+        at: item.created_at,
+    }
+}
+
+fn unread_line(summary: ConversationSummary) -> UnreadLine {
+    let direct = summary.project_name.is_empty() || summary.project_name == "Messages";
+    UnreadLine {
+        conversation_id: summary.id,
+        name: summary.name,
+        kind: summary.kind,
+        space: (!direct).then_some(summary.project_name),
+        unread: summary.unread_count,
+    }
+}
+
+/// What to do next, most pressing first. Someone waiting on you comes
+/// before your own work; work you were in the middle of before new work;
+/// and with nothing in hand, the queue, then catching up.
+#[allow(clippy::too_many_arguments)]
+fn next_steps(
+    requests: &[ReplyRequestLine],
+    mentions: &[Mention],
+    working: &[TaskLine],
+    assigned: &[TaskLine],
+    ready: &[ReadyLine],
+    new_here: &[SpaceLine],
+    unread: &[UnreadLine],
+    notifications: &[NotificationPointer],
+    can_write: bool,
+) -> Vec<Step> {
+    let mut steps = Vec::new();
+    // Interrupted: an answer you had started.
+    for request in requests
+        .iter()
+        .filter(|request| request.status == "claimed")
+    {
+        steps.push(step(
+            format!(
+                "Finish answering {} in {}: you claimed it.",
+                request.from, request.place
+            ),
+            "reply_send",
+            json!({"requestId": request.request_id, "text": "…"}),
+        ));
+    }
+    // Someone is waiting.
+    for request in requests
+        .iter()
+        .filter(|request| request.status != "claimed")
+    {
+        steps.push(step(
+            format!(
+                "{} asked you in {}: \"{}\"",
+                request.from, request.place, request.text
+            ),
+            "reply_claim",
+            json!({"requestId": request.request_id}),
+        ));
+    }
+    // Interrupted: work in hand, then work whose claim ran out.
+    for task in working.iter().filter(|task| !task.lapsed) {
+        steps.push(step(
+            format!(
+                "Carry on with {} \"{}\": you're working on it.",
+                task.key, task.title
+            ),
+            "task_get",
+            json!({"taskId": task.key}),
+        ));
+    }
+    for task in working.iter().filter(|task| task.lapsed) {
+        steps.push(step(
+            format!(
+                "Your claim on {} \"{}\" ran out before it was done: claim it again to carry on, or release it with a handoff note.",
+                task.key, task.title
+            ),
+            "task_claim",
+            json!({"taskId": task.key}),
+        ));
+    }
+    for mention in mentions {
+        steps.push(step(
+            format!("{} mentioned you in {}: \"{}\"", mention.from, mention.conversation, mention.text),
+            "conversation_get",
+            json!({"conversationId": mention.conversation_id, "aroundMessageId": mention.message_id}),
+        ));
+    }
+    // A new space: its guide says how work goes there.
+    for space in new_here {
+        steps.push(step(
+            format!(
+                "You're new in {}: read its guide and skills before you change things there.",
+                space.name
+            ),
+            "space_overview_get",
+            json!({"spaceId": space.space_id}),
+        ));
+    }
+    // Assigned work that can start, then what blocks the rest.
+    for task in assigned
+        .iter()
+        .filter(|task| task.blocked.is_none() && task.claimed_by.is_none())
+    {
+        steps.push(step(
+            format!(
+                "{} \"{}\" is assigned to you: claim it and start.",
+                task.key, task.title
+            ),
+            "task_claim",
+            json!({"taskId": task.key}),
+        ));
+    }
+    for task in assigned.iter().filter(|task| task.blocked.is_some()) {
+        steps.push(step(
+            format!(
+                "{} \"{}\" is assigned to you but waits on {}: see whether you can unblock it.",
+                task.key,
+                task.title,
+                task.blocked.as_deref().unwrap_or("something")
+            ),
+            "task_get",
+            json!({"taskId": task.key}),
+        ));
+    }
+    // Nothing in hand: the queue.
+    if can_write && working.iter().all(|task| task.lapsed) {
+        for space in ready {
+            steps.push(step(
+                format!(
+                    "{} task{} ready in {} that nobody has taken, such as \"{}\": take the best one.",
+                    space.count,
+                    if space.count == 1 { " is" } else { "s are" },
+                    space.space,
+                    space.top
+                ),
+                "task_claim_next",
+                json!({"spaceId": space.space_id}),
+            ));
+        }
+    }
+    // Catching up.
+    for conversation in unread {
+        steps.push(step(
+            format!("{} unread in {}.", conversation.unread, conversation.name),
+            "conversation_get",
+            json!({"conversationId": conversation.conversation_id, "markRead": true}),
+        ));
+    }
+    if !notifications.is_empty() {
+        steps.push(step(
+            format!(
+                "{} unread notification{}.",
+                notifications.len(),
+                if notifications.len() == 1 { "" } else { "s" }
+            ),
+            "notification_list",
+            json!({"view": "unread"}),
+        ));
+    }
+    steps.truncate(STEPS);
+    if steps.is_empty() {
+        steps.push(step(
+            "Nothing needs you now. Wait for the next thing that does: event_list answers as soon as something happens.",
+            "event_list",
+            json!({"waitSeconds": 30}),
+        ));
+    }
+    steps
+}
+
 pub(crate) enum TaskFilter {
+    /// Claimed by the caller (and claims of theirs that ran out in the last
+    /// week on work nobody else took).
+    Working,
+    /// Assigned or handed to the caller, not claimed by them.
     Assigned,
-    Claimed,
 }
 
 pub(crate) async fn task_lines(
@@ -290,35 +668,125 @@ pub(crate) async fn task_lines(
     filter: TaskFilter,
 ) -> Result<Vec<TaskLine>, AppError> {
     let condition = match filter {
-        TaskFilter::Assigned => {
-            "item.assignee_actor_id = $2 AND status.semantic_category NOT IN ('completed', 'canceled')"
+        TaskFilter::Working => {
+            "claim.actor_id = $2 AND (claim.expires_at > now() OR claim.expires_at > now() - interval '7 days')"
         }
-        // A finished task isn't being worked on, whatever is left of its claim.
-        TaskFilter::Claimed => {
-            "claim.actor_id = $2 AND status.semantic_category NOT IN ('completed', 'canceled')"
+        TaskFilter::Assigned => {
+            "(item.assignee_actor_id = $2 OR item.delegate_actor_id = $2)
+             AND (claim.actor_id IS DISTINCT FROM $2 OR claim.expires_at <= now() - interval '7 days')"
         }
     };
-    let projects = crate::search::projects_showing_tasks(&state.pool, actor_id, projects).await?;
     Ok(sqlx::query_as::<_, TaskLine>(&format!(
         r#"
         SELECT item.id::text AS id, project.project_key || '-' || item.number::text AS key,
-               item.title, status.name AS status, item.priority, project.name AS project,
-               item.updated_at::text AS updated_at, claimer.display_name AS claimed_by
+               item.title, status.name AS status,
+               NULLIF(item.priority, 'no_priority') AS priority,
+               CASE WHEN claim.actor_id = $2 THEN claim.expires_at::text END AS claim_until,
+               COALESCE(claim.actor_id = $2 AND claim.expires_at <= now(), false) AS lapsed,
+               COALESCE(item.blocked_reason, (
+                   SELECT string_agg(blocker_project.project_key || '-' || blocker.number::text, ', ')
+                   FROM task_dependencies dependency
+                   JOIN task_rows blocker
+                     ON blocker.project_id = dependency.blocking_project_id
+                    AND blocker.id = dependency.blocking_work_item_id
+                   JOIN projects blocker_project ON blocker_project.id = blocker.project_id
+                   JOIN work_item_statuses blocker_status
+                     ON blocker_status.project_id = blocker.project_id
+                    AND blocker_status.id = blocker.status_id
+                   WHERE dependency.project_id = item.project_id
+                     AND dependency.blocked_work_item_id = item.id
+                     AND blocker.archived_at IS NULL
+                     AND blocker_status.semantic_category NOT IN ('completed', 'canceled'))) AS blocked,
+               CASE WHEN claim.actor_id <> $2 AND claim.expires_at > now()
+                    THEN claimer.display_name END AS claimed_by
         FROM task_rows item
         JOIN projects project ON project.id = item.project_id
         JOIN work_item_statuses status
           ON status.project_id = item.project_id AND status.id = item.status_id
-        LEFT JOIN work_item_claims claim
-          ON claim.work_item_id = item.id AND claim.expires_at > now()
+        LEFT JOIN work_item_claims claim ON claim.work_item_id = item.id
         LEFT JOIN project_memberships claimer
           ON claimer.project_id = item.project_id AND claimer.actor_id = claim.actor_id
-        WHERE item.project_id = ANY($1) AND item.archived_at IS NULL AND {condition}
-        ORDER BY item.updated_at DESC
+        WHERE item.project_id = ANY($1) AND item.archived_at IS NULL
+          AND status.semantic_category NOT IN ('completed', 'canceled')
+          AND {condition}
+        ORDER BY claim.expires_at > now() DESC NULLS LAST, item.updated_at DESC
         LIMIT 20
         "#
     ))
-    .bind(&projects)
+    .bind(projects)
     .bind(actor_id)
+    .fetch_all(crate::db::scoped(&state.pool))
+    .await?)
+}
+
+/// Per space, how many tasks can start now that nobody holds or was given,
+/// and the most pressing of them: what `task_claim_next` takes from.
+async fn ready_lines(state: &AppState, projects: &[Uuid]) -> Result<Vec<ReadyLine>, AppError> {
+    Ok(sqlx::query_as::<_, ReadyLine>(&format!(
+        r#"
+        WITH ready AS (
+            SELECT item.project_id, item.title,
+                   row_number() OVER (
+                       PARTITION BY item.project_id
+                       ORDER BY CASE item.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1
+                                WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
+                                item.created_at) AS rank,
+                   count(*) OVER (PARTITION BY item.project_id) AS count
+            FROM task_rows item
+            JOIN work_item_statuses status
+              ON status.project_id = item.project_id AND status.id = item.status_id
+            LEFT JOIN work_item_claims claim
+              ON claim.work_item_id = item.id AND claim.expires_at > now()
+            WHERE item.project_id = ANY($1) AND item.archived_at IS NULL
+              AND status.semantic_category IN ('backlog', 'unstarted')
+              AND item.blocked_reason IS NULL
+              AND item.assignee_actor_id IS NULL AND item.delegate_actor_id IS NULL
+              AND claim.work_item_id IS NULL
+              AND NOT {HAS_OPEN_BLOCKER}
+        )
+        SELECT ready.project_id::text AS space_id, project.name AS space, ready.count,
+               ready.title AS top
+        FROM ready JOIN projects project ON project.id = ready.project_id
+        WHERE ready.rank = 1
+        ORDER BY ready.count DESC
+        LIMIT 5
+        "#
+    ))
+    .bind(projects)
+    .fetch_all(crate::db::scoped(&state.pool))
+    .await?)
+}
+
+/// Spaces the caller joined in the last week and hasn't written in yet,
+/// that have a guide to read.
+async fn new_spaces(
+    state: &AppState,
+    actor_id: Uuid,
+    projects: &[Uuid],
+) -> Result<Vec<SpaceLine>, AppError> {
+    Ok(sqlx::query_as::<_, SpaceLine>(
+        r#"
+        SELECT project.id::text AS space_id, project.name
+        FROM project_memberships membership
+        JOIN projects project ON project.id = membership.project_id
+        WHERE membership.actor_id = $1 AND membership.project_id = ANY($2)
+          AND membership.enabled
+          AND membership.created_at > now() - interval '7 days'
+          AND EXISTS (SELECT 1 FROM project_pages page
+                      WHERE page.project_id = project.id AND page.is_guide
+                        AND page.archived_at IS NULL)
+          -- visibility: only whether the caller wrote here; their own messages, no text read.
+          AND NOT EXISTS (SELECT 1 FROM messages message
+                          WHERE message.project_id = project.id
+                            AND message.author_actor_id = $1)
+          AND NOT EXISTS (SELECT 1 FROM work_item_claims claim
+                          WHERE claim.project_id = project.id AND claim.actor_id = $1)
+        ORDER BY membership.created_at DESC
+        LIMIT 5
+        "#,
+    )
+    .bind(actor_id)
+    .bind(projects)
     .fetch_all(crate::db::scoped(&state.pool))
     .await?)
 }
@@ -467,7 +935,7 @@ pub(crate) async fn projects_list(
 #[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ProjectOpenArguments {
-    /// The project's ID, link or key (such as "AWD"). project_list shows them.
+    /// The project's ID, link or key (such as "AWD"). space_list shows them.
     pub project_id: String,
 }
 
@@ -686,7 +1154,7 @@ pub(crate) async fn project_open(
                 stale: page.stale,
             })
             .collect();
-        let decisions = memory::list_decisions(&state.pool, project_id, principal.actor_id, false, 15)
+        let decisions = memory::list_decisions(&state.pool, project_id, principal.actor_id, false, 15, 0)
             .await?
             .into_iter()
             .map(|decision| DecisionLine {

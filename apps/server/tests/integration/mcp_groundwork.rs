@@ -44,11 +44,11 @@ async fn refused_status_changes_explain_the_way_and_writes_name_the_task() {
         &codex,
         &session,
         "task_create",
-        json!({"projectId": "WORK", "title": "Offline mode", "clientRequestId": "ground-create-1"}),
+        json!({"spaceId": "WORK", "title": "Offline mode", "clientRequestId": "ground-create-1"}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
-    let task = created["value"]["workItemId"]
+    let task = created["value"]["taskId"]
         .as_str()
         .expect("task")
         .to_owned();
@@ -65,7 +65,7 @@ async fn refused_status_changes_explain_the_way_and_writes_name_the_task() {
         &codex,
         &session,
         "task_create",
-        json!({"projectId": "WORK", "title": "Offline mode", "clientRequestId": "ground-create-1"}),
+        json!({"spaceId": "WORK", "title": "Offline mode", "clientRequestId": "ground-create-1"}),
     )
     .await;
     assert_eq!(replay["value"]["idempotentReplay"], true, "{replay}");
@@ -225,7 +225,7 @@ async fn a_task_whose_status_changes_goes_to_the_bottom_of_its_new_column() {
             &codex,
             &session,
             "task_create",
-            json!({"projectId": "WORK", "title": title}),
+            json!({"spaceId": "WORK", "title": title}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -251,7 +251,7 @@ async fn a_task_whose_status_changes_goes_to_the_bottom_of_its_new_column() {
         &codex,
         &session,
         "task_list",
-        json!({"projectId": "WORK", "status": "Ready"}),
+        json!({"spaceId": "WORK", "status": "Ready"}),
     )
     .await;
     let order = column["value"]["tasks"]
@@ -319,10 +319,10 @@ async fn archiving_releases_claims_and_moved_originals_stay_archived() {
         &codex,
         &session,
         "task_create",
-        json!({"projectId": "OLD", "title": "Mirror private repositories"}),
+        json!({"spaceId": "OLD", "title": "Mirror private repositories"}),
     )
     .await;
-    let task = created["value"]["workItemId"]
+    let task = created["value"]["taskId"]
         .as_str()
         .expect("task")
         .to_owned();
@@ -382,7 +382,7 @@ async fn archiving_releases_claims_and_moved_originals_stay_archived() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "OLD-1", "toProjectId": "NEW"}),
+        json!({"taskId": "OLD-1", "toSpaceId": "NEW"}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
@@ -481,7 +481,7 @@ async fn message_links_name_the_message_everywhere() {
     };
     let channel = call(
         "channel_create",
-        json!({"projectId": "WORK", "name": "design"}),
+        json!({"spaceId": "WORK", "name": "design"}),
     )
     .await;
     let channel_id = channel["value"]["id"].as_str().expect("channel").to_owned();
@@ -505,7 +505,7 @@ async fn message_links_name_the_message_everywhere() {
     )
     .await;
     assert_eq!(decided["outcome"], "ok", "{decided}");
-    assert_eq!(decided["value"]["projectId"], project.as_str(), "{decided}");
+    assert_eq!(decided["value"]["spaceId"], project.as_str(), "{decided}");
     let source = sqlx::query_scalar::<_, Option<Uuid>>(
         "SELECT source_message_id FROM project_decisions WHERE id = $1::uuid",
     )
@@ -524,7 +524,7 @@ async fn message_links_name_the_message_everywhere() {
     assert_eq!(pinned["value"]["id"], message_id.as_str(), "{pinned}");
 
     let around = call(
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": channel_id, "aroundMessageId": link}),
     )
     .await;
@@ -555,7 +555,7 @@ async fn message_links_name_the_message_everywhere() {
 
     let created = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Adopt design tokens"}),
+        json!({"spaceId": "WORK", "title": "Adopt design tokens"}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
@@ -575,57 +575,48 @@ async fn message_links_name_the_message_everywhere() {
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
 }
 
-/// K4.21: a tool that takes a space takes it as `spaceId` or `projectId`,
-/// whichever it names; both, naming different spaces, is refused.
+/// AWD-228: every tool takes a space as `spaceId`, whatever it calls it
+/// inside; the older `projectId` is refused with the name to use.
 #[tokio::test]
-async fn tools_take_a_space_by_either_name() {
+async fn tools_take_a_space_by_one_name() {
     let Some(setup) = setup("mcp_ground_space_arg").await else {
         return;
     };
     let app = &setup.app;
     let project = create_project(&setup, "WORK", "Work").await;
-    create_project(&setup, "PLAY", "Play").await;
     let codex = connect_app(app, &setup.browser, "Codex", "full").await;
     let session = initialize(app, &codex).await.expect("Codex MCP");
 
-    // A tool that names it projectId, given spaceId.
+    // A tool that calls it projectId inside, given spaceId.
     let created = tool(
         app,
         &codex,
         &session,
         "task_create",
-        json!({"spaceId": "WORK", "title": "Either name", "clientRequestId": "space-arg-1"}),
+        json!({"spaceId": "WORK", "title": "One name", "clientRequestId": "space-arg-1"}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
     assert_eq!(created["value"]["key"], "WORK-1", "{created}");
-    // The same space by both names is fine; two different ones aren't.
-    let both = tool(
+    // The older name is refused, saying which to send.
+    let older = tool(
         app,
         &codex,
         &session,
         "task_list",
-        json!({"spaceId": "WORK", "projectId": "WORK"}),
+        json!({"projectId": "WORK"}),
     )
     .await;
-    assert_eq!(both["outcome"], "ok", "{both}");
-    let differ = tool(
-        app,
-        &codex,
-        &session,
-        "task_list",
-        json!({"spaceId": "PLAY", "projectId": "WORK"}),
-    )
-    .await;
-    assert_ne!(differ["outcome"], "ok", "{differ}");
+    assert_eq!(older["outcome"], "invalid_request", "{older}");
+    assert_eq!(older["field"], "spaceId", "{older}");
 
-    // An operation that names it spaceId, given projectId.
+    // An operation that calls it spaceId inside.
     let opened = tool(
         app,
         &codex,
         &session,
-        "space_open",
-        json!({"projectId": project}),
+        "space_get",
+        json!({"spaceId": project}),
     )
     .await;
     assert_eq!(opened["outcome"], "ok", "{opened}");

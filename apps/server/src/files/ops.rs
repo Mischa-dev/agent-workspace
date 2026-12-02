@@ -142,6 +142,8 @@ pub struct FileUploadStartInput {
     /// Or the task: its own file, or (`forComment`) for a comment on it.
     #[serde(default)]
     pub task_id: Option<IdRef>,
+    /// With taskId: the file is for a comment on that task
+    /// (task_comment_create's attachmentIds).
     #[serde(default)]
     pub for_comment: bool,
     /// The file's name.
@@ -451,6 +453,7 @@ pub struct WorkspaceStoreSet;
 pub struct WorkspaceStoreSetInput {
     /// The S3-compatible service's address alone, such as https://s3.us-east-1.amazonaws.com.
     pub endpoint: String,
+    /// The bucket's name.
     pub bucket: String,
     /// Such as us-east-1 (auto for some services).
     pub region: String,
@@ -461,6 +464,7 @@ pub struct WorkspaceStoreSetInput {
     /// rather than bucket.endpoint.
     #[serde(default)]
     pub path_style: bool,
+    /// The access key's id; its secret goes in secretAccessKey.
     pub access_key_id: String,
     /// Kept encrypted; never shown again.
     pub secret_access_key: String,

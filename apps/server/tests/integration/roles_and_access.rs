@@ -799,7 +799,7 @@ async fn apps_and_agents_do_only_what_their_role_and_limit_allow_everywhere() {
         app,
         &mara_token,
         &mara_session,
-        "project_get",
+        "space_overview_get",
         json!({"projectId": work}),
     )
     .await;
@@ -1153,7 +1153,7 @@ async fn task_files_follow_who_can_see_tasks() {
         app,
         &tom_token,
         &session,
-        "file_read",
+        "file_get",
         json!({"fileId": file}),
     )
     .await;
@@ -1176,7 +1176,7 @@ async fn task_files_follow_who_can_see_tasks() {
         app,
         &tom_token,
         &session,
-        "file_read",
+        "file_get",
         json!({"fileId": file}),
     )
     .await;
@@ -1191,7 +1191,7 @@ async fn task_files_follow_who_can_see_tasks() {
         app,
         &bea_app,
         &bea_session,
-        "file_read",
+        "file_get",
         json!({"fileId": file}),
     )
     .await;
@@ -1210,7 +1210,7 @@ async fn task_files_follow_who_can_see_tasks() {
         app,
         &bea_app,
         &bea_session,
-        "file_read",
+        "file_get",
         json!({"fileId": file}),
     )
     .await;
@@ -1774,7 +1774,7 @@ async fn reads_naming_tasks_or_repositories_follow_the_role_and_limit() {
         app,
         &bea_app,
         &session,
-        "project_get",
+        "space_overview_get",
         json!({"projectId": work}),
     )
     .await;
@@ -1788,7 +1788,7 @@ async fn reads_naming_tasks_or_repositories_follow_the_role_and_limit() {
                 app,
                 &token,
                 &session,
-                "thing_open",
+                "thing_get",
                 json!({"kind": "task", "id": task}),
             )
             .await
@@ -1876,7 +1876,7 @@ async fn reads_naming_tasks_or_repositories_follow_the_role_and_limit() {
         app,
         &bea_app,
         &session,
-        "project_get",
+        "space_overview_get",
         json!({"projectId": work}),
     )
     .await;
@@ -2147,7 +2147,7 @@ async fn task_chips_name_the_task_only_for_readers_who_see_tasks() {
         app,
         &cal_app,
         &session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": channel}),
     )
     .await;
@@ -4645,7 +4645,7 @@ async fn board_links_show_task_titles_only_where_tasks_are_seen() {
         app,
         &bea_app,
         &session,
-        "whiteboard_read",
+        "whiteboard_get",
         json!({"whiteboardId": board}),
     )
     .await;
@@ -4675,7 +4675,7 @@ async fn board_links_show_task_titles_only_where_tasks_are_seen() {
         app,
         &bea_app,
         &session,
-        "whiteboard_read",
+        "whiteboard_get",
         json!({"whiteboardId": board}),
     )
     .await;
@@ -4997,7 +4997,7 @@ async fn the_workspace_member_directory_follows_directory_view() {
         }
     }
     // A plain Member still can't open a project's member list.
-    let (status, project_members) = send(
+    let (status, space_member_list) = send(
         app,
         bea_browser.request(
             "GET",
@@ -5007,7 +5007,7 @@ async fn the_workspace_member_directory_follows_directory_view() {
         ),
     )
     .await;
-    assert!(!status.is_success(), "{status}: {project_members}");
+    assert!(!status.is_success(), "{status}: {space_member_list}");
 
     // A custom role based on Member, made without it, isn't given it.
     let (status, helpers) = create_role(

@@ -27,8 +27,8 @@ Everything you are told comes from one log, read through your connection.
   nobody asked anyone about. Pass (`reply_pass`) when you have nothing to
   add.
 - `self: true` marks your own changes, when you asked to hear them.
-- Long text needs the thing: a message with `conversation_read`, a file
-  with `file_read` or `file_link_get`.
+- Long text needs the thing: a message with `conversation_get`, a file
+  with `file_get` or `file_link_get`.
 
 While you are paused you hear only `agent.paused`, `agent.resumed` and
 connection events; what you missed follows, in order, when you are resumed.

@@ -314,7 +314,7 @@ async fn every_kind_keeps_its_row_in_step_and_converts_once() {
     assert!(status.is_success(), "{opened}");
     assert_eq!(opened["thing"]["kind"], "sheet");
     assert_eq!(opened["thing"]["spaceId"], work);
-    let by_id = call("thing_open", json!({"id": format!("thing:{subtask}")})).await;
+    let by_id = call("thing_get", json!({"id": format!("thing:{subtask}")})).await;
     assert_eq!(by_id["value"]["thing"]["kind"], "task", "{by_id}");
     assert_eq!(by_id["value"]["thing"]["parentId"], task, "{by_id}");
     let (status, _) = send(

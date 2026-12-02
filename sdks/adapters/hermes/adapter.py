@@ -361,7 +361,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
     async def get_chat_info(self, chat_id: str) -> Dict[str, Any]:
         try:
-            value = await asyncio.to_thread(self._call, "conversation_open", {"conversationId": chat_id})
+            value = await asyncio.to_thread(self._call, "conversation_get", {"conversationId": chat_id})
         except Exception:  # noqa: BLE001
             return {"name": chat_id, "type": "group"}
         conversation = (value or {}).get("conversation") or value or {}

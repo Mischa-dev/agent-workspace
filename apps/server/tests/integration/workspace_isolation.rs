@@ -315,7 +315,7 @@ const READ_TOUCHES: &[&str] = &[
 /// Tools marked read-only that change rows anyway, each with why. The list
 /// only shrinks: fix the tool (or its hint) and take it off.
 const READ_TOOLS_THAT_WRITE: &[(&str, &str)] = &[(
-    "space_personal_open",
+    "space_personal_get",
     "opening your own space makes it the first time (K4 3.9: personal spaces are made on \
      first use, never eagerly); only the caller's own rows, in their own workspace",
 )];
@@ -2065,11 +2065,11 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "agent_scope_get",
     "guard_list",
     "budget_list",
-    "memory_page_open",
+    "memory_page_get",
     "conversation_agent_settings_list",
     "conversation_list",
-    "conversation_open",
-    "conversation_read",
+    "conversation_get",
+    "conversation_get",
     "credential_list",
     "decision_list",
     "dependency_graph_get",
@@ -2077,10 +2077,10 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "event_kind_list",
     "event_list",
     "file_list",
-    "file_read",
+    "file_get",
     "file_link_get",
     "history_list",
-    "history_show",
+    "history_get",
     "activity_list",
     "invite_link_list",
     "job_get",
@@ -2129,18 +2129,18 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "cycle_list",
     "triage_rule_list",
     "initiative_list",
-    "project_status_get",
+    "space_status_get",
     "form_list",
     "form_get",
     "record_template_list",
     "recurring_record_list",
     "module_list",
-    "module_open",
+    "module_get",
     "connected_module_list",
     "file_source_get",
     "file_source_list",
     "module_panel_list",
-    "module_panel_open",
+    "module_panel_get",
     "my_work_get",
     "notification_list",
     "directory_list",
@@ -2166,11 +2166,11 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "page_template_list",
     "people_search",
     "permissions_get",
-    "project_export",
-    "project_members",
-    "project_get",
-    "project_template_list",
-    "project_list",
+    "space_export",
+    "space_member_list",
+    "space_overview_get",
+    "space_template_list",
+    "space_list",
     "pull_request_get",
     "pull_request_list",
     "repository_get",
@@ -2189,8 +2189,8 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "workspace_search",
     "setting_list",
     "space_list",
-    "space_open",
-    "space_personal_open",
+    "space_get",
+    "space_personal_get",
     "status_list",
     "skill_get",
     "skill_list",
@@ -2198,14 +2198,14 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "task_get",
     "task_ready_list",
     "template_list",
-    "thing_open",
+    "thing_get",
     "thing_share_list",
     "thread_followed_list",
     "usage_batch_preview",
     "usage_window_list",
     "view_list",
     "whiteboard_list",
-    "whiteboard_read",
+    "whiteboard_get",
     "whiteboard_render",
     "workflow_get",
     "workspace_store_get",
@@ -2261,12 +2261,12 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![],
         ),
         case(
-            "project_list",
+            "space_list",
             vec![json!({}), json!({"includeArchived": true})],
             vec![],
             vec![],
         ),
-        by_project("project_get"),
+        by_project("space_overview_get"),
         // K4.7: another workspace's spaces are out of reach.
         case(
             "space_list",
@@ -2278,20 +2278,20 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![],
         ),
         case(
-            "space_open",
+            "space_get",
             vec![json!({"spaceId": "WORK"}), json!({"spaceId": a.project})],
             vec![json!({"spaceId": b.project}), json!({"spaceId": b.space})],
             vec![],
         ),
         // K4.9: your own space is in your workspace only.
         case(
-            "space_personal_open",
+            "space_personal_get",
             vec![json!({})],
             vec![json!({"workspace": b.organization})],
             vec![],
         ),
         by_project("workflow_get"),
-        by_project("project_members"),
+        by_project("space_member_list"),
         by_project("invitation_list"),
         case(
             "role_list",
@@ -2309,7 +2309,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![],
         ),
         by_project("workspace_template_list"),
-        by_project("project_template_list"),
+        by_project("space_template_list"),
         case(
             "role_get",
             vec![json!({"role": "member"}), json!({"role": "Viewer"})],
@@ -2522,7 +2522,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![],
         ),
         case(
-            "module_open",
+            "module_get",
             vec![json!({"moduleId": a.module.to_string()})],
             vec![json!({"moduleId": b.module.to_string()})],
             vec![],
@@ -2549,7 +2549,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![],
         ),
         case(
-            "module_panel_open",
+            "module_panel_get",
             vec![],
             vec![
                 json!({"moduleId": b.module.to_string(), "panel": "main"}),
@@ -2579,7 +2579,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
         by_project("milestone_list"),
         by_project("cycle_list"),
         by_project("triage_rule_list"),
-        by_project("project_status_get"),
+        by_project("space_status_get"),
         // T1.28: B's forms neither list nor open in A.
         by_project("form_list"),
         case(
@@ -2758,7 +2758,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             ],
         ),
         case(
-            "whiteboard_read",
+            "whiteboard_get",
             vec![
                 json!({"whiteboardId": a.whiteboard}),
                 json!({"whiteboardId": a.project_whiteboard, "raw": true}),
@@ -2782,7 +2782,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![],
         ),
         by_project("template_list"),
-        by_project("project_export"),
+        by_project("space_export"),
         case(
             "my_work_get",
             vec![json!({}), json!({"projectId": "WORK"})],
@@ -2833,7 +2833,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![],
         ),
         case(
-            "thing_open",
+            "thing_get",
             vec![
                 json!({"kind": "task", "id": a.task}),
                 json!({"kind": "page", "id": a.page}),
@@ -2873,7 +2873,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![json!({"query": MARKER})],
         ),
         case(
-            "conversation_open",
+            "conversation_get",
             conversations(a)
                 .into_iter()
                 .map(|id| json!({"conversationId": id}))
@@ -2885,7 +2885,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![],
         ),
         case(
-            "conversation_read",
+            "conversation_get",
             conversations(a)
                 .into_iter()
                 .map(|id| json!({"conversationId": id}))
@@ -3383,7 +3383,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
         ),
         // A2.16: memory of A's channel or space; B's aren't found.
         case(
-            "memory_page_open",
+            "memory_page_get",
             vec![
                 json!({"conversation": a.channel}),
                 json!({"space": a.project}),
@@ -3414,7 +3414,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![],
         ),
         case(
-            "file_read",
+            "file_get",
             vec![
                 json!({"fileId": a.file.to_string()}),
                 json!({"fileId": a.task_file.to_string()}),
@@ -3440,7 +3440,7 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             vec![],
         ),
         case(
-            "history_show",
+            "history_get",
             vec![json!({"thing": a.page, "version": 1})],
             vec![json!({"thing": b.page, "version": 1})],
             vec![],

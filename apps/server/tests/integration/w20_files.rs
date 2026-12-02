@@ -396,7 +396,7 @@ async fn files_open_only_where_their_message_or_task_does() {
         &setup.app,
         &token,
         &session,
-        "file_read",
+        "file_get",
         json!({"fileId": shared}),
     )
     .await;
@@ -406,7 +406,7 @@ async fn files_open_only_where_their_message_or_task_does() {
         &setup.app,
         &token,
         &session,
-        "file_read",
+        "file_get",
         json!({"fileId": task_file}),
     )
     .await;
@@ -416,7 +416,7 @@ async fn files_open_only_where_their_message_or_task_does() {
             &setup.app,
             &token,
             &session,
-            "file_read",
+            "file_get",
             json!({"fileId": hidden}),
         )
         .await;
@@ -480,13 +480,13 @@ async fn files_open_only_where_their_message_or_task_does() {
         &setup.app,
         &token,
         &session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": channel}),
     )
     .await;
     assert!(
         opened.to_string().contains("run-output.log"),
-        "attachments show in conversation_read: {opened}"
+        "attachments show in conversation_get: {opened}"
     );
 
     // On a task: the agent adds a file to the task and one to a comment, and
@@ -935,7 +935,7 @@ async fn a_page_keeps_its_own_files() {
         &setup.app,
         &token,
         &session,
-        "file_read",
+        "file_get",
         json!({"fileId": added["value"]["fileId"]}),
     )
     .await;
@@ -1087,7 +1087,7 @@ async fn a_page_moves_to_another_space_with_what_it_keeps() {
         &setup.app,
         &kite_token,
         &kite_session,
-        "conversation_open",
+        "conversation_get",
         json!({"conversationId": channel}),
     )
     .await;

@@ -29,14 +29,14 @@ pub(super) const CORE: &[&str] = &[
     "notification_list",
     "notification_update",
     "event_list",
-    "project_list",
-    "project_get",
+    "space_list",
+    "space_overview_get",
     "permissions_get",
     "skill_get",
     "people_search",
     "agent_list",
     "workspace_search",
-    "thing_open",
+    "thing_get",
     // Tasks.
     "task_list",
     "task_ready_list",
@@ -51,8 +51,7 @@ pub(super) const CORE: &[&str] = &[
     "task_criteria_update",
     // Conversations.
     "conversation_list",
-    "conversation_open",
-    "conversation_read",
+    "conversation_get",
     "conversation_start",
     "conversation_mark_read",
     "message_list",
@@ -79,10 +78,10 @@ pub(super) const CORE: &[&str] = &[
     "page_comment_list",
     "page_comment_create",
     "decision_record",
-    "memory_page_open",
+    "memory_page_get",
     "memory_page_set",
     "file_upload",
-    "file_read",
+    "file_get",
 ];
 
 /// Finds tools that aren't in the list.
@@ -93,6 +92,8 @@ pub(super) const RUN: &str = "tool_run";
 /// How many matches a search answers with unless asked, and at most.
 const DEFAULT_MATCHES: usize = 8;
 const MOST_MATCHES: usize = 25;
+/// How many of the best matches come with their whole argument schemas.
+const FULL_MATCHES: usize = 3;
 /// How many names one search describes.
 const MOST_NAMES: usize = 25;
 
@@ -143,8 +144,9 @@ fn find_tool() -> Tool {
         FIND,
         "Find a tool that isn't in your list. Your list holds the tools most work needs; \
          there are several hundred more (sheets, collections, automations, roles, runs, \
-         whiteboards, settings and so on). query finds them by words and answers with each \
-         match's arguments; names describes the ones you name; group lists a group's tools, \
+         whiteboards, settings and so on). query finds them by words: the best three come with \
+         their arguments, the rest with their argument names (`*` required); names describes \
+         the ones you name in full; group lists a group's tools, \
          a line each; with no arguments it lists the groups. Run what you find with tool_run.",
         object(json!({
             "type": "object",
@@ -312,6 +314,38 @@ fn title_of(tool: &Tool) -> &str {
         .unwrap_or_default()
 }
 
+/// The two arguments every tool takes, left out of a signature.
+const EVERY_TOOL_TAKES: [&str; 2] = ["context", "workspace"];
+
+/// A tool's arguments in a line: their names, the required ones marked
+/// with `*`. The two every tool takes are left out.
+fn signature(tool: &Tool) -> String {
+    let required = tool
+        .input_schema
+        .get("required")
+        .and_then(Value::as_array)
+        .map(|names| names.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+        .unwrap_or_default();
+    tool.input_schema
+        .get("properties")
+        .and_then(Value::as_object)
+        .map(|properties| {
+            properties
+                .keys()
+                .filter(|name| !EVERY_TOOL_TAKES.contains(&name.as_str()))
+                .map(|name| {
+                    if required.contains(&name.as_str()) {
+                        format!("{name}*")
+                    } else {
+                        name.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default()
+}
+
 /// One tool in an answer: a line about it, and with `arguments` its input
 /// schema, so it can be run from the answer alone.
 fn found(tool: &Tool, arguments: bool) -> Value {
@@ -431,11 +465,22 @@ pub(super) fn search(tools: &[Tool], arguments: Option<JsonObject>) -> CallToolR
         .collect::<Vec<_>>();
     matches.sort_by(|one, other| (one.0, one.1).cmp(&(other.0, other.1)));
     let total = matches.len();
+    // The best few with their whole argument schemas, the rest with their
+    // argument names (AWD-234): `names` describes any of them in full.
     let page = matches
         .into_iter()
         .skip(offset)
         .take(limit)
-        .map(|(_, _, tool)| found(tool, true))
+        .enumerate()
+        .map(|(rank, (_, _, tool))| {
+            if offset + rank < FULL_MATCHES {
+                found(tool, true)
+            } else {
+                let mut entry = found(tool, false);
+                entry["takes"] = signature(tool).into();
+                entry
+            }
+        })
         .collect::<Vec<_>>();
     let mut value = json!({ "tools": page });
     if offset + limit < total {

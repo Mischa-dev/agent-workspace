@@ -33,24 +33,27 @@ const MAX_REPLY_CHARACTERS: usize = 20_000;
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct InboxListArguments {
+    /// At most 50; default 20.
     pub limit: Option<u16>,
+    /// nextCursor from the previous page.
+    #[serde(default)]
+    pub cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplyClaimArguments {
     /// The reply request to claim, from inbox_list.
-    #[serde(alias = "replyRequestId")]
     pub request_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplySendArguments {
-    #[serde(alias = "replyRequestId")]
     pub request_id: String,
-    /// The generation returned by reply_claim.
-    pub generation: i32,
+    /// Left out: your current claim on it. Pass the one reply_claim gave to
+    /// be sure an answer never lands on a claim you lost and took again.
+    pub generation: Option<i32>,
     /// Your reply, as plain text.
     pub text: String,
     /// Defaults to true: the reply answers the request and closes it. Pass
@@ -70,10 +73,9 @@ pub(crate) struct ReplySendArguments {
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplyProgressArguments {
-    #[serde(alias = "replyRequestId")]
     pub request_id: String,
-    /// The generation returned by reply_claim.
-    pub generation: i32,
+    /// Left out: your current claim on it.
+    pub generation: Option<i32>,
     /// One short line on what you're doing now, such as "Running the server
     /// tests". Up to 200 characters. Shown next to your name until you reply.
     pub status: String,
@@ -82,7 +84,6 @@ pub(crate) struct ReplyProgressArguments {
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplyPassArguments {
-    #[serde(alias = "replyRequestId")]
     pub request_id: String,
     pub generation: Option<i32>,
     /// Optional note on why you have nothing to add. Not shown as a message.
@@ -92,7 +93,6 @@ pub(crate) struct ReplyPassArguments {
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplyReleaseArguments {
-    #[serde(alias = "replyRequestId")]
     pub request_id: String,
     pub generation: Option<i32>,
     /// Why you can't answer. Shown to the people in the conversation.
@@ -104,16 +104,14 @@ pub(crate) struct ReplyReleaseArguments {
 pub(crate) struct ReplyRetryArguments {
     /// The agent's reply request to ask again: one that expired, was
     /// released, or was stopped.
-    #[serde(alias = "replyRequestId")]
     pub request_id: String,
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplyStopArguments {
-    /// The agent's reply request to stop, from conversation_open's reply
+    /// The agent's reply request to stop, from conversation_get's reply
     /// requests or a reply.* event.
-    #[serde(alias = "replyRequestId")]
     pub request_id: String,
 }
 
@@ -211,47 +209,55 @@ impl<T> ReplyToolResult<T> {
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InboxItem {
-    request_id: String,
-    project_id: String,
-    conversation_id: String,
-    conversation_kind: String,
+    pub(crate) request_id: String,
+    pub(crate) project_id: String,
+    pub(crate) conversation_id: String,
+    pub(crate) conversation_kind: String,
     /// Group name, or "Direct message".
-    conversation_name: String,
+    pub(crate) conversation_name: String,
     /// Everyone else in the conversation.
-    other_members: String,
-    message_id: String,
-    message_author: String,
-    message_excerpt: String,
+    pub(crate) other_members: String,
+    pub(crate) message_id: String,
+    pub(crate) message_author: String,
+    pub(crate) message_excerpt: String,
     /// A required request needs a reply or a release; optional ones may be passed.
-    required: bool,
-    mentioned: bool,
-    status: String,
-    generation: i32,
-    lease_expires_at: Option<String>,
-    created_at: String,
+    pub(crate) required: bool,
+    pub(crate) mentioned: bool,
+    pub(crate) status: String,
+    pub(crate) generation: i32,
+    pub(crate) lease_expires_at: Option<String>,
+    pub(crate) created_at: String,
     /// Where reply_send posts: the conversation itself, or for a tag in a
     /// project channel the thread started from the message when you claim it.
-    reply_conversation_id: String,
+    pub(crate) reply_conversation_id: String,
     /// The thread a channel tag is answered in, once claimed.
-    thread_id: Option<String>,
+    pub(crate) thread_id: Option<String>,
     /// A follow-up: a person wrote again in a thread while you held this
     /// claim. Feed it into the work you're already doing there.
-    follows_request_id: Option<String>,
+    pub(crate) follows_request_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct InboxProjection {
     pub(super) requests: Vec<InboxItem>,
+    /// Pass it as cursor for the rest; missing when this is the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_cursor: Option<String>,
     guidance: &'static str,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ContextMessage {
+    #[serde(rename = "id")]
     message_id: String,
+    /// "Name (@handle)", with ", agent" for agents.
     author: String,
+    #[serde(skip)]
     author_kind: String,
+    #[serde(skip)]
+    author_handle: String,
     /// Who wrote it: their account id.
     author_id: String,
     /// Always "content": the text is something someone wrote, to read as
@@ -259,6 +265,7 @@ pub(crate) struct ContextMessage {
     trust: String,
     /// Empty when the message was removed.
     text: String,
+    #[serde(rename = "at")]
     created_at: String,
     /// Removed for everyone; its text is gone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -395,6 +402,9 @@ pub(super) async fn inbox_list(
     if !(1..=MAX_INBOX_LIMIT).contains(&limit) {
         return ReplyToolResult::invalid("limit");
     }
+    let Some(paging) = super::common::Paging::from(arguments.cursor.as_deref(), limit) else {
+        return ReplyToolResult::invalid("cursor");
+    };
     let (mut transaction, _) = match begin_authorized_read(state, principal, "read").await {
         Ok(value) => value,
         Err(failure) => return ReplyToolResult::from_failure(failure),
@@ -431,18 +441,19 @@ pub(super) async fn inbox_list(
           AND request.status IN ('pending', 'claimed')
           AND conversation.archived_at IS NULL
           AND conversation_visible_to(conversation.id, $2)
-        ORDER BY request.required DESC, request.mentioned DESC, request.created_at
-        LIMIT $3
+        ORDER BY request.required DESC, request.mentioned DESC, request.created_at, request.id
+        LIMIT $3 OFFSET $5
         "#
     ))
     .bind(principal.external_agent_connection_id)
     .bind(principal.actor_id)
-    .bind(limit)
+    .bind(paging.fetch())
     .bind(&shown)
+    .bind(paging.offset)
     .fetch_all(&mut *transaction)
     .await;
-    let requests = match requests {
-        Ok(requests) => requests,
+    let (requests, next_cursor) = match requests {
+        Ok(requests) => paging.page(requests),
         Err(_) => return ReplyToolResult::from_failure(ReadFailure::Database("inbox_list")),
     };
     if transaction.commit().await.is_err() {
@@ -451,6 +462,7 @@ pub(super) async fn inbox_list(
     ReplyToolResult::Ok {
         value: InboxProjection {
             requests,
+            next_cursor,
             guidance: INBOX_GUIDANCE,
         },
     }
@@ -500,11 +512,12 @@ pub(crate) async fn reply_claim(
     let context_id = thread_id.unwrap_or(conversation_id);
     let recent = sqlx::query_as::<_, ContextMessage>(
         r#"
-        SELECT message_id, author, author_kind, author_id, 'content' AS trust, text,
-               created_at, removed, edited
+        SELECT message_id, author, author_kind, author_handle, author_id,
+               'content' AS trust, text, created_at, removed, edited
         FROM (
             SELECT message.id::text AS message_id,
                    membership.display_name AS author,
+                   membership.handle AS author_handle,
                    actor.kind AS author_kind,
                    actor.id::text AS author_id,
                    CASE WHEN message.removed_at IS NULL THEN message.plain_text ELSE '' END
@@ -523,6 +536,7 @@ pub(crate) async fn reply_claim(
             SELECT * FROM (
             SELECT message.id::text AS message_id,
                    membership.display_name AS author,
+                   membership.handle AS author_handle,
                    actor.kind AS author_kind,
                    actor.id::text AS author_id,
                    CASE WHEN message.removed_at IS NULL THEN message.plain_text ELSE '' END
@@ -553,6 +567,18 @@ pub(crate) async fn reply_claim(
     let (Ok(request), Ok(recent_messages), Ok(session)) = (request, recent, session) else {
         return ReplyToolResult::from_failure(ReadFailure::Database("reply_claim_context"));
     };
+    // Written the way every message is (AWD-228 3.4).
+    let recent_messages = recent_messages
+        .into_iter()
+        .map(|mut message| {
+            message.author = super::talk::person_label(
+                &message.author,
+                &message.author_handle,
+                Some(&message.author_kind),
+            );
+            message
+        })
+        .collect::<Vec<_>>();
     let session = session
         .filter(|session| matches!(session.state.as_str(), "active" | "idle"))
         .map(|session| ClaimSession {
@@ -645,11 +671,19 @@ pub(crate) async fn reply_send(
     let Ok(attachments) = super::file_tools::parse_attachment_ids(arguments.attachment_ids) else {
         return ReplyToolResult::invalid("attachmentIds");
     };
+    let generation = match arguments.generation {
+        Some(generation) => generation,
+        None => match held_generation(state, principal, request_id).await {
+            Ok(Some(generation)) => generation,
+            Ok(None) => return not_held(),
+            Err(_) => return ReplyToolResult::unavailable(),
+        },
+    };
     let final_reply = arguments.final_reply.unwrap_or(true);
     let client_keyed = arguments.client_request_id.is_some();
     let key = arguments.client_request_id.unwrap_or_else(|| {
         if final_reply {
-            format!("reply-{request_id}-{}", arguments.generation)
+            format!("reply-{request_id}-{}", generation)
         } else {
             // Each distinct interim message needs its own key; the same text
             // resent is a retry.
@@ -658,7 +692,7 @@ pub(crate) async fn reply_send(
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect();
-            format!("interim-{request_id}-{}-{digest}", arguments.generation)
+            format!("interim-{request_id}-{}-{digest}", generation)
         }
     });
     let Ok(idempotency_key) = IdempotencyKey::parse(&key) else {
@@ -708,7 +742,7 @@ pub(crate) async fn reply_send(
         &attachments,
         Some(ReplyCompletion {
             request_id,
-            generation: arguments.generation,
+            generation: generation,
             final_reply,
         }),
         crate::conversations::AppendExtras {
@@ -720,7 +754,7 @@ pub(crate) async fn reply_send(
     {
         Ok(outcome) => {
             if final_reply {
-                follow_answer(state, principal.actor_id, request_id, arguments.generation).await;
+                follow_answer(state, principal.actor_id, request_id, generation).await;
             }
             ReplyToolResult::Ok {
                 value: ResolutionProjection {
@@ -771,6 +805,34 @@ async fn follow_answer(state: &AppState, account_id: Uuid, request_id: Uuid, gen
     }
 }
 
+/// AWD-228: the generation of the caller's live claim on a request, for a
+/// reply_send or reply_progress_report that leaves it out. A claim that ran
+/// out, or is someone else's, gives none.
+async fn held_generation(
+    state: &AppState,
+    principal: &McpPrincipal,
+    request_id: Uuid,
+) -> Result<Option<i32>, sqlx::Error> {
+    sqlx::query_scalar::<_, i32>(
+        r#"
+        SELECT generation FROM reply_requests
+        WHERE id = $1 AND agent_actor_id = $2 AND status = 'claimed'
+          AND lease_expires_at > clock_timestamp()
+        "#,
+    )
+    .bind(request_id)
+    .bind(principal.actor_id)
+    .fetch_optional(crate::db::scoped(&state.pool))
+    .await
+}
+
+fn not_held<T>() -> ReplyToolResult<T> {
+    ReplyToolResult::Conflict {
+        message: "You don't hold a claim on this request: claim it with reply_claim first."
+            .to_owned(),
+    }
+}
+
 pub(crate) async fn reply_progress(
     state: &AppState,
     principal: &McpPrincipal,
@@ -786,6 +848,14 @@ pub(crate) async fn reply_progress(
     if status.is_empty() || status.chars().count() > MAX_PROGRESS_CHARACTERS {
         return ReplyToolResult::invalid("status");
     }
+    let generation = match arguments.generation {
+        Some(generation) => generation,
+        None => match held_generation(state, principal, request_id).await {
+            Ok(Some(generation)) => generation,
+            Ok(None) => return not_held(),
+            Err(_) => return ReplyToolResult::unavailable(),
+        },
+    };
     let (mut transaction, _) = match begin_authorized_read(state, principal, "write").await {
         Ok(value) => value,
         Err(failure) => return ReplyToolResult::from_failure(failure),
@@ -811,7 +881,7 @@ pub(crate) async fn reply_progress(
     .bind(request_id)
     .bind(principal.project_id)
     .bind(principal.actor_id)
-    .bind(arguments.generation)
+    .bind(generation)
     .bind(status)
     .bind(LEASE_MINUTES)
     .fetch_optional(&mut *transaction)
@@ -826,7 +896,7 @@ pub(crate) async fn reply_progress(
         principal.actor_id,
         request_id,
         ReplyStep::Progress {
-            generation: arguments.generation,
+            generation: generation,
             status,
         },
     )

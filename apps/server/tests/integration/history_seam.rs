@@ -65,8 +65,8 @@ async fn pages_and_boards_restore_through_one_seam() {
     assert_eq!(entries[0]["version"], 2);
     assert_eq!(entries[0]["changed"], json!(["body"]));
     let shown = ok(
-        call("history_show", json!({"thing": page, "version": 1})).await,
-        "history_show",
+        call("history_get", json!({"thing": page, "version": 1})).await,
+        "history_get",
     );
     assert_eq!(shown["value"]["content"]["body"], "Paint it red.");
 
@@ -280,7 +280,7 @@ async fn history_by_id_keeps_private_messages_and_finds_workspace_boards() {
     assert_eq!(own["outcome"], "ok", "a member reads it: {own}");
     for (name, arguments) in [
         ("history_list", json!({"thing": message})),
-        ("history_show", json!({"thing": message, "version": 1})),
+        ("history_get", json!({"thing": message, "version": 1})),
     ] {
         let theirs = support_tool(app, &bob.token, &bob.session, name, arguments).await;
         assert_eq!(

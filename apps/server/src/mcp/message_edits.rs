@@ -48,7 +48,7 @@ pub(super) struct MessageEditArguments {
     pub text: Option<String>,
     /// Structured content instead of text, for exact mentions and task links.
     pub content: Option<MessageContent>,
-    /// The revision you read (conversation_read shows `revision` once a
+    /// The revision you read (conversation_get shows `revision` once a
     /// message has been edited; otherwise it's 1). Leave it out to edit
     /// whatever is there.
     pub expected_revision: Option<i32>,
@@ -210,7 +210,7 @@ fn refusal<T>(error: ChangeError, change: Change) -> Result<ToolResult<T>, AppEr
             "That conversation is archived. Restore it before editing messages.",
         ),
         (Refused::RevisionMoved(current), _) => ToolResult::conflict(format!(
-            "This message was edited since you read it (now revision {current}). Read it again with conversation_read, then retry."
+            "This message was edited since you read it (now revision {current}). Read it again with conversation_get, then retry."
         )),
         (Refused::TooManyEdits, _) => ToolResult::conflict(
             "This message has been edited too many times. Post a new message instead.",

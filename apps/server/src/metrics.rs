@@ -699,7 +699,7 @@ async fn report_client_error(
 /// listed here is dropped, so labels stay few and never carry ids.
 pub const CLIENT_TIMINGS: &[&str] = &[
     // A channel or DM opened until its messages show.
-    "conversation_open",
+    "conversation_get",
     // A message sent until the server has it.
     "message_send",
     // The inbox opened until its rows show.
@@ -815,8 +815,8 @@ mod tests {
     #[test]
     fn client_timings_keep_to_known_names_and_sane_durations() {
         let report: ClientTimings = serde_json::from_value(serde_json::json!({"timings": [
-            {"name": "conversation_open", "ms": 180.0},
-            {"name": "conversation_open/0199a4c2", "ms": 10.0},
+            {"name": "conversation_get", "ms": 180.0},
+            {"name": "conversation_get/0199a4c2", "ms": 10.0},
             {"name": "message_send", "ms": -1.0},
             {"name": "inbox_open", "ms": 500_000.0},
             {"name": "search_results", "ms": 90.0}
@@ -824,7 +824,7 @@ mod tests {
         .expect("a report");
         let counted = counted_timings(&report);
         assert_eq!(counted.len(), 2);
-        assert_eq!(counted[0].0, "conversation_open");
+        assert_eq!(counted[0].0, "conversation_get");
         assert_eq!(counted[1].0, "search_results");
         assert!(
             serde_json::from_value::<ClientTimings>(

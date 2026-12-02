@@ -71,9 +71,11 @@ pub struct ListedMessage {
     #[schemars(with = "String")]
     pub conversation_id: Uuid,
     pub at: String,
+    /// "Name (@handle)", with ", agent" for agents.
     pub author: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub author_handle: Option<String>,
+    #[schemars(with = "Option<String>")]
+    pub author_id: Option<Uuid>,
     pub text: String,
     /// A working note: a record that asked for nobody's attention.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -103,7 +105,7 @@ pub struct ListedConversation {
     /// and its threads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub about_kind: Option<String>,
-    /// That thing's id: thing_open or task_get opens it.
+    /// That thing's id: thing_get or task_get opens it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     pub about_id: Option<Uuid>,
@@ -130,6 +132,8 @@ struct Row {
     written_in: i64,
     author: Option<String>,
     author_handle: Option<String>,
+    author_kind: Option<String>,
+    author_id: Option<Uuid>,
     text: String,
     note: bool,
     reply_to_message_id: Option<Uuid>,
@@ -196,7 +200,7 @@ impl Operation for MessageList {
         are sized in characters of text (maxCharacters), not in messages; pass nextCursor back \
         as cursor to read on: a message shows once every write that began before it has \
         finished, so reading on never misses one. \
-        DMs and groups aren't in a space: read those with conversation_read.";
+        DMs and groups aren't in a space: read those with conversation_get.";
 
     type Input = MessageListInput;
     type Output = MessagePage;
@@ -254,6 +258,7 @@ impl Operation for MessageList {
                 SELECT message.id, message.conversation_id, message.created_at,
                        message.written_in,
                        author.display_name AS author, author.handle AS author_handle,
+                       actor.kind AS author_kind, message.author_actor_id AS author_id,
                        message.plain_text AS text, message.register = 'note' AS note,
                        message.reply_to_message_id, message.edited_at IS NOT NULL AS edited,
                        conversation.kind AS conversation_kind,
@@ -270,6 +275,7 @@ impl Operation for MessageList {
                 LEFT JOIN conversations parent ON parent.id = conversation.parent_channel_id
                 LEFT JOIN LATERAL place_profile(message.project_id, message.author_actor_id)
                     author ON true
+                LEFT JOIN actors actor ON actor.id = message.author_actor_id
                 WHERE conversation.project_id = $1
                   AND conversation_visible_to(conversation.id, $2)
                   AND message.removed_at IS NULL
@@ -353,8 +359,14 @@ impl Operation for MessageList {
                 id: row.id,
                 conversation_id: row.conversation_id,
                 at: row.created_at.to_rfc3339(),
-                author: row.author.unwrap_or_else(|| "Someone".to_owned()),
-                author_handle: row.author_handle,
+                author: match (row.author, row.author_handle) {
+                    (Some(name), Some(handle)) => {
+                        crate::mcp::talk::person_label(&name, &handle, row.author_kind.as_deref())
+                    }
+                    (Some(name), None) => name,
+                    _ => "Someone".to_owned(),
+                },
+                author_id: row.author_id,
                 text: row.text,
                 note: row.note,
                 reply_to_message_id: row.reply_to_message_id,

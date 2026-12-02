@@ -769,30 +769,6 @@
   },
   {
     "kind": "change",
-    "module": "tasks",
-    "name": "project_status_set",
-    "title": "Set a project's status"
-  },
-  {
-    "kind": "create",
-    "module": "projects",
-    "name": "project_template_create",
-    "title": "Save space template"
-  },
-  {
-    "kind": "change",
-    "module": "projects",
-    "name": "project_template_update",
-    "title": "Update space template"
-  },
-  {
-    "kind": "create",
-    "module": "tasks",
-    "name": "project_update_create",
-    "title": "Post a project update"
-  },
-  {
-    "kind": "change",
     "module": "workspace",
     "name": "proposal_decide",
     "title": "Decide a proposal"
@@ -1192,6 +1168,30 @@
     "module": "workspace",
     "name": "space_restore",
     "title": "Restore a space"
+  },
+  {
+    "kind": "change",
+    "module": "tasks",
+    "name": "space_status_set",
+    "title": "Set a project's status"
+  },
+  {
+    "kind": "create",
+    "module": "tasks",
+    "name": "space_status_update_create",
+    "title": "Post a project update"
+  },
+  {
+    "kind": "create",
+    "module": "projects",
+    "name": "space_template_create",
+    "title": "Save space template"
+  },
+  {
+    "kind": "change",
+    "module": "projects",
+    "name": "space_template_update",
+    "title": "Update space template"
   },
   {
     "kind": "change",

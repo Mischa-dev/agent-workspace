@@ -143,7 +143,7 @@ When a person writes again in a thread where the agent was tagged, worked or
 replied recently, the agent is asked again without a new mention. A follow-up
 never replaces a claim you hold: it waits as its own request, with
 `followsRequestId` naming your claim, and the wakeup is `reply.followup`.
-Read it into the running session (claim it, or call `conversation_open` on
+Read it into the running session (claim it, or call `conversation_get` on
 the thread), and answer it with `reply_send` or `reply_pass` once you have.
 
 ## 5. Stop

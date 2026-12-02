@@ -2456,6 +2456,20 @@
     "destructive": false,
     "emits": [],
     "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "workspace",
+    "name": "history_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Show a version"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
     "kind": "query",
     "long": false,
     "module": "workspace",
@@ -2484,20 +2498,6 @@
     "preview": false,
     "proposable": false,
     "title": "Restore a version"
-  },
-  {
-    "automation": false,
-    "destructive": false,
-    "emits": [],
-    "idempotent": false,
-    "kind": "describe",
-    "long": false,
-    "module": "workspace",
-    "name": "history_show",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "Show a version"
   },
   {
     "automation": true,
@@ -2983,7 +2983,7 @@
     "kind": "describe",
     "long": false,
     "module": "pages",
-    "name": "memory_page_open",
+    "name": "memory_page_get",
     "permission": null,
     "preview": false,
     "proposable": false,
@@ -3306,6 +3306,20 @@
     "destructive": false,
     "emits": [],
     "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "workspace",
+    "name": "module_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Open a module"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
     "kind": "query",
     "long": false,
     "module": "workspace",
@@ -3323,11 +3337,11 @@
     "kind": "describe",
     "long": false,
     "module": "workspace",
-    "name": "module_open",
+    "name": "module_panel_get",
     "permission": null,
     "preview": false,
     "proposable": false,
-    "title": "Open a module"
+    "title": "Open a connected module's panel"
   },
   {
     "automation": false,
@@ -3342,20 +3356,6 @@
     "preview": false,
     "proposable": false,
     "title": "List connected module panels"
-  },
-  {
-    "automation": false,
-    "destructive": false,
-    "emits": [],
-    "idempotent": false,
-    "kind": "describe",
-    "long": false,
-    "module": "workspace",
-    "name": "module_panel_open",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "Open a connected module's panel"
   },
   {
     "automation": false,
@@ -3993,127 +3993,6 @@
     "preview": false,
     "proposable": false,
     "title": "Update profile"
-  },
-  {
-    "automation": false,
-    "destructive": false,
-    "emits": [],
-    "idempotent": false,
-    "kind": "describe",
-    "long": false,
-    "module": "projects",
-    "name": "project_get",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "Open space"
-  },
-  {
-    "automation": false,
-    "destructive": false,
-    "emits": [],
-    "idempotent": false,
-    "kind": "query",
-    "long": false,
-    "module": "projects",
-    "name": "project_list",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "List spaces"
-  },
-  {
-    "automation": false,
-    "destructive": false,
-    "emits": [],
-    "idempotent": false,
-    "kind": "describe",
-    "long": false,
-    "module": "tasks",
-    "name": "project_status_get",
-    "permission": "tasks.view",
-    "preview": false,
-    "proposable": false,
-    "title": "Get a project's status"
-  },
-  {
-    "automation": true,
-    "destructive": false,
-    "emits": [
-      "space.status_changed"
-    ],
-    "idempotent": true,
-    "kind": "change",
-    "long": false,
-    "module": "tasks",
-    "name": "project_status_set",
-    "permission": "tasks.edit",
-    "preview": false,
-    "proposable": false,
-    "title": "Set a project's status"
-  },
-  {
-    "automation": true,
-    "destructive": false,
-    "emits": [
-      "space.updated"
-    ],
-    "idempotent": true,
-    "kind": "create",
-    "long": false,
-    "module": "projects",
-    "name": "project_template_create",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "Save space template"
-  },
-  {
-    "automation": false,
-    "destructive": false,
-    "emits": [],
-    "idempotent": false,
-    "kind": "query",
-    "long": false,
-    "module": "projects",
-    "name": "project_template_list",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "List space templates"
-  },
-  {
-    "automation": true,
-    "destructive": false,
-    "emits": [
-      "space.updated"
-    ],
-    "idempotent": true,
-    "kind": "change",
-    "long": false,
-    "module": "projects",
-    "name": "project_template_update",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "Update space template"
-  },
-  {
-    "automation": true,
-    "destructive": false,
-    "emits": [
-      "space.status_changed",
-      "message.created"
-    ],
-    "idempotent": true,
-    "kind": "create",
-    "long": false,
-    "module": "tasks",
-    "name": "project_update_create",
-    "permission": "tasks.edit",
-    "preview": false,
-    "proposable": false,
-    "title": "Post a project update"
   },
   {
     "automation": true,
@@ -5584,6 +5463,20 @@
     "title": "Make a space"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "workspace",
+    "name": "space_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Open a space"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -5716,12 +5609,12 @@
     "idempotent": false,
     "kind": "describe",
     "long": false,
-    "module": "workspace",
-    "name": "space_open",
+    "module": "projects",
+    "name": "space_overview_get",
     "permission": null,
     "preview": false,
     "proposable": false,
-    "title": "Open a space"
+    "title": "Space overview"
   },
   {
     "automation": false,
@@ -5731,7 +5624,7 @@
     "kind": "describe",
     "long": false,
     "module": "workspace",
-    "name": "space_personal_open",
+    "name": "space_personal_get",
     "permission": null,
     "preview": false,
     "proposable": false,
@@ -5752,6 +5645,99 @@
     "preview": false,
     "proposable": false,
     "title": "Restore a space"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "tasks",
+    "name": "space_status_get",
+    "permission": "tasks.view",
+    "preview": false,
+    "proposable": false,
+    "title": "Get a project's status"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "space.status_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "tasks",
+    "name": "space_status_set",
+    "permission": "tasks.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Set a project's status"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "space.status_changed",
+      "message.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "tasks",
+    "name": "space_status_update_create",
+    "permission": "tasks.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Post a project update"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "space.updated"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "projects",
+    "name": "space_template_create",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Save space template"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "projects",
+    "name": "space_template_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List space templates"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "space.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "projects",
+    "name": "space_template_update",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Update space template"
   },
   {
     "automation": false,

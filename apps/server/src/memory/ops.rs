@@ -172,6 +172,9 @@ pub struct DecisionListInput {
     /// How many, newest first (default 50, at most 200).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u16>,
+    /// nextCursor from the previous page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
 }
 
 impl Targeted for DecisionListInput {
@@ -185,6 +188,9 @@ impl Targeted for DecisionListInput {
 pub struct DecisionListOutput {
     /// Newest first. Decisions from conversations you can't see are left out.
     pub decisions: Vec<DecisionView>,
+    /// Pass it as cursor for the rest; missing when this is the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 impl Operation for DecisionList {
@@ -204,15 +210,25 @@ impl Operation for DecisionList {
         call: &mut OpCall<'_>,
         input: DecisionListInput,
     ) -> Result<DecisionListOutput, OpError> {
+        let paging = crate::mcp::common::Paging::from(
+            input.cursor.as_deref(),
+            i64::from(input.limit.unwrap_or(50).clamp(1, 200)),
+        )
+        .ok_or_else(|| OpError::invalid("cursor", crate::mcp::common::CURSOR_MESSAGE))?;
         let decisions = super::list_decisions(
             &call.state.pool,
             input.space_id.id(),
             call.account_id(),
             input.include_superseded,
-            i64::from(input.limit.unwrap_or(50).clamp(1, 200)),
+            paging.fetch(),
+            paging.offset,
         )
         .await?;
-        Ok(DecisionListOutput { decisions })
+        let (decisions, next_cursor) = paging.page(decisions);
+        Ok(DecisionListOutput {
+            decisions,
+            next_cursor,
+        })
     }
 }
 

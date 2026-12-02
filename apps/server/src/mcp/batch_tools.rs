@@ -82,6 +82,8 @@ pub(crate) struct UsageBatchLaunchArguments {
     /// as it stands now.
     #[serde(default)]
     pub task_ids: Option<Vec<String>>,
+    /// The window to size the batch for; defaults to the soonest to reset with
+    /// capacity left.
     #[serde(default)]
     pub window_key: Option<String>,
     /// A stable ID so a retry never launches twice.

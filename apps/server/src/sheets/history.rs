@@ -233,7 +233,7 @@ impl State {
         }
     }
 
-    /// As `history_show` returns it: tabs by name, inputs by address.
+    /// As `history_get` returns it: tabs by name, inputs by address.
     pub fn to_json(&self, revision: i64) -> Json {
         json!({
             "revision": revision,

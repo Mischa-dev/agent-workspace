@@ -60,7 +60,7 @@ pub struct Person {
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LatestUpdate {
-    /// The update's thread: read it with conversation_read.
+    /// The update's thread: read it with conversation_get.
     pub thread_id: String,
     /// The channel it is in.
     pub channel_id: String,
@@ -93,11 +93,11 @@ pub struct SpaceStatus {
     /// channel is closed to you.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub latest_update: Option<LatestUpdate>,
-    /// Pass it back as expectedVersion to project_status_set; 0 before
+    /// Pass it back as expectedVersion to space_status_set; 0 before
     /// anything was set.
     pub version: i64,
     /// Whether you may post an update or change the status (said by
-    /// project_status_get).
+    /// space_status_get).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub can_update: Option<bool>,
 }

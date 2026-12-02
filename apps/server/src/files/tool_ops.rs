@@ -2,7 +2,7 @@
 //! them, uploading one through the call itself (up to 4 MiB; larger files
 //! go by file_upload_start) and removing one. Each runs the command its
 //! hand-written tool ran (`ops::wrapped`) as the caller the dispatcher
-//! checked. `file_read` stays a hand-written tool: it answers an image as
+//! checked. `file_get` stays a hand-written tool: it answers an image as
 //! an image, which an operation's value can't carry yet.
 
 use uuid::Uuid;
@@ -83,7 +83,7 @@ tool_op!(FileList {
     idempotency: None,
     title: "List files",
     description: "List the files on a message (messageId) or on a task and its comments \
-        (taskId): name, type, size and fileId for file_read.",
+        (taskId): name, type, size and fileId for file_get.",
     emits: [],
     input: file_tools::FileListArguments,
     output: file_tools::FileListValue,

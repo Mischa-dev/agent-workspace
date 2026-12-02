@@ -38,7 +38,7 @@ describe('HostActions', () => {
             value: { commandId: 'c1', state: 'acked', reply: { message: 'Opened.' }, panel: { moduleId: 'm1', panel: 'tune' } },
           })
         }
-        if (path.includes('/ops/module_panel_open')) {
+        if (path.includes('/ops/module_panel_get')) {
           const panel = { format: 'aw-panel/1', blocks: [{ type: 'text', text: 'Pick a model.' }] }
           return jsonResponse({ outcome: 'ok', value: { moduleId: 'm1', panel: 'tune', answer: { kind: 'panel', panel } } })
         }

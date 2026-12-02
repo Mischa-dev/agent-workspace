@@ -283,10 +283,12 @@ async fn an_agent_takes_an_empty_project_from_goal_to_finished_run_through_mcp_a
     let goal_message = string(&goal, "/message/id");
 
     // 1. The agent finds the goal and gets oriented.
-    let oriented = f.call("project_get", json!({"projectId": project})).await;
+    let oriented = f
+        .call("space_overview_get", json!({"spaceId": project}))
+        .await;
     assert_eq!(string(&oriented, "/value/project/key"), "AW", "{oriented}");
     let read = f
-        .call("conversation_read", json!({"conversationId": channel}))
+        .call("conversation_get", json!({"conversationId": channel}))
         .await;
     assert!(read.to_string().contains("proof-line release"), "{read}");
 
@@ -295,7 +297,7 @@ async fn an_agent_takes_an_empty_project_from_goal_to_finished_run_through_mcp_a
         .call(
             "page_create",
             json!({
-                "projectId": project,
+                "spaceId": project,
                 "title": "Plan: proof-line release",
                 "body": "# Plan: proof-line release\n\nShip the proof line.\n\n## Steps\n\n- Write the proof line\n- Check it\n- Release it\n",
             }),
@@ -324,7 +326,7 @@ async fn an_agent_takes_an_empty_project_from_goal_to_finished_run_through_mcp_a
     f.call(
         "collection_create",
         json!({
-            "projectId": project,
+            "spaceId": project,
             "name": "Risks",
             "titleName": "Risk",
             "fields": [
@@ -340,7 +342,7 @@ async fn an_agent_takes_an_empty_project_from_goal_to_finished_run_through_mcp_a
         .call(
             "record_create_many",
             json!({
-                "projectId": project,
+                "spaceId": project,
                 "collection": "Risks",
                 "clientRequestId": "awd91-risks",
                 "records": [
@@ -358,7 +360,7 @@ async fn an_agent_takes_an_empty_project_from_goal_to_finished_run_through_mcp_a
             "whiteboard_create",
             json!({
                 "title": "Release flow",
-                "projectId": project,
+                "spaceId": project,
                 "linkTo": {"targetKind": "page", "targetId": page_id},
                 "operations": [
                     {"op": "add", "type": "rectangle", "id": "write", "text": "Write"},
@@ -378,7 +380,7 @@ async fn an_agent_takes_an_empty_project_from_goal_to_finished_run_through_mcp_a
         .call(
             "task_create_many",
             json!({
-                "projectId": project,
+                "spaceId": project,
                 "clientRequestId": "awd91-tasks",
                 "tasks": [
                     {"ref": "write", "title": "Write the proof line"},
@@ -409,9 +411,7 @@ async fn an_agent_takes_an_empty_project_from_goal_to_finished_run_through_mcp_a
         f.call("task_link", json!({"taskId": key, "pageId": page_id}))
             .await;
     }
-    let ready = f
-        .call("task_ready_list", json!({"projectId": project}))
-        .await;
+    let ready = f.call("task_ready_list", json!({"spaceId": project})).await;
     let ready_keys = ready.to_string();
     assert!(ready_keys.contains(&keys[0]), "{ready}");
     assert!(!ready_keys.contains(&keys[2]), "{ready}");
@@ -558,7 +558,7 @@ async fn an_agent_takes_an_empty_project_from_goal_to_finished_run_through_mcp_a
             .expect("run");
     assert_eq!(requester, agent);
     let thread_messages = f
-        .call("conversation_read", json!({"conversationId": thread_id}))
+        .call("conversation_get", json!({"conversationId": thread_id}))
         .await;
     assert!(
         thread_messages
@@ -681,7 +681,7 @@ async fn an_agent_stops_its_run_and_restarts_only_on_its_own_account() {
     let task = f
         .call(
             "task_create",
-            json!({"projectId": project, "title": "Launch later"}),
+            json!({"spaceId": project, "title": "Launch later"}),
         )
         .await;
     let key = string(&task, "/value/key");
@@ -852,7 +852,7 @@ async fn an_agent_writes_task_templates_and_uses_them() {
         .call(
             "template_create",
             json!({
-                "projectId": project,
+                "spaceId": project,
                 "name": "Bug report",
                 "title": "Fix this",
                 "description": "What happened, and what should have.",
@@ -882,7 +882,7 @@ async fn an_agent_writes_task_templates_and_uses_them() {
         &f.token,
         &f.session,
         "template_create",
-        json!({"projectId": project, "name": "bug report", "title": "Again"}),
+        json!({"spaceId": project, "name": "bug report", "title": "Again"}),
     )
     .await;
     assert_eq!(twin["outcome"], "invalid_request", "{twin}");
@@ -891,7 +891,7 @@ async fn an_agent_writes_task_templates_and_uses_them() {
     let changed = f
         .call(
             "template_update",
-            json!({"projectId": project, "template": "Bug report", "priority": "urgent", "expectedVersion": template["version"]}),
+            json!({"spaceId": project, "template": "Bug report", "priority": "urgent", "expectedVersion": template["version"]}),
         )
         .await;
     let template = &changed["value"]["template"];
@@ -905,7 +905,7 @@ async fn an_agent_writes_task_templates_and_uses_them() {
         &f.token,
         &f.session,
         "template_update",
-        json!({"projectId": project, "template": template_id, "title": "Stale", "expectedVersion": made["value"]["template"]["version"]}),
+        json!({"spaceId": project, "template": template_id, "title": "Stale", "expectedVersion": made["value"]["template"]["version"]}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
@@ -914,7 +914,7 @@ async fn an_agent_writes_task_templates_and_uses_them() {
     let task = f
         .call(
             "task_from_template",
-            json!({"projectId": project, "template": "Bug report", "title": "Fix: login loop"}),
+            json!({"spaceId": project, "template": "Bug report", "title": "Fix: login loop"}),
         )
         .await;
     assert_eq!(task["value"]["subtasks"], 2, "{task}");
@@ -926,8 +926,8 @@ async fn an_agent_writes_task_templates_and_uses_them() {
         &f.token,
         &f.session,
         "task_from_template",
-        json!({"projectId": project, "template": "Bug report", "title": "Fix: logout", "clientRequestId": "template-retry-1"}),
-        json!({"projectId": project, "template": "Bug report", "title": "Fix: signup", "clientRequestId": "template-retry-1"}),
+        json!({"spaceId": project, "template": "Bug report", "title": "Fix: logout", "clientRequestId": "template-retry-1"}),
+        json!({"spaceId": project, "template": "Bug report", "title": "Fix: signup", "clientRequestId": "template-retry-1"}),
         "SELECT count(*) FROM work_items WHERE parent_work_item_id IS NULL",
     )
     .await;
@@ -953,7 +953,7 @@ async fn an_agent_writes_task_templates_and_uses_them() {
     let archived = f
         .call(
             "template_update",
-            json!({"projectId": project, "template": "Bug report", "archived": true}),
+            json!({"spaceId": project, "template": "Bug report", "archived": true}),
         )
         .await;
     assert_eq!(
@@ -965,18 +965,18 @@ async fn an_agent_writes_task_templates_and_uses_them() {
         &f.token,
         &f.session,
         "task_from_template",
-        json!({"projectId": project, "template": "Bug report"}),
+        json!({"spaceId": project, "template": "Bug report"}),
     )
     .await;
     assert_eq!(refused["outcome"], "not_found", "{refused}");
     f.call(
         "template_update",
-        json!({"projectId": project, "template": template_id, "archived": false}),
+        json!({"spaceId": project, "template": template_id, "archived": false}),
     )
     .await;
     f.call(
         "task_from_template",
-        json!({"projectId": project, "template": "Bug report"}),
+        json!({"spaceId": project, "template": "Bug report"}),
     )
     .await;
 
@@ -993,14 +993,14 @@ async fn an_agent_schedules_recurring_tasks() {
     let project = f.seed.project_id.to_string();
     f.call(
         "template_create",
-        json!({"projectId": project, "name": "Weekly review", "title": "Review the week"}),
+        json!({"spaceId": project, "name": "Weekly review", "title": "Review the week"}),
     )
     .await;
 
     // A schedule needs a template and a frequency, and starts running.
     for arguments in [
-        json!({"projectId": project, "template": "Weekly review"}),
-        json!({"projectId": project, "template": "Weekly review", "frequency": "daily", "enabled": false}),
+        json!({"spaceId": project, "template": "Weekly review"}),
+        json!({"spaceId": project, "template": "Weekly review", "frequency": "daily", "enabled": false}),
     ] {
         let refused = tool(&f.app, &f.token, &f.session, "recurring_create", arguments).await;
         assert_eq!(refused["outcome"], "invalid_request", "{refused}");
@@ -1015,7 +1015,7 @@ async fn an_agent_schedules_recurring_tasks() {
         .call(
             "recurring_create",
             json!({
-                "projectId": project,
+                "spaceId": project,
                 "template": "Weekly review",
                 "frequency": "weekly",
                 "weekdays": [5],
@@ -1046,7 +1046,7 @@ async fn an_agent_schedules_recurring_tasks() {
     let changed = f
         .call(
             "recurring_update",
-            json!({"projectId": project, "recurring": schedule_id, "timeOfDay": "08:00", "clearDueInDays": true}),
+            json!({"spaceId": project, "recurring": schedule_id, "timeOfDay": "08:00", "clearDueInDays": true}),
         )
         .await;
     let schedule = &changed["value"]["recurring"];
@@ -1059,7 +1059,7 @@ async fn an_agent_schedules_recurring_tasks() {
         &f.token,
         &f.session,
         "recurring_update",
-        json!({"projectId": project, "recurring": schedule_id, "every": 2, "expectedVersion": made["value"]["recurring"]["version"]}),
+        json!({"spaceId": project, "recurring": schedule_id, "every": 2, "expectedVersion": made["value"]["recurring"]["version"]}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
@@ -1068,14 +1068,14 @@ async fn an_agent_schedules_recurring_tasks() {
     let paused = f
         .call(
             "recurring_update",
-            json!({"projectId": project, "recurring": schedule_id, "enabled": false}),
+            json!({"spaceId": project, "recurring": schedule_id, "enabled": false}),
         )
         .await;
     assert_eq!(paused["value"]["recurring"]["enabled"], false, "{paused}");
     assert!(paused["value"]["recurring"]["nextRunAt"].is_null());
     f.call(
         "template_update",
-        json!({"projectId": project, "template": "Weekly review", "archived": true}),
+        json!({"spaceId": project, "template": "Weekly review", "archived": true}),
     )
     .await;
     let refused = tool(
@@ -1083,7 +1083,7 @@ async fn an_agent_schedules_recurring_tasks() {
         &f.token,
         &f.session,
         "recurring_update",
-        json!({"projectId": project, "recurring": schedule_id, "enabled": true}),
+        json!({"spaceId": project, "recurring": schedule_id, "enabled": true}),
     )
     .await;
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
@@ -1107,7 +1107,7 @@ async fn an_agent_schedules_recurring_tasks() {
     let deleted = f
         .call(
             "recurring_update",
-            json!({"projectId": project, "recurring": schedule_id, "delete": true}),
+            json!({"spaceId": project, "recurring": schedule_id, "delete": true}),
         )
         .await;
     assert_eq!(deleted["value"]["deleted"], true, "{deleted}");
@@ -1116,7 +1116,7 @@ async fn an_agent_schedules_recurring_tasks() {
         &f.token,
         &f.session,
         "recurring_update",
-        json!({"projectId": project, "recurring": schedule_id, "enabled": false}),
+        json!({"spaceId": project, "recurring": schedule_id, "enabled": false}),
     )
     .await;
     assert_eq!(gone["outcome"], "not_found", "{gone}");
@@ -1177,7 +1177,7 @@ async fn an_agent_forwards_messages_and_removes_files() {
     assert_eq!(again["value"]["idempotentReplay"], true, "{again}");
     assert_eq!(string(&again, "/value/messageId"), forward_id);
     let read = f
-        .call("conversation_read", json!({"conversationId": thread_id}))
+        .call("conversation_get", json!({"conversationId": thread_id}))
         .await;
     let shown = read["value"]["messages"]
         .as_array()
@@ -1201,7 +1201,7 @@ async fn an_agent_forwards_messages_and_removes_files() {
         .await;
     let reply_id = string(&reply, "/value/messageId");
     let read = f
-        .call("conversation_read", json!({"conversationId": channel}))
+        .call("conversation_get", json!({"conversationId": channel}))
         .await;
     let replied = read["value"]["messages"]
         .as_array()
@@ -1257,7 +1257,7 @@ async fn an_agent_forwards_messages_and_removes_files() {
     let task = f
         .call(
             "task_create",
-            json!({"projectId": project, "title": "Ship the notes"}),
+            json!({"spaceId": project, "title": "Ship the notes"}),
         )
         .await;
     let key = string(&task, "/value/key");
@@ -1309,7 +1309,7 @@ async fn people_retry_an_agents_reply_and_agents_empty_the_whiteboard_trash() {
     let board = f
         .call(
             "whiteboard_create",
-            json!({"title": "Scratch", "projectId": project}),
+            json!({"title": "Scratch", "spaceId": project}),
         )
         .await;
     let board_id = string(&board, "/value/whiteboard/id");
@@ -1319,7 +1319,7 @@ async fn people_retry_an_agents_reply_and_agents_empty_the_whiteboard_trash() {
     )
     .await;
     let emptied = f
-        .call("whiteboard_trash_empty", json!({"projectId": project}))
+        .call("whiteboard_trash_empty", json!({"spaceId": project}))
         .await;
     assert_eq!(emptied["value"]["deleted"], 1, "{emptied}");
     let left = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM whiteboards WHERE id = $1")
@@ -1408,8 +1408,8 @@ async fn people_save_project_templates_and_start_projects_from_them() {
     };
 
     let saved = person(
-        "project_template_create",
-        json!({"projectId": project, "name": "Release setup", "description": "How we ship"}),
+        "space_template_create",
+        json!({"spaceId": project, "name": "Release setup", "description": "How we ship"}),
     )
     .await;
     assert_eq!(saved["outcome"], "ok", "{saved}");
@@ -1422,15 +1422,15 @@ async fn people_save_project_templates_and_start_projects_from_them() {
         "{saved}"
     );
     let again = person(
-        "project_template_create",
-        json!({"projectId": project, "name": "release setup"}),
+        "space_template_create",
+        json!({"spaceId": project, "name": "release setup"}),
     )
     .await;
     assert_eq!(again["outcome"], "conflict", "{again}");
 
     // Agents read templates, and only read them.
     let listed = f
-        .call("project_template_list", json!({"projectId": project}))
+        .call("space_template_list", json!({"spaceId": project}))
         .await;
     let line = &listed["value"]["templates"][0];
     assert_eq!(line["name"], "Release setup", "{listed}");
@@ -1439,8 +1439,8 @@ async fn people_save_project_templates_and_start_projects_from_them() {
         &f.app,
         &f.token,
         &f.session,
-        "project_template_update",
-        json!({"projectId": project, "template": template_id, "archived": true}),
+        "space_template_update",
+        json!({"spaceId": project, "template": template_id, "archived": true}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -1448,14 +1448,14 @@ async fn people_save_project_templates_and_start_projects_from_them() {
     // A stale version is refused; then the person archives it, and an
     // archived template starts nothing.
     let stale = person(
-        "project_template_update",
-        json!({"projectId": project, "template": "Release setup", "archived": true, "expectedVersion": 0}),
+        "space_template_update",
+        json!({"spaceId": project, "template": "Release setup", "archived": true, "expectedVersion": 0}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
     let archived = person(
-        "project_template_update",
-        json!({"projectId": project, "template": "Release setup", "archived": true}),
+        "space_template_update",
+        json!({"spaceId": project, "template": "Release setup", "archived": true}),
     )
     .await;
     assert_eq!(
@@ -1470,8 +1470,8 @@ async fn people_save_project_templates_and_start_projects_from_them() {
     .await;
     assert_eq!(blocked["outcome"], "not_found", "{blocked}");
     let restored = person(
-        "project_template_update",
-        json!({"projectId": project, "template": "Release setup", "archived": false, "name": "Ship setup"}),
+        "space_template_update",
+        json!({"spaceId": project, "template": "Release setup", "archived": false, "name": "Ship setup"}),
     )
     .await;
     assert_eq!(
@@ -1526,7 +1526,7 @@ async fn people_invite_to_a_project_and_agents_never_do() {
 
     let sent = person(
         "invitation_create",
-        json!({"projectId": project, "role": "viewer", "expiresInHours": 24}),
+        json!({"spaceId": project, "role": "viewer", "expiresInHours": 24}),
     )
     .await;
     assert_eq!(sent["outcome"], "ok", "{sent}");
@@ -1538,7 +1538,7 @@ async fn people_invite_to_a_project_and_agents_never_do() {
     let invitation = string(&sent, "/value/invitation/id");
 
     // The list never carries a link.
-    let listed = person("invitation_list", json!({"projectId": project})).await;
+    let listed = person("invitation_list", json!({"spaceId": project})).await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
     assert_eq!(
         listed["value"]["invitations"][0]["id"], invitation,
@@ -1549,14 +1549,14 @@ async fn people_invite_to_a_project_and_agents_never_do() {
 
     // Agents neither list nor send invitations.
     for (name, arguments) in [
-        ("invitation_list", json!({"projectId": project})),
+        ("invitation_list", json!({"spaceId": project})),
         (
             "invitation_create",
-            json!({"projectId": project, "role": "viewer"}),
+            json!({"spaceId": project, "role": "viewer"}),
         ),
         (
             "invitation_update",
-            json!({"projectId": project, "invitation": invitation, "revoke": true}),
+            json!({"spaceId": project, "invitation": invitation, "revoke": true}),
         ),
     ] {
         let refused = tool(&f.app, &f.token, &f.session, name, arguments).await;
@@ -1567,13 +1567,13 @@ async fn people_invite_to_a_project_and_agents_never_do() {
     // the old one; then the new one is revoked.
     let stale = person(
         "invitation_update",
-        json!({"projectId": project, "invitation": invitation, "replace": true, "expectedVersion": 9}),
+        json!({"spaceId": project, "invitation": invitation, "replace": true, "expectedVersion": 9}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
     let replaced = person(
         "invitation_update",
-        json!({"projectId": project, "invitation": invitation, "replace": true}),
+        json!({"spaceId": project, "invitation": invitation, "replace": true}),
     )
     .await;
     assert_eq!(replaced["value"]["done"], "replaced", "{replaced}");
@@ -1591,7 +1591,7 @@ async fn people_invite_to_a_project_and_agents_never_do() {
     assert_eq!(old_status, "replaced");
     let revoked = person(
         "invitation_update",
-        json!({"projectId": project, "invitation": replacement, "revoke": true}),
+        json!({"spaceId": project, "invitation": replacement, "revoke": true}),
     )
     .await;
     assert_eq!(revoked["value"]["done"], "revoked", "{revoked}");
@@ -1619,7 +1619,7 @@ async fn people_invite_to_a_project_and_agents_never_do() {
     // The same tool invites to the workspace, which can't be replaced.
     let to_workspace = person(
         "invitation_create",
-        json!({"projectId": project, "wholeWorkspace": true, "role": "member", "note": "For the launch"}),
+        json!({"spaceId": project, "wholeWorkspace": true, "role": "member", "note": "For the launch"}),
     )
     .await;
     assert_eq!(to_workspace["outcome"], "ok", "{to_workspace}");
@@ -1634,7 +1634,7 @@ async fn people_invite_to_a_project_and_agents_never_do() {
     let workspace_invitation = string(&to_workspace, "/value/invitation/id");
     let workspace_list = person(
         "invitation_list",
-        json!({"projectId": project, "wholeWorkspace": true}),
+        json!({"spaceId": project, "wholeWorkspace": true}),
     )
     .await;
     assert_eq!(
@@ -1643,14 +1643,14 @@ async fn people_invite_to_a_project_and_agents_never_do() {
     );
     let no_replace = person(
         "invitation_update",
-        json!({"projectId": project, "wholeWorkspace": true, "invitation": workspace_invitation, "replace": true}),
+        json!({"spaceId": project, "wholeWorkspace": true, "invitation": workspace_invitation, "replace": true}),
     )
     .await;
     assert_eq!(no_replace["outcome"], "invalid_request", "{no_replace}");
     // A project invitation isn't found as a workspace one, nor the reverse.
     let crossed = person(
         "invitation_update",
-        json!({"projectId": project, "invitation": workspace_invitation, "revoke": true}),
+        json!({"spaceId": project, "invitation": workspace_invitation, "revoke": true}),
     )
     .await;
     assert_eq!(crossed["outcome"], "not_found", "{crossed}");
@@ -1659,13 +1659,13 @@ async fn people_invite_to_a_project_and_agents_never_do() {
         &f.token,
         &f.session,
         "invitation_update",
-        json!({"projectId": project, "wholeWorkspace": true, "invitation": workspace_invitation, "revoke": true}),
+        json!({"spaceId": project, "wholeWorkspace": true, "invitation": workspace_invitation, "revoke": true}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
     let revoked = person(
         "invitation_update",
-        json!({"projectId": project, "wholeWorkspace": true, "invitation": workspace_invitation, "revoke": true}),
+        json!({"spaceId": project, "wholeWorkspace": true, "invitation": workspace_invitation, "revoke": true}),
     )
     .await;
     assert_eq!(
@@ -1829,7 +1829,7 @@ async fn people_rename_the_workspace_and_switch_its_modules() {
 
     let renamed = person(
         "workspace_update",
-        json!({"projectId": project, "name": "Harbour"}),
+        json!({"spaceId": project, "name": "Harbour"}),
     )
     .await;
     assert_eq!(renamed["outcome"], "ok", "{renamed}");
@@ -1837,14 +1837,14 @@ async fn people_rename_the_workspace_and_switch_its_modules() {
     assert_eq!(renamed["value"]["renamed"], true, "{renamed}");
     let stale = person(
         "workspace_update",
-        json!({"projectId": project, "name": "Dock", "expectedVersion": 0}),
+        json!({"spaceId": project, "name": "Dock", "expectedVersion": 0}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
 
     let off = person(
         "workspace_update",
-        json!({"projectId": project, "modules": {"whiteboards": false}}),
+        json!({"spaceId": project, "modules": {"whiteboards": false}}),
     )
     .await;
     assert_eq!(off["value"]["switched"]["whiteboards"], false, "{off}");
@@ -1857,15 +1857,15 @@ async fn people_rename_the_workspace_and_switch_its_modules() {
     );
     let unknown = person(
         "workspace_update",
-        json!({"projectId": project, "modules": {"nonsense": false}}),
+        json!({"spaceId": project, "modules": {"nonsense": false}}),
     )
     .await;
     assert_eq!(unknown["outcome"], "invalid_request", "{unknown}");
 
     // Agents change neither.
     for arguments in [
-        json!({"projectId": project, "name": "Agent's"}),
-        json!({"projectId": project, "modules": {"whiteboards": true}}),
+        json!({"spaceId": project, "name": "Agent's"}),
+        json!({"spaceId": project, "modules": {"whiteboards": true}}),
     ] {
         let refused = tool(&f.app, &f.token, &f.session, "workspace_update", arguments).await;
         assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -1873,7 +1873,7 @@ async fn people_rename_the_workspace_and_switch_its_modules() {
 
     let on = person(
         "workspace_update",
-        json!({"projectId": project, "modules": {"whiteboards": true}}),
+        json!({"spaceId": project, "modules": {"whiteboards": true}}),
     )
     .await;
     assert_eq!(on["value"]["switched"]["whiteboards"], true, "{on}");
@@ -1907,7 +1907,7 @@ async fn people_set_up_environments_and_agents_only_read_them() {
 
     let first = person(
         "environment_create",
-        json!({"projectId": project, "name": "Cloud", "harness": "codex_cloud", "providerEnvironmentId": "env-one"}),
+        json!({"spaceId": project, "name": "Cloud", "harness": "codex_cloud", "providerEnvironmentId": "env-one"}),
     )
     .await;
     assert_eq!(first["outcome"], "ok", "{first}");
@@ -1915,7 +1915,7 @@ async fn people_set_up_environments_and_agents_only_read_them() {
     assert_eq!(first["value"]["environment"]["isDefault"], true, "{first}");
     let missing = person(
         "environment_create",
-        json!({"projectId": project, "name": "No id", "harness": "codex_cloud"}),
+        json!({"spaceId": project, "name": "No id", "harness": "codex_cloud"}),
     )
     .await;
     assert_eq!(missing["outcome"], "invalid_request", "{missing}");
@@ -1923,13 +1923,13 @@ async fn people_set_up_environments_and_agents_only_read_them() {
     // A change keeps what it doesn't name; a stale version is refused.
     let stale = person(
         "environment_update",
-        json!({"projectId": project, "environment": "Cloud", "branch": "main", "expectedVersion": 9}),
+        json!({"spaceId": project, "environment": "Cloud", "branch": "main", "expectedVersion": 9}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
     let changed = person(
         "environment_update",
-        json!({"projectId": project, "environment": "cloud", "branch": "main"}),
+        json!({"spaceId": project, "environment": "cloud", "branch": "main"}),
     )
     .await;
     assert_eq!(changed["value"]["done"], "changed", "{changed}");
@@ -1944,7 +1944,7 @@ async fn people_set_up_environments_and_agents_only_read_them() {
 
     let second = person(
         "environment_create",
-        json!({"projectId": project, "name": "Other", "harness": "codex_cloud", "providerEnvironmentId": "env-two", "makeDefault": true}),
+        json!({"spaceId": project, "name": "Other", "harness": "codex_cloud", "providerEnvironmentId": "env-two", "makeDefault": true}),
     )
     .await;
     assert_eq!(
@@ -1953,7 +1953,7 @@ async fn people_set_up_environments_and_agents_only_read_them() {
     );
     let back = person(
         "environment_update",
-        json!({"projectId": project, "environment": "Cloud", "makeDefault": true}),
+        json!({"spaceId": project, "environment": "Cloud", "makeDefault": true}),
     )
     .await;
     assert_eq!(back["value"]["done"], "made_default", "{back}");
@@ -1962,7 +1962,7 @@ async fn people_set_up_environments_and_agents_only_read_them() {
     // Checking runs as the person; with no account signed in it says so.
     let checked = person(
         "environment_check",
-        json!({"projectId": project, "environment": "Cloud"}),
+        json!({"spaceId": project, "environment": "Cloud"}),
     )
     .await;
     assert_eq!(checked["value"]["done"], "checked", "{checked}");
@@ -1970,7 +1970,7 @@ async fn people_set_up_environments_and_agents_only_read_them() {
 
     // Agents read environments and change none.
     let listed = f
-        .call("environment_list", json!({"projectId": project}))
+        .call("environment_list", json!({"spaceId": project}))
         .await;
     assert_eq!(
         listed["value"]["environments"].as_array().map(Vec::len),
@@ -1982,14 +1982,14 @@ async fn people_set_up_environments_and_agents_only_read_them() {
         &f.token,
         &f.session,
         "environment_archive",
-        json!({"projectId": project, "environment": "Other"}),
+        json!({"spaceId": project, "environment": "Other"}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
 
     let archived = person(
         "environment_archive",
-        json!({"projectId": project, "environment": "Other"}),
+        json!({"spaceId": project, "environment": "Other"}),
     )
     .await;
     assert_eq!(archived["value"]["done"], "archived", "{archived}");
@@ -2049,7 +2049,7 @@ async fn people_make_agents_and_agents_only_read_them() {
 
     let made = person(
         "agent_profile_set",
-        json!({"projectId": project, "template": "reviewer"}),
+        json!({"spaceId": project, "template": "reviewer"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -2058,13 +2058,13 @@ async fn people_make_agents_and_agents_only_read_them() {
 
     let stale = person(
         "agent_profile_set",
-        json!({"projectId": project, "profile": "@reviewer", "description": "Strict", "expectedVersion": 9}),
+        json!({"spaceId": project, "profile": "@reviewer", "description": "Strict", "expectedVersion": 9}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
     let changed = person(
         "agent_profile_set",
-        json!({"projectId": project, "profile": "@reviewer", "description": "Strict", "enabled": false}),
+        json!({"spaceId": project, "profile": "@reviewer", "description": "Strict", "enabled": false}),
     )
     .await;
     assert_eq!(changed["value"]["done"], "changed", "{changed}");
@@ -2076,15 +2076,15 @@ async fn people_make_agents_and_agents_only_read_them() {
 
     // Agents read the project's agents and change none.
     let listed = f
-        .call("agent_profile_list", json!({"projectId": project}))
+        .call("agent_profile_list", json!({"spaceId": project}))
         .await;
     assert_eq!(
         listed["value"]["profiles"][0]["handle"], "reviewer",
         "{listed}"
     );
     for arguments in [
-        json!({"projectId": project, "template": "planner"}),
-        json!({"projectId": project, "profile": "@reviewer", "remove": true}),
+        json!({"spaceId": project, "template": "planner"}),
+        json!({"spaceId": project, "profile": "@reviewer", "remove": true}),
     ] {
         let refused = tool(&f.app, &f.token, &f.session, "agent_profile_set", arguments).await;
         assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -2093,7 +2093,7 @@ async fn people_make_agents_and_agents_only_read_them() {
     // One that never did anything is deleted outright.
     let removed = person(
         "agent_profile_set",
-        json!({"projectId": project, "profile": "reviewer", "remove": true}),
+        json!({"spaceId": project, "profile": "reviewer", "remove": true}),
     )
     .await;
     assert_eq!(removed["value"]["done"], "deleted", "{removed}");
@@ -2129,7 +2129,7 @@ async fn people_add_and_archive_repositories_and_agents_only_read_them() {
         async move { tool(&router, &app, &session, name, arguments).await }
     };
     let adding = json!({
-        "projectId": project,
+        "spaceId": project,
         "owner": "octo-org",
         "name": "app",
         "githubRepositoryId": 4242,
@@ -2140,13 +2140,13 @@ async fn people_add_and_archive_repositories_and_agents_only_read_them() {
     // don't go with it; without GitHub set up here, it's a conflict.
     let mixed = person(
         "repository_create",
-        json!({"projectId": project, "installationId": 7, "githubRepositoryId": 4242, "owner": "octo-org", "trustAcknowledged": true}),
+        json!({"spaceId": project, "installationId": 7, "githubRepositoryId": 4242, "owner": "octo-org", "trustAcknowledged": true}),
     )
     .await;
     assert_eq!(mixed["outcome"], "invalid_request", "{mixed}");
     let picked = person(
         "repository_create",
-        json!({"projectId": project, "installationId": 7, "githubRepositoryId": 4242, "trustAcknowledged": true}),
+        json!({"spaceId": project, "installationId": 7, "githubRepositoryId": 4242, "trustAcknowledged": true}),
     )
     .await;
     assert_eq!(picked["outcome"], "conflict", "{picked}");
@@ -2177,20 +2177,20 @@ async fn people_add_and_archive_repositories_and_agents_only_read_them() {
         &f.token,
         &f.session,
         "repository_archive",
-        json!({"projectId": project, "repository": repository}),
+        json!({"spaceId": project, "repository": repository}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
 
     let stale = person(
         "repository_archive",
-        json!({"projectId": project, "repository": repository, "expectedVersion": 99}),
+        json!({"spaceId": project, "repository": repository, "expectedVersion": 99}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
     let archived = person(
         "repository_archive",
-        json!({"projectId": project, "repository": repository}),
+        json!({"spaceId": project, "repository": repository}),
     )
     .await;
     assert_eq!(archived["value"]["done"], "archived", "{archived}");
@@ -2201,7 +2201,7 @@ async fn people_add_and_archive_repositories_and_agents_only_read_them() {
     // An archived repository isn't prepared.
     let prepared = person(
         "repository_prepare",
-        json!({"projectId": project, "repository": repository}),
+        json!({"spaceId": project, "repository": repository}),
     )
     .await;
     assert_eq!(prepared["outcome"], "not_found", "{prepared}");
@@ -2237,7 +2237,7 @@ async fn people_switch_the_github_automation_and_agents_never_do() {
     // One switch at a time keeps the other as it was.
     let off = person(
         "github_automation_update",
-        json!({"projectId": project, "pullRequestMerge": false}),
+        json!({"spaceId": project, "pullRequestMerge": false}),
     )
     .await;
     assert_eq!(off["outcome"], "ok", "{off}");
@@ -2247,7 +2247,7 @@ async fn people_switch_the_github_automation_and_agents_never_do() {
         .expect("version");
     let on = person(
         "github_automation_update",
-        json!({"projectId": project, "pullRequestOpen": true, "expectedVersion": version}),
+        json!({"spaceId": project, "pullRequestOpen": true, "expectedVersion": version}),
     )
     .await;
     assert_eq!(on["outcome"], "ok", "{on}");
@@ -2255,7 +2255,7 @@ async fn people_switch_the_github_automation_and_agents_never_do() {
     assert_eq!(on["value"]["automation"]["pullRequestMergeEnabled"], false);
     let stale = person(
         "github_automation_update",
-        json!({"projectId": project, "pullRequestOpen": false, "expectedVersion": version}),
+        json!({"spaceId": project, "pullRequestOpen": false, "expectedVersion": version}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
@@ -2264,13 +2264,13 @@ async fn people_switch_the_github_automation_and_agents_never_do() {
     // the server, a sync is a conflict, not a failure.
     let both = person(
         "github_installation_link",
-        json!({"projectId": project, "installationId": 7, "repositories": [], "pullRequestOpen": true}),
+        json!({"spaceId": project, "installationId": 7, "repositories": [], "pullRequestOpen": true}),
     )
     .await;
     assert_eq!(both["outcome"], "invalid_request", "{both}");
     let unconfigured = person(
         "github_installation_link",
-        json!({"projectId": project, "installationId": 7, "repositories": [Uuid::now_v7().to_string()]}),
+        json!({"spaceId": project, "installationId": 7, "repositories": [Uuid::now_v7().to_string()]}),
     )
     .await;
     assert_eq!(unconfigured["outcome"], "conflict", "{unconfigured}");
@@ -2281,7 +2281,7 @@ async fn people_switch_the_github_automation_and_agents_never_do() {
         &f.token,
         &f.session,
         "github_automation_update",
-        json!({"projectId": project, "pullRequestOpen": false}),
+        json!({"spaceId": project, "pullRequestOpen": false}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -2340,7 +2340,7 @@ async fn people_change_the_model_lists_and_agents_never_do() {
     // A refresh lists the models through the caller's own account.
     let unsigned = person(
         "model_catalog_set",
-        json!({"projectId": project, "harness": "demo", "refresh": true}),
+        json!({"spaceId": project, "harness": "demo", "refresh": true}),
     )
     .await;
     assert_eq!(unsigned["outcome"], "conflict", "{unsigned}");
@@ -2362,7 +2362,7 @@ async fn people_change_the_model_lists_and_agents_never_do() {
     .await;
     let refreshed = person(
         "model_catalog_set",
-        json!({"projectId": project, "harness": "demo", "refresh": true}),
+        json!({"spaceId": project, "harness": "demo", "refresh": true}),
     )
     .await;
     assert_eq!(refreshed["outcome"], "ok", "{refreshed}");
@@ -2370,13 +2370,13 @@ async fn people_change_the_model_lists_and_agents_never_do() {
 
     let bad = person(
         "model_catalog_set",
-        json!({"projectId": project, "harness": "demo", "model": "house-model", "overrides": {"contextWindow": 0}}),
+        json!({"spaceId": project, "harness": "demo", "model": "house-model", "overrides": {"contextWindow": 0}}),
     )
     .await;
     assert_eq!(bad["outcome"], "invalid_request", "{bad}");
     let saved = person(
         "model_catalog_set",
-        json!({"projectId": project, "harness": "demo", "model": "house-model", "overrides": {"displayName": "House model", "contextWindow": 32000}}),
+        json!({"spaceId": project, "harness": "demo", "model": "house-model", "overrides": {"displayName": "House model", "contextWindow": 32000}}),
     )
     .await;
     assert_eq!(saved["value"]["done"], "saved", "{saved}");
@@ -2393,8 +2393,8 @@ async fn people_change_the_model_lists_and_agents_never_do() {
 
     // Agents change no model list.
     for arguments in [
-        json!({"projectId": project, "harness": "demo", "refresh": true}),
-        json!({"projectId": project, "harness": "demo", "model": "house-model", "remove": true}),
+        json!({"spaceId": project, "harness": "demo", "refresh": true}),
+        json!({"spaceId": project, "harness": "demo", "model": "house-model", "remove": true}),
     ] {
         let refused = tool(&f.app, &f.token, &f.session, "model_catalog_set", arguments).await;
         assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -2402,13 +2402,13 @@ async fn people_change_the_model_lists_and_agents_never_do() {
 
     let removed = person(
         "model_catalog_set",
-        json!({"projectId": project, "harness": "demo", "model": "house-model", "remove": true}),
+        json!({"spaceId": project, "harness": "demo", "model": "house-model", "remove": true}),
     )
     .await;
     assert_eq!(removed["value"]["done"], "removed", "{removed}");
     let gone = person(
         "model_catalog_set",
-        json!({"projectId": project, "harness": "demo", "model": "house-model", "remove": true}),
+        json!({"spaceId": project, "harness": "demo", "model": "house-model", "remove": true}),
     )
     .await;
     assert_eq!(gone["outcome"], "not_found", "{gone}");
@@ -2446,7 +2446,7 @@ async fn bug_report_links_follow_the_role_for_any_account() {
 
     let made = person(
         "bug_report_link_create",
-        json!({"projectId": project, "name": "Game"}),
+        json!({"spaceId": project, "name": "Game"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -2456,20 +2456,20 @@ async fn bug_report_links_follow_the_role_for_any_account() {
 
     let paused = person(
         "bug_report_link_update",
-        json!({"projectId": project, "linkId": link, "name": "Game beta", "state": "paused"}),
+        json!({"spaceId": project, "linkId": link, "name": "Game beta", "state": "paused"}),
     )
     .await;
     assert_eq!(paused["value"]["state"], "paused", "{paused}");
     assert_eq!(paused["value"]["name"], "Game beta", "{paused}");
     let replaced = person(
         "bug_report_link_update",
-        json!({"projectId": project, "linkId": link, "replace": true}),
+        json!({"spaceId": project, "linkId": link, "replace": true}),
     )
     .await;
     assert_ne!(string(&replaced, "/value/url"), first_url, "{replaced}");
     let both = person(
         "bug_report_link_update",
-        json!({"projectId": project, "linkId": link, "replace": true, "delete": true}),
+        json!({"spaceId": project, "linkId": link, "replace": true, "delete": true}),
     )
     .await;
     assert_eq!(both["outcome"], "invalid_request", "{both}");
@@ -2477,7 +2477,7 @@ async fn bug_report_links_follow_the_role_for_any_account() {
     // An agent member makes its own link like anyone who can add tasks, and
     // can't change someone else's; a list never shows a link's URL.
     let listed = f
-        .call("bug_report_link_list", json!({"projectId": project}))
+        .call("bug_report_link_list", json!({"spaceId": project}))
         .await;
     assert_eq!(listed["value"]["links"][0]["name"], "Game beta", "{listed}");
     assert_eq!(listed["value"]["canCreate"], true, "{listed}");
@@ -2487,7 +2487,7 @@ async fn bug_report_links_follow_the_role_for_any_account() {
         &f.token,
         &f.session,
         "bug_report_link_create",
-        json!({"projectId": project, "name": "Agent link"}),
+        json!({"spaceId": project, "name": "Agent link"}),
     )
     .await;
     assert_eq!(own["outcome"], "ok", "{own}");
@@ -2496,14 +2496,14 @@ async fn bug_report_links_follow_the_role_for_any_account() {
         &f.token,
         &f.session,
         "bug_report_link_update",
-        json!({"projectId": project, "linkId": link, "delete": true}),
+        json!({"spaceId": project, "linkId": link, "delete": true}),
     )
     .await;
     assert_eq!(refused["outcome"], "not_found", "{refused}");
 
     let deleted = person(
         "bug_report_link_update",
-        json!({"projectId": project, "linkId": link, "delete": true}),
+        json!({"spaceId": project, "linkId": link, "delete": true}),
     )
     .await;
     assert_eq!(deleted["value"]["deleted"], true, "{deleted}");
@@ -2608,7 +2608,7 @@ async fn an_agent_checks_the_ai_provider_settings() {
     )
     .await;
     let checked = f
-        .call("ai_analyze", json!({"projectId": project, "check": true}))
+        .call("ai_analyze", json!({"spaceId": project, "check": true}))
         .await;
     assert_eq!(checked["value"]["ok"], true, "{checked}");
     assert!(checked["value"]["latencyMs"].is_u64(), "{checked}");
@@ -2617,7 +2617,7 @@ async fn an_agent_checks_the_ai_provider_settings() {
         &f.token,
         &f.session,
         "ai_analyze",
-        json!({"projectId": project, "check": true, "criteria": true}),
+        json!({"spaceId": project, "check": true, "criteria": true}),
     )
     .await;
     assert_eq!(mixed["outcome"], "invalid_request", "{mixed}");

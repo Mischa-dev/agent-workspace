@@ -20,11 +20,11 @@ EXPECTED_DEPENDENCY_SHA256 = (
 )
 EXPECTED_ALLOWLIST = (
     "conversation_list",
-    "conversation_read",
+    "conversation_get",
     "event_list",
     "message_send",
     "people_search",
-    "project_get",
+    "space_overview_get",
     "pull_request_get",
     "repository_get",
     "request_get",

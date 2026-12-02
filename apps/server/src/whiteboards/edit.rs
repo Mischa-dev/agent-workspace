@@ -121,7 +121,7 @@ pub async fn plan(
         .collect::<HashSet<_>>();
     if let Some(conflict) = named.iter().find(|id| changed_since.contains(*id)) {
         return Err(EditError::Conflict(format!(
-            "Someone changed {conflict} after scene {}. Read the board again (whiteboard_read), then retry with expectedSceneSeq {scene_seq}.",
+            "Someone changed {conflict} after scene {}. Read the board again (whiteboard_get), then retry with expectedSceneSeq {scene_seq}.",
             expected_scene_seq.unwrap_or_default()
         )));
     }

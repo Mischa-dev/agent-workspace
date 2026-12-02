@@ -69,6 +69,8 @@ macro_rules! tool_op {
             $(long: |$long_input:ident| $long_body:expr,)?
             $(shown_once: [$($shown:literal),*],)?
             $(max_body_bytes: $max_body:expr,)?
+            $(left_out: [$($left_out:literal),*],)?
+            $(requires: [$($requires:literal),*],)?
             title: $title:literal,
             description: $description:expr,
             emits: [$($emit:literal),*],
@@ -96,6 +98,8 @@ macro_rules! tool_op {
             )?
             $(const SHOWN_ONCE: &'static [&'static str] = &[$($shown),*];)?
             $(const MAX_BODY_BYTES: usize = $max_body;)?
+            $(const LEFT_OUT: &'static [&'static str] = &[$($left_out),*];)?
+            $(const REQUIRES: &'static [&'static str] = &[$($requires),*];)?
             const TITLE: &'static str = $title;
             const DESCRIPTION: &'static str = $description;
             const EMITS: &'static [&'static str] = &[$($emit),*];
@@ -132,7 +136,7 @@ fn acting_space(call: &OpCall<'_>) -> Result<Option<Uuid>, OpError> {
         (None, Some(confined)) => Ok(Some(confined)),
         (None, None) => Err(OpError::invalid(
             "projectId",
-            "Say which space with projectId (see project_list).",
+            "Say which space with projectId (see space_list).",
         )),
     }
 }
@@ -634,6 +638,7 @@ tool_op!(LabelCreate {
     kind: Create,
     permission: Some(Perm::TasksEdit),
     idempotency: Dispatcher,
+    left_out: ["label", "archived", "expectedVersion"],
     title: "Create label",
     description: "Create a label in a space: its name, and optionally a color and description. \
         Creating a name that already exists returns that label unchanged.",
@@ -652,6 +657,7 @@ tool_op!(LabelUpdate {
     permission: Some(Perm::TasksEdit),
     idempotency: Dispatcher,
     destructive: true,
+    requires: ["label"],
     title: "Update label",
     description: "Change a label (label: its name or ID): rename, recolor, describe, archive it \
         (archived: true) or restore it (archived: false). Archiving hides it from every task \
@@ -690,6 +696,7 @@ tool_op!(FieldCreate {
     kind: Create,
     permission: Some(Perm::TasksWorkflow),
     idempotency: Dispatcher,
+    left_out: ["field", "archived", "expectedVersion"],
     title: "Create field",
     description: "Add a task field to a space: its name, type (text, long_text, number, date, \
         single_choice, multiple_choice, person, url, email, phone, checkbox, link), description, \
@@ -709,6 +716,7 @@ tool_op!(FieldUpdate {
     permission: Some(Perm::TasksWorkflow),
     idempotency: Dispatcher,
     destructive: true,
+    requires: ["field"],
     title: "Update field",
     description: "Change a task field (field: its name or ID): rename, describe, reorder \
         (position), change a choice field's options, archive it (archived: true) or restore it \
@@ -744,6 +752,7 @@ tool_op!(MilestoneCreate {
     kind: Create,
     permission: Some(Perm::TasksEdit),
     idempotency: Command,
+    left_out: ["milestoneId", "archived", "removeTasks", "expectedVersion"],
     title: "Create milestone",
     description: "Create a milestone (name, description, targetDate) and put tasks in it \
         (addTasks). Creating one whose name exists returns that one.",
@@ -770,6 +779,7 @@ tool_op!(MilestoneUpdate {
     kind: Change,
     permission: Some(Perm::TasksEdit),
     idempotency: Command,
+    requires: ["milestoneId"],
     title: "Update milestone",
     description: "Change a milestone (milestoneId): name, description, targetDate, archived; put \
         tasks in it (addTasks) or take them out (removeTasks).",
@@ -813,6 +823,7 @@ tool_op!(TemplateCreate {
     kind: Create,
     permission: Some(Perm::TasksEdit),
     idempotency: Dispatcher,
+    left_out: ["template", "archived", "clearEstimate", "expectedVersion"],
     title: "Create task template",
     description: "Make a task template in a space: name, title, description, type, priority, \
         labels, acceptance criteria, subtasks, estimate. Make tasks from it with \
@@ -832,6 +843,7 @@ tool_op!(TemplateUpdate {
     permission: Some(Perm::TasksEdit),
     idempotency: Dispatcher,
     destructive: true,
+    requires: ["template"],
     title: "Update task template",
     description: "Change a task template (template: its name or ID). Fields you leave out keep \
         what the template has. archived: true retires it and pauses schedules that use it.",
@@ -849,6 +861,7 @@ tool_op!(RecurringCreate {
     kind: Create,
     permission: Some(Perm::TasksCreate),
     idempotency: Dispatcher,
+    left_out: ["recurring", "delete", "clearDueInDays", "expectedVersion"],
     title: "Schedule a template",
     description: "Schedule a task template to make a task daily, weekly or monthly (template, \
         frequency, and when). A schedule acts as whoever last set it up, so the tasks it makes \
@@ -873,6 +886,7 @@ tool_op!(RecurringUpdate {
     permission: Some(Perm::TasksCreate),
     idempotency: Dispatcher,
     destructive: true,
+    requires: ["recurring"],
     title: "Update schedule",
     description: "Change, pause (enabled: false), restart or delete a template's schedule \
         (recurring: its ID from template_list). Fields you leave out keep what the schedule has. \
@@ -954,6 +968,7 @@ tool_op!(BugReportLinkCreate {
     idempotency: Dispatcher,
     // A link's URLs carry its token: never kept for a replay.
     shown_once: ["url", "formUrl"],
+    left_out: ["linkId", "replace", "delete"],
     title: "Create bug report link",
     description: "Make a bug report link (its URL is shown once), optionally into a collection \
         with a form, as the space's settings do. Anyone who can add tasks makes one.",
@@ -974,6 +989,7 @@ tool_op!(BugReportLinkUpdate {
     destructive: true,
     // A link's URLs carry its token: never kept for a replay.
     shown_once: ["url", "formUrl"],
+    requires: ["linkId"],
     title: "Update bug report link",
     description: "Rename or pause a bug report link, give it a new URL (replace: true), or \
         delete it (linkId). Its maker or whoever manages the space changes it.",

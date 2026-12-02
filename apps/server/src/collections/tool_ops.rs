@@ -106,6 +106,7 @@ tool_op!(CollectionCreate {
     idempotency: Command,
     audited: true,
     guard_kind: "collection",
+    left_out: ["collection", "archived", "expectedVersion"],
     title: "Create collection",
     description: concat!(
         "Make a collection with its fields and views in one call (name, fields: [{name, type, \
@@ -129,6 +130,7 @@ tool_op!(CollectionUpdate {
     idempotency: Command,
     audited: true,
     guard_kind: "collection",
+    requires: ["collection"],
     title: "Update collection",
     description: concat!(
         "Change a collection (by name or ID). Fields and views are matched by name, so the same \

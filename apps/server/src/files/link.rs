@@ -1,7 +1,7 @@
 //! Signed, short-lived file links (K5.12, A2.12): a file handed to an
 //! agent, an app, a host or a script as a URL it can fetch with a plain
 //! `GET`, without the reader's credential. `file_link_get` makes one for
-//! five minutes; `file_read` hands one out for a file too large to read.
+//! five minutes; `file_get` hands one out for a file too large to read.
 //! The token (`/api/v1/file-links/{token}`) names the file, which of its
 //! bytes, when it stops working and who it was made for, signed under a key
 //! derived from the secrets keyring ("file-links"), so nothing is stored.
@@ -314,7 +314,7 @@ impl Operation for FileLink {
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "Link to a file";
     const DESCRIPTION: &'static str = "A link to a file you can see: a plain GET, no \
-        credential, for five minutes. For files too large for file_read.";
+        credential, for five minutes. For files too large for file_get.";
 
     type Input = FileLinkInput;
     type Output = FileLinkView;

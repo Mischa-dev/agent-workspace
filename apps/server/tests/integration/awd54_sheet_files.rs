@@ -338,11 +338,7 @@ async fn formats_and_styles_stay_through_writes_files_and_history() {
     // revision before it comes back plain.
     let listed = call("history_list", json!({"thing": sheet})).await;
     assert!(listed.to_string().contains("Formatted 7 cells"), "{listed}");
-    let shown = call(
-        "history_show",
-        json!({"thing": sheet, "version": styled_at}),
-    )
-    .await;
+    let shown = call("history_get", json!({"thing": sheet, "version": styled_at})).await;
     assert_eq!(shown["outcome"], "ok", "{shown}");
     assert_eq!(
         shown["value"]["content"]["tabs"][0]["formats"]["A1"]["style"]["bold"], true,

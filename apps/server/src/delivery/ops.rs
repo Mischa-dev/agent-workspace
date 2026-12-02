@@ -408,6 +408,7 @@ pub struct ConnectionUpdateInput {
     pub connection_id: IdRef,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Every workspace the account is in (true), or only this one (false).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reaches_all: Option<bool>,
     /// A new address, or "" to stop pushes.

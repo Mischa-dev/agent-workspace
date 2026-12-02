@@ -5,7 +5,7 @@
 //! changed since, the value its first later change replaced.
 //!
 //! Showing one and putting one back go through the history seam
-//! (`history_show`, `history_restore`); putting back is a write like any
+//! (`history_get`, `history_restore`); putting back is a write like any
 //! other (`records::write`), so the field rules hold and the history says
 //! who did it.
 

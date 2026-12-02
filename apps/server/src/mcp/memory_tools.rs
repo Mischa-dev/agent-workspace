@@ -124,7 +124,7 @@ pub(crate) struct SearchValue {
     pub hint: &'static str,
 }
 
-const SEARCH_HINT: &str = "Open a message's conversation around it with conversation_read (aroundMessageId). Decisions and pages are the settled version; prefer them over old messages.";
+const SEARCH_HINT: &str = "Open a message's conversation around it with conversation_get (aroundMessageId). Decisions and pages are the settled version; prefer them over old messages.";
 
 pub(crate) async fn search_tool(
     state: &AppState,
@@ -419,6 +419,43 @@ pub(crate) struct PageValue {
     pub pages_inside: Vec<PageCrumbLine>,
 }
 
+/// What page_create and page_update answer (AWD-228 3.6): the page as
+/// saved, without echoing its text back. page_get reads the text.
+#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PageSaved {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    /// Pass this as expectedVersion on your next change.
+    pub version: i64,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub archived: bool,
+    /// Set when your change to the text was kept as a suggestion instead
+    /// (the page is someone else's); the page doesn't have it yet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub suggestion: Option<SuggestionMade>,
+    /// True when this answers a retry: the page the first call created.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub idempotent_replay: bool,
+}
+
+impl From<PageValue> for PageSaved {
+    fn from(page: PageValue) -> Self {
+        Self {
+            id: page.id,
+            project_id: page.project_id,
+            title: page.title,
+            version: page.version,
+            url: page.url,
+            archived: page.archived,
+            suggestion: page.suggestion,
+            idempotent_replay: page.idempotent_replay,
+        }
+    }
+}
+
 /// A page named by id and title.
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -593,6 +630,10 @@ pub(crate) struct PageWriteArguments {
     #[serde(default, deserialize_with = "crate::memory::present")]
     #[schemars(with = "Option<String>")]
     pub parent_page_id: Option<Option<String>>,
+    /// Make it in this folder of the space's Docs tree (its id). Left out,
+    /// at the top. doc_move moves a page that exists.
+    #[serde(default)]
+    pub folder_id: Option<String>,
     /// Also pin the page to this conversation.
     pub pin_to_conversation_id: Option<String>,
     /// The page's comment thread that asked for this change, if one did:
@@ -658,6 +699,23 @@ pub(crate) async fn page_write(
             None => return ToolResult::invalid("parentPageId", "Pass a page ID or link."),
         },
     };
+    let folder_id = match arguments.folder_id.as_deref() {
+        None => None,
+        Some(_) if page_id.is_some() => {
+            return ToolResult::invalid("folderId", "Move a page that exists with doc_move.");
+        }
+        Some(value) => match parse_id(value) {
+            Some(id) => Some(id),
+            None => return ToolResult::invalid("folderId", "Pass a folder's ID or link."),
+        },
+    };
+    if folder_id.is_some() && parent_page_id.is_some() {
+        return ToolResult::invalid(
+            "folderId",
+            "A page inside another page sits where that page does: pass one of folderId and \
+             parentPageId.",
+        );
+    }
     let retried = arguments.clone();
     let mut input = PageInput {
         title: arguments.title,
@@ -862,6 +920,19 @@ pub(crate) async fn page_write(
                 let created =
                     memory::create_page(&mut transaction, writer(principal), project_id, &input)
                         .await?;
+                if let Some(folder_id) = folder_id
+                    && let Err(refused) = make_in_folder(
+                        &mut transaction,
+                        principal,
+                        project_id,
+                        created,
+                        folder_id,
+                        input.is_guide == Some(true),
+                    )
+                    .await?
+                {
+                    return Ok(refused);
+                }
                 complete_create(&mut transaction, reservation.as_ref(), created).await?;
                 created
             }
@@ -914,6 +985,60 @@ pub(crate) async fn page_write(
     }
     .await;
     result.unwrap_or_else(|error| ToolResult::from_error(error, "page_write"))
+}
+
+/// Puts a page just made into a folder of its space's Docs tree, in the
+/// transaction that made it (AWD-228 3.10), so it is never seen anywhere
+/// else first.
+async fn make_in_folder(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    principal: &McpPrincipal,
+    project_id: Uuid,
+    page_id: Uuid,
+    folder_id: Uuid,
+    guide: bool,
+) -> Result<Result<(), ToolResult<PageValue>>, AppError> {
+    use crate::docs::DocKind;
+    crate::docs::lock_tree(transaction, project_id).await?;
+    let folder = crate::docs::find(transaction, folder_id, principal.actor_id).await?;
+    if !folder.is_some_and(|folder| folder.kind == DocKind::Folder && folder.space_id == project_id)
+    {
+        return Ok(Err(ToolResult::invalid(
+            "folderId",
+            "That isn't a folder of this space you can see.",
+        )));
+    }
+    // Everyone in the space reads its guide: not into a restricted folder.
+    if guide
+        && !sqlx::query_scalar::<_, bool>("SELECT doc_open_to($1, $2)")
+            .bind(folder_id)
+            .bind(Uuid::nil())
+            .fetch_one(&mut **transaction)
+            .await?
+    {
+        return Ok(Err(ToolResult::invalid(
+            "folderId",
+            "Everyone here reads the guide, and that folder is restricted. Make it somewhere \
+             open.",
+        )));
+    }
+    let Some(page) = crate::docs::find(transaction, page_id, principal.actor_id).await? else {
+        return Err(AppError::NotFound("page"));
+    };
+    crate::docs::place(transaction, &page, Some(folder_id)).await?;
+    crate::events::emit(
+        transaction,
+        crate::events::NewEvent::thing(
+            &crate::events::catalog::DOC_TREE_CHANGED,
+            project_id,
+            DocKind::Page.key(),
+            page_id,
+        )
+        .workspace(page.workspace_id)
+        .actor(principal.actor_id),
+    )
+    .await?;
+    Ok(Ok(()))
 }
 
 /// Keeps an agent's new text for someone else's page as a suggestion: the

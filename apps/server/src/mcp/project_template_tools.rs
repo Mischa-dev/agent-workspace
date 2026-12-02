@@ -101,7 +101,7 @@ async fn workspace_of(
 }
 
 // ---------------------------------------------------------------------------
-// project_template_list
+// space_template_list
 
 #[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -118,7 +118,7 @@ pub(crate) struct ProjectTemplateListValue {
     pub templates: Vec<ProjectTemplateLine>,
 }
 
-pub(crate) async fn project_template_list(
+pub(crate) async fn space_template_list(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: ProjectTemplateListArguments,
@@ -144,7 +144,7 @@ pub(crate) async fn project_template_list(
         }))
     }
     .await;
-    result.unwrap_or_else(|error| ToolResult::from_error(error, "project_template_list"))
+    result.unwrap_or_else(|error| ToolResult::from_error(error, "space_template_list"))
 }
 
 // ---------------------------------------------------------------------------
@@ -164,7 +164,7 @@ pub(crate) struct ProjectTemplateWriteArguments {
     pub description: Option<String>,
     /// Archive the template (true) or bring it back (false).
     pub archived: Option<bool>,
-    /// The version you last read (project_template_list); a change is
+    /// The version you last read (space_template_list); a change is
     /// refused if the template moved on since. Defaults to the current one.
     pub expected_version: Option<i64>,
 }
@@ -233,7 +233,7 @@ pub(crate) async fn project_template_write(
                     find_template(&mut transaction, organization_id, wanted).await?
                 else {
                     return Ok(ToolResult::not_found(
-                        "That project template (pass its ID if two share a name; see project_template_list)",
+                        "That project template (pass its ID if two share a name; see space_template_list)",
                     ));
                 };
                 let outcome = templates::change_project_template(

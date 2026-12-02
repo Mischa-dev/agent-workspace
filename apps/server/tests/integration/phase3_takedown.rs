@@ -178,7 +178,7 @@ async fn an_owner_takes_down_a_pasted_token_through_a_connected_app() {
             app,
             token_,
             session_,
-            "conversation_read",
+            "conversation_get",
             json!({"conversationId": general}),
         )
         .await;
@@ -192,7 +192,7 @@ async fn an_owner_takes_down_a_pasted_token_through_a_connected_app() {
             app,
             token_,
             session_,
-            "conversation_read",
+            "conversation_get",
             json!({"conversationId": thread_id}),
         )
         .await;
@@ -206,8 +206,8 @@ async fn an_owner_takes_down_a_pasted_token_through_a_connected_app() {
             "{ack}"
         );
         for (name, arguments) in [
-            ("conversation_open", json!({"conversationId": general})),
-            ("conversation_read", json!({"conversationId": thread_id})),
+            ("conversation_get", json!({"conversationId": general})),
+            ("conversation_get", json!({"conversationId": thread_id})),
             ("conversation_list", json!({"projectId": work})),
             ("workspace_search", json!({"query": token})),
             ("briefing_get", json!({})),

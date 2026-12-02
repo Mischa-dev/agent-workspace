@@ -145,7 +145,7 @@ async fn records_are_searched_and_opened_like_any_other_thing() {
 
     // Opened from its link, a record is a thing in its collection, linking
     // to the task its field names; the task lists it back.
-    let opened = call("thing_open", json!({"kind": "record", "id": href})).await;
+    let opened = call("thing_get", json!({"kind": "record", "id": href})).await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     let thing = &opened["value"]["thing"];
     assert_eq!(thing["id"], checkpoint.as_str(), "{opened}");
@@ -163,7 +163,7 @@ async fn records_are_searched_and_opened_like_any_other_thing() {
             .any(|link| link["other"]["id"] == task_id.as_str() && link["direction"] == "outgoing"),
         "{opened}"
     );
-    let task_thing = call("thing_open", json!({"kind": "task", "id": task_id})).await;
+    let task_thing = call("thing_get", json!({"kind": "task", "id": task_id})).await;
     assert_eq!(task_thing["outcome"], "ok", "{task_thing}");
     assert!(
         task_thing["value"]["links"]
@@ -196,7 +196,7 @@ async fn records_are_searched_and_opened_like_any_other_thing() {
             .any(|hit| hit["kind"] == "record"),
         "{after}"
     );
-    let gone = call("thing_open", json!({"kind": "record", "id": checkpoint})).await;
+    let gone = call("thing_get", json!({"kind": "record", "id": checkpoint})).await;
     assert_eq!(gone["outcome"], "not_found", "{gone}");
 }
 
@@ -541,7 +541,7 @@ async fn link_fields_point_at_another_collections_records() {
         .to_owned();
     assert!(request.to_string().contains("Acme"), "{request}");
 
-    let opened = call("thing_open", json!({"kind": "record", "id": request_id})).await;
+    let opened = call("thing_get", json!({"kind": "record", "id": request_id})).await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     assert!(
         opened["value"]["links"]
@@ -551,7 +551,7 @@ async fn link_fields_point_at_another_collections_records() {
             .any(|link| link["other"]["id"] == acme_id.as_str() && link["direction"] == "outgoing"),
         "{opened}"
     );
-    let customer = call("thing_open", json!({"kind": "record", "id": acme_id})).await;
+    let customer = call("thing_get", json!({"kind": "record", "id": acme_id})).await;
     assert!(
         customer["value"]["links"]
             .as_array()

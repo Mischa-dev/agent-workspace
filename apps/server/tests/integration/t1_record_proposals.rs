@@ -230,7 +230,7 @@ async fn a_suggested_record_change_is_accepted_from_its_card_and_can_be_put_back
 
     // Version 1 as it was, then put back over MCP: Stage and Amount return.
     let shown = as_codex(
-        "history_show",
+        "history_get",
         json!({"thing": record.to_string(), "version": 1}),
     )
     .await;
@@ -296,7 +296,7 @@ async fn a_suggested_record_change_is_accepted_from_its_card_and_can_be_put_back
     .await
     .expect("as before T1.41");
     let not_kept = as_codex(
-        "history_show",
+        "history_get",
         json!({"thing": record.to_string(), "version": 1}),
     )
     .await;

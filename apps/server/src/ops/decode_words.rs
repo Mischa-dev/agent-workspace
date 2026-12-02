@@ -34,6 +34,17 @@ pub(crate) fn plain(text: &str, path: Option<&str>) -> (Option<String>, String) 
         let mut names = ticked(rest).into_iter();
         if let Some(asked) = names.next() {
             let takes = names.collect::<Vec<_>>();
+            // The path of an unknown field ends with the field itself
+            // (`note`, `items[0].note`): what it sat in is the rest.
+            let path = path.and_then(|path| match path.strip_suffix(asked.as_str()) {
+                Some("") => None,
+                Some(rest) if rest.ends_with('.') => Some(rest.trim_end_matches('.')),
+                _ => Some(path),
+            });
+            let named = |name: &str| match path {
+                Some(path) => format!("{path}.{name}"),
+                None => name.to_owned(),
+            };
             let inside = path.map(|path| format!(" in `{path}`")).unwrap_or_default();
             let message = if takes.is_empty() {
                 format!("There's no argument called `{asked}`{inside}.")
@@ -182,6 +193,18 @@ mod tests {
             message,
             "There's no argument called `colour`. The arguments there are: title, color."
         );
+        // The decoder's path for an unknown field ends with that field.
+        let (field, message) = plain(
+            "unknown field `note`, expected one of `taskId`, `handoff`",
+            Some("note"),
+        );
+        assert_eq!(field.as_deref(), Some("note"));
+        assert_eq!(
+            message,
+            "There's no argument called `note`. The arguments there are: taskId, handoff."
+        );
+        let (field, _) = plain("unknown field `note`", Some("items[0].note"));
+        assert_eq!(field.as_deref(), Some("items[0].note"));
         let (field, message) = plain("missing field `title`", Some("items[0]"));
         assert_eq!(field.as_deref(), Some("items[0].title"));
         assert_eq!(message, "`items[0].title` is required.");

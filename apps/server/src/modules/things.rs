@@ -4,7 +4,7 @@
 //! and projects are [`Thing`]s here, and the links already stored between
 //! them (subtasks, dependencies, related tasks, a task's pages and threads,
 //! a whiteboard's links) read as typed [`ThingLink`]s from both sides. This
-//! is what "Referenced in" (AWD-58) and the `thing_open` tool draw on; new
+//! is what "Referenced in" (AWD-58) and the `thing_get` tool draw on; new
 //! kinds join by adding a resolver here until modules bring their own.
 //!
 //! Every read is the viewer's: tasks, pages and decisions only in projects

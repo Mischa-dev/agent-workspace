@@ -270,7 +270,7 @@ async fn a_workspace_you_left_stops_listing_its_archived_projects() {
             app,
             &codex,
             &session,
-            "project_list",
+            "space_list",
             json!({"includeArchived": true}),
         )
         .await;

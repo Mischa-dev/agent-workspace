@@ -5,7 +5,7 @@
 //! its readers find, read or change it (`page_visible_to`), and it is
 //! never listed with the space's pages.
 //!
-//! Agents meet it where they start: `conversation_open`, `project_open` and
+//! Agents meet it where they start: `conversation_get`, `project_open` and
 //! `reply_claim` carry a pointer with its first lines.
 
 use rmcp::schemars::{self, JsonSchema};
@@ -47,7 +47,7 @@ impl MemoryFor {
     }
 }
 
-/// A pointer to a memory page, as `conversation_open`, `project_get` and
+/// A pointer to a memory page, as `conversation_get`, `space_overview_get` and
 /// `reply_claim` include it: read it before acting there.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -254,7 +254,7 @@ impl Targeted for MemoryPlace {
 }
 
 impl Operation for MemoryPageOpen {
-    const NAME: &'static str = "memory_page_open";
+    const NAME: &'static str = "memory_page_get";
     const KIND: OpKind = OpKind::Describe;
     const MODULE: &'static str = "pages";
     const PERMISSION: Option<Perm> = None;
@@ -324,7 +324,7 @@ impl Operation for MemoryPageWrite {
     const TITLE: &'static str = "Write memory";
     const DESCRIPTION: &'static str = "Replace the memory page of a space, channel or thread \
         (made on the first write; every version is kept). Record durable facts others \
-        working there need, briefly. Pass expectedVersion from memory_page_open.";
+        working there need, briefly. Pass expectedVersion from memory_page_get.";
     const EMITS: &'static [&'static str] = &["page.updated"];
 
     type Input = MemoryPageWriteInput;

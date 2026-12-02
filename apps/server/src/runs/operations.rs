@@ -324,6 +324,7 @@ pub struct RunCreateInput {
     pub client_run_id: Option<String>,
     /// What the run is doing, in a line (at most 200 characters).
     pub title: String,
+    /// Why it runs: the request, mention, task or schedule that started it.
     pub cause: RunCauseInput,
     /// A run of yours in the same space this one is part of.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -789,8 +790,10 @@ pub struct RunUsageReportInput {
     pub space_id: Option<IdRef>,
     /// The model the tokens were on, as its provider names it.
     pub model: String,
+    /// Tokens read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_tokens: Option<i64>,
+    /// Tokens written.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_tokens: Option<i64>,
     /// Input tokens served from a cache.

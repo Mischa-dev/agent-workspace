@@ -79,7 +79,7 @@ pub(super) async fn launch(
     let origin = new.url.origin().ascii_serialization();
     let declared = install
         .manifest()
-        .map_err(|error| OpError::logged("module_panel_open", &error))?
+        .map_err(|error| OpError::logged("module_panel_get", &error))?
         .frame_origins;
     if !declared
         .iter()
@@ -95,7 +95,7 @@ pub(super) async fn launch(
     let id = Uuid::now_v7();
     let mut transaction = crate::db::scoped_tx(&state.pool)
         .await
-        .map_err(|error| OpError::logged("module_panel_open", &error.into()))?;
+        .map_err(|error| OpError::logged("module_panel_get", &error.into()))?;
     sqlx::query(
         "INSERT INTO module_frame_launches \
          (id, workspace_id, space_id, module_id, account_id, panel, thing_kind, thing_id, \
@@ -117,11 +117,11 @@ pub(super) async fn launch(
     .bind(Utc::now() + Duration::minutes(LAUNCH_MINUTES))
     .execute(&mut *transaction)
     .await
-    .map_err(|error| OpError::logged("module_panel_open", &error.into()))?;
+    .map_err(|error| OpError::logged("module_panel_get", &error.into()))?;
     transaction
         .commit()
         .await
-        .map_err(|error| OpError::logged("module_panel_open", &error.into()))?;
+        .map_err(|error| OpError::logged("module_panel_get", &error.into()))?;
     Ok(Launched {
         id,
         address: host_address(id),

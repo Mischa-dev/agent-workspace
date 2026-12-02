@@ -103,9 +103,9 @@ whose address ends `?tools=all` is sent every tool. Every tool is callable
 by its own name either way. Most tools are operations, named
 `<thing>_<verb>` (`task_get`, `page_create`, `label_update`); the same
 operation is the web's route, the v2 API and an automation action.
-Read-only tools include `briefing_get`, `project_list`, `project_get`,
-`workflow_get`, `project_members`, `conversation_list`, `conversation_open`,
-`conversation_read`, `message_history`, `people_search`, `inbox_list`,
+Read-only tools include `briefing_get`, `space_list`, `space_overview_get`,
+`workflow_get`, `space_member_list`, `conversation_list`, `conversation_get`,
+`conversation_get`, `message_history`, `people_search`, `inbox_list`,
 `task_list`, `task_get`, `label_list`, `workspace_search`, `page_list`,
 `page_get`, `decision_list`, `repository_get`, `pull_request_get`,
 `approval_get` and `event_list`.
@@ -141,8 +141,8 @@ old names, and what replaced them:
 
 | Old name | Use instead |
 | --- | --- |
-| `projects_list` | `project_list` |
-| `project_open` | `project_get` |
+| `projects_list` | `space_list` |
+| `project_open` | `space_overview_get` |
 | `task_open` | `task_get` |
 | `my_work` | `my_work_get` |
 | `dependency_graph` | `dependency_graph_get` |
@@ -190,7 +190,7 @@ old names, and what replaced them:
 | `settings_set` | `setting_update` |
 | `project_layout_set` | `layout_update` |
 | `invitation_write` | `invitation_create`, `invitation_update` |
-| `project_template_write` | `project_template_create`, `project_template_update` |
+| `project_template_write` | `space_template_create`, `space_template_update` |
 | `layout_preset_write` | `layout_preset_create`, `layout_preset_update` |
 | `run_open` | `run_create` |
 | `run_activity` | `run_activity_report` |
@@ -212,7 +212,7 @@ replay with `idempotentReplay` in the value, where the envelope says
 `replayed`.
 
 Tools that haven't become operations yet keep their names, among them
-`conversation_open`, `thing_open`, `project_member_set`, `ai_summarize`
+`conversation_get`, `thing_get`, `project_member_set`, `ai_summarize`
 and `ai_analyze`.
 
 ## MCP Phase 2 changes (October 1, 2026)
@@ -356,7 +356,7 @@ Results of the new tools:
 
 Changed shapes (all additions):
 
-- `conversation_read` and `conversation_open` items gain `revision` (once
+- `conversation_get` and `conversation_get` items gain `revision` (once
   edited), `editedAt`, `removed`, `removedBy` and `reactions` (when there
   are any); a removed message's `text` is empty and it shows no reactions.
 - `conversation_list` shows a removed last message as "Message removed",
@@ -366,7 +366,7 @@ Changed shapes (all additions):
 - `task_open` shows a linked removed message as "Message removed".
 - Every `messageId`, `fromMessageId` and `aroundMessageId` takes a UUID or
   a web link ending in `#message-<id>`. Before, a link was read as the
-  conversation. This covers `conversation_read`, `pin_set`, `thread_start`,
+  conversation. This covers `conversation_get`, `pin_set`, `thread_start`,
   `task_link` and `decision_record` too.
 
 Behavior changes:

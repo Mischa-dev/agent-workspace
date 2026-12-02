@@ -24,7 +24,7 @@ pub fn register_ops(registry: &mut Registry) {
 
 /// The Projects module's reads.
 pub fn register_space_ops(registry: &mut Registry) {
-    registry.add::<ProjectList>().add::<ProjectGet>();
+    registry.add::<SpaceOverviewGet>();
 }
 
 fn space_or_workspace(project_id: Option<&str>) -> Target {
@@ -151,36 +151,17 @@ impl Operation for SearchAnswer {
     }
 }
 
-impl Targeted for briefing::ProjectsListArguments {
-    fn target(&self) -> Target {
-        Target::Workspace(None)
-    }
-}
-
-read_op!(ProjectList {
-    name: "project_list",
-    kind: Query,
-    module: "projects",
-    title: "List spaces",
-    description: "List the spaces you can work in, with their keys, your role, and open task \
-        and unread counts. The Messages space holds DMs and groups. includeArchived also lists \
-        archived ones, which space_restore brings back.",
-    input: briefing::ProjectsListArguments,
-    output: briefing::ProjectsValue,
-    run: briefing::projects_list
-});
-
 impl Targeted for briefing::ProjectOpenArguments {
     fn target(&self) -> Target {
         space_or_workspace(Some(&self.project_id))
     }
 }
 
-read_op!(ProjectGet {
-    name: "project_get",
+read_op!(SpaceOverviewGet {
+    name: "space_overview_get",
     kind: Describe,
     module: "projects",
-    title: "Open space",
+    title: "Space overview",
     description: "Get oriented in one space: its guide page (read this first), other pages, \
         recent decisions, what's next on the board, blocked and claimed tasks, open threads, \
         channels, repositories, labels, and its layout (match its tone and the words it uses).",

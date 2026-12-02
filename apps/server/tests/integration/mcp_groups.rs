@@ -134,11 +134,7 @@ async fn group_members_change_who_can_see_everything() {
     let before = version(&setup.pool, &group).await;
 
     let opened = rook_mcp
-        .call(
-            &setup,
-            "conversation_open",
-            json!({"conversationId": group}),
-        )
+        .call(&setup, "conversation_get", json!({"conversationId": group}))
         .await;
     assert_eq!(opened["outcome"], "not_found", "{opened}");
     let searched = rook_mcp
@@ -166,11 +162,7 @@ async fn group_members_change_who_can_see_everything() {
 
     // Rook reads the whole history, but none of it counts as unread.
     let opened = rook_mcp
-        .call(
-            &setup,
-            "conversation_open",
-            json!({"conversationId": group}),
-        )
+        .call(&setup, "conversation_get", json!({"conversationId": group}))
         .await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     assert!(opened.to_string().contains("zeppelin budget"), "{opened}");
@@ -208,8 +200,8 @@ async fn group_members_change_who_can_see_everything() {
     );
 
     for (name, arguments) in [
-        ("conversation_open", json!({"conversationId": group})),
-        ("conversation_read", json!({"conversationId": group})),
+        ("conversation_get", json!({"conversationId": group})),
+        ("conversation_get", json!({"conversationId": group})),
         ("conversation_mark_read", json!({"conversationId": group})),
         (
             "conversation_mark_read",
@@ -467,11 +459,7 @@ async fn adding_others_follows_the_role_and_anyone_can_leave() {
     assert_eq!(left["value"]["left"], true);
     assert_eq!(left["value"]["members"], json!([]));
     let opened = mara_mcp
-        .call(
-            &setup,
-            "conversation_open",
-            json!({"conversationId": group}),
-        )
+        .call(&setup, "conversation_get", json!({"conversationId": group}))
         .await;
     assert_eq!(opened["outcome"], "not_found", "{opened}");
 
@@ -881,10 +869,10 @@ async fn marking_unread_brings_a_conversation_back_and_never_marks_anything_read
         .as_array()
         .expect("unread")
         .iter()
-        .find(|conversation| conversation["id"] == group)
+        .find(|conversation| conversation["conversationId"] == group)
         .unwrap_or_else(|| panic!("the group is unread again: {briefing}"))
         .clone();
-    assert_eq!(listed["unreadCount"], 2);
+    assert_eq!(listed["unread"], 2);
     assert!(
         briefing["value"]["mentions"].to_string().contains(&sent[1]),
         "the @mention is back: {briefing}"

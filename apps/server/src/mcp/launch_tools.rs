@@ -42,10 +42,14 @@ pub(crate) struct TaskLaunchArguments {
     /// thread. Left out, the harness or the project's default does it.
     #[serde(default)]
     pub agent_account_id: Option<String>,
+    /// The model to run, as the harness names it. Left out, the
+    /// environment's or harness's default.
     #[serde(default)]
     pub model: Option<String>,
+    /// How hard the model thinks, where the harness offers a choice.
     #[serde(default)]
     pub reasoning: Option<String>,
+    /// How fast the model runs, where the harness offers a choice.
     #[serde(default)]
     pub speed: Option<String>,
     /// How many attempts, where the harness can make several.

@@ -231,6 +231,8 @@ pub struct PackagePreviewInput {
     /// An uploaded file (file_upload): a zipped package, or its JSON.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_id: Option<String>,
+    /// Where it goes: an existing space (spaceId) or a new one
+    /// (newSpace).
     #[serde(default)]
     pub target: InstallTarget,
 }
@@ -295,6 +297,8 @@ pub struct PackageInstallInput {
     /// An uploaded file (file_upload): a zipped package, or its JSON.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_id: Option<String>,
+    /// Where it goes: an existing space (spaceId) or a new one
+    /// (newSpace).
     #[serde(default)]
     pub target: InstallTarget,
     /// package_preview's planHash: the install is refused if the plan
@@ -508,6 +512,7 @@ pub struct PackageUpgradePreviewInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub package: Option<serde_json::Value>,
+    /// A package from the directory, as directory_list names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -575,10 +580,13 @@ pub struct PackageUpgradeInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<serde_json::Map<String, serde_json::Value>>")]
     pub package: Option<serde_json::Value>,
+    /// A package from the directory, as directory_list names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_id: Option<String>,
+    /// package_upgrade_preview's planHash: the upgrade is refused if the
+    /// plan changed since.
     pub plan_hash: String,
     /// By conflict ("kind:key"): keep_mine (default) or take_theirs.
     #[serde(default)]

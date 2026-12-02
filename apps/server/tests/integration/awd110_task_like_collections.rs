@@ -317,7 +317,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     assert_eq!(mixed["code"], "rejected", "{mixed}");
 
     // project_open lists the collection.
-    let project = call("project_get", json!({"projectId": "WORK"})).await;
+    let project = call("space_overview_get", json!({"projectId": "WORK"})).await;
     assert_eq!(
         project["value"]["taskCollections"],
         json!(["Chores", "Bugs"]),

@@ -664,7 +664,7 @@ async fn any_revision_comes_back_as_a_new_one() {
     assert_eq!(inline, 1, "the latest snapshot stays");
     // Step 12: A1 held 12, before the row moved it and before the tab.
     let twelve = revisions[11];
-    let shown = call("history_show", json!({"thing": sheet, "version": twelve})).await;
+    let shown = call("history_get", json!({"thing": sheet, "version": twelve})).await;
     assert_eq!(shown["outcome"], "ok", "{shown}");
     let tabs = &shown["value"]["content"]["tabs"];
     assert_eq!(tabs.as_array().map(Vec::len), Some(1), "{shown}");

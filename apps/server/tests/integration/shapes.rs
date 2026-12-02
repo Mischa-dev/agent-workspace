@@ -189,7 +189,7 @@ async fn friends_shows_only_chat_and_changing_shape_loses_nothing() {
     // space while Projects and Runs are on, are refused there now.
     for (name, input) in [
         (
-            "project_template_update",
+            "space_template_update",
             json!({"projectId": "workspace", "template": "Launch", "expectedVersion": 1, "archived": true}),
         ),
         (

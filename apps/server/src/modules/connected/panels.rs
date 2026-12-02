@@ -1,5 +1,5 @@
 //! Panels (M1.14): the panels a connected module declares, listed by slot
-//! (`module_panel_list`), asked for (`module_panel_open`) and acted on
+//! (`module_panel_list`), asked for (`module_panel_get`) and acted on
 //! (`module_panel_press`). Asking and acting post to the panel's entry
 //! under the module's base address, signed as remote operations are, and
 //! the module answers with a panel to draw, errors for its form, `done` or
@@ -248,11 +248,14 @@ impl Targeted for ModulePanelOpenInput {
 pub struct ModulePanelPressInput {
     #[schemars(with = "String")]
     pub module_id: Uuid,
+    /// The panel's id in the module's manifest.
     pub panel: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub space_id: Option<IdRef>,
+    /// The thing the panel shows, when it is on one: its kind and id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thing: Option<PanelThingInput>,
+    /// The state the panel handed out with its button, passed back as it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
     /// The button pressed or form sent.
@@ -425,7 +428,7 @@ pub(super) async fn round_trip(
         Ok::<_, AppError>(Some((install, panel.slot, entry, space_name, secret)))
     })
     .await
-    .map_err(|error| OpError::logged("module_panel_open", &error))?;
+    .map_err(|error| OpError::logged("module_panel_get", &error))?;
     let (install, slot, entry, space_name, secret) = found.ok_or_else(not_found)?;
 
     let endpoint = endpoint_of(&install.base_url, &entry)?;
@@ -523,7 +526,7 @@ pub(super) async fn round_trip(
         let tx = call.tx().await?;
         super::hosts::checked_result(tx, workspace, install.module_id, account, result)
             .await
-            .map_err(|error| OpError::logged("module_panel_open", &error))?;
+            .map_err(|error| OpError::logged("module_panel_get", &error))?;
     }
     Ok(PanelView {
         module_id: install.module_id,
@@ -535,7 +538,7 @@ pub(super) async fn round_trip(
 pub struct ModulePanelOpen;
 
 impl Operation for ModulePanelOpen {
-    const NAME: &'static str = "module_panel_open";
+    const NAME: &'static str = "module_panel_get";
     const KIND: OpKind = OpKind::Describe;
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = None;

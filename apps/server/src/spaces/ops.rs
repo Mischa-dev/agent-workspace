@@ -1,5 +1,5 @@
-//! Space operations (K4.7): `space_list`, `space_open`, `space_tree_get`
-//! (AWD-221), `space_personal_open` (K4.9), `space_create`,
+//! Space operations (K4.7): `space_list`, `space_get`, `space_tree_get`
+//! (AWD-221), `space_personal_get` (K4.9), `space_create`,
 //! `space_update`, `space_archive` and `space_restore`. The web app, agents
 //! and the v2 API share them; the writes go through `spaces::manage`, which
 //! writes their events.
@@ -445,7 +445,7 @@ impl Operation for SpaceList {
 }
 
 // ---------------------------------------------------------------------------
-// space_open
+// space_get
 
 pub struct SpaceOpen;
 
@@ -463,7 +463,7 @@ impl Targeted for SpaceOpenInput {
 }
 
 impl Operation for SpaceOpen {
-    const NAME: &'static str = "space_open";
+    const NAME: &'static str = "space_get";
     const KIND: OpKind = OpKind::Describe;
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = None;
@@ -744,7 +744,7 @@ impl Operation for SpaceTreeGet {
 }
 
 // ---------------------------------------------------------------------------
-// space_personal_open (K4.9)
+// space_personal_get (K4.9)
 
 pub struct SpacePersonalOpen;
 
@@ -759,7 +759,7 @@ impl Targeted for SpacePersonalOpenInput {
 }
 
 impl Operation for SpacePersonalOpen {
-    const NAME: &'static str = "space_personal_open";
+    const NAME: &'static str = "space_personal_get";
     const KIND: OpKind = OpKind::Describe;
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = None;
@@ -828,7 +828,7 @@ pub struct SpaceCreateInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility: Option<SpaceVisibility>,
     /// A project template of the workspace to start from, by id
-    /// (project_template_list): its workflow, labels, channels, settings
+    /// (space_template_list): its workflow, labels, channels, settings
     /// and task templates are set up in the new space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_id: Option<IdRef>,
@@ -959,7 +959,7 @@ impl Operation for SpaceCreate {
                     Ok(_) => Some(template_id),
                     Err(AppError::NotFound(_)) => {
                         return Err(OpError::not_found(
-                            "That project template (see project_template_list)",
+                            "That project template (see space_template_list)",
                         ));
                     }
                     Err(error) => return Err(error.into()),

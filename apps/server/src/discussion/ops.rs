@@ -97,11 +97,13 @@ pub struct CommentCreate;
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CommentCreateInput {
+    /// The thing to comment on: its kind and id.
     pub thing: ThingInput,
     /// What to say; `@handle` mentions someone (a mentioned agent is asked
     /// to reply). Or pass `content` as the web composer writes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Structured content instead of text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<Value>,
     /// Reply in this thread of the thing's discussion.
@@ -141,7 +143,7 @@ impl Targeted for CommentCreateInput {
 pub struct CommentPosted {
     #[schemars(with = "String")]
     pub message_id: Uuid,
-    /// The thing's comments conversation (read it with conversation_read).
+    /// The thing's comments conversation (read it with conversation_get).
     #[schemars(with = "String")]
     pub conversation_id: Uuid,
     /// The thread it went in, when it went in one.
@@ -247,6 +249,7 @@ pub struct CommentList;
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CommentListInput {
+    /// The thing whose comments to list: its kind and id.
     pub thing: ThingInput,
     /// Only threads with this status, such as Open or Resolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -291,7 +294,7 @@ pub struct CommentThreadView {
 #[serde(rename_all = "camelCase")]
 pub struct CommentListOutput {
     /// The thing's comments conversation; none until someone comments.
-    /// Read its messages with conversation_read.
+    /// Read its messages with conversation_get.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     pub conversation_id: Option<Uuid>,
@@ -333,7 +336,7 @@ impl Operation for CommentList {
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List comments";
     const DESCRIPTION: &'static str = "A sheet's, whiteboard's or record's discussion: its \
-        comments conversation (read the comments with conversation_read), how many comments \
+        comments conversation (read the comments with conversation_get), how many comments \
         and whether any are unread, and its threads with their status, anchor and counts, 200 \
         at a time (pass nextCursor as cursor for more). Filter threads by status, such as Open.";
 

@@ -989,7 +989,7 @@ async fn a_connected_module_draws_its_panels_and_hears_their_actions() {
     let opened = tool(
         &world,
         "helper",
-        "module_panel_open",
+        "module_panel_get",
         json!({"moduleId": connected.module, "panel": "builds", "spaceId": work}),
     )
     .await;
@@ -1030,7 +1030,7 @@ async fn a_connected_module_draws_its_panels_and_hears_their_actions() {
     let nowhere = tool(
         &world,
         "helper",
-        "module_panel_open",
+        "module_panel_get",
         json!({"moduleId": connected.module, "panel": "builds"}),
     )
     .await;

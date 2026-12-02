@@ -486,7 +486,7 @@ fn extra_tool_calls(a: &World) -> Vec<(&'static str, Vec<Value>)> {
     let module = a.module.to_string();
     vec![
         (
-            "module_panel_open",
+            "module_panel_get",
             vec![
                 json!({"moduleId": module, "panel": "main"}),
                 json!({"moduleId": module, "panel": "main", "spaceId": a.project}),
@@ -791,8 +791,8 @@ fn account_tools(a: &World, queries: &[&str]) -> Vec<(&'static str, Value)> {
         ("agent_list", json!({})),
         ("agent_list", json!({"projectId": a.project})),
         ("agent_profile_list", json!({"projectId": a.project})),
-        ("project_members", json!({"projectId": a.project})),
-        ("project_members", json!({"projectId": a.space})),
+        ("space_member_list", json!({"projectId": a.project})),
+        ("space_member_list", json!({"projectId": a.space})),
     ];
     for query in queries {
         calls.push(("people_search", json!({"query": query})));
@@ -5187,7 +5187,7 @@ async fn groups_give_spaces_and_guests_see_only_theirs() {
         )
     };
     let opens = |browser: &Browser, space: &str, key: &str| {
-        op(browser, "space_open", key, json!({"spaceId": space}))
+        op(browser, "space_get", key, json!({"spaceId": space}))
     };
 
     let (_, before) = send(&world.app, opens(&lena.browser, &team, "lena-1")).await;
@@ -5652,24 +5652,24 @@ async fn triage_keeps_to_the_edit_and_workflow_permissions() {
     .await;
     assert_eq!(private["outcome"], "ok", "{private}");
     let posted = as_owner(
-        "project_update_create",
+        "space_status_update_create",
         json!({"spaceId": "TRI", "health": "off_track", "text": "Quietly off track.",
                "channelId": private["value"]["id"], "clientRequestId": "tri-update"}),
     )
     .await;
     assert_eq!(posted["outcome"], "ok", "{posted}");
-    let read = as_rook("project_status_get", json!({"spaceId": "TRI"})).await;
+    let read = as_rook("space_status_get", json!({"spaceId": "TRI"})).await;
     assert_eq!(read["value"]["health"], "off_track", "{read}");
     assert!(read["value"]["latestUpdate"].is_null(), "{read}");
     let refused = as_rook(
-        "project_update_create",
+        "space_status_update_create",
         json!({"spaceId": "TRI", "health": "on_track", "text": "Fine.",
                "clientRequestId": "rook-update"}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
     let refused = as_rook(
-        "project_status_set",
+        "space_status_set",
         json!({"spaceId": "TRI", "health": "on_track"}),
     )
     .await;
@@ -6155,7 +6155,7 @@ async fn a_private_channels_memory_stays_with_its_members() {
         &world.app,
         owner.request(
             "POST",
-            &op("memory_page_open"),
+            &op("memory_page_get"),
             None,
             json!({ "conversation": channel }),
         ),
@@ -6167,7 +6167,7 @@ async fn a_private_channels_memory_stays_with_its_members() {
         &world.app,
         lena.request(
             "POST",
-            &op("memory_page_open"),
+            &op("memory_page_get"),
             None,
             json!({ "conversation": channel }),
         ),
@@ -6352,7 +6352,7 @@ async fn a_private_channels_memory_stays_with_its_members() {
         &world.app,
         lena.request(
             "POST",
-            &op("memory_page_open"),
+            &op("memory_page_get"),
             None,
             json!({ "space": work }),
         ),

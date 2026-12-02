@@ -566,8 +566,8 @@ const MCP_WRITE_TOOLS: &[&str] = &[
     "message_send",
     "message_update",
     "milestone_reorder",
-    "project_status_set",
-    "project_update_create",
+    "space_status_set",
+    "space_status_update_create",
     "module_archive",
     "connected_module_approve",
     "connected_module_install",
@@ -708,8 +708,8 @@ const MCP_WRITE_TOOLS: &[&str] = &[
     "initiative_create",
     "workspace_template_apply",
     "workspace_template_save",
-    "project_template_create",
-    "project_template_update",
+    "space_template_create",
+    "space_template_update",
     "workspace_update",
     "workspace_delete",
     "workspace_delete_cancel",
@@ -5435,12 +5435,12 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
         )
         .rejecting(vec![json!({"projectId": a.project, "remove": bx.workspace_template})]),
         mcp_case(
-            "project_template_create",
+            "space_template_create",
             json!({"projectId": a.project, "name": "Net mcp setup"}),
             vec![json!({"projectId": b.project, "name": "Net mcp setup b"})],
         ),
         mcp_case(
-            "project_template_update",
+            "space_template_update",
             json!({}),
             vec![json!({"projectId": b.project, "template": bx.project_template, "name": "Net"})],
         )
@@ -7119,12 +7119,12 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
         // T1.43: a space's status and updates stay in its workspace, and an
         // update never goes in another workspace's channel.
         mcp_case(
-            "project_status_set",
+            "space_status_set",
             json!({"projectId": a.project, "health": "at_risk"}),
             vec![json!({"projectId": b.project, "health": "at_risk"})],
         ),
         mcp_case(
-            "project_update_create",
+            "space_status_update_create",
             json!({"projectId": a.project, "health": "on_track", "text": "Net update",
                    "channelId": a.channel, "clientRequestId": "net-update"}),
             vec![json!({"projectId": b.project, "health": "on_track", "text": "Net update",

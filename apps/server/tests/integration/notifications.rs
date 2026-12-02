@@ -869,7 +869,7 @@ async fn everyone_reaches_the_people_who_can_see_the_conversation() {
 }
 
 /// P0.5: a person reading through a connected app reads their mentions too,
-/// with mark_read and with conversation_read's markRead, the same as in the
+/// with mark_read and with conversation_get's markRead, the same as in the
 /// browser, so the inbox empties and no push or email goes out later.
 #[tokio::test]
 async fn reading_through_a_connected_app_reads_the_mentions() {
@@ -909,7 +909,7 @@ async fn reading_through_a_connected_app_reads_the_mentions() {
         &setup.app,
         &token,
         &session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": random, "markRead": true}),
     )
     .await;

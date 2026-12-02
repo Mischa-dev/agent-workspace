@@ -1159,9 +1159,9 @@ async fn task_discussions_keep_the_task_limit() {
         .as_str()
         .expect("comments")
         .to_owned();
-    let read = call("conversation_read", json!({"conversationId": conversation})).await;
+    let read = call("conversation_get", json!({"conversationId": conversation})).await;
     assert!(read.to_string().contains("Trace attached"), "{read}");
-    let fetched = call("file_read", json!({"fileId": file})).await;
+    let fetched = call("file_get", json!({"fileId": file})).await;
     assert_eq!(fetched["outcome"], "ok", "{fetched}");
     // A record of a collection that acts like a task is that task.
     let chores = call(
@@ -1211,12 +1211,12 @@ async fn task_discussions_keep_the_task_limit() {
     )
     .await;
     assert_ne!(listed["outcome"], "ok", "{listed}");
-    let read = call("conversation_read", json!({"conversationId": conversation})).await;
+    let read = call("conversation_get", json!({"conversationId": conversation})).await;
     assert_ne!(read["outcome"], "ok", "{read}");
     assert!(!read.to_string().contains("Trace attached"), "{read}");
-    let opened = call("conversation_open", json!({"conversationId": conversation})).await;
+    let opened = call("conversation_get", json!({"conversationId": conversation})).await;
     assert_ne!(opened["outcome"], "ok", "{opened}");
-    let fetched = call("file_read", json!({"fileId": file})).await;
+    let fetched = call("file_get", json!({"fileId": file})).await;
     assert_ne!(fetched["outcome"], "ok", "{fetched}");
     let posted = call(
         "comment_create",
@@ -1231,7 +1231,7 @@ async fn task_discussions_keep_the_task_limit() {
     .await;
     assert_ne!(chore_comments["outcome"], "ok", "{chore_comments}");
     let read = call(
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": chore_conversation}),
     )
     .await;
@@ -1346,7 +1346,7 @@ async fn every_document_kind_gets_every_service() {
                 )
                 .await
             }
-            _ => as_ed("whiteboard_read", json!({"whiteboardId": id})).await,
+            _ => as_ed("whiteboard_get", json!({"whiteboardId": id})).await,
         }
     };
     let version_of = |kind: &'static str, body: &Value| match kind {

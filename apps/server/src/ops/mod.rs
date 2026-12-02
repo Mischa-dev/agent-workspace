@@ -185,6 +185,13 @@ pub trait Operation: Send + Sync + 'static {
     /// target is wider than what it writes (a bulk record write aimed at
     /// its space is still a change to records).
     const GUARD_KIND: Option<&'static str> = None;
+    /// Arguments its input type has that this operation doesn't take (a
+    /// create and an update sharing one argument list, AWD-228 2.11): left
+    /// out of its schema and refused when sent.
+    const LEFT_OUT: &'static [&'static str] = &[];
+    /// Arguments its input type leaves optional that this operation needs:
+    /// marked required in its schema.
+    const REQUIRES: &'static [&'static str] = &[];
 
     type Input: DeserializeOwned + Serialize + JsonSchema + Targeted + Send + 'static;
     type Output: Serialize + JsonSchema + Send + 'static;

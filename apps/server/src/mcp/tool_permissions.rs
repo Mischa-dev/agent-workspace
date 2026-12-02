@@ -20,24 +20,23 @@ use crate::policy::Permission::{
 };
 
 pub(super) const TOOL_PERMISSIONS: &[(&str, Option<Permission>)] = &[
-    ("project_members", Some(MembersView)),
+    ("space_member_list", Some(MembersView)),
     ("conversation_list", None),
-    ("conversation_open", None),
-    ("conversation_read", None),
+    ("conversation_get", None),
     ("conversation_start", Some(ChannelsCreate)),
-    ("file_read", None),
+    ("file_get", None),
     ("agent_list", None),
     ("inbox_list", None),
     ("session_bind", None),
     // Custom fields (AWD-89): reading them is seeing tasks; defining them
     // is the workflow's permission. Values are set through task_update.
-    ("thing_open", None),
+    ("thing_get", None),
     ("whiteboard_list", None),
-    ("whiteboard_read", None),
+    ("whiteboard_get", None),
     ("whiteboard_render", None),
     ("whiteboard_trash_empty", Some(WhiteboardsEdit)),
     ("task_from_template", Some(TasksCreate)),
-    ("project_export", Some(TasksView)),
+    ("space_export", Some(TasksView)),
     ("ai_suggestions_list", Some(TasksView)),
     ("ai_suggestion_decide", Some(TasksEdit)),
     ("ai_analyze", Some(TasksEdit)),
@@ -102,10 +101,10 @@ mod tests {
     #[test]
     fn viewers_keep_the_read_tools_they_had() {
         let viewer = PermissionSet::built_in(MembershipRole::Viewer);
-        let need = super::needs("project_export").expect("listed");
+        let need = super::needs("space_export").expect("listed");
         assert!(
             need.is_none_or(|need| viewer.contains(need)),
-            "project_export"
+            "space_export"
         );
     }
 }

@@ -166,17 +166,19 @@ tool_op!(PageCreate {
     permission: Some(crate::ops::Perm::PagesSuggest),
     idempotency: Dispatcher,
     audited: true,
+    left_out: ["pageId", "expectedVersion", "restoreVersion", "archived"],
     title: "Create page",
     description: "Make a page: what's true now for a space (or, with projectId \"workspace\", \
         the whole workspace), in Markdown. With skillDescription it is a skill, loaded with \
-        skill_get when that line says it applies. A line `[label](/path \"embed\")` shows the \
+        skill_get when that line says it applies. folderId makes it in a folder of the space's Docs \
+        tree. A line `[label](/path \"embed\")` shows the \
         thing at that address live. fromTemplateId starts it from a template.",
     emits: ["page.updated"],
     input: memory_tools::PageWriteArguments,
-    output: memory_tools::PageValue,
+    output: memory_tools::PageSaved,
     run: |call, input| {
         names_existing(input.page_id.is_some(), true, "pageId")?;
-        run_tool!(call, anchored, memory_tools::page_write, input)
+        run_tool!(call, anchored, memory_tools::page_write, input).map(Into::into)
     }
 });
 
@@ -187,17 +189,20 @@ tool_op!(PageUpdate {
     permission: Some(crate::ops::Perm::PagesSuggest),
     idempotency: Dispatcher,
     audited: true,
+    left_out: ["folderId"],
+    requires: ["pageId"],
     title: "Update page",
     description: "Change a page: new Markdown (replacing the text; every earlier version is \
         kept and restoreVersion brings one back), its title, guide, template or skill line, or \
         archive or restore it. Pass expectedVersion. With only the right to suggest on pages, \
-        the change is kept as a suggestion (the answer says so).",
+        the change is kept as a suggestion (the answer says so). Answers with the new version, \
+        not the text.",
     emits: ["page.updated"],
     input: memory_tools::PageWriteArguments,
-    output: memory_tools::PageValue,
+    output: memory_tools::PageSaved,
     run: |call, input| {
         names_existing(input.page_id.is_some(), false, "pageId")?;
-        run_tool!(call, memory_tools::page_write, input)
+        run_tool!(call, memory_tools::page_write, input).map(Into::into)
     }
 });
 

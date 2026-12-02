@@ -198,7 +198,7 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
         history_before,
         "the list still says what changed"
     );
-    let shown = call("history_show", json!({"thing": page, "version": 1})).await;
+    let shown = call("history_get", json!({"thing": page, "version": 1})).await;
     assert_eq!(
         shown["value"]["content"]["body"], "Paint it red.",
         "{shown}"

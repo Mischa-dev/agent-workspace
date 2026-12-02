@@ -141,7 +141,7 @@ struct SpacePages {
     pages: Vec<Value>,
 }
 
-/// The spaces the caller works in (as `project_list` lists them, without
+/// The spaces the caller works in (as the briefing's spaces are, without
 /// the Messages space), each with its pages as `page_list` lists them. A
 /// space whose pages are off or hidden to the caller is left out.
 async fn spaces_with_pages(
@@ -149,20 +149,25 @@ async fn spaces_with_pages(
     principal: &McpPrincipal,
     edge: &Edge,
 ) -> Vec<SpacePages> {
-    let Ok(spaces) = value_of(state, principal, edge, "project_list", json!({})).await else {
+    let super::common::ToolResult::Ok { value: spaces } = super::briefing::projects_list(
+        state,
+        principal,
+        super::briefing::ProjectsListArguments {
+            include_archived: None,
+        },
+    )
+    .await
+    else {
         return Vec::new();
     };
     let mut found = Vec::new();
-    for space in spaces["projects"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|space| space["messagesSpace"] != true)
+    for space in spaces
+        .projects
+        .iter()
+        .filter(|space| !space.messages_space)
         .take(MAX_SPACES)
     {
-        let Some(id) = space["id"].as_str() else {
-            continue;
-        };
+        let id = space.id.as_str();
         if let Ok(pages) = value_of(
             state,
             principal,
@@ -173,7 +178,7 @@ async fn spaces_with_pages(
         .await
         {
             found.push(SpacePages {
-                space_name: space["name"].as_str().unwrap_or_default().to_owned(),
+                space_name: space.name.clone(),
                 pages: pages["pages"].as_array().cloned().unwrap_or_default(),
             });
         }

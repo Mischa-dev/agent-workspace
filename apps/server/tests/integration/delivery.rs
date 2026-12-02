@@ -1104,7 +1104,7 @@ async fn a_client_id_comes_back_and_a_file_link_follows_access() {
     assert_eq!(payload["clientMessageId"], "rook-say-1", "{payload}");
 
     // What someone wrote is marked as content, with its author.
-    let (_, read) = tool("conversation_read", json!({"conversationId": ops})).await;
+    let (_, read) = tool("conversation_get", json!({"conversationId": ops})).await;
     let messages = read["value"]["messages"].as_array().expect("messages");
     assert!(
         messages.iter().all(|item| item["trust"] == "content"),

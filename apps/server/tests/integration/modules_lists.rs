@@ -118,7 +118,7 @@ async fn account_lists_leave_out_a_workspace_where_their_module_is_off() {
         }
     };
     // Everything on: both workspaces' projects, tasks and agents.
-    let listed = each(&call("project_list").await["value"]["projects"], "name");
+    let listed = each(&call("space_list").await["value"]["projects"], "name");
     assert!(
         listed.contains(&"A work".to_owned()) && listed.contains(&"B work".to_owned()),
         "{listed:?}"
@@ -144,7 +144,7 @@ async fn account_lists_leave_out_a_workspace_where_their_module_is_off() {
         json!({"switches": {"projects": false, "tasks": false, "agents": false}}),
     )
     .await;
-    let listed = each(&call("project_list").await["value"]["projects"], "name");
+    let listed = each(&call("space_list").await["value"]["projects"], "name");
     assert!(!listed.contains(&"A work".to_owned()), "{listed:?}");
     assert!(listed.contains(&"B work".to_owned()), "{listed:?}");
     let mine = each(

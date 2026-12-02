@@ -48,12 +48,17 @@ pub(super) struct AgentListArguments {
     pub include_disabled: Option<bool>,
     /// How many (default 50, at most 100).
     pub limit: Option<u16>,
+    /// nextCursor from the previous page.
+    pub cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct AgentListValue {
     pub agents: Vec<AgentLine>,
+    /// Pass it as cursor for the rest; missing when this is the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -196,6 +201,9 @@ pub(super) async fn agent_list(
     if !(1..=MAX_AGENTS).contains(&limit) {
         return ToolResult::invalid("limit", "Use a limit from 1 to 100.");
     }
+    let Some(paging) = super::common::Paging::from(arguments.cursor.as_deref(), limit) else {
+        return ToolResult::invalid("cursor", super::common::CURSOR_MESSAGE);
+    };
     let query = arguments.query.unwrap_or_default();
     if query.chars().count() > 120 {
         return ToolResult::invalid("query", "Use a shorter search.");
@@ -254,18 +262,23 @@ pub(super) async fn agent_list(
             WHERE $4 OR agent.status = 'active'
             ORDER BY (agent.status = 'active') DESC, agent.last_used_at DESC NULLS LAST,
                      lower(agent.name), agent.actor_id
-            LIMIT $5
+            LIMIT $5 OFFSET $6
             "#,
         )
         .bind(&projects)
         .bind(principal.actor_id)
         .bind(&query)
         .bind(include_disabled)
-        .bind(limit)
+        .bind(paging.fetch())
+        .bind(paging.offset)
         .fetch_all(crate::db::scoped(&state.pool))
         .await?;
+        let (agents, next_cursor) = paging.page(agents);
         if agents.is_empty() {
-            return Ok(ToolResult::ok(AgentListValue { agents: Vec::new() }));
+            return Ok(ToolResult::ok(AgentListValue {
+                agents: Vec::new(),
+                next_cursor: None,
+            }));
         }
         let actor_ids = agents.iter().map(|agent| agent.actor_id).collect::<Vec<_>>();
 
@@ -441,7 +454,10 @@ pub(super) async fn agent_list(
                 }
             })
             .collect();
-        Ok::<_, AppError>(ToolResult::ok(AgentListValue { agents }))
+        Ok::<_, AppError>(ToolResult::ok(AgentListValue {
+            agents,
+            next_cursor,
+        }))
     }
     .await;
     result.unwrap_or_else(|error| ToolResult::from_error(error, "agent_list"))

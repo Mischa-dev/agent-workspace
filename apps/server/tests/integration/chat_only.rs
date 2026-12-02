@@ -210,7 +210,7 @@ async fn chat_only_workspace(name: &str, with_agent: bool) {
             &world.app,
             &mara.token,
             &mara.session,
-            "conversation_read",
+            "conversation_get",
             json!({ "conversationId": lounge }),
         )
         .await;

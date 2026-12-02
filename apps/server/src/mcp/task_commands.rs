@@ -289,6 +289,76 @@ pub(crate) async fn update(
     written(tasks::task_update(state, &principal, arguments).await)
 }
 
+/// `update`, and when the status asked for is more than one step away
+/// in the space's workflow, the steps between first (AWD-228 3.5), each an
+/// allowed change with its own version check, so the caller makes one call
+/// where it made one per step. Every step keeps the workflow's rules; the
+/// first checks the caller's expectedVersion. Each step, and the change
+/// after them, has a retry key made from the call's, so a retry of the
+/// whole call picks up where the first one stopped.
+pub(crate) async fn update_walking(
+    state: &AppState,
+    ctx: &OpContext,
+    input: &Value,
+) -> Result<TaskWritten, OpError> {
+    use sha2::{Digest, Sha256};
+    let steps = match update(state, ctx, input).await {
+        Err(OpError::Conflict {
+            reason: ConflictReason::Transition,
+            message,
+            current,
+        }) => {
+            let path = current
+                .as_ref()
+                .and_then(|current| current.get("path"))
+                .and_then(Value::as_array)
+                .map(|path| {
+                    path.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            if path.len() < 2 {
+                return Err(OpError::Conflict {
+                    reason: ConflictReason::Transition,
+                    message,
+                    current,
+                });
+            }
+            path
+        }
+        other => return other,
+    };
+    let base = request_id(ctx);
+    let keyed = |step: &str| {
+        let mut step_ctx = ctx.clone();
+        let digest = Sha256::digest(format!("{base}:walk:{step}").as_bytes());
+        step_ctx.request_id = Some(
+            digest
+                .iter()
+                .take(16)
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
+        );
+        step_ctx
+    };
+    let task_id = input.get("taskId").cloned().unwrap_or(Value::Null);
+    let mut version = input.get("expectedVersion").cloned().unwrap_or(Value::Null);
+    for step in &steps[..steps.len() - 1] {
+        let moved = update(
+            state,
+            &keyed(step),
+            &json!({ "taskId": task_id, "expectedVersion": version, "status": step }),
+        )
+        .await?;
+        version = json!(moved.version);
+    }
+    let mut last = input.clone();
+    last["expectedVersion"] = version;
+    update(state, &keyed("arrive"), &last).await
+}
+
 pub(crate) async fn mark_blocked(
     state: &AppState,
     ctx: &OpContext,

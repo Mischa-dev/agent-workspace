@@ -825,7 +825,7 @@ async fn create_task(
     };
     if let Some(message) = details.from_message_id.as_deref() {
         const MESSAGE: &str = "That message wasn't found in this space, or you can't read it. Pass a message id \
-             from conversation_read in the same space.";
+             from conversation_get in the same space.";
         let linked = match super::common::parse_id(message) {
             Some(message) => {
                 crate::conversations::system_entries::task_made_from_message(

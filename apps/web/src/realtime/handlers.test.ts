@@ -196,7 +196,7 @@ describe('per-event handlers', () => {
   it('built and connected modules refetch the module lists', () => {
     const ids = (type: string) => touchesFor(event(type, {}), cacheContext(new QueryClient())).map((touch) => touch.id)
     for (const type of ['module.created', 'module.updated', 'module.switched', 'module.removed']) {
-      expect(ids(type)).toEqual(['op:module_list', 'op:module_open'])
+      expect(ids(type)).toEqual(['op:module_list', 'op:module_get'])
     }
     expect(ids('module.connected')).toEqual(['op:module_list', 'op:connected_module_list'])
   })

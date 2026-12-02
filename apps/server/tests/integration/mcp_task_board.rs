@@ -251,29 +251,29 @@ async fn task_list_filters_count_and_stay_inside_reachable_projects() {
         async move { tool(app, &mara_token, &mara_session, name, arguments).await }
     };
     for (project, name) in [("ALPHA", "mobile"), ("BETA", "Mobile"), ("ALPHA", "Old")] {
-        let label = call("label_create", json!({"projectId": project, "name": name})).await;
+        let label = call("label_create", json!({"spaceId": project, "name": name})).await;
         assert_eq!(label["outcome"], "ok", "{label}");
     }
     let mut created = Vec::new();
     for arguments in [
-        json!({"projectId": "ALPHA", "title": "Crash on launch", "priority": "urgent", "type": "Bug", "labels": ["mobile"]}),
-        json!({"projectId": "ALPHA", "title": "Polish", "priority": "low"}),
-        json!({"projectId": "ALPHA", "title": "Old idea"}),
-        json!({"projectId": "BETA", "title": "Beta crash", "priority": "urgent", "labels": ["Mobile"]}),
+        json!({"spaceId": "ALPHA", "title": "Crash on launch", "priority": "urgent", "type": "Bug", "labels": ["mobile"]}),
+        json!({"spaceId": "ALPHA", "title": "Polish", "priority": "low"}),
+        json!({"spaceId": "ALPHA", "title": "Old idea"}),
+        json!({"spaceId": "BETA", "title": "Beta crash", "priority": "urgent", "labels": ["Mobile"]}),
     ] {
         let task = call("task_create", arguments).await;
         assert_eq!(task["outcome"], "ok", "{task}");
-        created.push(id(&task["value"]["workItemId"]));
+        created.push(id(&task["value"]["taskId"]));
     }
     let by_mara = as_mara(
         "task_create",
-        json!({"projectId": "ALPHA", "title": "Mara's", "priority": "medium"}),
+        json!({"spaceId": "ALPHA", "title": "Mara's", "priority": "medium"}),
     )
     .await;
     assert_eq!(by_mara["value"]["key"], "ALPHA-4", "{by_mara}");
     let archived_label = call(
         "label_update",
-        json!({"projectId": "ALPHA", "label": "Old", "archived": true}),
+        json!({"spaceId": "ALPHA", "label": "Old", "archived": true}),
     )
     .await;
     assert_eq!(archived_label["outcome"], "ok", "{archived_label}");
@@ -311,7 +311,7 @@ async fn task_list_filters_count_and_stay_inside_reachable_projects() {
     assert!(!everything.contains(&"ALPHA-3".to_owned()), "{baseline}");
 
     // Several projects at once, by key, with a count across all pages.
-    let urgent = list(json!({"projectIds": ["ALPHA", "BETA"], "priority": "urgent"})).await;
+    let urgent = list(json!({"spaceIds": ["ALPHA", "BETA"], "priority": "urgent"})).await;
     assert_eq!(keys(&urgent["tasks"]), ["ALPHA-1", "BETA-1"], "{urgent}");
     assert_eq!(urgent["total"], 2);
     assert_eq!(
@@ -333,11 +333,7 @@ async fn task_list_filters_count_and_stay_inside_reachable_projects() {
     assert_refused(&unknown, "labels", "nope");
     assert!(!message(&unknown).contains("ALPHA"), "{unknown}");
     assert_refused(
-        &call(
-            "task_list",
-            json!({"projectId": "ALPHA", "labels": ["old"]}),
-        )
-        .await,
+        &call("task_list", json!({"spaceId": "ALPHA", "labels": ["old"]})).await,
         "labels",
         "archived",
     );
@@ -433,7 +429,7 @@ async fn task_list_filters_count_and_stay_inside_reachable_projects() {
     let mut cursor = Value::Null;
     let mut first_cursor = None;
     loop {
-        let mut arguments = json!({"projectIds": ["ALPHA", "BETA"], "limit": 1});
+        let mut arguments = json!({"spaceIds": ["ALPHA", "BETA"], "limit": 1});
         if !cursor.is_null() {
             arguments["cursor"] = cursor.clone();
         }
@@ -457,7 +453,7 @@ async fn task_list_filters_count_and_stay_inside_reachable_projects() {
     assert_refused(
         &call(
             "task_list",
-            json!({"projectIds": ["ALPHA", "BETA"], "limit": 1, "priority": "low", "cursor": first_cursor}),
+            json!({"spaceIds": ["ALPHA", "BETA"], "limit": 1, "priority": "low", "cursor": first_cursor}),
         )
         .await,
         "cursor",
@@ -467,7 +463,7 @@ async fn task_list_filters_count_and_stay_inside_reachable_projects() {
     assert_refused(
         &call(
             "task_list",
-            json!({"projectIds": ["ALPHA", "BETA"], "limit": 1, "cursor": "1"}),
+            json!({"spaceIds": ["ALPHA", "BETA"], "limit": 1, "cursor": "1"}),
         )
         .await,
         "cursor",
@@ -487,15 +483,15 @@ async fn task_list_filters_count_and_stay_inside_reachable_projects() {
     assert_refused(
         &call(
             "task_list",
-            json!({"projectId": "ALPHA", "projectIds": ["BETA"]}),
+            json!({"spaceId": "ALPHA", "spaceIds": ["BETA"]}),
         )
         .await,
-        "projectIds",
+        "spaceIds",
         "not both",
     );
     assert_refused(
-        &call("task_list", json!({"projectIds": []})).await,
-        "projectIds",
+        &call("task_list", json!({"spaceIds": []})).await,
+        "spaceIds",
         "1 to 50",
     );
     assert_refused(
@@ -507,14 +503,10 @@ async fn task_list_filters_count_and_stay_inside_reachable_projects() {
     // Mara reaches ALPHA only: naming BETA, by key or ID, is not found, and
     // her lists and counts never include it.
     for beta_reference in [json!("BETA"), json!(beta)] {
-        let refused = as_mara(
-            "task_list",
-            json!({"projectIds": ["ALPHA", beta_reference]}),
-        )
-        .await;
+        let refused = as_mara("task_list", json!({"spaceIds": ["ALPHA", beta_reference]})).await;
         assert_eq!(refused["outcome"], "not_found", "{refused}");
     }
-    let refused = as_mara("task_list", json!({"projectIds": ["ALPHA", "BETA"]})).await;
+    let refused = as_mara("task_list", json!({"spaceIds": ["ALPHA", "BETA"]})).await;
     assert!(message(&refused).contains("BETA"), "{refused}");
     let hers = as_mara("task_list", json!({})).await;
     assert_eq!(hers["value"]["total"], 3, "{hers}");
@@ -531,7 +523,7 @@ async fn task_list_filters_count_and_stay_inside_reachable_projects() {
     // Names are lowercased by the database on both sides of the match. Rust
     // lowercases a final capital sigma to ς, the database to σ, so a name
     // lowercased in Rust would match no task.
-    let road = call("label_create", json!({"projectId": "BETA", "name": "ΟΔΟΣ"})).await;
+    let road = call("label_create", json!({"spaceId": "BETA", "name": "ΟΔΟΣ"})).await;
     assert_eq!(road["outcome"], "ok", "{road}");
     let tagged = call(
         "task_update",
@@ -558,7 +550,7 @@ async fn task_list_takes_several_values_and_reads_views_as_the_list_does() {
         async move { tool(app, &codex, &session, name, arguments).await }
     };
     for name in ["api", "web"] {
-        let label = call("label_create", json!({"projectId": "VIEWS", "name": name})).await;
+        let label = call("label_create", json!({"spaceId": "VIEWS", "name": name})).await;
         assert_eq!(label["outcome"], "ok", "{label}");
     }
     for arguments in [
@@ -568,7 +560,7 @@ async fn task_list_takes_several_values_and_reads_views_as_the_list_does() {
         json!({"title": "Four", "status": "Done", "priority": "low"}),
     ] {
         let mut arguments = arguments;
-        arguments["projectId"] = json!("VIEWS");
+        arguments["spaceId"] = json!("VIEWS");
         let task = call("task_create", arguments).await;
         assert_eq!(task["outcome"], "ok", "{task}");
     }
@@ -576,7 +568,7 @@ async fn task_list_takes_several_values_and_reads_views_as_the_list_does() {
         let call = &call;
         async move {
             let mut arguments = arguments;
-            arguments["projectId"] = json!("VIEWS");
+            arguments["spaceId"] = json!("VIEWS");
             let listed = call("task_list", arguments.clone()).await;
             assert_eq!(listed["outcome"], "ok", "{arguments}: {listed}");
             let mut found = keys(&listed["value"]["tasks"]);
@@ -647,7 +639,7 @@ async fn task_list_takes_several_values_and_reads_views_as_the_list_does() {
         let call = &call;
         async move {
             let mut arguments = arguments;
-            arguments["projectId"] = json!("VIEWS");
+            arguments["spaceId"] = json!("VIEWS");
             call("task_list", arguments).await
         }
     };
@@ -699,7 +691,7 @@ async fn task_list_takes_several_values_and_reads_views_as_the_list_does() {
     let mut cursor = Value::Null;
     loop {
         let mut arguments =
-            json!({"projectId": "VIEWS", "status": ["Ready", "In Progress", "Review"], "limit": 1});
+            json!({"spaceId": "VIEWS", "status": ["Ready", "In Progress", "Review"], "limit": 1});
         if !cursor.is_null() {
             arguments["cursor"] = cursor.clone();
         }
@@ -715,7 +707,7 @@ async fn task_list_takes_several_values_and_reads_views_as_the_list_does() {
     assert_eq!(paged, ["VIEWS-1", "VIEWS-2", "VIEWS-3"]);
     let first = call(
         "task_list",
-        json!({"projectId": "VIEWS", "status": ["Ready", "In Progress"], "limit": 1}),
+        json!({"spaceId": "VIEWS", "status": ["Ready", "In Progress"], "limit": 1}),
     )
     .await;
     assert_refused(
@@ -829,7 +821,7 @@ async fn task_reorder_places_tasks_beside_neighbours_and_rebalances() {
         ("OTHER", "Elsewhere"),
         ("NEW", "Already here"),
     ] {
-        let created = call("task_create", json!({"projectId": project, "title": title})).await;
+        let created = call("task_create", json!({"spaceId": project, "title": title})).await;
         assert_eq!(created["outcome"], "ok", "{created}");
     }
     let mut tasks = Vec::new();
@@ -849,11 +841,7 @@ async fn task_reorder_places_tasks_beside_neighbours_and_rebalances() {
     let column = || {
         let call = &call;
         async move {
-            let listed = call(
-                "task_list",
-                json!({"projectId": "ORD", "status": "Backlog"}),
-            )
-            .await;
+            let listed = call("task_list", json!({"spaceId": "ORD", "status": "Backlog"})).await;
             assert_eq!(listed["outcome"], "ok", "{listed}");
             keys(&listed["value"]["tasks"])
         }
@@ -1064,11 +1052,7 @@ async fn task_reorder_places_tasks_beside_neighbours_and_rebalances() {
     assert_eq!(column().await, ["ORD-1", "ORD-3", "ORD-2"]);
 
     // A moved task's old key places the task where it went.
-    let moved = call(
-        "task_move",
-        json!({"taskId": "ORD-2", "toProjectId": "NEW"}),
-    )
-    .await;
+    let moved = call("task_move", json!({"taskId": "ORD-2", "toSpaceId": "NEW"})).await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
     let new_key = moved["value"]["moved"][0]["to"]
         .as_str()
@@ -1118,10 +1102,10 @@ async fn task_link_repositories_pull_requests_and_threads() {
     };
     let created = call(
         "task_create",
-        json!({"projectId": "REPO", "title": "Offline mode"}),
+        json!({"spaceId": "REPO", "title": "Offline mode"}),
     )
     .await;
-    let task = id(&created["value"]["workItemId"]);
+    let task = id(&created["value"]["taskId"]);
     let link = |extra: Value| {
         let mut arguments = json!({"taskId": "REPO-1"});
         for (key, value) in extra.as_object().expect("object") {
@@ -1313,7 +1297,7 @@ async fn task_link_repositories_pull_requests_and_threads() {
     // Pages: a stale version is refused only when something would change.
     let page = call(
         "page_create",
-        json!({"projectId": "REPO", "title": "Offline notes", "body": "Plan."}),
+        json!({"spaceId": "REPO", "title": "Offline notes", "body": "Plan."}),
     )
     .await;
     let page_id = page["value"]["id"].as_str().expect("page").to_owned();
@@ -1348,7 +1332,7 @@ async fn task_link_repositories_pull_requests_and_threads() {
     // and a thread in a channel the caller isn't in stays out of reach.
     let mut threads = Vec::new();
     for name in ["design", "secret"] {
-        let channel = call("channel_create", json!({"projectId": "REPO", "name": name})).await;
+        let channel = call("channel_create", json!({"spaceId": "REPO", "name": name})).await;
         let channel_id = channel["value"]["id"].as_str().expect("channel").to_owned();
         let sent = call(
             "message_send",
@@ -1580,7 +1564,7 @@ async fn a_project_scoped_credential_never_learns_ids_beyond_its_project() {
             &codex,
             &session,
             "task_create",
-            json!({"projectId": project, "title": "Start"}),
+            json!({"spaceId": project, "title": "Start"}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -1606,11 +1590,11 @@ async fn a_project_scoped_credential_never_learns_ids_beyond_its_project() {
         async move { tool(app, &scoped, &session, name, arguments).await }
     };
 
-    let own = call("task_list", json!({"projectIds": ["HOME"]})).await;
+    let own = call("task_list", json!({"spaceIds": ["HOME"]})).await;
     assert_eq!(own["outcome"], "ok", "{own}");
     assert_eq!(keys(&own["value"]["tasks"]), ["HOME-1"]);
 
-    let listed = call("task_list", json!({"projectIds": ["HOME", "SECRET"]})).await;
+    let listed = call("task_list", json!({"spaceIds": ["HOME", "SECRET"]})).await;
     let reordered = call(
         "task_reorder",
         json!({"taskIds": ["HOME-1"], "beforeTaskId": "SECRET-1"}),
@@ -1652,7 +1636,7 @@ async fn a_project_scoped_credential_never_reads_forwards_from_beyond_its_projec
             &codex,
             &session,
             "channel_create",
-            json!({"projectId": project, "name": "general"}),
+            json!({"spaceId": project, "name": "general"}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -1698,7 +1682,7 @@ async fn a_project_scoped_credential_never_reads_forwards_from_beyond_its_projec
         app,
         &scoped,
         &scoped_session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": channels[0]}),
     )
     .await;
@@ -1739,7 +1723,7 @@ async fn a_claim_waits_behind_a_write_to_its_column() {
         &mara_token,
         &mara_session,
         "task_create",
-        json!({"projectId": "WORK", "title": "Claim me"}),
+        json!({"spaceId": "WORK", "title": "Claim me"}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
@@ -1832,7 +1816,7 @@ async fn a_project_scoped_credential_copies_templates_only_from_its_project() {
             &session,
             "page_create",
             json!({
-                "projectId": project,
+                "spaceId": project,
                 "title": format!("{project} template"),
                 "body": format!("{project} body"),
                 "isTemplate": true,
@@ -1863,7 +1847,7 @@ async fn a_project_scoped_credential_copies_templates_only_from_its_project() {
         &scoped_session,
         "page_create",
         json!({
-            "projectId": "HOME",
+            "spaceId": "HOME",
             "fromTemplateId": templates[0],
             "clientRequestId": "from-home",
         }),
@@ -1877,7 +1861,7 @@ async fn a_project_scoped_credential_copies_templates_only_from_its_project() {
         &scoped_session,
         "page_create",
         json!({
-            "projectId": "HOME",
+            "spaceId": "HOME",
             "fromTemplateId": templates[1],
             "clientRequestId": "from-secret",
         }),
@@ -1907,7 +1891,7 @@ async fn a_project_scoped_credential_lists_drafts_only_from_its_project() {
             &codex,
             &session,
             "channel_create",
-            json!({"projectId": project, "name": "general"}),
+            json!({"spaceId": project, "name": "general"}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");

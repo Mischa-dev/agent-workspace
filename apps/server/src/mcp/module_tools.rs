@@ -1,5 +1,5 @@
 //! AWD-75: module_list, which modules are on in a workspace and what each
-//! does; and thing_open, any thing with its links read both ways (the
+//! does; and thing_get, any thing with its links read both ways (the
 //! shared contract's "describe").
 
 use rmcp::schemars;
@@ -56,7 +56,7 @@ pub(crate) struct ModuleListValue {
     pub preset: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<ModuleDetail>,
-    /// Built modules (M1.6) here: open one with module_open.
+    /// Built modules (M1.6) here: open one with module_get.
     pub built: Vec<BuiltModuleSummary>,
 }
 
@@ -111,7 +111,7 @@ fn record_in_link(value: &str) -> Option<Uuid> {
         .and_then(|id| id.parse::<Uuid>().ok())
 }
 
-pub(crate) async fn thing_open(
+pub(crate) async fn thing_get(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: ThingOpenArguments,
@@ -186,7 +186,7 @@ pub(crate) async fn thing_open(
         Ok::<_, AppError>(ToolResult::ok(ThingOpenValue { thing, links }))
     }
     .await;
-    result.unwrap_or_else(|error| ToolResult::from_error(error, "thing_open"))
+    result.unwrap_or_else(|error| ToolResult::from_error(error, "thing_get"))
 }
 
 // ---------------------------------------------------------------------------

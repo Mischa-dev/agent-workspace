@@ -1,5 +1,5 @@
 //! Built modules as operations (M1.6): `module_create`, `module_update`,
-//! `module_open`, `module_part_link`, `module_part_unlink`, `module_set`
+//! `module_get`, `module_part_link`, `module_part_unlink`, `module_set`
 //! (switch on or off), `module_archive` and `module_restore`. Building
 //! needs `modules.build`; switching, archiving and restoring
 //! `modules.manage`. Both are permissions of K1's catalogue, which any role
@@ -647,7 +647,7 @@ impl Operation for ModuleCreate {
     }
 }
 
-// -------------------------------------------------------------- module_open
+// -------------------------------------------------------------- module_get
 
 pub struct ModuleOpen;
 
@@ -665,7 +665,7 @@ impl Targeted for ModuleIdInput {
 }
 
 impl Operation for ModuleOpen {
-    const NAME: &'static str = "module_open";
+    const NAME: &'static str = "module_get";
     const KIND: OpKind = OpKind::Describe;
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = None;
@@ -691,7 +691,7 @@ pub struct ModuleUpdate;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModuleUpdateInput {
     pub module_id: IdRef,
-    /// The revision you read (module_open); a newer one is a conflict.
+    /// The revision you read (module_get); a newer one is a conflict.
     pub expected_revision: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -723,7 +723,7 @@ fn revision_conflict(current: i64) -> OpError {
             current_version: current,
         },
         message: format!(
-            "The module changed first (now revision {current}). Read it again (module_open), \
+            "The module changed first (now revision {current}). Read it again (module_get), \
              then retry with expectedRevision {current}."
         )
         .into(),

@@ -44,7 +44,7 @@ type Summary = OpOutput<'module_list'>['built'][number]
 function read<N extends OpName>(name: N, input: OpInput<N>, workspaceId: string) {
   return { queryKey: opKey(name, input, workspaceId), queryFn: (): Promise<OpOutput<N>> => callOp(name, input, { workspaceId }) }
 }
-type Opened = OpOutput<'module_open'>
+type Opened = OpOutput<'module_get'>
 
 /** A key from a name: lowercase letters, digits and underscores, starting with a letter. */
 function keyFrom(name: string) {
@@ -67,7 +67,7 @@ export function BuiltModules({ canBuild, projects, workspaceId }: { canBuild: bo
   }
   const toggle = useOp('module_set', {
     workspaceId,
-    invalidates: ['module_list', 'module_open'],
+    invalidates: ['module_list', 'module_get'],
     onSuccess: (module) => {
       settle()
       showToast({
@@ -79,7 +79,7 @@ export function BuiltModules({ canBuild, projects, workspaceId }: { canBuild: bo
   })
   const archive = useOp('module_archive', {
     workspaceId,
-    invalidates: ['module_list', 'module_open'],
+    invalidates: ['module_list', 'module_get'],
     onSuccess: (module) => {
       setArchiving(null)
       settle()
@@ -169,7 +169,7 @@ export function BuiltModules({ canBuild, projects, workspaceId }: { canBuild: bo
           onSaved={() => {
             setBuilding(null)
             settle()
-            void invalidateOps(queryClient, ['module_list', 'module_open'], workspaceId)
+            void invalidateOps(queryClient, ['module_list', 'module_get'], workspaceId)
           }}
           projects={projects.filter((project) => project.organizationId === workspaceId && !project.archivedAt)}
           workspaceId={workspaceId}
@@ -224,7 +224,7 @@ export function ModuleBuilder({
   projects: Project[]
   workspaceId: string
 }) {
-  const opened = useQuery({ ...read('module_open', { moduleId: moduleId ?? '' }, workspaceId), enabled: moduleId !== null })
+  const opened = useQuery({ ...read('module_get', { moduleId: moduleId ?? '' }, workspaceId), enabled: moduleId !== null })
   if (moduleId && opened.isPending) {
     return (
       <Dialog onClose={onClose} open title="Edit module">

@@ -694,13 +694,13 @@ async fn build_workspace(
 
     call(
         "label_create",
-        json!({"projectId": "WORK", "name": format!("Launch{m}")}),
+        json!({"spaceId": "WORK", "name": format!("Launch{m}")}),
     )
     .await;
     call(
         "field_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": format!("Risk{m}"),
             "type": "single_choice",
             "options": [{"name": format!("High{m}")}],
@@ -709,7 +709,7 @@ async fn build_workspace(
     .await;
     call(
         "field_create",
-        json!({"projectId": "WORK", "name": format!("Owner{m}"), "type": "person"}),
+        json!({"spaceId": "WORK", "name": format!("Owner{m}"), "type": "person"}),
     )
     .await;
     let mut task_fields = serde_json::Map::new();
@@ -718,7 +718,7 @@ async fn build_workspace(
     call(
         "task_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "title": format!("Launch plan{m}"),
             "description": format!("Ship the launch{m}"),
             "assignee": "@rook",
@@ -751,7 +751,7 @@ async fn build_workspace(
     let subtask = task_number(2).await;
     let comment = call(
         "task_comment_create",
-        json!({"workItemId": "WORK-1", "update": format!("Launch comment{m}"), "clientRequestId": "comment-1"}),
+        json!({"taskId": "WORK-1", "update": format!("Launch comment{m}"), "clientRequestId": "comment-1"}),
     )
     .await;
     let comment = Uuid::parse_str(&string_at(&comment, "/value/activityId")).expect("comment id");
@@ -763,12 +763,12 @@ async fn build_workspace(
     .await;
     call(
         "milestone_create",
-        json!({"projectId": "WORK", "name": format!("Launch milestone{m}"), "addTasks": ["WORK-1"]}),
+        json!({"spaceId": "WORK", "name": format!("Launch milestone{m}"), "addTasks": ["WORK-1"]}),
     )
     .await;
     let page = call(
         "page_create",
-        json!({"projectId": "WORK", "title": format!("Launch page{m}"), "body": format!("Launch notes{m}")}),
+        json!({"spaceId": "WORK", "title": format!("Launch page{m}"), "body": format!("Launch notes{m}")}),
     )
     .await;
     let page = string_at(&page, "/value/id");
@@ -799,7 +799,7 @@ async fn build_workspace(
     let collection = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": format!("Playtests{m}"),
             "description": format!("What players found{m}"),
             "titleName": format!("Finding{m}"),
@@ -838,7 +838,7 @@ async fn build_workspace(
     let written = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": collection,
             "records": [{"title": format!("Crash on level 2{m}"), "fields": record_values}],
             "clientRequestId": "record-1",
@@ -849,7 +849,7 @@ async fn build_workspace(
     call(
         "record_update_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": collection,
             "records": [{"record": "#1", "title": format!("Crash on level 3{m}")}],
             "clientRequestId": "record-2",
@@ -950,7 +950,7 @@ async fn build_workspace(
     let sheet = call(
         "sheet_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": format!("Budget{m}"),
             "description": format!("What it costs{m}"),
             "cells": [
@@ -1001,7 +1001,7 @@ async fn build_workspace(
     let thread = string_at(&thread, "/value/id");
     call(
         "decision_record",
-        json!({"projectId": "WORK", "title": format!("Launch decision{m}"), "conversationId": channel}),
+        json!({"spaceId": "WORK", "title": format!("Launch decision{m}"), "conversationId": channel}),
     )
     .await;
     call(
@@ -1068,7 +1068,7 @@ async fn build_workspace(
     // whatever the other cases do to the launch page (C1.9).
     let undo_page = call(
         "page_create",
-        json!({"projectId": project, "title": format!("Undo notes{m}"), "body": "One"}),
+        json!({"spaceId": project, "title": format!("Undo notes{m}"), "body": "One"}),
     )
     .await;
     let undo_page = string_at(&undo_page, "/value/id");
@@ -1141,7 +1141,7 @@ async fn build_workspace(
     .await;
     assert_eq!(recurring["outcome"], "ok", "{label} recurring: {recurring}");
     let project_template = post(
-        format!("/api/v2/w/{organization}/ops/project_template_create"),
+        format!("/api/v2/w/{organization}/ops/space_template_create"),
         "project-template-1",
         json!({"projectId": project, "name": format!("Launch setup{m}"), "description": format!("Launch defaults{m}")}),
     )

@@ -34,6 +34,8 @@ mod awd220_catch_up;
 mod awd220_task_queue;
 mod awd220_working_notes;
 mod awd227_agent_experience;
+mod awd228_agent_entry;
+mod awd234_token_cost;
 mod awd53_attribution;
 mod awd53_discussion;
 mod awd53_live_pages;

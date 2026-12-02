@@ -242,7 +242,7 @@ impl Operation for ActivityList {
     const TITLE: &'static str = "List activity";
     const DESCRIPTION: &'static str = "What happened to a thing, newest first: each change \
         with who made it, the app they used, who asked for it and the keys of what changed. \
-        No content: open the thing for that, or history_show for an older version.";
+        No content: open the thing for that, or history_get for an older version.";
 
     type Input = ActivityListInput;
     type Output = ActivityListOutput;

@@ -73,7 +73,7 @@ async fn skills_are_offered_only_where_the_agent_works_and_only_while_they_are_s
     assert_eq!(skills[0]["name"], "deploying-the-web-app");
     assert_eq!(skills[0]["description"], "Use when deploying the web app.");
 
-    let opened = call("project_get", json!({"projectId": "WORK"})).await;
+    let opened = call("space_overview_get", json!({"projectId": "WORK"})).await;
     assert_eq!(
         opened["value"]["skills"][0]["name"],
         "deploying-the-web-app"

@@ -197,7 +197,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &codex,
         &session,
         "label_create",
-        json!({"projectId": "WORK", "name": "  Bug "}),
+        json!({"spaceId": "WORK", "name": "  Bug "}),
     )
     .await;
     assert_eq!(bug["outcome"], "ok", "{bug}");
@@ -212,7 +212,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &codex,
         &session,
         "label_create",
-        json!({"projectId": "WORK", "name": "bug", "color": "red"}),
+        json!({"spaceId": "WORK", "name": "bug", "color": "red"}),
     )
     .await;
     assert_eq!(again["outcome"], "ok", "{again}");
@@ -232,7 +232,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &codex,
         &session,
         "label_create",
-        json!({"projectId": "SECRET", "name": "Launch codename"}),
+        json!({"spaceId": "SECRET", "name": "Launch codename"}),
     )
     .await;
     assert_eq!(secret["outcome"], "ok", "{secret}");
@@ -247,7 +247,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_create",
-        json!({"projectId": "WORK", "name": "Mobile", "color": "blue", "description": "Phone apps"}),
+        json!({"spaceId": "WORK", "name": "Mobile", "color": "blue", "description": "Phone apps"}),
     )
     .await;
     assert_eq!(mobile["outcome"], "ok", "{mobile}");
@@ -257,7 +257,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_create",
-        json!({"projectId": work, "name": "Design", "color": "#ABC"}),
+        json!({"spaceId": work, "name": "Design", "color": "#ABC"}),
     )
     .await;
     assert_eq!(design["value"]["label"]["color"], "#aabbcc", "{design}");
@@ -266,7 +266,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_create",
-        json!({"projectId": "WORK", "name": "Odd", "color": "chartreuse"}),
+        json!({"spaceId": "WORK", "name": "Odd", "color": "chartreuse"}),
     )
     .await;
     assert_eq!(bad_color["outcome"], "invalid_request", "{bad_color}");
@@ -279,7 +279,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Mobile", "description": "Phone\u{2028}apps"}),
+        json!({"spaceId": "WORK", "label": "Mobile", "description": "Phone\u{2028}apps"}),
     )
     .await;
     assert_eq!(two_lines["outcome"], "invalid_request", "{two_lines}");
@@ -302,7 +302,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_create",
-        json!({"projectId": "WORK", "name": Uuid::now_v7().to_string()}),
+        json!({"spaceId": "WORK", "name": Uuid::now_v7().to_string()}),
     )
     .await;
     assert_eq!(id_shaped["field"], "name", "{id_shaped}");
@@ -311,7 +311,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Bug"}),
+        json!({"spaceId": "WORK", "label": "Bug"}),
     )
     .await;
     assert_eq!(nothing["outcome"], "invalid_request", "{nothing}");
@@ -323,7 +323,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &vic_token,
         &vic_session,
         "label_create",
-        json!({"projectId": "WORK", "name": "Viewer label"}),
+        json!({"spaceId": "WORK", "name": "Viewer label"}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -332,7 +332,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &vic_token,
         &vic_session,
         "label_list",
-        json!({"projectId": "WORK"}),
+        json!({"spaceId": "WORK"}),
     )
     .await;
     assert_eq!(seen["outcome"], "ok", "{seen}");
@@ -347,7 +347,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &reader,
         &reader_session,
         "label_create",
-        json!({"projectId": "WORK", "name": "Read only"}),
+        json!({"spaceId": "WORK", "name": "Read only"}),
     )
     .await;
     assert_eq!(read_only["outcome"], "permission_denied", "{read_only}");
@@ -364,7 +364,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_list",
-        json!({"projectId": secret_project}),
+        json!({"spaceId": secret_project}),
     )
     .await;
     assert_eq!(forbidden["outcome"], "not_found", "{forbidden}");
@@ -373,7 +373,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_update",
-        json!({"projectId": "WORK", "label": secret_label, "name": "Leaked"}),
+        json!({"spaceId": "WORK", "label": secret_label, "name": "Leaked"}),
     )
     .await;
     assert_eq!(leaked["outcome"], "not_found", "{leaked}");
@@ -383,7 +383,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &codex,
         &session,
         "label_list",
-        json!({"projectId": "SECRET"}),
+        json!({"spaceId": "SECRET"}),
     )
     .await;
     assert_eq!(names(&untouched["value"]["labels"]), ["Launch codename"]);
@@ -396,7 +396,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Mobile", "name": "BUG"}),
+        json!({"spaceId": "WORK", "label": "Mobile", "name": "BUG"}),
     )
     .await;
     assert_eq!(clash["outcome"], "conflict", "{clash}");
@@ -406,7 +406,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Mobile", "name": "Phone", "expectedVersion": 5}),
+        json!({"spaceId": "WORK", "label": "Mobile", "name": "Phone", "expectedVersion": 5}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
@@ -417,7 +417,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_update",
-        json!({"projectId": "WORK", "label": "mobile", "name": "MOBILE", "expectedVersion": 1}),
+        json!({"spaceId": "WORK", "label": "mobile", "name": "MOBILE", "expectedVersion": 1}),
     )
     .await;
     assert_eq!(recased["outcome"], "ok", "{recased}");
@@ -429,7 +429,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &mara_token,
         &mara_session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Mobile", "color": "#0090FF", "expectedVersion": 1}),
+        json!({"spaceId": "WORK", "label": "Mobile", "color": "#0090FF", "expectedVersion": 1}),
     )
     .await;
     assert_eq!(same["outcome"], "ok", "{same}");
@@ -442,7 +442,7 @@ async fn labels_belong_to_one_project_and_only_members_change_them() {
         &codex,
         &session,
         "label_list",
-        json!({"projectId": space}),
+        json!({"spaceId": space}),
     )
     .await;
     assert_ne!(direct["outcome"], "ok", "{direct}");
@@ -484,7 +484,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
             &codex,
             &session,
             "label_create",
-            json!({"projectId": "WORK", "name": name}),
+            json!({"spaceId": "WORK", "name": name}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -501,10 +501,10 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "task_create",
-        json!({"projectId": "WORK", "title": "Crash on launch"}),
+        json!({"spaceId": "WORK", "title": "Crash on launch"}),
     )
     .await;
-    let task = id(first["value"]["workItemId"].as_str().expect("task"));
+    let task = id(first["value"]["taskId"].as_str().expect("task"));
     let second = tool(
         app,
         &codex,
@@ -513,7 +513,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         json!({"parentId": "WORK-1", "title": "Reproduce it"}),
     )
     .await;
-    let subtask = id(second["value"]["workItemId"].as_str().expect("subtask"));
+    let subtask = id(second["value"]["taskId"].as_str().expect("subtask"));
 
     // Two labels in one change: one version bump, one activity that names
     // the labels by ID.
@@ -577,7 +577,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "task_list",
-        json!({"projectId": "WORK", "sort": "number"}),
+        json!({"spaceId": "WORK", "sort": "number"}),
     )
     .await;
     assert_eq!(
@@ -588,8 +588,8 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         app,
         &codex,
         &session,
-        "project_get",
-        json!({"projectId": "WORK"}),
+        "space_overview_get",
+        json!({"spaceId": "WORK"}),
     )
     .await;
     assert_eq!(names(&overview["value"]["labels"]), ["Bug", "Mobile"]);
@@ -639,7 +639,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Mobile", "archived": true}),
+        json!({"spaceId": "WORK", "label": "Mobile", "archived": true}),
     )
     .await;
     assert_eq!(archived["outcome"], "ok", "{archived}");
@@ -667,8 +667,8 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         app,
         &codex,
         &session,
-        "project_get",
-        json!({"projectId": "WORK"}),
+        "space_overview_get",
+        json!({"spaceId": "WORK"}),
     )
     .await;
     assert_eq!(names(&overview["value"]["labels"]), ["Bug"]);
@@ -677,7 +677,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "label_list",
-        json!({"projectId": "WORK"}),
+        json!({"spaceId": "WORK"}),
     )
     .await;
     assert_eq!(names(&active["value"]["labels"]), ["Bug"]);
@@ -686,7 +686,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "label_list",
-        json!({"projectId": "WORK", "includeArchived": true}),
+        json!({"spaceId": "WORK", "includeArchived": true}),
     )
     .await;
     assert_eq!(names(&all["value"]["labels"]), ["Bug", "Mobile"]);
@@ -700,7 +700,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "label_create",
-        json!({"projectId": "WORK", "name": "mobile"}),
+        json!({"spaceId": "WORK", "name": "mobile"}),
     )
     .await;
     assert_eq!(reused["outcome"], "conflict", "{reused}");
@@ -731,7 +731,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Mobile", "archived": false}),
+        json!({"spaceId": "WORK", "label": "Mobile", "archived": false}),
     )
     .await;
     assert_eq!(restored["outcome"], "ok", "{restored}");
@@ -753,7 +753,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Mobile", "archived": true}),
+        json!({"spaceId": "WORK", "label": "Mobile", "archived": true}),
     )
     .await;
     assert_eq!(archived["outcome"], "ok", "{archived}");
@@ -762,7 +762,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Bug", "name": "mobile"}),
+        json!({"spaceId": "WORK", "label": "Bug", "name": "mobile"}),
     )
     .await;
     assert_eq!(renamed["outcome"], "ok", "{renamed}");
@@ -771,7 +771,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "label_update",
-        json!({"projectId": "WORK", "label": label_ids["Mobile"], "archived": false}),
+        json!({"spaceId": "WORK", "label": label_ids["Mobile"], "archived": false}),
     )
     .await;
     assert_eq!(clash["outcome"], "conflict", "{clash}");
@@ -786,7 +786,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Mobile", "archived": false}),
+        json!({"spaceId": "WORK", "label": "Mobile", "archived": false}),
     )
     .await;
     assert_eq!(clash["outcome"], "conflict", "{clash}");
@@ -799,7 +799,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
         &codex,
         &session,
         "label_update",
-        json!({"projectId": "WORK", "label": "Mobile", "archived": false, "name": "Mobile app"}),
+        json!({"spaceId": "WORK", "label": "Mobile", "archived": false, "name": "Mobile app"}),
     )
     .await;
     assert_eq!(restored["outcome"], "ok", "{restored}");
@@ -831,7 +831,7 @@ async fn labels_on_tasks_show_everywhere_and_archiving_hides_them_until_restored
             &codex,
             &session,
             "label_create",
-            json!({"projectId": "WORK", "name": name}),
+            json!({"spaceId": "WORK", "name": name}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -902,19 +902,19 @@ async fn moving_a_task_carries_its_labels() {
             result
         }
     };
-    write(json!({"projectId": "WORK", "name": "Bug", "color": "red"})).await;
-    let mobile = write(json!({"projectId": "WORK", "name": "Mobile", "color": "teal"})).await;
-    write(json!({"projectId": "WORK", "name": "Design"})).await;
-    write(json!({"projectId": "OTHER", "name": "bug", "color": "blue"})).await;
-    write(json!({"projectId": "OTHER", "name": "Design"})).await;
-    write(json!({"projectId": "OTHER", "label": "Design", "archived": true})).await;
+    write(json!({"spaceId": "WORK", "name": "Bug", "color": "red"})).await;
+    let mobile = write(json!({"spaceId": "WORK", "name": "Mobile", "color": "teal"})).await;
+    write(json!({"spaceId": "WORK", "name": "Design"})).await;
+    write(json!({"spaceId": "OTHER", "name": "bug", "color": "blue"})).await;
+    write(json!({"spaceId": "OTHER", "name": "Design"})).await;
+    write(json!({"spaceId": "OTHER", "label": "Design", "archived": true})).await;
     for title in ["Offline mode", "Mockups"] {
         let created = tool(
             app,
             &codex,
             &session,
             "task_create",
-            json!({"projectId": "WORK", "title": title}),
+            json!({"spaceId": "WORK", "title": title}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -944,7 +944,7 @@ async fn moving_a_task_carries_its_labels() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "WORK-1", "toProjectId": "OTHER"}),
+        json!({"taskId": "WORK-1", "toSpaceId": "OTHER"}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
@@ -964,7 +964,7 @@ async fn moving_a_task_carries_its_labels() {
         &codex,
         &session,
         "label_list",
-        json!({"projectId": "OTHER"}),
+        json!({"spaceId": "OTHER"}),
     )
     .await;
     let lines = labels["value"]["labels"].as_array().expect("labels");
@@ -992,7 +992,7 @@ async fn moving_a_task_carries_its_labels() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "WORK-2", "toProjectId": "OTHER"}),
+        json!({"taskId": "WORK-2", "toSpaceId": "OTHER"}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");

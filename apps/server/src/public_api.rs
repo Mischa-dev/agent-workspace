@@ -142,11 +142,27 @@ async fn call(
     } else {
         serde_json::from_slice::<Value>(body).map_err(|_| AppError::Invalid("JSON body"))?
     };
+    // AWD-228: from agents' words into the tool's own.
+    let mut arguments = arguments;
+    if let Err(inside) = mcp::vocabulary::incoming(tool, &mut arguments) {
+        return Ok((
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({
+                "outcome": "invalid_request",
+                "field": inside.say,
+                "message": inside.message(),
+                "retryCategory": "fix_input",
+            })),
+        )
+            .into_response());
+    }
     match mcp::call_tool_direct(state, principal, tool, arguments).await {
         Ok(mut result) => {
             let status = status_for(&result);
-            // Every time in an answer is written one way.
+            // Every time in an answer is written one way, and every name in
+            // agents' words.
             mcp::times::as_rfc3339(&mut result);
+            mcp::vocabulary::outgoing(&mut result);
             Ok((status, Json(result)).into_response())
         }
         // As a tool call to that name is answered: with the names near it.

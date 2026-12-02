@@ -192,6 +192,7 @@ pub struct BudgetSetInput {
     /// reported_cost_micros, reported_tokens, or another counted meter
     /// budget_list names.
     pub meter: String,
+    /// How long each window lasts: minute, hour, day or month.
     pub period: BudgetPeriod,
     /// Past this, you are told once a period.
     #[serde(default, skip_serializing_if = "Option::is_none")]

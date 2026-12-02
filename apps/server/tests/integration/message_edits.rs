@@ -686,7 +686,7 @@ async fn removed_message_text_vanishes_everywhere() {
             app,
             token,
             session,
-            "conversation_read",
+            "conversation_get",
             json!({"conversationId": general}),
         )
         .await;
@@ -707,7 +707,7 @@ async fn removed_message_text_vanishes_everywhere() {
             app,
             token,
             session,
-            "conversation_read",
+            "conversation_get",
             json!({"conversationId": general, "aroundMessageId": link}),
         )
         .await;
@@ -717,7 +717,7 @@ async fn removed_message_text_vanishes_everywhere() {
             app,
             token,
             session,
-            "conversation_open",
+            "conversation_get",
             json!({"conversationId": general}),
         )
         .await;
@@ -1481,7 +1481,7 @@ async fn only_authors_edit_and_owners_or_admins_remove() {
     assert_eq!(stale["outcome"], "conflict", "{stale}");
     assert_eq!(
         stale["message"],
-        "This message was edited since you read it (now revision 2). Read it again with conversation_read, then retry."
+        "This message was edited since you read it (now revision 2). Read it again with conversation_get, then retry."
     );
     let same = mara_call(
         "message_update",
@@ -2055,7 +2055,7 @@ async fn edits_and_removals_never_widen_visibility() {
     let bob_session = initialize(app, &bob_token).await.expect("Bob MCP");
     let link = format!("http://127.0.0.1:3100/messages/{group}#message-{message}");
     for (name, arguments) in [
-        ("conversation_read", json!({"conversationId": group})),
+        ("conversation_get", json!({"conversationId": group})),
         ("message_history", json!({"messageId": message})),
         ("message_history", json!({"messageId": link})),
         (

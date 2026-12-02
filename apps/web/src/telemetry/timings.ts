@@ -6,7 +6,7 @@
 import { apiUrl } from '../api/client'
 
 /** What is timed; the server drops any other name. */
-export type TimingName = 'conversation_open' | 'message_send' | 'inbox_open' | 'search_results'
+export type TimingName = 'conversation_get' | 'message_send' | 'inbox_open' | 'search_results'
 
 const ENDPOINT = '/api/v1/client-timings'
 const FLUSH_MS = 15_000

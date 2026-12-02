@@ -62,7 +62,7 @@ try {
   const workItems = Array.isArray(workItemsResponse.json?.items) ? workItemsResponse.json.items : []
 
   const endpoints = []
-  endpoints.push(await measureEndpoint('project_list', '/api/v1/projects?limit=100', READ_BUDGET_MS))
+  endpoints.push(await measureEndpoint('space_list', '/api/v1/projects?limit=100', READ_BUDGET_MS))
   endpoints.push(await measureEndpoint('project_read', `/api/v1/projects/${projectId}`, READ_BUDGET_MS))
   endpoints.push(await measureEndpoint('conversation_sidebar', `/api/v1/projects/${projectId}/conversation-sidebar`, READ_BUDGET_MS))
   endpoints.push(await measureEndpoint('work_item_list', `/api/v1/projects/${projectId}/work-items?limit=50`, READ_BUDGET_MS))

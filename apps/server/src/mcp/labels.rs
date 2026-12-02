@@ -29,7 +29,7 @@ use crate::{
 };
 
 const MESSAGES_SPACE_MESSAGE: &str =
-    "The Messages space has no tasks, so it has no labels. Pick a project with project_list.";
+    "The Messages space has no tasks, so it has no labels. Pick a project with space_list.";
 const NAME_MESSAGE: &str =
     "Give the label a name of 1 to 50 characters on one line, that isn't an ID.";
 const COLOR_MESSAGE: &str = "Use a color like #3b82f6, or one of: red, orange, yellow, green, teal, blue, purple, pink, gray.";

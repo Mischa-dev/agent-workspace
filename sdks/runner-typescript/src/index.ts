@@ -151,7 +151,7 @@ function toolPayload(result: unknown): unknown {
 
 export type InboxItem = {
   requestId: string
-  projectId: string
+  spaceId: string
   conversationId: string
   conversationKind: string
   conversationName: string

@@ -695,7 +695,7 @@ async fn every_edge_runs_the_same_operation() {
         &session,
         json!({
             "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-            "params": { "name": "project_get", "arguments": { "projectId": "EDG" } }
+            "params": { "name": "space_overview_get", "arguments": { "projectId": "EDG" } }
         }),
     )
     .await;
@@ -711,7 +711,7 @@ async fn every_edge_runs_the_same_operation() {
         &session,
         json!({
             "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-            "params": { "name": "project_get", "arguments": { "projectId": "EDG" } }
+            "params": { "name": "space_overview_get", "arguments": { "projectId": "EDG" } }
         }),
     )
     .await;

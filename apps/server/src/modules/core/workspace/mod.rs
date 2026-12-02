@@ -69,7 +69,7 @@ impl CoreModule for Module {
         // Its project templates and model lists are too, but only while
         // Projects or Runs is on for the workspace.
         module.filter(ModuleFilter::HomeFor(&[
-            "project_template_update",
+            "space_template_update",
             "model_catalog_set",
         ]));
     }

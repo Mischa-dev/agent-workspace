@@ -114,7 +114,7 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
     let codex = connect_app(&app, &browser, "Codex", "full").await;
     let session = initialize(&app, &codex).await.expect("Codex MCP");
 
-    let projects = tool(&app, &codex, &session, "project_list", json!({})).await;
+    let projects = tool(&app, &codex, &session, "space_list", json!({})).await;
     let names = projects["value"]["projects"]
         .as_array()
         .expect("projects")
@@ -138,7 +138,7 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
         &app,
         &codex,
         &session,
-        "conversation_open",
+        "conversation_get",
         json!({"conversationId": private_dm}),
     )
     .await;
@@ -377,7 +377,7 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
         &session,
         "task_create",
         json!({
-            "projectId": project_id,
+            "spaceId": project_id,
             "title": "Ship the zeppelin",
             "description": "Steps:\n- inflate\n- launch",
             "clientRequestId": "task-1"
@@ -385,7 +385,7 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
-    let task_id = created["value"]["workItemId"]
+    let task_id = created["value"]["taskId"]
         .as_str()
         .expect("task")
         .to_owned();
@@ -410,8 +410,8 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
         &app,
         &codex,
         &session,
-        "project_get",
-        json!({"projectId": project_id}),
+        "space_overview_get",
+        json!({"spaceId": project_id}),
     )
     .await;
     assert_eq!(unclaimed["outcome"], "ok", "{unclaimed}");
@@ -459,7 +459,7 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
         &codex,
         &session,
         "page_create",
-        json!({"projectId": project_id, "title": "Theming", "body": "Use tokens.", "isGuide": true}),
+        json!({"spaceId": project_id, "title": "Theming", "body": "Use tokens.", "isGuide": true}),
     )
     .await;
     assert_eq!(page["outcome"], "ok", "{page}");
@@ -496,8 +496,8 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
         &app,
         &codex,
         &session,
-        "project_get",
-        json!({"projectId": project_id}),
+        "space_overview_get",
+        json!({"spaceId": project_id}),
     )
     .await;
     assert_eq!(
@@ -534,7 +534,7 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
         &codex,
         &session,
         "page_create",
-        json!({"projectId": side["id"], "title": "Side notes", "body": "Elsewhere."}),
+        json!({"spaceId": side["id"], "title": "Side notes", "body": "Elsewhere."}),
     )
     .await;
     assert_eq!(side_page["outcome"], "ok", "{side_page}");
@@ -652,8 +652,8 @@ async fn recording_a_decision_again_records_it_once() {
         &token,
         &session,
         "decision_record",
-        json!({"projectId": work, "title": "Ship on Fridays", "clientRequestId": key}),
-        json!({"projectId": work, "title": "Never ship on Fridays", "clientRequestId": key}),
+        json!({"spaceId": work, "title": "Ship on Fridays", "clientRequestId": key}),
+        json!({"spaceId": work, "title": "Never ship on Fridays", "clientRequestId": key}),
         "SELECT count(*) FROM project_decisions",
     )
     .await;

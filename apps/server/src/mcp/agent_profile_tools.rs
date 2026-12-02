@@ -38,7 +38,9 @@ pub(crate) struct AgentProfileWriteArguments {
     pub name: Option<String>,
     /// The @handle people tag it by: lower case letters, digits, - and _.
     pub handle: Option<String>,
+    /// Its picture or emoji, shown beside its name.
     pub avatar: Option<String>,
+    /// Its accent color.
     pub color: Option<String>,
     pub description: Option<String>,
     /// The harness it runs on, by kind; an empty string goes back to the
@@ -46,7 +48,9 @@ pub(crate) struct AgentProfileWriteArguments {
     pub harness: Option<String>,
     /// Model settings its runs take, such as {"reasoning": "high"}.
     pub run_defaults: Option<Map<String, Value>>,
+    /// What it should always do, given to each of its runs.
     pub instructions: Option<String>,
+    /// The tools its runs may use, by name.
     pub allowed_tools: Option<Vec<String>>,
     /// An environment of the project (environment_list), by ID; an empty
     /// string clears it.

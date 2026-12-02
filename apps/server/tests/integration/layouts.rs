@@ -404,7 +404,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         app,
         &app_token,
         &session,
-        "project_get",
+        "space_overview_get",
         json!({"projectId": work}),
     )
     .await;
