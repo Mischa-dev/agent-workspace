@@ -397,7 +397,7 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
     )
     .await;
     assert_eq!(created_work_item["outcome"], "ok");
-    let external_work_item_id = created_work_item["value"]["workItemId"]
+    let external_work_item_id = created_work_item["value"]["taskId"]
         .as_str()
         .expect("created Work Item id")
         .parse::<Uuid>()
