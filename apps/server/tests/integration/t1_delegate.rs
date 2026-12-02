@@ -46,12 +46,12 @@ async fn people_and_agents_hold_either_role_and_launches_hand_tasks_over() {
     };
     let made = as_app(
         "task_create",
-        json!({"projectId": "WORK", "title": "Ship notes", "clientRequestId": "t-1"}),
+        json!({"spaceId": "WORK", "title": "Ship notes", "clientRequestId": "t-1"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
     let key = made["value"]["key"].as_str().expect("key").to_owned();
-    let task = Uuid::parse_str(made["value"]["workItemId"].as_str().expect("id")).expect("id");
+    let task = Uuid::parse_str(made["value"]["taskId"].as_str().expect("id")).expect("id");
     let version = |body: &Value| body["value"]["version"].as_i64().expect("version");
 
     // A person assigned, an agent delegated; then the other way round.

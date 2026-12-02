@@ -193,7 +193,7 @@ async fn opens(world: &Workspace, who: &str, space: &str, kind: &str, id: &str) 
         }
         "whiteboard" => {
             if world.agents.contains_key(who) {
-                op(world, who, "whiteboard_read", json!({"whiteboardId": id})).await
+                op(world, who, "whiteboard_get", json!({"whiteboardId": id})).await
             } else {
                 // A person reads a board through its own route.
                 let browser = if who == "owner" {
@@ -611,10 +611,10 @@ async fn a_restricted_folder_hides_what_it_holds_from_everyone_not_named() {
         assert_ne!(said["outcome"], "ok", "{said}");
     }
     // An agent opening it as a thing by id alone gets nothing either.
-    let thing = op(&world, "wren", "thing_open", json!({"id": docs.page})).await;
+    let thing = op(&world, "wren", "thing_get", json!({"id": docs.page})).await;
     assert_ne!(thing["outcome"], "ok", "{thing}");
     assert!(!thing.to_string().contains("Quasar"), "{thing}");
-    let thing = op(&world, "rook", "thing_open", json!({"id": docs.page})).await;
+    let thing = op(&world, "rook", "thing_get", json!({"id": docs.page})).await;
     assert_eq!(thing["outcome"], "ok", "{thing}");
     // The named still search it.
     let found = op(

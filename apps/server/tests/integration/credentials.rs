@@ -349,7 +349,7 @@ async fn an_exchanged_token_keeps_its_secrets_scope_and_reach() {
     };
     let opens = |space: &str| json!({"spaceId": space});
     let writes =
-        |key: &str| json!({"projectId": work, "title": "From a token", "clientRequestId": key});
+        |key: &str| json!({"spaceId": work, "title": "From a token", "clientRequestId": key});
 
     let read_only = token_of(
         "lena-read",
@@ -357,7 +357,7 @@ async fn an_exchanged_token_keeps_its_secrets_scope_and_reach() {
     )
     .await;
     assert_eq!(
-        call(&read_only, "space_open", opens(&work)).await["outcome"],
+        call(&read_only, "space_get", opens(&work)).await["outcome"],
         "ok"
     );
     let refused = call(&read_only, "task_create", writes("read-only")).await;
@@ -369,7 +369,7 @@ async fn an_exchanged_token_keeps_its_secrets_scope_and_reach() {
     let in_space = token_of("lena-space", json!({"name": "space", "space": work})).await;
     let wrote = call(&in_space, "task_create", writes("in-space")).await;
     assert_eq!(wrote["outcome"], "ok", "{wrote}");
-    let outside = call(&in_space, "space_open", opens(&other)).await;
+    let outside = call(&in_space, "space_get", opens(&other)).await;
     assert_ne!(
         outside["outcome"], "ok",
         "a space token left its space: {outside}"
@@ -380,7 +380,7 @@ async fn an_exchanged_token_keeps_its_secrets_scope_and_reach() {
         json!({"name": "account", "space": work, "reach": "account"}),
     )
     .await;
-    let reached = call(&everywhere, "space_open", opens(&other)).await;
+    let reached = call(&everywhere, "space_get", opens(&other)).await;
     assert_eq!(
         reached["outcome"], "ok",
         "an account token's other space: {reached}"

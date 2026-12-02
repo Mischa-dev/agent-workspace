@@ -12,7 +12,7 @@
   "tools": {
     "whiteboard_list": "query",
     "whiteboard_template_list": "query",
-    "whiteboard_read": "describe",
+    "whiteboard_get": "describe",
     "whiteboard_render": "describe",
     "whiteboard_create": "create",
     "whiteboard_update_elements": "change",

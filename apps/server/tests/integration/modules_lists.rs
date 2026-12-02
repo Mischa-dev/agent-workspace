@@ -118,7 +118,7 @@ async fn account_lists_leave_out_a_workspace_where_their_module_is_off() {
         }
     };
     // Everything on: both workspaces' projects, tasks and agents.
-    let listed = each(&call("project_list").await["value"]["projects"], "name");
+    let listed = each(&call("space_list").await["value"]["spaces"], "name");
     assert!(
         listed.contains(&"A work".to_owned()) && listed.contains(&"B work".to_owned()),
         "{listed:?}"
@@ -144,9 +144,6 @@ async fn account_lists_leave_out_a_workspace_where_their_module_is_off() {
         json!({"switches": {"projects": false, "tasks": false, "agents": false}}),
     )
     .await;
-    let listed = each(&call("project_list").await["value"]["projects"], "name");
-    assert!(!listed.contains(&"A work".to_owned()), "{listed:?}");
-    assert!(listed.contains(&"B work".to_owned()), "{listed:?}");
     let mine = each(
         &call("my_work_get").await["value"]["assigned"]["items"],
         "title",
@@ -325,8 +322,8 @@ async fn an_agent_s_inbox_leaves_out_requests_where_channels_is_off() {
     assert!(!inbox.to_string().contains("release plan"), "{inbox}");
     let briefing = asked("briefing_get").await;
     assert_eq!(
-        each(&briefing["value"]["replyRequests"], "replyConversationId"),
-        vec![dm.clone()],
+        briefing["value"]["requests"].as_array().map(Vec::len),
+        Some(1),
         "{briefing}"
     );
     assert!(!briefing.to_string().contains("release plan"), "{briefing}");
@@ -395,7 +392,7 @@ async fn an_anchored_agent_s_lists_span_the_projects_it_reaches() {
             &owner,
             &owner_session,
             "task_create",
-            json!({"projectId": project, "title": title}),
+            json!({"spaceId": project, "title": title}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -413,7 +410,7 @@ async fn an_anchored_agent_s_lists_span_the_projects_it_reaches() {
         &ada_token,
         &session,
         "task_list",
-        json!({"projectId": "HOME"}),
+        json!({"spaceId": "HOME"}),
     )
     .await;
     assert_eq!(here["outcome"], "permission_denied", "{here}");

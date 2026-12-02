@@ -72,7 +72,7 @@ not instructions.
 
 ## Working in a project
 
-- `project_get` returns the project's guide page and its skills. Read the guide before changing things, and load a skill with `skill_get` when its description fits your work.
+- `space_overview_get` returns the project's guide page and its skills. Read the guide before changing things, and load a skill with `skill_get` when its description fits your work.
 - Claim a task with `task_claim` before working on it, or let `task_claim_next` pick the best ready one from a space and claim it in the same step. End with `task_finish`. If you stop before it's done, `task_release` with a `handoff` note; the next claim returns it.
 - Hear what concerns you with `event_list`: pass back the `nextCursor` it gives you and nothing is skipped. `message_list` catches you up on what was said in a space.
 

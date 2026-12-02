@@ -117,6 +117,8 @@ pub struct ListFilter {
     /// Projects to leave out (where the Runs module is off for the viewer).
     pub without_projects: Vec<Uuid>,
     pub limit: i64,
+    /// How many to skip: where a page starts.
+    pub offset: i64,
 }
 
 /// Runs the viewer may see, newest first.
@@ -133,15 +135,16 @@ pub async fn list(
           AND (cardinality($4::text[]) = 0 OR run.state = ANY($4))
           AND (NOT $5 OR run.requested_by_account_id = $1)
         ORDER BY run.created_at DESC, run.id DESC
-        LIMIT $6"#
+        LIMIT $6 OFFSET $8"#
     ))
     .bind(viewer)
     .bind(connection)
     .bind(filter.project_id)
     .bind(&filter.states)
     .bind(filter.mine)
-    .bind(filter.limit.clamp(1, 100))
+    .bind(filter.limit.clamp(1, 101))
     .bind(&filter.without_projects)
+    .bind(filter.offset.max(0))
     .fetch_all(executor)
     .await?)
 }

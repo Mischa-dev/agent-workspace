@@ -12,7 +12,7 @@ const answers = (op: string, workspaceId: string | null): Touch => (workspaceId 
 
 const builtChanged: Handler = (event) => {
   const workspaceId = payloadId(event, 'workspaceId', 'workspace_id')
-  return [answers('module_list', workspaceId), answers('module_open', workspaceId)]
+  return [answers('module_list', workspaceId), answers('module_get', workspaceId)]
 }
 
 const connectedChanged: Handler = (event) => {

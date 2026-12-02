@@ -825,7 +825,7 @@ async fn create_task(
     };
     if let Some(message) = details.from_message_id.as_deref() {
         const MESSAGE: &str = "That message wasn't found in this space, or you can't read it. Pass a message id \
-             from conversation_read in the same space.";
+             from conversation_get in the same space.";
         let linked = match super::common::parse_id(message) {
             Some(message) => {
                 crate::conversations::system_entries::task_made_from_message(
@@ -861,12 +861,15 @@ async fn create_task(
     Ok(result)
 }
 
+/// `walk`: when the status asked for is more than one step away, move
+/// through the steps between in the same call (see `walk_between`).
 pub async fn set_status(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: SetStatusArguments,
+    walk: bool,
 ) -> WriteResult {
-    match set_status_inner(state, principal, arguments).await {
+    match set_status_inner(state, principal, arguments, walk).await {
         Ok(result) => result,
         Err(error) => command_error("work_item_set_status", error),
     }
@@ -876,6 +879,7 @@ async fn set_status_inner(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: SetStatusArguments,
+    walk: bool,
 ) -> Result<WriteResult, AppError> {
     let Some(work_item_id) = parse_id(&arguments.work_item_id) else {
         return Ok(WriteResult::invalid("workItemId", TASK_ID_MESSAGE));
@@ -915,29 +919,33 @@ async fn set_status_inner(
         Ok(status) => status.id,
         Err(message) => return Ok(WriteResult::invalid("status", message)),
     };
-    let outcome = update_work_item_by_id(
+    let actor = mcp_actor(principal, key.as_str().to_owned());
+    let mut outcome = update_work_item_by_id(
         &mut transaction,
-        &mcp_actor(principal, key.as_str().to_owned()),
+        &actor,
         work_item_id,
-        UpdateWorkItemCommand {
-            field_values: None,
-            expected_version: arguments.expected_version,
-            title: None,
-            description: None,
-            type_id: None,
-            status_id: Some(status_id),
-            priority: None,
-            assignee_actor_id: None,
-            parent_work_item_id: None,
-            board_placement: None,
-            labels: None,
-            fields: Default::default(),
-            summary: "Task status updated",
-            audit_action: "work_item.mcp_status_updated",
-            audit_version_metadata: AuditVersionMetadata::Include,
-        },
+        status_command(arguments.expected_version, status_id),
     )
     .await?;
+    if walk
+        && let Some(version) = walk_between(
+            &mut transaction,
+            principal,
+            &actor,
+            work_item_id,
+            &outcome,
+            arguments.expected_version,
+        )
+        .await?
+    {
+        outcome = update_work_item_by_id(
+            &mut transaction,
+            &actor,
+            work_item_id,
+            status_command(version, status_id),
+        )
+        .await?;
+    }
     finish_update_outcome(
         transaction,
         state,
@@ -952,12 +960,80 @@ async fn set_status_inner(
     .await
 }
 
+/// A change of status alone, at `expected_version`.
+fn status_command<'a>(expected_version: i64, status_id: Uuid) -> UpdateWorkItemCommand<'a> {
+    UpdateWorkItemCommand {
+        field_values: None,
+        expected_version,
+        title: None,
+        description: None,
+        type_id: None,
+        status_id: Some(status_id),
+        priority: None,
+        assignee_actor_id: None,
+        parent_work_item_id: None,
+        board_placement: None,
+        labels: None,
+        fields: Default::default(),
+        summary: "Task status updated",
+        audit_action: "work_item.mcp_status_updated",
+        audit_version_metadata: AuditVersionMetadata::Include,
+    }
+}
+
+/// When `outcome` refused a status more than one step away, moves the task
+/// through the statuses between, by the workflow's shortest path (AWD-228
+/// 3.5): each step an allowed change with its own activity, all in the
+/// call's transaction. Returns the task's version after them, for the
+/// caller to make its whole change once more; None when there is no way
+/// through, and the refusal stands. Whatever refuses after this (the last
+/// step, a placement, a field) drops the transaction, so the task never
+/// stops part way, and the call keeps its one clientRequestId receipt.
+async fn walk_between(
+    transaction: &mut Transaction<'_, Postgres>,
+    principal: &McpPrincipal,
+    actor: &CommandActor,
+    work_item_id: Uuid,
+    outcome: &UpdateWorkItemOutcome,
+    expected_version: i64,
+) -> Result<Option<i64>, AppError> {
+    let UpdateWorkItemOutcome::InvalidTransition {
+        current_status_id,
+        requested_status_id,
+    } = outcome
+    else {
+        return Ok(None);
+    };
+    let workflow = Workflow::load(transaction, principal.project_id).await?;
+    let Some(path) = workflow
+        .shortest_path(*current_status_id, *requested_status_id)
+        .filter(|path| path.len() >= 2)
+    else {
+        return Ok(None);
+    };
+    let mut version = expected_version;
+    for &step in &path[..path.len() - 1] {
+        match update_work_item_by_id(
+            transaction,
+            actor,
+            work_item_id,
+            status_command(version, step),
+        )
+        .await?
+        {
+            UpdateWorkItemOutcome::Applied { version: moved, .. } => version = moved,
+            _ => return Ok(None),
+        }
+    }
+    Ok(Some(version))
+}
+
 pub async fn update_work_item(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: UpdateWorkItemArguments,
 ) -> WriteResult {
-    match update_work_item_inner(state, principal, arguments, None).await {
+    match update_work_item_inner(state, principal, arguments, None, false).await {
         Ok(result) => result,
         Err(error) => command_error("work_item_update", error),
     }
@@ -970,8 +1046,9 @@ pub async fn update_work_item_and_status(
     principal: &McpPrincipal,
     arguments: UpdateWorkItemArguments,
     status: String,
+    walk: bool,
 ) -> WriteResult {
-    match update_work_item_inner(state, principal, arguments, Some(status)).await {
+    match update_work_item_inner(state, principal, arguments, Some(status), walk).await {
         Ok(result) => result,
         Err(error) => command_error("work_item_update", error),
     }
@@ -982,6 +1059,7 @@ async fn update_work_item_inner(
     principal: &McpPrincipal,
     mut arguments: UpdateWorkItemArguments,
     status: Option<String>,
+    walk: bool,
 ) -> Result<WriteResult, AppError> {
     let Some(work_item_id) = parse_id(&arguments.work_item_id) else {
         return Ok(WriteResult::invalid("workItemId", TASK_ID_MESSAGE));
@@ -1269,44 +1347,60 @@ async fn update_work_item_inner(
         None => None,
     };
     let labels_touched = !add.is_empty() || !remove.is_empty();
-    let outcome = update_work_item_by_id(
-        &mut transaction,
-        &mcp_actor(principal, key.as_str().to_owned()),
-        work_item_id,
-        UpdateWorkItemCommand {
-            field_values: field_values.as_ref(),
-            expected_version: arguments.expected_version,
-            title: arguments.title.as_deref(),
-            description: arguments.description.as_deref(),
-            type_id,
-            status_id,
-            priority: arguments.priority.as_deref(),
-            assignee_actor_id: assignee_update,
-            parent_work_item_id: if clear_parent {
-                Some(None)
-            } else {
-                parent_id.map(Some)
-            },
-            board_placement: placement,
-            labels: labels_touched.then_some(LabelDelta {
-                add: &add,
-                remove: &remove,
-            }),
-            fields: TaskFieldChanges {
-                milestone_id,
-                start_date,
-                due_date,
-                estimate,
-                blocked_reason: None,
-                delegate_actor_id: delegate_update,
-                cycle_id,
-            },
-            summary: "Task updated",
-            audit_action: "work_item.mcp_updated",
-            audit_version_metadata: AuditVersionMetadata::Include,
+    let actor = mcp_actor(principal, key.as_str().to_owned());
+    let command = |expected_version: i64| UpdateWorkItemCommand {
+        field_values: field_values.as_ref(),
+        expected_version,
+        title: arguments.title.as_deref(),
+        description: arguments.description.as_deref(),
+        type_id,
+        status_id,
+        priority: arguments.priority.as_deref(),
+        assignee_actor_id: assignee_update,
+        parent_work_item_id: if clear_parent {
+            Some(None)
+        } else {
+            parent_id.map(Some)
         },
+        board_placement: placement,
+        labels: labels_touched.then_some(LabelDelta {
+            add: &add,
+            remove: &remove,
+        }),
+        fields: TaskFieldChanges {
+            milestone_id,
+            start_date,
+            due_date,
+            estimate,
+            blocked_reason: None,
+            delegate_actor_id: delegate_update,
+            cycle_id,
+        },
+        summary: "Task updated",
+        audit_action: "work_item.mcp_updated",
+        audit_version_metadata: AuditVersionMetadata::Include,
+    };
+    let mut outcome = update_work_item_by_id(
+        &mut transaction,
+        &actor,
+        work_item_id,
+        command(arguments.expected_version),
     )
     .await?;
+    if walk
+        && let Some(version) = walk_between(
+            &mut transaction,
+            principal,
+            &actor,
+            work_item_id,
+            &outcome,
+            arguments.expected_version,
+        )
+        .await?
+    {
+        outcome = update_work_item_by_id(&mut transaction, &actor, work_item_id, command(version))
+            .await?;
+    }
     if let UpdateWorkItemOutcome::InvalidPlacement(problem) = &outcome {
         // The task is locked and unchanged, so its status is still the one
         // it had when it was placed.

@@ -34,7 +34,7 @@
     "thing_share_add": "change",
     "thing_share_remove": "change",
     "thing_link_create": "create",
-    "memory_page_open": "query",
+    "memory_page_get": "query",
     "memory_page_set": "change",
     "page_make": "create",
     "page_file_upload": "create",

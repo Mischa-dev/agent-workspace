@@ -546,15 +546,8 @@ async fn quiet_writes_emit_their_events() {
         result
     };
     let project = world.project("LOG").to_owned();
-    let task = call(
-        "task_create",
-        json!({"projectId": project, "title": "Paint"}),
-    )
-    .await;
-    let task = task["value"]["workItemId"]
-        .as_str()
-        .expect("task")
-        .to_owned();
+    let task = call("task_create", json!({"spaceId": project, "title": "Paint"})).await;
+    let task = task["value"]["taskId"].as_str().expect("task").to_owned();
     call(
         "task_comment_create",
         json!({"taskId": task, "text": "secret plan", "clientRequestId": "k3-8-comment"}),
@@ -562,22 +555,22 @@ async fn quiet_writes_emit_their_events() {
     .await;
     call(
         "decision_record",
-        json!({"projectId": project, "title": "Paint it blue", "clientRequestId": "k3-8-decision"}),
+        json!({"spaceId": project, "title": "Paint it blue", "clientRequestId": "k3-8-decision"}),
     )
     .await;
     call(
         "milestone_create",
-        json!({"projectId": project, "name": "Spring"}),
+        json!({"spaceId": project, "name": "Spring"}),
     )
     .await;
     call(
         "label_create",
-        json!({"projectId": project, "name": "Paintwork"}),
+        json!({"spaceId": project, "name": "Paintwork"}),
     )
     .await;
     let channel = call(
         "channel_create",
-        json!({"projectId": project, "name": "paint"}),
+        json!({"spaceId": project, "name": "paint"}),
     )
     .await;
     let channel = channel["value"]["id"].as_str().expect("channel").to_owned();
@@ -693,7 +686,7 @@ async fn the_router_loses_and_repeats_no_delivery() {
         &helper.token,
         &helper.session,
         "automation_create",
-        json!({"projectId": "HOOK", "name": "Router test",
+        json!({"spaceId": "HOOK", "name": "Router test",
                "trigger": {"kind": "message_posted"},
                "actions": [{"kind": "notify", "recipients": "owner", "message": "Heard"}]}),
     )

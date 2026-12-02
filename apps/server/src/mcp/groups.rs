@@ -255,7 +255,7 @@ pub(crate) async fn conversation_members(
                 return Ok(ToolResult::invalid(
                     "remove",
                     format!(
-                        "{who} isn't in this group. Use an actor ID or @handle from conversation_open."
+                        "{who} isn't in this group. Use an actor ID or @handle from conversation_get."
                     ),
                 ));
             }
@@ -336,7 +336,7 @@ pub(crate) async fn conversation_members(
                 current_version, ..
             }) => {
                 return Ok(ToolResult::conflict(format!(
-                    "Someone changed this group first (now version {current_version}). Read it again with conversation_open, then retry."
+                    "Someone changed this group first (now version {current_version}). Read it again with conversation_get, then retry."
                 )));
             }
             Err(error) => return Err(error),

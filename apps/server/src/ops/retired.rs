@@ -20,8 +20,8 @@ const fn retired(name: &'static str, use_instead: &'static [&'static str]) -> Re
 
 /// Every retired name, in the order the operations took them over.
 pub const RETIRED: &[Retired] = &[
-    retired("projects_list", &["project_list"]),
-    retired("project_open", &["project_get"]),
+    retired("projects_list", &["space_list"]),
+    retired("project_open", &["space_overview_get"]),
     retired("task_open", &["task_get"]),
     retired("my_work", &["my_work_get"]),
     retired("dependency_graph", &["dependency_graph_get"]),
@@ -109,7 +109,7 @@ pub const RETIRED: &[Retired] = &[
     ),
     retired(
         "project_template_write",
-        &["project_template_create", "project_template_update"],
+        &["space_template_create", "space_template_update"],
     ),
     retired(
         "layout_preset_write",
@@ -126,6 +126,29 @@ pub const RETIRED: &[Retired] = &[
     retired("usage_windows", &["usage_window_list"]),
     retired("usage_batch", &["usage_batch_preview"]),
     retired("external_event_poll", &["event_list"]),
+    // AWD-228: one verb for reading one thing (get), and spaces called
+    // spaces.
+    retired("project_list", &["space_list"]),
+    retired("project_get", &["space_overview_get"]),
+    retired("space_open", &["space_get"]),
+    retired("space_personal_open", &["space_personal_get"]),
+    retired("project_members", &["space_member_list"]),
+    retired("project_export", &["space_export"]),
+    retired("project_status_get", &["space_status_get"]),
+    retired("project_status_set", &["space_status_set"]),
+    retired("project_update_create", &["space_status_update_create"]),
+    retired("project_template_create", &["space_template_create"]),
+    retired("project_template_list", &["space_template_list"]),
+    retired("project_template_update", &["space_template_update"]),
+    retired("conversation_open", &["conversation_get"]),
+    retired("conversation_read", &["conversation_get"]),
+    retired("thing_open", &["thing_get"]),
+    retired("memory_page_open", &["memory_page_get"]),
+    retired("history_show", &["history_get"]),
+    retired("whiteboard_read", &["whiteboard_get"]),
+    retired("file_read", &["file_get"]),
+    retired("module_open", &["module_get"]),
+    retired("module_panel_open", &["module_panel_get"]),
 ];
 
 /// The retired name `name`, unless an operation of that name exists now.
@@ -181,8 +204,9 @@ mod tests {
             for instead in old.use_instead {
                 assert_ne!(*instead, old.name, "{} renames to itself", old.name);
                 assert!(
-                    super::super::registry().contains(instead),
-                    "{} points at {instead}, which isn't an operation",
+                    super::super::registry().contains(instead)
+                        || crate::mcp::has_legacy_tool(instead),
+                    "{} points at {instead}, which isn't a tool",
                     old.name
                 );
             }

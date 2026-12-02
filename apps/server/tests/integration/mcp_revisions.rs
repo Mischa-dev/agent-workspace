@@ -223,7 +223,7 @@ async fn every_served_revision_lists_reads_writes_and_resumes() {
         .await;
         assert_eq!(status, StatusCode::OK, "{revision} list: {listed}");
         let names = tool_names(&listed);
-        for expected in ["briefing_get", "project_list", "decision_record"] {
+        for expected in ["briefing_get", "space_list", "decision_record"] {
             assert!(
                 names.contains(&expected.to_owned()),
                 "{revision}: {expected}"
@@ -249,7 +249,7 @@ async fn every_served_revision_lists_reads_writes_and_resumes() {
             request(
                 3,
                 "tools/call",
-                json!({ "name": "project_list", "arguments": {} }),
+                json!({ "name": "space_list", "arguments": {} }),
                 revision,
             ),
         )
@@ -271,7 +271,7 @@ async fn every_served_revision_lists_reads_writes_and_resumes() {
                 json!({
                     "name": "decision_record",
                     "arguments": {
-                        "projectId": project,
+                        "spaceId": project,
                         "title": format!("Serve {revision}"),
                     }
                 }),
@@ -298,7 +298,7 @@ async fn every_served_revision_lists_reads_writes_and_resumes() {
                 "tools/call",
                 json!({
                     "name": "tool_run",
-                    "arguments": { "name": "project_list", "arguments": {} },
+                    "arguments": { "name": "space_list", "arguments": {} },
                 }),
                 revision,
             ),
@@ -351,7 +351,7 @@ fn many_tasks(project: &str, count: usize, request_id: &str) -> Value {
     json!({
         "name": "task_create_many",
         "arguments": {
-            "projectId": project,
+            "spaceId": project,
             "clientRequestId": request_id,
             "tasks": (0..count)
                 .map(|index| json!({ "title": format!("Long batch task {index}") }))
@@ -691,7 +691,7 @@ async fn call(app: &axum::Router, token: &str, name: &str, arguments: Value) -> 
         request(
             9,
             "tools/call",
-            json!({ "name": name, "arguments": arguments }),
+            json!({ "name": name, "arguments": crate::support::app::agent_names(arguments) }),
             STATELESS,
         ),
     )
@@ -715,7 +715,7 @@ async fn resources_and_skills_follow_access_and_the_card_describes_the_server() 
     let owner = connect_app(app, &setup.browser, "Owner's app", "full").await;
     let page = |space: &str, title: &str, extra: Value| {
         let mut arguments = json!({
-            "projectId": space,
+            "spaceId": space,
             "title": title,
             "body": format!("{title}: the okapi rule"),
         });

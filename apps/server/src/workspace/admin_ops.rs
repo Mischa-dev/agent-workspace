@@ -251,7 +251,7 @@ tool_op!(WorkspaceTemplateSave {
 // Space templates
 
 tool_op!(ProjectTemplateList {
-    name: "project_template_list",
+    name: "space_template_list",
     module: "projects",
     kind: Query,
     permission: None,
@@ -263,16 +263,17 @@ tool_op!(ProjectTemplateList {
     emits: [],
     input: project_template_tools::ProjectTemplateListArguments,
     output: project_template_tools::ProjectTemplateListValue,
-    run: |call, input| { run_tool!(call, project_template_tools::project_template_list, input) }
+    run: |call, input| { run_tool!(call, project_template_tools::space_template_list, input) }
 });
 
 tool_op!(ProjectTemplateCreate {
-    name: "project_template_create",
+    name: "space_template_create",
     module: "projects",
     kind: Create,
     permission: None,
     idempotency: Dispatcher,
     audited: true,
+    left_out: ["template", "archived", "expectedVersion"],
     title: "Save space template",
     description: "Save a space you manage as a template for its workspace: its workflow, \
         labels, channel names, settings and task templates.",
@@ -286,12 +287,13 @@ tool_op!(ProjectTemplateCreate {
 });
 
 tool_op!(ProjectTemplateUpdate {
-    name: "project_template_update",
+    name: "space_template_update",
     module: "projects",
     kind: Change,
     permission: None,
     idempotency: Dispatcher,
     audited: true,
+    requires: ["template"],
     title: "Update space template",
     description: "Rename, describe, archive or restore a space template: one you made, or \
         any if you manage the workspace's settings.",
@@ -331,6 +333,7 @@ tool_op!(InvitationCreate {
     audited: true,
     // A join link is a bearer credential: never kept for a replay.
     shown_once: ["joinUrl"],
+    left_out: ["invitation", "revoke", "replace", "expectedVersion"],
     title: "Invite",
     description: "Invite someone to a space with a join link (role admin, member, viewer or a \
         custom role, never above yours), or to its workspace (wholeWorkspace: true, with a note). \
@@ -354,6 +357,7 @@ tool_op!(InvitationUpdate {
     audited: true,
     // A join link is a bearer credential: never kept for a replay.
     shown_once: ["joinUrl"],
+    requires: ["invitation"],
     title: "Revoke or replace invitation",
     description: "Revoke an invitation (revoke: true), or replace it with a new link \
         (replace: true, returned once), with the version invitation_list shows.",
@@ -394,6 +398,7 @@ tool_op!(LayoutPresetCreate {
     permission: None,
     idempotency: Dispatcher,
     audited: true,
+    left_out: ["preset", "remove", "expectedVersion"],
     title: "Save layout preset",
     description: "Save a workspace layout preset: one it starts from (base) with parts shown \
         or hidden (show) and nouns renamed (words), for layout_update to pick by name. Visual \
@@ -415,6 +420,7 @@ tool_op!(LayoutPresetUpdate {
     idempotency: Dispatcher,
     destructive: true,
     audited: true,
+    requires: ["preset"],
     title: "Update layout preset",
     description: "Change a saved layout preset (show and words add to what it has, unless \
         you give base) or remove it (remove: true; layouts using it keep working).",

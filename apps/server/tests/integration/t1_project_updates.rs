@@ -46,7 +46,7 @@ async fn an_update_sets_health_and_reaches_members() {
 
     // Nothing set yet.
     let (_, empty) = laptop
-        .call(app, tool("project_status_get", json!({"spaceId": "WORK"})))
+        .call(app, tool("space_status_get", json!({"spaceId": "WORK"})))
         .await;
     assert_eq!(empty["outcome"], "ok", "{empty}");
     assert_eq!(empty["value"]["version"], 0, "{empty}");
@@ -57,7 +57,7 @@ async fn an_update_sets_health_and_reaches_members() {
         .call(
             app,
             tool(
-                "project_status_set",
+                "space_status_set",
                 json!({"spaceId": "WORK", "targetDate": "2026-12-31", "lead": "lena",
                        "health": "On track", "clientRequestId": "status-1"}),
             ),
@@ -71,7 +71,7 @@ async fn an_update_sets_health_and_reaches_members() {
         .call(
             app,
             tool(
-                "project_status_set",
+                "space_status_set",
                 json!({"spaceId": "WORK", "health": "off_track", "expectedVersion": 0,
                        "clientRequestId": "status-stale"}),
             ),
@@ -85,7 +85,7 @@ async fn an_update_sets_health_and_reaches_members() {
             app,
             tool(
                 "channel_create",
-                json!({"projectId": "WORK", "name": "general"}),
+                json!({"spaceId": "WORK", "name": "general"}),
             ),
         )
         .await;
@@ -96,7 +96,7 @@ async fn an_update_sets_health_and_reaches_members() {
         .call(
             app,
             tool(
-                "project_update_create",
+                "space_status_update_create",
                 json!({"spaceId": "WORK", "health": "off_track",
                        "text": "a".repeat(20_001), "clientRequestId": "too-long"}),
             ),
@@ -121,7 +121,7 @@ async fn an_update_sets_health_and_reaches_members() {
                       "text": "Beta slipped a week: the importer needs another pass.",
                       "clientRequestId": "weekly-1"});
     let (_, posted) = rook
-        .call(app, tool("project_update_create", post.clone()))
+        .call(app, tool("space_status_update_create", post.clone()))
         .await;
     assert_eq!(posted["outcome"], "ok", "{posted}");
     let thread = posted["value"]["threadId"]
@@ -134,7 +134,9 @@ async fn an_update_sets_health_and_reaches_members() {
         thread.as_str()
     );
     // A retry posts once.
-    let (_, again) = rook.call(app, tool("project_update_create", post)).await;
+    let (_, again) = rook
+        .call(app, tool("space_status_update_create", post))
+        .await;
     assert_eq!(again["value"]["threadId"], thread.as_str(), "{again}");
     let messages = sqlx::query_scalar::<_, i64>(
         "SELECT count(*) FROM messages WHERE conversation_id = $1::uuid",
@@ -159,7 +161,7 @@ async fn an_update_sets_health_and_reaches_members() {
         .call(
             app,
             op(
-                "project_status_get",
+                "space_status_get",
                 json!({"spaceId": world.project("WORK")}),
             ),
         )
@@ -192,7 +194,7 @@ async fn an_update_sets_health_and_reaches_members() {
         .call(
             app,
             op(
-                "project_update_create",
+                "space_status_update_create",
                 json!({"spaceId": world.project("WORK"), "health": "on_track",
                        "text": "All good"}),
             ),
@@ -216,7 +218,7 @@ async fn an_update_sets_health_and_reaches_members() {
             app,
             tool(
                 "milestone_create",
-                json!({"projectId": "WORK", "name": "Beta", "initiative": "Launch",
+                json!({"spaceId": "WORK", "name": "Beta", "initiative": "Launch",
                        "clientRequestId": "beta"}),
             ),
         )

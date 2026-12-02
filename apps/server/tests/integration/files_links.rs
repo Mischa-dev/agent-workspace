@@ -599,7 +599,7 @@ async fn links_open_only_while_the_reader_still_could() {
     let link_for = |id: String| {
         let (app, token, session) = (setup.app.clone(), token.clone(), session.clone());
         async move {
-            let read = tool(&app, &token, &session, "file_read", json!({"fileId": id})).await;
+            let read = tool(&app, &token, &session, "file_get", json!({"fileId": id})).await;
             let url =
                 find(&read, "downloadUrl").unwrap_or_else(|| panic!("a download link in {read}"));
             assert!(find(&read, "downloadExpiresAt").is_some(), "{read}");

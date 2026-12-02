@@ -295,10 +295,28 @@ async fn run_place(pool: &PgPool, project_id: Uuid) -> Result<RunPlace, AppError
         &BTreeMap::new(),
     )
     .await?;
+    // The setting holds an environment's id; people and agents read its
+    // name (AWD-228 2.12). One that is gone shows as the id it was.
+    let environment = match effective.string("run.environment") {
+        Some(environment) => match environment.parse::<Uuid>() {
+            Ok(id) => Some(
+                sqlx::query_scalar::<_, String>(
+                    "SELECT name FROM project_environments WHERE id = $1 AND organization_id = $2",
+                )
+                .bind(id)
+                .bind(organization_id)
+                .fetch_optional(&mut *connection)
+                .await?
+                .unwrap_or(environment),
+            ),
+            Err(_) => Some(environment),
+        },
+        None => None,
+    };
     Ok(RunPlace {
         project_repository: repositories == 1
             || (repositories > 1 && effective.string("run.repository").is_some()),
-        environment: effective.string("run.environment"),
+        environment,
     })
 }
 

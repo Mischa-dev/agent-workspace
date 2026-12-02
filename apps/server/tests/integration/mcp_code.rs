@@ -343,7 +343,7 @@ async fn pull_requests_follow_their_thread_and_reach_the_right_person() {
     const MARA: usize = 3;
 
     // repository_list explains why Codex can't run yet.
-    let listed = call(OWNER, "repository_list", json!({"projectId": "AW"})).await;
+    let listed = call(OWNER, "repository_list", json!({"spaceId": "AW"})).await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
     let repository = &listed["value"]["repositories"][0];
     assert_eq!(
@@ -451,11 +451,11 @@ async fn pull_requests_follow_their_thread_and_reach_the_right_person() {
         let created = call(
             OWNER,
             "task_create",
-            json!({"projectId": "AW", "title": title}),
+            json!({"spaceId": "AW", "title": title}),
         )
         .await;
         tasks.push(
-            created["value"]["workItemId"]
+            created["value"]["taskId"]
                 .as_str()
                 .unwrap_or_else(|| panic!("task: {created}"))
                 .parse::<Uuid>()
@@ -738,7 +738,7 @@ async fn pull_requests_follow_their_thread_and_reach_the_right_person() {
 
     // A project Dana isn't in reads as missing.
     let other = create_project(&setup, "OTHER", "Other").await;
-    let refused = call(DANA, "repository_list", json!({"projectId": other})).await;
+    let refused = call(DANA, "repository_list", json!({"spaceId": other})).await;
     assert_eq!(refused["outcome"], "not_found", "{refused}");
 
     // Nothing internal ever reaches a result.
@@ -822,10 +822,10 @@ async fn agent_list_shows_work_and_never_secrets() {
     let created = call(
         OWNER,
         "task_create",
-        json!({"projectId": "WORK", "title": "Offline mode"}),
+        json!({"spaceId": "WORK", "title": "Offline mode"}),
     )
     .await;
-    let task = created["value"]["workItemId"]
+    let task = created["value"]["taskId"]
         .as_str()
         .expect("task")
         .to_owned();
@@ -1820,7 +1820,7 @@ async fn a_runs_pull_request_needs_see_code() {
         &owner_app,
         &session,
         "run_list",
-        json!({"projectId": aw, "state": "all"}),
+        json!({"spaceId": aw, "state": "all"}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -1853,10 +1853,10 @@ async fn a_runs_task_and_code_follow_see_tasks_and_see_code() {
         &owner_app,
         &session,
         "task_create",
-        json!({"projectId": seed.project_id.to_string(), "title": "Secret run task"}),
+        json!({"spaceId": seed.project_id.to_string(), "title": "Secret run task"}),
     )
     .await;
-    let task = created["value"]["workItemId"]
+    let task = created["value"]["taskId"]
         .as_str()
         .unwrap_or_else(|| panic!("task: {created}"))
         .parse::<Uuid>()
@@ -1927,7 +1927,7 @@ async fn a_runs_task_and_code_follow_see_tasks_and_see_code() {
         &owner_app,
         &session,
         "run_list",
-        json!({"projectId": seed.project_id.to_string(), "state": "all"}),
+        json!({"spaceId": seed.project_id.to_string(), "state": "all"}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");

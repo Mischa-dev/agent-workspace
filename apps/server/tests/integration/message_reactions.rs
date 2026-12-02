@@ -105,13 +105,13 @@ pub(super) async fn timeline_message(
         .clone()
 }
 
-/// The MCP item for `message` in a conversation_read or conversation_open.
+/// The MCP item for `message` in a conversation_get or conversation_get.
 pub(super) fn item<'a>(result: &'a Value, message: &str) -> &'a Value {
     result["value"]["messages"]
         .as_array()
         .expect("messages")
         .iter()
-        .find(|item| item["messageId"] == message)
+        .find(|item| item["id"] == message)
         .unwrap_or_else(|| panic!("{message} in {result}"))
 }
 
@@ -250,7 +250,7 @@ async fn reactions_stay_inside_the_conversation() {
             "message_react",
             json!({"messageId": link, "emoji": "check", "reacted": false}),
         ),
-        ("conversation_read", json!({"conversationId": group})),
+        ("conversation_get", json!({"conversationId": group})),
     ] {
         let refused = tool(app, &nyx_token, &nyx_session, name, arguments).await;
         assert_eq!(refused["outcome"], "not_found", "{name}: {refused}");
@@ -372,7 +372,7 @@ async fn only_people_who_can_post_can_react() {
         app,
         &vee_token,
         &vee_session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": general}),
     )
     .await;
@@ -588,7 +588,7 @@ async fn reactions_read_back_and_change_nothing_else() {
                 app,
                 &codex,
                 &session,
-                "conversation_open",
+                "conversation_get",
                 json!({"conversationId": group}),
             )
             .await
@@ -637,7 +637,7 @@ async fn reactions_read_back_and_change_nothing_else() {
         app,
         &codex,
         &session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": group}),
     )
     .await;
@@ -780,7 +780,7 @@ async fn removed_messages_hide_and_freeze_their_reactions() {
         app,
         &mara_token,
         &mara_session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": group}),
     )
     .await;

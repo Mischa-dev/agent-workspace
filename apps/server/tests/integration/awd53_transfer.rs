@@ -214,7 +214,7 @@ async fn pages_go_out_as_pdf_with_what_the_reader_may_see() {
             &session,
             "sheet_create",
             json!({
-                "projectId": project,
+                "spaceId": project,
                 "name": name,
                 "cells": cells
                     .iter()
@@ -234,7 +234,7 @@ async fn pages_go_out_as_pdf_with_what_the_reader_may_see() {
         "whiteboard_create",
         json!({
             "title": "Release flow",
-            "projectId": work,
+            "spaceId": work,
             "operations": [
                 {"op": "add", "type": "rectangle", "id": "write", "text": "Write"},
                 {"op": "add", "type": "ellipse", "id": "ship", "x": 400, "text": "Ship"},

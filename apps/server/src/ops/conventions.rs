@@ -8,7 +8,7 @@ use super::{Idempotency, OpKind, OpMeta, registry::secrets_in_answer};
 
 /// The verbs each kind may use: `<thing>_<verb>`.
 pub const VERBS: &[(OpKind, &[&str])] = &[
-    (OpKind::Describe, &["get", "open", "show"]),
+    (OpKind::Describe, &["get"]),
     (
         OpKind::Query,
         // `answer`: a written answer from what the caller can read (C2.27).
@@ -275,6 +275,28 @@ mod tests {
     use crate::ops::{
         OpCall, OpError, Operation, Perm, Target, Targeted, registry, registry::entry,
     };
+
+    #[test]
+    fn left_out_and_required_arguments_are_the_input_types_own() {
+        let mut problems = Vec::new();
+        for entry in registry().entries() {
+            let meta = &entry.meta;
+            let raw = (meta.raw_input_schema)();
+            let has = |name: &str| raw.pointer(&format!("/properties/{name}")).is_some();
+            for name in meta.left_out.iter().chain(meta.requires) {
+                if !has(name) {
+                    problems.push(format!("{}: {name} isn't an argument", meta.name));
+                }
+            }
+            let shaped = (meta.input_schema)();
+            for name in meta.left_out {
+                if shaped.pointer(&format!("/properties/{name}")).is_some() {
+                    problems.push(format!("{}: {name} still listed", meta.name));
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
 
     #[test]
     fn every_operation_keeps_the_conventions() {

@@ -60,7 +60,7 @@ async fn buttons_run_as_the_presser_and_refuse_whole() {
             tool(
                 "collection_create",
                 json!({
-                    "projectId": "WORK",
+                    "spaceId": "WORK",
                     "name": "Orders",
                     "titleName": "Order",
                     "fields": [
@@ -94,7 +94,7 @@ async fn buttons_run_as_the_presser_and_refuse_whole() {
             &world.app,
             tool(
                 "collection_get",
-                json!({"projectId": "WORK", "collection": "Orders"}),
+                json!({"spaceId": "WORK", "collection": "Orders"}),
             ),
         )
         .await;
@@ -116,7 +116,7 @@ async fn buttons_run_as_the_presser_and_refuse_whole() {
             &world.app,
             tool(
                 "record_create_many",
-                json!({"projectId": "WORK", "collection": "Orders", "records": [
+                json!({"spaceId": "WORK", "collection": "Orders", "records": [
                     {"title": "Apples", "fields": {"Stage": "Open"}},
                 ]}),
             ),
@@ -130,7 +130,7 @@ async fn buttons_run_as_the_presser_and_refuse_whole() {
             &world.app,
             tool(
                 "record_update_many",
-                json!({"projectId": "WORK", "collection": "Orders", "records": [
+                json!({"spaceId": "WORK", "collection": "Orders", "records": [
                     {"record": "#1", "fields": {"Decide": "x"}},
                 ]}),
             ),
@@ -225,7 +225,7 @@ async fn buttons_run_as_the_presser_and_refuse_whole() {
             &world.app,
             tool(
                 "collection_update",
-                json!({"projectId": "WORK", "collection": "Orders", "fields": [{"field": "Stage", "name": "Phase"}]}),
+                json!({"spaceId": "WORK", "collection": "Orders", "fields": [{"field": "Stage", "name": "Phase"}]}),
             ),
         )
         .await;
@@ -235,7 +235,7 @@ async fn buttons_run_as_the_presser_and_refuse_whole() {
             &world.app,
             tool(
                 "collection_get",
-                json!({"projectId": "WORK", "collection": "Orders"}),
+                json!({"spaceId": "WORK", "collection": "Orders"}),
             ),
         )
         .await;
@@ -276,7 +276,7 @@ async fn buttons_run_as_the_presser_and_refuse_whole() {
                 &world.app,
                 tool(
                     "collection_update",
-                    json!({"projectId": "WORK", "collection": "Orders", "fields": [{"name": "Bad", "type": "button", "button": button}]}),
+                    json!({"spaceId": "WORK", "collection": "Orders", "fields": [{"name": "Bad", "type": "button", "button": button}]}),
                 ),
             )
             .await;

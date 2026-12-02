@@ -33,6 +33,9 @@ pub struct ThreadFollowedListInput {
     /// At most this many (default and most 100).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<i64>,
+    /// The nextCursor of the previous page, to read the next.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
 }
 
 impl Targeted for ThreadFollowedListInput {
@@ -76,17 +79,20 @@ pub struct FollowedThreadView {
 #[serde(rename_all = "camelCase")]
 pub struct ThreadFollowedListOutput {
     pub threads: Vec<FollowedThreadView>,
+    /// Set when there are more: pass it as cursor to read them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 /// The threads `viewer` follows in `workspace_id`, newest activity first,
 /// each one they can still read.
-pub async fn followed(
+pub(crate) async fn followed(
     connection: &mut sqlx::PgConnection,
     workspace_id: Uuid,
     viewer: Uuid,
     reach: crate::drafts::Reach,
     open_only: bool,
-    limit: i64,
+    paging: &crate::mcp::common::Paging,
 ) -> Result<Vec<FollowedThreadView>, AppError> {
     Ok(sqlx::query_as::<_, FollowedThreadView>(
         r#"
@@ -137,16 +143,17 @@ pub async fn followed(
           AND (NOT $3 OR (thread.thread_outcome IS NULL
                           AND lower(thread.thread_status) <> ALL($7::text[])))
         ORDER BY last_activity_at DESC, thread.id DESC
-        LIMIT $4
+        LIMIT $4 OFFSET $8
         "#,
     )
     .bind(workspace_id)
     .bind(viewer)
     .bind(open_only)
-    .bind(limit)
+    .bind(paging.fetch())
     .bind(reach.connection_id)
     .bind(reach.confined_space)
     .bind(&crate::conversations::SETTLED_THREAD_STATUSES[..])
+    .bind(paging.offset)
     .fetch_all(&mut *connection)
     .await?)
 }
@@ -161,7 +168,7 @@ impl Operation for ThreadFollowedList {
     const DESCRIPTION: &'static str = "Show the threads you follow in every space of this \
         workspace, newest reply first: each one's status and outcome, where it lives, and \
         whether it has anything new for you. You follow a thread you started, posted in or \
-        were mentioned in, or set to every message. Open one with conversation_open.";
+        were mentioned in, or set to every message. Open one with conversation_get.";
 
     type Input = ThreadFollowedListInput;
     type Output = ThreadFollowedListOutput;
@@ -176,9 +183,22 @@ impl Operation for ThreadFollowedList {
             connection_id: call.ctx.caller.connection_id,
             confined_space: call.ctx.caller.confined_space,
         };
+        let paging = crate::mcp::common::Paging::from(input.cursor.as_deref(), limit)
+            .ok_or_else(|| OpError::invalid("cursor", crate::mcp::common::CURSOR_MESSAGE))?;
         let connection = &mut **call.tx().await?;
+        let threads = followed(
+            connection,
+            workspace,
+            viewer,
+            reach,
+            input.open_only,
+            &paging,
+        )
+        .await?;
+        let (threads, next_cursor) = paging.page(threads);
         Ok(ThreadFollowedListOutput {
-            threads: followed(connection, workspace, viewer, reach, input.open_only, limit).await?,
+            threads,
+            next_cursor,
         })
     }
 }

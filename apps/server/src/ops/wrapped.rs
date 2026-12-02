@@ -23,6 +23,8 @@ macro_rules! tool_op {
             $(audited: $audited:literal,)?
             $(guard_kind: $guard_kind:literal,)?
             $(shown_once: [$($shown:literal),*],)?
+            $(left_out: [$($left_out:literal),*],)?
+            $(requires: [$($requires:literal),*],)?
             title: $title:literal,
             description: $description:expr,
             emits: [$($emit:literal),*],
@@ -46,6 +48,8 @@ macro_rules! tool_op {
             $(const RESOURCE: Option<crate::ops::ResourceAddress> = Some($resource);)?
             $(const SHOWN_ONCE: &'static [&'static str] = &[$($shown),*];)?
             $(const GUARD_KIND: Option<&'static str> = Some($guard_kind);)?
+            $(const LEFT_OUT: &'static [&'static str] = &[$($left_out),*];)?
+            $(const REQUIRES: &'static [&'static str] = &[$($requires),*];)?
             const TITLE: &'static str = $title;
             const DESCRIPTION: &'static str = $description;
             const EMITS: &'static [&'static str] = &[$($emit),*];
@@ -78,7 +82,7 @@ macro_rules! run_tool {
         if principal.project_id.is_nil() {
             return Err(crate::ops::OpError::invalid(
                 "projectId",
-                "Say which space (see project_list).",
+                "Say which space (see space_list).",
             ));
         }
         crate::mcp::task_commands::tool_answer($command($call.state, &principal, $arguments).await)

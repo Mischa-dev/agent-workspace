@@ -234,7 +234,7 @@ conversation_op!(PinSet {
     destructive: false,
     title: "Pin or unpin",
     description: "Pin or unpin a message, page or decision in a conversation. Pins are the \
-        conversation's brief: conversation_open shows them first.",
+        conversation's brief: conversation_get shows them first.",
     emits: "conversation.pinned",
     input: PinSetArguments,
     output: PinValue,

@@ -237,7 +237,7 @@ async fn agents_suggest_on_other_peoples_pages_and_comments_follow_the_words() {
     // Mara's own page changes directly.
     let own = call(
         "page_create",
-        json!({"projectId": "WORK", "title": "Mara's notes", "body": "One"}),
+        json!({"spaceId": "WORK", "title": "Mara's notes", "body": "One"}),
     )
     .await;
     let own_page = own["value"]["id"].as_str().expect("page").to_owned();

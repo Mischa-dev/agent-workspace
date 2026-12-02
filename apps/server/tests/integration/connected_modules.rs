@@ -237,7 +237,9 @@ async fn as_app(
             .uri(format!("/api/public/v1/{name}"))
             .header(header::AUTHORIZATION, format!("Bearer {secret}"))
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(arguments.to_string()))
+            .body(Body::from(
+                crate::support::app::agent_names(arguments).to_string(),
+            ))
             .expect("request"),
     )
     .await
@@ -870,7 +872,7 @@ async fn a_connected_module_runs_its_operations_and_sends_in_its_events() {
         &world,
         "desk",
         "automation_create",
-        json!({"projectId": work, "name": "Builds",
+        json!({"spaceId": work, "name": "Builds",
                "trigger": {"kind": "module_event", "eventType": "acme.build.finished"},
                "actions": [{"kind": "notify", "recipients": "owner", "message": "A build finished"}]}),
     )
@@ -989,7 +991,7 @@ async fn a_connected_module_draws_its_panels_and_hears_their_actions() {
     let opened = tool(
         &world,
         "helper",
-        "module_panel_open",
+        "module_panel_get",
         json!({"moduleId": connected.module, "panel": "builds", "spaceId": work}),
     )
     .await;
@@ -1030,7 +1032,7 @@ async fn a_connected_module_draws_its_panels_and_hears_their_actions() {
     let nowhere = tool(
         &world,
         "helper",
-        "module_panel_open",
+        "module_panel_get",
         json!({"moduleId": connected.module, "panel": "builds"}),
     )
     .await;

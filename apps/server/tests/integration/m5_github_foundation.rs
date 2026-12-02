@@ -923,11 +923,11 @@ async fn a_merged_pull_request_moves_its_task_like_a_person_would() {
             &owner,
             &session,
             "task_create",
-            json!({"projectId": aw, "title": title}),
+            json!({"spaceId": aw, "title": title}),
         )
         .await;
         tasks.push(
-            created["value"]["workItemId"]
+            created["value"]["taskId"]
                 .as_str()
                 .unwrap_or_else(|| panic!("task: {created}"))
                 .parse::<Uuid>()

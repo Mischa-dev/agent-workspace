@@ -312,10 +312,13 @@ pub struct SidebarSectionSetInput {
     /// Its place among your sections, from 0.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<i32>,
+    /// How its conversations are ordered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort: Option<SectionSort>,
+    /// Which conversations it shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show: Option<SectionShow>,
+    /// true folds it shut.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collapsed: Option<bool>,
     /// true removes the section; what was in it goes back where it was.

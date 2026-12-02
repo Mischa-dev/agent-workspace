@@ -72,7 +72,7 @@ pub struct MessageReactionValue {
     pub reactions: Vec<ReactionSummary>,
 }
 
-/// Reactions as conversation_open, conversation_read and message_react show
+/// Reactions as conversation_get and message_react show
 /// them.
 pub(super) fn reaction_summaries(reactions: Vec<ReactionView>) -> Vec<ReactionSummary> {
     reactions

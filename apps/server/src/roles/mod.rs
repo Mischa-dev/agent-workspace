@@ -2124,6 +2124,27 @@ pub(crate) async fn apply_arrival_defaults(
     .bind(added_by)
     .execute(&mut **transaction)
     .await?;
+    // AWD-228 (3.9): what was said in those channels before they arrived
+    // is there to read, not unread, as in the space's open channels (the
+    // join_reads_history trigger).
+    sqlx::query(
+        r#"
+        INSERT INTO conversation_read_states
+            (project_id, workspace_id, conversation_id, actor_id, highest_seen_sequence)
+        SELECT conversation.project_id, conversation.workspace_id, conversation.id,
+               $2, conversation.last_message_sequence
+        FROM conversations conversation
+        WHERE conversation.project_id = $1
+          AND conversation.kind IN ('channel', 'thread')
+          AND conversation.last_message_sequence > 0
+          AND conversation_visible_to(conversation.id, $2)
+        ON CONFLICT (conversation_id, actor_id) DO NOTHING
+        "#,
+    )
+    .bind(project_id)
+    .bind(actor_id)
+    .execute(&mut **transaction)
+    .await?;
     Ok(())
 }
 

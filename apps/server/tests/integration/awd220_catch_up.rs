@@ -52,7 +52,7 @@ async fn one_read_catches_up_on_a_space_and_shows_only_what_the_reader_can_see()
         app,
         codex,
         "channel_create",
-        json!({"projectId": project, "name": "build"}),
+        json!({"spaceId": project, "name": "build"}),
     )
     .await["id"]
         .as_str()
@@ -62,7 +62,7 @@ async fn one_read_catches_up_on_a_space_and_shows_only_what_the_reader_can_see()
         app,
         rook,
         "channel_create",
-        json!({"projectId": project, "name": "vault", "private": true}),
+        json!({"spaceId": project, "name": "vault", "private": true}),
     )
     .await["id"]
         .as_str()
@@ -329,7 +329,7 @@ async fn a_message_that_links_to_a_thing_is_listed_on_that_thing() {
         app,
         codex,
         "page_create",
-        json!({"projectId": project, "title": "Importer findings", "body": "Nothing yet."}),
+        json!({"spaceId": project, "title": "Importer findings", "body": "Nothing yet."}),
     )
     .await;
     let page_id = page["id"].as_str().expect("page").to_owned();
@@ -338,7 +338,7 @@ async fn a_message_that_links_to_a_thing_is_listed_on_that_thing() {
         app,
         codex,
         "channel_create",
-        json!({"projectId": project, "name": "build"}),
+        json!({"spaceId": project, "name": "build"}),
     )
     .await["id"]
         .as_str()

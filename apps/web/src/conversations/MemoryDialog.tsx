@@ -24,7 +24,7 @@ export function MemoryDialog({
   const key = ['memory-page', conversationId]
   const memory = useQuery({
     queryKey: key,
-    queryFn: () => callOp('memory_page_open', { conversation: conversationId }, { retries: 0 }),
+    queryFn: () => callOp('memory_page_get', { conversation: conversationId }, { retries: 0 }),
     enabled: open,
   })
   const page = memory.data?.page ?? null

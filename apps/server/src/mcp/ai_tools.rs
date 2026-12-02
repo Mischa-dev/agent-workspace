@@ -96,27 +96,6 @@ fn value(serialized: impl serde::Serialize) -> ToolResult<Value> {
     }
 }
 
-/// Gives everything with an `href` (a path in the app, as the web reads
-/// it) a `url` too: the whole link, as every other tool gives one.
-fn with_urls(origin: &str, value: &mut Value) {
-    match value {
-        Value::Object(object) => {
-            if !object.contains_key("url")
-                && let Some(path) = object.get("href").and_then(Value::as_str)
-                && path.starts_with('/')
-            {
-                let url = format!("{}{path}", origin.trim_end_matches('/'));
-                object.insert("url".to_owned(), url.into());
-            }
-            object
-                .values_mut()
-                .for_each(|value| with_urls(origin, value));
-        }
-        Value::Array(items) => items.iter_mut().for_each(|value| with_urls(origin, value)),
-        _ => {}
-    }
-}
-
 /// A task in the caller's project, by key or ID.
 async fn task_in_project(
     state: &AppState,
@@ -421,8 +400,8 @@ pub(crate) struct TaskReadyListArguments {
     pub task_id: Option<String>,
     /// At most 200; default 50.
     pub limit: Option<usize>,
-    /// nextOffset from the previous page.
-    pub offset: Option<usize>,
+    /// nextCursor from the previous page.
+    pub cursor: Option<String>,
 }
 
 pub(crate) async fn task_ready_list(
@@ -463,6 +442,16 @@ pub(crate) async fn task_ready_list(
             },
             None => None,
         };
+        let offset = match arguments.cursor.as_deref().map(str::parse::<usize>) {
+            None => 0,
+            Some(Ok(offset)) => offset,
+            Some(Err(_)) => {
+                return Ok(ToolResult::invalid(
+                    "cursor",
+                    "Pass the nextCursor the previous page gave, as it was.",
+                ));
+            }
+        };
         let ranking = ready::rank(
             &state.pool,
             reader(state, principal),
@@ -470,19 +459,67 @@ pub(crate) async fn task_ready_list(
             &RankFilter {
                 scope,
                 milestone_id,
-                limit: arguments.limit.unwrap_or(50),
-                offset: arguments.offset.unwrap_or(0),
+                limit: arguments.limit.unwrap_or(50).clamp(1, 200),
+                offset,
             },
         )
         .await?;
-        let mut ranked = value(ranking);
-        if let ToolResult::Ok { value } = &mut ranked {
-            with_urls(&public_url(state, ""), value);
-        }
-        Ok::<_, AppError>(ranked)
+        let origin = public_url(state, "");
+        let origin = origin.trim_end_matches('/');
+        Ok::<_, AppError>(value(json!({
+            "tasks": ranking
+                .tasks
+                .iter()
+                .map(|task| ready_line(origin, task))
+                .collect::<Vec<_>>(),
+            "total": ranking.total,
+            "nextCursor": ranking.next_offset.map(|offset| offset.to_string()),
+        })))
     }
     .await;
     result.unwrap_or_else(|error| ToolResult::from_error(error, "task_ready_list"))
+}
+
+/// A ranked task as an agent reads it in a list (AWD-234): what it is,
+/// why it ranks there, and only the checks it fails. taskId reads one
+/// task's every check.
+fn ready_line(origin: &str, task: &ready::RankedTask) -> Value {
+    let mut line = json!({
+        "id": task.id,
+        "key": task.key,
+        "title": task.title,
+        "status": task.status_name,
+        "statusGroup": task.status_category,
+        "priority": task.priority,
+        "ready": task.readiness.ready,
+        "readyForAgents": task.readiness.ready_for_agents,
+        "reasons": task.reasons,
+        "url": format!("{origin}{}", task.href),
+    });
+    let object = line.as_object_mut().expect("an object");
+    let missing = task
+        .readiness
+        .checks
+        .iter()
+        .filter(|check| !check.ok)
+        .map(|check| check.label.clone())
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
+        object.insert("missing".to_owned(), json!(missing));
+    }
+    if let Some(milestone) = &task.milestone_name {
+        object.insert("milestone".to_owned(), json!(milestone));
+    }
+    if let Some(assignee) = &task.assignee_name {
+        object.insert("assignee".to_owned(), json!(assignee));
+    }
+    if task.claimed {
+        object.insert("claimed".to_owned(), json!(true));
+    }
+    if task.unblocks > 0 {
+        object.insert("unblocks".to_owned(), json!(task.unblocks));
+    }
+    line
 }
 
 // ---------------------------------------------------------------------------

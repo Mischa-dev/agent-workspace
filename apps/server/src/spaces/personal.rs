@@ -54,7 +54,7 @@ pub async fn personal(
     else {
         return Ok(None);
     };
-    crate::workspace::lifecycle::ensure_open(transaction, workspace, "space_personal_open").await?;
+    crate::workspace::lifecycle::ensure_open(transaction, workspace, "space_personal_get").await?;
     let base = key_for(account);
     for suffix in std::iter::once(None).chain(KEY_SUFFIXES.chars().map(Some)) {
         let key = match suffix {

@@ -433,7 +433,7 @@ pub(crate) async fn conversation_update(
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PinSetArguments {
-    /// The conversation to pin to. Its pins are its brief: conversation_open
+    /// The conversation to pin to. Its pins are its brief: conversation_get
     /// shows them first.
     pub conversation_id: String,
     /// What to pin: a messageId (an ID or a link to the message), pageId, or

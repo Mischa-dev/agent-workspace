@@ -284,9 +284,33 @@ pub(crate) async fn update(
     ctx: &OpContext,
     input: &impl Serialize,
 ) -> Result<TaskWritten, OpError> {
+    update_with(state, ctx, input, false).await
+}
+
+/// `update`, and when the status asked for is more than one step away in
+/// the space's workflow, the steps between first (AWD-228 3.5), so the
+/// caller makes one call where it made one per step. Every step keeps the
+/// workflow's rules and is its own activity, and all of them and the
+/// change asked for are one transaction under the call's clientRequestId:
+/// if anything is refused nothing moves, and a retry is answered from the
+/// call's receipt.
+pub(crate) async fn update_walking(
+    state: &AppState,
+    ctx: &OpContext,
+    input: &impl Serialize,
+) -> Result<TaskWritten, OpError> {
+    update_with(state, ctx, input, true).await
+}
+
+async fn update_with(
+    state: &AppState,
+    ctx: &OpContext,
+    input: &impl Serialize,
+    walk: bool,
+) -> Result<TaskWritten, OpError> {
     let principal = principal_of(ctx);
     let arguments: TaskUpdateArguments = arguments(input, Some(request_id(ctx)))?;
-    written(tasks::task_update(state, &principal, arguments).await)
+    written(tasks::task_update(state, &principal, arguments, walk).await)
 }
 
 pub(crate) async fn mark_blocked(

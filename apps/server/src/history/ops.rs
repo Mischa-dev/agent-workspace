@@ -1,4 +1,4 @@
-//! `history_list`, `history_show`, `history_restore` (K3.19): one way to
+//! `history_list`, `history_get`, `history_restore` (K3.19): one way to
 //! read and restore any thing's history. Each names the thing by id alone;
 //! the registry says what kind it is.
 
@@ -138,7 +138,7 @@ impl Operation for HistoryList {
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List history";
     const DESCRIPTION: &'static str = "What happened to a thing, newest first: each version or \
-        change, who made it and what it touched. caps says whether history_show can open a \
+        change, who made it and what it touched. caps says whether history_get can open a \
         version and history_restore can put one back.";
 
     type Input = HistoryListInput;
@@ -200,7 +200,7 @@ pub struct HistoryShowOutput {
 pub struct HistoryShow;
 
 impl Operation for HistoryShow {
-    const NAME: &'static str = "history_show";
+    const NAME: &'static str = "history_get";
     const KIND: OpKind = OpKind::Describe;
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = None;

@@ -127,7 +127,7 @@ async fn a_pull_request_from_a_private_thread_stays_private() {
     // A thread in a channel only the owner is in, and one everyone sees.
     let mut threads = Vec::new();
     for name in ["secret", "design"] {
-        let channel = call("channel_create", json!({"projectId": "REPO", "name": name})).await;
+        let channel = call("channel_create", json!({"spaceId": "REPO", "name": name})).await;
         let channel_id = channel["value"]["id"].as_str().expect("channel").to_owned();
         let sent = call(
             "message_send",
@@ -215,10 +215,10 @@ async fn a_pull_request_from_a_private_thread_stays_private() {
     // task_link: nobody links a PR they can't see.
     let created = call(
         "task_create",
-        json!({"projectId": "REPO", "title": "Offline mode"}),
+        json!({"spaceId": "REPO", "title": "Offline mode"}),
     )
     .await;
-    assert!(created["value"]["workItemId"].is_string(), "{created}");
+    assert!(created["value"]["taskId"].is_string(), "{created}");
     for pull_request in [private.to_string(), private_url.clone()] {
         let refused = mara_call(
             "task_link",
@@ -284,7 +284,7 @@ async fn a_moved_task_does_not_name_private_links_in_the_target_project() {
 
     let mut threads = Vec::new();
     for name in ["secret", "design"] {
-        let channel = call("channel_create", json!({"projectId": "SRC", "name": name})).await;
+        let channel = call("channel_create", json!({"spaceId": "SRC", "name": name})).await;
         let channel_id = channel["value"]["id"].as_str().expect("channel").to_owned();
         let sent = call(
             "message_send",
@@ -328,10 +328,10 @@ async fn a_moved_task_does_not_name_private_links_in_the_target_project() {
 
     let created = call(
         "task_create",
-        json!({"projectId": "SRC", "title": "Offline mode"}),
+        json!({"spaceId": "SRC", "title": "Offline mode"}),
     )
     .await;
-    assert!(created["value"]["workItemId"].is_string(), "{created}");
+    assert!(created["value"]["taskId"].is_string(), "{created}");
     for link in [
         json!({"taskId": "SRC-1", "conversationId": threads[0].1}),
         json!({"taskId": "SRC-1", "conversationId": threads[1].1}),
@@ -342,11 +342,7 @@ async fn a_moved_task_does_not_name_private_links_in_the_target_project() {
         assert_eq!(linked["outcome"], "ok", "{linked}");
     }
 
-    let moved = call(
-        "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST"}),
-    )
-    .await;
+    let moved = call("task_move", json!({"taskId": "SRC-1", "toSpaceId": "DST"})).await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
     let new_key = moved["value"]["moved"][0]["to"]
         .as_str()
@@ -407,10 +403,10 @@ async fn the_resource_a_call_acts_on_picks_its_project() {
     };
     let created = call(
         "task_create",
-        json!({"projectId": "ALPHA", "title": "Offline mode"}),
+        json!({"spaceId": "ALPHA", "title": "Offline mode"}),
     )
     .await;
-    assert!(created["value"]["workItemId"].is_string(), "{created}");
+    assert!(created["value"]["taskId"].is_string(), "{created}");
 
     // owner/name resolves where it's unique.
     let only = call("repository_get", json!({"repositoryId": "acme/beta-only"})).await;
@@ -664,7 +660,7 @@ async fn the_web_task_detail_hides_a_pull_request_from_a_private_thread() {
     // A thread in a private channel the owner starts out in.
     let channel = call(
         "channel_create",
-        json!({"projectId": "REPO", "name": "secret"}),
+        json!({"spaceId": "REPO", "name": "secret"}),
     )
     .await;
     let channel_id = channel["value"]["id"].as_str().expect("channel").to_owned();
@@ -701,10 +697,10 @@ async fn the_web_task_detail_hides_a_pull_request_from_a_private_thread() {
 
     let created = call(
         "task_create",
-        json!({"projectId": "REPO", "title": "Offline mode"}),
+        json!({"spaceId": "REPO", "title": "Offline mode"}),
     )
     .await;
-    let task_id = created["value"]["workItemId"]
+    let task_id = created["value"]["taskId"]
         .as_str()
         .expect("task")
         .to_owned();

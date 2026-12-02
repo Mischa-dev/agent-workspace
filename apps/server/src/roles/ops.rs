@@ -333,14 +333,18 @@ pub struct RoleUpdateInput {
     /// True takes the agent limit away (apps may do what holders may).
     #[serde(default)]
     pub clear_agent_limit: bool,
+    /// Where holders start.
     #[serde(default)]
     pub defaults: Option<RoleDefaults>,
     /// Modules holders don't get; an empty list gives them every module the
     /// workspace has on. Never for the owner role.
     #[serde(default)]
     pub modules_off: Option<Vec<String>>,
+    /// Holders acting on someone's request (such as a run someone asked
+    /// for) do only what that account could also do.
     #[serde(default)]
     pub act_within_requester: Option<bool>,
+    /// The role new members and invitations start with.
     #[serde(default)]
     pub is_default: Option<bool>,
 }

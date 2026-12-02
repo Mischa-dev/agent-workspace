@@ -868,6 +868,7 @@ pub struct DataQueryCreateInput {
     /// One SELECT. {{name}} marks a parameter, bound as a value (never
     /// pasted in).
     pub statement: String,
+    /// The statement's named parameters, each with its type and default.
     #[serde(default)]
     pub parameters: Vec<Parameter>,
     /// Rows kept of an answer, 1 to 5,000 (1,000 when left out).
@@ -976,8 +977,10 @@ pub struct DataQueryUpdateInput {
     /// reviewed query a draft again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub statement: Option<String>,
+    /// New parameters, replacing the old ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parameters: Option<Vec<Parameter>>,
+    /// Rows kept of an answer, 1 to 5,000.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row_cap: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

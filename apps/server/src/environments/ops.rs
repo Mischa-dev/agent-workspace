@@ -200,6 +200,7 @@ pub(crate) struct UpdateInput {
     pub environment: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The harness that runs in it, by kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub harness: Option<String>,
     /// An empty string clears it.
@@ -211,6 +212,7 @@ pub(crate) struct UpdateInput {
     /// An empty string clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// Notes on setting it up, up to 4000 characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup_notes: Option<String>,
     /// Make it the space's default (alone, or with other changes).

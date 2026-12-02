@@ -101,7 +101,7 @@ async fn a_wrong_name_or_argument_says_what_to_fix() {
         app,
         &rook.token,
         &rook.session,
-        "conversation_read",
+        "conversation_get",
         json!({}),
     )
     .await;
@@ -177,7 +177,7 @@ async fn lists_show_what_an_agent_can_act_on() {
         rook,
         "task_create",
         json!({
-            "projectId": project,
+            "spaceId": project,
             "title": "Check the importer",
             "clientRequestId": Uuid::now_v7().to_string(),
         }),
@@ -186,7 +186,7 @@ async fn lists_show_what_an_agent_can_act_on() {
     let task = made["taskId"]
         .as_str()
         .or_else(|| made["id"].as_str())
-        .or_else(|| made["workItemId"].as_str())
+        .or_else(|| made["taskId"].as_str())
         .unwrap_or_else(|| panic!("a task id: {made}"))
         .to_owned();
     ok(
@@ -219,7 +219,7 @@ async fn lists_show_what_an_agent_can_act_on() {
 
     // Every time is RFC 3339, whichever tool wrote it.
     for (name, arguments) in [
-        ("task_list", json!({"projectId": project})),
+        ("task_list", json!({"spaceId": project})),
         ("conversation_list", json!({"kind": "comments"})),
     ] {
         let value = ok(app, rook, name, arguments).await;
@@ -230,7 +230,7 @@ async fn lists_show_what_an_agent_can_act_on() {
     // on, and not once it is done.
     ok(app, rook, "task_claim", json!({"taskId": task})).await;
     let claims = |briefing: &Value| {
-        briefing["claims"]
+        briefing["working"]
             .as_array()
             .map(|claims| {
                 claims
@@ -368,7 +368,7 @@ async fn a_connection_is_sent_the_short_list_and_reaches_every_tool() {
         json!({
             "name": "label_create",
             "arguments": {
-                "projectId": "AX",
+                "spaceId": "AX",
                 "name": "importer",
                 "clientRequestId": Uuid::now_v7().to_string(),
             },
@@ -382,11 +382,11 @@ async fn a_connection_is_sent_the_short_list_and_reaches_every_tool() {
         app,
         rook,
         "tool_run",
-        json!({"name": "conversation_list", "arguments": {"projectId": "AX"}}),
+        json!({"name": "conversation_list", "arguments": {"spaceId": "AX"}}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
-    let labels = ok(app, rook, "label_list", json!({"projectId": project})).await;
+    let labels = ok(app, rook, "label_list", json!({"spaceId": project})).await;
     assert!(labels.to_string().contains("importer"), "{labels}");
 
     // What a run can't become says what to fix.
@@ -411,7 +411,7 @@ async fn a_connection_is_sent_the_short_list_and_reaches_every_tool() {
         json!({
             "name": "label_create",
             "arguments": {
-                "projectId": "AX",
+                "spaceId": "AX",
                 "name": "nope",
                 "clientRequestId": Uuid::now_v7().to_string(),
             },
@@ -419,7 +419,7 @@ async fn a_connection_is_sent_the_short_list_and_reaches_every_tool() {
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
-    let labels = ok(app, rook, "label_list", json!({"projectId": project})).await;
+    let labels = ok(app, rook, "label_list", json!({"spaceId": project})).await;
     assert!(!labels.to_string().contains("nope"), "{labels}");
 }
 

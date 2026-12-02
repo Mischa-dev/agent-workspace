@@ -144,7 +144,7 @@ async fn a_narrow_token_holds_only_what_it_was_given() {
         &seeing,
         &session,
         "task_list",
-        json!({"projectId": "WORK"}),
+        json!({"spaceId": "WORK"}),
     )
     .await;
     assert_ne!(listed["outcome"], "forbidden", "{listed}");
@@ -153,7 +153,7 @@ async fn a_narrow_token_holds_only_what_it_was_given() {
         &seeing,
         &session,
         "task_create",
-        json!({"projectId": "WORK", "title": "Not from a seeing token", "clientRequestId": "k124-seeing"}),
+        json!({"spaceId": "WORK", "title": "Not from a seeing token", "clientRequestId": "k124-seeing"}),
     )
     .await;
     assert_ne!(made["outcome"], "ok", "{made}");
@@ -168,7 +168,7 @@ async fn a_narrow_token_holds_only_what_it_was_given() {
         &whole,
         &session,
         "task_create",
-        json!({"projectId": "WORK", "title": "From a narrow token", "clientRequestId": "k124-whole"}),
+        json!({"spaceId": "WORK", "title": "From a narrow token", "clientRequestId": "k124-whole"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");

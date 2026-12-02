@@ -75,7 +75,7 @@ async fn page(world: &Workspace, agent: &Agent, title: &str) -> String {
         world,
         agent,
         "page_create",
-        json!({"projectId": world.project("WORK"), "title": title, "body": "First."}),
+        json!({"spaceId": world.project("WORK"), "title": title, "body": "First."}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -601,12 +601,12 @@ async fn guards_on_records_collections_and_sheets_see_their_writes() {
         &world,
         rook,
         "collection_create",
-        json!({"projectId": space, "name": "Bugs", "fields": [{"name": "Size", "type": "number"}]}),
+        json!({"spaceId": space, "name": "Bugs", "fields": [{"name": "Size", "type": "number"}]}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
     let collection = made["value"]["collection"]["id"].clone();
-    let records = json!({"projectId": space, "collection": collection,
+    let records = json!({"spaceId": space, "collection": collection,
                          "records": [{"title": "Crash"}]});
 
     let guard = op(
@@ -628,7 +628,7 @@ async fn guards_on_records_collections_and_sheets_see_their_writes() {
         &world,
         rook,
         "collection_update",
-        json!({"projectId": space, "collection": collection, "description": "Triage"}),
+        json!({"spaceId": space, "collection": collection, "description": "Triage"}),
     )
     .await;
     assert_eq!(described["outcome"], "ok", "{described}");
@@ -690,7 +690,7 @@ async fn a_keyed_retry_after_an_allowed_review_replays() {
         &world,
         rook,
         "collection_create",
-        json!({"projectId": space, "name": "Bugs"}),
+        json!({"spaceId": space, "name": "Bugs"}),
     )
     .await;
     let collection = made["value"]["collection"]["id"].clone();
@@ -755,7 +755,7 @@ async fn overlapping_identical_calls_share_one_review() {
         &world,
         rook,
         "collection_create",
-        json!({"projectId": space, "name": "Bugs"}),
+        json!({"spaceId": space, "name": "Bugs"}),
     )
     .await;
     let collection = made["value"]["collection"]["id"].clone();
@@ -820,7 +820,7 @@ async fn a_memory_page_change_is_reviewed_only_by_the_conversations_readers() {
         &world,
         rook,
         "channel_create",
-        json!({"projectId": space, "name": "rook-notes", "private": true}),
+        json!({"spaceId": space, "name": "rook-notes", "private": true}),
     )
     .await;
     assert_eq!(channel["outcome"], "ok", "{channel}");

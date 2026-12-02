@@ -114,6 +114,7 @@ pub async fn list(
     listing: Listing,
     pending_only: bool,
     limit: i64,
+    offset: i64,
 ) -> Result<Vec<ProposalView>, AppError> {
     let (kind, thing, author) = match listing {
         Listing::Thing(kind, id) => (Some(kind), Some(id), None),
@@ -126,7 +127,7 @@ pub async fn list(
            AND (NOT $4 OR proposal.status = 'pending')
            AND subject_visible_to(proposal.thing_kind, proposal.thing_id, $5)
          ORDER BY proposal.created_at DESC, proposal.id DESC
-         LIMIT $6"
+         LIMIT $6 OFFSET $7"
     ))
     .bind(kind)
     .bind(thing)
@@ -134,6 +135,7 @@ pub async fn list(
     .bind(pending_only)
     .bind(viewer)
     .bind(limit)
+    .bind(offset)
     .fetch_all(connection)
     .await?)
 }

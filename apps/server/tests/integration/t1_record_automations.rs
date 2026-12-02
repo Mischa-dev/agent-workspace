@@ -61,7 +61,7 @@ async fn a_record_becoming_high_makes_one_task_and_a_maker_without_edit_rights_s
             tool(
                 "collection_create",
                 json!({
-                    "projectId": "WORK",
+                    "spaceId": "WORK",
                     "name": "Playtest",
                     "fields": [
                         {"name": "Severity", "type": "single_choice", "options": [{"name": "Low"}, {"name": "High"}]},
@@ -87,7 +87,7 @@ async fn a_record_becoming_high_makes_one_task_and_a_maker_without_edit_rights_s
                 app,
                 tool(
                     "automation_create",
-                    json!({"projectId": "WORK", "name": "Bad",
+                    json!({"spaceId": "WORK", "name": "Bad",
                            "trigger": trigger,
                            "actions": [{"kind": "notify", "recipients": "owner", "message": "x"}]}),
                 ),
@@ -103,7 +103,7 @@ async fn a_record_becoming_high_makes_one_task_and_a_maker_without_edit_rights_s
             tool(
                 "automation_create",
                 json!({
-                    "projectId": "WORK",
+                    "spaceId": "WORK",
                     "name": "High severity makes a task",
                     "trigger": {"kind": "field_changed", "collectionId": collection,
                                 "field": "Severity", "to": ["High"]},
@@ -123,7 +123,7 @@ async fn a_record_becoming_high_makes_one_task_and_a_maker_without_edit_rights_s
             tool(
                 "automation_create",
                 json!({
-                    "projectId": "WORK",
+                    "spaceId": "WORK",
                     "name": "High records",
                     "trigger": {"kind": "record_matches", "collectionId": collection,
                                 "filters": [{"field": "Severity", "op": "is", "values": ["High"]}]},
@@ -166,7 +166,7 @@ async fn a_record_becoming_high_makes_one_task_and_a_maker_without_edit_rights_s
         }
         tool(
             name,
-            json!({"projectId": "WORK", "collection": "Playtest", "records": [entry],
+            json!({"spaceId": "WORK", "collection": "Playtest", "records": [entry],
                    "clientRequestId": key}),
         )
     };

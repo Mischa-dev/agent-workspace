@@ -112,7 +112,7 @@ export function ChannelPage() {
   const queryClient = useQueryClient()
   const project = useProject(projectId)
   const timeline = useConversationTimeline(projectId, channelId, includeArchived)
-  useTimeToShow('conversation_open', channelId, Boolean(timeline.data))
+  useTimeToShow('conversation_get', channelId, Boolean(timeline.data))
   const linkedThreadSidebar = useProjectConversationSidebar(projectId, channelId, { expandedChannelId: channelId })
   // Kept per channel: the page stays mounted from one channel to the next.
   const [threadDialog, setThreadDialog] = useState<{ channelId: string; origin: ThreadOrigin | null } | null>(null)

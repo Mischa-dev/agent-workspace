@@ -288,9 +288,11 @@ mod tests {
                     (manifest::SlashArgs::None, _) => {}
                 }
                 if command.place == manifest::SlashPlace::Space {
+                    // The tool listing calls the space `spaceId` (the web
+                    // route underneath takes it as `projectId`).
                     assert!(
-                        properties.contains_key("projectId"),
-                        "/{}: {} takes no projectId",
+                        properties.contains_key("spaceId"),
+                        "/{}: {} takes no spaceId",
                         command.name,
                         command.operation
                     );

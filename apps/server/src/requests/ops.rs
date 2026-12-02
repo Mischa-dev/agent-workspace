@@ -493,6 +493,9 @@ pub struct RequestListInput {
     /// How many, newest first (default 20, at most 50).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u16>,
+    /// nextCursor from the previous page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
 }
 
 impl Targeted for RequestListInput {
@@ -508,6 +511,9 @@ impl Targeted for RequestListInput {
 #[serde(rename_all = "camelCase")]
 pub struct RequestListOutput {
     pub requests: Vec<RequestView>,
+    /// Pass it as cursor for the rest; missing when this is the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 impl Operation for RequestList {
@@ -544,6 +550,27 @@ impl Operation for RequestList {
                 ));
             }
         };
+        // The last request a page looked at: the next page reads on from
+        // there, newest first.
+        let after = match input.cursor.as_deref() {
+            None => None,
+            Some(cursor) => Some(
+                cursor
+                    .split_once('_')
+                    .and_then(|(at, id)| {
+                        Some((
+                            chrono::DateTime::parse_from_rfc3339(at)
+                                .ok()?
+                                .with_timezone(&chrono::Utc),
+                            id.parse::<Uuid>().ok()?,
+                        ))
+                    })
+                    .ok_or_else(|| {
+                        OpError::invalid("cursor", crate::mcp::common::CURSOR_MESSAGE)
+                    })?,
+            ),
+        };
+        let batch = if raised { limit + 1 } else { 200 };
         let tx = call.tx().await?;
         let rows = sqlx::query_as::<_, RequestRow>(&format!(
             r#"
@@ -554,6 +581,7 @@ impl Operation for RequestList {
                        ELSE request.raised_by_account_id <> $3 AND request.status = 'open' END
               AND ($5::text IS NULL OR request.status = $5)
               AND request_visible_to(request.id, $3)
+              AND ($7::timestamptz IS NULL OR (request.created_at, request.id) < ($7, $8))
             ORDER BY request.created_at DESC, request.id DESC
             LIMIT $6
             "#,
@@ -565,19 +593,33 @@ impl Operation for RequestList {
         .bind(raised)
         .bind(&status)
         // For me: read more, then keep the ones this caller may answer.
-        .bind(if raised { limit } else { 200 })
+        .bind(batch)
+        .bind(after.map(|(at, _)| at))
+        .bind(after.map(|(_, id)| id))
         .fetch_all(&mut **tx)
         .await
         .map_err(crate::error::AppError::from)?;
+        let read_all = (rows.len() as i64) < batch;
         let mut requests = Vec::new();
-        for row in rows {
+        let mut last = None;
+        let mut stopped_early = false;
+        for row in &rows {
             if requests.len() as i64 >= limit {
+                stopped_early = true;
                 break;
             }
-            if raised || super::may_answer(tx, &caller, &row).await? {
-                requests.push(RequestView::from(&row));
+            last = Some((row.created_at, row.id));
+            if raised || super::may_answer(tx, &caller, row).await? {
+                requests.push(RequestView::from(row));
             }
         }
-        Ok(RequestListOutput { requests })
+        let next_cursor = (stopped_early || !read_all)
+            .then_some(last)
+            .flatten()
+            .map(|(at, id)| format!("{}_{id}", at.to_rfc3339()));
+        Ok(RequestListOutput {
+            requests,
+            next_cursor,
+        })
     }
 }

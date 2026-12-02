@@ -81,10 +81,10 @@ async fn task_and_board_tools_check_the_module_where_they_act() {
         (&there, "There one"),
         (&there, "There two"),
     ] {
-        let created = call("task_create", json!({"projectId": project, "title": title})).await;
+        let created = call("task_create", json!({"spaceId": project, "title": title})).await;
         assert_eq!(created["outcome"], "ok", "{created}");
         tasks.push(
-            created["value"]["workItemId"]
+            created["value"]["taskId"]
                 .as_str()
                 .expect("task")
                 .to_owned(),
@@ -196,11 +196,7 @@ async fn task_and_board_tools_check_the_module_where_they_act() {
     )
     .await;
     assert_eq!(reordered["outcome"], "ok", "{reordered}");
-    let moved = call(
-        "task_move",
-        json!({"taskId": tasks[2], "toProjectId": here}),
-    )
-    .await;
+    let moved = call("task_move", json!({"taskId": tasks[2], "toSpaceId": here})).await;
     assert_module_off(&moved, "Tasks");
     let (archived, in_here) = sqlx::query_as::<_, (bool, i64)>(
         r#"

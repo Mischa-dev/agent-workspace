@@ -112,7 +112,7 @@ async fn pages_and_boards_start_from_templates() {
         &rook.session,
         "page_create",
         json!({
-            "projectId": work,
+            "spaceId": work,
             "fromTemplateId": "meeting-notes",
             "clientRequestId": "rook-notes",
         }),
@@ -121,7 +121,18 @@ async fn pages_and_boards_start_from_templates() {
     assert_eq!(written["outcome"], "ok", "{written}");
     let rook_name = name_of(rook.actor).await;
     assert_eq!(written["value"]["title"], format!("Meeting notes {today}"));
-    let body = written["value"]["body"].as_str().expect("body");
+    let read = tool(
+        app,
+        &rook.token,
+        &rook.session,
+        "page_get",
+        json!({"pageId": written["value"]["id"]}),
+    )
+    .await;
+    let body = read["value"]["page"]["body"]
+        .as_str()
+        .or_else(|| read["value"]["body"].as_str())
+        .unwrap_or_else(|| panic!("body: {read}"));
     assert!(body.contains(&rook_name) && body.contains("WORK"), "{body}");
     assert!(!body.contains("{{"), "{body}");
 
@@ -173,7 +184,7 @@ async fn pages_and_boards_start_from_templates() {
         &rook.token,
         &rook.session,
         "whiteboard_create",
-        json!({"title": "Release flow", "projectId": work, "fromTemplateId": "flowchart"}),
+        json!({"title": "Release flow", "spaceId": work, "fromTemplateId": "flowchart"}),
     )
     .await;
     assert_eq!(board["outcome"], "ok", "{board}");

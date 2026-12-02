@@ -1,5 +1,5 @@
-//! Space operations (K4.7): `space_list`, `space_open`, `space_tree_get`
-//! (AWD-221), `space_personal_open` (K4.9), `space_create`,
+//! Space operations (K4.7): `space_list`, `space_get`, `space_tree_get`
+//! (AWD-221), `space_personal_get` (K4.9), `space_create`,
 //! `space_update`, `space_archive` and `space_restore`. The web app, agents
 //! and the v2 API share them; the writes go through `spaces::manage`, which
 //! writes their events.
@@ -401,11 +401,16 @@ impl Operation for SpaceList {
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const SPANS_WORKSPACES: bool = true;
+    // Its transaction sees every workspace the caller is in; the query
+    // keeps to the ones the call reaches.
+    const ACROSS_WORKSPACES: bool = true;
     const TITLE: &'static str = "List spaces";
-    const DESCRIPTION: &'static str = "The spaces in this workspace you can read, by name: the \
-        workspace's own space, projects, team spaces and your personal space, with each one's \
-        key, icon, who may find it, your role, and the project it is inside (parentId) when it \
-        is a sub-project. includeArchived also lists archived ones you're a member of.";
+    const DESCRIPTION: &'static str = "The spaces you can read, by name: each workspace's own \
+        space, projects, team spaces and your personal space, with each one's key, icon, who \
+        may find it, your role, and the project it is inside (parentId) when it is a \
+        sub-project. Naming no workspace when you reach several lists them all. \
+        includeArchived also lists archived ones you're a member of.";
 
     type Input = SpaceListInput;
     type Output = SpaceListView;
@@ -416,9 +421,16 @@ impl Operation for SpaceList {
         let state = call.state;
         let kinds = space_kinds(input.kinds.as_deref().unwrap_or(&SpaceKind::ALL));
         let tx = call.tx().await?;
+        // Naming no workspace when the caller reaches several: every one.
+        let workspaces = if workspace_id.is_nil() {
+            crate::ops::access_shim::reach(&mut *tx, &caller).await?
+        } else {
+            vec![workspace_id]
+        };
         let rows = sqlx::query_as::<_, SpaceView>(&format!(
-            "{VIEW_SELECT} WHERE space.workspace_id = $2 AND space.kind = ANY($3) \
-               AND (space.id IN (SELECT spaces_readable_by($1, $2)) \
+            "{VIEW_SELECT} WHERE space.workspace_id = ANY($2) AND space.kind = ANY($3) \
+               AND (space.id IN (SELECT spaces_readable_by($1, reached) \
+                                 FROM unnest($2::uuid[]) AS reached) \
                     OR ($4 AND space.archived_at IS NOT NULL AND EXISTS ( \
                         SELECT 1 FROM project_memberships membership \
                         WHERE membership.project_id = space.id \
@@ -428,7 +440,7 @@ impl Operation for SpaceList {
              LIMIT 500"
         ))
         .bind(caller.account_id)
-        .bind(workspace_id)
+        .bind(&workspaces)
         .bind(&kinds)
         .bind(input.include_archived)
         .bind(caller.confined_space)
@@ -445,7 +457,7 @@ impl Operation for SpaceList {
 }
 
 // ---------------------------------------------------------------------------
-// space_open
+// space_get
 
 pub struct SpaceOpen;
 
@@ -463,7 +475,7 @@ impl Targeted for SpaceOpenInput {
 }
 
 impl Operation for SpaceOpen {
-    const NAME: &'static str = "space_open";
+    const NAME: &'static str = "space_get";
     const KIND: OpKind = OpKind::Describe;
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = None;
@@ -744,7 +756,7 @@ impl Operation for SpaceTreeGet {
 }
 
 // ---------------------------------------------------------------------------
-// space_personal_open (K4.9)
+// space_personal_get (K4.9)
 
 pub struct SpacePersonalOpen;
 
@@ -759,7 +771,7 @@ impl Targeted for SpacePersonalOpenInput {
 }
 
 impl Operation for SpacePersonalOpen {
-    const NAME: &'static str = "space_personal_open";
+    const NAME: &'static str = "space_personal_get";
     const KIND: OpKind = OpKind::Describe;
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = None;
@@ -828,7 +840,7 @@ pub struct SpaceCreateInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub visibility: Option<SpaceVisibility>,
     /// A project template of the workspace to start from, by id
-    /// (project_template_list): its workflow, labels, channels, settings
+    /// (space_template_list): its workflow, labels, channels, settings
     /// and task templates are set up in the new space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_id: Option<IdRef>,
@@ -959,7 +971,7 @@ impl Operation for SpaceCreate {
                     Ok(_) => Some(template_id),
                     Err(AppError::NotFound(_)) => {
                         return Err(OpError::not_found(
-                            "That project template (see project_template_list)",
+                            "That project template (see space_template_list)",
                         ));
                     }
                     Err(error) => return Err(error.into()),

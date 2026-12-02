@@ -104,7 +104,10 @@ async fn bearer_call(
                         .uri(format!("/api/public/v1/{tool}"))
                         .header(header::AUTHORIZATION, format!("Bearer {token}"))
                         .header(header::CONTENT_TYPE, "application/json")
-                        .body(Body::from(serde_json::to_vec(&arguments).expect("JSON")))
+                        .body(Body::from(
+                            serde_json::to_vec(&crate::support::app::agent_names(arguments))
+                                .expect("JSON"),
+                        ))
                         .expect("request"),
                 )
                 .await

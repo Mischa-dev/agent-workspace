@@ -10,19 +10,18 @@
   "worksWith": ["channels", "tasks", "pages"],
   "permissions": ["projects.view", "projects.create", "projects.manage", "spaces.browse"],
   "tools": {
-    "project_list": "query",
-    "project_get": "describe",
-    "project_template_list": "query",
-    "project_template_create": "create",
-    "project_template_update": "change",
-    "project_members": "query",
+    "space_overview_get": "describe",
+    "space_template_list": "query",
+    "space_template_create": "create",
+    "space_template_update": "change",
+    "space_member_list": "query",
     "invitation_list": "query",
     "invitation_create": "create",
     "invitation_update": "change",
     "layout_update": "change",
     "layout_preset_create": "create",
     "layout_preset_update": "change",
-    "project_export": "query"
+    "space_export": "query"
   },
   "routes": [
     "/api/v1/projects",

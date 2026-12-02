@@ -150,7 +150,7 @@ async fn workers_share_a_queue_without_taking_the_same_task_or_someone_elses() {
         app,
         codex,
         "label_create",
-        json!({"projectId": project, "name": "rust"}),
+        json!({"spaceId": project, "name": "rust"}),
     )
     .await;
     let labelled = new_task(

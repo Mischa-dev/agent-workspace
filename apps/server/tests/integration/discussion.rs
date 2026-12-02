@@ -92,7 +92,7 @@ async fn things_have_discussions_as_visible_as_they_are() {
         &rook.session,
         "sheet_create",
         json!({
-            "projectId": work,
+            "spaceId": work,
             "name": "Budget",
             "cells": [{"cell": "A1", "input": "Rent"}],
             "clientRequestId": "discussion-sheet",
@@ -654,7 +654,7 @@ async fn sheet_anchor_follows_a_row_insert() {
         &rook.session,
         "sheet_create",
         json!({
-            "projectId": work,
+            "spaceId": work,
             "name": "Budget",
             "cells": [{"cell": "C3", "input": "Rent"}, {"cell": "A9", "input": "Spare"}],
             "clientRequestId": "anchor-sheet",
@@ -699,7 +699,7 @@ async fn sheet_anchor_follows_a_row_insert() {
         &rook.session,
         "sheet_update",
         json!({
-            "projectId": work,
+            "spaceId": work,
             "sheet": sheet,
             "tabs": [
                 {"tab": "Sheet1", "insertRowsAt": 1, "count": 2},
@@ -1127,14 +1127,11 @@ async fn task_discussions_keep_the_task_limit() {
 
     let made = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Ship it", "clientRequestId": "limit-task"}),
+        json!({"spaceId": "WORK", "title": "Ship it", "clientRequestId": "limit-task"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
-    let task = made["value"]["workItemId"]
-        .as_str()
-        .expect("task")
-        .to_owned();
+    let task = made["value"]["taskId"].as_str().expect("task").to_owned();
     let upload = call(
         "file_upload",
         json!({"taskId": task, "forComment": true, "name": "trace.log", "text": "trace"}),
@@ -1159,23 +1156,23 @@ async fn task_discussions_keep_the_task_limit() {
         .as_str()
         .expect("comments")
         .to_owned();
-    let read = call("conversation_read", json!({"conversationId": conversation})).await;
+    let read = call("conversation_get", json!({"conversationId": conversation})).await;
     assert!(read.to_string().contains("Trace attached"), "{read}");
-    let fetched = call("file_read", json!({"fileId": file})).await;
+    let fetched = call("file_get", json!({"fileId": file})).await;
     assert_eq!(fetched["outcome"], "ok", "{fetched}");
     // A record of a collection that acts like a task is that task.
     let chores = call(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Chores", "actsLikeTask": true}),
+        json!({"spaceId": "WORK", "name": "Chores", "actsLikeTask": true}),
     )
     .await;
     assert_eq!(chores["outcome"], "ok", "{chores}");
     let chore = call(
         "task_create",
-        json!({"projectId": "WORK", "collection": "Chores", "title": "Water the plants", "clientRequestId": "limit-chore"}),
+        json!({"spaceId": "WORK", "collection": "Chores", "title": "Water the plants", "clientRequestId": "limit-chore"}),
     )
     .await;
-    let chore = chore["value"]["workItemId"]
+    let chore = chore["value"]["taskId"]
         .as_str()
         .unwrap_or_else(|| panic!("{chore}"))
         .to_owned();
@@ -1211,12 +1208,12 @@ async fn task_discussions_keep_the_task_limit() {
     )
     .await;
     assert_ne!(listed["outcome"], "ok", "{listed}");
-    let read = call("conversation_read", json!({"conversationId": conversation})).await;
+    let read = call("conversation_get", json!({"conversationId": conversation})).await;
     assert_ne!(read["outcome"], "ok", "{read}");
     assert!(!read.to_string().contains("Trace attached"), "{read}");
-    let opened = call("conversation_open", json!({"conversationId": conversation})).await;
+    let opened = call("conversation_get", json!({"conversationId": conversation})).await;
     assert_ne!(opened["outcome"], "ok", "{opened}");
-    let fetched = call("file_read", json!({"fileId": file})).await;
+    let fetched = call("file_get", json!({"fileId": file})).await;
     assert_ne!(fetched["outcome"], "ok", "{fetched}");
     let posted = call(
         "comment_create",
@@ -1231,7 +1228,7 @@ async fn task_discussions_keep_the_task_limit() {
     .await;
     assert_ne!(chore_comments["outcome"], "ok", "{chore_comments}");
     let read = call(
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": chore_conversation}),
     )
     .await;
@@ -1301,12 +1298,12 @@ async fn every_document_kind_gets_every_service() {
     // The three kinds, each holding "Alpha" and named for search.
     let page = as_ed(
         "page_create",
-        json!({"projectId": "WORK", "title": "Quillpage", "body": "Alpha"}),
+        json!({"spaceId": "WORK", "title": "Quillpage", "body": "Alpha"}),
     )
     .await;
     let sheet = as_ed(
         "sheet_create",
-        json!({"projectId": "WORK", "name": "Quillsheet", "cells": [{"cell": "A1", "input": "Alpha"}],
+        json!({"spaceId": "WORK", "name": "Quillsheet", "cells": [{"cell": "A1", "input": "Alpha"}],
                "clientRequestId": "contract-sheet"}),
     )
     .await;
@@ -1346,7 +1343,7 @@ async fn every_document_kind_gets_every_service() {
                 )
                 .await
             }
-            _ => as_ed("whiteboard_read", json!({"whiteboardId": id})).await,
+            _ => as_ed("whiteboard_get", json!({"whiteboardId": id})).await,
         }
     };
     let version_of = |kind: &'static str, body: &Value| match kind {

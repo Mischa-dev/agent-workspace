@@ -202,8 +202,8 @@ async fn creating_a_page_again_creates_it_once() {
         &token,
         &session,
         "page_create",
-        json!({"projectId": work, "title": "Plan", "body": BODY, "clientRequestId": key}),
-        json!({"projectId": work, "title": "Other plan", "body": BODY, "clientRequestId": key}),
+        json!({"spaceId": work, "title": "Plan", "body": BODY, "clientRequestId": key}),
+        json!({"spaceId": work, "title": "Other plan", "body": BODY, "clientRequestId": key}),
         "SELECT count(*) FROM project_pages",
     )
     .await;

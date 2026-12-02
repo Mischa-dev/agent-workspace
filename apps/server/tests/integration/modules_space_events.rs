@@ -47,7 +47,7 @@ async fn a_module_off_in_one_space_stops_its_events_only() {
                 &world.app,
                 Call::Tool {
                     name: "task_create",
-                    arguments: json!({"projectId": world.project(key), "title": "Hooked",
+                    arguments: json!({"spaceId": world.project(key), "title": "Hooked",
                                       "clientRequestId": format!("hooked-{key}")}),
                 },
             )

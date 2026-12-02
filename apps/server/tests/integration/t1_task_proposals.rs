@@ -101,7 +101,7 @@ async fn a_suggested_task_change_waits_for_someone_who_edits_tasks() {
                "clientRequestId": "fix-login"}),
     )
     .await;
-    let task = Uuid::parse_str(ok(&made)["workItemId"].as_str().expect("id")).expect("task id");
+    let task = Uuid::parse_str(ok(&made)["taskId"].as_str().expect("id")).expect("task id");
     let read = || async move {
         sqlx::query_as::<_, (i64, String, String, String)>(
             "SELECT task.version, task.title, task.priority, status.name FROM task_rows task \

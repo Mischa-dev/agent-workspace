@@ -608,6 +608,15 @@ async fn pipeline<O: Operation>(
             message: format!("{} has no preview.", O::NAME).into(),
         });
     }
+    if let Some(sent) = O::LEFT_OUT
+        .iter()
+        .find(|name| input.get(**name).is_some_and(|value| !value.is_null()))
+    {
+        return Err(OpError::Invalid {
+            field: (*sent).into(),
+            message: format!("{} doesn't take `{sent}`.", O::NAME).into(),
+        });
+    }
     let mut input = space_keys_to_ids(state, &request, input).await?;
     O::resolve_refs(state, &request.caller, request.workspace, &mut input).await?;
     let decoded = serde_path_to_error::deserialize::<_, O::Input>(input)

@@ -108,7 +108,7 @@ async fn a_sub_project_has_its_parents_people_kept_in_step() {
         Some((true, "owner".to_owned(), false, false)),
     );
     for who in ["lena", "rook"] {
-        let seen = op(&world, who, "space_open", json!({"spaceId": site})).await;
+        let seen = op(&world, who, "space_get", json!({"spaceId": site})).await;
         assert_eq!(seen["outcome"], "ok", "{seen}");
         assert_eq!(seen["value"]["role"], "member", "{seen}");
         assert_eq!(seen["value"]["parentId"], work, "{seen}");
@@ -176,7 +176,7 @@ async fn a_sub_project_has_its_parents_people_kept_in_step() {
     }
     assert!(!visible(mara).await);
     for who in ["mara", "rook"] {
-        let gone = op(&world, who, "space_open", json!({"spaceId": site})).await;
+        let gone = op(&world, who, "space_get", json!({"spaceId": site})).await;
         assert_eq!(gone["outcome"], "not_found", "{who}: {gone}");
     }
 
@@ -254,7 +254,7 @@ async fn a_sub_project_with_its_own_people_is_closed_to_the_parents() {
 
     // In the parent, not in it: it isn't found, listed or in the tree.
     for who in ["lena", "rook"] {
-        let hidden = op(&world, who, "space_open", json!({"spaceId": quiet})).await;
+        let hidden = op(&world, who, "space_get", json!({"spaceId": quiet})).await;
         assert_eq!(hidden["outcome"], "not_found", "{who}: {hidden}");
         let listed = op(&world, who, "space_list", json!({})).await;
         assert!(

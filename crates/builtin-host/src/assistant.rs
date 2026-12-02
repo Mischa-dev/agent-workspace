@@ -22,11 +22,11 @@ pub const TOOLS: &[&str] = &[
     "my_work_get",
     "workspace_search",
     "people_search",
-    "project_list",
-    "project_get",
+    "space_list",
+    "space_overview_get",
     "conversation_list",
-    "conversation_open",
-    "conversation_read",
+    "conversation_get",
+    "conversation_get",
     "task_list",
     "task_get",
     "task_create",
@@ -42,7 +42,7 @@ pub const TOOLS: &[&str] = &[
     "label_list",
     "milestone_list",
     "file_list",
-    "file_read",
+    "file_get",
     "run_list",
     "run_get",
 ];
@@ -282,7 +282,7 @@ async fn opening(tools: &mut Tools<'_>, start: &AssistantStart) -> ModelMessage 
         text.push_str(&format!("You were asked in conversation {conversation}.\n"));
         if let Ok((recent, false)) = tools
             .use_tool(
-                "conversation_read",
+                "conversation_get",
                 &json!({"conversationId": conversation.to_string(), "limit": 20}),
             )
             .await

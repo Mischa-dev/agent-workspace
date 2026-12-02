@@ -11,8 +11,7 @@
   "permissions": ["direct.start"],
   "tools": {
     "conversation_list": "query",
-    "conversation_open": "describe",
-    "conversation_read": "query",
+    "conversation_get": "describe",
     "conversation_start": "create",
     "conversation_continue": "change",
     "conversation_members_update": "change",

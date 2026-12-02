@@ -32,7 +32,7 @@ async fn run_get_and_run_list_show_a_self_reported_run_with_its_stage() {
 
     let opened = call(
         "run_create",
-        json!({"projectId": "WORK", "title": "Triage new feedback",
+        json!({"spaceId": "WORK", "title": "Triage new feedback",
                "cause": {"kind": "manual"}}),
     )
     .await;
@@ -67,7 +67,7 @@ async fn run_get_and_run_list_show_a_self_reported_run_with_its_stage() {
         "{run}"
     );
 
-    let listed = call("run_list", json!({"projectId": "WORK"})).await;
+    let listed = call("run_list", json!({"spaceId": "WORK"})).await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
     let runs = listed["value"]["runs"].as_array().expect("runs");
     assert!(
@@ -89,7 +89,7 @@ async fn run_get_and_run_list_show_a_self_reported_run_with_its_stage() {
         got["value"]["next"], "The run finished: Filed three tasks",
         "{got}"
     );
-    let active = call("run_list", json!({"projectId": "WORK"})).await;
+    let active = call("run_list", json!({"spaceId": "WORK"})).await;
     assert!(
         !active["value"]["runs"]
             .as_array()
@@ -98,11 +98,7 @@ async fn run_get_and_run_list_show_a_self_reported_run_with_its_stage() {
             .any(|listed| listed["id"] == run_id.as_str()),
         "a finished run isn't active: {active}"
     );
-    let finished = call(
-        "run_list",
-        json!({"projectId": "WORK", "state": "finished"}),
-    )
-    .await;
+    let finished = call("run_list", json!({"spaceId": "WORK", "state": "finished"})).await;
     assert!(
         finished["value"]["runs"]
             .as_array()

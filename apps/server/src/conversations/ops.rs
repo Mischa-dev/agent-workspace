@@ -224,7 +224,7 @@ pub struct MessageUpdateInput {
     /// Structured content instead of text, for exact mentions and task links.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<MessageContent>,
-    /// The revision you read (conversation_read shows `revision` once a
+    /// The revision you read (conversation_get shows `revision` once a
     /// message has been edited; otherwise it's 1). Leave it out to edit
     /// whatever is there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -994,7 +994,7 @@ impl Operation for ConversationFileList {
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List a conversation's files";
     const DESCRIPTION: &'static str = "The files sent in a conversation, newest first, with \
-        the message each came with. file_read opens one.";
+        the message each came with. file_get opens one.";
 
     type Input = ConversationFileListInput;
     type Output = ConversationFiles;

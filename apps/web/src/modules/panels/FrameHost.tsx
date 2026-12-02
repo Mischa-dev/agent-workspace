@@ -15,7 +15,7 @@ import { useTheme } from '../../theme/themeContext'
 import { Banner, Button, Icon } from '../../ui'
 import { describeError } from '../../ui/errorText'
 
-type Answer = OpOutput<'module_panel_open'>['answer']
+type Answer = OpOutput<'module_panel_get'>['answer']
 export type FrameAnswer = Extract<Answer, { kind: 'frame' }>
 
 const MIN_HEIGHT = 100

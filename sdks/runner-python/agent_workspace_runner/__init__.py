@@ -532,7 +532,7 @@ class Runner:
     def _context(self, claim: dict[str, Any], session_ref: str | None) -> RequestContext:
         request = claim["request"]
         asked = next(
-            (m.get("text", "") for m in claim.get("recentMessages") or [] if m.get("messageId") == request.get("messageId")),
+            (m.get("text", "") for m in claim.get("recentMessages") or [] if m.get("id") == request.get("messageId")),
             request.get("messageExcerpt", ""),
         )
         prompt, settings = parse_settings(strip_leading_mentions(asked))

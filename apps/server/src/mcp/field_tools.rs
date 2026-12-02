@@ -41,7 +41,7 @@ use crate::{
 };
 
 const MESSAGES_SPACE_MESSAGE: &str =
-    "The Messages space has no tasks, so it has no fields. Pick a project with project_list.";
+    "The Messages space has no tasks, so it has no fields. Pick a project with space_list.";
 const MANAGERS_MESSAGE: &str = "Only people whose role can change the workflow (owners and admins, unless a custom role says otherwise) can change the project's fields. Anyone who can edit tasks sets their values with task_update.";
 
 // ---------------------------------------------------------------------------

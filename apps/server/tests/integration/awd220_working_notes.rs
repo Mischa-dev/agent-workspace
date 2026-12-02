@@ -194,7 +194,7 @@ async fn a_note_in_a_channel_is_kept_and_taps_only_who_it_addresses() {
     let read = call(
         app,
         rook,
-        "conversation_read",
+        "conversation_get",
         json!({ "conversationId": channel }),
     )
     .await;

@@ -271,7 +271,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         .expect("server instructions");
     assert!(instructions.starts_with("Agent Workspace"));
     for required in [
-        "Start with briefing",
+        "Start every session with briefing_get",
         "expectedVersion",
         "current membership",
     ] {
@@ -375,8 +375,12 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     let project_tool = tools
         .pointer("/result/tools")
         .and_then(Value::as_array)
-        .and_then(|tools| tools.iter().find(|tool| tool["name"] == "project_get"))
-        .expect("project_get tool");
+        .and_then(|tools| {
+            tools
+                .iter()
+                .find(|tool| tool["name"] == "space_overview_get")
+        })
+        .expect("space_overview_get tool");
     // No exact tool count, so branches that each add a tool merge in either
     // order. Every tool must instead describe itself and carry valid schemas.
     // See docs/plans/mcp-tools.md for the tool list.
@@ -461,8 +465,8 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
                 "id":3,
                 "method":"tools/call",
                 "params":{
-                    "name":"project_get",
-                    "arguments":{"projectId":seed.project_id.to_string()}
+                    "name":"space_overview_get",
+                    "arguments":{"spaceId":seed.project_id.to_string()}
                 }
             }),
         )
@@ -515,7 +519,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
                     "jsonrpc":"2.0",
                     "id":id,
                     "method":"tools/call",
-                    "params":{"name":name,"arguments":arguments}
+                    "params":{"name":name,"arguments":crate::support::app::agent_names(arguments)}
                 }),
             )
             .await,
@@ -535,7 +539,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         20,
         "task_update",
         json!({
-            "workItemId":work_item_id.to_string(),
+            "taskId":work_item_id.to_string(),
             "expectedVersion":1,
             "status":"Backlog",
             "clientRequestId":"m6-status-unchanged-1"
@@ -548,7 +552,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     assert!(unchanged.pointer("/value/resultId").is_some());
 
     let update_arguments = json!({
-        "workItemId":work_item_id.to_string(),
+        "taskId":work_item_id.to_string(),
         "expectedVersion":1,
         "title":"M6 write contract",
         "clientRequestId":"m6-update-1"
@@ -589,7 +593,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         12,
         "task_update",
         json!({
-            "workItemId":work_item_id.to_string(),
+            "taskId":work_item_id.to_string(),
             "expectedVersion":1,
             "status":"Ready",
             "clientRequestId":"m6-stale-1"
@@ -618,7 +622,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         13,
         "task_update",
         json!({
-            "workItemId":work_item_id.to_string(),
+            "taskId":work_item_id.to_string(),
             "expectedVersion":2,
             "blockedReason":"Waiting for a bounded dependency",
             "clientRequestId":"m6-blocked-1"
@@ -634,7 +638,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         14,
         "task_comment_create",
         json!({
-            "workItemId":work_item_id.to_string(),
+            "taskId":work_item_id.to_string(),
             "update":"Useful bounded progress update.",
             "clientRequestId":"m6-post-1"
         }),
@@ -649,7 +653,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         15,
         "task_create",
         json!({
-            "parentWorkItemId":work_item_id.to_string(),
+            "parentId":work_item_id.to_string(),
             "title":"Verify MCP audit",
             "clientRequestId":"m6-subtask-1"
         }),
@@ -664,7 +668,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         16,
         "task_update",
         json!({
-            "workItemId":work_item_id.to_string(),
+            "taskId":work_item_id.to_string(),
             "expectedVersion":3,
             "status":"Ready",
             "clientRequestId":"m6-ready-1"
@@ -679,7 +683,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         17,
         "task_update",
         json!({
-            "workItemId":work_item_id.to_string(),
+            "taskId":work_item_id.to_string(),
             "expectedVersion":4,
             "status":"In Progress",
             "clientRequestId":"m6-started-1"
@@ -694,7 +698,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         18,
         "task_update",
         json!({
-            "workItemId":work_item_id.to_string(),
+            "taskId":work_item_id.to_string(),
             "expectedVersion":5,
             "clientRequestId":"m6-review-1", "readyForReview": true }),
     )
@@ -708,7 +712,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         19,
         "task_link",
         json!({
-            "workItemId":work_item_id.to_string(),
+            "taskId":work_item_id.to_string(),
             "expectedVersion":6,
             "pullRequestId":Uuid::now_v7().to_string(),
             "clientRequestId":"m6-pr-1"
@@ -792,7 +796,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     .await;
     assert_eq!(mcp_created["outcome"], "ok");
     let mcp_work_item_id = Uuid::parse_str(
-        mcp_created["value"]["workItemId"]
+        mcp_created["value"]["taskId"]
             .as_str()
             .expect("MCP parity Work Item id"),
     )
@@ -877,7 +881,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         22,
         "task_update",
         json!({
-            "workItemId":mcp_work_item_id.to_string(),
+            "taskId":mcp_work_item_id.to_string(),
             "expectedVersion":1,
             "title":"M10 parity updated",
             "description":"Shared update state",
@@ -962,8 +966,8 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
                 "id":30,
                 "method":"tools/call",
                 "params":{
-                    "name":"project_get",
-                    "arguments":{"projectId":seed.project_id.to_string()}
+                    "name":"space_overview_get",
+                    "arguments":{"spaceId":seed.project_id.to_string()}
                 }
             }),
         )
@@ -982,7 +986,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         31,
         "task_comment_create",
         json!({
-            "workItemId":work_item_id.to_string(),
+            "taskId":work_item_id.to_string(),
             "update":"This Viewer write must never be persisted.",
             "clientRequestId":"m7-viewer-denied-1"
         }),
@@ -1399,7 +1403,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         20,
         "task_comment_create",
         json!({
-            "workItemId":work_item_id.to_string(),
+            "taskId":work_item_id.to_string(),
             "update":"OAuth-attributed useful update.",
             "clientRequestId":"m6-oauth-post-1"
         }),
@@ -1853,7 +1857,7 @@ async fn call_tool(
                 "jsonrpc":"2.0",
                 "id":id,
                 "method":"tools/call",
-                "params":{"name":name,"arguments":arguments}
+                "params":{"name":name,"arguments":crate::support::app::agent_names(arguments)}
             }),
         )
         .await,

@@ -85,7 +85,7 @@ async fn team_space_lifecycle() {
 
     // Open to the workspace: lena reads it without joining, and can't
     // change it.
-    let seen = op(&world, "lena", "space_open", json!({"spaceId": team})).await;
+    let seen = op(&world, "lena", "space_get", json!({"spaceId": team})).await;
     assert_eq!(seen["outcome"], "ok", "{seen}");
     assert!(seen["value"]["role"].is_null(), "{seen}");
     let refused = op(
@@ -220,7 +220,7 @@ async fn a_person_and_an_agent_with_the_same_role_get_the_same_answers() {
         let mut outcomes = vec![made["outcome"].clone(), made["value"]["role"].clone()];
         let mine = made["value"]["id"].as_str().unwrap_or_default().to_owned();
         for (name, input) in [
-            ("space_open", json!({"spaceId": work})),
+            ("space_get", json!({"spaceId": work})),
             ("space_update", json!({"spaceId": mine, "name": "Renamed"})),
             ("space_archive", json!({"spaceId": mine})),
             ("space_restore", json!({"spaceId": mine})),
@@ -381,17 +381,17 @@ async fn personal_space_is_private() {
         &rook.token,
         &rook.session,
         "page_create",
-        json!({"projectId": "me", "title": "Scratch", "body": "The wombatword plan."}),
+        json!({"spaceId": "me", "title": "Scratch", "body": "The wombatword plan."}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
     let rook_page = written["value"]["id"].as_str().expect("page").to_owned();
-    let mine = op(&world, "rook", "space_personal_open", json!({})).await;
+    let mine = op(&world, "rook", "space_personal_get", json!({})).await;
     let rook_space = id(&mine);
     assert_eq!(mine["value"]["kind"], "personal", "{mine}");
     assert_eq!(mine["value"]["role"], "owner", "{mine}");
     assert_eq!(
-        written["value"]["projectId"].as_str(),
+        written["value"]["spaceId"].as_str(),
         Some(rook_space.as_str()),
         "{written}"
     );
@@ -406,9 +406,9 @@ async fn personal_space_is_private() {
     assert_eq!(notes, 1);
 
     // A person's own: made on first open, the same space after.
-    let first = op(&world, "owner", "space_personal_open", json!({})).await;
+    let first = op(&world, "owner", "space_personal_get", json!({})).await;
     let owner_space = id(&first);
-    let again = op(&world, "owner", "space_personal_open", json!({})).await;
+    let again = op(&world, "owner", "space_personal_get", json!({})).await;
     assert_eq!(id(&again), owner_space);
     let (status, page) = send(
         &world.app,
@@ -454,7 +454,7 @@ async fn personal_space_is_private() {
         assert_eq!(status, axum::http::StatusCode::NOT_FOUND, "{who}: {body}");
         let (_, found) = get(&world, who, "/api/v1/search?q=wombatword").await;
         assert!(!found.to_string().contains(&rook_page), "{who}: {found}");
-        let seen = op(&world, who, "space_open", json!({"spaceId": rook_space})).await;
+        let seen = op(&world, who, "space_get", json!({"spaceId": rook_space})).await;
         assert_eq!(seen["outcome"], "not_found", "{who}: {seen}");
     }
     let (status, body) = get(&world, "lena", &format!("/api/v1/pages/{owner_page}")).await;
@@ -489,7 +489,7 @@ async fn personal_space_is_private() {
     let seen = op(
         &world,
         "scout",
-        "space_open",
+        "space_get",
         json!({"spaceId": owner_space}),
     )
     .await;
@@ -517,8 +517,8 @@ async fn concurrent_first_opens_make_one_personal_space() {
         return;
     };
     let (a, b) = tokio::join!(
-        op(&world, "lena", "space_personal_open", json!({})),
-        op(&world, "lena", "space_personal_open", json!({})),
+        op(&world, "lena", "space_personal_get", json!({})),
+        op(&world, "lena", "space_personal_get", json!({})),
     );
     assert_eq!(id(&a), id(&b));
     let spaces = sqlx::query_scalar::<_, i64>(

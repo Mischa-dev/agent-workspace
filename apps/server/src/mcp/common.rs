@@ -931,64 +931,6 @@ pub(super) async fn resolve_conversation_members(
     Ok(Ok(resolved))
 }
 
-/// The name each tool gives the space it acts in, when it takes one:
-/// `projectId` for most hand-written tools, `spaceId` for the newer ones.
-fn space_key(tool: &str) -> Option<&'static str> {
-    static KEYS: std::sync::OnceLock<std::collections::HashMap<String, &'static str>> =
-        std::sync::OnceLock::new();
-    KEYS.get_or_init(|| {
-        super::McpServer::tools()
-            .list_all()
-            .into_iter()
-            .chain(crate::ops::mcp::tools())
-            .filter_map(|tool| {
-                let properties = tool.input_schema.get("properties")?.as_object()?;
-                let key = match (
-                    properties.contains_key("projectId"),
-                    properties.contains_key("spaceId"),
-                ) {
-                    (true, false) => "projectId",
-                    (false, true) => "spaceId",
-                    _ => return None,
-                };
-                Some((tool.name.to_string(), key))
-            })
-            .collect()
-    })
-    .get(tool)
-    .copied()
-}
-
-/// K4.21: every tool that takes a space takes it as `spaceId` or as
-/// `projectId`, whichever it names, so the arguments are given the name
-/// the tool reads. Both, naming different spaces, is refused.
-pub(super) fn space_arg(
-    tool: &str,
-    arguments: &mut Option<rmcp::model::JsonObject>,
-) -> Result<(), &'static str> {
-    let (Some(key), Some(arguments)) = (space_key(tool), arguments.as_mut()) else {
-        return Ok(());
-    };
-    let other = if key == "spaceId" {
-        "projectId"
-    } else {
-        "spaceId"
-    };
-    let Some(given) = arguments.remove(other) else {
-        return Ok(());
-    };
-    match arguments.get(key) {
-        Some(named) if *named != given => {
-            Err("spaceId and projectId name different spaces. Give one of them.")
-        }
-        Some(_) => Ok(()),
-        None => {
-            arguments.insert(key.to_owned(), given);
-            Ok(())
-        }
-    }
-}
-
 /// Whether an MCP credential reaches a page shared with its account on its
 /// own (C1.27), as it would the page's space: its limits, its space, its
 /// connection's workspace.
@@ -1166,5 +1108,62 @@ mod tests {
     fn snippets_collapse_whitespace_and_stay_short() {
         assert_eq!(snippet("a\n\n b   c", 10), "a b c");
         assert_eq!(snippet("abcdefghij", 5).chars().count(), 5);
+    }
+}
+
+/// One page of a list read with an offset (AWD-228 3.3): every list an
+/// agent reads pages the same way, by `cursor` and `nextCursor`, so it can
+/// always read to the end. The cursor is the place the page starts.
+pub(crate) struct Paging {
+    pub limit: i64,
+    pub offset: i64,
+}
+
+impl Paging {
+    /// `cursor` as a list gave it (`None`: the start); `None` when it
+    /// isn't one this list gave.
+    pub(crate) fn from(cursor: Option<&str>, limit: i64) -> Option<Self> {
+        let offset = match cursor.map(str::trim).filter(|cursor| !cursor.is_empty()) {
+            None => 0,
+            Some(cursor) => cursor.parse::<i64>().ok().filter(|offset| *offset >= 0)?,
+        };
+        Some(Self { limit, offset })
+    }
+
+    /// How many rows to read: one past the page, to know whether there's
+    /// more.
+    pub(crate) fn fetch(&self) -> i64 {
+        self.limit + 1
+    }
+
+    /// The page from rows read with `fetch()` at `offset`, and the cursor
+    /// for the rest when there is more.
+    pub(crate) fn page<T>(&self, mut rows: Vec<T>) -> (Vec<T>, Option<String>) {
+        let more = i64::try_from(rows.len()).unwrap_or(i64::MAX) > self.limit;
+        rows.truncate(usize::try_from(self.limit).unwrap_or(usize::MAX));
+        (rows, more.then(|| (self.offset + self.limit).to_string()))
+    }
+}
+
+/// What a bad cursor is told.
+pub(crate) const CURSOR_MESSAGE: &str = "Pass the nextCursor the previous page gave, as it was.";
+
+#[cfg(test)]
+mod paging_tests {
+    use super::Paging;
+
+    #[test]
+    fn a_page_says_where_the_next_starts() {
+        let paging = Paging::from(None, 2).expect("start");
+        assert_eq!(paging.fetch(), 3);
+        assert_eq!(
+            paging.page(vec![1, 2, 3]),
+            (vec![1, 2], Some("2".to_owned()))
+        );
+        let paging = Paging::from(Some("2"), 2).expect("next");
+        assert_eq!(paging.offset, 2);
+        assert_eq!(paging.page(vec![3]), (vec![3], None));
+        assert!(Paging::from(Some("x"), 2).is_none());
+        assert!(Paging::from(Some("-1"), 2).is_none());
     }
 }

@@ -85,7 +85,7 @@ async fn reviewed_shared_answers_reach_viewers_and_writes_never_reach_the_databa
             app,
             tool(
                 "data_connection_create",
-                json!({"projectId": work, "name": "Warehouse", "address": address.as_str()}),
+                json!({"spaceId": work, "name": "Warehouse", "address": address.as_str()}),
             ),
         )
         .await;
@@ -95,7 +95,7 @@ async fn reviewed_shared_answers_reach_viewers_and_writes_never_reach_the_databa
             app,
             tool(
                 "data_connection_create",
-                json!({"projectId": work, "name": "Warehouse", "address": address.as_str()}),
+                json!({"spaceId": work, "name": "Warehouse", "address": address.as_str()}),
             ),
         )
         .await;
@@ -103,10 +103,7 @@ async fn reviewed_shared_answers_reach_viewers_and_writes_never_reach_the_databa
     {
         assert!(!made.to_string().contains(&password), "{made}");
         let (_, listed) = ada
-            .call(
-                app,
-                tool("data_connection_list", json!({"projectId": work})),
-            )
+            .call(app, tool("data_connection_list", json!({"spaceId": work})))
             .await;
         assert!(!ok(&listed).to_string().contains(&password), "{listed}");
         let stored: String =
@@ -118,16 +115,13 @@ async fn reviewed_shared_answers_reach_viewers_and_writes_never_reach_the_databa
         assert!(!stored.contains(&password), "{stored}");
     }
     let (_, hidden) = vera
-        .call(
-            app,
-            tool("data_connection_list", json!({"projectId": work})),
-        )
+        .call(app, tool("data_connection_list", json!({"spaceId": work})))
         .await;
     assert_eq!(hidden["outcome"], "permission_denied", "{hidden}");
 
     let save = |name: &str, statement: String, extra: Value| {
         let mut arguments = json!({
-            "projectId": work, "connection": connection, "name": name, "statement": statement,
+            "spaceId": work, "connection": connection, "name": name, "statement": statement,
         });
         for (key, value) in extra.as_object().expect("extra") {
             arguments[key] = value.clone();
@@ -231,7 +225,7 @@ async fn reviewed_shared_answers_reach_viewers_and_writes_never_reach_the_databa
 
     // Unshared, a viewer sees nothing of it and can't run it.
     let (_, listed) = vera
-        .call(app, tool("data_query_list", json!({"projectId": work})))
+        .call(app, tool("data_query_list", json!({"spaceId": work})))
         .await;
     assert_eq!(ok(&listed)["queries"], json!([]), "{listed}");
     let (_, refused) = vera.call(app, run(&totals)).await;
@@ -309,7 +303,7 @@ async fn reviewed_shared_answers_reach_viewers_and_writes_never_reach_the_databa
             app,
             tool(
                 "dashboard_create",
-                json!({"projectId": work, "name": "Not yet",
+                json!({"spaceId": work, "name": "Not yet",
                        "tiles": [{"query": all}]}),
             ),
         )
@@ -323,7 +317,7 @@ async fn reviewed_shared_answers_reach_viewers_and_writes_never_reach_the_databa
             app,
             tool(
                 "dashboard_create",
-                json!({"projectId": work, "name": "Sales",
+                json!({"spaceId": work, "name": "Sales",
                        "tiles": [{"query": totals, "style": "bar"}, {"query": totals}]}),
             ),
         )

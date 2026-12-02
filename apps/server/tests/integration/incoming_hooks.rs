@@ -94,7 +94,7 @@ async fn a_signed_delivery_runs_its_rule_once_and_a_forged_one_never() {
 
     let made = call(
         "incoming_hook_create",
-        json!({"projectId": "WORK", "name": "Billing alerts", "clientRequestId": "k3-26-hook"}),
+        json!({"spaceId": "WORK", "name": "Billing alerts", "clientRequestId": "k3-26-hook"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -112,7 +112,7 @@ async fn a_signed_delivery_runs_its_rule_once_and_a_forged_one_never() {
     // A retry finds the same hook, and never shows the secret again.
     let again = call(
         "incoming_hook_create",
-        json!({"projectId": "WORK", "name": "Billing alerts", "clientRequestId": "k3-26-hook"}),
+        json!({"spaceId": "WORK", "name": "Billing alerts", "clientRequestId": "k3-26-hook"}),
     )
     .await;
     assert_eq!(again["value"]["hook"]["id"], hook.as_str(), "{again}");
@@ -130,7 +130,7 @@ async fn a_signed_delivery_runs_its_rule_once_and_a_forged_one_never() {
 
     let rule = call(
         "automation_create",
-        json!({"projectId": "WORK", "name": "On billing",
+        json!({"spaceId": "WORK", "name": "On billing",
                "trigger": {"kind": "incoming_hook", "hookId": hook},
                "actions": [{"kind": "notify", "recipients": "owner",
                             "message": "{{hook.name}} {{delivery.id}}: {{delivery.text}}"}]}),
@@ -140,7 +140,7 @@ async fn a_signed_delivery_runs_its_rule_once_and_a_forged_one_never() {
     // A hook that isn't in the space can't be named.
     let unknown = call(
         "automation_create",
-        json!({"projectId": "WORK", "name": "Nowhere",
+        json!({"spaceId": "WORK", "name": "Nowhere",
                "trigger": {"kind": "incoming_hook", "hookId": Uuid::now_v7()},
                "actions": [{"kind": "notify", "recipients": "owner", "message": "x"}]}),
     )
@@ -199,7 +199,7 @@ async fn a_signed_delivery_runs_its_rule_once_and_a_forged_one_never() {
     assert_eq!(refused[0].0, "evt-2");
     assert_eq!(refused[0].1.as_deref(), Some("bad_signature"));
     assert!(refused[0].2.is_none());
-    let listed = call("incoming_hook_list", json!({"projectId": "WORK"})).await;
+    let listed = call("incoming_hook_list", json!({"spaceId": "WORK"})).await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
     let recent = listed["value"]["hooks"][0]["recent"]
         .as_array()
@@ -237,7 +237,7 @@ async fn a_signed_delivery_runs_its_rule_once_and_a_forged_one_never() {
     // Deleted, its address stops taking deliveries.
     let deleted = call(
         "incoming_hook_delete",
-        json!({"projectId": "WORK", "hookId": hook, "clientRequestId": "k3-26-delete"}),
+        json!({"spaceId": "WORK", "hookId": hook, "clientRequestId": "k3-26-delete"}),
     )
     .await;
     assert_eq!(deleted["outcome"], "ok", "{deleted}");

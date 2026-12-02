@@ -43,20 +43,17 @@ async fn records_are_searched_and_opened_like_any_other_thing() {
 
     let task = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Fix the bridge checkpoint", "clientRequestId": "task"}),
+        json!({"spaceId": "WORK", "title": "Fix the bridge checkpoint", "clientRequestId": "task"}),
     )
     .await;
     assert_eq!(task["outcome"], "ok", "{task}");
-    let task_id = task["value"]["workItemId"]
-        .as_str()
-        .expect("task")
-        .to_owned();
+    let task_id = task["value"]["taskId"].as_str().expect("task").to_owned();
     let task_key = task["value"]["key"].as_str().expect("key").to_owned();
 
     let created = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Playtest notes",
             "fields": [
                 {"name": "Notes", "type": "text"},
@@ -69,7 +66,7 @@ async fn records_are_searched_and_opened_like_any_other_thing() {
     let written = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Playtest notes",
             "records": [
                 {"title": "Checkpoint skipped", "fields": {"Notes": "the zeppelin level resets", "Fix": task_key}},
@@ -86,7 +83,7 @@ async fn records_are_searched_and_opened_like_any_other_thing() {
     let archived = call(
         "record_update_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Playtest notes",
             "records": [{"record": old["id"], "expectedVersion": old["version"], "archived": true}],
             "clientRequestId": "archive-old",
@@ -145,7 +142,7 @@ async fn records_are_searched_and_opened_like_any_other_thing() {
 
     // Opened from its link, a record is a thing in its collection, linking
     // to the task its field names; the task lists it back.
-    let opened = call("thing_open", json!({"kind": "record", "id": href})).await;
+    let opened = call("thing_get", json!({"kind": "record", "id": href})).await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     let thing = &opened["value"]["thing"];
     assert_eq!(thing["id"], checkpoint.as_str(), "{opened}");
@@ -163,7 +160,7 @@ async fn records_are_searched_and_opened_like_any_other_thing() {
             .any(|link| link["other"]["id"] == task_id.as_str() && link["direction"] == "outgoing"),
         "{opened}"
     );
-    let task_thing = call("thing_open", json!({"kind": "task", "id": task_id})).await;
+    let task_thing = call("thing_get", json!({"kind": "task", "id": task_id})).await;
     assert_eq!(task_thing["outcome"], "ok", "{task_thing}");
     assert!(
         task_thing["value"]["links"]
@@ -196,7 +193,7 @@ async fn records_are_searched_and_opened_like_any_other_thing() {
             .any(|hit| hit["kind"] == "record"),
         "{after}"
     );
-    let gone = call("thing_open", json!({"kind": "record", "id": checkpoint})).await;
+    let gone = call("thing_get", json!({"kind": "record", "id": checkpoint})).await;
     assert_eq!(gone["outcome"], "not_found", "{gone}");
 }
 
@@ -289,7 +286,7 @@ async fn record_events_reach_rules_and_webhooks_for_their_collection() {
     for name in ["Requests", "Other"] {
         let created = call(
             "collection_create",
-            json!({"projectId": "WORK", "name": name, "fields": [{"name": "Notes", "type": "text"}]}),
+            json!({"spaceId": "WORK", "name": name, "fields": [{"name": "Notes", "type": "text"}]}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -332,7 +329,7 @@ async fn record_events_reach_rules_and_webhooks_for_their_collection() {
     let rule = call(
         "automation_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "New requests",
             "trigger": {"kind": "record_created", "collectionId": requests},
             "actions": [{"kind": "notify", "recipients": "owner", "message": "New in {{collection.name}}: {{record.title}}"}],
@@ -357,21 +354,21 @@ async fn record_events_reach_rules_and_webhooks_for_their_collection() {
 
     let written = call(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Requests", "records": [{"title": "Dark mode", "fields": {"Notes": "please"}}], "clientRequestId": "r1"}),
+        json!({"spaceId": "WORK", "collection": "Requests", "records": [{"title": "Dark mode", "fields": {"Notes": "please"}}], "clientRequestId": "r1"}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
     let record = written["value"]["records"][0].clone();
     let elsewhere = call(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Other", "records": [{"title": "Not a request"}], "clientRequestId": "o1"}),
+        json!({"spaceId": "WORK", "collection": "Other", "records": [{"title": "Not a request"}], "clientRequestId": "o1"}),
     )
     .await;
     assert_eq!(elsewhere["outcome"], "ok", "{elsewhere}");
     pump(&state).await;
     let changed = call(
         "record_update_many",
-        json!({"projectId": "WORK", "collection": "Requests", "records": [{"record": record["id"], "expectedVersion": record["version"], "fields": {"Notes": "please, soon"}}], "clientRequestId": "r2"}),
+        json!({"spaceId": "WORK", "collection": "Requests", "records": [{"record": record["id"], "expectedVersion": record["version"], "fields": {"Notes": "please, soon"}}], "clientRequestId": "r2"}),
     )
     .await;
     assert_eq!(changed["outcome"], "ok", "{changed}");
@@ -433,7 +430,7 @@ async fn record_events_reach_rules_and_webhooks_for_their_collection() {
     // A firing queued before its collection is archived does nothing after.
     let late = call(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Requests", "records": [{"title": "Too late"}], "clientRequestId": "r3"}),
+        json!({"spaceId": "WORK", "collection": "Requests", "records": [{"title": "Too late"}], "clientRequestId": "r3"}),
     )
     .await;
     assert_eq!(late["outcome"], "ok", "{late}");
@@ -477,26 +474,26 @@ async fn link_fields_point_at_another_collections_records() {
 
     let customers = call(
         "collection_create",
-        json!({"projectId": "LINKS", "name": "Customers", "fields": [{"name": "Plan", "type": "text"}]}),
+        json!({"spaceId": "LINKS", "name": "Customers", "fields": [{"name": "Plan", "type": "text"}]}),
     )
     .await;
     assert_eq!(customers["outcome"], "ok", "{customers}");
     let other = call(
         "collection_create",
-        json!({"projectId": "LINKS", "name": "Vendors", "fields": [{"name": "Plan", "type": "text"}]}),
+        json!({"spaceId": "LINKS", "name": "Vendors", "fields": [{"name": "Plan", "type": "text"}]}),
     )
     .await;
     assert_eq!(other["outcome"], "ok", "{other}");
     let missing = call(
         "collection_create",
-        json!({"projectId": "LINKS", "name": "Broken", "fields": [{"name": "Who", "type": "link", "target": "record:Nobody"}]}),
+        json!({"spaceId": "LINKS", "name": "Broken", "fields": [{"name": "Who", "type": "link", "target": "record:Nobody"}]}),
     )
     .await;
     assert_ne!(missing["outcome"], "ok", "{missing}");
     let requests = call(
         "collection_create",
         json!({
-            "projectId": "LINKS",
+            "spaceId": "LINKS",
             "name": "Requests",
             "fields": [{"name": "Customer", "type": "link", "target": "record:Customers"}],
         }),
@@ -506,7 +503,7 @@ async fn link_fields_point_at_another_collections_records() {
 
     let acme = call(
         "record_create_many",
-        json!({"projectId": "LINKS", "collection": "Customers", "records": [{"title": "Acme"}], "clientRequestId": "acme"}),
+        json!({"spaceId": "LINKS", "collection": "Customers", "records": [{"title": "Acme"}], "clientRequestId": "acme"}),
     )
     .await;
     assert_eq!(acme["outcome"], "ok", "{acme}");
@@ -516,7 +513,7 @@ async fn link_fields_point_at_another_collections_records() {
         .to_owned();
     let vendor = call(
         "record_create_many",
-        json!({"projectId": "LINKS", "collection": "Vendors", "records": [{"title": "Globex"}], "clientRequestId": "globex"}),
+        json!({"spaceId": "LINKS", "collection": "Vendors", "records": [{"title": "Globex"}], "clientRequestId": "globex"}),
     )
     .await;
     assert_eq!(vendor["outcome"], "ok", "{vendor}");
@@ -524,14 +521,14 @@ async fn link_fields_point_at_another_collections_records() {
     // Another collection's record isn't one this field can hold.
     let wrong = call(
         "record_create_many",
-        json!({"projectId": "LINKS", "collection": "Requests", "records": [{"title": "Bad", "fields": {"Customer": "Globex"}}], "clientRequestId": "wrong"}),
+        json!({"spaceId": "LINKS", "collection": "Requests", "records": [{"title": "Bad", "fields": {"Customer": "Globex"}}], "clientRequestId": "wrong"}),
     )
     .await;
     assert_ne!(wrong["outcome"], "ok", "{wrong}");
 
     let request = call(
         "record_create_many",
-        json!({"projectId": "LINKS", "collection": "Requests", "records": [{"title": "Dark mode", "fields": {"Customer": "acme"}}], "clientRequestId": "dark"}),
+        json!({"spaceId": "LINKS", "collection": "Requests", "records": [{"title": "Dark mode", "fields": {"Customer": "acme"}}], "clientRequestId": "dark"}),
     )
     .await;
     assert_eq!(request["outcome"], "ok", "{request}");
@@ -541,7 +538,7 @@ async fn link_fields_point_at_another_collections_records() {
         .to_owned();
     assert!(request.to_string().contains("Acme"), "{request}");
 
-    let opened = call("thing_open", json!({"kind": "record", "id": request_id})).await;
+    let opened = call("thing_get", json!({"kind": "record", "id": request_id})).await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     assert!(
         opened["value"]["links"]
@@ -551,7 +548,7 @@ async fn link_fields_point_at_another_collections_records() {
             .any(|link| link["other"]["id"] == acme_id.as_str() && link["direction"] == "outgoing"),
         "{opened}"
     );
-    let customer = call("thing_open", json!({"kind": "record", "id": acme_id})).await;
+    let customer = call("thing_get", json!({"kind": "record", "id": acme_id})).await;
     assert!(
         customer["value"]["links"]
             .as_array()
@@ -567,7 +564,7 @@ async fn link_fields_point_at_another_collections_records() {
     let viewed = call(
         "collection_update",
         json!({
-            "projectId": "LINKS",
+            "spaceId": "LINKS",
             "collection": "Requests",
             "views": [{"name": "Acme's", "filters": [{"field": "Customer", "op": "is", "values": ["Acme"]}]}],
         }),
@@ -576,7 +573,7 @@ async fn link_fields_point_at_another_collections_records() {
     assert_eq!(viewed["outcome"], "ok", "{viewed}");
     let described = call(
         "collection_get",
-        json!({"projectId": "LINKS", "collection": "Requests"}),
+        json!({"spaceId": "LINKS", "collection": "Requests"}),
     )
     .await;
     assert_eq!(described["outcome"], "ok", "{described}");
@@ -585,7 +582,7 @@ async fn link_fields_point_at_another_collections_records() {
         replay["fields"][0]["target"], "record:Customers",
         "{replay}"
     );
-    replay["projectId"] = json!("LINKS");
+    replay["spaceId"] = json!("LINKS");
     replay["collection"] = json!("Requests");
     replay.as_object_mut().expect("definition").remove("name");
     let again = call("collection_update", replay).await;
@@ -594,7 +591,7 @@ async fn link_fields_point_at_another_collections_records() {
     let retarget = call(
         "collection_update",
         json!({
-            "projectId": "LINKS",
+            "spaceId": "LINKS",
             "collection": "Requests",
             "fields": [{"name": "Customer", "type": "link", "target": "record:Vendors"}],
         }),

@@ -14,7 +14,7 @@
       "tools": {
         "briefing_get": [],
         "inbox_list": [],
-        "conversation_open": ["conversationId"],
+        "conversation_get": ["conversationId"],
         "message_send": ["conversationId", "text"],
         "reply_claim": ["requestId"],
         "reply_progress_report": ["requestId", "generation", "status"],
@@ -28,11 +28,11 @@
       "wake": "poll",
       "tools": {
         "conversation_list": [],
-        "conversation_read": ["conversationId"],
+        "conversation_get": ["conversationId"],
         "event_list": [],
         "message_send": ["conversationId", "text"],
         "people_search": [],
-        "project_get": [],
+        "space_overview_get": [],
         "pull_request_get": [],
         "repository_get": [],
         "request_get": ["requestId"],

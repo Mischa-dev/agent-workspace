@@ -68,7 +68,7 @@ async fn create_task(
     arguments: Value,
 ) -> String {
     let mut arguments = arguments;
-    arguments["projectId"] = json!(project);
+    arguments["spaceId"] = json!(project);
     let created = tool(&setup.app, token, session, "task_create", arguments).await;
     assert_eq!(created["outcome"], "ok", "{created}");
     created["value"]["key"].as_str().expect("key").to_owned()
@@ -96,8 +96,8 @@ async fn creating_a_milestone_again_creates_it_once() {
         &token,
         &session,
         "milestone_create",
-        json!({"projectId": work, "name": "Beta", "clientRequestId": "milestone-retry-1"}),
-        json!({"projectId": work, "name": "Launch", "clientRequestId": "milestone-retry-1"}),
+        json!({"spaceId": work, "name": "Beta", "clientRequestId": "milestone-retry-1"}),
+        json!({"spaceId": work, "name": "Launch", "clientRequestId": "milestone-retry-1"}),
         "SELECT count(*) FROM project_milestones",
     )
     .await;
@@ -276,7 +276,7 @@ async fn dependencies_cross_projects_but_never_workspaces_or_private_projects() 
         assert_ne!(opened["outcome"], "ok", "{opened}");
         assert!(!opened.to_string().contains("Private plan"), "{opened}");
     }
-    let listed = as_mara("task_list", json!({"projectId": "WORK", "blocked": true})).await;
+    let listed = as_mara("task_list", json!({"spaceId": "WORK", "blocked": true})).await;
     assert_eq!(
         keys(&listed["value"]["tasks"]),
         ["WORK-2", "WORK-3"],
@@ -286,8 +286,27 @@ async fn dependencies_cross_projects_but_never_workspaces_or_private_projects() 
         listed["value"]["tasks"][1]["openBlockerCount"], 2,
         "{listed}"
     );
-    let ready = as_mara("task_list", json!({"projectId": "WORK", "ready": true})).await;
+    let ready = as_mara("task_list", json!({"spaceId": "WORK", "ready": true})).await;
     assert_eq!(keys(&ready["value"]["tasks"]), ["WORK-1"], "{ready}");
+    // Given WORK-3, Mara's briefing says what it waits on, the same way.
+    let current = call("task_get", json!({"taskId": "WORK-3"})).await;
+    let given = call(
+        "task_update",
+        json!({"taskId": "WORK-3", "expectedVersion": current["value"]["task"]["version"],
+            "assigneeActorId": mara_id.to_string()}),
+    )
+    .await;
+    assert_eq!(given["outcome"], "ok", "{given}");
+    let briefing = as_mara("briefing_get", json!({})).await;
+    assert_eq!(briefing["outcome"], "ok", "{briefing}");
+    let line = briefing["value"]["assigned"]
+        .as_array()
+        .and_then(|lines| lines.iter().find(|line| line["key"] == "WORK-3"))
+        .unwrap_or_else(|| panic!("WORK-3 in the briefing: {briefing}"));
+    let waits = line["blocked"].as_str().expect("blocked");
+    assert!(waits.contains("WORK-2"), "{line}");
+    assert!(waits.contains("a task you can't open"), "{line}");
+    assert!(!briefing.to_string().contains("SECRET"), "{briefing}");
 
     // Mara watches WORK-3; a duplicate closes and stops blocking.
     let watched = as_mara("task_watch_set", json!({"taskId": "WORK-3"})).await;
@@ -355,7 +374,7 @@ async fn dependencies_cross_projects_but_never_workspaces_or_private_projects() 
     assert_eq!(linked["outcome"], "conflict", "{linked}");
     let gathered = call(
         "milestone_create",
-        json!({"projectId": "WORK", "name": "Later", "addTasks": ["WORK-3"]}),
+        json!({"spaceId": "WORK", "name": "Later", "addTasks": ["WORK-3"]}),
     )
     .await;
     assert_eq!(gathered["outcome"], "conflict", "{gathered}");
@@ -407,7 +426,7 @@ async fn workflow_update_is_for_admins_and_retired_statuses_move_their_tasks() {
         &codex,
         &session,
         "workflow_get",
-        json!({"projectId": "FLOW"}),
+        json!({"spaceId": "FLOW"}),
     )
     .await;
     assert_eq!(current["outcome"], "ok", "{current}");
@@ -433,7 +452,7 @@ async fn workflow_update_is_for_admins_and_retired_statuses_move_their_tasks() {
         .map(|kind| json!({"id": kind["id"], "name": kind["name"], "isDefault": kind["isDefault"]}))
         .collect::<Vec<_>>();
     let document = json!({
-        "projectId": flow, "expectedVersion": version,
+        "spaceId": flow, "expectedVersion": version,
         "statuses": statuses, "types": types,
         "replacements": {"Backlog": "Ready"}
     });
@@ -546,7 +565,7 @@ async fn task_fields_filter_move_and_read_as_before_and_after() {
     };
     let milestone = call(
         "milestone_create",
-        json!({"projectId": "PLAN", "name": "v1", "targetDate": "2026-12-01"}),
+        json!({"spaceId": "PLAN", "name": "v1", "targetDate": "2026-12-01"}),
     )
     .await;
     assert_eq!(milestone["outcome"], "ok", "{milestone}");
@@ -571,14 +590,14 @@ async fn task_fields_filter_move_and_read_as_before_and_after() {
     create_task(&setup, &codex, &session, &plan, json!({"title": "Someday"})).await;
     let refused = call(
         "task_create",
-        json!({"projectId": plan, "title": "Backwards", "startDate": "2026-02-01", "dueDate": "2026-01-01"}),
+        json!({"spaceId": plan, "title": "Backwards", "startDate": "2026-02-01", "dueDate": "2026-01-01"}),
     )
     .await;
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
     assert_eq!(refused["field"], "dueDate");
     let unknown = call(
         "task_create",
-        json!({"projectId": plan, "title": "Nowhere", "milestone": "v9"}),
+        json!({"spaceId": plan, "title": "Nowhere", "milestone": "v9"}),
     )
     .await;
     assert_eq!(unknown["field"], "milestone", "{unknown}");
@@ -598,7 +617,7 @@ async fn task_fields_filter_move_and_read_as_before_and_after() {
         let call = &call;
         async move {
             let mut arguments = arguments;
-            arguments["projectId"] = json!("PLAN");
+            arguments["spaceId"] = json!("PLAN");
             let listed = call("task_list", arguments).await;
             assert_eq!(listed["outcome"], "ok", "{listed}");
             listed["value"].clone()
@@ -620,7 +639,7 @@ async fn task_fields_filter_move_and_read_as_before_and_after() {
         keys(&list(json!({"milestone": "none"})).await["tasks"]),
         ["PLAN-2", "PLAN-3"]
     );
-    let missing = call("task_list", json!({"projectId": "PLAN", "milestone": "v9"})).await;
+    let missing = call("task_list", json!({"spaceId": "PLAN", "milestone": "v9"})).await;
     assert_eq!(missing["outcome"], "invalid_request", "{missing}");
 
     // A change reads as its before and after.
@@ -680,19 +699,19 @@ async fn task_fields_filter_move_and_read_as_before_and_after() {
     // milestone_write moves write history too.
     let out = call(
         "milestone_update",
-        json!({"projectId": "PLAN", "milestoneId": milestone["value"]["id"], "removeTasks": ["PLAN-3"]}),
+        json!({"spaceId": "PLAN", "milestoneId": milestone["value"]["id"], "removeTasks": ["PLAN-3"]}),
     )
     .await;
     assert_eq!(out["value"]["total"], 2, "{out}");
     // Archiving and adding at once is refused, and nothing is archived.
     let refused = call(
         "milestone_update",
-        json!({"projectId": "PLAN", "milestoneId": milestone["value"]["id"],
+        json!({"spaceId": "PLAN", "milestoneId": milestone["value"]["id"],
                "archived": true, "addTasks": ["PLAN-3"]}),
     )
     .await;
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
-    let listed = call("milestone_list", json!({"projectId": "PLAN"})).await;
+    let listed = call("milestone_list", json!({"spaceId": "PLAN"})).await;
     assert_eq!(
         listed["value"]["milestones"][0]["archived"], false,
         "{listed}"
@@ -726,7 +745,7 @@ async fn task_fields_filter_move_and_read_as_before_and_after() {
     assert_eq!(sized["outcome"], "ok", "{sized}");
     let moved = call(
         "task_move",
-        json!({"taskId": "PLAN-1", "toProjectId": "NEXT"}),
+        json!({"taskId": "PLAN-1", "toSpaceId": "NEXT"}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");

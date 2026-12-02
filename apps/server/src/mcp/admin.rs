@@ -449,7 +449,7 @@ pub(crate) async fn workflow_update(
 }
 
 // ---------------------------------------------------------------------------
-// project_members
+// space_member_list
 
 #[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -458,9 +458,10 @@ pub(crate) struct MembersArguments {
     pub project_id: String,
     /// Include people and agents who were removed.
     pub include_removed: Option<bool>,
-    /// Skip this many members: pass the last call's nextOffset to read the
-    /// next page.
-    pub offset: Option<u32>,
+    /// How many members (default and most 500).
+    pub limit: Option<u32>,
+    /// The nextCursor of the previous page, to read the next.
+    pub cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema, FromRow)]
@@ -484,15 +485,15 @@ pub(crate) struct MemberLine {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct MembersValue {
     pub members: Vec<MemberLine>,
-    /// Set when there are more members: pass it as offset to read them.
+    /// Set when there are more members: pass it as cursor to read them.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub next_offset: Option<u32>,
+    pub next_cursor: Option<String>,
 }
 
-/// Members per page of project_members.
+/// Members per page of space_member_list.
 const MEMBERS_PAGE: u32 = 500;
 
-pub(crate) async fn project_members(
+pub(crate) async fn space_member_list(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: MembersArguments,
@@ -503,7 +504,15 @@ pub(crate) async fn project_members(
     if parse_id(&arguments.project_id) != Some(principal.project_id) {
         return ToolResult::not_found("That project");
     }
-    let offset = arguments.offset.unwrap_or(0);
+    let limit = i64::from(
+        arguments
+            .limit
+            .unwrap_or(MEMBERS_PAGE)
+            .clamp(1, MEMBERS_PAGE),
+    );
+    let Some(paging) = super::common::Paging::from(arguments.cursor.as_deref(), limit) else {
+        return ToolResult::invalid("cursor", super::common::CURSOR_MESSAGE);
+    };
     let result = async {
         let Some(role) = project_role(state, principal, principal.project_id).await? else {
             return Ok(ToolResult::not_found("That project"));
@@ -533,22 +542,18 @@ pub(crate) async fn project_members(
         )
         .bind(principal.project_id)
         .bind(arguments.include_removed.unwrap_or(false))
-        .bind(i64::from(MEMBERS_PAGE) + 1)
-        .bind(i64::from(offset))
+        .bind(paging.fetch())
+        .bind(paging.offset)
         .fetch_all(crate::db::scoped(&state.pool))
         .await?;
-        let mut members = members;
-        let next_offset = (members.len() > MEMBERS_PAGE as usize).then(|| {
-            members.truncate(MEMBERS_PAGE as usize);
-            offset.saturating_add(MEMBERS_PAGE)
-        });
+        let (members, next_cursor) = paging.page(members);
         Ok::<_, AppError>(ToolResult::ok(MembersValue {
             members,
-            next_offset,
+            next_cursor,
         }))
     }
     .await;
-    result.unwrap_or_else(|error| ToolResult::from_error(error, "project_members"))
+    result.unwrap_or_else(|error| ToolResult::from_error(error, "space_member_list"))
 }
 
 #[derive(Debug, FromRow)]

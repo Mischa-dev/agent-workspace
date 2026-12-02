@@ -309,7 +309,7 @@ async fn an_install_runs_only_the_plan_previewed_by_someone_allowed() {
         &world,
         "desk",
         "collection_create",
-        json!({"projectId": space, "name": "Bugs"}),
+        json!({"spaceId": space, "name": "Bugs"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -623,7 +623,7 @@ async fn a_new_space_is_planned_as_the_install_makes_it() {
         &world,
         "desk",
         "collection_create",
-        json!({"projectId": theirs, "name": "Feedback"}),
+        json!({"spaceId": theirs, "name": "Feedback"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");

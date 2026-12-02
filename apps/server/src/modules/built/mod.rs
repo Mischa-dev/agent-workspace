@@ -456,7 +456,7 @@ pub fn valid_icon(icon: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// One part as `module_open` shows it.
+/// One part as `module_get` shows it.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PartView {

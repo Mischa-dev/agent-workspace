@@ -191,7 +191,7 @@ class FakeWorkspace:
                         "threadId": None,
                     },
                     "recentMessages": [
-                        {"messageId": MESSAGE, "author": "Ada", "authorId": ASKER, "text": "@helper what's left?"}
+                        {"id": MESSAGE, "author": "Ada", "authorId": ASKER, "text": "@helper what's left?"}
                     ],
                     "instructions": "",
                     "session": None,

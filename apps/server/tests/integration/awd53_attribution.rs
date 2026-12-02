@@ -31,7 +31,7 @@ async fn a_pages_history_names_the_agent_session_behind_each_version() {
         &mara_token,
         &session,
         "page_create",
-        json!({"projectId": "WORK", "title": "Mara's notes", "body": "One"}),
+        json!({"spaceId": "WORK", "title": "Mara's notes", "body": "One"}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");

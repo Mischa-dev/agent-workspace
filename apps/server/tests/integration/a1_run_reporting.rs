@@ -35,7 +35,7 @@ async fn an_agent_reports_its_own_run_and_nobody_else_can() {
     // update, as it is in status lines and activities.
     let titled = call(
         "run_create",
-        json!({"projectId": "WORK", "title": "Deploy API_KEY=abcdef1234567890",
+        json!({"spaceId": "WORK", "title": "Deploy API_KEY=abcdef1234567890",
                "cause": {"kind": "manual"}}),
     )
     .await;
@@ -68,7 +68,7 @@ async fn an_agent_reports_its_own_run_and_nobody_else_can() {
 
     // Open, then open again with the same clientRunId: one run.
     let open = json!({
-        "projectId": "WORK",
+        "spaceId": "WORK",
         "clientRunId": "triage-2026-11-14",
         "title": "Triage new feedback",
         "cause": {"kind": "schedule", "ref": "weekday 09:00"},
@@ -352,7 +352,7 @@ async fn an_agent_reports_its_own_run_and_nobody_else_can() {
     // Settings carry a password under its name: it is not stored.
     let asking = call(
         "run_create",
-        json!({"projectId": "WORK", "title": "Big ask", "cause": {"kind": "manual"},
+        json!({"spaceId": "WORK", "title": "Big ask", "cause": {"kind": "manual"},
                "settings": {"password": "correct-horse-battery-staple",
                             "endpoints": [{"apiKey": "plain-words-key"}]}}),
     )
@@ -431,7 +431,7 @@ async fn a_person_stops_an_agents_run_and_the_agent_hears_it() {
         &fixer_token,
         &fixer,
         "run_create",
-        json!({"projectId": "WORK", "title": "Long job", "cause": {"kind": "manual"}}),
+        json!({"spaceId": "WORK", "title": "Long job", "cause": {"kind": "manual"}}),
     )
     .await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
@@ -594,7 +594,7 @@ async fn a_replay_rechecks_the_conversation_its_run_is_in() {
         &owner_app,
         &owner,
         "channel_create",
-        json!({"projectId": "WORK", "name": "deals"}),
+        json!({"spaceId": "WORK", "name": "deals"}),
     )
     .await;
     assert_eq!(channel["outcome"], "ok", "{channel}");
@@ -606,7 +606,7 @@ async fn a_replay_rechecks_the_conversation_its_run_is_in() {
     };
     let opened = call(
         "run_create",
-        json!({"projectId": "WORK", "title": "Deal notes", "cause": {"kind": "thread", "conversationId": channel_id}}),
+        json!({"spaceId": "WORK", "title": "Deal notes", "cause": {"kind": "thread", "conversationId": channel_id}}),
     )
     .await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
@@ -658,7 +658,7 @@ async fn usage_reported_for_a_window_is_split_across_the_runs_going_then() {
             &token,
             &session,
             "run_create",
-            json!({"projectId": "WORK", "title": title, "cause": {"kind": "manual"}}),
+            json!({"spaceId": "WORK", "title": title, "cause": {"kind": "manual"}}),
         )
         .await;
         assert_eq!(opened["outcome"], "ok", "{opened}");
@@ -833,7 +833,7 @@ async fn a_pull_request_a_run_reports_follows_its_task_and_shows_its_checks() {
         .expect("checks");
     let made = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Offline mode", "clientRequestId": "offline"}),
+        json!({"spaceId": "WORK", "title": "Offline mode", "clientRequestId": "offline"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -852,7 +852,7 @@ async fn a_pull_request_a_run_reports_follows_its_task_and_shows_its_checks() {
     .expect("task");
     let opened = call(
         "run_create",
-        json!({"projectId": "WORK", "title": "Offline mode",
+        json!({"spaceId": "WORK", "title": "Offline mode",
                "cause": {"kind": "task", "taskId": task.to_string()}}),
     )
     .await;
@@ -1000,7 +1000,7 @@ async fn a_retried_create_with_only_a_request_id_is_one_run() {
         &fixer_token,
         &fixer,
         "run_create",
-        json!({"projectId": "WORK", "title": "Something else",
+        json!({"spaceId": "WORK", "title": "Something else",
                "cause": {"kind": "manual"}, "clientRequestId": "sweep-1"}),
     )
     .await;
@@ -1008,7 +1008,7 @@ async fn a_retried_create_with_only_a_request_id_is_one_run() {
 
     // Without any key the run opens once and the answer says a retry
     // would open another.
-    let unkeyed = json!({"projectId": "WORK", "title": "Unkeyed",
+    let unkeyed = json!({"spaceId": "WORK", "title": "Unkeyed",
                          "cause": {"kind": "manual"}});
     let once = tool(app, &fixer_token, &fixer, "run_create", unkeyed.clone()).await;
     assert_eq!(once["outcome"], "ok", "{once}");

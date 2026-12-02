@@ -125,7 +125,7 @@ async fn a_module_switched_off_hides_its_parts_and_loses_nothing() {
         &world,
         "builder",
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Playtests",
+        json!({"spaceId": "WORK", "collection": "Playtests",
                "records": [{"title": "Zeppelin level", "fields": {"Notes": "resets"}}],
                "clientRequestId": "zeppelin"}),
     )
@@ -173,7 +173,7 @@ async fn a_module_switched_off_hides_its_parts_and_loses_nothing() {
         &world,
         "builder",
         "page_create",
-        json!({"projectId": "WORK", "title": "Playtest notes", "body": "Zeppelin tips."}),
+        json!({"spaceId": "WORK", "title": "Playtest notes", "body": "Zeppelin tips."}),
     )
     .await;
     assert_eq!(page["outcome"], "ok", "{page}");
@@ -199,7 +199,7 @@ async fn a_module_switched_off_hides_its_parts_and_loses_nothing() {
     .await;
     assert_eq!(off["outcome"], "ok", "{off}");
     assert_eq!(off["value"]["on"], false);
-    let query = json!({"projectId": "WORK", "collection": "Playtests"});
+    let query = json!({"spaceId": "WORK", "collection": "Playtests"});
     let hidden = tool(&world, "builder", "record_list", query.clone()).await;
     assert_ne!(hidden["outcome"], "ok", "{hidden}");
     let searched = tool(
@@ -217,13 +217,13 @@ async fn a_module_switched_off_hides_its_parts_and_loses_nothing() {
     let opened = tool(
         &world,
         "builder",
-        "thing_open",
+        "thing_get",
         json!({"kind": "record", "id": record}),
     )
     .await;
     assert_ne!(opened["outcome"], "ok", "{opened}");
     // Its page too: not listed, not readable, not searchable, not writable.
-    let pages = tool(&world, "builder", "page_list", json!({"projectId": "WORK"})).await;
+    let pages = tool(&world, "builder", "page_list", json!({"spaceId": "WORK"})).await;
     assert!(!pages.to_string().contains(&page_id), "{pages}");
     let read = tool(&world, "builder", "page_get", json!({"pageId": page_id})).await;
     assert_ne!(read["outcome"], "ok", "{read}");
@@ -544,7 +544,7 @@ async fn a_part_from_another_workspace_never_joins() {
     let opened = tool(
         &world,
         "builder",
-        "module_open",
+        "module_get",
         json!({"moduleId": wide["value"]["id"]}),
     )
     .await;
@@ -582,7 +582,7 @@ async fn a_part_from_another_workspace_never_joins() {
     let opened = tool(
         &world,
         "builder",
-        "module_open",
+        "module_get",
         json!({"moduleId": wide["value"]["id"]}),
     )
     .await;

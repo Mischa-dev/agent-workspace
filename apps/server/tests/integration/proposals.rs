@@ -72,7 +72,7 @@ async fn a_suggest_only_role_proposes_cells_and_accepting_keeps_newer_work() {
 
     let made = as_owner(
         "sheet_create",
-        json!({"projectId": "WORK", "name": "Budget", "cells": [
+        json!({"spaceId": "WORK", "name": "Budget", "cells": [
             {"cell": "A1", "input": "1"}, {"cell": "A2", "input": "2"}, {"cell": "A3", "input": "3"},
             {"cell": "A4", "input": "4"}, {"cell": "A5", "input": "5"},
         ], "clientRequestId": "make"}),
@@ -287,7 +287,7 @@ async fn a_suggest_only_role_proposes_drawing_and_accepting_keeps_newer_work() {
 
     let made = as_owner(
         "whiteboard_create",
-        json!({"title": "Plan", "projectId": work, "operations": [
+        json!({"title": "Plan", "spaceId": work, "operations": [
             {"op": "add", "type": "rectangle", "id": "box-a", "text": "A", "x": 0, "y": 0},
             {"op": "add", "type": "rectangle", "id": "box-b", "text": "B", "x": 300, "y": 0},
         ], "clientRequestId": "board"}),
@@ -518,7 +518,7 @@ async fn own_proposals_keep_to_the_credentials_reach() {
             &codex,
             &session,
             "page_create",
-            json!({"projectId": key, "title": format!("Plan {key}"), "body": "One.\n"}),
+            json!({"spaceId": key, "title": format!("Plan {key}"), "body": "One.\n"}),
         )
         .await;
         assert_eq!(page["outcome"], "ok", "{page}");

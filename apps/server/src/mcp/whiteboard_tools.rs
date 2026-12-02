@@ -32,7 +32,7 @@ use crate::{
     },
 };
 
-/// Most element summaries whiteboard_read returns.
+/// Most element summaries whiteboard_get returns.
 const MAX_READ_ELEMENTS: usize = 2_000;
 
 pub(super) fn caller(principal: &McpPrincipal) -> Caller {
@@ -234,7 +234,7 @@ pub(super) async fn whiteboard_list(
 }
 
 // ---------------------------------------------------------------------------
-// whiteboard_read
+// whiteboard_get
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -271,7 +271,7 @@ pub(super) struct WhiteboardValue {
     pub revisions: Vec<RevisionSummary>,
 }
 
-pub(super) async fn whiteboard_read(
+pub(super) async fn whiteboard_get(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: WhiteboardReadArguments,
@@ -284,9 +284,9 @@ pub(super) async fn whiteboard_read(
     };
     let caller = caller(principal);
     match board_module_off(state, &caller, id).await {
-        Ok(true) => return ToolResult::module_off("whiteboard_read", "Whiteboards"),
+        Ok(true) => return ToolResult::module_off("whiteboard_get", "Whiteboards"),
         Ok(false) => {}
-        Err(error) => return refused(error, "whiteboard_read"),
+        Err(error) => return refused(error, "whiteboard_get"),
     }
     match read(
         state,
@@ -298,7 +298,7 @@ pub(super) async fn whiteboard_read(
     .await
     {
         Ok(value) => ToolResult::ok(value),
-        Err(error) => refused(error, "whiteboard_read"),
+        Err(error) => refused(error, "whiteboard_get"),
     }
 }
 

@@ -1138,15 +1138,15 @@ async fn a_host_runs_each_start_once_however_often_it_is_offered() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{added}");
-    let listed = tool(app, &token, &session, "project_list", json!({})).await;
+    let listed = tool(app, &token, &session, "space_list", json!({})).await;
     assert!(!listed.to_string().contains(&elsewhere), "{listed}");
     assert!(listed.to_string().contains(&work), "{listed}");
     let opened = tool(
         app,
         &token,
         &session,
-        "project_get",
-        json!({"projectId": elsewhere}),
+        "space_overview_get",
+        json!({"spaceId": elsewhere}),
     )
     .await;
     assert_ne!(opened["outcome"], "ok", "{opened}");

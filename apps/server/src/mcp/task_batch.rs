@@ -361,7 +361,7 @@ fn update_rejected<T>(
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct TaskCreateManyArguments {
-    /// The project: ID, link, or key such as "AWD" (see project_list).
+    /// The project: ID, link, or key such as "AWD" (see space_list).
     /// Required for apps connected for a whole account; agents and
     /// single-project connections default to their own project.
     pub project_id: Option<String>,
@@ -493,7 +493,7 @@ async fn create_many(
             "That project wasn't found, or you can't see it.",
         ));
     }
-    const PROJECT_MESSAGE: &str = "Say which project with projectId (see project_list).";
+    const PROJECT_MESSAGE: &str = "Say which project with projectId (see space_list).";
     if !project_is_chosen(principal) {
         return Ok(BatchResult::invalid("projectId", PROJECT_MESSAGE));
     }

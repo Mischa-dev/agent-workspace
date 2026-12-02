@@ -402,7 +402,7 @@ async fn an_agent_removed_from_its_first_project_still_works_in_another() {
         &token,
         &session,
         "conversation_list",
-        json!({"projectId": side}),
+        json!({"spaceId": side}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -411,7 +411,7 @@ async fn an_agent_removed_from_its_first_project_still_works_in_another() {
         &token,
         &session,
         "conversation_list",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert!(
@@ -497,9 +497,9 @@ async fn an_agent_made_at_workspace_level_starts_with_workspace_things_only() {
     .expect("managers");
     assert!(manages, "its maker manages it");
     let session = initialize(&world.app, &token).await.expect("agent MCP");
-    let projects = tool(&world.app, &token, &session, "project_list", json!({})).await;
+    let projects = tool(&world.app, &token, &session, "space_list", json!({})).await;
     let work = world.project("WORK").to_owned();
-    let ids = projects["value"]["projects"]
+    let ids = projects["value"]["spaces"]
         .as_array()
         .unwrap_or_else(|| panic!("{projects}"))
         .iter()
@@ -511,7 +511,7 @@ async fn an_agent_made_at_workspace_level_starts_with_workspace_things_only() {
         &token,
         &session,
         "conversation_list",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_ne!(closed["outcome"], "ok", "{closed}");

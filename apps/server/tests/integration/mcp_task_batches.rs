@@ -129,7 +129,7 @@ async fn column(
         token,
         session,
         "task_list",
-        json!({"projectId": project, "status": status, "includeDone": true, "limit": 200}),
+        json!({"spaceId": project, "status": status, "includeDone": true, "limit": 200}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -160,20 +160,16 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
     };
     let existing = call(
         "task_create",
-        json!({"projectId": "PLAN", "title": "Existing parent"}),
+        json!({"spaceId": "PLAN", "title": "Existing parent"}),
     )
     .await;
     assert_eq!(existing["value"]["key"], "PLAN-1", "{existing}");
-    let existing = id(&existing["value"]["workItemId"]);
-    let label = call(
-        "label_create",
-        json!({"projectId": "PLAN", "name": "Import"}),
-    )
-    .await;
+    let existing = id(&existing["value"]["taskId"]);
+    let label = call("label_create", json!({"spaceId": "PLAN", "name": "Import"})).await;
     assert_eq!(label["outcome"], "ok", "{label}");
 
     let plan = json!({
-        "projectId": "PLAN",
+        "spaceId": "PLAN",
         "tasks": [
             {
                 "ref": "epic", "title": "Import plans", "type": "Feature", "status": "Ready",
@@ -270,9 +266,9 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
     assert_eq!(keys(&opened["value"]["subtasks"]), ["PLAN-3"]);
     let nested = call("task_get", json!({"taskId": "PLAN-4"})).await;
     assert_eq!(nested["value"]["task"]["status"]["name"], "Done");
-    assert_eq!(id(&nested["value"]["task"]["parentWorkItemId"]), ids[1]);
+    assert_eq!(id(&nested["value"]["task"]["parentTaskId"]), ids[1]);
     let child = call("task_get", json!({"taskId": "PLAN-5"})).await;
-    assert_eq!(id(&child["value"]["task"]["parentWorkItemId"]), existing);
+    assert_eq!(id(&child["value"]["task"]["parentTaskId"]), existing);
     // Each new task went to the bottom of its column, in list order.
     assert_eq!(
         column(app, &codex, &session, "PLAN", "Backlog").await,
@@ -305,7 +301,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
 
     // A batch with problems creates nothing and lists every problem at once.
     let bad = json!({
-        "projectId": "PLAN",
+        "spaceId": "PLAN",
         "clientRequestId": "plan-import-2",
         "tasks": [
             {"title": "fine"},
@@ -339,7 +335,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
         "{rejected}"
     );
     assert_eq!(footprint(&setup).await, after);
-    let next = call("task_create", json!({"projectId": "PLAN", "title": "Next"})).await;
+    let next = call("task_create", json!({"spaceId": "PLAN", "title": "Next"})).await;
     assert_eq!(
         next["value"]["key"], "PLAN-6",
         "no numbers were used up: {next}"
@@ -348,7 +344,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
     let fixed = call(
         "task_create_many",
         json!({
-            "projectId": "PLAN",
+            "spaceId": "PLAN",
             "clientRequestId": "plan-import-2",
             "tasks": [
                 {"title": "fine"},
@@ -372,7 +368,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
     // for them to be created; a preview shows which. Titles already on the
     // board are pointed out, not refused.
     let unlabeled = json!({
-        "projectId": "PLAN",
+        "spaceId": "PLAN",
         "preview": true,
         "tasks": [{"title": "Phone app", "labels": ["Mobile", "Import"]}, {"title": "Next"}]
     });
@@ -439,7 +435,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
         .collect::<Vec<_>>();
     let deep = call(
         "task_create_many",
-        json!({"projectId": "PLAN", "preview": true, "tasks": chain}),
+        json!({"spaceId": "PLAN", "preview": true, "tasks": chain}),
     )
     .await;
     assert_eq!(problems(&deep), [(20, "parentRef".to_owned())]);
@@ -457,7 +453,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
     assert_eq!(archived["outcome"], "ok", "{archived}");
     let under_archived = call(
         "task_create_many",
-        json!({"projectId": "PLAN", "preview": true, "tasks": [{"title": "Orphan", "parentId": "PLAN-1"}]}),
+        json!({"spaceId": "PLAN", "preview": true, "tasks": [{"title": "Orphan", "parentId": "PLAN-1"}]}),
     )
     .await;
     assert_eq!(problems(&under_archived), [(0, "parentId".to_owned())]);
@@ -471,7 +467,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
     assert_invalid(
         &call(
             "task_create_many",
-            json!({"projectId": "PLAN", "tasks": [{"title": "No ID"}]}),
+            json!({"spaceId": "PLAN", "tasks": [{"title": "No ID"}]}),
         )
         .await,
         "clientRequestId",
@@ -480,7 +476,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
     assert_invalid(
         &call(
             "task_create_many",
-            json!({"projectId": "PLAN", "tasks": [], "preview": true}),
+            json!({"spaceId": "PLAN", "tasks": [], "preview": true}),
         )
         .await,
         "tasks",
@@ -489,7 +485,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
     assert_invalid(
         &call(
             "task_create_many",
-            json!({"projectId": "PLAN", "tasks": [{"title": "Long"}], "clientRequestId": "a".repeat(129)}),
+            json!({"spaceId": "PLAN", "tasks": [{"title": "Long"}], "clientRequestId": "a".repeat(129)}),
         )
         .await,
         "requestId",
@@ -527,7 +523,7 @@ async fn bulk_status_change_follows_the_workflow_or_changes_nothing() {
     let created = call(
         "task_create_many",
         json!({
-            "projectId": "FLOW",
+            "spaceId": "FLOW",
             "clientRequestId": "flow-setup",
             "tasks": [
                 {"title": "Review one", "status": "Review"},
@@ -691,11 +687,7 @@ async fn bulk_status_change_follows_the_workflow_or_changes_nothing() {
 
     // Labels: added in one version per task; an unknown name is refused,
     // never created; the label cap stops the batch.
-    let label = call(
-        "label_create",
-        json!({"projectId": "FLOW", "name": "Mobile"}),
-    )
-    .await;
+    let label = call("label_create", json!({"spaceId": "FLOW", "name": "Mobile"})).await;
     assert_eq!(label["outcome"], "ok", "{label}");
     let activity_before = activities(&setup, b1).await;
     let labeled = call(
@@ -723,7 +715,7 @@ async fn bulk_status_change_follows_the_workflow_or_changes_nothing() {
         .map(|number| format!("L{number}"))
         .collect::<Vec<_>>();
     for name in many.iter().chain(std::iter::once(&"Extra".to_owned())) {
-        let made = call("label_create", json!({"projectId": "FLOW", "name": name})).await;
+        let made = call("label_create", json!({"spaceId": "FLOW", "name": name})).await;
         assert_eq!(made["outcome"], "ok", "{made}");
     }
     let full = call(
@@ -828,7 +820,7 @@ async fn bulk_status_change_follows_the_workflow_or_changes_nothing() {
     // The archived original of a moved task stays archived.
     let moved = call(
         "task_move",
-        json!({"taskId": "FLOW-3", "toProjectId": "DEST"}),
+        json!({"taskId": "FLOW-3", "toSpaceId": "DEST"}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
@@ -880,7 +872,7 @@ async fn bulk_tools_check_access_for_every_task() {
     for project in ["PLAN", "OTHER"] {
         let created = call(
             "task_create",
-            json!({"projectId": project, "title": format!("{project} task")}),
+            json!({"spaceId": project, "title": format!("{project} task")}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -913,7 +905,7 @@ async fn bulk_tools_check_access_for_every_task() {
     let tasks_before = footprint(&setup).await[0];
     let foreign_parent = nyx_call(
         "task_create_many",
-        json!({"projectId": "PLAN", "clientRequestId": "n1", "tasks": [{"title": "x", "parentId": "OTHER-1"}]}),
+        json!({"spaceId": "PLAN", "clientRequestId": "n1", "tasks": [{"title": "x", "parentId": "OTHER-1"}]}),
     )
     .await;
     assert_eq!(problems(&foreign_parent), [(0, "parentId".to_owned())]);
@@ -925,7 +917,7 @@ async fn bulk_tools_check_access_for_every_task() {
     assert_eq!(footprint(&setup).await[0], tasks_before);
     let elsewhere = nyx_call(
         "task_create_many",
-        json!({"projectId": other, "clientRequestId": "n2", "tasks": [{"title": "x"}]}),
+        json!({"spaceId": other, "clientRequestId": "n2", "tasks": [{"title": "x"}]}),
     )
     .await;
     assert_eq!(elsewhere["outcome"], "not_found", "{elsewhere}");
@@ -936,7 +928,7 @@ async fn bulk_tools_check_access_for_every_task() {
             json!({"clientRequestId": "n3", "tasks": [{"title": "x"}]}),
         )
         .await,
-        "projectId",
+        "spaceId",
         "Say which space",
     );
 
@@ -953,7 +945,7 @@ async fn bulk_tools_check_access_for_every_task() {
             ),
             (
                 "task_create_many",
-                json!({"projectId": "PLAN", "preview": true, "tasks": [{"title": "v"}]}),
+                json!({"spaceId": "PLAN", "preview": true, "tasks": [{"title": "v"}]}),
             ),
         ] {
             let denied = tool(app, token, session, name, arguments).await;
@@ -970,7 +962,7 @@ async fn bulk_tools_check_access_for_every_task() {
             json!({"clientRequestId": "c1", "tasks": [{"title": "x"}]}),
         )
         .await,
-        "projectId",
+        "spaceId",
         "Say which space",
     );
     let mixed = call(
@@ -985,7 +977,7 @@ async fn bulk_tools_check_access_for_every_task() {
     );
     let named = call(
         "task_update_many",
-        json!({"projectId": "PLAN", "taskIds": ["OTHER-1"], "priority": "high"}),
+        json!({"spaceId": "PLAN", "taskIds": ["OTHER-1"], "priority": "high"}),
     )
     .await;
     assert_eq!(problems(&named), [(0, "taskIds".to_owned())]);
@@ -998,7 +990,7 @@ async fn bulk_tools_check_access_for_every_task() {
     // went; Nyx, who can't, gets the archived original and changes nothing.
     let moved = call(
         "task_move",
-        json!({"taskId": "PLAN-1", "toProjectId": "OTHER"}),
+        json!({"taskId": "PLAN-1", "toSpaceId": "OTHER"}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
@@ -1046,11 +1038,7 @@ async fn an_agent_imports_a_plan_and_reorganizes_the_board() {
             .await
         }
     };
-    let label = call(
-        "label_create",
-        json!({"projectId": "SHIP", "name": "Mobile"}),
-    )
-    .await;
+    let label = call("label_create", json!({"spaceId": "SHIP", "name": "Mobile"})).await;
     assert_eq!(label["outcome"], "ok", "{label}");
     // ## Offline mode
     // - Queue writes while offline
@@ -1059,7 +1047,7 @@ async fn an_agent_imports_a_plan_and_reorganizes_the_board() {
     // ## Release notes
     // ## Crash reporting
     let plan = json!({
-        "projectId": "SHIP",
+        "spaceId": "SHIP",
         "createMissingLabels": true,
         "tasks": [
             {
@@ -1206,7 +1194,7 @@ async fn big_batches_fit_one_call() {
             })
             .collect::<Vec<_>>();
         let arguments = json!({
-            "projectId": "BIG",
+            "spaceId": "BIG",
             "createMissingLabels": true,
             "clientRequestId": request,
             "tasks": tasks

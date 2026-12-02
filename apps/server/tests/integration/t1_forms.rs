@@ -45,7 +45,7 @@ async fn an_internal_form_asks_by_condition_and_sets_its_values() {
             app,
             tool(
                 "collection_create",
-                json!({"projectId": "WORK", "name": "Teams"}),
+                json!({"spaceId": "WORK", "name": "Teams"}),
             ),
         )
         .await;
@@ -60,7 +60,7 @@ async fn an_internal_form_asks_by_condition_and_sets_its_values() {
             tool(
                 "collection_create",
                 json!({
-                    "projectId": "WORK",
+                    "spaceId": "WORK",
                     "name": "Requests",
                     "fields": [
                         {"name": "Kind", "type": "single_choice", "options": [{"name": "Bug"}, {"name": "Idea"}]},
@@ -150,7 +150,7 @@ async fn an_internal_form_asks_by_condition_and_sets_its_values() {
             app,
             tool(
                 "record_list",
-                json!({"projectId": "WORK", "collection": collection}),
+                json!({"spaceId": "WORK", "collection": collection}),
             ),
         )
         .await;
@@ -253,7 +253,7 @@ async fn an_internal_form_asks_by_condition_and_sets_its_values() {
         .await;
     assert_eq!(closed["outcome"], "conflict", "{closed}");
     let (_, listed) = laptop
-        .call(app, tool("form_list", json!({"projectId": "WORK"})))
+        .call(app, tool("form_list", json!({"spaceId": "WORK"})))
         .await;
     assert_eq!(listed["value"]["forms"], json!([]), "{listed}");
     let (_, all) = laptop
@@ -261,7 +261,7 @@ async fn an_internal_form_asks_by_condition_and_sets_its_values() {
             app,
             tool(
                 "form_list",
-                json!({"projectId": "WORK", "includeArchived": true}),
+                json!({"spaceId": "WORK", "includeArchived": true}),
             ),
         )
         .await;

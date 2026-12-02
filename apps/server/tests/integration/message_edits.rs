@@ -432,7 +432,7 @@ async fn removed_message_text_vanishes_everywhere() {
     assert_eq!(pinned["outcome"], "ok", "{pinned}");
     let task = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Rotate the key"}),
+        json!({"spaceId": "WORK", "title": "Rotate the key"}),
     )
     .await;
     assert_eq!(task["outcome"], "ok", "{task}");
@@ -686,7 +686,7 @@ async fn removed_message_text_vanishes_everywhere() {
             app,
             token,
             session,
-            "conversation_read",
+            "conversation_get",
             json!({"conversationId": general}),
         )
         .await;
@@ -696,7 +696,7 @@ async fn removed_message_text_vanishes_everywhere() {
             .as_array()
             .expect("messages")
             .iter()
-            .find(|item| item["messageId"] == message.as_str())
+            .find(|item| item["id"] == message.as_str())
             .expect("tombstone item")
             .clone();
         assert_eq!(item["removed"], true, "{item}");
@@ -707,7 +707,7 @@ async fn removed_message_text_vanishes_everywhere() {
             app,
             token,
             session,
-            "conversation_read",
+            "conversation_get",
             json!({"conversationId": general, "aroundMessageId": link}),
         )
         .await;
@@ -717,19 +717,24 @@ async fn removed_message_text_vanishes_everywhere() {
             app,
             token,
             session,
-            "conversation_open",
+            "conversation_get",
             json!({"conversationId": general}),
         )
         .await;
         assert_eq!(opened["outcome"], "ok", "{opened}");
         assert!(!opened.to_string().contains(&secret), "{opened}");
-        assert_eq!(opened["value"]["pinned"], json!([]), "{opened}");
+        assert!(
+            opened["value"]["pinned"]
+                .as_array()
+                .is_none_or(Vec::is_empty),
+            "{opened}"
+        );
         let listed = tool(
             app,
             token,
             session,
             "conversation_list",
-            json!({"projectId": work}),
+            json!({"spaceId": work}),
         )
         .await;
         assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -884,7 +889,7 @@ async fn removed_message_text_vanishes_everywhere() {
     assert_eq!(pin_again["outcome"], "not_found", "{pin_again}");
     let second_task = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Audit the logs"}),
+        json!({"spaceId": "WORK", "title": "Audit the logs"}),
     )
     .await;
     assert_eq!(second_task["outcome"], "ok", "{second_task}");
@@ -1181,7 +1186,7 @@ async fn removed_message_text_vanishes_everywhere() {
             token,
             session,
             "conversation_list",
-            json!({"projectId": work, "query": own_secret}),
+            json!({"spaceId": work, "query": own_secret}),
         )
         .await;
         assert_eq!(listed["value"]["conversations"], json!([]), "{listed}");
@@ -1481,7 +1486,7 @@ async fn only_authors_edit_and_owners_or_admins_remove() {
     assert_eq!(stale["outcome"], "conflict", "{stale}");
     assert_eq!(
         stale["message"],
-        "This message was edited since you read it (now revision 2). Read it again with conversation_read, then retry."
+        "This message was edited since you read it (now revision 2). Read it again with conversation_get, then retry."
     );
     let same = mara_call(
         "message_update",
@@ -1720,13 +1725,10 @@ async fn edits_keep_every_revision_and_projections_follow() {
         &codex,
         &session,
         "task_create",
-        json!({"projectId": "WORK", "title": "Zebracorn task"}),
+        json!({"spaceId": "WORK", "title": "Zebracorn task"}),
     )
     .await;
-    let task_id = task["value"]["workItemId"]
-        .as_str()
-        .expect("task")
-        .to_owned();
+    let task_id = task["value"]["taskId"].as_str().expect("task").to_owned();
     let general = create_channel(&setup, &work, "general").await;
     let message = say(
         &setup,
@@ -2055,7 +2057,7 @@ async fn edits_and_removals_never_widen_visibility() {
     let bob_session = initialize(app, &bob_token).await.expect("Bob MCP");
     let link = format!("http://127.0.0.1:3100/messages/{group}#message-{message}");
     for (name, arguments) in [
-        ("conversation_read", json!({"conversationId": group})),
+        ("conversation_get", json!({"conversationId": group})),
         ("message_history", json!({"messageId": message})),
         ("message_history", json!({"messageId": link})),
         (

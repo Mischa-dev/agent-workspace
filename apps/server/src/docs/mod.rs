@@ -109,7 +109,7 @@ impl DocKind {
             Self::Folder => "doc_list",
             Self::Page => "page_get",
             Self::Sheet => "sheet_get",
-            Self::Whiteboard => "whiteboard_read",
+            Self::Whiteboard => "whiteboard_get",
             Self::Collection => "collection_get",
             Self::Dashboard => "dashboard_get",
         }

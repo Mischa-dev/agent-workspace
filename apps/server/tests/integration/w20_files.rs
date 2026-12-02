@@ -396,7 +396,7 @@ async fn files_open_only_where_their_message_or_task_does() {
         &setup.app,
         &token,
         &session,
-        "file_read",
+        "file_get",
         json!({"fileId": shared}),
     )
     .await;
@@ -406,7 +406,7 @@ async fn files_open_only_where_their_message_or_task_does() {
         &setup.app,
         &token,
         &session,
-        "file_read",
+        "file_get",
         json!({"fileId": task_file}),
     )
     .await;
@@ -416,7 +416,7 @@ async fn files_open_only_where_their_message_or_task_does() {
             &setup.app,
             &token,
             &session,
-            "file_read",
+            "file_get",
             json!({"fileId": hidden}),
         )
         .await;
@@ -480,13 +480,13 @@ async fn files_open_only_where_their_message_or_task_does() {
         &setup.app,
         &token,
         &session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": channel}),
     )
     .await;
     assert!(
         opened.to_string().contains("run-output.log"),
-        "attachments show in conversation_read: {opened}"
+        "attachments show in conversation_get: {opened}"
     );
 
     // On a task: the agent adds a file to the task and one to a comment, and
@@ -935,7 +935,7 @@ async fn a_page_keeps_its_own_files() {
         &setup.app,
         &token,
         &session,
-        "file_read",
+        "file_get",
         json!({"fileId": added["value"]["fileId"]}),
     )
     .await;
@@ -1018,7 +1018,7 @@ async fn a_page_moves_to_another_space_with_what_it_keeps() {
         &wren_token,
         &wren_session,
         "channel_create",
-        json!({"projectId": work, "name": "drafts"}),
+        json!({"spaceId": work, "name": "drafts"}),
     )
     .await;
     assert_eq!(channel["outcome"], "ok", "{channel}");
@@ -1087,13 +1087,18 @@ async fn a_page_moves_to_another_space_with_what_it_keeps() {
         &setup.app,
         &kite_token,
         &kite_session,
-        "conversation_open",
+        "conversation_get",
         json!({"conversationId": channel}),
     )
     .await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     assert!(!opened.to_string().contains("Hello"), "{opened}");
-    assert_eq!(opened["value"]["pinned"], json!([]), "{opened}");
+    assert!(
+        opened["value"]["pinned"]
+            .as_array()
+            .is_none_or(Vec::is_empty),
+        "{opened}"
+    );
 
     // Where it went, it has its versions, its comment and its file.
     let (status, now) = send(
@@ -1151,20 +1156,18 @@ async fn pages_nest_and_move_with_the_pages_inside() {
         tool(&setup.app, &token, &session, name, arguments)
     };
     let id_of = |value: &Value| value["value"]["id"].as_str().expect("page id").to_owned();
-    let handbook = write(json!({"projectId": work, "title": "Handbook", "body": "Start"})).await;
+    let handbook = write(json!({"spaceId": work, "title": "Handbook", "body": "Start"})).await;
     assert_eq!(handbook["outcome"], "ok", "{handbook}");
     let handbook = id_of(&handbook);
     let onboarding = write(
-        json!({"projectId": work, "title": "Onboarding", "body": "Day one",
+        json!({"spaceId": work, "title": "Onboarding", "body": "Day one",
                                   "parentPageId": handbook}),
     )
     .await;
     assert_eq!(onboarding["outcome"], "ok", "{onboarding}");
     let onboarding = id_of(&onboarding);
-    let laptop = write(
-        json!({"projectId": work, "title": "Laptop", "body": "Setup",
-                              "parentPageId": onboarding}),
-    )
+    let laptop = write(json!({"spaceId": work, "title": "Laptop", "body": "Setup",
+                              "parentPageId": onboarding}))
     .await;
     assert_eq!(laptop["outcome"], "ok", "{laptop}");
     let laptop = id_of(&laptop);
@@ -1228,7 +1231,7 @@ async fn pages_nest_and_move_with_the_pages_inside() {
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
     let read = get(&laptop).await;
-    assert_eq!(read["value"]["projectId"], team.as_str(), "{read}");
+    assert_eq!(read["value"]["spaceId"], team.as_str(), "{read}");
     assert_eq!(read["value"]["inside"][1]["title"], "Onboarding", "{read}");
     let parent =
         sqlx::query_scalar::<_, Option<Uuid>>("SELECT parent_id FROM things WHERE id = $1::uuid")
@@ -1264,7 +1267,7 @@ async fn moves_at_once_never_loop_pages() {
     let mut ids = Vec::new();
     for (title, parent) in [("A", None), ("B", Some(0)), ("C", None), ("D", Some(2))] {
         let parent: Option<&String> = parent.map(|index: usize| &ids[index]);
-        let made = write(json!({"projectId": work, "title": title, "body": title,
+        let made = write(json!({"spaceId": work, "title": title, "body": title,
                                 "parentPageId": parent}))
         .await;
         assert_eq!(made["outcome"], "ok", "{made}");

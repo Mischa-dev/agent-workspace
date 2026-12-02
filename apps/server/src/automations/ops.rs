@@ -129,6 +129,8 @@ pub(crate) struct CreateInput {
     /// The space's ID, link or key.
     pub project_id: String,
     pub name: String,
+    /// What starts it: something happening to a task, run, pull request,
+    /// message or record, or a schedule.
     pub trigger: Trigger,
     /// Saved view and/or list filters the task must match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -203,10 +205,13 @@ pub(crate) struct UpdateInput {
     pub expected_version: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// A new trigger, replacing the old one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trigger: Option<Trigger>,
+    /// New conditions, replacing the old ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conditions: Option<Conditions>,
+    /// New actions (one to five, run in order), replacing the old ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actions: Option<Vec<Action>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

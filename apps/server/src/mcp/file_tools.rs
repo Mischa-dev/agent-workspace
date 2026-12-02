@@ -253,7 +253,7 @@ async fn list_message(
 }
 
 // ---------------------------------------------------------------------------
-// file_read
+// file_get
 
 #[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -300,7 +300,7 @@ pub(crate) struct FileReadValue {
     pub download_expires_at: Option<String>,
 }
 
-pub(crate) async fn file_read(
+pub(crate) async fn file_get(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: FileReadArguments,
@@ -317,11 +317,11 @@ pub(crate) async fn file_read(
     let row = match files::readable_file(&state.pool, reader(principal), file_id).await {
         Ok(row) => row,
         Err(AppError::NotFound(_)) => return read_result(ToolResult::not_found("That file"), None),
-        Err(error) => return read_result(ToolResult::from_error(error, "file_read"), None),
+        Err(error) => return read_result(ToolResult::from_error(error, "file_get"), None),
     };
     let store = match FileStore::resolve(state, &row.store_id).await {
         Ok(store) => store,
-        Err(error) => return read_result(ToolResult::from_error(error, "file_read"), None),
+        Err(error) => return read_result(ToolResult::from_error(error, "file_get"), None),
     };
     let mut value = FileReadValue {
         file: FileSummary::from(&row),
@@ -392,7 +392,7 @@ pub(crate) async fn file_read(
             }
             read_result(ToolResult::ok(value), None)
         }
-        Err(error) => read_result(ToolResult::from_error(error, "file_read"), None),
+        Err(error) => read_result(ToolResult::from_error(error, "file_get"), None),
     }
 }
 

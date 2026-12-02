@@ -100,6 +100,9 @@ pub(crate) struct RunListArguments {
     pub mine: Option<bool>,
     /// How many, newest first (default 20, at most 100).
     pub limit: Option<u16>,
+    /// nextCursor from the previous page.
+    #[serde(default)]
+    pub cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -166,6 +169,9 @@ pub(crate) struct RunValue {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RunListValue {
     pub runs: Vec<RunValue>,
+    /// Pass it as cursor for the rest; missing when this is the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 fn run_value(state: &AppState, row: brief::BriefRow) -> RunValue {
@@ -586,6 +592,9 @@ pub(crate) async fn run_list(
         return ToolResult::invalid("state", "Use active, finished, failed, or all.");
     };
     let limit = i64::from(arguments.limit.unwrap_or(20).clamp(1, 100));
+    let Some(paging) = super::common::Paging::from(arguments.cursor.as_deref(), limit) else {
+        return ToolResult::invalid("cursor", super::common::CURSOR_MESSAGE);
+    };
     let off = match projects_with_module_off(state, principal.actor_id, "runs").await {
         Ok(off) => off,
         Err(error) => return ToolResult::from_error(error, "run_list"),
@@ -595,7 +604,8 @@ pub(crate) async fn run_list(
         states,
         mine: arguments.mine.unwrap_or(false),
         without_projects: off,
-        limit,
+        limit: paging.fetch(),
+        offset: paging.offset,
     };
     let result = crate::db::scoped_one(&state.pool, async |connection| {
         brief::list(
@@ -607,13 +617,14 @@ pub(crate) async fn run_list(
         .await
     })
     .await;
-    let rows = match result {
-        Ok(rows) => rows,
+    let (rows, next_cursor) = match result {
+        Ok(rows) => paging.page(rows),
         Err(error) => return ToolResult::from_error(error, "run_list"),
     };
     match without_hidden_pull_requests(state, principal.actor_id, rows).await {
         Ok(rows) => ToolResult::ok(RunListValue {
             runs: rows.into_iter().map(|row| run_value(state, row)).collect(),
+            next_cursor,
         }),
         Err(error) => ToolResult::from_error(error, "run_list"),
     }

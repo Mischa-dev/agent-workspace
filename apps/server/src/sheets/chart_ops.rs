@@ -41,6 +41,7 @@ pub struct SheetChartSetInput {
     /// (labels in its first column, numbers in its second).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// true removes the chart.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub remove: bool,
 }

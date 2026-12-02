@@ -250,10 +250,11 @@ pub(crate) struct ReplySend;
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReplySendInput {
-    #[serde(alias = "replyRequestId")]
     pub request_id: String,
-    /// The generation returned by reply_claim.
-    pub generation: i32,
+    /// Left out: your current claim on it. Pass the one reply_claim gave to
+    /// be sure an answer never lands on a claim you lost and took again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<i32>,
     /// Your reply, as plain text.
     pub text: String,
     /// Defaults to true: the reply answers the request and closes it. Pass

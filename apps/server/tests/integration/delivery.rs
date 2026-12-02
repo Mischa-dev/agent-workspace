@@ -394,7 +394,7 @@ async fn a_narrowed_role_hears_no_task_and_a_secret_is_shown_once() {
             &world.app,
             Call::Tool {
                 name: "task_create",
-                arguments: json!({ "projectId": "WORK", "title": "Rook's task",
+                arguments: json!({ "spaceId": "WORK", "title": "Rook's task",
                                    "clientRequestId": "rook-task" }),
             },
         )
@@ -661,7 +661,7 @@ async fn a_webhook_an_app_set_up_stops_when_the_app_is_disconnected() {
                     &app,
                     Call::Tool {
                         name: "task_create",
-                        arguments: json!({"projectId": project, "title": title,
+                        arguments: json!({"spaceId": project, "title": title,
                                           "clientRequestId": title.replace(' ', "-")}),
                     },
                 )
@@ -1131,7 +1131,7 @@ async fn a_client_id_comes_back_and_a_file_link_follows_access() {
     assert_eq!(payload["clientMessageId"], "rook-say-1", "{payload}");
 
     // What someone wrote is marked as content, with its author.
-    let (_, read) = tool("conversation_read", json!({"conversationId": ops})).await;
+    let (_, read) = tool("conversation_get", json!({"conversationId": ops})).await;
     let messages = read["value"]["messages"].as_array().expect("messages");
     assert!(
         messages.iter().all(|item| item["trust"] == "content"),

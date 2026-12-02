@@ -88,7 +88,7 @@ def request(request_id, text, follows=None):
         "outcome": "ok",
         "value": {
             "request": item,
-            "recentMessages": [{"messageId": f"m-{request_id}", "text": text}],
+            "recentMessages": [{"id": f"m-{request_id}", "text": text}],
             "instructions": "",
             "session": None,
         },

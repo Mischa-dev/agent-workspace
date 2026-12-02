@@ -173,7 +173,7 @@ async fn decisions_are_recorded_once_and_stay_private() {
     )
     .await;
     assert_eq!(decided["outcome"], "ok", "{decided}");
-    let space = decided["value"]["projectId"]
+    let space = decided["value"]["spaceId"]
         .as_str()
         .expect("space")
         .to_owned();

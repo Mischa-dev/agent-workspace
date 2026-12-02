@@ -15,8 +15,8 @@ import './projectStatus.css'
  */
 export default function ProjectStatus({ projectId }: { projectId: string }) {
   const workspaceId = useWorkspaceId() ?? undefined
-  const status = useQuery({ ...opQuery('project_status_get', { spaceId: projectId }, { workspaceId }), staleTime: 30_000 })
-  const setStatus = useOp('project_status_set', { workspaceId, invalidates: ['project_status_get'] })
+  const status = useQuery({ ...opQuery('space_status_get', { spaceId: projectId }, { workspaceId }), staleTime: 30_000 })
+  const setStatus = useOp('space_status_set', { workspaceId, invalidates: ['space_status_get'] })
   const [posting, setPosting] = useState(false)
   const data = status.data
   if (!data) return null
@@ -75,9 +75,9 @@ function PostUpdateDialog({
   const [health, setHealth] = useState<Health>(current ?? 'on_track')
   const [title, setTitle] = useState('')
   const [text, setText] = useState('')
-  const post = useOp('project_update_create', {
+  const post = useOp('space_status_update_create', {
     workspaceId,
-    invalidates: ['project_status_get', 'initiative_list'],
+    invalidates: ['space_status_get', 'initiative_list'],
     onSuccess: () => {
       showToast({ title: 'Update posted', tone: 'success' })
       onClose()

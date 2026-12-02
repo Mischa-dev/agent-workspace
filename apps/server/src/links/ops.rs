@@ -47,6 +47,7 @@ pub struct ThingLinkInput {
     pub from: IdRef,
     /// The thing it links to: its id or link, in the same workspace.
     pub to: IdRef,
+    /// How they relate: about, relates_to or made_from.
     pub kind: HandLinkKind,
 }
 
@@ -129,7 +130,7 @@ impl Operation for ThingLink {
     const TITLE: &'static str = "Link two things";
     const DESCRIPTION: &'static str = "Link one thing to another in the same workspace: about \
         (it discusses or concerns the other), relates_to, or made_from. Both show the link from \
-        their side (thing_open). For dependencies, relations and duplicates between two tasks use \
+        their side (thing_get). For dependencies, relations and duplicates between two tasks use \
         task_link.";
 
     type Input = ThingLinkInput;

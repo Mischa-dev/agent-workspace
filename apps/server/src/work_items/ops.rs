@@ -157,7 +157,7 @@ pub struct TaskCreateInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     /// Make it in a collection that acts like a task, such as "Bugs", by
-    /// name or ID (project_get lists them). Left out, it's a plain task.
+    /// name or ID (space_overview_get lists them). Left out, it's a plain task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collection: Option<String>,
     /// Made from this message, one in the same space you can read: the task
@@ -216,7 +216,7 @@ impl Operation for TaskCreate {
             (Some(_), _) | (None, Some(_)) => None,
             (None, None) => Some(call.ctx.caller.confined_space.ok_or(OpError::invalid(
                 "projectId",
-                "Say which space with projectId (see project_list).",
+                "Say which space with projectId (see space_list).",
             ))?),
         };
         let written = task_commands::create(call.state, call.ctx, space, &input).await?;
@@ -252,6 +252,7 @@ pub struct TaskUpdateInput {
         skip_serializing_if = "Option::is_none"
     )]
     pub assignee: Option<String>,
+    /// true leaves it with nobody assigned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clear_assignee: Option<bool>,
     /// Hand it to someone to do, keeping the assignee as its owner: "me",
@@ -378,7 +379,8 @@ impl Operation for TaskUpdate {
     const DESTRUCTIVE: bool = true;
     const TITLE: &'static str = "Update task";
     const DESCRIPTION: &'static str = "Change a task: title, description, priority, assignee, delegate \
-        (who it is handed to), type, status (by name), its place in its column (position, beforeTaskId, afterTaskId), \
+        (who it is handed to), type, status (by name; a status several steps away is reached \
+        through the ones between, as the workflow allows), its place in its column (position, beforeTaskId, afterTaskId), \
         its parent (parentId, or clearParent for top-level), labels (addLabels, removeLabels), \
         or archive it (archived: true; false restores; pass it on its own). Mark it blocked \
         with blockedReason, clear the blocker with unblock: true, or clear it and move it to \
@@ -459,7 +461,15 @@ impl Operation for TaskUpdate {
                 if let Some(object) = direct.as_object_mut() {
                     object.remove("note");
                 }
-                task_commands::update(call.state, call.ctx, &direct).await?
+                // Agents and scripts name where a task should end up and
+                // are walked there, a step at a time (AWD-228 3.5); the web
+                // board shows people where a card can go, so a move there
+                // that skips a step is still refused.
+                if matches!(call.ctx.edge, crate::ops::Edge::Web { .. }) {
+                    task_commands::update(call.state, call.ctx, &direct).await?
+                } else {
+                    task_commands::update_walking(call.state, call.ctx, &direct).await?
+                }
             }
         };
         settled(call, &written);
@@ -1031,6 +1041,7 @@ pub struct TaskTriageInput {
     /// The tasks, all in one space: their IDs, links or keys such as
     /// AWD-12 (at most 50).
     pub task_ids: Vec<IdRef>,
+    /// What to do with them: accept, decline, duplicate or snooze.
     pub action: super::triage::TriageAction,
     /// accept: the status it moves to, by name or ID; the space's first
     /// unstarted status if left out.
@@ -1280,6 +1291,7 @@ pub struct TriageRuleWriteInput {
     /// "and" and "or" groups); an empty list matches every task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<serde_json::Value>,
+    /// What the rule does to a matching task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<super::triage::RuleAction>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1861,7 +1873,7 @@ impl Operation for MilestoneReorder {
 }
 
 // ---------------------------------------------------------------------------
-// project_status_get, project_status_set, project_update_create
+// space_status_get, space_status_set, space_status_update_create
 
 /// A space named by ID, link or key.
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -1881,7 +1893,7 @@ impl Targeted for SpaceRefInput {
 pub struct ProjectStatusGet;
 
 impl Operation for ProjectStatusGet {
-    const NAME: &'static str = "project_status_get";
+    const NAME: &'static str = "space_status_get";
     const KIND: OpKind = OpKind::Describe;
     const MODULE: &'static str = "tasks";
     const PERMISSION: Option<Perm> = Some(Perm::TasksView);
@@ -1889,7 +1901,7 @@ impl Operation for ProjectStatusGet {
     const TITLE: &'static str = "Get a project's status";
     const DESCRIPTION: &'static str = "A space's status: its health (on_track, at_risk or \
         off_track), target date and lead, and its latest update (a thread; read it with \
-        conversation_read). Post an update with project_update_create.";
+        conversation_get). Post an update with space_status_update_create.";
 
     type Input = SpaceRefInput;
     type Output = super::project_status::SpaceStatus;
@@ -1925,7 +1937,7 @@ pub struct ProjectStatusSetInput {
     #[serde(alias = "projectId")]
     pub space_id: IdRef,
     /// on_track, at_risk or off_track; "" clears it. Posting an update
-    /// (project_update_create) sets it too, and says why.
+    /// (space_status_update_create) sets it too, and says why.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health: Option<String>,
     /// YYYY-MM-DD; "" clears it.
@@ -1934,7 +1946,7 @@ pub struct ProjectStatusSetInput {
     /// "me", a member's ID or handle; "none" clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<String>,
-    /// The status's version you last read (project_status_get); a change
+    /// The status's version you last read (space_status_get); a change
     /// since is refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_version: Option<i64>,
@@ -1947,7 +1959,7 @@ impl Targeted for ProjectStatusSetInput {
 }
 
 impl Operation for ProjectStatusSet {
-    const NAME: &'static str = "project_status_set";
+    const NAME: &'static str = "space_status_set";
     const KIND: OpKind = OpKind::Change;
     const MODULE: &'static str = "tasks";
     const PERMISSION: Option<Perm> = Some(Perm::TasksEdit);
@@ -1955,7 +1967,7 @@ impl Operation for ProjectStatusSet {
     const EMITS: &'static [&'static str] = &["space.status_changed"];
     const TITLE: &'static str = "Set a project's status";
     const DESCRIPTION: &'static str = "Change a space's health, target date or lead. To say \
-        how it's going (and set its health with it), post an update with project_update_create.";
+        how it's going (and set its health with it), post an update with space_status_update_create.";
 
     type Input = ProjectStatusSetInput;
     type Output = super::project_status::SpaceStatus;
@@ -2087,7 +2099,7 @@ pub struct ProjectUpdatePosted {
 }
 
 impl Operation for ProjectUpdatePost {
-    const NAME: &'static str = "project_update_create";
+    const NAME: &'static str = "space_status_update_create";
     const KIND: OpKind = OpKind::Create;
     const MODULE: &'static str = "tasks";
     const PERMISSION: Option<Perm> = Some(Perm::TasksEdit);

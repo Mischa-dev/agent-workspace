@@ -180,7 +180,7 @@ pub(crate) struct TaskListArguments {
     /// fields.
     pub field_filters: Option<Vec<field_tools::FieldFilterArgument>>,
     /// Only the tasks of one collection that acts like a task, such as
-    /// "Bugs", by name or ID (project_get lists them); "Tasks" for plain
+    /// "Bugs", by name or ID (space_overview_get lists them); "Tasks" for plain
     /// tasks. Needs projectId.
     pub collection: Option<String>,
 }
@@ -1820,11 +1820,11 @@ pub(crate) struct TaskDetail {
     /// The latest comments and updates, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comments: Vec<CommentItem>,
-    /// Files attached to the task itself, oldest first; file_read opens one
+    /// Files attached to the task itself, oldest first; file_get opens one
     /// and file_upload (taskId) adds one. Comments list their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<super::file_tools::FileSummary>,
-    /// Where to read how this project works: project_get or page_get.
+    /// Where to read how this project works: space_overview_get or page_get.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guide_page_id: Option<String>,
     /// With include: ["history"], what happened to the task.
@@ -1928,7 +1928,7 @@ pub(crate) struct CommentItem {
     /// A working note: said for the record, not to get attention.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub note: bool,
-    /// Files posted with the comment: read them with file_read.
+    /// Files posted with the comment: read them with file_get.
     #[sqlx(skip)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<super::file_tools::FileSummary>,
@@ -2103,7 +2103,7 @@ pub(crate) async fn task_open(
         .fetch_all(crate::db::scoped(&state.pool))
         .await?;
         comments.reverse();
-        // Files on the task and on its comments (file_read opens them).
+        // Files on the task and on its comments (file_get opens them).
         let mut files = Vec::new();
         for row in crate::files::task_files(
             &state.pool,
@@ -2267,7 +2267,7 @@ pub(crate) struct TaskCreateArguments {
     /// that acts like a task, its own fields (see collection_get).
     pub fields: Option<serde_json::Map<String, serde_json::Value>>,
     /// Make it in a collection that acts like a task, such as "Bugs", by
-    /// name or ID (project_get lists them). Left out, it's a plain task.
+    /// name or ID (space_overview_get lists them). Left out, it's a plain task.
     pub collection: Option<String>,
     /// Made from this message; the task links back to it.
     pub from_message_id: Option<String>,
@@ -2318,7 +2318,7 @@ pub(crate) async fn task_create(
             Err(_) => return writes::WriteResult::unavailable(),
         };
         if !project_is_chosen(principal) || in_messages_space || workspace_wide {
-            const PROJECT_MESSAGE: &str = "Say which project with projectId (see project_list).";
+            const PROJECT_MESSAGE: &str = "Say which project with projectId (see space_list).";
             return writes::WriteResult::InvalidRequest {
                 field: "projectId".to_owned(),
                 retry_category: PROJECT_MESSAGE.to_owned(),
@@ -2507,10 +2507,13 @@ impl TaskUpdateArguments {
     }
 }
 
+/// `walk`: a status more than one step away is reached through the steps
+/// between, in one transaction (writes::walk_between).
 pub(crate) async fn task_update(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: TaskUpdateArguments,
+    walk: bool,
 ) -> WriteResult {
     let client_request_id = arguments
         .client_request_id
@@ -2578,6 +2581,7 @@ pub(crate) async fn task_update(
                 status,
                 client_request_id,
             },
+            walk,
         )
         .await;
     }
@@ -2609,7 +2613,9 @@ pub(crate) async fn task_update(
         clear_delegate: matches!(delegate, Some(None)).then_some(true),
     };
     match status {
-        Some(status) => writes::update_work_item_and_status(state, principal, update, status).await,
+        Some(status) => {
+            writes::update_work_item_and_status(state, principal, update, status, walk).await
+        }
         None => writes::update_work_item(state, principal, update).await,
     }
 }

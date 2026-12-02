@@ -30,7 +30,9 @@ pub fn router() -> Router<AppState> {
 pub(crate) struct ExternalExecutionRequestArguments {
     pub conversation_id: String,
     pub repository_id: String,
+    /// The person the run is done for, by actor id.
     pub sponsor_actor_id: String,
+    /// What to do, in words.
     pub prompt: String,
     pub client_request_id: String,
 }

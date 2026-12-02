@@ -23,7 +23,7 @@ use crate::error::AppError;
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ModulePanelRef {
-    /// Open it with module_panel_open.
+    /// Open it with module_panel_get.
     #[schemars(with = "String")]
     pub module_id: Uuid,
     pub panel: String,

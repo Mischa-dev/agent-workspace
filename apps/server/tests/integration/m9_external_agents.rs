@@ -297,15 +297,12 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
         &application,
         &first_token,
         &session_id,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId":seed.thread_id.to_string(),"limit":10}),
     )
     .await;
     assert_eq!(timeline["outcome"], "ok");
-    assert_eq!(
-        timeline["value"]["messages"][0]["messageId"],
-        external_message_id
-    );
+    assert_eq!(timeline["value"]["messages"][0]["id"], external_message_id);
     let browser_timeline = application
         .clone()
         .oneshot(read_request(
@@ -400,7 +397,7 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
     )
     .await;
     assert_eq!(created_work_item["outcome"], "ok");
-    let external_work_item_id = created_work_item["value"]["workItemId"]
+    let external_work_item_id = created_work_item["value"]["taskId"]
         .as_str()
         .expect("created Work Item id")
         .parse::<Uuid>()
@@ -428,7 +425,7 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
         &session_id,
         "task_create",
         json!({
-            "parentWorkItemId":external_work_item_id.to_string(),
+            "parentId":external_work_item_id.to_string(),
             "title":"Idempotency subtask fixture",
             "description":"Original subtask description",
             "clientRequestId":"m9-subtask-create-1"
@@ -442,7 +439,7 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
         &session_id,
         "task_create",
         json!({
-            "parentWorkItemId":external_work_item_id.to_string(),
+            "parentId":external_work_item_id.to_string(),
             "title":"Idempotency subtask fixture",
             "description":"Different subtask description",
             "clientRequestId":"m9-subtask-create-1"
@@ -1563,7 +1560,7 @@ async fn call_mcp_tool(
             "jsonrpc":"2.0",
             "id":2,
             "method":"tools/call",
-            "params":{"name":name,"arguments":arguments}
+            "params":{"name":name,"arguments":crate::support::app::agent_names(arguments)}
         }),
     )
     .await;
@@ -1768,7 +1765,7 @@ async fn existing_agent_joins_another_project_without_another_identity_or_token(
     sqlx::query("INSERT INTO project_memberships(id,project_id,actor_id,role,display_name,handle) SELECT $1,$2,actor_id,role,display_name,handle FROM project_memberships WHERE project_id=$3 AND actor_id=$4")
         .bind(Uuid::now_v7()).bind(second).bind(seed.project_id).bind(seed.human_actor_id).execute(&pool).await.expect("account fixture operation");
     let session = initialize_mcp(&application, token).await;
-    let denied = mcp_request(&application,token,Some(&session),json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"conversation_list","arguments":{"projectId":second}}})).await;
+    let denied = mcp_request(&application,token,Some(&session),json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"conversation_list","arguments":{"spaceId":second}}})).await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     let candidates = response_json(
         application
@@ -1918,7 +1915,7 @@ async fn existing_agent_joins_another_project_without_another_identity_or_token(
     let inbox = call_mcp_tool(&application, token, &session, "inbox_list", json!({})).await;
     assert_eq!(inbox["outcome"], "ok");
     let request = &inbox["value"]["requests"][0];
-    assert_eq!(request["projectId"], second.to_string());
+    assert_eq!(request["spaceId"], second.to_string());
     assert_eq!(request["conversationId"], conversation);
     let request_id = request["requestId"]
         .as_str()
@@ -1971,14 +1968,14 @@ async fn existing_agent_joins_another_project_without_another_identity_or_token(
         .await
         .expect("account fixture operation");
     assert_eq!(removed.status(), StatusCode::OK);
-    let denied = mcp_request(&application,token,Some(&session),json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"conversation_list","arguments":{"projectId":second}}})).await;
+    let denied = mcp_request(&application,token,Some(&session),json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"conversation_list","arguments":{"spaceId":second}}})).await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     let home = call_mcp_tool(
         &application,
         token,
         &session,
         "conversation_list",
-        json!({"projectId":seed.project_id}),
+        json!({"spaceId":seed.project_id}),
     )
     .await;
     assert_eq!(home["outcome"], "ok");

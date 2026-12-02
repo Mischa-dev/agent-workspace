@@ -58,7 +58,7 @@ async fn board_columns_and_calendar_months_read_only_their_own_records() {
     let created = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Builds",
             "fields": [
                 {"name": "Notes", "type": "text"},
@@ -78,7 +78,7 @@ async fn board_columns_and_calendar_months_read_only_their_own_records() {
     assert_eq!(created["outcome"], "ok", "{created}");
     let described = call(
         "collection_get",
-        json!({"projectId": "WORK", "collection": "Builds"}),
+        json!({"spaceId": "WORK", "collection": "Builds"}),
     )
     .await;
     let views = described["value"]["definition"]["views"].clone();
@@ -105,7 +105,7 @@ async fn board_columns_and_calendar_months_read_only_their_own_records() {
     assert_eq!(copied["outcome"], "ok", "{copied}");
     let copy = call(
         "collection_get",
-        json!({"projectId": "COPY", "collection": "Builds"}),
+        json!({"spaceId": "COPY", "collection": "Builds"}),
     )
     .await;
     assert_eq!(copy["value"]["definition"]["views"], views, "{copy}");
@@ -113,19 +113,19 @@ async fn board_columns_and_calendar_months_read_only_their_own_records() {
     // A calendar needs a date field; a board a field that groups.
     let refused = call(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Plain", "fields": [{"name": "Notes", "type": "text"}], "views": [{"name": "When", "type": "calendar"}]}),
+        json!({"spaceId": "WORK", "name": "Plain", "fields": [{"name": "Notes", "type": "text"}], "views": [{"name": "When", "type": "calendar"}]}),
     )
     .await;
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
     let refused = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Builds", "views": [{"view": "Schedule", "dateField": "Notes"}]}),
+        json!({"spaceId": "WORK", "collection": "Builds", "views": [{"view": "Schedule", "dateField": "Notes"}]}),
     )
     .await;
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
     let refused = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Builds", "views": [{"view": "Pipeline", "type": "table"}]}),
+        json!({"spaceId": "WORK", "collection": "Builds", "views": [{"view": "Pipeline", "type": "table"}]}),
     )
     .await;
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
@@ -149,7 +149,7 @@ async fn board_columns_and_calendar_months_read_only_their_own_records() {
     for (batch, chunk) in records.chunks(100).enumerate() {
         let written = call(
             "record_create_many",
-            json!({"projectId": "WORK", "collection": "Builds", "records": chunk, "clientRequestId": format!("builds-{batch}")}),
+            json!({"spaceId": "WORK", "collection": "Builds", "records": chunk, "clientRequestId": format!("builds-{batch}")}),
         )
         .await;
         assert_eq!(written["outcome"], "ok", "{written}");
@@ -421,7 +421,7 @@ async fn timeline_ranges_read_only_bars_that_touch_them() {
     let created = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Trips",
             "fields": [
                 {"name": "Leaves", "type": "date"},
@@ -437,7 +437,7 @@ async fn timeline_ranges_read_only_bars_that_touch_them() {
     assert_eq!(created["outcome"], "ok", "{created}");
     let described = call(
         "collection_get",
-        json!({"projectId": "WORK", "collection": "Trips"}),
+        json!({"spaceId": "WORK", "collection": "Trips"}),
     )
     .await;
     let views = described["value"]["definition"]["views"].clone();
@@ -479,7 +479,7 @@ async fn timeline_ranges_read_only_bars_that_touch_them() {
         .collect::<Vec<_>>();
     let written = call(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Trips", "records": records, "clientRequestId": "trips"}),
+        json!({"spaceId": "WORK", "collection": "Trips", "records": records, "clientRequestId": "trips"}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
@@ -568,7 +568,7 @@ async fn charts_add_up_a_number_field_by_group() {
     let created = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Deals",
             "fields": [
                 {"name": "Stage", "type": "single_choice", "options": [{"name": "Open"}, {"name": "Won"}]},
@@ -600,7 +600,7 @@ async fn charts_add_up_a_number_field_by_group() {
     .collect::<Vec<_>>();
     let written = call(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Deals", "records": records, "clientRequestId": "deals"}),
+        json!({"spaceId": "WORK", "collection": "Deals", "records": records, "clientRequestId": "deals"}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
@@ -608,7 +608,7 @@ async fn charts_add_up_a_number_field_by_group() {
     // The view groups by its first choice field and sums Amount.
     let described = call(
         "collection_get",
-        json!({"projectId": "WORK", "collection": "Deals"}),
+        json!({"spaceId": "WORK", "collection": "Deals"}),
     )
     .await;
     let view = described["value"]["definition"]["views"][0].clone();
@@ -617,7 +617,7 @@ async fn charts_add_up_a_number_field_by_group() {
     assert_eq!(view["chart"]["field"], "Amount", "{view}");
     let by_stage = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Deals", "view": "By stage", "limit": 1}),
+        json!({"spaceId": "WORK", "collection": "Deals", "view": "By stage", "limit": 1}),
     )
     .await;
     let groups = by_stage["value"]["groups"].clone();

@@ -54,7 +54,7 @@ async fn triage_lands_orders_rules_and_wakes_snoozes() {
         async move {
             let created = call(
                 "task_create",
-                json!({"projectId": "WORK", "title": title, "priority": priority,
+                json!({"spaceId": "WORK", "title": title, "priority": priority,
                        "status": "Triage", "clientRequestId": request}),
             )
             .await;
@@ -186,7 +186,7 @@ async fn triage_lands_orders_rules_and_wakes_snoozes() {
 
     // A snooze hides the task from the Triage view until it wakes.
     let in_queue = |key: String| async move {
-        let listed = call("task_list", json!({"projectId": "WORK", "view": "Triage"})).await;
+        let listed = call("task_list", json!({"spaceId": "WORK", "view": "Triage"})).await;
         assert_eq!(listed["outcome"], "ok", "{listed}");
         listed["value"]["tasks"]
             .as_array()

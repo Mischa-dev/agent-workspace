@@ -258,7 +258,7 @@ impl Operation for DocList {
         top of the tree, or one folder (folderId); deep: true lists everything below as well. \
         Each entry has its kind, its title and what it is inside (parentId); restricted means \
         only named people see it. Open one with its kind's own tool (page_get, sheet_get, \
-        whiteboard_read, collection_get, dashboard_get), file it with doc_move, and make a new \
+        whiteboard_get, collection_get, dashboard_get), file it with doc_move, and make a new \
         one with its kind's create tool, then doc_move to put it in a folder.";
 
     type Input = DocListInput;

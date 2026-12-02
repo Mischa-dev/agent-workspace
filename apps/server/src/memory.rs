@@ -1284,6 +1284,7 @@ pub async fn list_decisions(
     viewer: Uuid,
     include_superseded: bool,
     limit: i64,
+    offset: i64,
 ) -> Result<Vec<DecisionView>, AppError> {
     Ok(sqlx::query_as::<_, DecisionView>(&format!(
         r#"{DECISION_SELECT}
@@ -1292,13 +1293,14 @@ pub async fn list_decisions(
           AND (decision.source_conversation_id IS NULL
                OR conversation_visible_to(decision.source_conversation_id, $2))
         ORDER BY decision.created_at DESC, decision.id
-        LIMIT $4
+        LIMIT $4 OFFSET $5
         "#
     ))
     .bind(project_id)
     .bind(viewer)
     .bind(include_superseded)
     .bind(limit)
+    .bind(offset)
     .fetch_all(crate::db::scoped(pool))
     .await?)
 }

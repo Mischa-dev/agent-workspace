@@ -75,7 +75,7 @@ async fn only_owners_change_projects_and_archived_ones_come_back() {
         &codex,
         &session,
         "workflow_get",
-        json!({"projectId": "work"}),
+        json!({"spaceId": "work"}),
     )
     .await;
     assert_eq!(workflow["outcome"], "ok", "{workflow}");
@@ -98,8 +98,8 @@ async fn only_owners_change_projects_and_archived_ones_come_back() {
         app,
         &codex,
         &session,
-        "project_members",
-        json!({"projectId": work}),
+        "space_member_list",
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(members["outcome"], "ok", "{members}");
@@ -115,8 +115,8 @@ async fn only_owners_change_projects_and_archived_ones_come_back() {
         app,
         &mara_token,
         &mara_session,
-        "project_members",
-        json!({"projectId": work}),
+        "space_member_list",
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(hidden["outcome"], "permission_denied", "{hidden}");
@@ -184,11 +184,11 @@ async fn only_owners_change_projects_and_archived_ones_come_back() {
     .await;
     assert_eq!(archived["outcome"], "ok", "{archived}");
     assert_eq!(archived["value"]["archived"], true);
-    let listed = tool(app, &codex, &session, "project_list", json!({})).await;
+    let listed = tool(app, &codex, &session, "space_list", json!({})).await;
     assert!(
-        !listed["value"]["projects"]
+        !listed["value"]["spaces"]
             .as_array()
-            .expect("projects")
+            .expect("spaces")
             .iter()
             .any(|project| project["id"] == old.as_str()),
         "{listed}"
@@ -197,14 +197,14 @@ async fn only_owners_change_projects_and_archived_ones_come_back() {
         app,
         &codex,
         &session,
-        "project_list",
+        "space_list",
         json!({"includeArchived": true}),
     )
     .await;
     assert!(
-        with_archived["value"]["projects"]
+        with_archived["value"]["spaces"]
             .as_array()
-            .expect("projects")
+            .expect("spaces")
             .iter()
             .any(|project| project["id"] == old.as_str() && project["archived"] == true),
         "{with_archived}"
@@ -229,11 +229,11 @@ async fn only_owners_change_projects_and_archived_ones_come_back() {
     .await;
     assert_eq!(restored["outcome"], "ok", "{restored}");
     assert_eq!(restored["value"]["archived"], false);
-    let listed = tool(app, &codex, &session, "project_list", json!({})).await;
+    let listed = tool(app, &codex, &session, "space_list", json!({})).await;
     assert!(
-        listed["value"]["projects"]
+        listed["value"]["spaces"]
             .as_array()
-            .expect("projects")
+            .expect("spaces")
             .iter()
             .any(|project| project["id"] == old.as_str()),
         "{listed}"
@@ -258,7 +258,7 @@ async fn channels_threads_pins_and_decisions_can_be_shaped() {
         &codex,
         &session,
         "channel_create",
-        json!({"projectId": "WORK", "name": "design"}),
+        json!({"spaceId": "WORK", "name": "design"}),
     )
     .await;
     assert_eq!(design["outcome"], "ok", "{design}");
@@ -269,7 +269,7 @@ async fn channels_threads_pins_and_decisions_can_be_shaped() {
         &codex,
         &session,
         "channel_create",
-        json!({"projectId": work, "name": "Design"}),
+        json!({"spaceId": work, "name": "Design"}),
     )
     .await;
     assert_eq!(again["value"]["created"], false, "{again}");
@@ -279,7 +279,7 @@ async fn channels_threads_pins_and_decisions_can_be_shaped() {
         &reader,
         &reader_session,
         "channel_create",
-        json!({"projectId": work, "name": "lurking"}),
+        json!({"spaceId": work, "name": "lurking"}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -340,7 +340,7 @@ async fn channels_threads_pins_and_decisions_can_be_shaped() {
         app,
         &codex,
         &session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": first["value"]["id"]}),
     )
     .await;
@@ -417,7 +417,7 @@ async fn channels_threads_pins_and_decisions_can_be_shaped() {
         &codex,
         &session,
         "channel_create",
-        json!({"projectId": work, "name": "other"}),
+        json!({"spaceId": work, "name": "other"}),
     )
     .await;
     let other_id = other["value"]["id"].as_str().expect("other").to_owned();
@@ -446,7 +446,7 @@ async fn channels_threads_pins_and_decisions_can_be_shaped() {
         &codex,
         &session,
         "conversation_list",
-        json!({"projectId": work, "kind": "channel"}),
+        json!({"spaceId": work, "kind": "channel"}),
     )
     .await;
     assert!(
@@ -500,7 +500,7 @@ async fn channels_threads_pins_and_decisions_can_be_shaped() {
         &codex,
         &session,
         "decision_record",
-        json!({"projectId": work, "title": "Use CSS variables", "conversationId": design_id}),
+        json!({"spaceId": work, "title": "Use CSS variables", "conversationId": design_id}),
     )
     .await;
     let first_id = first["value"]["id"].as_str().expect("decision").to_owned();
@@ -509,7 +509,7 @@ async fn channels_threads_pins_and_decisions_can_be_shaped() {
         &codex,
         &session,
         "decision_record",
-        json!({"projectId": work, "title": "Use design tokens", "supersedes": first_id}),
+        json!({"spaceId": work, "title": "Use design tokens", "supersedes": first_id}),
     )
     .await;
     assert_eq!(second["outcome"], "ok", "{second}");
@@ -518,7 +518,7 @@ async fn channels_threads_pins_and_decisions_can_be_shaped() {
         &codex,
         &session,
         "decision_list",
-        json!({"projectId": "WORK"}),
+        json!({"spaceId": "WORK"}),
     )
     .await;
     let titles = current["value"]["decisions"]
@@ -533,7 +533,7 @@ async fn channels_threads_pins_and_decisions_can_be_shaped() {
         &codex,
         &session,
         "decision_list",
-        json!({"projectId": work, "includeSuperseded": true}),
+        json!({"spaceId": work, "includeSuperseded": true}),
     )
     .await;
     let superseded = everything["value"]["decisions"]
@@ -626,7 +626,7 @@ async fn owners_add_change_and_remove_members() {
         &mara_token,
         &mara_session,
         "workflow_get",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(before["outcome"], "ok", "{before}");
@@ -641,7 +641,7 @@ async fn owners_add_change_and_remove_members() {
         &mara_token,
         &mara_session,
         "workflow_get",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_ne!(after["outcome"], "ok", "{after}");
@@ -695,7 +695,7 @@ async fn moved_tasks_carry_over_and_old_keys_follow_them() {
         &session,
         "task_create",
         json!({
-            "projectId": "OLD",
+            "spaceId": "OLD",
             "title": "Private repositories can't prepare mirrors",
             "description": "Steps:\n1. Add a private repo\n2. Watch it fail",
             "priority": "urgent",
@@ -704,7 +704,7 @@ async fn moved_tasks_carry_over_and_old_keys_follow_them() {
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
-    let task = created["value"]["workItemId"]
+    let task = created["value"]["taskId"]
         .as_str()
         .expect("task")
         .to_owned();
@@ -759,7 +759,7 @@ async fn moved_tasks_carry_over_and_old_keys_follow_them() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "OLD-1", "toProjectId": "NEW"}),
+        json!({"taskId": "OLD-1", "toSpaceId": "NEW"}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
@@ -790,7 +790,7 @@ async fn moved_tasks_carry_over_and_old_keys_follow_them() {
     assert_eq!(opened["outcome"], "ok", "{opened}");
     let carried = &opened["value"]["task"];
     assert_eq!(carried["id"], new_task.as_str(), "{opened}");
-    assert_eq!(carried["projectId"], new.as_str());
+    assert_eq!(carried["spaceId"], new.as_str());
     assert_eq!(
         carried["description"],
         "Steps:\n1. Add a private repo\n2. Watch it fail"
@@ -815,14 +815,7 @@ async fn moved_tasks_carry_over_and_old_keys_follow_them() {
     );
 
     // The original is archived and gone from the old project's board.
-    let board = tool(
-        app,
-        &codex,
-        &session,
-        "task_list",
-        json!({"projectId": old}),
-    )
-    .await;
+    let board = tool(app, &codex, &session, "task_list", json!({"spaceId": old})).await;
     assert_eq!(
         board["value"]["tasks"].as_array().map(Vec::len),
         Some(0),
@@ -835,7 +828,7 @@ async fn moved_tasks_carry_over_and_old_keys_follow_them() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": task, "toProjectId": new}),
+        json!({"taskId": task, "toSpaceId": new}),
     )
     .await;
     assert_eq!(again["outcome"], "ok", "{again}");
@@ -893,7 +886,7 @@ async fn dependencies_refuse_cycles_and_milestones_track_progress() {
         (&work, "Ship"),
         (&other, "Elsewhere"),
     ] {
-        let created = call("task_create", json!({"projectId": project, "title": title})).await;
+        let created = call("task_create", json!({"spaceId": project, "title": title})).await;
         assert_eq!(created["outcome"], "ok", "{created}");
     }
 
@@ -954,29 +947,29 @@ async fn dependencies_refuse_cycles_and_milestones_track_progress() {
     // A milestone with a target date holds the tasks and counts progress.
     let milestone = call(
         "milestone_create",
-        json!({"projectId": "PLAN", "name": "v1", "targetDate": "2020-01-01", "addTasks": ["PLAN-1", "PLAN-2", "PLAN-3"]}),
+        json!({"spaceId": "PLAN", "name": "v1", "targetDate": "2020-01-01", "addTasks": ["PLAN-1", "PLAN-2", "PLAN-3"]}),
     )
     .await;
     assert_eq!(milestone["outcome"], "ok", "{milestone}");
     assert_eq!(milestone["value"]["total"], 3);
     assert_eq!(milestone["value"]["overdue"], true);
-    let again = call("milestone_create", json!({"projectId": work, "name": "V1"})).await;
+    let again = call("milestone_create", json!({"spaceId": work, "name": "V1"})).await;
     assert_eq!(again["value"]["id"], milestone["value"]["id"], "{again}");
     let wrong = call(
         "milestone_create",
-        json!({"projectId": work, "name": "v2", "addTasks": ["ELSE-1"]}),
+        json!({"spaceId": work, "name": "v2", "addTasks": ["ELSE-1"]}),
     )
     .await;
     assert_eq!(wrong["outcome"], "invalid_request", "{wrong}");
     let trimmed = call(
         "milestone_update",
-        json!({"projectId": work, "milestoneId": milestone["value"]["id"], "removeTasks": ["PLAN-3"], "targetDate": ""}),
+        json!({"spaceId": work, "milestoneId": milestone["value"]["id"], "removeTasks": ["PLAN-3"], "targetDate": ""}),
     )
     .await;
     assert_eq!(trimmed["value"]["total"], 2, "{trimmed}");
     assert_eq!(trimmed["value"]["overdue"], false);
     // A keyed change sent again replays instead of changing it twice.
-    let keyed = json!({"projectId": work, "milestoneId": milestone["value"]["id"],
+    let keyed = json!({"spaceId": work, "milestoneId": milestone["value"]["id"],
                        "description": "Keyed", "clientRequestId": "milestone-change-1"});
     let first = call("milestone_update", keyed.clone()).await;
     assert_eq!(first["outcome"], "ok", "{first}");
@@ -984,7 +977,7 @@ async fn dependencies_refuse_cycles_and_milestones_track_progress() {
     let again = call("milestone_update", keyed).await;
     assert_eq!(again["outcome"], "ok", "{again}");
     assert_eq!(again["replayed"], true, "{again}");
-    let listed = call("milestone_list", json!({"projectId": "PLAN"})).await;
+    let listed = call("milestone_list", json!({"spaceId": "PLAN"})).await;
     assert_eq!(listed["value"]["milestones"][0]["name"], "v1", "{listed}");
 
     // A canceled task leaves the milestone's scope instead of counting as
@@ -1003,7 +996,7 @@ async fn dependencies_refuse_cycles_and_milestones_track_progress() {
         .await
         .expect("set the status");
     }
-    let progress = call("milestone_list", json!({"projectId": "PLAN"})).await;
+    let progress = call("milestone_list", json!({"spaceId": "PLAN"})).await;
     let v1 = &progress["value"]["milestones"][0];
     assert_eq!(v1["total"], 1, "{progress}");
     assert_eq!(v1["finished"], 1, "{progress}");
@@ -1030,17 +1023,17 @@ async fn moving_an_archived_original_does_not_reveal_its_hidden_destination() {
         &owner_token,
         &owner_session,
         "task_create",
-        json!({"projectId": source, "title": "Move me"}),
+        json!({"spaceId": source, "title": "Move me"}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
-    let original = created["value"]["workItemId"].clone();
+    let original = created["value"]["taskId"].clone();
     let moved = tool(
         &setup.app,
         &owner_token,
         &owner_session,
         "task_move",
-        json!({"taskId": original, "toProjectId": secret}),
+        json!({"taskId": original, "toSpaceId": secret}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
@@ -1054,7 +1047,7 @@ async fn moving_an_archived_original_does_not_reveal_its_hidden_destination() {
         &reader_token,
         &reader_session,
         "task_move",
-        json!({"taskId": original, "toProjectId": other}),
+        json!({"taskId": original, "toSpaceId": other}),
     )
     .await;
     assert_ne!(
@@ -1112,7 +1105,7 @@ async fn a_project_scoped_credential_cannot_move_tasks_outside_its_project() {
         &issued.token,
         &session,
         "task_move",
-        json!({"taskId": created["value"]["workItemId"], "toProjectId": target}),
+        json!({"taskId": created["value"]["taskId"], "toSpaceId": target}),
     )
     .await;
     assert_ne!(
@@ -1297,7 +1290,7 @@ async fn a_project_scoped_credential_cannot_move_tasks_outside_its_project() {
     for (name, arguments) in [
         ("agent_template_list", json!({})),
         ("package_list", json!({})),
-        ("module_open", json!({"moduleId": shared_id})),
+        ("module_get", json!({"moduleId": shared_id})),
     ] {
         let result = tool(&setup.app, &issued.token, &session, name, arguments).await;
         assert_eq!(result["outcome"], "ok", "{name}: {result}");
@@ -1340,7 +1333,7 @@ async fn dependency_cycles_longer_than_two_hundred_tasks_are_refused() {
     for batch in 0..3 {
         let count = if batch == 2 { 1 } else { 100 };
         let result = tool(&setup.app, &token, &session, "task_create_many", json!({
-            "projectId": project, "clientRequestId": format!("chain-{batch}"),
+            "spaceId": project, "clientRequestId": format!("chain-{batch}"),
             "tasks": (0..count).map(|i| json!({"title": format!("Task {}", batch * 100 + i)})).collect::<Vec<_>>()
         })).await;
         let result = super::support::long::finished(&setup.pool, result).await;
@@ -1398,7 +1391,7 @@ async fn task_moves_lock_projects_in_id_order() {
         &token,
         &session,
         "task_create",
-        json!({"projectId": high, "title": "Move down"}),
+        json!({"spaceId": high, "title": "Move down"}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
@@ -1419,7 +1412,7 @@ async fn task_moves_lock_projects_in_id_order() {
             &token,
             &session,
             "task_move",
-            json!({"taskId": created["value"]["workItemId"], "toProjectId": low}),
+            json!({"taskId": created["value"]["taskId"], "toSpaceId": low}),
         )
         .await
     });
@@ -1735,7 +1728,7 @@ async fn people_create_projects_through_their_apps() {
         &codex,
         &session,
         "workflow_get",
-        json!({"projectId": "WEB"}),
+        json!({"spaceId": "WEB"}),
     )
     .await;
     assert_eq!(workflow["outcome"], "ok", "{workflow}");

@@ -72,26 +72,20 @@ pub(super) struct ConversationListArguments {
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ConversationOpenArguments {
+pub(super) struct ConversationGetArguments {
+    /// The conversation: its ID, a link to it, or a channel by name
+    /// (`#releases`, or `#releases` in `spaceId` when several spaces have one).
     pub conversation_id: String,
-    /// How many recent messages to include (default 50, at most 200).
-    pub limit: Option<u16>,
-    /// Mark everything up to the newest message as read.
-    pub mark_read: Option<bool>,
-}
-
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ConversationReadArguments {
-    pub conversation_id: String,
-    /// Messages before this sequence number (older).
-    pub before: Option<i64>,
-    /// Messages after this sequence number (newer).
-    pub after: Option<i64>,
-    /// Messages around this message: its ID, or a link to it.
-    pub around_message_id: Option<String>,
+    /// The space a channel name is in, when several spaces have one by that
+    /// name. The call reads it before the tool runs.
+    #[allow(dead_code)]
+    pub project_id: Option<String>,
     /// How many messages (default 50, at most 200).
     pub limit: Option<u16>,
+    /// A nextCursor (older messages) or newerCursor from an earlier call.
+    pub cursor: Option<String>,
+    /// The messages around this message: its ID, or a link to it.
+    pub around_message_id: Option<String>,
     /// Mark what you read as read.
     pub mark_read: Option<bool>,
 }
@@ -106,6 +100,11 @@ pub(super) struct ConversationStartArguments {
     pub name: Option<String>,
     /// An optional first message. @handles become mentions.
     pub text: Option<String>,
+    /// Send the first message as a working note: kept and readable like
+    /// any message, but it notifies only who it @mentions. For working
+    /// something out with another agent without interrupting anyone.
+    #[serde(default)]
+    pub note: Option<bool>,
     /// The workspace to start it in, by id or slug, for one that keeps its
     /// members' DMs. Without one, an agent starts it in its own workspace
     /// and an app acting for a person starts a personal DM.
@@ -174,7 +173,10 @@ pub(crate) struct PeopleSearchArguments {
     #[allow(dead_code)]
     /// Only people in this project.
     pub project_id: Option<String>,
+    /// At most 200; default 50.
     pub limit: Option<u16>,
+    /// nextCursor from the previous page.
+    pub cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
@@ -306,9 +308,10 @@ pub(super) const CONTENT: &str = "content";
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct MessageItem {
-    pub sequence: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "id", skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
+    /// Its place in the conversation: markRead and upToSequence take it.
+    pub sequence: i64,
     /// "Name (@handle)", with ", agent" for agents.
     pub author: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -320,6 +323,7 @@ pub(super) struct MessageItem {
     pub trust: &'static str,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
+    #[serde(rename = "at")]
     pub sent_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
@@ -341,7 +345,7 @@ pub(super) struct MessageItem {
     /// Emoji reactions, in the order first added. None on a removed message.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reactions: Vec<ReactionSummary>,
-    /// Files attached to the message. Read one with file_read.
+    /// Files attached to the message. Read one with file_get.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<super::file_tools::FileSummary>,
     /// The message this one replies to, quoted as you may see it now.
@@ -454,38 +458,32 @@ pub(super) struct ThreadItem {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ConversationOpenValue {
+pub(super) struct ConversationGetValue {
     pub conversation: ConversationDetail,
     /// Pages, decisions and messages pinned here: what's true for this
-    /// conversation right now.
+    /// conversation right now. On the first page only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned: Vec<PinItem>,
     /// This channel's or thread's memory page, with its first lines: read
     /// it before acting here, and keep it current with memory_page_set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub memory: Option<crate::memory::memory_pages::MemoryPointer>,
-    pub highest_sequence: i64,
-    pub last_read_sequence: i64,
+    /// Others' messages you haven't read.
     pub unread_count: i64,
+    /// Oldest first.
     pub messages: Vec<MessageItem>,
-    /// True when older messages exist; read them with conversation_read.
-    pub has_older: bool,
+    /// Older messages exist: pass this as cursor to read them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+    /// Newer messages than these exist: pass this as cursor to read them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub newer_cursor: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_threads: Vec<ThreadItem>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recently_settled_threads: Vec<ThreadItem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
-}
-
-#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct ConversationReadValue {
-    pub conversation_id: String,
-    pub messages: Vec<MessageItem>,
-    pub has_older: bool,
-    pub has_newer: bool,
-    pub highest_sequence: i64,
-    pub last_read_sequence: i64,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -534,6 +532,9 @@ pub(crate) struct PersonFound {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PeopleValue {
     pub people: Vec<PersonFound>,
+    /// Pass it as cursor for the rest; missing when this is the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -900,7 +901,7 @@ async fn resolve_person_anywhere(
 }
 
 // ---------------------------------------------------------------------------
-// conversation_open and conversation_read
+// conversation_get
 
 /// Load a conversation the caller can read, or explain why not.
 async fn readable_conversation(
@@ -912,10 +913,13 @@ async fn readable_conversation(
         return Ok(Err(ToolResult::denied("This connection can't read.")));
     }
     let Some(conversation_id) = parse_id(conversation_id) else {
-        return Ok(Err(ToolResult::invalid(
-            "conversationId",
-            "Pass a conversation ID or link.",
-        )));
+        let message = if conversation_id.trim_start().starts_with('#') {
+            "No channel you can read has that name, or several do: name its space with \
+             spaceId, or pass the channel's ID."
+        } else {
+            "Pass a conversation ID, a link to it, or a channel's #name."
+        };
+        return Ok(Err(ToolResult::invalid("conversationId", message)));
     };
     let Some(row) =
         fetch_conversation_access(&state.pool, principal.actor_id, conversation_id).await?
@@ -981,13 +985,20 @@ fn retype<T, U>(result: ToolResult<U>) -> ToolResult<T> {
     }
 }
 
-pub(super) async fn conversation_open(
+pub(super) async fn conversation_get(
     state: &AppState,
     principal: &McpPrincipal,
-    arguments: ConversationOpenArguments,
-) -> ToolResult<ConversationOpenValue> {
+    arguments: ConversationGetArguments,
+) -> ToolResult<ConversationGetValue> {
     let Some(limit) = bounded(arguments.limit, DEFAULT_MESSAGES, MAX_MESSAGES) else {
         return ToolResult::invalid("limit", "Use a limit from 1 to 200.");
+    };
+    let page = match arguments.cursor.as_deref().map(Page::parse) {
+        None => None,
+        Some(Some(page)) => Some(page),
+        Some(None) => {
+            return ToolResult::invalid("cursor", "Pass a nextCursor or newerCursor as it came.");
+        }
     };
     let result = async {
         let conversation =
@@ -998,69 +1009,10 @@ pub(super) async fn conversation_open(
         if let Some(module) =
             conversation_module_off(state, principal.actor_id, conversation.place()).await?
         {
-            return Ok(ToolResult::module_off("conversation_open", module));
+            return Ok(ToolResult::module_off("conversation_get", module));
         }
         let highest = conversation.next_entry_sequence - 1;
-        let last_read = read_sequence(state, conversation.id, principal.actor_id).await?;
-        let from = (highest - limit + 1).max(1);
-        let messages = message_items(state, conversation.id, principal, from, highest).await?;
-        let detail = conversation_detail(state, principal, &conversation).await?;
-        let pinned = pinned_items(state, conversation.id, principal.actor_id).await?;
-        let (open_threads, recently_settled_threads) = if conversation.kind == "thread" {
-            (Vec::new(), Vec::new())
-        } else {
-            thread_lists(state, conversation.id, principal.actor_id).await?
-        };
-        let hint = thread_hint(&conversation, highest);
-        let unread_count = unread_count_of(state, principal.actor_id, conversation.id).await?;
-        if arguments.mark_read.unwrap_or(false) && principal.can_write() {
-            mark(state, principal, &conversation, highest).await?;
-        }
-        let memory = crate::memory::memory_pages::pointer_from_pool(
-            &state.pool,
-            crate::memory::memory_pages::MemoryFor::Conversation,
-            conversation.id,
-            principal.actor_id,
-        )
-        .await;
-        Ok::<_, AppError>(ToolResult::ok(ConversationOpenValue {
-            conversation: detail,
-            pinned,
-            memory,
-            highest_sequence: highest,
-            last_read_sequence: last_read,
-            unread_count,
-            has_older: from > 1,
-            messages,
-            open_threads,
-            recently_settled_threads,
-            hint,
-        }))
-    }
-    .await;
-    result.unwrap_or_else(|error| ToolResult::from_error(error, "conversation_open"))
-}
-
-pub(super) async fn conversation_read(
-    state: &AppState,
-    principal: &McpPrincipal,
-    arguments: ConversationReadArguments,
-) -> ToolResult<ConversationReadValue> {
-    let Some(limit) = bounded(arguments.limit, DEFAULT_MESSAGES, MAX_MESSAGES) else {
-        return ToolResult::invalid("limit", "Use a limit from 1 to 200.");
-    };
-    let result = async {
-        let conversation =
-            match readable_conversation(state, principal, &arguments.conversation_id).await? {
-                Ok(row) => row,
-                Err(result) => return Ok(retype(result)),
-            };
-        if let Some(module) =
-            conversation_module_off(state, principal.actor_id, conversation.place()).await?
-        {
-            return Ok(ToolResult::module_off("conversation_read", module));
-        }
-        let highest = conversation.next_entry_sequence - 1;
+        let first_page = page.is_none() && arguments.around_message_id.is_none();
         let (from, to) = if let Some(around) = arguments.around_message_id.as_deref() {
             let Some(message_id) = parse_message_id(around) else {
                 return Ok(ToolResult::invalid(
@@ -1068,6 +1020,8 @@ pub(super) async fn conversation_read(
                     "Pass a message ID or a link to it.",
                 ));
             };
+            // visibility: the conversation was read through
+            // readable_conversation above.
             let Some(sequence) = sqlx::query_scalar::<_, i64>(
                 "SELECT sequence FROM conversation_entries WHERE conversation_id = $1 AND message_id = $2",
             )
@@ -1079,33 +1033,82 @@ pub(super) async fn conversation_read(
                 return Ok(ToolResult::not_found("That message in this conversation"));
             };
             ((sequence - limit / 2).max(1), (sequence + limit / 2).min(highest))
-        } else if let Some(after) = arguments.after {
-            ((after + 1).max(1), (after + limit).min(highest))
-        } else if let Some(before) = arguments.before {
-            ((before - limit).max(1), (before - 1).min(highest))
         } else {
-            ((highest - limit + 1).max(1), highest)
+            match page {
+                Some(Page::Newer(after)) => ((after + 1).max(1), (after + limit).min(highest)),
+                Some(Page::Older(before)) => ((before - limit).max(1), (before - 1).min(highest)),
+                None => ((highest - limit + 1).max(1), highest),
+            }
         };
         let messages = if from <= to {
             message_items(state, conversation.id, principal, from, to).await?
         } else {
             Vec::new()
         };
+        let detail = conversation_detail(state, principal, &conversation).await?;
+        let (pinned, memory, open_threads, recently_settled_threads, hint) = if first_page {
+            let pinned = pinned_items(state, conversation.id, principal.actor_id).await?;
+            let (open, settled) = if conversation.kind == "thread" {
+                (Vec::new(), Vec::new())
+            } else {
+                thread_lists(state, conversation.id, principal.actor_id).await?
+            };
+            let memory = crate::memory::memory_pages::pointer_from_pool(
+                &state.pool,
+                crate::memory::memory_pages::MemoryFor::Conversation,
+                conversation.id,
+                principal.actor_id,
+            )
+            .await;
+            (pinned, memory, open, settled, thread_hint(&conversation, highest))
+        } else {
+            (Vec::new(), None, Vec::new(), Vec::new(), None)
+        };
+        let unread_count = unread_count_of(state, principal.actor_id, conversation.id).await?;
         if arguments.mark_read.unwrap_or(false) && principal.can_write() && to >= 1 {
             mark(state, principal, &conversation, to).await?;
         }
-        let last_read = read_sequence(state, conversation.id, principal.actor_id).await?;
-        Ok::<_, AppError>(ToolResult::ok(ConversationReadValue {
-            conversation_id: conversation.id.to_string(),
-            has_older: from > 1,
-            has_newer: to < highest,
+        Ok::<_, AppError>(ToolResult::ok(ConversationGetValue {
+            conversation: detail,
+            pinned,
+            memory,
+            unread_count,
+            next_cursor: (from > 1).then(|| Page::Older(from).cursor()),
+            newer_cursor: (to < highest && to >= from).then(|| Page::Newer(to).cursor()),
             messages,
-            highest_sequence: highest,
-            last_read_sequence: last_read,
+            open_threads,
+            recently_settled_threads,
+            hint,
         }))
     }
     .await;
-    result.unwrap_or_else(|error| ToolResult::from_error(error, "conversation_read"))
+    result.unwrap_or_else(|error| ToolResult::from_error(error, "conversation_get"))
+}
+
+/// Where a page of a conversation starts: before or after a position.
+#[derive(Clone, Copy)]
+enum Page {
+    Older(i64),
+    Newer(i64),
+}
+
+impl Page {
+    fn cursor(self) -> String {
+        match self {
+            Self::Older(before) => format!("older.{before}"),
+            Self::Newer(after) => format!("newer.{after}"),
+        }
+    }
+
+    fn parse(cursor: &str) -> Option<Self> {
+        let (direction, at) = cursor.trim().split_once('.')?;
+        let at = at.parse::<i64>().ok().filter(|at| *at >= 0)?;
+        match direction {
+            "older" => Some(Self::Older(at)),
+            "newer" => Some(Self::Newer(at)),
+            _ => None,
+        }
+    }
 }
 
 /// Entries `from..=to` of a conversation the viewer can see, with each
@@ -1180,7 +1183,7 @@ pub(super) async fn message_items(
     .await?;
     // A forward's original lives in another conversation, often another
     // project: it shows only where this connection could read it there
-    // directly (conversation_read's own check, which also keeps an older
+    // directly (conversation_get's own check, which also keeps an older
     // grant in its project). Anything else shows only its ID.
     if !quotes.is_empty() {
         let ids = quotes.keys().copied().collect::<Vec<_>>();
@@ -1269,7 +1272,7 @@ fn reply_quote(id: Uuid, quote: Option<&crate::forwarding::ForwardedView>) -> Re
 }
 
 /// "Name (@handle)", with ", agent" for agents.
-pub(super) fn person_label(name: &str, handle: &str, kind: Option<&str>) -> String {
+pub(crate) fn person_label(name: &str, handle: &str, kind: Option<&str>) -> String {
     if kind == Some("external_agent") {
         // kind-check: mechanical (a display label)
         format!("{name} (@{handle}, agent)")
@@ -2097,7 +2100,7 @@ pub(super) async fn conversation_start(
                     &[],
                     None,
                     None,
-                    None,
+                    arguments.note,
                 )
                 .await
                 {
@@ -2160,6 +2163,9 @@ pub(crate) async fn people_search(
     let Some(limit) = bounded(arguments.limit, 50, 200) else {
         return ToolResult::invalid("limit", "Use a limit from 1 to 200.");
     };
+    let Some(paging) = super::common::Paging::from(arguments.cursor.as_deref(), limit) else {
+        return ToolResult::invalid("cursor", super::common::CURSOR_MESSAGE);
+    };
     let query = arguments.query.unwrap_or_default();
     if query.chars().count() > 120 {
         return ToolResult::invalid("query", "Use a shorter search.");
@@ -2199,21 +2205,24 @@ pub(crate) async fn people_search(
               AND ($2 = '' OR known.display_name ILIKE '%' || $2 || '%'
                            OR known.handle ILIKE '%' || $2 || '%')
             GROUP BY actor.id, actor.kind
-            ORDER BY (actor.kind = 'external_agent') DESC, lower(min(known.display_name)) -- // kind-check: mechanical (list order)
-            LIMIT $3
+            ORDER BY (actor.kind = 'external_agent') DESC, lower(min(known.display_name)), actor.id -- // kind-check: mechanical (list order)
+            LIMIT $3 OFFSET $6
             "#,
         )
         .bind(&projects)
         .bind(query.trim().trim_start_matches('@'))
-        .bind(limit)
+        .bind(paging.fetch())
         .bind(principal.actor_id)
         .bind(crate::policy::agent_limit_direct_workspaces(
             principal.actor_id,
             crate::policy::Permission::ProjectsView,
         ))
+        .bind(paging.offset)
         .fetch_all(crate::db::scoped(&state.pool))
         .await?;
+        let (rows, next_cursor) = paging.page(rows);
         Ok::<_, AppError>(ToolResult::ok(PeopleValue {
+            next_cursor,
             people: rows
                 .into_iter()
                 .map(|row| PersonFound {

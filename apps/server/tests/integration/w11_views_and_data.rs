@@ -804,7 +804,7 @@ async fn a_new_project_starts_from_a_saved_setup() {
     let (status, _) = fixture
         .member
         .post(
-            "/api/v2/ops/project_template_create",
+            "/api/v2/ops/space_template_create",
             json!({"projectId": fixture.project_id, "name": "Member's setup"}),
         )
         .await;
@@ -815,7 +815,7 @@ async fn a_new_project_starts_from_a_saved_setup() {
     let (status, saved) = fixture
         .owner
         .post(
-            "/api/v2/ops/project_template_create",
+            "/api/v2/ops/space_template_create",
             json!({"projectId": fixture.project_id, "name": "Product setup", "description": "Statuses, labels and bug template"}),
         )
         .await;
@@ -881,7 +881,7 @@ async fn a_new_project_starts_from_a_saved_setup() {
         .owner
         .post(
             &format!(
-                "/api/v2/w/{}/ops/project_template_update",
+                "/api/v2/w/{}/ops/space_template_update",
                 fixture.organization_id
             ),
             json!({"projectId": "workspace", "template": template_id, "expectedVersion": 1,

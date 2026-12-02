@@ -56,7 +56,7 @@ async fn an_initiative_counts_only_the_spaces_its_reader_can_see() {
     for (space, milestone, done, open) in [("WORK", "Beta", 1, 1), ("SIDE", "Docs", 2, 1)] {
         let written = call(
             "milestone_create",
-            json!({"projectId": space, "name": milestone, "initiative": "Launch",
+            json!({"spaceId": space, "name": milestone, "initiative": "Launch",
                    "clientRequestId": format!("{space}-milestone")}),
         )
         .await;
@@ -68,7 +68,7 @@ async fn an_initiative_counts_only_the_spaces_its_reader_can_see() {
         for (index, status) in statuses.enumerate() {
             let created = call(
                 "task_create",
-                json!({"projectId": space, "title": format!("{milestone} {index}"),
+                json!({"spaceId": space, "title": format!("{milestone} {index}"),
                        "status": status, "milestone": milestone,
                        "clientRequestId": format!("{space}-{index}")}),
             )
@@ -144,7 +144,7 @@ async fn an_initiative_counts_only_the_spaces_its_reader_can_see() {
     // that isn't there.
     let nowhere = call(
         "milestone_create",
-        json!({"projectId": "WORK", "name": "Stray", "initiative": "Nope",
+        json!({"spaceId": "WORK", "name": "Stray", "initiative": "Nope",
                "clientRequestId": "stray"}),
     )
     .await;
@@ -178,7 +178,7 @@ async fn milestones_keep_their_order_and_roll_up_their_tasks() {
     ] {
         let made = call(
             "milestone_create",
-            json!({"projectId": "WORK", "name": name, "targetDate": date,
+            json!({"spaceId": "WORK", "name": name, "targetDate": date,
                    "clientRequestId": format!("order-{name}")}),
         )
         .await;
@@ -195,7 +195,7 @@ async fn milestones_keep_their_order_and_roll_up_their_tasks() {
     {
         let created = call(
             "task_create",
-            json!({"projectId": "WORK", "title": format!("Rolled {index}"), "status": status,
+            json!({"spaceId": "WORK", "title": format!("Rolled {index}"), "status": status,
                    "milestone": "Beta", "estimate": estimate, "dueDate": due,
                    "clientRequestId": format!("rolled-{index}")}),
         )
@@ -208,7 +208,7 @@ async fn milestones_keep_their_order_and_roll_up_their_tasks() {
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
-    let listed = call("milestone_list", json!({"projectId": "WORK"})).await;
+    let listed = call("milestone_list", json!({"spaceId": "WORK"})).await;
     let milestones = listed["value"]["milestones"]
         .as_array()
         .expect("milestones");

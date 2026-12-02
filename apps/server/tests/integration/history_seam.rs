@@ -39,7 +39,7 @@ async fn pages_and_boards_restore_through_one_seam() {
     let page = ok(
         call(
             "page_create",
-            json!({"projectId": "WORK", "title": "Gate", "body": "Paint it red."}),
+            json!({"spaceId": "WORK", "title": "Gate", "body": "Paint it red."}),
         )
         .await,
         "page_create",
@@ -65,8 +65,8 @@ async fn pages_and_boards_restore_through_one_seam() {
     assert_eq!(entries[0]["version"], 2);
     assert_eq!(entries[0]["changed"], json!(["body"]));
     let shown = ok(
-        call("history_show", json!({"thing": page, "version": 1})).await,
-        "history_show",
+        call("history_get", json!({"thing": page, "version": 1})).await,
+        "history_get",
     );
     assert_eq!(shown["value"]["content"]["body"], "Paint it red.");
 
@@ -116,7 +116,7 @@ async fn pages_and_boards_restore_through_one_seam() {
     let board = ok(
         call(
             "whiteboard_create",
-            json!({"projectId": "WORK", "title": "Gate sketch"}),
+            json!({"spaceId": "WORK", "title": "Gate sketch"}),
         )
         .await,
         "whiteboard_create",
@@ -188,7 +188,7 @@ async fn pages_and_boards_restore_through_one_seam() {
     let sheet = ok(
         call(
             "sheet_create",
-            json!({"projectId": "WORK", "name": "Costs", "cells": [{"cell": "A1", "input": "Paint"}], "clientRequestId": "k3-19-sheet"}),
+            json!({"spaceId": "WORK", "name": "Costs", "cells": [{"cell": "A1", "input": "Paint"}], "clientRequestId": "k3-19-sheet"}),
         )
         .await,
         "sheet_create",
@@ -208,15 +208,12 @@ async fn pages_and_boards_restore_through_one_seam() {
     let task = ok(
         call(
             "task_create",
-            json!({"projectId": "WORK", "title": "Paint the hall", "clientRequestId": "k3-19-task"}),
+            json!({"spaceId": "WORK", "title": "Paint the hall", "clientRequestId": "k3-19-task"}),
         )
         .await,
         "task_create",
     );
-    let task = task["value"]["workItemId"]
-        .as_str()
-        .expect("task")
-        .to_owned();
+    let task = task["value"]["taskId"].as_str().expect("task").to_owned();
     let refused = call(
         "history_restore",
         json!({"thing": task, "version": 1, "expectedVersion": 1}),
@@ -280,7 +277,7 @@ async fn history_by_id_keeps_private_messages_and_finds_workspace_boards() {
     assert_eq!(own["outcome"], "ok", "a member reads it: {own}");
     for (name, arguments) in [
         ("history_list", json!({"thing": message})),
-        ("history_show", json!({"thing": message, "version": 1})),
+        ("history_get", json!({"thing": message, "version": 1})),
     ] {
         let theirs = support_tool(app, &bob.token, &bob.session, name, arguments).await;
         assert_eq!(

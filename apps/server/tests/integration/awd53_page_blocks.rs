@@ -41,7 +41,7 @@ async fn block_edits_change_only_what_was_read_and_only_for_page_editors() {
 
     let written = call(
         "page_create",
-        json!({"projectId": "WORK", "title": "Plan", "body": BODY}),
+        json!({"spaceId": "WORK", "title": "Plan", "body": BODY}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
@@ -192,7 +192,7 @@ async fn a_page_made_from_messages_or_moved_blocks() {
 
     let channel = call(
         "channel_create",
-        json!({"projectId": "WORK", "name": "planning"}),
+        json!({"spaceId": "WORK", "name": "planning"}),
     )
     .await;
     assert_eq!(channel["outcome"], "ok", "{channel}");
@@ -259,7 +259,7 @@ async fn a_page_made_from_messages_or_moved_blocks() {
     // Blocks moved out of a page leave a link to the new one.
     let written = call(
         "page_create",
-        json!({"projectId": "WORK", "title": "Plan", "body": BODY}),
+        json!({"spaceId": "WORK", "title": "Plan", "body": BODY}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
@@ -359,7 +359,7 @@ async fn a_page_made_from_messages_or_moved_blocks() {
     let other_space = create_project(&setup, "ELSE", "Elsewhere").await;
     let elsewhere = call(
         "page_create",
-        json!({"projectId": "ELSE", "title": "Secret plan", "body": BODY}),
+        json!({"spaceId": "ELSE", "title": "Secret plan", "body": BODY}),
     )
     .await;
     assert_eq!(elsewhere["outcome"], "ok", "{elsewhere}");

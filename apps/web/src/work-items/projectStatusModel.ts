@@ -1,7 +1,7 @@
 import type { OpOutput } from '../api/ops'
 import type { ChipTone } from '../ui'
 
-export type ProjectStatus = OpOutput<'project_status_get'>
+export type ProjectStatus = OpOutput<'space_status_get'>
 export type LatestUpdate = NonNullable<ProjectStatus['latestUpdate']>
 
 /** The healths a project can have, as the server stores and shows them. */

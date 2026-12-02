@@ -95,7 +95,7 @@ describe('HostOfferList', () => {
         if (path.includes('/ops/agent_offer_start')) {
           return jsonResponse({ outcome: 'ok', value: { commandId: 'c1', panel: { moduleId: 'm1', panel: 'setup' } } })
         }
-        if (path.includes('/ops/module_panel_open')) {
+        if (path.includes('/ops/module_panel_get')) {
           asked.push('open')
           const panel = {
             format: 'aw-panel/1',

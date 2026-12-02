@@ -219,7 +219,7 @@ async fn a_reply_quotes_only_its_own_conversation_and_never_leaks_a_private_one(
         &setup.app,
         &token,
         &session,
-        "conversation_read",
+        "conversation_get",
         json!({ "conversationId": channel }),
     )
     .await;

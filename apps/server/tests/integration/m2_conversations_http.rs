@@ -1051,7 +1051,7 @@ async fn private_channel() {
         &world.app,
         &mara.token,
         &mara.session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": channel}),
     )
     .await;
@@ -1100,7 +1100,7 @@ async fn private_channel() {
         &world.app,
         &mara.token,
         &mara.session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": thread}),
     )
     .await;
@@ -1118,7 +1118,7 @@ async fn private_channel() {
         &world.app,
         &mara.token,
         &mara.session,
-        "conversation_read",
+        "conversation_get",
         json!({"conversationId": channel}),
     )
     .await;

@@ -683,7 +683,7 @@ async fn agents_draw_read_render_and_restore_boards_through_mcp_alone() {
         "whiteboard_create",
         json!({
             "title": "Launch flow",
-            "projectId": work,
+            "spaceId": work,
             "linkTo": {"targetKind": "task", "targetId": task},
             "operations": [
                 {"op": "add", "type": "rectangle", "id": "plan", "text": "Plan"},
@@ -707,7 +707,7 @@ async fn agents_draw_read_render_and_restore_boards_through_mcp_alone() {
         app,
         &token,
         &session,
-        "whiteboard_read",
+        "whiteboard_get",
         json!({"whiteboardId": board}),
     )
     .await;
@@ -738,7 +738,7 @@ async fn agents_draw_read_render_and_restore_boards_through_mcp_alone() {
         app,
         &token,
         &session,
-        "whiteboard_read",
+        "whiteboard_get",
         json!({"whiteboardId": board, "elementIds": ["plan"], "raw": true}),
     )
     .await;
@@ -876,7 +876,7 @@ async fn agents_draw_read_render_and_restore_boards_through_mcp_alone() {
     .await;
     assert_eq!(other["outcome"], "ok", "{other}");
     assert_eq!(
-        other["value"]["whiteboard"]["projectId"],
+        other["value"]["whiteboard"]["spaceId"],
         Value::Null,
         "a workspace board by default"
     );
@@ -912,7 +912,7 @@ async fn agents_draw_read_render_and_restore_boards_through_mcp_alone() {
     );
 
     // The secret project's board doesn't exist for the agent.
-    for name in ["whiteboard_read", "whiteboard_render"] {
+    for name in ["whiteboard_get", "whiteboard_render"] {
         let hidden_read = tool(app, &token, &session, name, json!({"whiteboardId": hidden})).await;
         assert_eq!(hidden_read["outcome"], "not_found", "{name}: {hidden_read}");
     }
@@ -930,7 +930,7 @@ async fn agents_draw_read_render_and_restore_boards_through_mcp_alone() {
         &token,
         &session,
         "whiteboard_create",
-        json!({"title": "Sneaky", "projectId": secret}),
+        json!({"title": "Sneaky", "spaceId": secret}),
     )
     .await;
     assert_ne!(into_secret["outcome"], "ok", "{into_secret}");
@@ -960,11 +960,11 @@ async fn creating_or_copying_a_board_again_makes_one() {
         "whiteboard_create",
         json!({
             "title": "Launch flow",
-            "projectId": work,
+            "spaceId": work,
             "operations": [{"op": "add", "type": "rectangle", "id": "plan", "text": "Plan"}],
             "clientRequestId": "board-retry-1",
         }),
-        json!({"title": "Other flow", "projectId": work, "clientRequestId": "board-retry-1"}),
+        json!({"title": "Other flow", "spaceId": work, "clientRequestId": "board-retry-1"}),
         boards,
     )
     .await;
@@ -1002,7 +1002,7 @@ async fn creating_or_copying_a_board_again_makes_one() {
             "whiteboard_create",
             json!({
                 "title": "Launch flow",
-                "projectId": work,
+                "spaceId": work,
                 "operations": [{"op": "add", "type": "rectangle", "id": "plan", "text": "Plan"}],
                 "clientRequestId": "board-retry-1",
             }),
@@ -1049,7 +1049,7 @@ async fn agents_put_images_on_boards_they_can_edit() {
         &token,
         &session,
         "whiteboard_create",
-        json!({"title": "Screens", "projectId": work, "operations": [
+        json!({"title": "Screens", "spaceId": work, "operations": [
             {"op": "add", "type": "image", "id": "shot", "dataBase64": png, "x": 10, "y": 20, "width": 64, "height": 64},
         ]}),
     )
@@ -1063,7 +1063,7 @@ async fn agents_put_images_on_boards_they_can_edit() {
         app,
         &token,
         &session,
-        "whiteboard_read",
+        "whiteboard_get",
         json!({"whiteboardId": board}),
     )
     .await;
@@ -1349,7 +1349,7 @@ async fn board_notes_become_tasks_and_a_page() {
         &token,
         &session,
         "whiteboard_create",
-        json!({"projectId": work, "title": "Retro"}),
+        json!({"spaceId": work, "title": "Retro"}),
     )
     .await;
     assert_eq!(board["outcome"], "ok", "{board}");
@@ -1507,7 +1507,7 @@ async fn board_changes_are_listed_and_undone() {
     };
     let created = call(
         "whiteboard_create",
-        json!({"projectId": work, "title": "Flow", "operations": [
+        json!({"spaceId": work, "title": "Flow", "operations": [
             {"op": "add", "type": "rectangle", "id": "plan", "text": "Plan"},
         ]}),
     )
@@ -1561,7 +1561,7 @@ async fn board_changes_are_listed_and_undone() {
 
     // A person's drawing joins one change while they keep at it.
     let raw = call(
-        "whiteboard_read",
+        "whiteboard_get",
         json!({"whiteboardId": board, "elementIds": ["plan"], "raw": true}),
     )
     .await;
@@ -1628,7 +1628,7 @@ async fn board_changes_are_listed_and_undone() {
     .await
     .expect("left inline");
     assert_eq!(inline, 0);
-    let shown = call("history_show", json!({"thing": board, "version": first})).await;
+    let shown = call("history_get", json!({"thing": board, "version": first})).await;
     assert_eq!(shown["outcome"], "ok", "{shown}");
     assert!(shown.to_string().contains("plan"), "{shown}");
     let at = scene(&setup, owner, &board, None).await["sceneSeq"]

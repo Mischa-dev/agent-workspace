@@ -940,6 +940,12 @@ async fn delete_profile_rows(
         .bind(worker_id)
         .execute(&mut **transaction)
         .await?;
+    // The read marks joining gave it (AWD-228 3.9): a mark is no sign it
+    // ever did anything.
+    sqlx::query("DELETE FROM conversation_read_states WHERE actor_id = $1")
+        .bind(actor_id)
+        .execute(&mut **transaction)
+        .await?;
     // Its worker seat in the project, and the workspace's own space it
     // joined as a member of the workspace (K1.8).
     sqlx::query("DELETE FROM project_memberships WHERE actor_id = $1")

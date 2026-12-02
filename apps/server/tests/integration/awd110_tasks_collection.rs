@@ -35,7 +35,7 @@ async fn a_projects_tasks_read_as_its_built_in_collection() {
     ] {
         let made = call(
             "task_create",
-            json!({"projectId": project, "title": title, "clientRequestId": title.replace([' ', '\''], "-")}),
+            json!({"spaceId": project, "title": title, "clientRequestId": title.replace([' ', '\''], "-")}),
         )
         .await;
         assert_eq!(made["outcome"], "ok", "{made}");
@@ -118,7 +118,7 @@ async fn a_projects_tasks_read_as_its_built_in_collection() {
     let high = call(
         "record_list",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Tasks",
             "filters": [{"field": "Priority", "op": "is", "values": ["High"]}],
         }),
@@ -129,7 +129,7 @@ async fn a_projects_tasks_read_as_its_built_in_collection() {
     assert_eq!(high["value"]["records"][0]["title"], "Paint the lighthouse");
     let grouped = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Tasks", "groupBy": "Status"}),
+        json!({"spaceId": "WORK", "collection": "Tasks", "groupBy": "Status"}),
     )
     .await;
     assert_eq!(grouped["outcome"], "ok", "{grouped}");
@@ -166,7 +166,7 @@ async fn a_projects_tasks_read_as_its_built_in_collection() {
     let viewed = call(
         "collection_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Tasks",
             "views": [{"name": "By status", "type": "board", "groupBy": "Status"}],
         }),
@@ -175,14 +175,14 @@ async fn a_projects_tasks_read_as_its_built_in_collection() {
     assert_eq!(viewed["outcome"], "ok", "{viewed}");
     let renamed = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Tasks", "name": "Chores"}),
+        json!({"spaceId": "WORK", "collection": "Tasks", "name": "Chores"}),
     )
     .await;
     assert_eq!(renamed["outcome"], "conflict", "{renamed}");
     let written = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Tasks",
             "records": [{"title": "Written as a record", "fields": {"Priority": "high"}}],
             "clientRequestId": "as-record",
@@ -234,20 +234,20 @@ async fn a_projects_tasks_read_as_its_built_in_collection() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let agent_field = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Tasks", "fields": [{"name": "Effort", "type": "number"}]}),
+        json!({"spaceId": "WORK", "collection": "Tasks", "fields": [{"name": "Effort", "type": "number"}]}),
     )
     .await;
     assert_eq!(agent_field["outcome"], "ok", "{agent_field}");
     let agent_status = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Tasks", "fields": [{"field": "Status", "name": "State"}]}),
+        json!({"spaceId": "WORK", "collection": "Tasks", "fields": [{"field": "Status", "name": "State"}]}),
     )
     .await;
     assert_eq!(agent_status["outcome"], "invalid_request", "{agent_status}");
     // A form adds tasks to it (T1.11).
     let form = call(
         "bug_report_link_create",
-        json!({"projectId": "WORK", "name": "Task form", "collection": "Tasks",
+        json!({"spaceId": "WORK", "name": "Task form", "collection": "Tasks",
                "form": {"fields": [{"field": "Priority"}, {"field": "Effort"}]}}),
     )
     .await;
@@ -290,7 +290,7 @@ async fn a_tasks_record_changes_as_its_task() {
         &codex,
         &session,
         "task_create",
-        json!({"projectId": "WORK", "title": "Fix the bridge", "clientRequestId": "bridge"}),
+        json!({"spaceId": "WORK", "title": "Fix the bridge", "clientRequestId": "bridge"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -382,7 +382,7 @@ async fn a_tasks_record_changes_as_its_task() {
                 &codex,
                 &session,
                 "label_create",
-                json!({"projectId": "WORK", "name": name}),
+                json!({"spaceId": "WORK", "name": name}),
             )
             .await;
             assert_eq!(made["outcome"], "ok", "{made}");

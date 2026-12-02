@@ -77,7 +77,7 @@ pub(crate) struct MyWorkValue {
     /// Tasks in review that you made or watch, assigned to someone else.
     pub review: Value,
     /// The latest update of each of your projects from the last two weeks
-    /// (project_update_create), newest first.
+    /// (space_status_update_create), newest first.
     pub updates: Value,
 }
 
@@ -1267,7 +1267,7 @@ pub(crate) struct ProjectExportValue {
 
 const MCP_EXPORT_TASKS: usize = 500;
 
-pub(crate) async fn project_export(
+pub(crate) async fn space_export(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: ProjectExportArguments,
@@ -1307,5 +1307,5 @@ pub(crate) async fn project_export(
         }))
     }
     .await;
-    result.unwrap_or_else(|error| ToolResult::from_error(error, "project_export"))
+    result.unwrap_or_else(|error| ToolResult::from_error(error, "space_export"))
 }

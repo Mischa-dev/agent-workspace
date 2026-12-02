@@ -74,7 +74,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     let created = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Playtests",
             "titleName": "Finding",
             "fields": [
@@ -111,7 +111,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
         let written = call(
             "record_create_many",
             json!({
-                "projectId": "WORK",
+                "spaceId": "WORK",
                 "collection": "Playtests",
                 "records": records,
                 "clientRequestId": format!("batch-{batch}"),
@@ -125,7 +125,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     let replay = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Playtests",
             "records": (0..100).map(|offset| json!({
                 "title": format!("Level {offset} crash"),
@@ -193,7 +193,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     // Group counts cover every record, in the options' order.
     let grouped = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Playtests", "groupBy": "Severity", "limit": 5}),
+        json!({"spaceId": "WORK", "collection": "Playtests", "groupBy": "Severity", "limit": 5}),
     )
     .await;
     assert_eq!(grouped["outcome"], "ok", "{grouped}");
@@ -206,7 +206,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     let fixed = call(
         "record_list",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Playtests",
             "filters": [
                 {"field": "Fixed", "op": "is", "values": ["true"]},
@@ -223,7 +223,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     // its record.
     let found = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Playtests", "search": "level 42 crash", "limit": 200}),
+        json!({"spaceId": "WORK", "collection": "Playtests", "search": "level 42 crash", "limit": 200}),
     )
     .await;
     let records = found["value"]["records"].as_array().expect("records");
@@ -237,13 +237,13 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     }
     let found = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Playtests", "search": "level 4 nothing"}),
+        json!({"spaceId": "WORK", "collection": "Playtests", "search": "level 4 nothing"}),
     )
     .await;
     assert_eq!(found["value"]["total"], 0, "{found}");
     let found = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Playtests", "search": "#7"}),
+        json!({"spaceId": "WORK", "collection": "Playtests", "search": "#7"}),
     )
     .await;
     assert!(numbers(&found).contains(&7), "{found}");
@@ -252,7 +252,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     let refused = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Playtests",
             "records": [
                 {"title": "Fine"},
@@ -265,14 +265,14 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     assert_eq!(refused["field"], "records[1].fields.Severity", "{refused}");
     let total = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Playtests", "limit": 1}),
+        json!({"spaceId": "WORK", "collection": "Playtests", "limit": 1}),
     )
     .await;
     assert_eq!(total["value"]["total"], 1000);
     let too_many = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Playtests",
             "records": (0..101).map(|_| json!({"title": "More"})).collect::<Vec<_>>(),
         }),
@@ -284,7 +284,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     let changed = call(
         "record_update_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Playtests",
             "records": [{"record": "#1", "fields": {"Severity": "Low", "Score": null}, "expectedVersion": 1}],
         }),
@@ -294,7 +294,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     let stale = call(
         "record_update_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Playtests",
             "records": [{"record": "#1", "title": "Again", "expectedVersion": 1}],
         }),
@@ -304,7 +304,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     let same = call(
         "record_update_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Playtests",
             "records": [{"record": "#1", "fields": {"Severity": "Low"}}],
         }),
@@ -313,7 +313,7 @@ async fn a_thousand_records_page_filter_sort_and_group_on_the_server() {
     assert_eq!(same["value"]["unchanged"], 1, "{same}");
     let read = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Playtests", "records": ["#1"], "includeHistory": true}),
+        json!({"spaceId": "WORK", "collection": "Playtests", "records": ["#1"], "includeHistory": true}),
     )
     .await;
     assert_eq!(read["value"]["records"][0]["fields"]["Severity"], "Low");
@@ -367,7 +367,7 @@ async fn records_with_long_values_page_through_when_sorted_by_them() {
     let created = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Notes",
             "fields": [{"name": "Body", "type": "text"}, {"name": "Steps", "type": "text"}],
             "clientRequestId": "notes",
@@ -390,7 +390,7 @@ async fn records_with_long_values_page_through_when_sorted_by_them() {
         .collect::<Vec<_>>();
     let written = call(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Notes", "records": records, "clientRequestId": "long"}),
+        json!({"spaceId": "WORK", "collection": "Notes", "records": records, "clientRequestId": "long"}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
@@ -402,7 +402,7 @@ async fn records_with_long_values_page_through_when_sorted_by_them() {
         let mut cursor = None::<String>;
         loop {
             let mut arguments = json!({
-                "projectId": "WORK",
+                "spaceId": "WORK",
                 "collection": "Notes",
                 "sort": sort,
                 "fields": ["Body"],
@@ -445,7 +445,7 @@ async fn a_definition_from_an_old_version_conflicts_instead_of_overwriting() {
     let created = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Builds",
             "fields": [{"name": "Platform", "type": "text"}],
             "clientRequestId": "builds",
@@ -460,7 +460,7 @@ async fn a_definition_from_an_old_version_conflicts_instead_of_overwriting() {
     let other = call(
         "collection_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Builds",
             "fields": [{"name": "Branch", "type": "text"}],
             "clientRequestId": "branch",
@@ -495,7 +495,7 @@ async fn a_definition_from_an_old_version_conflicts_instead_of_overwriting() {
     }
     let described = call(
         "collection_get",
-        json!({"projectId": "WORK", "collection": "Builds"}),
+        json!({"spaceId": "WORK", "collection": "Builds"}),
     )
     .await;
     assert_eq!(described["outcome"], "ok", "{described}");
@@ -515,7 +515,7 @@ async fn a_definition_from_an_old_version_conflicts_instead_of_overwriting() {
     let same = call(
         "collection_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Builds",
             "expectedVersion": read,
             "fields": [{"name": "Platform", "type": "text"}],
@@ -529,7 +529,7 @@ async fn a_definition_from_an_old_version_conflicts_instead_of_overwriting() {
     let fresh = call(
         "collection_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Builds",
             "expectedVersion": current,
             "fields": [{"name": "Notes", "type": "text"}],
@@ -563,7 +563,7 @@ async fn a_definition_made_from_another_projects_description_comes_out_the_same(
     let created = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Builds",
             "description": "Every build we hand to testers",
             "titleName": "Version",
@@ -599,7 +599,7 @@ async fn a_definition_made_from_another_projects_description_comes_out_the_same(
     assert_eq!(created["outcome"], "ok", "{created}");
     let described = call(
         "collection_get",
-        json!({"projectId": "WORK", "collection": "Builds"}),
+        json!({"spaceId": "WORK", "collection": "Builds"}),
     )
     .await;
     assert_eq!(described["outcome"], "ok", "{described}");
@@ -617,7 +617,7 @@ async fn a_definition_made_from_another_projects_description_comes_out_the_same(
     assert_eq!(copied["outcome"], "ok", "{copied}");
     let side = call(
         "collection_get",
-        json!({"projectId": "SIDE", "collection": "Builds"}),
+        json!({"spaceId": "SIDE", "collection": "Builds"}),
     )
     .await;
     assert_eq!(side["value"]["definition"], definition);
@@ -631,7 +631,7 @@ async fn a_definition_made_from_another_projects_description_comes_out_the_same(
     let renamed = call(
         "collection_update",
         json!({
-            "projectId": "SIDE",
+            "spaceId": "SIDE",
             "collection": "Builds",
             "fields": [{"field": "Size", "name": "Size in MB"}, {"name": "Crashes", "type": "number"}],
             "views": [{"name": "All builds", "remove": true}],
@@ -650,7 +650,7 @@ async fn a_definition_made_from_another_projects_description_comes_out_the_same(
     // A view that named Size still does, by its new name.
     let side = call(
         "collection_get",
-        json!({"projectId": "SIDE", "collection": "Builds"}),
+        json!({"spaceId": "SIDE", "collection": "Builds"}),
     )
     .await;
     assert_eq!(
@@ -660,7 +660,7 @@ async fn a_definition_made_from_another_projects_description_comes_out_the_same(
     // A field's type never changes.
     let retyped = call(
         "collection_update",
-        json!({"projectId": "SIDE", "collection": "Builds", "fields": [{"name": "Crashes", "type": "text"}]}),
+        json!({"spaceId": "SIDE", "collection": "Builds", "fields": [{"name": "Crashes", "type": "text"}]}),
     )
     .await;
     assert_eq!(retyped["outcome"], "invalid_request", "{retyped}");
@@ -837,7 +837,7 @@ async fn viewers_read_and_only_builders_change_fields_and_views() {
         &mara_token,
         &session,
         "collection_list",
-        json!({"projectId": "WORK"}),
+        json!({"spaceId": "WORK"}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -847,7 +847,7 @@ async fn viewers_read_and_only_builders_change_fields_and_views() {
         &mara_token,
         &session,
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Bugs", "records": [{"title": "Found by Mara", "fields": {"Severity": "Low"}}]}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "records": [{"title": "Found by Mara", "fields": {"Severity": "Low"}}]}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
@@ -856,7 +856,7 @@ async fn viewers_read_and_only_builders_change_fields_and_views() {
         &mara_token,
         &session,
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Bugs", "fields": [{"name": "Mine", "type": "text"}]}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "fields": [{"name": "Mine", "type": "text"}]}),
     )
     .await;
     assert_ne!(refused["outcome"], "ok", "{refused}");
@@ -899,25 +899,25 @@ async fn ids_from_another_project_never_match() {
     let mut ids = Vec::new();
     for key in ["WORK", "SIDE"] {
         let mut arguments = definition.clone();
-        arguments["projectId"] = json!(key);
+        arguments["spaceId"] = json!(key);
         let created = call("collection_create", arguments).await;
         assert_eq!(created["outcome"], "ok", "{created}");
         let task = call(
             "task_create",
-            json!({"projectId": key, "title": "Ship it", "clientRequestId": format!("task-{key}")}),
+            json!({"spaceId": key, "title": "Ship it", "clientRequestId": format!("task-{key}")}),
         )
         .await;
         assert_eq!(task["outcome"], "ok", "{task}");
         let page = call(
             "page_create",
-            json!({"projectId": key, "title": "Spec", "body": "What it does"}),
+            json!({"spaceId": key, "title": "Spec", "body": "What it does"}),
         )
         .await;
         let page = page["value"]["id"].as_str().expect("page").to_owned();
         let written = call(
             "record_create_many",
             json!({
-                "projectId": key,
+                "spaceId": key,
                 "collection": "Bugs",
                 "records": [{"title": "Crash", "fields": {"Tester": "me", "Build": format!("{key}-1"), "Spec": page}}],
             }),
@@ -926,7 +926,7 @@ async fn ids_from_another_project_never_match() {
         assert_eq!(written["outcome"], "ok", "{written}");
         let described = call(
             "collection_get",
-            json!({"projectId": key, "collection": "Bugs"}),
+            json!({"spaceId": key, "collection": "Bugs"}),
         )
         .await;
         ids.push(json!({
@@ -1001,7 +1001,7 @@ async fn ids_from_another_project_never_match() {
     ] {
         let refused = call(
             "record_create_many",
-            json!({"projectId": "WORK", "collection": "Bugs", "records": [{"title": "Elsewhere", "fields": fields}]}),
+            json!({"spaceId": "WORK", "collection": "Bugs", "records": [{"title": "Elsewhere", "fields": fields}]}),
         )
         .await;
         assert_eq!(refused["outcome"], "invalid_request", "{fields}: {refused}");
@@ -1022,7 +1022,7 @@ async fn ids_from_another_project_never_match() {
     ] {
         let refused = call(
             "record_list",
-            json!({"projectId": "WORK", "collection": "Bugs", "filters": [filter]}),
+            json!({"spaceId": "WORK", "collection": "Bugs", "filters": [filter]}),
         )
         .await;
         assert_eq!(refused["outcome"], outcome, "{filter}: {refused}");
@@ -1045,13 +1045,13 @@ async fn ids_from_another_project_never_match() {
     }
     let refused = call(
         "record_update_many",
-        json!({"projectId": "WORK", "collection": "Bugs", "records": [{"record": there["record"], "title": "Mine"}]}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "records": [{"record": there["record"], "title": "Mine"}]}),
     )
     .await;
     assert_eq!(refused["outcome"], "not_found", "{refused}");
     let refused = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Bugs", "views": [{"view": there["view"], "name": "Mine"}]}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "views": [{"view": there["view"], "name": "Mine"}]}),
     )
     .await;
     assert_eq!(refused["outcome"], "not_found", "{refused}");
@@ -1060,7 +1060,7 @@ async fn ids_from_another_project_never_match() {
     let found = call(
         "record_list",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Bugs",
             "filters": [
                 {"field": "Build", "op": "is", "values": ["WORK-1"]},

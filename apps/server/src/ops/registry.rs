@@ -42,6 +42,11 @@ pub struct OpMeta {
     /// Reads as an MCP resource (`Operation::RESOURCE`).
     pub resource: Option<super::ResourceAddress>,
     pub input_schema: fn() -> Value,
+    /// The input type's own schema, before `left_out` and `requires`.
+    pub raw_input_schema: fn() -> Value,
+    /// `Operation::LEFT_OUT` and `Operation::REQUIRES`.
+    pub left_out: &'static [&'static str],
+    pub requires: &'static [&'static str],
     pub output_schema: fn() -> Value,
 }
 
@@ -197,6 +202,41 @@ pub fn schema_of<T: JsonSchema + 'static>() -> Value {
     Value::Object((*rmcp::handler::server::common::schema_for_type::<T>()).clone())
 }
 
+/// `O`'s input schema, without the arguments it leaves out and with the
+/// ones it requires marked so.
+pub fn shaped_schema<O: Operation>() -> Value {
+    let mut schema = schema_of::<O::Input>();
+    if let Some(properties) = schema.get_mut("properties").and_then(Value::as_object_mut) {
+        for name in O::LEFT_OUT {
+            properties.remove(*name);
+        }
+    }
+    if !O::REQUIRES.is_empty()
+        && let Some(object) = schema.as_object_mut()
+    {
+        let required = object
+            .entry("required")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Some(required) = required.as_array_mut() {
+            for name in O::REQUIRES {
+                if !required.iter().any(|known| known == name) {
+                    required.push(Value::from(*name));
+                }
+            }
+        }
+    }
+    if !O::LEFT_OUT.is_empty()
+        && let Some(required) = schema.get_mut("required").and_then(Value::as_array_mut)
+    {
+        required.retain(|name| {
+            !name
+                .as_str()
+                .is_some_and(|name| O::LEFT_OUT.contains(&name))
+        });
+    }
+    schema
+}
+
 /// The one generic eraser.
 pub fn entry<O: Operation>() -> OpEntry {
     OpEntry {
@@ -217,7 +257,10 @@ pub fn entry<O: Operation>() -> OpEntry {
             shown_once: O::SHOWN_ONCE,
             max_body_bytes: O::MAX_BODY_BYTES,
             resource: O::RESOURCE,
-            input_schema: schema_of::<O::Input>,
+            input_schema: shaped_schema::<O>,
+            raw_input_schema: schema_of::<O::Input>,
+            left_out: O::LEFT_OUT,
+            requires: O::REQUIRES,
             output_schema: schema_of::<O::Output>,
         },
         call: |state, request, input| Box::pin(super::dispatch::run::<O>(state, request, input)),

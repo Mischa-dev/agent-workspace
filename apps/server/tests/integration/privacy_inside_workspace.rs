@@ -263,7 +263,7 @@ async fn members_never_read_what_they_are_not_in() {
         timeline.to_ascii_lowercase().contains(PRIVATE),
         "owner's DM: {timeline}"
     );
-    let task_id = string_at(&task, "/value/workItemId");
+    let task_id = string_at(&task, "/value/taskId");
     let task_uri = format!("/api/v1/projects/{}/work-items/{task_id}", a.project);
     let (status, item) = get_text(app, &a.browser, &task_uri).await;
     assert!(
@@ -486,7 +486,7 @@ fn extra_tool_calls(a: &World) -> Vec<(&'static str, Vec<Value>)> {
     let module = a.module.to_string();
     vec![
         (
-            "module_panel_open",
+            "module_panel_get",
             vec![
                 json!({"moduleId": module, "panel": "main"}),
                 json!({"moduleId": module, "panel": "main", "spaceId": a.project}),
@@ -791,8 +791,8 @@ fn account_tools(a: &World, queries: &[&str]) -> Vec<(&'static str, Value)> {
         ("agent_list", json!({})),
         ("agent_list", json!({"projectId": a.project})),
         ("agent_profile_list", json!({"projectId": a.project})),
-        ("project_members", json!({"projectId": a.project})),
-        ("project_members", json!({"projectId": a.space})),
+        ("space_member_list", json!({"projectId": a.project})),
+        ("space_member_list", json!({"projectId": a.space})),
     ];
     for query in queries {
         calls.push(("people_search", json!({"query": query})));
@@ -1430,7 +1430,7 @@ async fn comment_writes_keep_to_what_the_writer_may_see() {
         &phone.token,
         &phone.session,
         "sheet_create",
-        json!({"projectId": work, "name": "Budget", "cells": [{"cell": "A1", "input": "Rent"}],
+        json!({"spaceId": work, "name": "Budget", "cells": [{"cell": "A1", "input": "Rent"}],
                "clientRequestId": "privacy-sheet"}),
     )
     .await;
@@ -1440,10 +1440,10 @@ async fn comment_writes_keep_to_what_the_writer_may_see() {
         &phone.token,
         &phone.session,
         "task_create",
-        json!({"projectId": "WORK", "title": format!("The {TASK} task"), "clientRequestId": "privacy-task"}),
+        json!({"spaceId": "WORK", "title": format!("The {TASK} task"), "clientRequestId": "privacy-task"}),
     )
     .await;
-    let task = string_at(&task, "/value/workItemId");
+    let task = string_at(&task, "/value/taskId");
     let (status, thread) = op(
         &world.owner.browser,
         "comment_create",
@@ -1517,7 +1517,7 @@ async fn comment_writes_keep_to_what_the_writer_may_see() {
         &phone.token,
         &phone.session,
         "page_create",
-        json!({"projectId": work, "title": "Plan", "body": "Ship it."}),
+        json!({"spaceId": work, "title": "Plan", "body": "Ship it."}),
     )
     .await;
     assert_eq!(page["outcome"], "ok", "{page}");
@@ -1564,7 +1564,7 @@ async fn comment_writes_keep_to_what_the_writer_may_see() {
         &phone.token,
         &phone.session,
         "whiteboard_create",
-        json!({"projectId": work, "title": "Ideas"}),
+        json!({"spaceId": work, "title": "Ideas"}),
     )
     .await;
     assert_eq!(board["outcome"], "ok", "{board}");
@@ -2537,7 +2537,7 @@ async fn history_restore_needs_the_things_edit_permission() {
 
     let written = as_mara(
         "page_create",
-        json!({"projectId": "REST", "title": "Gate", "body": "Paint it red."}),
+        json!({"spaceId": "REST", "title": "Gate", "body": "Paint it red."}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
@@ -2616,7 +2616,7 @@ async fn board_proposals_need_the_suggest_permission() {
             &mara.token,
             &mara.session,
             "whiteboard_create",
-            json!({"title": "Plan", "projectId": world.projects["DRAW"],
+            json!({"title": "Plan", "spaceId": world.projects["DRAW"],
                    "operations": [{"op": "add", "type": "rectangle", "id": "box", "text": "A"}],
                    "clientRequestId": "privacy-board"}),
         )
@@ -5187,7 +5187,7 @@ async fn groups_give_spaces_and_guests_see_only_theirs() {
         )
     };
     let opens = |browser: &Browser, space: &str, key: &str| {
-        op(browser, "space_open", key, json!({"spaceId": space}))
+        op(browser, "space_get", key, json!({"spaceId": space}))
     };
 
     let (_, before) = send(&world.app, opens(&lena.browser, &team, "lena-1")).await;
@@ -5590,7 +5590,7 @@ async fn triage_keeps_to_the_edit_and_workflow_permissions() {
     assert_eq!(enabled["outcome"], "ok", "{enabled}");
     let made = as_owner(
         "task_create",
-        json!({"projectId": "TRI", "title": "Arrived", "status": "Triage", "clientRequestId": "tri-1"}),
+        json!({"spaceId": "TRI", "title": "Arrived", "status": "Triage", "clientRequestId": "tri-1"}),
     )
     .await;
     let key = made["value"]["key"].as_str().expect("key").to_owned();
@@ -5652,24 +5652,24 @@ async fn triage_keeps_to_the_edit_and_workflow_permissions() {
     .await;
     assert_eq!(private["outcome"], "ok", "{private}");
     let posted = as_owner(
-        "project_update_create",
+        "space_status_update_create",
         json!({"spaceId": "TRI", "health": "off_track", "text": "Quietly off track.",
                "channelId": private["value"]["id"], "clientRequestId": "tri-update"}),
     )
     .await;
     assert_eq!(posted["outcome"], "ok", "{posted}");
-    let read = as_rook("project_status_get", json!({"spaceId": "TRI"})).await;
+    let read = as_rook("space_status_get", json!({"spaceId": "TRI"})).await;
     assert_eq!(read["value"]["health"], "off_track", "{read}");
     assert!(read["value"]["latestUpdate"].is_null(), "{read}");
     let refused = as_rook(
-        "project_update_create",
+        "space_status_update_create",
         json!({"spaceId": "TRI", "health": "on_track", "text": "Fine.",
                "clientRequestId": "rook-update"}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
     let refused = as_rook(
-        "project_status_set",
+        "space_status_set",
         json!({"spaceId": "TRI", "health": "on_track"}),
     )
     .await;
@@ -5890,13 +5890,13 @@ async fn record_changes_keep_to_roles_that_edit_records() {
     };
     let made = tool(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Accounts", "fields": [{"name": "Tier", "type": "text"}]}),
+        json!({"spaceId": "WORK", "name": "Accounts", "fields": [{"name": "Tier", "type": "text"}]}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
     let written = tool(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Accounts", "clientRequestId": "acct",
+        json!({"spaceId": "WORK", "collection": "Accounts", "clientRequestId": "acct",
                "records": [{"title": "Globex", "fields": {"Tier": "gold"}}]}),
     )
     .await;
@@ -6155,7 +6155,7 @@ async fn a_private_channels_memory_stays_with_its_members() {
         &world.app,
         owner.request(
             "POST",
-            &op("memory_page_open"),
+            &op("memory_page_get"),
             None,
             json!({ "conversation": channel }),
         ),
@@ -6167,7 +6167,7 @@ async fn a_private_channels_memory_stays_with_its_members() {
         &world.app,
         lena.request(
             "POST",
-            &op("memory_page_open"),
+            &op("memory_page_get"),
             None,
             json!({ "conversation": channel }),
         ),
@@ -6231,7 +6231,7 @@ async fn a_private_channels_memory_stays_with_its_members() {
             &world.app,
             Call::Tool {
                 name: "record_list",
-                arguments: json!({ "projectId": "WORK", "collection": "Pages" }),
+                arguments: json!({ "spaceId": "WORK", "collection": "Pages" }),
             },
         )
         .await;
@@ -6352,7 +6352,7 @@ async fn a_private_channels_memory_stays_with_its_members() {
         &world.app,
         lena.request(
             "POST",
-            &op("memory_page_open"),
+            &op("memory_page_get"),
             None,
             json!({ "space": work }),
         ),

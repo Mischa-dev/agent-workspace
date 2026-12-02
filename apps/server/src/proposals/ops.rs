@@ -44,6 +44,9 @@ pub struct ProposalListInput {
     /// How many, newest first (default 50, at most 200).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u16>,
+    /// The nextCursor of the previous page, to read the next.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
 }
 
 fn known_kind(kind: &str) -> Option<&'static str> {
@@ -70,6 +73,9 @@ impl Targeted for ProposalListInput {
 pub struct ProposalListOutput {
     /// Newest first. Proposals on things you can't see are left out.
     pub proposals: Vec<ProposalView>,
+    /// Set when there are more: pass it as cursor to read them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
 }
 
 impl Operation for ProposalList {
@@ -113,8 +119,19 @@ impl Operation for ProposalList {
         let viewer = call.account_id();
         let caller = call.ctx.caller.clone();
         let limit = i64::from(input.limit.unwrap_or(50).clamp(1, 200));
+        let paging = crate::mcp::common::Paging::from(input.cursor.as_deref(), limit)
+            .ok_or_else(|| OpError::invalid("cursor", crate::mcp::common::CURSOR_MESSAGE))?;
         let tx = call.tx().await?;
-        let listed = super::list(tx, viewer, listing, !input.include_decided, limit).await?;
+        let listed = super::list(
+            tx,
+            viewer,
+            listing,
+            !input.include_decided,
+            paging.fetch(),
+            paging.offset,
+        )
+        .await?;
+        let (listed, next_cursor) = paging.page(listed);
         // Each row is shown only where the whole caller (a credential kept
         // to one space, a delegation's limits) reaches its thing's space
         // with the thing's module on.
@@ -147,7 +164,10 @@ impl Operation for ProposalList {
                 proposals.push(proposal);
             }
         }
-        Ok(ProposalListOutput { proposals })
+        Ok(ProposalListOutput {
+            proposals,
+            next_cursor,
+        })
     }
 }
 

@@ -95,7 +95,7 @@ async fn board_and_sheet_words_are_found_only_by_those_who_can_open_them() {
     let sheet = call(
         "sheet_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Budget",
             "cells": [{"cell": "A1", "input": "Wombat hosting"}, {"cell": "B1", "input": "12"}],
             "clientRequestId": "k3-6-sheet",
