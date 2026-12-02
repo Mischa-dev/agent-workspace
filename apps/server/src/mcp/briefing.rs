@@ -403,8 +403,17 @@ pub(crate) async fn briefing(
             super::notifications::unread_lines(state, principal, &projects)
                 .await?
                 .into_iter()
-                // Mentions are listed above, with what they say.
-                .filter(|line| !matches!(line.kind.as_str(), "mention" | "comment_mention"))
+                // A mention already listed above, with what it says, isn't
+                // repeated (its notification is the conversation's); an
+                // @everyone, a group mention, an answer to a working note or
+                // a mention in a comment stays.
+                .filter(|line| {
+                    line.kind != "mention"
+                        || line.subject_kind != "conversation"
+                        || !mentions
+                            .iter()
+                            .any(|mention| mention.conversation_id == line.subject_id)
+                })
                 .map(|line| NotificationPointer {
                     id: line.id,
                     kind: line.kind,
