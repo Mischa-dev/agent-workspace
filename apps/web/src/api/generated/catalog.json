@@ -7013,36 +7013,6 @@
       "workspace.updated"
     ],
     "idempotent": true,
-    "kind": "change",
-    "long": false,
-    "module": "workspace",
-    "name": "workspace_template_apply",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "Use workspace template"
-  },
-  {
-    "automation": false,
-    "destructive": false,
-    "emits": [],
-    "idempotent": false,
-    "kind": "query",
-    "long": false,
-    "module": "workspace",
-    "name": "workspace_template_list",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "List workspace templates"
-  },
-  {
-    "automation": true,
-    "destructive": false,
-    "emits": [
-      "workspace.updated"
-    ],
-    "idempotent": true,
     "kind": "create",
     "long": false,
     "module": "workspace",

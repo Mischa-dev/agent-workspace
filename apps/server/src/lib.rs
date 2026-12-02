@@ -243,7 +243,6 @@ pub fn router(state: AppState) -> Router {
         .merge(workspace::slug::router())
         .merge(addresses::resolve::router())
         .merge(roles::router())
-        .merge(workspace_templates::router())
         .merge(server_status::router())
         .merge(onboarding::router())
         .merge(audit_log::router())

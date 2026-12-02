@@ -361,13 +361,24 @@ async fn onboarding_reads_each_step_from_what_exists_for_the_reader() {
     assert_eq!(fresh["complete"], false);
 
     // AWD-76: setup starts with a template, then the name, then who gets what.
+    // A template is used as any package is: previewed, then installed.
+    let (status, plan) = call(
+        setup,
+        &setup.browser,
+        "POST",
+        &format!("/api/v2/w/{organization}/ops/package_preview"),
+        Some("preview-everything"),
+        json!({"entry": "everything"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
     let (status, used) = call(
         setup,
         &setup.browser,
         "POST",
-        &format!("/api/v2/w/{organization}/ops/workspace_template_apply"),
+        &format!("/api/v2/w/{organization}/ops/package_install"),
         Some("use-everything"),
-        json!({"projectId": "workspace", "template": "everything"}),
+        json!({"entry": "everything", "planHash": plan["value"]["planHash"]}),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{used}");

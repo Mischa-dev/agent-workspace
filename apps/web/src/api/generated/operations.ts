@@ -796,8 +796,6 @@ export type TaskSummary = { archived?: boolean; assignee?: string | null; blocke
 
 export type TemplateSubtask = { description?: string | null; title: string }
 
-export type TemplateUse = { projectId?: string | null; summary: string[]; template: string; templateName: string; usedAt: string; usedBy: string }
-
 export type TemplateView = { archived?: boolean; collectionId: string; fields: Record<string, unknown>; id: string; name: string; title: string; version: number }
 
 export type ThemeDocument = { css?: string; dark: ThemeMode; format: number; light: ThemeMode }
@@ -2706,14 +2704,6 @@ export type WorkspaceStoreSetInput = { accessKeyId: string; bucket: string; endp
 
 export type WorkspaceStoreSetOutput = { moving: boolean; store?: WorkspaceStoreView | null }
 
-export type WorkspaceTemplateApplyInput = { projectId: string; template: string }
-
-export type WorkspaceTemplateApplyOutput = { changes: string[]; projectId?: string | null; template: string; templateName: string }
-
-export type WorkspaceTemplateListInput = { projectId: string }
-
-export type WorkspaceTemplateListOutput = { canUse: boolean; lastUsed?: TemplateUse | null; templates: WorkspaceTemplateView[] }
-
 export type WorkspaceTemplateSaveInput = { description?: string | null; includeProject?: boolean | null; name?: string | null; projectId: string; remove?: string | null }
 
 export type WorkspaceTemplateSaveOutput = { done: string; template?: WorkspaceTemplateView | null }
@@ -3194,8 +3184,6 @@ export type Operations = {
   workspace_store_get: { input: WorkspaceStoreGetInput; output: WorkspaceStoreGetOutput }
   workspace_store_revoke: { input: WorkspaceStoreRevokeInput; output: WorkspaceStoreRevokeOutput }
   workspace_store_set: { input: WorkspaceStoreSetInput; output: WorkspaceStoreSetOutput }
-  workspace_template_apply: { input: WorkspaceTemplateApplyInput; output: WorkspaceTemplateApplyOutput }
-  workspace_template_list: { input: WorkspaceTemplateListInput; output: WorkspaceTemplateListOutput }
   workspace_template_save: { input: WorkspaceTemplateSaveInput; output: WorkspaceTemplateSaveOutput }
   workspace_theme_set: { input: WorkspaceThemeSetInput; output: WorkspaceThemeSetOutput }
   workspace_transfer_get: { input: WorkspaceTransferGetInput; output: WorkspaceTransferGetOutput }
