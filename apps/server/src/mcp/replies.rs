@@ -742,7 +742,7 @@ pub(crate) async fn reply_send(
         &attachments,
         Some(ReplyCompletion {
             request_id,
-            generation: generation,
+            generation,
             final_reply,
         }),
         crate::conversations::AppendExtras {
@@ -895,10 +895,7 @@ pub(crate) async fn reply_progress(
         &mut transaction,
         principal.actor_id,
         request_id,
-        ReplyStep::Progress {
-            generation: generation,
-            status,
-        },
+        ReplyStep::Progress { generation, status },
     )
     .await;
     if notify_request(

@@ -86,7 +86,7 @@ pub struct ThreadFollowedListOutput {
 
 /// The threads `viewer` follows in `workspace_id`, newest activity first,
 /// each one they can still read.
-pub async fn followed(
+pub(crate) async fn followed(
     connection: &mut sqlx::PgConnection,
     workspace_id: Uuid,
     viewer: Uuid,
