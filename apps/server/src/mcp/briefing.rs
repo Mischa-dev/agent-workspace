@@ -280,10 +280,13 @@ pub(crate) async fn briefing(
         return ToolResult::denied("This connection can't read.");
     }
     let result = async {
+        // Every space the caller reaches, whatever the briefing is scoped
+        // to: a blocker there is named.
+        let readable = accessible_project_ids(state, principal).await?;
         let projects = if principal.project_explicit {
             vec![principal.project_id]
         } else {
-            accessible_project_ids(state, principal).await?
+            readable.clone()
         };
         // AWD-75: each part reads only where its module is on.
         let modules = {
@@ -368,8 +371,8 @@ pub(crate) async fn briefing(
             mention
         })
         .collect::<Vec<_>>();
-        let working = task_lines(state, &task_projects, principal.actor_id, TaskFilter::Working).await?;
-        let assigned = task_lines(state, &task_projects, principal.actor_id, TaskFilter::Assigned).await?;
+        let working = task_lines(state, &task_projects, &readable, principal.actor_id, TaskFilter::Working).await?;
+        let assigned = task_lines(state, &task_projects, &readable, principal.actor_id, TaskFilter::Assigned).await?;
         let ready = ready_lines(state, &task_projects).await?;
         let new_here = new_spaces(state, principal.actor_id, &projects).await?;
         let notifications: Vec<NotificationPointer> =
@@ -669,6 +672,7 @@ pub(crate) enum TaskFilter {
 pub(crate) async fn task_lines(
     state: &AppState,
     projects: &[Uuid],
+    readable: &[Uuid],
     actor_id: Uuid,
     filter: TaskFilter,
 ) -> Result<Vec<TaskLine>, AppError> {
@@ -690,7 +694,7 @@ pub(crate) async fn task_lines(
                COALESCE(claim.actor_id = $2 AND claim.expires_at <= now(), false) AS lapsed,
                COALESCE(item.blocked_reason, (
                    -- A blocker in a space the caller can't read is mentioned, never named.
-                   SELECT string_agg(DISTINCT CASE WHEN blocker.project_id = ANY($1)
+                   SELECT string_agg(DISTINCT CASE WHEN blocker.project_id = ANY($3)
                               THEN blocker_project.project_key || '-' || blocker.number::text
                               ELSE 'a task you can''t open' END, ', ')
                    FROM task_dependencies dependency
@@ -723,6 +727,7 @@ pub(crate) async fn task_lines(
     ))
     .bind(projects)
     .bind(actor_id)
+    .bind(readable)
     .fetch_all(crate::db::scoped(&state.pool))
     .await?)
 }

@@ -76,6 +76,10 @@ pub(super) struct ConversationGetArguments {
     /// The conversation: its ID, a link to it, or a channel by name
     /// (`#releases`, or `#releases` in `spaceId` when several spaces have one).
     pub conversation_id: String,
+    /// The space a channel name is in, when several spaces have one by that
+    /// name. The call reads it before the tool runs.
+    #[allow(dead_code)]
+    pub project_id: Option<String>,
     /// How many messages (default 50, at most 200).
     pub limit: Option<u16>,
     /// A nextCursor (older messages) or newerCursor from an earlier call.

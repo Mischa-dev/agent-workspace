@@ -404,6 +404,14 @@ async fn agents_use_one_vocabulary() {
     )
     .await;
     assert_eq!(opened["conversation"]["name"], "releases", "{opened}");
+    let scoped = ok(
+        app,
+        rook,
+        "conversation_get",
+        json!({"conversationId": "#releases", "spaceId": space}),
+    )
+    .await;
+    assert_eq!(scoped["conversation"]["name"], "releases", "{scoped}");
     let missing = tool(
         app,
         &rook.token,
