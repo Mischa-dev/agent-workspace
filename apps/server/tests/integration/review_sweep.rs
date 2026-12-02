@@ -68,7 +68,7 @@ async fn a_key_two_workspaces_share_is_refused_rather_than_guessed() {
             &codex,
             &session,
             "task_create",
-            json!({"projectId": project, "title": title}),
+            json!({"spaceId": project, "title": title}),
         )
         .await;
         assert_eq!(created["outcome"], "ok", "{created}");
@@ -194,7 +194,7 @@ async fn historical_aliases_cannot_hide_a_conflicting_task_key() {
             &token,
             &session,
             "task_create",
-            json!({"projectId": project, "title": "Task"}),
+            json!({"spaceId": project, "title": "Task"}),
         )
         .await;
         assert_eq!(made["outcome"], "ok", "{made}");
@@ -275,9 +275,9 @@ async fn a_workspace_you_left_stops_listing_its_archived_projects() {
         )
         .await;
         assert_eq!(listed["outcome"], "ok", "{listed}");
-        listed["value"]["projects"]
+        listed["value"]["spaces"]
             .as_array()
-            .expect("projects")
+            .expect("spaces")
             .iter()
             .any(|project| project["id"] == theirs.as_str())
     };

@@ -124,7 +124,7 @@ async fn trying_a_rule_writes_nothing_and_is_for_its_maker() {
         &token,
         &session,
         "automation_preview",
-        json!({"projectId": work, "ruleId": rule_id}),
+        json!({"spaceId": work, "ruleId": rule_id}),
     )
     .await;
     assert_ne!(refused["outcome"], "ok", "{refused}");

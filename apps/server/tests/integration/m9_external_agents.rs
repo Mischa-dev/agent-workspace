@@ -1768,7 +1768,7 @@ async fn existing_agent_joins_another_project_without_another_identity_or_token(
     sqlx::query("INSERT INTO project_memberships(id,project_id,actor_id,role,display_name,handle) SELECT $1,$2,actor_id,role,display_name,handle FROM project_memberships WHERE project_id=$3 AND actor_id=$4")
         .bind(Uuid::now_v7()).bind(second).bind(seed.project_id).bind(seed.human_actor_id).execute(&pool).await.expect("account fixture operation");
     let session = initialize_mcp(&application, token).await;
-    let denied = mcp_request(&application,token,Some(&session),json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"conversation_list","arguments":{"projectId":second}}})).await;
+    let denied = mcp_request(&application,token,Some(&session),json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"conversation_list","arguments":{"spaceId":second}}})).await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     let candidates = response_json(
         application
@@ -1971,14 +1971,14 @@ async fn existing_agent_joins_another_project_without_another_identity_or_token(
         .await
         .expect("account fixture operation");
     assert_eq!(removed.status(), StatusCode::OK);
-    let denied = mcp_request(&application,token,Some(&session),json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"conversation_list","arguments":{"projectId":second}}})).await;
+    let denied = mcp_request(&application,token,Some(&session),json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"conversation_list","arguments":{"spaceId":second}}})).await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     let home = call_mcp_tool(
         &application,
         token,
         &session,
         "conversation_list",
-        json!({"projectId":seed.project_id}),
+        json!({"spaceId":seed.project_id}),
     )
     .await;
     assert_eq!(home["outcome"], "ok");

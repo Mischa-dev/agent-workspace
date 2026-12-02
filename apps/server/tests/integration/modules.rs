@@ -219,7 +219,7 @@ async fn a_module_switched_off_is_hidden_for_people_and_agents_and_comes_back_wh
         &bea_app,
         &session,
         "task_list",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -241,7 +241,7 @@ async fn a_module_switched_off_is_hidden_for_people_and_agents_and_comes_back_wh
         &bea_app,
         &session,
         "module_list",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(described["outcome"], "ok", "{described}");
@@ -261,7 +261,7 @@ async fn a_module_switched_off_is_hidden_for_people_and_agents_and_comes_back_wh
         &bea_app,
         &session,
         "task_list",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -382,7 +382,7 @@ async fn roles_narrow_modules_and_never_widen_them() {
         &bea_app,
         &session,
         "launch_list",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -715,11 +715,11 @@ async fn conversation_tools_follow_the_module_where_the_conversation_lives() {
     assert_eq!(opened["value"]["thing"]["href"], group_href, "{opened}");
     let created = call(
         "task_create",
-        json!({"projectId": work, "title": "Follow the group's plans"}),
+        json!({"spaceId": work, "title": "Follow the group's plans"}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
-    let task = created["value"]["workItemId"]
+    let task = created["value"]["taskId"]
         .as_str()
         .expect("task")
         .to_owned();
@@ -958,7 +958,7 @@ async fn task_lists_leave_out_projects_where_tasks_is_off() {
         &token,
         &owner_session,
         "task_list",
-        json!({"projectIds": [work, other]}),
+        json!({"spaceIds": [work, other]}),
     )
     .await;
     assert_eq!(
@@ -1286,7 +1286,7 @@ async fn task_lists_count_and_page_only_workspaces_with_tasks_on() {
         &token,
         &session,
         "task_list",
-        json!({"projectIds": [first_project]}),
+        json!({"spaceIds": [first_project]}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -1327,7 +1327,7 @@ async fn a_project_role_s_modules_reach_boards_links_and_module_list() {
             &owner_app,
             &owner_session,
             "whiteboard_create",
-            json!({"projectId": project, "title": title}),
+            json!({"spaceId": project, "title": title}),
         )
         .await;
         assert_eq!(made["outcome"], "ok", "{made}");
@@ -1362,7 +1362,7 @@ async fn a_project_role_s_modules_reach_boards_links_and_module_list() {
     let opened = call("thing_get", json!({"kind": "whiteboard", "id": in_work})).await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     assert!(opened.to_string().contains("Harbour survey"), "{opened}");
-    let listed = call("module_list", json!({"projectId": other})).await;
+    let listed = call("module_list", json!({"spaceId": other})).await;
     assert_eq!(module(&listed["value"], "tasks")["on"], true, "{listed}");
 
     // In Other only, Bea's role leaves Whiteboards and Tasks out.
@@ -1398,14 +1398,14 @@ async fn a_project_role_s_modules_reach_boards_links_and_module_list() {
     assert_eq!(opened["outcome"], "ok", "{opened}");
     assert!(!opened.to_string().contains("Harbour survey"), "{opened}");
     // module_list says so for Other, not for Work or the workspace.
-    let listed = call("module_list", json!({"projectId": other})).await;
+    let listed = call("module_list", json!({"spaceId": other})).await;
     assert_eq!(module(&listed["value"], "tasks")["on"], false, "{listed}");
     assert_eq!(
         module(&listed["value"], "whiteboards")["on"],
         false,
         "{listed}"
     );
-    let listed = call("module_list", json!({"projectId": work})).await;
+    let listed = call("module_list", json!({"spaceId": work})).await;
     assert_eq!(module(&listed["value"], "tasks")["on"], true, "{listed}");
     let listed = call("module_list", json!({})).await;
     assert_eq!(module(&listed["value"], "tasks")["on"], true, "{listed}");
@@ -1450,7 +1450,7 @@ async fn boards_across_a_workspace_follow_its_modules_and_credential_scope() {
     let mut made = Vec::new();
     for arguments in [
         json!({"title": "Team board", "workspaceId": setup.organization_id}),
-        json!({"title": "Work board", "projectId": work}),
+        json!({"title": "Work board", "spaceId": work}),
         json!({"title": "Second board", "workspaceId": second}),
     ] {
         let board = call("whiteboard_create", arguments.clone()).await;
@@ -2033,7 +2033,7 @@ async fn a_space_narrows_its_own_modules_only() {
         &token,
         &session,
         "workspace_update",
-        json!({"projectId": work, "modules": {"whiteboards": true}, "inProjectOnly": true}),
+        json!({"spaceId": work, "modules": {"whiteboards": true}, "inProjectOnly": true}),
     )
     .await;
     assert_eq!(back["outcome"], "ok", "{back}");
@@ -2060,7 +2060,7 @@ async fn a_space_narrows_its_own_modules_only() {
         &token,
         &session,
         "workspace_update",
-        json!({"projectId": work, "modules": {"whiteboards": true}, "inProjectOnly": true}),
+        json!({"spaceId": work, "modules": {"whiteboards": true}, "inProjectOnly": true}),
     )
     .await;
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");

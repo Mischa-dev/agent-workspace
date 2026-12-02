@@ -66,7 +66,7 @@ async fn the_record_owns_title_values_and_archive_state() {
     };
     let field = call(
         "field_create",
-        json!({"projectId": "WORK", "name": "Notes", "type": "text"}),
+        json!({"spaceId": "WORK", "name": "Notes", "type": "text"}),
     )
     .await;
     assert_eq!(field["outcome"], "ok", "{field}");
@@ -79,7 +79,7 @@ async fn the_record_owns_title_values_and_archive_state() {
     // A new task: its record is written first and the task copies it.
     let made = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Fix the bridge", "clientRequestId": "bridge"}),
+        json!({"spaceId": "WORK", "title": "Fix the bridge", "clientRequestId": "bridge"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -171,7 +171,7 @@ async fn the_record_owns_title_values_and_archive_state() {
     // the copy's record is made with its title.
     let previewed = call(
         "task_move",
-        json!({"taskId": "WORK-1", "toProjectId": "DEST", "preview": true}),
+        json!({"taskId": "WORK-1", "toSpaceId": "DEST", "preview": true}),
     )
     .await;
     assert_eq!(previewed["outcome"], "ok", "{previewed}");
@@ -185,7 +185,7 @@ async fn the_record_owns_title_values_and_archive_state() {
     let moved = call(
         "task_move",
         json!({
-            "taskId": "WORK-1", "toProjectId": "DEST", "snapshot": snapshot,
+            "taskId": "WORK-1", "toSpaceId": "DEST", "snapshot": snapshot,
             "resolutions": resolutions, "clientRequestId": "move-bridge",
         }),
     )
@@ -226,13 +226,13 @@ async fn a_task_has_one_revision_whichever_side_writes_it() {
     };
     let field = call(
         "field_create",
-        json!({"projectId": "WORK", "name": "Notes", "type": "text"}),
+        json!({"spaceId": "WORK", "name": "Notes", "type": "text"}),
     )
     .await;
     assert_eq!(field["outcome"], "ok", "{field}");
     let made = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Fix the bridge", "clientRequestId": "bridge"}),
+        json!({"spaceId": "WORK", "title": "Fix the bridge", "clientRequestId": "bridge"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -364,7 +364,7 @@ async fn a_search_finds_words_split_between_title_and_description() {
     let made = call(
         "task_create",
         json!({
-            "projectId": "WORK", "title": "Bridge", "description": "Repair",
+            "spaceId": "WORK", "title": "Bridge", "description": "Repair",
             "clientRequestId": "split",
         }),
     )
@@ -382,7 +382,7 @@ async fn a_search_finds_words_split_between_title_and_description() {
 
     let listed = call(
         "task_list",
-        json!({"projectId": "WORK", "query": "bridge repair"}),
+        json!({"spaceId": "WORK", "query": "bridge repair"}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -420,7 +420,7 @@ async fn tasks_as_records_search_built_in_names_and_sort_by_the_tasks_change() {
     ] {
         let made = call(
             "task_create",
-            json!({"projectId": "WORK", "title": title, "priority": priority, "clientRequestId": key}),
+            json!({"spaceId": "WORK", "title": title, "priority": priority, "clientRequestId": key}),
         )
         .await;
         assert_eq!(made["outcome"], "ok", "{made}");
@@ -457,7 +457,7 @@ async fn tasks_as_records_search_built_in_names_and_sort_by_the_tasks_change() {
     // By priority name, in neither title.
     let found = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Tasks", "search": "urgent"}),
+        json!({"spaceId": "WORK", "collection": "Tasks", "search": "urgent"}),
     )
     .await;
     assert_eq!(found["outcome"], "ok", "{found}");
@@ -475,7 +475,7 @@ async fn tasks_as_records_search_built_in_names_and_sort_by_the_tasks_change() {
     assert_eq!(moved["outcome"], "ok", "{moved}");
     let found = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Tasks", "search": "ready"}),
+        json!({"spaceId": "WORK", "collection": "Tasks", "search": "ready"}),
     )
     .await;
     assert_eq!(
@@ -496,7 +496,7 @@ async fn tasks_as_records_search_built_in_names_and_sort_by_the_tasks_change() {
     let sorted = call(
         "record_list",
         json!({
-            "projectId": "WORK", "collection": "Tasks",
+            "spaceId": "WORK", "collection": "Tasks",
             "sort": [{"field": "updated", "direction": "desc"}],
         }),
     )

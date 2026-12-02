@@ -173,7 +173,7 @@ async fn a_package_in_the_folder_is_listed_and_installs() {
     let task = tool(
         &world,
         "task_create",
-        json!({"projectId": world.project("WORK"), "title": "Try the uploaded package"}),
+        json!({"spaceId": world.project("WORK"), "title": "Try the uploaded package"}),
     )
     .await;
     let key = task["value"]["key"].as_str().expect("task key").to_owned();
@@ -238,7 +238,7 @@ async fn a_saved_template_is_offered_as_a_package() {
     let saved = tool(
         &world,
         "workspace_template_save",
-        json!({"projectId": world.project("WORK"), "name": "Our setup", "description": "How we work"}),
+        json!({"spaceId": world.project("WORK"), "name": "Our setup", "description": "How we work"}),
     )
     .await;
     assert_eq!(saved["outcome"], "ok", "{saved}");

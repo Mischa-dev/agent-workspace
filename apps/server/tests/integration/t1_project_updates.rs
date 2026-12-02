@@ -85,7 +85,7 @@ async fn an_update_sets_health_and_reaches_members() {
             app,
             tool(
                 "channel_create",
-                json!({"projectId": "WORK", "name": "general"}),
+                json!({"spaceId": "WORK", "name": "general"}),
             ),
         )
         .await;
@@ -218,7 +218,7 @@ async fn an_update_sets_health_and_reaches_members() {
             app,
             tool(
                 "milestone_create",
-                json!({"projectId": "WORK", "name": "Beta", "initiative": "Launch",
+                json!({"spaceId": "WORK", "name": "Beta", "initiative": "Launch",
                        "clientRequestId": "beta"}),
             ),
         )

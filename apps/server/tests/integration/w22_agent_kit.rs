@@ -47,7 +47,7 @@ async fn skills_are_offered_only_where_the_agent_works_and_only_while_they_are_s
     let written = call(
         "page_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "title": "Deploying the web app",
             "body": "1. Run the checks.\n2. Ship it.",
             "skillDescription": "  Use when deploying\n the web app.  "
@@ -62,18 +62,18 @@ async fn skills_are_offered_only_where_the_agent_works_and_only_while_they_are_s
     );
     call(
         "page_create",
-        json!({"projectId": "WORK", "title": "Theming", "body": "Colors."}),
+        json!({"spaceId": "WORK", "title": "Theming", "body": "Colors."}),
     )
     .await;
 
-    let listed = call("skill_list", json!({"projectId": "WORK"})).await;
+    let listed = call("skill_list", json!({"spaceId": "WORK"})).await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
     let skills = listed["value"]["skills"].as_array().expect("skills");
     assert_eq!(skills.len(), 1, "{listed}");
     assert_eq!(skills[0]["name"], "deploying-the-web-app");
     assert_eq!(skills[0]["description"], "Use when deploying the web app.");
 
-    let opened = call("space_overview_get", json!({"projectId": "WORK"})).await;
+    let opened = call("space_overview_get", json!({"spaceId": "WORK"})).await;
     assert_eq!(
         opened["value"]["skills"][0]["name"],
         "deploying-the-web-app"
@@ -116,7 +116,7 @@ async fn skills_are_offered_only_where_the_agent_works_and_only_while_they_are_s
         &mara_token,
         &mara_session,
         "skill_list",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_ne!(theirs["outcome"], "ok", "{theirs}");
@@ -136,11 +136,11 @@ async fn skills_are_offered_only_where_the_agent_works_and_only_while_they_are_s
         json!({"pageId": page, "skillDescription": "Use when deploying.", "archived": true}),
     )
     .await;
-    let listed = call("skill_list", json!({"projectId": "WORK"})).await;
+    let listed = call("skill_list", json!({"spaceId": "WORK"})).await;
     assert_eq!(listed["value"]["skills"], json!([]), "{listed}");
     let missing = call(
         "skill_get",
-        json!({"projectId": "WORK", "name": "deploying-the-web-app"}),
+        json!({"spaceId": "WORK", "name": "deploying-the-web-app"}),
     )
     .await;
     assert_eq!(missing["outcome"], "not_found", "{missing}");
@@ -168,7 +168,7 @@ async fn a_handoff_note_reaches_whoever_claims_the_task_next() {
         &codex,
         &session,
         "task_create",
-        json!({"projectId": "WORK", "title": "Fix the flaky test"}),
+        json!({"spaceId": "WORK", "title": "Fix the flaky test"}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
@@ -236,7 +236,7 @@ async fn a_handoff_note_reaches_whoever_claims_the_task_next() {
     assert_eq!(next["value"]["handoff"]["by"], "Mara", "{next}");
     assert_eq!(next["value"]["handoff"]["note"], note);
     // People see it on the task page too, with who left it.
-    let task_id = created["value"]["workItemId"].as_str().expect("task id");
+    let task_id = created["value"]["taskId"].as_str().expect("task id");
     let (status, shown) = send(
         app,
         setup.browser.request(

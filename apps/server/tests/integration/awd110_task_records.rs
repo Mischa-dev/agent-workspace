@@ -60,13 +60,13 @@ async fn every_task_has_its_record_in_the_tasks_collection() {
     // its name, and the first task makes the built-in one beside it.
     let own = call(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Tasks", "clientRequestId": "own-tasks"}),
+        json!({"spaceId": "WORK", "name": "Tasks", "clientRequestId": "own-tasks"}),
     )
     .await;
     assert_eq!(own["outcome"], "ok", "{own}");
     let made = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Fix the bridge", "clientRequestId": "bridge"}),
+        json!({"spaceId": "WORK", "title": "Fix the bridge", "clientRequestId": "bridge"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -194,7 +194,7 @@ async fn every_task_has_its_record_in_the_tasks_collection() {
     let notes = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Tasks",
             "records": [{"title": "My own record"}],
             "clientRequestId": "own-record",

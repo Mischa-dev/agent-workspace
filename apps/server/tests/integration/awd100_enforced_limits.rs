@@ -40,7 +40,7 @@ async fn task_create(app: &axum::Router, token: &str, session: &str, project: &s
         token,
         session,
         "task_create",
-        json!({"projectId": project, "title": "A task", "clientRequestId": Uuid::now_v7().to_string()}),
+        json!({"spaceId": project, "title": "A task", "clientRequestId": Uuid::now_v7().to_string()}),
     )
     .await
 }

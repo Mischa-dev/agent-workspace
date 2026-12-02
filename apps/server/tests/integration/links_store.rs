@@ -95,7 +95,7 @@ async fn every_old_link_reaches_the_store_and_leaves_it() {
     };
 
     let task =
-        |title: &'static str| call("task_create", json!({"projectId": "WORK", "title": title}));
+        |title: &'static str| call("task_create", json!({"spaceId": "WORK", "title": title}));
     let gate = id_of(&task("Fix the gate").await);
     let hinge = id_of(&task("Order a hinge").await);
     let paint = id_of(&task("Paint the gate").await);
@@ -109,17 +109,11 @@ async fn every_old_link_reaches_the_store_and_leaves_it() {
     let page = id_of(
         &call(
             "page_create",
-            json!({"projectId": "WORK", "title": "Gate notes", "body": "Hinges."}),
+            json!({"spaceId": "WORK", "title": "Gate notes", "body": "Hinges."}),
         )
         .await,
     );
-    let channel = id_of(
-        &call(
-            "channel_create",
-            json!({"projectId": "WORK", "name": "gate"}),
-        )
-        .await,
-    );
+    let channel = id_of(&call("channel_create", json!({"spaceId": "WORK", "name": "gate"})).await);
     let say = |text: String| {
         call(
             "message_send",
@@ -145,7 +139,7 @@ async fn every_old_link_reaches_the_store_and_leaves_it() {
     let board = id_of(
         &call(
             "whiteboard_create",
-            json!({"projectId": "WORK", "title": "Gate sketch"}),
+            json!({"spaceId": "WORK", "title": "Gate sketch"}),
         )
         .await,
     );
@@ -192,12 +186,12 @@ async fn every_old_link_reaches_the_store_and_leaves_it() {
     .to_string();
     call(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Suppliers", "fields": [{"name": "Fix", "type": "link", "target": "task"}]}),
+        json!({"spaceId": "WORK", "name": "Suppliers", "fields": [{"name": "Fix", "type": "link", "target": "task"}]}),
     )
     .await;
     let written = call(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Suppliers", "records": [{"title": "Hinge Co", "fields": {"Fix": gate}}], "clientRequestId": "k3-12-record"}),
+        json!({"spaceId": "WORK", "collection": "Suppliers", "records": [{"title": "Hinge Co", "fields": {"Fix": gate}}], "clientRequestId": "k3-12-record"}),
     )
     .await;
     let record = &written["value"]["records"][0];
@@ -308,7 +302,7 @@ async fn every_old_link_reaches_the_store_and_leaves_it() {
     .await;
     call(
         "record_update_many",
-        json!({"projectId": "WORK", "collection": "Suppliers", "records": [{"record": record_id, "expectedVersion": record["version"], "fields": {"Fix": null}}], "clientRequestId": "k3-12-record-clear"}),
+        json!({"spaceId": "WORK", "collection": "Suppliers", "records": [{"record": record_id, "expectedVersion": record["version"], "fields": {"Fix": null}}], "clientRequestId": "k3-12-record-clear"}),
     )
     .await;
     let left = links(pool).await;

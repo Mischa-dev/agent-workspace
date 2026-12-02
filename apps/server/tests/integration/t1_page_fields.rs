@@ -37,7 +37,7 @@ async fn pages_have_fields_that_their_list_filters_and_sorts_by() {
                 app,
                 tool(
                     "page_create",
-                    json!({"projectId": "WORK", "title": title, "body": "Notes."}),
+                    json!({"spaceId": "WORK", "title": title, "body": "Notes."}),
                 ),
             )
             .await;
@@ -50,7 +50,7 @@ async fn pages_have_fields_that_their_list_filters_and_sorts_by() {
     let (_, listed) = rook
         .call(
             app,
-            query(json!({"projectId": "WORK", "collection": "Pages"})),
+            query(json!({"spaceId": "WORK", "collection": "Pages"})),
         )
         .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -70,7 +70,7 @@ async fn pages_have_fields_that_their_list_filters_and_sorts_by() {
             app,
             tool(
                 "collection_update",
-                json!({"projectId": "WORK", "collection": "Pages",
+                json!({"spaceId": "WORK", "collection": "Pages",
                        "fields": [{"name": "Review date", "type": "date"},
                                   {"name": "Heading", "type": "formula",
                                    "formula": "\"# \" & {Title}"}]}),
@@ -87,7 +87,7 @@ async fn pages_have_fields_that_their_list_filters_and_sorts_by() {
             app,
             tool(
                 "record_update_many",
-                json!({"projectId": "WORK", "collection": "Pages", "records": records,
+                json!({"spaceId": "WORK", "collection": "Pages", "records": records,
                        "clientRequestId": "review-dates"}),
             ),
         )
@@ -99,7 +99,7 @@ async fn pages_have_fields_that_their_list_filters_and_sorts_by() {
         .call(
             app,
             query(json!({
-                "projectId": "WORK", "collection": "Pages",
+                "spaceId": "WORK", "collection": "Pages",
                 "filters": [{"field": "Review date", "op": "lt", "values": ["2026-12-25"]}],
                 "sort": [{"field": "Review date"}],
             })),
@@ -124,7 +124,7 @@ async fn pages_have_fields_that_their_list_filters_and_sorts_by() {
                 app,
                 tool(
                     "record_create_many",
-                    json!({"projectId": "WORK", "collection": "Pages", "records": [entry],
+                    json!({"spaceId": "WORK", "collection": "Pages", "records": [entry],
                            "clientRequestId": "refused"}),
                 ),
             )
@@ -165,7 +165,7 @@ async fn pages_have_fields_that_their_list_filters_and_sorts_by() {
         .call(
             app,
             query(json!({
-                "projectId": "WORK", "collection": "Pages",
+                "spaceId": "WORK", "collection": "Pages",
                 "filters": [{"field": "Review date", "op": "notEmpty"}],
             })),
         )

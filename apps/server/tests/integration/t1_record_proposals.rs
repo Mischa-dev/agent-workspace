@@ -61,7 +61,7 @@ async fn a_suggested_record_change_is_accepted_from_its_card_and_can_be_put_back
 
     ok(&as_codex(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Leads", "fields": [
+        json!({"spaceId": "WORK", "name": "Leads", "fields": [
             {"name": "Stage", "type": "single_choice", "options": [{"name": "New"}, {"name": "Won"}]},
             {"name": "Amount", "type": "number"},
         ]}),
@@ -69,7 +69,7 @@ async fn a_suggested_record_change_is_accepted_from_its_card_and_can_be_put_back
     .await);
     let made = as_codex(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Leads", "clientRequestId": "acme",
+        json!({"spaceId": "WORK", "collection": "Leads", "clientRequestId": "acme",
                "records": [{"title": "Acme", "fields": {"Stage": "New", "Amount": 100}}]}),
     )
     .await;

@@ -50,7 +50,7 @@ async fn the_web_and_agents_list_the_same_tasks_for_the_same_filter() {
             &world,
             "desk",
             "task_create",
-            json!({"projectId": work, "title": title, "priority": priority,
+            json!({"spaceId": work, "title": title, "priority": priority,
                    "clientRequestId": title.replace(' ', "-")}),
         )
         .await;

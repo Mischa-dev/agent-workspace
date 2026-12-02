@@ -44,12 +44,12 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
     // A task with a few changes, all in the log.
     let created = call(
         "task_create",
-        json!({"projectId": world.project("WORK"), "title": "Paint", "clientRequestId": "k3-25-task"}),
+        json!({"spaceId": world.project("WORK"), "title": "Paint", "clientRequestId": "k3-25-task"}),
     )
     .await;
-    let task = created["workItemId"]
+    let task = created["taskId"]
         .as_str()
-        .or_else(|| created["value"]["workItemId"].as_str())
+        .or_else(|| created["value"]["taskId"].as_str())
         .unwrap_or_else(|| panic!("task in {created}"))
         .to_owned();
     for (version, title) in [(1, "Paint the gate"), (2, "Paint the hall")] {
@@ -157,7 +157,7 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
     // A page with three versions; the two older ones go cold.
     let page = call(
         "page_create",
-        json!({"projectId": world.project("WORK"), "title": "Gate", "body": "Paint it red."}),
+        json!({"spaceId": world.project("WORK"), "title": "Gate", "body": "Paint it red."}),
     )
     .await;
     let page = page["value"]["id"].as_str().expect("page").to_owned();

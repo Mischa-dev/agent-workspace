@@ -206,7 +206,7 @@ async fn world(setup: &Setup, codex: &str, session: &str) -> World {
         codex,
         session,
         "page_create",
-        json!({"projectId": "SRC", "title": SECRET_PAGE, "body": "Private plan"}),
+        json!({"spaceId": "SRC", "title": SECRET_PAGE, "body": "Private plan"}),
     )
     .await;
     assert_eq!(page["outcome"], "ok", "{page}");
@@ -217,7 +217,7 @@ async fn world(setup: &Setup, codex: &str, session: &str) -> World {
         codex,
         session,
         "task_create_many",
-        json!({"projectId": "SRC", "clientRequestId": "move-world", "tasks": [
+        json!({"spaceId": "SRC", "clientRequestId": "move-world", "tasks": [
             {"ref": "root", "title": "Root"},
             {"ref": "sub", "title": "Sub", "parentRef": "root"},
             {"title": "Stays"},
@@ -272,7 +272,7 @@ async fn a_move_previews_privately_then_moves_once_with_the_choices_made() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST", "preview": true}),
+        json!({"taskId": "SRC-1", "toSpaceId": "DST", "preview": true}),
     )
     .await;
     assert_eq!(previewed["outcome"], "ok", "{previewed}");
@@ -354,7 +354,7 @@ async fn a_move_previews_privately_then_moves_once_with_the_choices_made() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST", "snapshot": snapshot,
+        json!({"taskId": "SRC-1", "toSpaceId": "DST", "snapshot": snapshot,
                "resolutions": [{"issue": id_of("SRC-1", "Risk"), "action": "leave"}],
                "clientRequestId": "move-incomplete"}),
     )
@@ -365,7 +365,7 @@ async fn a_move_previews_privately_then_moves_once_with_the_choices_made() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST", "snapshot": snapshot,
+        json!({"taskId": "SRC-1", "toSpaceId": "DST", "snapshot": snapshot,
                "resolutions": [{"issue": id_of("SRC-1", "Owner"), "action": "set",
                                 "targetField": "Owner", "value": format!("@{SECRET_PERSON}")}],
                "leaveUnresolved": true, "clientRequestId": "move-bad-person"}),
@@ -517,7 +517,7 @@ async fn a_stale_preview_or_lost_access_moves_nothing() {
                 &codex,
                 &session,
                 "task_move",
-                json!({"taskId": "SRC-1", "toProjectId": "DST", "preview": true}),
+                json!({"taskId": "SRC-1", "toSpaceId": "DST", "preview": true}),
             )
             .await;
             assert_eq!(previewed["outcome"], "ok", "{who}: {previewed}");
@@ -525,7 +525,7 @@ async fn a_stale_preview_or_lost_access_moves_nothing() {
         }
     };
     let confirm = |preview: &Value, request: &str| {
-        json!({"taskId": "SRC-1", "toProjectId": "DST", "snapshot": preview["snapshot"],
+        json!({"taskId": "SRC-1", "toSpaceId": "DST", "snapshot": preview["snapshot"],
                "leaveUnresolved": true, "clientRequestId": request})
     };
     let before = footprint(&setup).await;
@@ -537,7 +537,7 @@ async fn a_stale_preview_or_lost_access_moves_nothing() {
         &codex,
         &session,
         "field_update",
-        json!({"projectId": "DST", "field": "Risk", "options": [
+        json!({"spaceId": "DST", "field": "Risk", "options": [
             {"id": option_id(&setup, &w.dst, "Risk", "Low").await, "name": "Low"},
             {"id": option_id(&setup, &w.dst, "Risk", "Medium").await, "name": "Medium"},
             {"name": "High"},
@@ -568,7 +568,7 @@ async fn a_stale_preview_or_lost_access_moves_nothing() {
             &codex,
             &session,
             "milestone_create",
-            json!({"projectId": project, "name": "M1", "addTasks": tasks}),
+            json!({"spaceId": project, "name": "M1", "addTasks": tasks}),
         )
         .await;
         assert_eq!(written["outcome"], "ok", "{written}");
@@ -579,7 +579,7 @@ async fn a_stale_preview_or_lost_access_moves_nothing() {
         &codex,
         &session,
         "milestone_create",
-        json!({"projectId": "DST", "name": "M1"}),
+        json!({"spaceId": "DST", "name": "M1"}),
     )
     .await;
     let old_id = old["value"]["id"].as_str().expect("milestone").to_owned();
@@ -588,7 +588,7 @@ async fn a_stale_preview_or_lost_access_moves_nothing() {
         &codex,
         &session,
         "milestone_update",
-        json!({"projectId": "DST", "milestoneId": old_id, "archived": true}),
+        json!({"spaceId": "DST", "milestoneId": old_id, "archived": true}),
     )
     .await;
     assert_eq!(archived["outcome"], "ok", "{archived}");
@@ -597,7 +597,7 @@ async fn a_stale_preview_or_lost_access_moves_nothing() {
         &codex,
         &session,
         "milestone_create",
-        json!({"projectId": "DST", "name": "M1"}),
+        json!({"spaceId": "DST", "name": "M1"}),
     )
     .await;
     assert_eq!(replaced["outcome"], "ok", "{replaced}");
@@ -708,7 +708,7 @@ async fn a_stale_preview_or_lost_access_moves_nothing() {
         &agent_token,
         &agent_session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": w.dst, "preview": true}),
+        json!({"taskId": "SRC-1", "toSpaceId": w.dst, "preview": true}),
     )
     .await;
     assert_eq!(refused["outcome"], "not_found", "{refused}");
@@ -720,7 +720,7 @@ async fn a_stale_preview_or_lost_access_moves_nothing() {
         &agent_token,
         &agent_session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST", "preview": true}),
+        json!({"taskId": "SRC-1", "toSpaceId": "DST", "preview": true}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -786,7 +786,7 @@ async fn a_comment_naming_a_task_that_stays_moves_with_its_task() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST"}),
+        json!({"taskId": "SRC-1", "toSpaceId": "DST"}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
@@ -819,7 +819,7 @@ async fn a_move_without_a_preview_carries_what_fits_and_keeps_the_rest() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST"}),
+        json!({"taskId": "SRC-1", "toSpaceId": "DST"}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
@@ -851,7 +851,7 @@ async fn a_move_without_a_preview_carries_what_fits_and_keeps_the_rest() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST"}),
+        json!({"taskId": "SRC-1", "toSpaceId": "DST"}),
     )
     .await;
     assert_eq!(again["value"]["created"], false, "{again}");
@@ -964,7 +964,7 @@ async fn a_move_named_by_its_old_key_replays_or_conflicts() {
         async move { tool(app, &codex, &session, "task_move", arguments).await }
     };
 
-    let first = json!({"taskId": "SRC-1", "toProjectId": "DST", "clientRequestId": "key-move-1"});
+    let first = json!({"taskId": "SRC-1", "toSpaceId": "DST", "clientRequestId": "key-move-1"});
     let moved = call(first.clone()).await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
     assert_eq!(moved["value"]["created"], true, "{moved}");
@@ -977,7 +977,7 @@ async fn a_move_named_by_its_old_key_replays_or_conflicts() {
     // The same request ID with another target: a conflict, and the copy in
     // DST doesn't move to EEE.
     let mut elsewhere = first.clone();
-    elsewhere["toProjectId"] = json!("EEE");
+    elsewhere["toSpaceId"] = json!("EEE");
     let conflict = call(elsewhere.clone()).await;
     assert_eq!(conflict["outcome"], "conflict", "{conflict}");
     assert_eq!(moves_made(&setup).await, after);
@@ -1012,7 +1012,7 @@ async fn a_move_named_by_its_old_key_replays_or_conflicts() {
     let conflict = call(elsewhere).await;
     assert_eq!(conflict["outcome"], "conflict", "{conflict}");
     // Without a request ID, the old key says where it went.
-    let plain = call(json!({"taskId": "SRC-1", "toProjectId": "EEE"})).await;
+    let plain = call(json!({"taskId": "SRC-1", "toSpaceId": "EEE"})).await;
     assert_eq!(plain["value"]["created"], false, "{plain}");
     assert_eq!(moves_made(&setup).await, after, "nothing moved twice");
 }
@@ -1063,7 +1063,7 @@ async fn switching_off_an_agent_while_its_move_waits_stops_the_move() {
         &token,
         &agent_session,
         "task_move",
-        json!({"taskId": w.root, "toProjectId": w.dst}),
+        json!({"taskId": w.root, "toSpaceId": w.dst}),
     );
     let archiving = async {
         a_move_is_waiting(&setup, holder).await;
@@ -1270,7 +1270,7 @@ async fn a_changed_default_type_makes_the_preview_stale() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST", "preview": true}),
+        json!({"taskId": "SRC-1", "toSpaceId": "DST", "preview": true}),
     )
     .await;
     assert_eq!(previewed["outcome"], "ok", "{previewed}");
@@ -1302,7 +1302,7 @@ async fn a_changed_default_type_makes_the_preview_stale() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST", "snapshot": snapshot,
+        json!({"taskId": "SRC-1", "toSpaceId": "DST", "snapshot": snapshot,
                "leaveUnresolved": true, "clientRequestId": "move-default"}),
     )
     .await;
@@ -1314,7 +1314,7 @@ async fn a_changed_default_type_makes_the_preview_stale() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST", "preview": true}),
+        json!({"taskId": "SRC-1", "toSpaceId": "DST", "preview": true}),
     )
     .await;
     let moved = tool(
@@ -1322,7 +1322,7 @@ async fn a_changed_default_type_makes_the_preview_stale() {
         &codex,
         &session,
         "task_move",
-        json!({"taskId": "SRC-1", "toProjectId": "DST", "snapshot": fresh["value"]["preview"]["snapshot"],
+        json!({"taskId": "SRC-1", "toSpaceId": "DST", "snapshot": fresh["value"]["preview"]["snapshot"],
                "leaveUnresolved": true, "clientRequestId": "move-default-2"}),
     )
     .await;
@@ -1406,7 +1406,7 @@ async fn removing_an_agent_never_waits_on_its_waiting_move() {
                 &token,
                 &agent_session,
                 "task_move",
-                json!({"taskId": root, "toProjectId": dst}),
+                json!({"taskId": root, "toSpaceId": dst}),
             )
             .await
         }
@@ -1535,7 +1535,7 @@ async fn a_receipt_is_deleted_with_its_original_and_only_then() {
         &codex,
         &session,
         "task_create_many",
-        json!({"projectId": "SRC", "clientRequestId": "lifecycle-make",
+        json!({"spaceId": "SRC", "clientRequestId": "lifecycle-make",
                "tasks": [{"title": "Goes"}, {"title": "Stays"}]}),
     )
     .await;

@@ -39,7 +39,7 @@ async fn a_recurring_record_makes_one_record_per_occurrence_and_pauses_when_its_
             tool(
                 "collection_create",
                 json!({
-                    "projectId": "WORK",
+                    "spaceId": "WORK",
                     "name": "Check-ins",
                     "fields": [
                         {"name": "Mood", "type": "single_choice", "options": [{"name": "Good"}, {"name": "Rough"}]},

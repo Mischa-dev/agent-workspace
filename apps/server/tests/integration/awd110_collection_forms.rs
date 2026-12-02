@@ -457,7 +457,7 @@ async fn a_form_shows_only_itself_and_each_answer_is_one_record_of_its_fields() 
         &session,
         "bug_report_link_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Agent form",
             "collection": "Playtests",
             "form": {"fields": [{"field": "Severity", "required": true}, {"field": "Score"}]},
@@ -472,7 +472,7 @@ async fn a_form_shows_only_itself_and_each_answer_is_one_record_of_its_fields() 
         &session,
         "bug_report_link_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "People form",
             "collection": "Playtests",
             "form": {"fields": [{"field": "Tester"}]},
@@ -486,7 +486,7 @@ async fn a_form_shows_only_itself_and_each_answer_is_one_record_of_its_fields() 
         &session,
         "bug_report_link_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "linkId": made["value"]["link"]["id"],
             "form": {"intro": "Shorter", "fields": [{"field": "Score", "required": true}]},
         }),
@@ -509,7 +509,7 @@ async fn a_form_shows_only_itself_and_each_answer_is_one_record_of_its_fields() 
         &codex,
         &session,
         "bug_report_link_list",
-        json!({"projectId": "WORK"}),
+        json!({"spaceId": "WORK"}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -524,7 +524,7 @@ async fn a_form_shows_only_itself_and_each_answer_is_one_record_of_its_fields() 
         &codex,
         &session,
         "bug_report_link_create",
-        json!({"projectId": "WORK", "name": "More crashes"}),
+        json!({"spaceId": "WORK", "name": "More crashes"}),
     )
     .await;
     assert_eq!(task_made["outcome"], "conflict", "{task_made}");
@@ -533,7 +533,7 @@ async fn a_form_shows_only_itself_and_each_answer_is_one_record_of_its_fields() 
         &codex,
         &session,
         "bug_report_link_update",
-        json!({"projectId": "WORK", "linkId": task_link["link"]["id"], "state": "paused"}),
+        json!({"spaceId": "WORK", "linkId": task_link["link"]["id"], "state": "paused"}),
     )
     .await;
     assert_eq!(task_paused["outcome"], "conflict", "{task_paused}");
@@ -542,7 +542,7 @@ async fn a_form_shows_only_itself_and_each_answer_is_one_record_of_its_fields() 
         &codex,
         &session,
         "bug_report_link_update",
-        json!({"projectId": "WORK", "linkId": made["value"]["link"]["id"], "name": "Agent form, renamed"}),
+        json!({"spaceId": "WORK", "linkId": made["value"]["link"]["id"], "name": "Agent form, renamed"}),
     )
     .await;
     assert_eq!(form_renamed["outcome"], "ok", "{form_renamed}");
@@ -766,7 +766,7 @@ async fn tasks_take_fields_records_and_forms_like_any_collection() {
     let written = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Tasks",
             "records": [{"title": "Oil the hinges", "fields": {"Priority": "High", "Effort": 3}}],
             "clientRequestId": "hinges",
@@ -799,7 +799,7 @@ async fn tasks_take_fields_records_and_forms_like_any_collection() {
     let again = call(
         "record_update_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Tasks",
             "records": [{"record": task.to_string(), "fields": {"Effort": 3}}],
             "clientRequestId": "hinges-again",
@@ -811,7 +811,7 @@ async fn tasks_take_fields_records_and_forms_like_any_collection() {
     let wrong = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Tasks",
             "records": [{"title": "Fine"}, {"title": "Odd", "fields": {"Priority": "Whenever"}}],
             "clientRequestId": "wrong-priority",
@@ -831,7 +831,7 @@ async fn tasks_take_fields_records_and_forms_like_any_collection() {
     // A form on Tasks makes a task of its answers.
     let made = call(
         "bug_report_link_create",
-        json!({"projectId": "WORK", "name": "Chores form", "collection": "Tasks",
+        json!({"spaceId": "WORK", "name": "Chores form", "collection": "Tasks",
                "form": {"fields": [{"field": "Priority"}, {"field": "Effort", "required": true}]}}),
     )
     .await;

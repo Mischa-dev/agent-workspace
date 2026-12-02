@@ -74,14 +74,15 @@ async fn refused_status_changes_explain_the_way_and_writes_name_the_task() {
         "a replay carries the key: {replay}"
     );
 
-    // Backlog can't go straight to Done: the answer names where it can go
-    // and the way there, and nothing is written.
+    // Backlog can't go straight to review: the answer names where it can go
+    // and the way there, and nothing is written. (A status by name walks
+    // the steps between, AWD-228; asking for review doesn't.)
     let refused = tool(
         app,
         &codex,
         &session,
         "task_update",
-        json!({"taskId": "WORK-1", "expectedVersion": 1, "status": "Done", "clientRequestId": "ground-done"}),
+        json!({"taskId": "WORK-1", "expectedVersion": 1, "readyForReview": true, "clientRequestId": "ground-done"}),
     )
     .await;
     assert_eq!(refused["outcome"], "conflict", "{refused}");
@@ -90,17 +91,13 @@ async fn refused_status_changes_explain_the_way_and_writes_name_the_task() {
     let current = &refused["details"]["current"];
     assert!(current["currentStatusId"].is_string(), "{refused}");
     assert_eq!(current["currentStatus"], "Backlog", "{refused}");
-    assert_eq!(current["requestedStatus"], "Done", "{refused}");
     assert_eq!(names(&current["allowedStatuses"]), ["Ready", "Canceled"]);
-    assert_eq!(
-        names(&current["path"]),
-        ["Ready", "In Progress", "Review", "Done"]
-    );
+    assert_eq!(names(&current["path"]), ["Ready", "In Progress", "Review"]);
     assert!(
         refused["message"]
             .as_str()
             .expect("message")
-            .contains("Backlog can't move straight to Done"),
+            .contains("can't move straight to"),
         "{refused}"
     );
     let version = sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1")

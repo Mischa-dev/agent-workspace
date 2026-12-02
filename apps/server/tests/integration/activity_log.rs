@@ -57,12 +57,12 @@ async fn the_audit_trail_names_who_how_and_for_whom_and_keeps_private_conversati
         &rook.token,
         &rook.session,
         "task_create",
-        json!({"projectId": world.project("WORK"), "title": "Paint", "clientRequestId": "k3-20-task"}),
+        json!({"spaceId": world.project("WORK"), "title": "Paint", "clientRequestId": "k3-20-task"}),
     )
     .await;
-    let task = created["workItemId"]
+    let task = created["taskId"]
         .as_str()
-        .or_else(|| created["value"]["workItemId"].as_str())
+        .or_else(|| created["value"]["taskId"].as_str())
         .unwrap_or_else(|| panic!("task in {created}"))
         .to_owned();
     let staged = sqlx::query(

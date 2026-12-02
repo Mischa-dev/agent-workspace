@@ -80,11 +80,11 @@ async fn a_pull_request_naming_a_task_key_is_suggested_on_that_task_only() {
             &owner,
             &session,
             "task_create",
-            json!({"projectId": aw, "title": title}),
+            json!({"spaceId": aw, "title": title}),
         )
         .await;
         tasks.push(
-            created["value"]["workItemId"]
+            created["value"]["taskId"]
                 .as_str()
                 .unwrap_or_else(|| panic!("task: {created}"))
                 .parse::<Uuid>()
@@ -118,12 +118,12 @@ async fn a_pull_request_naming_a_task_key_is_suggested_on_that_task_only() {
         &owner,
         &session,
         "task_create",
-        json!({"projectId": beta, "title": "Elsewhere"}),
+        json!({"spaceId": beta, "title": "Elsewhere"}),
     )
     .await;
     let beta_key = key_of(
         pool,
-        beta_task["value"]["workItemId"]
+        beta_task["value"]["taskId"]
             .as_str()
             .unwrap_or_else(|| panic!("beta task: {beta_task}"))
             .parse()
@@ -366,10 +366,10 @@ async fn a_suggested_pull_request_is_confirmed_or_dismissed_on_the_task() {
         &owner,
         &session,
         "task_create",
-        json!({"projectId": aw, "title": "Fix the board"}),
+        json!({"spaceId": aw, "title": "Fix the board"}),
     )
     .await;
-    let task: Uuid = created["value"]["workItemId"]
+    let task: Uuid = created["value"]["taskId"]
         .as_str()
         .unwrap_or_else(|| panic!("task: {created}"))
         .parse()
@@ -606,10 +606,10 @@ async fn merging_checks_the_pull_request_before_it_asks_github() {
         &owner,
         &session,
         "task_create",
-        json!({"projectId": aw, "title": "Ship offline mode"}),
+        json!({"spaceId": aw, "title": "Ship offline mode"}),
     )
     .await;
-    let task = created["value"]["workItemId"]
+    let task = created["value"]["taskId"]
         .as_str()
         .unwrap_or_else(|| panic!("task: {created}"))
         .to_owned();

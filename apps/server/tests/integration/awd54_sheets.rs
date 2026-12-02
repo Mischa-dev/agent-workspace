@@ -66,7 +66,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     let created = call(
         "sheet_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Budget",
             "tabs": [{"add": "Costs", "frozenRows": 1, "columnWidths": {"A": 180}}],
             "cells": [
@@ -91,7 +91,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     let replay = call(
         "sheet_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Budget",
             "tabs": [{"add": "Costs", "frozenRows": 1, "columnWidths": {"A": 180}}],
             "cells": [
@@ -111,7 +111,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     )
     .await;
     assert_eq!(replay["replayed"], true, "{replay}");
-    let read = call("sheet_get", json!({"projectId": "WORK", "sheet": "budget"})).await;
+    let read = call("sheet_get", json!({"spaceId": "WORK", "sheet": "budget"})).await;
     assert_eq!(read["outcome"], "ok", "{read}");
     assert_eq!(read["value"]["tab"], "Costs");
     assert_eq!(read["value"]["tabs"][0]["used"], "C4");
@@ -142,7 +142,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     assert_eq!(mara_wrote["outcome"], "ok", "{mara_wrote}");
     let other_cell = call(
         "sheet_update",
-        json!({"projectId": "WORK", "sheet": sheet, "cells": [{"cell": "B3", "input": "90", "ifRevision": revision}]}),
+        json!({"spaceId": "WORK", "sheet": sheet, "cells": [{"cell": "B3", "input": "90", "ifRevision": revision}]}),
     )
     .await;
     assert_eq!(other_cell["outcome"], "ok", "{other_cell}");
@@ -156,7 +156,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     let same_cell = call(
         "sheet_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "sheet": sheet,
             "cells": [
                 {"cell": "D1", "input": "Note"},
@@ -168,7 +168,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     assert_eq!(same_cell["outcome"], "conflict", "{same_cell}");
     let read = call(
         "sheet_get",
-        json!({"projectId": "WORK", "sheet": sheet, "range": "A1:D4"}),
+        json!({"spaceId": "WORK", "sheet": sheet, "range": "A1:D4"}),
     )
     .await;
     assert_eq!(value_at(&read, "A2"), json!("Rent (office)"));
@@ -194,7 +194,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     let rows = call(
         "sheet_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "sheet": "Budget",
             "rows": [
                 {"keyColumn": "Item", "values": {"Item": "Power", "Cost": 95, "Paid": true}},
@@ -206,7 +206,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     assert_eq!(rows["outcome"], "ok", "{rows}");
     let table = call(
         "sheet_get",
-        json!({"projectId": "WORK", "sheet": "Budget", "asRows": true}),
+        json!({"spaceId": "WORK", "sheet": "Budget", "asRows": true}),
     )
     .await;
     let headers = table["value"]["headers"].as_array().expect("headers");
@@ -227,7 +227,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     assert_eq!(water["row"], 5);
     let found = call(
         "sheet_get",
-        json!({"projectId": "WORK", "sheet": "Budget", "asRows": true, "where": {"item": "power"}}),
+        json!({"spaceId": "WORK", "sheet": "Budget", "asRows": true, "where": {"item": "power"}}),
     )
     .await;
     assert_eq!(found["value"]["matchingRows"], 1, "{found}");
@@ -237,7 +237,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     let inserted = call(
         "sheet_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "sheet": "Budget",
             "tabs": [{"tab": "Costs", "insertRowsAt": 3}],
         }),
@@ -246,14 +246,14 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     assert_eq!(inserted["outcome"], "ok", "{inserted}");
     let read = call(
         "sheet_get",
-        json!({"projectId": "WORK", "sheet": "Budget", "range": "A1:B6"}),
+        json!({"spaceId": "WORK", "sheet": "Budget", "range": "A1:B6"}),
     )
     .await;
     assert_eq!(value_at(&read, "A5"), json!("Total"));
     assert_eq!(formula_at(&read, "B5"), json!("=SUM(B2:B4)"));
     let stale = call(
         "sheet_update",
-        json!({"projectId": "WORK", "sheet": "Budget", "cells": [{"cell": "B2", "input": "1", "ifRevision": revision}]}),
+        json!({"spaceId": "WORK", "sheet": "Budget", "cells": [{"cell": "B2", "input": "1", "ifRevision": revision}]}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
@@ -262,7 +262,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     let summary = call(
         "sheet_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "sheet": "Budget",
             "tabs": [{"add": "Summary"}, {"tab": "Costs", "rename": "Spend"}],
             "cells": [{"tab": "Summary", "cell": "A1", "input": "=Spend!B5*2"}],
@@ -272,19 +272,19 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     assert_eq!(summary["outcome"], "ok", "{summary}");
     let read = call(
         "sheet_get",
-        json!({"projectId": "WORK", "sheet": "Budget", "tab": "Summary"}),
+        json!({"spaceId": "WORK", "sheet": "Budget", "tab": "Summary"}),
     )
     .await;
     assert_eq!(value_at(&read, "A1"), json!(2590.0), "{read}");
     let renamed = call(
         "sheet_update",
-        json!({"projectId": "WORK", "sheet": "Budget", "tabs": [{"tab": "Spend", "rename": "Outgoings"}]}),
+        json!({"spaceId": "WORK", "sheet": "Budget", "tabs": [{"tab": "Spend", "rename": "Outgoings"}]}),
     )
     .await;
     assert_eq!(renamed["outcome"], "ok", "{renamed}");
     let read = call(
         "sheet_get",
-        json!({"projectId": "WORK", "sheet": "Budget", "tab": "Summary"}),
+        json!({"spaceId": "WORK", "sheet": "Budget", "tab": "Summary"}),
     )
     .await;
     assert_eq!(formula_at(&read, "A1"), json!("=Outgoings!B5*2"), "{read}");
@@ -293,7 +293,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     let half = call(
         "sheet_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "sheet": "Budget",
             "cells": [{"tab": "Summary", "cell": "B1", "input": "kept?"}, {"tab": "Nowhere", "cell": "A1", "input": "x"}],
         }),
@@ -302,7 +302,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     assert_eq!(half["outcome"], "not_found", "{half}");
     let read = call(
         "sheet_get",
-        json!({"projectId": "WORK", "sheet": "Budget", "tab": "Summary", "range": "B1"}),
+        json!({"spaceId": "WORK", "sheet": "Budget", "tab": "Summary", "range": "B1"}),
     )
     .await;
     assert_eq!(value_at(&read, "B1"), Value::Null);
@@ -358,15 +358,15 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     // Archiving hides it from the list; its cells stay.
     let archived = call(
         "sheet_update",
-        json!({"projectId": "WORK", "sheet": "Budget", "archived": true}),
+        json!({"spaceId": "WORK", "sheet": "Budget", "archived": true}),
     )
     .await;
     assert_eq!(archived["value"]["archived"], true, "{archived}");
-    let listed = call("sheet_list", json!({"projectId": "WORK"})).await;
+    let listed = call("sheet_list", json!({"spaceId": "WORK"})).await;
     assert_eq!(listed["value"]["sheets"], json!([]), "{listed}");
     let listed = call(
         "sheet_list",
-        json!({"projectId": "WORK", "includeArchived": true}),
+        json!({"spaceId": "WORK", "includeArchived": true}),
     )
     .await;
     assert_eq!(
@@ -394,7 +394,7 @@ async fn clears_inserts_row_keys_renames_and_retries_hold_up() {
     let made = call(
         "sheet_create",
         json!({
-            "projectId": "EDGE",
+            "spaceId": "EDGE",
             "name": "Log",
             "cells": [
                 {"cell": "A1", "input": "ID"},
@@ -413,13 +413,13 @@ async fn clears_inserts_row_keys_renames_and_retries_hold_up() {
     // A clear is a change: an edit read before it is refused.
     let cleared = call(
         "sheet_update",
-        json!({"projectId": "EDGE", "sheet": "Log", "cells": [{"cell": "C2", "input": "", "ifRevision": read_at}], "clientRequestId": "edge-2"}),
+        json!({"spaceId": "EDGE", "sheet": "Log", "cells": [{"cell": "C2", "input": "", "ifRevision": read_at}], "clientRequestId": "edge-2"}),
     )
     .await;
     assert_eq!(cleared["outcome"], "ok", "{cleared}");
     let stale = call(
         "sheet_update",
-        json!({"projectId": "EDGE", "sheet": "Log", "cells": [{"cell": "C2", "input": "back", "ifRevision": read_at}], "clientRequestId": "edge-3"}),
+        json!({"spaceId": "EDGE", "sheet": "Log", "cells": [{"cell": "C2", "input": "back", "ifRevision": read_at}], "clientRequestId": "edge-3"}),
     )
     .await;
     assert_eq!(stale["outcome"], "conflict", "{stale}");
@@ -427,14 +427,14 @@ async fn clears_inserts_row_keys_renames_and_retries_hold_up() {
     // A row inserted far below in the same write doesn't hide a newer B2.
     let newer = call(
         "sheet_update",
-        json!({"projectId": "EDGE", "sheet": "Log", "cells": [{"cell": "B2", "input": "second"}], "clientRequestId": "edge-4"}),
+        json!({"spaceId": "EDGE", "sheet": "Log", "cells": [{"cell": "B2", "input": "second"}], "clientRequestId": "edge-4"}),
     )
     .await;
     assert_eq!(newer["outcome"], "ok", "{newer}");
     let hidden = call(
         "sheet_update",
         json!({
-            "projectId": "EDGE",
+            "spaceId": "EDGE",
             "sheet": "Log",
             "tabs": [{"tab": "Sheet1", "insertRowsAt": 100, "count": 1}],
             "cells": [{"cell": "B2", "input": "stale", "ifRevision": read_at}],
@@ -448,7 +448,7 @@ async fn clears_inserts_row_keys_renames_and_retries_hold_up() {
     let keyed = call(
         "sheet_update",
         json!({
-            "projectId": "EDGE",
+            "spaceId": "EDGE",
             "sheet": "Log",
             "cells": [{"cell": "A3", "input": "2"}, {"cell": "B3", "input": "by cell"}],
             "rows": [
@@ -463,7 +463,7 @@ async fn clears_inserts_row_keys_renames_and_retries_hold_up() {
     assert_eq!(keyed["outcome"], "ok", "{keyed}");
     let read = call(
         "sheet_get",
-        json!({"projectId": "EDGE", "sheet": "Log", "range": "A1:B6"}),
+        json!({"spaceId": "EDGE", "sheet": "Log", "range": "A1:B6"}),
     )
     .await;
     assert_eq!(value_at(&read, "B2"), json!("by key"));
@@ -476,7 +476,7 @@ async fn clears_inserts_row_keys_renames_and_retries_hold_up() {
     let tabs = call(
         "sheet_update",
         json!({
-            "projectId": "EDGE",
+            "spaceId": "EDGE",
             "sheet": "Log",
             "tabs": [{"add": "B", "columnWidths": {"A": 180}}, {"add": "C"}],
             "clientRequestId": "edge-7",
@@ -487,7 +487,7 @@ async fn clears_inserts_row_keys_renames_and_retries_hold_up() {
     let renamed = call(
         "sheet_update",
         json!({
-            "projectId": "EDGE",
+            "spaceId": "EDGE",
             "sheet": "Log",
             "tabs": [{"tab": "C", "rename": "D"}, {"tab": "B", "rename": "C"}, {"tab": "Sheet1", "rename": "B"}],
             "clientRequestId": "edge-8",
@@ -515,7 +515,7 @@ async fn clears_inserts_row_keys_renames_and_retries_hold_up() {
     let reordered = call(
         "sheet_update",
         json!({
-            "projectId": "EDGE",
+            "spaceId": "EDGE",
             "sheet": "Log",
             "tabs": [{"tab": "D", "position": 2}, {"tab": "B", "remove": true}],
             "clientRequestId": "edge-8b",
@@ -558,7 +558,7 @@ async fn sheet_cell_writes_do_not_wait_for_the_project_lock() {
         &codex,
         &session,
         "sheet_create",
-        json!({"projectId": "WORK", "name": "Plan", "cells": [{"cell": "A1", "input": "1"}], "clientRequestId": "plan-1"}),
+        json!({"spaceId": "WORK", "name": "Plan", "cells": [{"cell": "A1", "input": "1"}], "clientRequestId": "plan-1"}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
@@ -578,7 +578,7 @@ async fn sheet_cell_writes_do_not_wait_for_the_project_lock() {
             &codex,
             &session,
             "sheet_update",
-            json!({"projectId": "WORK", "sheet": "Plan", "cells": [{"cell": "A2", "input": "=A1*2"}], "clientRequestId": "plan-2"}),
+            json!({"spaceId": "WORK", "sheet": "Plan", "cells": [{"cell": "A2", "input": "=A1*2"}], "clientRequestId": "plan-2"}),
         ),
     )
     .await
@@ -607,7 +607,7 @@ async fn any_revision_comes_back_as_a_new_one() {
     let made = call(
         "sheet_create",
         json!({
-            "projectId": "HIST",
+            "spaceId": "HIST",
             "name": "Counter",
             "cells": [{"cell": "A1", "input": "0"}, {"cell": "B1", "input": "=A1*2"}],
             "clientRequestId": "hist-0",
@@ -684,11 +684,7 @@ async fn any_revision_comes_back_as_a_new_one() {
     .await;
     assert_eq!(restored["outcome"], "ok", "{restored}");
     assert_eq!(restored["value"]["version"], now + 1, "{restored}");
-    let read = call(
-        "sheet_get",
-        json!({"projectId": "HIST", "sheet": "Counter"}),
-    )
-    .await;
+    let read = call("sheet_get", json!({"spaceId": "HIST", "sheet": "Counter"})).await;
     assert_eq!(value_at(&read, "A1"), json!(12.0), "{read}");
     assert_eq!(
         value_at(&read, "B1"),
@@ -698,7 +694,7 @@ async fn any_revision_comes_back_as_a_new_one() {
     assert_eq!(value_at(&read, "A2"), Value::Null, "{read}");
     let tabs = call(
         "sheet_get",
-        json!({"projectId": "HIST", "sheet": "Counter", "tab": "Notes"}),
+        json!({"spaceId": "HIST", "sheet": "Counter", "tab": "Notes"}),
     )
     .await;
     assert_ne!(tabs["outcome"], "ok", "the tab added later is gone: {tabs}");
@@ -710,11 +706,7 @@ async fn any_revision_comes_back_as_a_new_one() {
     )
     .await;
     assert_eq!(back["outcome"], "ok", "{back}");
-    let read = call(
-        "sheet_get",
-        json!({"projectId": "HIST", "sheet": "Counter"}),
-    )
-    .await;
+    let read = call("sheet_get", json!({"spaceId": "HIST", "sheet": "Counter"})).await;
     assert_eq!(value_at(&read, "A2"), json!(40.0), "{read}");
     let listed = call("history_list", json!({"thing": sheet, "limit": 3})).await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -742,7 +734,7 @@ async fn a_named_range_moves_with_its_rows_and_feeds_a_dashboard_tile() {
     let made = call(
         "sheet_create",
         json!({
-            "projectId": "SRC",
+            "spaceId": "SRC",
             "name": "Spend",
             "tabs": [{"add": "Costs"}],
             "cells": [
@@ -829,7 +821,7 @@ async fn a_named_range_moves_with_its_rows_and_feeds_a_dashboard_tile() {
     let moved = call(
         "sheet_update",
         json!({
-            "projectId": "SRC",
+            "spaceId": "SRC",
             "sheet": sheet,
             "tabs": [{"tab": "Costs", "insertRowsAt": 1, "count": 1}],
             "cells": [{"tab": "Costs", "cell": "A1", "input": "Spend this month"}],
@@ -840,7 +832,7 @@ async fn a_named_range_moves_with_its_rows_and_feeds_a_dashboard_tile() {
     assert_eq!(moved["outcome"], "ok", "{moved}");
     let read = call(
         "sheet_get",
-        json!({"projectId": "SRC", "sheet": sheet, "range": "TOTALS"}),
+        json!({"spaceId": "SRC", "sheet": sheet, "range": "TOTALS"}),
     )
     .await;
     assert_eq!(read["value"]["tab"], "Costs", "{read}");
@@ -852,7 +844,7 @@ async fn a_named_range_moves_with_its_rows_and_feeds_a_dashboard_tile() {
     let changed = call(
         "sheet_update",
         json!({
-            "projectId": "SRC",
+            "spaceId": "SRC",
             "sheet": sheet,
             "cells": [{"tab": "Costs", "cell": "B4", "input": "90"}],
             "clientRequestId": "spend-3",
@@ -875,7 +867,7 @@ async fn a_named_range_moves_with_its_rows_and_feeds_a_dashboard_tile() {
     let gone = call(
         "sheet_update",
         json!({
-            "projectId": "SRC",
+            "spaceId": "SRC",
             "sheet": sheet,
             "tabs": [{"tab": "Costs", "deleteRowsAt": 2, "count": 4}],
             "clientRequestId": "spend-4",
@@ -919,7 +911,7 @@ async fn a_strict_rule_refuses_what_breaks_it_and_names_the_rule() {
     let made = call(
         "sheet_create",
         json!({
-            "projectId": "VAL",
+            "spaceId": "VAL",
             "name": "Tracker",
             "tabs": [{"add": "Work"}],
             "cells": [
@@ -942,7 +934,7 @@ async fn a_strict_rule_refuses_what_breaks_it_and_names_the_rule() {
 
     let maybe = call(
         "sheet_update",
-        json!({"projectId": "VAL", "sheet": sheet, "cells": [{"tab": "Work", "cell": "B2", "input": "Maybe"}], "clientRequestId": "maybe"}),
+        json!({"spaceId": "VAL", "sheet": sheet, "cells": [{"tab": "Work", "cell": "B2", "input": "Maybe"}], "clientRequestId": "maybe"}),
     )
     .await;
     assert_eq!(maybe["outcome"], "invalid_request", "{maybe}");
@@ -953,7 +945,7 @@ async fn a_strict_rule_refuses_what_breaks_it_and_names_the_rule() {
     );
     let by_row = call(
         "sheet_update",
-        json!({"projectId": "VAL", "sheet": sheet, "rows": [{"tab": "Work", "keyColumn": "Task", "values": {"Task": "Paint", "Done": "Later"}}],
+        json!({"spaceId": "VAL", "sheet": sheet, "rows": [{"tab": "Work", "keyColumn": "Task", "values": {"Task": "Paint", "Done": "Later"}}],
                "clientRequestId": "later"}),
     )
     .await;
@@ -961,7 +953,7 @@ async fn a_strict_rule_refuses_what_breaks_it_and_names_the_rule() {
 
     let fine = call(
         "sheet_update",
-        json!({"projectId": "VAL", "sheet": sheet, "cells": [
+        json!({"spaceId": "VAL", "sheet": sheet, "cells": [
             {"tab": "Work", "cell": "B2", "input": "yes"},
             {"tab": "Work", "cell": "C2", "input": "9"},
         ], "clientRequestId": "fine"}),
@@ -974,13 +966,13 @@ async fn a_strict_rule_refuses_what_breaks_it_and_names_the_rule() {
 
     let inserted = call(
         "sheet_update",
-        json!({"projectId": "VAL", "sheet": sheet, "tabs": [{"tab": "Work", "insertRowsAt": 1, "count": 2}], "clientRequestId": "insert"}),
+        json!({"spaceId": "VAL", "sheet": sheet, "tabs": [{"tab": "Work", "insertRowsAt": 1, "count": 2}], "clientRequestId": "insert"}),
     )
     .await;
     assert_eq!(inserted["outcome"], "ok", "{inserted}");
     let read = call(
         "sheet_get",
-        json!({"projectId": "VAL", "sheet": sheet, "tab": "Work"}),
+        json!({"spaceId": "VAL", "sheet": sheet, "tab": "Work"}),
     )
     .await;
     assert_eq!(read["outcome"], "ok", "{read}");
@@ -995,7 +987,7 @@ async fn a_strict_rule_refuses_what_breaks_it_and_names_the_rule() {
     assert_eq!(tab["validations"][1]["range"], "C4:C52", "{tab}");
     let moved = call(
         "sheet_update",
-        json!({"projectId": "VAL", "sheet": sheet, "cells": [{"tab": "Work", "cell": "B4", "input": "Maybe"}], "clientRequestId": "maybe-2"}),
+        json!({"spaceId": "VAL", "sheet": sheet, "cells": [{"tab": "Work", "cell": "B4", "input": "Maybe"}], "clientRequestId": "maybe-2"}),
     )
     .await;
     assert_eq!(
@@ -1006,7 +998,7 @@ async fn a_strict_rule_refuses_what_breaks_it_and_names_the_rule() {
     // checked.
     let written_otherwise = call(
         "sheet_update",
-        json!({"projectId": "VAL", "sheet": sheet, "cells": [{"tab": "Work", "cell": "D4", "input": "6.0"}], "clientRequestId": "six"}),
+        json!({"spaceId": "VAL", "sheet": sheet, "cells": [{"tab": "Work", "cell": "D4", "input": "6.0"}], "clientRequestId": "six"}),
     )
     .await;
     assert_eq!(
@@ -1018,7 +1010,7 @@ async fn a_strict_rule_refuses_what_breaks_it_and_names_the_rule() {
     // after it: they don't move with it.
     let both = call(
         "sheet_update",
-        json!({"projectId": "VAL", "sheet": sheet,
+        json!({"spaceId": "VAL", "sheet": sheet,
                "tabs": [{"tab": "Work", "insertRowsAt": 1, "count": 1}],
                "validations": [{"tab": "Work", "rules": [{"range": "A2:A10", "allow": "number"}]}],
                "clientRequestId": "insert-and-rules"}),
@@ -1027,7 +1019,7 @@ async fn a_strict_rule_refuses_what_breaks_it_and_names_the_rule() {
     assert_eq!(both["outcome"], "ok", "{both}");
     let read = call(
         "sheet_get",
-        json!({"projectId": "VAL", "sheet": sheet, "tab": "Work"}),
+        json!({"spaceId": "VAL", "sheet": sheet, "tab": "Work"}),
     )
     .await;
     let tab = read["value"]["tabs"]
@@ -1060,7 +1052,7 @@ async fn a_chart_over_a_named_range_follows_its_cells() {
     let made = call(
         "sheet_create",
         json!({
-            "projectId": "CHART",
+            "spaceId": "CHART",
             "name": "Costs",
             "cells": [
                 {"cell": "A1", "input": "Item"}, {"cell": "B1", "input": "Cost"},
@@ -1118,14 +1110,14 @@ async fn a_chart_over_a_named_range_follows_its_cells() {
     // A cell changes, and rows go in above: the chart reads the range where it is.
     let changed = call(
         "sheet_update",
-        json!({"projectId": "CHART", "sheet": sheet, "cells": [{"cell": "B3", "input": "450"}],
+        json!({"spaceId": "CHART", "sheet": sheet, "cells": [{"cell": "B3", "input": "450"}],
                "clientRequestId": "costs-2"}),
     )
     .await;
     assert_eq!(changed["outcome"], "ok", "{changed}");
     let moved = call(
         "sheet_update",
-        json!({"projectId": "CHART", "sheet": sheet,
+        json!({"spaceId": "CHART", "sheet": sheet,
                "tabs": [{"tab": "Sheet1", "insertRowsAt": 1, "count": 2}], "clientRequestId": "costs-3"}),
     )
     .await;
@@ -1175,7 +1167,7 @@ async fn a_sheet_write_is_undone_in_a_step() {
     };
     let made = call(
         "sheet_create",
-        json!({"projectId": "UNDO", "name": "Budget",
+        json!({"spaceId": "UNDO", "name": "Budget",
                "cells": [{"cell": "A1", "input": "1"}, {"cell": "B1", "input": "=A1*2"}],
                "clientRequestId": "undo-0"}),
     )
@@ -1185,7 +1177,7 @@ async fn a_sheet_write_is_undone_in_a_step() {
     let write = |cells: Value, key: &'static str| {
         call(
             "sheet_update",
-            json!({"projectId": "UNDO", "sheet": "Budget", "cells": cells, "clientRequestId": key}),
+            json!({"spaceId": "UNDO", "sheet": "Budget", "cells": cells, "clientRequestId": key}),
         )
     };
     let three = write(
@@ -1223,7 +1215,7 @@ async fn a_sheet_write_is_undone_in_a_step() {
     .await;
     assert_eq!(undo["outcome"], "ok", "{undo}");
     assert_eq!(undo["value"]["skipped"], json!(["Sheet1!C1"]), "{undo}");
-    let read = call("sheet_get", json!({"projectId": "UNDO", "sheet": "Budget"})).await;
+    let read = call("sheet_get", json!({"spaceId": "UNDO", "sheet": "Budget"})).await;
     assert_eq!(value_at(&read, "A1"), json!(1.0), "{read}");
     assert_eq!(value_at(&read, "B1"), json!(2.0), "{read}");
     assert_eq!(value_at(&read, "A2"), Value::Null, "{read}");
@@ -1241,13 +1233,13 @@ async fn a_sheet_write_is_undone_in_a_step() {
     )
     .await;
     assert_eq!(redo["outcome"], "ok", "{redo}");
-    let read = call("sheet_get", json!({"projectId": "UNDO", "sheet": "Budget"})).await;
+    let read = call("sheet_get", json!({"spaceId": "UNDO", "sheet": "Budget"})).await;
     assert_eq!(value_at(&read, "A1"), json!(5.0), "{read}");
     assert_eq!(value_at(&read, "A2"), json!(7.0), "{read}");
 
     let moved = call(
         "sheet_update",
-        json!({"projectId": "UNDO", "sheet": "Budget",
+        json!({"spaceId": "UNDO", "sheet": "Budget",
                "tabs": [{"tab": "Sheet1", "insertRowsAt": 1, "count": 1}],
                "cells": [{"cell": "A1", "input": "top"}], "clientRequestId": "undo-3"}),
     )
@@ -1275,7 +1267,7 @@ async fn an_added_row_reports_its_own_row_not_a_formula_below_it() {
         &session,
         "sheet_create",
         json!({
-            "projectId": "ROW",
+            "spaceId": "ROW",
             "name": "Log",
             "tabs": [{"add": "Work"}, {"add": "Totals"}],
             "cells": [

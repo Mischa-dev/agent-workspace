@@ -128,7 +128,7 @@ async fn pages_sheets_and_boards_reach_rules_and_webhooks_that_may_see_them() {
     let page = ok(
         call(
             "page_create",
-            json!({"projectId": "WORK", "title": "Roadmap", "body": "Secret plans."}),
+            json!({"spaceId": "WORK", "title": "Roadmap", "body": "Secret plans."}),
         )
         .await,
         "page",
@@ -141,7 +141,7 @@ async fn pages_sheets_and_boards_reach_rules_and_webhooks_that_may_see_them() {
     let other = ok(
         call(
             "page_create",
-            json!({"projectId": "WORK", "title": "Notes", "body": "Other text."}),
+            json!({"spaceId": "WORK", "title": "Notes", "body": "Other text."}),
         )
         .await,
         "other page",
@@ -154,7 +154,7 @@ async fn pages_sheets_and_boards_reach_rules_and_webhooks_that_may_see_them() {
     let sheet = ok(
         call(
             "sheet_create",
-            json!({"projectId": "WORK", "name": "Budget",
+            json!({"spaceId": "WORK", "name": "Budget",
                    "cells": [{"cell": "A1", "input": "Rent"}], "clientRequestId": "k35-sheet"}),
         )
         .await,
@@ -164,7 +164,7 @@ async fn pages_sheets_and_boards_reach_rules_and_webhooks_that_may_see_them() {
     let board = ok(
         call(
             "whiteboard_create",
-            json!({"projectId": "WORK", "title": "Flow"}),
+            json!({"spaceId": "WORK", "title": "Flow"}),
         )
         .await,
         "board",
@@ -179,7 +179,7 @@ async fn pages_sheets_and_boards_reach_rules_and_webhooks_that_may_see_them() {
     // the owner and for the outsider.
     let refused = call(
         "automation_create",
-        json!({"projectId": "WORK", "name": "Refused",
+        json!({"spaceId": "WORK", "name": "Refused",
                "trigger": {"kind": "page_changed", "pageId": page_id},
                "conditions": {"filters": {"priority": "high"}},
                "actions": [{"kind": "notify", "recipients": "owner", "message": "x"}]}),
@@ -203,7 +203,7 @@ async fn pages_sheets_and_boards_reach_rules_and_webhooks_that_may_see_them() {
         ok(
             call(
                 "automation_create",
-                json!({"projectId": "WORK", "name": "Watch",
+                json!({"spaceId": "WORK", "name": "Watch",
                        "trigger": trigger,
                        "actions": [{"kind": "notify", "recipients": "owner", "message": message}]}),
             )
@@ -257,7 +257,7 @@ async fn pages_sheets_and_boards_reach_rules_and_webhooks_that_may_see_them() {
     ok(
         call(
             "sheet_update",
-            json!({"projectId": "WORK", "sheet": "Budget",
+            json!({"spaceId": "WORK", "sheet": "Budget",
                    "cells": [{"cell": "B1", "input": "1200"}], "clientRequestId": "k35-sheet-2"}),
         )
         .await,
@@ -429,7 +429,7 @@ async fn comments_and_proposals_reach_rules_and_sheet_cells_are_found() {
     let page = ok(
         call(
             "page_create",
-            json!({"projectId": "WORK", "title": "Roadmap", "body": "Plans."}),
+            json!({"spaceId": "WORK", "title": "Roadmap", "body": "Plans."}),
         )
         .await,
         "page",
@@ -442,7 +442,7 @@ async fn comments_and_proposals_reach_rules_and_sheet_cells_are_found() {
     ok(
         call(
             "sheet_create",
-            json!({"projectId": "WORK", "name": "Budget",
+            json!({"spaceId": "WORK", "name": "Budget",
                    "cells": [{"cell": "A1", "input": "Quetzalcoatl"}], "clientRequestId": "c128-sheet"}),
         )
         .await,
@@ -450,7 +450,7 @@ async fn comments_and_proposals_reach_rules_and_sheet_cells_are_found() {
     );
     let refused = call(
         "automation_create",
-        json!({"projectId": "WORK", "name": "Odd",
+        json!({"spaceId": "WORK", "name": "Odd",
                "trigger": {"kind": "comment_posted", "thingKind": "dashboard"},
                "actions": [{"kind": "notify", "recipients": "owner", "message": "x"}]}),
     )
@@ -470,7 +470,7 @@ async fn comments_and_proposals_reach_rules_and_sheet_cells_are_found() {
         ok(
             call(
                 "automation_create",
-                json!({"projectId": "WORK", "name": "Watch",
+                json!({"spaceId": "WORK", "name": "Watch",
                        "trigger": trigger,
                        "actions": [{"kind": "notify", "recipients": "owner", "message": message}]}),
             )

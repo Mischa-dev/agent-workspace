@@ -753,7 +753,7 @@ async fn defining_fields_follows_the_workflow_permission_and_values_follow_task_
         &alex_app,
         &session,
         "field_list",
-        json!({"projectId": "WORK"}),
+        json!({"spaceId": "WORK"}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -763,7 +763,7 @@ async fn defining_fields_follows_the_workflow_permission_and_values_follow_task_
         &alex_app,
         &session,
         "field_create",
-        json!({"projectId": "WORK", "name": "Through the app", "type": "text"}),
+        json!({"spaceId": "WORK", "name": "Through the app", "type": "text"}),
     )
     .await;
     assert_ne!(refused["outcome"], "ok", "{refused}");
@@ -1180,7 +1180,7 @@ async fn bulk_tools_set_fields_on_every_task_or_none() {
         ),
         ("Points", json!({"type": "number"})),
     ] {
-        let mut arguments = json!({"projectId": "WORK", "name": name});
+        let mut arguments = json!({"spaceId": "WORK", "name": name});
         for (key, value) in extra.as_object().expect("extra") {
             arguments[key] = value.clone();
         }
@@ -1488,7 +1488,7 @@ async fn fields_are_renamed_and_reordered() {
         &codex,
         &session,
         "field_update",
-        json!({"projectId": "WORK", "field": "Beta", "name": "Second", "position": 1}),
+        json!({"spaceId": "WORK", "field": "Beta", "name": "Second", "position": 1}),
     )
     .await;
     assert_eq!(renamed["outcome"], "ok", "{renamed}");
@@ -1498,7 +1498,7 @@ async fn fields_are_renamed_and_reordered() {
         &codex,
         &session,
         "field_list",
-        json!({"projectId": "WORK"}),
+        json!({"spaceId": "WORK"}),
     )
     .await;
     let agent_names = listed_by_agent["value"]["fields"]
@@ -1569,7 +1569,7 @@ async fn bulk_field_changes_hold_task_by_task() {
         ("N3", json!({"type": "text"})),
         ("N4", json!({"type": "text"})),
     ] {
-        let mut arguments = json!({"projectId": "WORK", "name": name});
+        let mut arguments = json!({"spaceId": "WORK", "name": name});
         for (key, value) in extra.as_object().expect("extra") {
             arguments[key] = value.clone();
         }
@@ -1836,7 +1836,7 @@ async fn field_tools_and_bulk_arguments_refuse_without_the_role() {
             &codex,
             &session,
             "field_create",
-            json!({"projectId": "WORK", "name": name, "type": "text"}),
+            json!({"spaceId": "WORK", "name": name, "type": "text"}),
         )
         .await;
         assert_eq!(written["outcome"], "ok", "{written}");
@@ -1846,7 +1846,7 @@ async fn field_tools_and_bulk_arguments_refuse_without_the_role() {
         &codex,
         &session,
         "task_create_many",
-        json!({"projectId": "WORK", "clientRequestId": "roles-make", "tasks": [{"title": "One"}]}),
+        json!({"spaceId": "WORK", "clientRequestId": "roles-make", "tasks": [{"title": "One"}]}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -1915,7 +1915,7 @@ async fn field_tools_and_bulk_arguments_refuse_without_the_role() {
         &vic_token,
         &vic_session,
         "task_update_many",
-        json!({"projectId": "WORK", "taskIds": ["WORK-1"], "fields": {"Risk": "High"},
+        json!({"spaceId": "WORK", "taskIds": ["WORK-1"], "fields": {"Risk": "High"},
                "clientRequestId": "roles-viewer-update"}),
     )
     .await;
@@ -1925,7 +1925,7 @@ async fn field_tools_and_bulk_arguments_refuse_without_the_role() {
         &vic_token,
         &vic_session,
         "task_create_many",
-        json!({"projectId": "WORK", "clientRequestId": "roles-viewer-make",
+        json!({"spaceId": "WORK", "clientRequestId": "roles-viewer-make",
                "tasks": [{"title": "Two", "fields": {"Risk": "High"}}]}),
     )
     .await;
@@ -1955,7 +1955,7 @@ async fn every_field_type_normalises_filters_sorts_and_groups() {
     let created = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Contacts",
             "fields": [
                 {"name": "Notes", "type": "long_text"},
@@ -1984,7 +1984,7 @@ async fn every_field_type_normalises_filters_sorts_and_groups() {
     // A status field made without options starts with three, by category.
     let described = call(
         "collection_get",
-        json!({"projectId": "WORK", "collection": "Contacts"}),
+        json!({"spaceId": "WORK", "collection": "Contacts"}),
     )
     .await;
     let pipeline = described["value"]["fields"]
@@ -2012,7 +2012,7 @@ async fn every_field_type_normalises_filters_sorts_and_groups() {
     let write = |records: Value, key: &'static str| {
         call(
             "record_create_many",
-            json!({"projectId": "WORK", "collection": "Contacts", "records": records, "clientRequestId": key}),
+            json!({"spaceId": "WORK", "collection": "Contacts", "records": records, "clientRequestId": key}),
         )
     };
     let written = write(
@@ -2035,7 +2035,7 @@ async fn every_field_type_normalises_filters_sorts_and_groups() {
     // written, and the system fields from the record itself.
     let all = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Contacts", "sort": [{"field": "Ref", "direction": "asc"}]}),
+        json!({"spaceId": "WORK", "collection": "Contacts", "sort": [{"field": "Ref", "direction": "asc"}]}),
     )
     .await;
     assert_eq!(all["outcome"], "ok", "{all}");
@@ -2121,7 +2121,7 @@ async fn every_field_type_normalises_filters_sorts_and_groups() {
     ] {
         let page = call(
             "record_list",
-            json!({"projectId": "WORK", "collection": "Contacts", "filters": [filter],
+            json!({"spaceId": "WORK", "collection": "Contacts", "filters": [filter],
                    "sort": [{"field": "Ref", "direction": "asc"}]}),
         )
         .await;
@@ -2151,7 +2151,7 @@ async fn every_field_type_normalises_filters_sorts_and_groups() {
     ] {
         let page = call(
             "record_list",
-            json!({"projectId": "WORK", "collection": "Contacts", "sort": [sort]}),
+            json!({"spaceId": "WORK", "collection": "Contacts", "sort": [sort]}),
         )
         .await;
         assert_eq!(titles(&page), expected, "{sort}: {page}");
@@ -2221,7 +2221,7 @@ async fn every_field_type_normalises_filters_sorts_and_groups() {
     .to_vec();
     let by_tags = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Contacts", "groupBy": "Tags"}),
+        json!({"spaceId": "WORK", "collection": "Contacts", "groupBy": "Tags"}),
     )
     .await;
     assert_eq!(
@@ -2263,7 +2263,7 @@ async fn every_field_type_normalises_filters_sorts_and_groups() {
     );
     let by_maker = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Contacts", "groupBy": "Maker"}),
+        json!({"spaceId": "WORK", "collection": "Contacts", "groupBy": "Maker"}),
     )
     .await;
     assert_eq!(

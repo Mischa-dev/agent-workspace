@@ -280,7 +280,7 @@ async fn a_record_lists_where_it_is_linked_from() {
         &codex,
         &session,
         "collection_create",
-        json!({"projectId": "WORK", "name": "Playtest notes", "fields": [{"name": "Notes", "type": "text"}]}),
+        json!({"spaceId": "WORK", "name": "Playtest notes", "fields": [{"name": "Notes", "type": "text"}]}),
     )
     .await;
     assert_eq!(created["outcome"], "ok", "{created}");
@@ -290,7 +290,7 @@ async fn a_record_lists_where_it_is_linked_from() {
         &session,
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Playtest notes",
             "records": [{"title": "Checkpoint skipped"}],
             "clientRequestId": "awd112-record",

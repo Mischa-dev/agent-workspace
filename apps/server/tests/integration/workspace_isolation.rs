@@ -4125,7 +4125,7 @@ async fn check_realtime(
         &b.app_token,
         &b_session,
         "task_create",
-        json!({"projectId": "WORK", "title": format!("Live task {}", b.marker), "clientRequestId": "live-task"}),
+        json!({"spaceId": "WORK", "title": format!("Live task {}", b.marker), "clientRequestId": "live-task"}),
     )
     .await;
     assert!(succeeded(&structured(&created)["outcome"]), "{created}");

@@ -592,7 +592,7 @@ async fn apps_and_agents_do_only_what_their_role_and_limit_allow_everywhere() {
         &bea_app,
         &session,
         "task_create",
-        json!({"projectId": work, "title": "Made by the app"}),
+        json!({"spaceId": work, "title": "Made by the app"}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -699,7 +699,7 @@ async fn apps_and_agents_do_only_what_their_role_and_limit_allow_everywhere() {
         &bea_app,
         &session,
         "task_create",
-        json!({"projectId": work, "title": "Allowed again"}),
+        json!({"spaceId": work, "title": "Allowed again"}),
     )
     .await;
     assert_ne!(made["outcome"], "permission_denied", "{made}");
@@ -745,7 +745,7 @@ async fn apps_and_agents_do_only_what_their_role_and_limit_allow_everywhere() {
         &mara_token,
         &mara_session,
         "task_create",
-        json!({"projectId": work, "title": "Made by Mara"}),
+        json!({"spaceId": work, "title": "Made by Mara"}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -800,7 +800,7 @@ async fn apps_and_agents_do_only_what_their_role_and_limit_allow_everywhere() {
         &mara_token,
         &mara_session,
         "space_overview_get",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(opened["value"]["tasks"]["next"], json!([]), "{opened}");
@@ -1026,7 +1026,7 @@ async fn creating_from_a_template_needs_create_tasks_in_that_project() {
         &tom_token,
         &session,
         "task_from_template",
-        json!({"projectId": alpha, "template": "Weekly"}),
+        json!({"spaceId": alpha, "template": "Weekly"}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -1035,7 +1035,7 @@ async fn creating_from_a_template_needs_create_tasks_in_that_project() {
         &tom_token,
         &session,
         "task_from_template",
-        json!({"projectId": beta, "template": "Weekly"}),
+        json!({"spaceId": beta, "template": "Weekly"}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -1763,7 +1763,7 @@ async fn reads_naming_tasks_or_repositories_follow_the_role_and_limit() {
         titles.sort();
         titles
     };
-    let both = json!({"projectIds": [work, other]});
+    let both = json!({"spaceIds": [work, other]});
     let found = tool(app, &bea_app, &session, "task_list", both.clone()).await;
     assert_eq!(titles(&found), ["Hidden plan", "Visible plan"], "{found}");
     let later = tool(app, &bea_app, &session, "later_list", json!({})).await;
@@ -1775,7 +1775,7 @@ async fn reads_naming_tasks_or_repositories_follow_the_role_and_limit() {
         &bea_app,
         &session,
         "space_overview_get",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(listed(&overview, "repositories").len(), 1, "{overview}");
@@ -1877,7 +1877,7 @@ async fn reads_naming_tasks_or_repositories_follow_the_role_and_limit() {
         &bea_app,
         &session,
         "space_overview_get",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(overview["outcome"], "ok", "{overview}");
@@ -3313,7 +3313,7 @@ async fn a_browser_rule_run_through_an_app_keeps_to_the_apps_limit() {
         &bea_app,
         &session,
         "automation_run_start",
-        json!({"projectId": work, "ruleId": rule_id, "taskId": task}),
+        json!({"spaceId": work, "ruleId": rule_id, "taskId": task}),
     )
     .await;
     assert_eq!(ran["outcome"], "ok", "{ran}");
@@ -4382,7 +4382,7 @@ async fn ai_suggestions_need_see_tasks() {
         &bea_app,
         &session,
         "ai_suggestions_list",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_ne!(listed["outcome"], "ok", "{listed}");
@@ -4395,7 +4395,7 @@ async fn ai_suggestions_need_see_tasks() {
         &bea_app,
         &session,
         "ai_suggestion_decide",
-        json!({"projectId": work, "suggestionId": suggestion, "decision": "dismiss"}),
+        json!({"spaceId": work, "suggestionId": suggestion, "decision": "dismiss"}),
     )
     .await;
     assert_ne!(decided["outcome"], "ok", "{decided}");
@@ -4418,7 +4418,7 @@ async fn ai_suggestions_need_see_tasks() {
         &bea_app,
         &session,
         "ai_suggestions_list",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(
@@ -4430,7 +4430,7 @@ async fn ai_suggestions_need_see_tasks() {
         &bea_app,
         &session,
         "ai_suggestion_decide",
-        json!({"projectId": work, "suggestionId": suggestion, "decision": "dismiss"}),
+        json!({"spaceId": work, "suggestionId": suggestion, "decision": "dismiss"}),
     )
     .await;
     assert_eq!(decided["outcome"], "ok", "{decided}");
@@ -4629,7 +4629,7 @@ async fn board_links_show_task_titles_only_where_tasks_are_seen() {
         "whiteboard_create",
         json!({
             "title": "Plan board",
-            "projectId": work,
+            "spaceId": work,
             "linkTo": {"targetKind": "task", "targetId": task.to_string()},
         }),
     )
@@ -4756,7 +4756,7 @@ async fn github_imports_follow_see_code() {
         &owner_app,
         &owner_session,
         "task_import",
-        json!({"projectId": work, "importId": import}),
+        json!({"spaceId": work, "importId": import}),
     )
     .await;
     assert!(
@@ -4800,7 +4800,7 @@ async fn github_imports_follow_see_code() {
         &bea_app,
         &session,
         "task_import",
-        json!({"projectId": work, "importId": import}),
+        json!({"spaceId": work, "importId": import}),
     )
     .await;
     assert_eq!(read["outcome"], "ok", "{read}");
@@ -4821,7 +4821,7 @@ async fn github_imports_follow_see_code() {
         &bea_app,
         &session,
         "task_import",
-        json!({"projectId": work, "importId": import, "commit": true}),
+        json!({"spaceId": work, "importId": import, "commit": true}),
     )
     .await;
     assert_eq!(commit["outcome"], "not_found", "{commit}");
@@ -4934,7 +4934,7 @@ async fn github_imports_follow_see_code() {
         &cal_app,
         &cal_session,
         "task_import",
-        json!({"projectId": work, "source": "github", "repositoryId": repository.to_string()}),
+        json!({"spaceId": work, "source": "github", "repositoryId": repository.to_string()}),
     )
     .await;
     assert_ne!(refused["outcome"], "ok", "{refused}");
@@ -4943,7 +4943,7 @@ async fn github_imports_follow_see_code() {
         &cal_app,
         &cal_session,
         "task_import",
-        json!({"projectId": work, "importId": import}),
+        json!({"spaceId": work, "importId": import}),
     )
     .await;
     assert_eq!(through_app["outcome"], "ok", "{through_app}");
@@ -5274,7 +5274,7 @@ async fn moving_a_task_needs_its_contents_and_code_to_be_seen() {
         &bea_app,
         &session,
         "task_move",
-        json!({"taskId": hidden.to_string(), "toProjectId": dest}),
+        json!({"taskId": hidden.to_string(), "toSpaceId": dest}),
     )
     .await;
     assert_ne!(refused["outcome"], "ok", "{refused}");
@@ -5294,7 +5294,7 @@ async fn moving_a_task_needs_its_contents_and_code_to_be_seen() {
         &bea_app,
         &session,
         "task_move",
-        json!({"taskId": moved.to_string(), "toProjectId": dest}),
+        json!({"taskId": moved.to_string(), "toSpaceId": dest}),
     )
     .await;
     assert_eq!(done["outcome"], "ok", "{done}");
@@ -5313,7 +5313,7 @@ async fn moving_a_task_needs_its_contents_and_code_to_be_seen() {
         &owner_app,
         &owner_session,
         "task_move",
-        json!({"taskId": named.to_string(), "toProjectId": dest}),
+        json!({"taskId": named.to_string(), "toSpaceId": dest}),
     )
     .await;
     assert_eq!(done["outcome"], "ok", "{done}");

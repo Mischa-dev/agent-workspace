@@ -870,7 +870,7 @@ async fn a_connected_module_runs_its_operations_and_sends_in_its_events() {
         &world,
         "desk",
         "automation_create",
-        json!({"projectId": work, "name": "Builds",
+        json!({"spaceId": work, "name": "Builds",
                "trigger": {"kind": "module_event", "eventType": "acme.build.finished"},
                "actions": [{"kind": "notify", "recipients": "owner", "message": "A build finished"}]}),
     )

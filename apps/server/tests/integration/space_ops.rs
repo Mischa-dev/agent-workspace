@@ -381,7 +381,7 @@ async fn personal_space_is_private() {
         &rook.token,
         &rook.session,
         "page_create",
-        json!({"projectId": "me", "title": "Scratch", "body": "The wombatword plan."}),
+        json!({"spaceId": "me", "title": "Scratch", "body": "The wombatword plan."}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");

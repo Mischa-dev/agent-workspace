@@ -186,9 +186,9 @@ async fn only_owners_change_projects_and_archived_ones_come_back() {
     assert_eq!(archived["value"]["archived"], true);
     let listed = tool(app, &codex, &session, "space_list", json!({})).await;
     assert!(
-        !listed["value"]["projects"]
+        !listed["value"]["spaces"]
             .as_array()
-            .expect("projects")
+            .expect("spaces")
             .iter()
             .any(|project| project["id"] == old.as_str()),
         "{listed}"
@@ -202,9 +202,9 @@ async fn only_owners_change_projects_and_archived_ones_come_back() {
     )
     .await;
     assert!(
-        with_archived["value"]["projects"]
+        with_archived["value"]["spaces"]
             .as_array()
-            .expect("projects")
+            .expect("spaces")
             .iter()
             .any(|project| project["id"] == old.as_str() && project["archived"] == true),
         "{with_archived}"
@@ -231,9 +231,9 @@ async fn only_owners_change_projects_and_archived_ones_come_back() {
     assert_eq!(restored["value"]["archived"], false);
     let listed = tool(app, &codex, &session, "space_list", json!({})).await;
     assert!(
-        listed["value"]["projects"]
+        listed["value"]["spaces"]
             .as_array()
-            .expect("projects")
+            .expect("spaces")
             .iter()
             .any(|project| project["id"] == old.as_str()),
         "{listed}"

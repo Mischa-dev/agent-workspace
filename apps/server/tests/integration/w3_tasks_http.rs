@@ -1372,9 +1372,9 @@ async fn every_status_change_says_what_changed() {
     };
     let mut tasks = Vec::new();
     for title in ["Dragged", "Marked ready", "Updated", "Blocked"] {
-        let created = call("task_create", json!({"projectId": work, "title": title})).await;
+        let created = call("task_create", json!({"spaceId": work, "title": title})).await;
         tasks.push(
-            created["value"]["workItemId"]
+            created["value"]["taskId"]
                 .as_str()
                 .unwrap_or_else(|| panic!("task: {created}"))
                 .parse::<Uuid>()
@@ -1464,7 +1464,7 @@ async fn every_status_change_says_what_changed() {
     // Marked ready for review, and the same through task_update.
     let ready = call(
         "task_update",
-        json!({"workItemId": tasks[1], "expectedVersion": version(tasks[1]).await, "clientRequestId": "p12-ready", "readyForReview": true }),
+        json!({"taskId": tasks[1], "expectedVersion": version(tasks[1]).await, "clientRequestId": "p12-ready", "readyForReview": true }),
     )
     .await;
     assert_eq!(ready["outcome"], "ok", "{ready}");
@@ -1476,7 +1476,7 @@ async fn every_status_change_says_what_changed() {
     assert_eq!(updated["outcome"], "ok", "{updated}");
     let blocked = call(
         "task_update",
-        json!({"workItemId": tasks[3], "expectedVersion": version(tasks[3]).await, "blockedReason": "Waiting on the design", "clientRequestId": "p12-blocked"}),
+        json!({"taskId": tasks[3], "expectedVersion": version(tasks[3]).await, "blockedReason": "Waiting on the design", "clientRequestId": "p12-blocked"}),
     )
     .await;
     assert_eq!(blocked["outcome"], "ok", "{blocked}");

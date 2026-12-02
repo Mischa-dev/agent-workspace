@@ -349,7 +349,7 @@ async fn an_exchanged_token_keeps_its_secrets_scope_and_reach() {
     };
     let opens = |space: &str| json!({"spaceId": space});
     let writes =
-        |key: &str| json!({"projectId": work, "title": "From a token", "clientRequestId": key});
+        |key: &str| json!({"spaceId": work, "title": "From a token", "clientRequestId": key});
 
     let read_only = token_of(
         "lena-read",

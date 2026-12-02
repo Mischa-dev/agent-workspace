@@ -56,7 +56,7 @@ async fn a_person_and_an_agent_share_one_claim_and_its_handoff() {
         &codex,
         &codex_session,
         "task_create",
-        json!({"projectId": "CLM", "title": "Shared work"}),
+        json!({"spaceId": "CLM", "title": "Shared work"}),
     )
     .await;
     assert_eq!(created["value"]["key"], "CLM-1", "{created}");
@@ -179,7 +179,7 @@ async fn planning_tools_fill_the_gaps_agents_hit() {
     };
     let milestone = call(
         "milestone_create",
-        json!({"projectId": "PLN", "name": "Beta"}),
+        json!({"spaceId": "PLN", "name": "Beta"}),
     )
     .await;
     ok(&milestone);
@@ -207,7 +207,7 @@ async fn planning_tools_fill_the_gaps_agents_hit() {
         .collect::<Vec<_>>();
     let created = call(
         "task_create_many",
-        json!({"projectId": "PLN", "tasks": tasks, "createMissingLabels": true,
+        json!({"spaceId": "PLN", "tasks": tasks, "createMissingLabels": true,
                "clientRequestId": "k2-14-plan"}),
     )
     .await;
@@ -235,7 +235,7 @@ async fn planning_tools_fill_the_gaps_agents_hit() {
     let more = call(
         "task_create_many",
         json!({
-            "projectId": "PLN",
+            "spaceId": "PLN",
             "tasks": (0..31).map(|index| json!({"title": format!("Loose {index}")})).collect::<Vec<_>>(),
             "clientRequestId": "k2-14-loose",
         }),
@@ -299,7 +299,7 @@ async fn planning_tools_fill_the_gaps_agents_hit() {
     );
     let listed = call(
         "task_list",
-        json!({"projectId": "PLN", "query": first, "limit": 5}),
+        json!({"spaceId": "PLN", "query": first, "limit": 5}),
     )
     .await;
     let row = &ok(&listed)["tasks"][0];
@@ -322,7 +322,7 @@ async fn planning_tools_fill_the_gaps_agents_hit() {
     // The graph narrows to a label, keeps what links to it, and names keys.
     let graph = call(
         "dependency_graph_get",
-        json!({"projectId": "PLN", "label": "graph"}),
+        json!({"spaceId": "PLN", "label": "graph"}),
     )
     .await;
     let graph = ok(&graph);
@@ -353,7 +353,7 @@ async fn planning_tools_fill_the_gaps_agents_hit() {
     // And to a parent's subtasks.
     let family = call(
         "task_create_many",
-        json!({"projectId": "PLN", "tasks": [
+        json!({"spaceId": "PLN", "tasks": [
             {"ref": "parent", "title": "Parent"},
             {"ref": "a", "parentRef": "parent", "title": "Child a"},
             {"ref": "b", "parentRef": "parent", "title": "Child b", "blockedByRefs": ["a"]},
@@ -366,7 +366,7 @@ async fn planning_tools_fill_the_gaps_agents_hit() {
         .to_owned();
     let graph = call(
         "dependency_graph_get",
-        json!({"projectId": "PLN", "parentId": parent}),
+        json!({"spaceId": "PLN", "parentId": parent}),
     )
     .await;
     let titles = ok(&graph)["nodes"]
@@ -378,7 +378,7 @@ async fn planning_tools_fill_the_gaps_agents_hit() {
     assert_eq!(titles, ["Child a", "Child b"]);
     let unknown = call(
         "dependency_graph_get",
-        json!({"projectId": "PLN", "label": "No such label"}),
+        json!({"spaceId": "PLN", "label": "No such label"}),
     )
     .await;
     assert_eq!(unknown["outcome"], "not_found", "{unknown}");
@@ -410,7 +410,7 @@ async fn a_plan_import_updates_the_tasks_a_space_already_has() {
     for title in ["Write the parser", "Old name"] {
         let created = call(
             "task_create",
-            json!({"projectId": "IMP", "title": title, "acceptanceCriteria": ["Parses headings"]}),
+            json!({"spaceId": "IMP", "title": title, "acceptanceCriteria": ["Parses headings"]}),
         )
         .await;
         ok(&created);
@@ -427,7 +427,7 @@ async fn a_plan_import_updates_the_tasks_a_space_already_has() {
     });
     let started = call(
         "plan_import",
-        json!({"projectId": "IMP", "title": "Launch plan", "plan": plan.to_string()}),
+        json!({"spaceId": "IMP", "title": "Launch plan", "plan": plan.to_string()}),
     )
     .await;
     let started = ok(&started);
@@ -444,7 +444,7 @@ async fn a_plan_import_updates_the_tasks_a_space_already_has() {
     let committed = call(
         "plan_import",
         json!({
-            "projectId": "IMP",
+            "spaceId": "IMP",
             "importId": import,
             "commit": true,
             "expectedVersion": started["plan"]["version"],

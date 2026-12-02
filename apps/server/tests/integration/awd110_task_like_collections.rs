@@ -34,19 +34,19 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     // collection made to act like a task reads its tasks.
     let made = call(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Chores", "actsLikeTask": true}),
+        json!({"spaceId": "WORK", "name": "Chores", "actsLikeTask": true}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
     let chore = call(
         "task_create",
-        json!({"projectId": "WORK", "collection": "Chores", "title": "Water the plants", "clientRequestId": "chore"}),
+        json!({"spaceId": "WORK", "collection": "Chores", "title": "Water the plants", "clientRequestId": "chore"}),
     )
     .await;
     assert_eq!(chore["outcome"], "ok", "{chore}");
     let chores = call(
         "record_list",
-        json!({"projectId": "WORK", "collection": "Chores"}),
+        json!({"spaceId": "WORK", "collection": "Chores"}),
     )
     .await;
     assert_eq!(chores["value"]["total"], 1, "{chores}");
@@ -88,7 +88,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     // records' own.
     let plain = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Plain task", "clientRequestId": "plain"}),
+        json!({"spaceId": "WORK", "title": "Plain task", "clientRequestId": "plain"}),
     )
     .await;
     assert_eq!(plain["outcome"], "ok", "{plain}");
@@ -96,7 +96,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     let made = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Bugs",
             "fields": [{"name": "Severity", "type": "single_choice", "options": [{"name": "High"}, {"name": "Low"}]}],
         }),
@@ -106,7 +106,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     let written = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Bugs",
             "records": [
                 {"title": "Crash on save", "fields": {"Severity": "High"}},
@@ -121,13 +121,13 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     // A collection with its own "Status" can't switch on until it's renamed.
     let clash = call(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Clash", "fields": [{"name": "Status", "type": "text"}]}),
+        json!({"spaceId": "WORK", "name": "Clash", "fields": [{"name": "Status", "type": "text"}]}),
     )
     .await;
     assert_eq!(clash["outcome"], "ok", "{clash}");
     let refused = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Clash", "actsLikeTask": true}),
+        json!({"spaceId": "WORK", "collection": "Clash", "actsLikeTask": true}),
     )
     .await;
     assert_eq!(refused["outcome"], "conflict", "{refused}");
@@ -136,7 +136,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     // project's sequence and its values.
     let switched = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Bugs", "actsLikeTask": true}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "actsLikeTask": true}),
     )
     .await;
     assert_eq!(switched["outcome"], "ok", "{switched}");
@@ -185,7 +185,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     let reported = call(
         "task_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Bugs",
             "title": "Login loops",
             "fields": {"Severity": "Low"},
@@ -216,7 +216,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     // A plain task has no Severity.
     let plain_severity = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Nope", "fields": {"Severity": "Low"}, "clientRequestId": "nope"}),
+        json!({"spaceId": "WORK", "title": "Nope", "fields": {"Severity": "Low"}, "clientRequestId": "nope"}),
     )
     .await;
     assert_eq!(
@@ -225,7 +225,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     );
     let nowhere = call(
         "task_create",
-        json!({"projectId": "WORK", "collection": "Clash", "title": "Nope", "clientRequestId": "nowhere"}),
+        json!({"spaceId": "WORK", "collection": "Clash", "title": "Nope", "clientRequestId": "nowhere"}),
     )
     .await;
     assert_eq!(nowhere["outcome"], "invalid_request", "{nowhere}");
@@ -236,7 +236,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
         async move {
             let found = call(
                 "task_list",
-                json!({"projectId": "WORK", "collection": collection}),
+                json!({"spaceId": "WORK", "collection": collection}),
             )
             .await;
             assert_eq!(found["outcome"], "ok", "{found}");
@@ -303,21 +303,21 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     // field another collection has is refused.
     let many = call(
         "task_update_many",
-        json!({"projectId": "WORK", "taskIds": [crash.to_string(), loops.to_string()],
+        json!({"spaceId": "WORK", "taskIds": [crash.to_string(), loops.to_string()],
                "fields": {"Severity": "High"}, "clientRequestId": "many"}),
     )
     .await;
     assert_eq!(many["outcome"], "ok", "{many}");
     let mixed = call(
         "task_update_many",
-        json!({"projectId": "WORK", "taskIds": [crash.to_string(), "WORK-2"],
+        json!({"spaceId": "WORK", "taskIds": [crash.to_string(), "WORK-2"],
                "fields": {"Severity": "Low"}, "clientRequestId": "mixed"}),
     )
     .await;
     assert_eq!(mixed["code"], "rejected", "{mixed}");
 
     // project_open lists the collection.
-    let project = call("space_overview_get", json!({"projectId": "WORK"})).await;
+    let project = call("space_overview_get", json!({"spaceId": "WORK"})).await;
     assert_eq!(
         project["value"]["taskCollections"],
         json!(["Chores", "Bugs"]),
@@ -327,7 +327,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     // A record written there is a task, made through the task rules (T1.11).
     let direct = call(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Bugs", "records": [{"title": "Written as a record"}], "clientRequestId": "as-record"}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "records": [{"title": "Written as a record"}], "clientRequestId": "as-record"}),
     )
     .await;
     assert_eq!(direct["outcome"], "ok", "{direct}");
@@ -359,7 +359,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     assert_eq!(claimed["outcome"], "ok", "{claimed}");
     let off = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Bugs", "actsLikeTask": false}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "actsLikeTask": false}),
     )
     .await;
     assert_eq!(off["outcome"], "conflict", "{off}");
@@ -373,7 +373,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     // Switched off, its tasks are hidden and its records are plain records.
     let off = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Bugs", "actsLikeTask": false}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "actsLikeTask": false}),
     )
     .await;
     assert_eq!(off["outcome"], "ok", "{off}");
@@ -384,7 +384,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
             .await
             .expect("visible");
     assert_eq!(visible, 0, "Bugs' tasks are hidden");
-    let all = call("task_list", json!({"projectId": "WORK"})).await;
+    let all = call("task_list", json!({"spaceId": "WORK"})).await;
     assert!(
         all["value"]["tasks"]
             .as_array()
@@ -401,7 +401,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
             .expect("version");
     let renamed = call(
         "record_update_many",
-        json!({"projectId": "WORK", "collection": "Bugs", "clientRequestId": "bugs-off-1",
+        json!({"spaceId": "WORK", "collection": "Bugs", "clientRequestId": "bugs-off-1",
                "records": [{"record": crash.to_string(), "title": "Crash on save, again",
                             "expectedVersion": version},
                            {"title": "Added while off"}]}),
@@ -413,7 +413,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     // and the record added meanwhile gets a task and a new key.
     let on = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Bugs", "actsLikeTask": true}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "actsLikeTask": true}),
     )
     .await;
     assert_eq!(on["outcome"], "ok", "{on}");
@@ -453,20 +453,20 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     let (kept, kept_name, _) = others[1];
     let unknown = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Bugs", "taskStatuses": ["Nope"]}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "taskStatuses": ["Nope"]}),
     )
     .await;
     assert_eq!(unknown["outcome"], "invalid_request", "{unknown}");
     let outside = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Bugs",
+        json!({"spaceId": "WORK", "collection": "Bugs",
                "taskStatuses": [kept_name], "startStatus": start_name}),
     )
     .await;
     assert_eq!(outside["outcome"], "conflict", "{outside}");
     let narrowed = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Bugs",
+        json!({"spaceId": "WORK", "collection": "Bugs",
                "taskStatuses": [start_name, kept_name], "startStatus": start_name}),
     )
     .await;
@@ -482,7 +482,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     assert_eq!(own_start, Some(*start));
     let started = call(
         "task_create",
-        json!({"projectId": "WORK", "collection": "Bugs", "title": "Starts in its own status",
+        json!({"spaceId": "WORK", "collection": "Bugs", "title": "Starts in its own status",
                "clientRequestId": "own-start"}),
     )
     .await;
@@ -500,7 +500,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
         .expect("default");
     let not_used = call(
         "task_create",
-        json!({"projectId": "WORK", "collection": "Bugs", "title": "Wrong status",
+        json!({"spaceId": "WORK", "collection": "Bugs", "title": "Wrong status",
                "status": default_status.1, "clientRequestId": "wrong-status"}),
     )
     .await;
@@ -516,7 +516,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     assert_eq!(moved["outcome"], "invalid_request", "{moved}");
     let plain_task = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Plain default", "clientRequestId": "plain-default"}),
+        json!({"spaceId": "WORK", "title": "Plain default", "clientRequestId": "plain-default"}),
     )
     .await;
     assert_eq!(plain_task["outcome"], "ok", "{plain_task}");
@@ -530,7 +530,7 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     // [] uses them all again.
     let widened = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Bugs", "taskStatuses": [], "startStatus": ""}),
+        json!({"spaceId": "WORK", "collection": "Bugs", "taskStatuses": [], "startStatus": ""}),
     )
     .await;
     assert_eq!(widened["outcome"], "ok", "{widened}");

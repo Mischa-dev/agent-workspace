@@ -1146,7 +1146,7 @@ async fn a_host_runs_each_start_once_however_often_it_is_offered() {
         &token,
         &session,
         "space_overview_get",
-        json!({"projectId": elsewhere}),
+        json!({"spaceId": elsewhere}),
     )
     .await;
     assert_ne!(opened["outcome"], "ok", "{opened}");

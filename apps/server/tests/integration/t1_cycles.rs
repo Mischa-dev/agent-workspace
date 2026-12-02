@@ -64,7 +64,7 @@ async fn a_cycle_closes_rolls_unfinished_work_over_and_counts_its_days() {
     {
         let created = call(
             "task_create",
-            json!({"projectId": "WORK", "title": format!("Cycle work {index}"),
+            json!({"spaceId": "WORK", "title": format!("Cycle work {index}"),
                    "status": status, "clientRequestId": format!("cycle-{index}")}),
         )
         .await;

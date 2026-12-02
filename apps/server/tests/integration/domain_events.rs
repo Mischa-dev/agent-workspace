@@ -98,7 +98,7 @@ async fn a_task_made_any_way_is_one_task_created_by_its_maker() {
             &world.app,
             Call::Tool {
                 name: "task_create",
-                arguments: json!({"projectId": project, "title": "From an agent", "clientRequestId": "agent-1"}),
+                arguments: json!({"spaceId": project, "title": "From an agent", "clientRequestId": "agent-1"}),
             },
         )
         .await;
@@ -114,7 +114,7 @@ async fn a_task_made_any_way_is_one_task_created_by_its_maker() {
             &world.app,
             Call::Tool {
                 name: "task_create",
-                arguments: json!({"projectId": project, "title": "From an app", "clientRequestId": "app-1"}),
+                arguments: json!({"spaceId": project, "title": "From an app", "clientRequestId": "app-1"}),
             },
         )
         .await;
@@ -132,7 +132,7 @@ async fn a_task_made_any_way_is_one_task_created_by_its_maker() {
             Call::Tool {
                 name: "task_import",
                 arguments: json!({
-                    "projectId": project,
+                    "spaceId": project,
                     "source": "markdown",
                     "text": "- [ ] From an import\n",
                     "commit": true

@@ -86,7 +86,7 @@ async fn a_launch_to_a_runner_gives_it_a_run_its_reply_calls_move() {
     // A task launches in a thread of a channel its launcher can see.
     let channel = owner_call(
         "channel_create",
-        json!({"projectId": "WORK", "name": "general"}),
+        json!({"spaceId": "WORK", "name": "general"}),
     )
     .await;
     assert_eq!(channel["outcome"], "ok", "{channel}");
@@ -95,7 +95,7 @@ async fn a_launch_to_a_runner_gives_it_a_run_its_reply_calls_move() {
         async move {
             let made = call(
                 "task_create",
-                json!({"projectId": "WORK", "title": title, "clientRequestId": key}),
+                json!({"spaceId": "WORK", "title": title, "clientRequestId": key}),
             )
             .await;
             assert_eq!(made["outcome"], "ok", "{made}");
@@ -658,7 +658,7 @@ async fn every_route_gives_one_run_with_the_same_cause_and_title() {
 
     let channel = call(
         "channel_create",
-        json!({"projectId": "WORK", "name": "general"}),
+        json!({"spaceId": "WORK", "name": "general"}),
     )
     .await;
     assert_eq!(channel["outcome"], "ok", "{channel}");
@@ -670,7 +670,7 @@ async fn every_route_gives_one_run_with_the_same_cause_and_title() {
     ] {
         let made = call(
             "task_create",
-            json!({"projectId": "WORK", "title": format!("Changelog ({route})"),
+            json!({"spaceId": "WORK", "title": format!("Changelog ({route})"),
                    "clientRequestId": format!("task-{route}")}),
         )
         .await;

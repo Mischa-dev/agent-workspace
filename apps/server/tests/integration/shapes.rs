@@ -81,7 +81,7 @@ async fn friends_shows_only_chat_and_changing_shape_loses_nothing() {
     let channel = tool(
         &world,
         "channel_create",
-        json!({"projectId": "WORK", "name": "trips"}),
+        json!({"spaceId": "WORK", "name": "trips"}),
     )
     .await;
     let channel_id = channel["value"]["id"].as_str().expect("channel").to_owned();
@@ -95,21 +95,21 @@ async fn friends_shows_only_chat_and_changing_shape_loses_nothing() {
     let page = tool(
         &world,
         "page_create",
-        json!({"projectId": "WORK", "title": "Packing list", "body": "Socks."}),
+        json!({"spaceId": "WORK", "title": "Packing list", "body": "Socks."}),
     )
     .await;
     assert_eq!(page["outcome"], "ok", "{page}");
     let collection = tool(
         &world,
         "collection_create",
-        json!({"projectId": "WORK", "name": "Places", "fields": [{"name": "Why", "type": "text"}]}),
+        json!({"spaceId": "WORK", "name": "Places", "fields": [{"name": "Why", "type": "text"}]}),
     )
     .await;
     assert_eq!(collection["outcome"], "ok", "{collection}");
     let records = tool(
         &world,
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Places",
+        json!({"spaceId": "WORK", "collection": "Places",
                "records": [{"title": "Lisbon", "fields": {"Why": "the light"}}],
                "clientRequestId": "places"}),
     )

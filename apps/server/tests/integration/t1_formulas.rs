@@ -52,7 +52,7 @@ async fn formulas_filter_sort_survive_renames_and_show_errors() {
     let created = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Orders",
             "titleName": "Order",
             "fields": [
@@ -76,7 +76,7 @@ async fn formulas_filter_sort_survive_renames_and_show_errors() {
     let written = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Orders",
             "records": [
                 {"title": "Apples", "fields": {"Price": 10, "Qty": 2, "Stage": "Open"}},
@@ -158,7 +158,7 @@ async fn formulas_filter_sort_survive_renames_and_show_errors() {
     // Nobody writes a formula's value.
     let refused = call(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Orders", "records": [{"title": "Figs", "fields": {"Total": 3}}]}),
+        json!({"spaceId": "WORK", "collection": "Orders", "records": [{"title": "Figs", "fields": {"Total": 3}}]}),
     )
     .await;
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
@@ -166,13 +166,13 @@ async fn formulas_filter_sort_survive_renames_and_show_errors() {
     // Renaming a field it reads keeps it working, and shows the new name.
     let renamed = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Orders", "fields": [{"field": "Price", "name": "Cost"}]}),
+        json!({"spaceId": "WORK", "collection": "Orders", "fields": [{"field": "Price", "name": "Cost"}]}),
     )
     .await;
     assert_eq!(renamed["outcome"], "ok", "{renamed}");
     let changed = call(
         "record_update_many",
-        json!({"projectId": "WORK", "collection": "Orders", "records": [{"record": "#1", "fields": {"Cost": 11}}]}),
+        json!({"spaceId": "WORK", "collection": "Orders", "records": [{"record": "#1", "fields": {"Cost": 11}}]}),
     )
     .await;
     assert_eq!(changed["outcome"], "ok", "{changed}");
@@ -180,7 +180,7 @@ async fn formulas_filter_sort_survive_renames_and_show_errors() {
     assert_eq!(value_of(&after, "Apples", "Total"), json!(22));
     let described = call(
         "collection_get",
-        json!({"projectId": "WORK", "collection": "Orders"}),
+        json!({"spaceId": "WORK", "collection": "Orders"}),
     )
     .await;
     let total = described["value"]["definition"]["fields"]
@@ -200,7 +200,7 @@ async fn formulas_filter_sort_survive_renames_and_show_errors() {
     ] {
         let refused = call(
             "collection_update",
-            json!({"projectId": "WORK", "collection": "Orders", "fields": [{"name": "Broken", "type": "formula", "formula": formula}]}),
+            json!({"spaceId": "WORK", "collection": "Orders", "fields": [{"name": "Broken", "type": "formula", "formula": formula}]}),
         )
         .await;
         assert_eq!(refused["outcome"], "invalid_request", "{refused}");
@@ -209,7 +209,7 @@ async fn formulas_filter_sort_survive_renames_and_show_errors() {
     // A loop through other formulas is refused.
     let looped = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Orders", "fields": [{"field": "Total", "formula": "IF({Big}, 1, 0)"}]}),
+        json!({"spaceId": "WORK", "collection": "Orders", "fields": [{"field": "Total", "formula": "IF({Big}, 1, 0)"}]}),
     )
     .await;
     assert_eq!(looped["outcome"], "invalid_request", "{looped}");
@@ -219,7 +219,7 @@ async fn formulas_filter_sort_survive_renames_and_show_errors() {
     // brings the stored results up to date.
     let rewritten = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Orders", "fields": [{"field": "Total", "formula": "{Cost} + {Qty}"}]}),
+        json!({"spaceId": "WORK", "collection": "Orders", "fields": [{"field": "Total", "formula": "{Cost} + {Qty}"}]}),
     )
     .await;
     assert_eq!(rewritten["outcome"], "ok", "{rewritten}");
@@ -278,7 +278,7 @@ async fn formulas_filter_sort_survive_renames_and_show_errors() {
     // A new record gets it at once, with the write.
     let written = call(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Orders", "records": [{"title": "Kiwis", "fields": {"Qty": 4}}]}),
+        json!({"spaceId": "WORK", "collection": "Orders", "records": [{"title": "Kiwis", "fields": {"Qty": 4}}]}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");

@@ -3,11 +3,16 @@
 -- but their read mark in each of its conversations starts at the newest
 -- message, so their first briefing shows what happens from now on, not
 -- weeks of old news. A conversation they had already read keeps its mark.
+-- An import brings read marks of its own, and a membership that starts
+-- turned off reads nothing yet.
 
 CREATE FUNCTION membership_starts_read() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+    IF importing() OR NOT NEW.enabled THEN
+        RETURN NULL;
+    END IF;
     INSERT INTO conversation_read_states
         (project_id, workspace_id, conversation_id, actor_id, highest_seen_sequence)
     SELECT conversation.project_id, conversation.workspace_id, conversation.id,

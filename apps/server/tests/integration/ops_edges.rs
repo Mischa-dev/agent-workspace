@@ -674,7 +674,7 @@ async fn every_edge_runs_the_same_operation() {
         &session,
         json!({
             "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-            "params": { "name": "task_create", "arguments": { "projectId": space, "title": "Elsewhere" } }
+            "params": { "name": "task_create", "arguments": { "spaceId": space, "title": "Elsewhere" } }
         }),
     )
     .await;
@@ -695,7 +695,7 @@ async fn every_edge_runs_the_same_operation() {
         &session,
         json!({
             "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-            "params": { "name": "space_overview_get", "arguments": { "projectId": "EDG" } }
+            "params": { "name": "space_overview_get", "arguments": { "spaceId": "EDG" } }
         }),
     )
     .await;
@@ -711,7 +711,7 @@ async fn every_edge_runs_the_same_operation() {
         &session,
         json!({
             "jsonrpc": "2.0", "id": 7, "method": "tools/call",
-            "params": { "name": "space_overview_get", "arguments": { "projectId": "EDG" } }
+            "params": { "name": "space_overview_get", "arguments": { "spaceId": "EDG" } }
         }),
     )
     .await;
@@ -847,7 +847,7 @@ async fn a_retired_name_says_what_to_use_instead() {
             "jsonrpc": "2.0", "id": 9, "method": "tools/call",
             "params": {
                 "name": "page_write",
-                "arguments": { "projectId": space, "title": "Kept", "body": "Old" }
+                "arguments": { "spaceId": space, "title": "Kept", "body": "Old" }
             }
         }),
     )
@@ -913,7 +913,7 @@ async fn a_retired_name_says_what_to_use_instead() {
             "jsonrpc": "2.0", "id": 10, "method": "tools/call",
             "params": {
                 "name": "page_write",
-                "arguments": { "projectId": "me", "title": "Kept", "body": "Old" }
+                "arguments": { "spaceId": "me", "title": "Kept", "body": "Old" }
             }
         }),
     )

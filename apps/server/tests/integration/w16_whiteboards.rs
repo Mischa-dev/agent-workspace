@@ -1049,7 +1049,7 @@ async fn agents_put_images_on_boards_they_can_edit() {
         &token,
         &session,
         "whiteboard_create",
-        json!({"title": "Screens", "projectId": work, "operations": [
+        json!({"title": "Screens", "spaceId": work, "operations": [
             {"op": "add", "type": "image", "id": "shot", "dataBase64": png, "x": 10, "y": 20, "width": 64, "height": 64},
         ]}),
     )
@@ -1349,7 +1349,7 @@ async fn board_notes_become_tasks_and_a_page() {
         &token,
         &session,
         "whiteboard_create",
-        json!({"projectId": work, "title": "Retro"}),
+        json!({"spaceId": work, "title": "Retro"}),
     )
     .await;
     assert_eq!(board["outcome"], "ok", "{board}");
@@ -1507,7 +1507,7 @@ async fn board_changes_are_listed_and_undone() {
     };
     let created = call(
         "whiteboard_create",
-        json!({"projectId": work, "title": "Flow", "operations": [
+        json!({"spaceId": work, "title": "Flow", "operations": [
             {"op": "add", "type": "rectangle", "id": "plan", "text": "Plan"},
         ]}),
     )

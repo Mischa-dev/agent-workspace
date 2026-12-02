@@ -432,7 +432,7 @@ async fn removed_message_text_vanishes_everywhere() {
     assert_eq!(pinned["outcome"], "ok", "{pinned}");
     let task = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Rotate the key"}),
+        json!({"spaceId": "WORK", "title": "Rotate the key"}),
     )
     .await;
     assert_eq!(task["outcome"], "ok", "{task}");
@@ -729,7 +729,7 @@ async fn removed_message_text_vanishes_everywhere() {
             token,
             session,
             "conversation_list",
-            json!({"projectId": work}),
+            json!({"spaceId": work}),
         )
         .await;
         assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -884,7 +884,7 @@ async fn removed_message_text_vanishes_everywhere() {
     assert_eq!(pin_again["outcome"], "not_found", "{pin_again}");
     let second_task = call(
         "task_create",
-        json!({"projectId": "WORK", "title": "Audit the logs"}),
+        json!({"spaceId": "WORK", "title": "Audit the logs"}),
     )
     .await;
     assert_eq!(second_task["outcome"], "ok", "{second_task}");
@@ -1181,7 +1181,7 @@ async fn removed_message_text_vanishes_everywhere() {
             token,
             session,
             "conversation_list",
-            json!({"projectId": work, "query": own_secret}),
+            json!({"spaceId": work, "query": own_secret}),
         )
         .await;
         assert_eq!(listed["value"]["conversations"], json!([]), "{listed}");
@@ -1720,13 +1720,10 @@ async fn edits_keep_every_revision_and_projections_follow() {
         &codex,
         &session,
         "task_create",
-        json!({"projectId": "WORK", "title": "Zebracorn task"}),
+        json!({"spaceId": "WORK", "title": "Zebracorn task"}),
     )
     .await;
-    let task_id = task["value"]["workItemId"]
-        .as_str()
-        .expect("task")
-        .to_owned();
+    let task_id = task["value"]["taskId"].as_str().expect("task").to_owned();
     let general = create_channel(&setup, &work, "general").await;
     let message = say(
         &setup,

@@ -341,7 +341,7 @@ async fn only_people_who_manage_the_workspace_use_or_save_templates() {
         &agent_token,
         &agent_session,
         "workspace_template_save",
-        json!({"projectId": work, "name": "Mara's"}),
+        json!({"spaceId": work, "name": "Mara's"}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -429,7 +429,7 @@ async fn only_people_who_manage_the_workspace_use_or_save_templates() {
         &owner_app,
         &owner_session,
         "workspace_template_save",
-        json!({"projectId": work, "name": "Our way", "includeProject": true}),
+        json!({"spaceId": work, "name": "Our way", "includeProject": true}),
     )
     .await;
     assert_eq!(saved["outcome"], "ok", "{saved}");
@@ -472,7 +472,7 @@ async fn only_people_who_manage_the_workspace_use_or_save_templates() {
         &owner_app,
         &owner_session,
         "workspace_template_save",
-        json!({"projectId": work, "remove": "Our way"}),
+        json!({"spaceId": work, "remove": "Our way"}),
     )
     .await;
     assert_eq!(removed["value"]["done"], "removed", "{removed}");

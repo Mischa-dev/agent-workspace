@@ -1430,7 +1430,7 @@ async fn comment_writes_keep_to_what_the_writer_may_see() {
         &phone.token,
         &phone.session,
         "sheet_create",
-        json!({"projectId": work, "name": "Budget", "cells": [{"cell": "A1", "input": "Rent"}],
+        json!({"spaceId": work, "name": "Budget", "cells": [{"cell": "A1", "input": "Rent"}],
                "clientRequestId": "privacy-sheet"}),
     )
     .await;
@@ -1440,7 +1440,7 @@ async fn comment_writes_keep_to_what_the_writer_may_see() {
         &phone.token,
         &phone.session,
         "task_create",
-        json!({"projectId": "WORK", "title": format!("The {TASK} task"), "clientRequestId": "privacy-task"}),
+        json!({"spaceId": "WORK", "title": format!("The {TASK} task"), "clientRequestId": "privacy-task"}),
     )
     .await;
     let task = string_at(&task, "/value/workItemId");
@@ -1517,7 +1517,7 @@ async fn comment_writes_keep_to_what_the_writer_may_see() {
         &phone.token,
         &phone.session,
         "page_create",
-        json!({"projectId": work, "title": "Plan", "body": "Ship it."}),
+        json!({"spaceId": work, "title": "Plan", "body": "Ship it."}),
     )
     .await;
     assert_eq!(page["outcome"], "ok", "{page}");
@@ -1564,7 +1564,7 @@ async fn comment_writes_keep_to_what_the_writer_may_see() {
         &phone.token,
         &phone.session,
         "whiteboard_create",
-        json!({"projectId": work, "title": "Ideas"}),
+        json!({"spaceId": work, "title": "Ideas"}),
     )
     .await;
     assert_eq!(board["outcome"], "ok", "{board}");
@@ -2537,7 +2537,7 @@ async fn history_restore_needs_the_things_edit_permission() {
 
     let written = as_mara(
         "page_create",
-        json!({"projectId": "REST", "title": "Gate", "body": "Paint it red."}),
+        json!({"spaceId": "REST", "title": "Gate", "body": "Paint it red."}),
     )
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
@@ -2616,7 +2616,7 @@ async fn board_proposals_need_the_suggest_permission() {
             &mara.token,
             &mara.session,
             "whiteboard_create",
-            json!({"title": "Plan", "projectId": world.projects["DRAW"],
+            json!({"title": "Plan", "spaceId": world.projects["DRAW"],
                    "operations": [{"op": "add", "type": "rectangle", "id": "box", "text": "A"}],
                    "clientRequestId": "privacy-board"}),
         )
@@ -5590,7 +5590,7 @@ async fn triage_keeps_to_the_edit_and_workflow_permissions() {
     assert_eq!(enabled["outcome"], "ok", "{enabled}");
     let made = as_owner(
         "task_create",
-        json!({"projectId": "TRI", "title": "Arrived", "status": "Triage", "clientRequestId": "tri-1"}),
+        json!({"spaceId": "TRI", "title": "Arrived", "status": "Triage", "clientRequestId": "tri-1"}),
     )
     .await;
     let key = made["value"]["key"].as_str().expect("key").to_owned();
@@ -5890,13 +5890,13 @@ async fn record_changes_keep_to_roles_that_edit_records() {
     };
     let made = tool(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Accounts", "fields": [{"name": "Tier", "type": "text"}]}),
+        json!({"spaceId": "WORK", "name": "Accounts", "fields": [{"name": "Tier", "type": "text"}]}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
     let written = tool(
         "record_create_many",
-        json!({"projectId": "WORK", "collection": "Accounts", "clientRequestId": "acct",
+        json!({"spaceId": "WORK", "collection": "Accounts", "clientRequestId": "acct",
                "records": [{"title": "Globex", "fields": {"Tier": "gold"}}]}),
     )
     .await;
@@ -6231,7 +6231,7 @@ async fn a_private_channels_memory_stays_with_its_members() {
             &world.app,
             Call::Tool {
                 name: "record_list",
-                arguments: json!({ "projectId": "WORK", "collection": "Pages" }),
+                arguments: json!({ "spaceId": "WORK", "collection": "Pages" }),
             },
         )
         .await;

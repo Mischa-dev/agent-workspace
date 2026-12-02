@@ -153,50 +153,44 @@ async fn every_kind_keeps_its_row_in_step_and_converts_once() {
     let task = id_of(
         &call(
             "task_create",
-            json!({"projectId": "WORK", "title": "Fix the gate"}),
+            json!({"spaceId": "WORK", "title": "Fix the gate"}),
         )
         .await,
     );
     let subtask = id_of(
         &call(
             "task_create",
-            json!({"projectId": "WORK", "title": "Oil the hinge", "parentId": task}),
+            json!({"spaceId": "WORK", "title": "Oil the hinge", "parentId": task}),
         )
         .await,
     );
     let page = id_of(
         &call(
             "page_create",
-            json!({"projectId": "WORK", "title": "Gate notes", "body": "Hinges."}),
+            json!({"spaceId": "WORK", "title": "Gate notes", "body": "Hinges."}),
         )
         .await,
     );
     let decision = id_of(
-        &call("decision_record", json!({"projectId": "WORK", "title": "Paint it green", "clientRequestId": "k3-10-decision"})).await,
+        &call("decision_record", json!({"spaceId": "WORK", "title": "Paint it green", "clientRequestId": "k3-10-decision"})).await,
     );
     let board = id_of(
         &call(
             "whiteboard_create",
-            json!({"projectId": "WORK", "title": "Gate sketch"}),
+            json!({"spaceId": "WORK", "title": "Gate sketch"}),
         )
         .await,
     );
     let sheet = id_of(
-        &call("sheet_create", json!({"projectId": "WORK", "name": "Gate costs", "cells": [{"cell": "A1", "input": "Paint"}], "clientRequestId": "k3-10-sheet"})).await,
+        &call("sheet_create", json!({"spaceId": "WORK", "name": "Gate costs", "cells": [{"cell": "A1", "input": "Paint"}], "clientRequestId": "k3-10-sheet"})).await,
     );
     let collection = id_of(
-        &call("collection_create", json!({"projectId": "WORK", "name": "Suppliers", "fields": [{"name": "Notes", "type": "text"}]})).await,
+        &call("collection_create", json!({"spaceId": "WORK", "name": "Suppliers", "fields": [{"name": "Notes", "type": "text"}]})).await,
     );
     let record = id_of(
-        &call("record_create_many", json!({"projectId": "WORK", "collection": "Suppliers", "records": [{"title": "Hinge Co"}], "clientRequestId": "k3-10-record"})).await,
+        &call("record_create_many", json!({"spaceId": "WORK", "collection": "Suppliers", "records": [{"title": "Hinge Co"}], "clientRequestId": "k3-10-record"})).await,
     );
-    let channel = id_of(
-        &call(
-            "channel_create",
-            json!({"projectId": "WORK", "name": "gate"}),
-        )
-        .await,
-    );
+    let channel = id_of(&call("channel_create", json!({"spaceId": "WORK", "name": "gate"})).await);
     let said = call(
         "message_send",
         json!({"conversationId": channel, "text": "Who has the key?"}),
@@ -278,7 +272,7 @@ async fn every_kind_keeps_its_row_in_step_and_converts_once() {
     let sheet_version = row(pool, &sheet).await.version;
     call(
         "sheet_update",
-        json!({"projectId": "WORK", "sheet": sheet, "cells": [{"cell": "A2", "input": "Oil"}], "clientRequestId": "k3-10-sheet-2"}),
+        json!({"spaceId": "WORK", "sheet": sheet, "cells": [{"cell": "A2", "input": "Oil"}], "clientRequestId": "k3-10-sheet-2"}),
     )
     .await;
     assert!(row(pool, &sheet).await.version > sheet_version);
@@ -445,13 +439,7 @@ async fn messages_and_milestones_are_things_and_a_removed_message_is_a_tombstone
             result
         }
     };
-    let channel = id_of(
-        &call(
-            "channel_create",
-            json!({"projectId": "WORK", "name": "talk"}),
-        )
-        .await,
-    );
+    let channel = id_of(&call("channel_create", json!({"spaceId": "WORK", "name": "talk"})).await);
     let said = call(
         "message_send",
         json!({"conversationId": channel, "text": "the vault code is 1234"}),
@@ -477,7 +465,7 @@ async fn messages_and_milestones_are_things_and_a_removed_message_is_a_tombstone
 
     let milestone = call(
         "milestone_create",
-        json!({"projectId": "WORK", "name": "Spring"}),
+        json!({"spaceId": "WORK", "name": "Spring"}),
     )
     .await;
     let milestone = id_of(&milestone);

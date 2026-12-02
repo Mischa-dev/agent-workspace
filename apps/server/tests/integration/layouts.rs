@@ -386,7 +386,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_update",
-        json!({"projectId": work, "preset": "Simple to-do list"}),
+        json!({"spaceId": work, "preset": "Simple to-do list"}),
     )
     .await;
     assert_eq!(chosen["outcome"], "ok", "{chosen}");
@@ -396,7 +396,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_update",
-        json!({"projectId": work, "preset": "Spaceship"}),
+        json!({"spaceId": work, "preset": "Spaceship"}),
     )
     .await;
     assert_eq!(unknown["outcome"], "invalid_request", "{unknown}");
@@ -405,7 +405,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "space_overview_get",
-        json!({"projectId": work}),
+        json!({"spaceId": work}),
     )
     .await;
     assert_eq!(
@@ -426,7 +426,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &agent_token,
         &agent_session,
         "layout_update",
-        json!({"projectId": work, "preset": "Minimal"}),
+        json!({"spaceId": work, "preset": "Minimal"}),
     )
     .await;
     assert_eq!(refused["outcome"], "permission_denied", "{refused}");
@@ -441,7 +441,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &rook_token,
         &rook_session,
         "layout_update",
-        json!({"projectId": work, "preset": "Minimal"}),
+        json!({"spaceId": work, "preset": "Minimal"}),
     )
     .await;
     assert_eq!(as_member["outcome"], "permission_denied", "{as_member}");
@@ -458,7 +458,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &rook_token,
         &rook_session,
         "layout_update",
-        json!({"projectId": work, "preset": "Minimal"}),
+        json!({"spaceId": work, "preset": "Minimal"}),
     )
     .await;
     assert_eq!(as_admin["outcome"], "ok", "{as_admin}");
@@ -471,7 +471,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &rook_token,
         &rook_session,
         "layout_update",
-        json!({"projectId": work, "preset": "Minimal", "wholeWorkspace": true}),
+        json!({"spaceId": work, "preset": "Minimal", "wholeWorkspace": true}),
     )
     .await;
     assert_eq!(
@@ -483,7 +483,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_update",
-        json!({"projectId": work, "preset": "Software team", "wholeWorkspace": true}),
+        json!({"spaceId": work, "preset": "Software team", "wholeWorkspace": true}),
     )
     .await;
     assert_eq!(workspace_default["outcome"], "ok", "{workspace_default}");
@@ -494,7 +494,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_update",
-        json!({"projectId": work, "rules": [
+        json!({"spaceId": work, "rules": [
             {"role": "member", "preset": "Simple to-do list"},
             {"person": rook.to_string(), "preset": "Minimal"},
         ]}),
@@ -507,7 +507,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_update",
-        json!({"projectId": work, "preset": "Minimal", "rules": []}),
+        json!({"spaceId": work, "preset": "Minimal", "rules": []}),
     )
     .await;
     assert_eq!(mixed["outcome"], "invalid_request", "{mixed}");
@@ -516,7 +516,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_update",
-        json!({"projectId": work, "rules": [{"role": "member", "person": rook.to_string(), "preset": "Minimal"}]}),
+        json!({"spaceId": work, "rules": [{"role": "member", "person": rook.to_string(), "preset": "Minimal"}]}),
     )
     .await;
     assert_eq!(both["outcome"], "invalid_request", "{both}");
@@ -525,7 +525,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &agent_token,
         &agent_session,
         "layout_update",
-        json!({"projectId": work, "rules": []}),
+        json!({"spaceId": work, "rules": []}),
     )
     .await;
     assert_eq!(agent_rules["outcome"], "permission_denied", "{agent_rules}");
@@ -534,7 +534,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_update",
-        json!({"projectId": work, "rules": [{"role": "viewer", "preset": "Minimal"}]}),
+        json!({"spaceId": work, "rules": [{"role": "viewer", "preset": "Minimal"}]}),
     )
     .await;
     assert_eq!(cleared["value"]["rules"], 1, "{cleared}");
@@ -554,7 +554,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_preset_create",
-        json!({"projectId": work, "name": "Desk crew", "base": "Software team",
+        json!({"spaceId": work, "name": "Desk crew", "base": "Software team",
             "show": {"area.runs": false},
             "words": {"task": {"one": "chore", "many": "chores"}}}),
     )
@@ -568,7 +568,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_update",
-        json!({"projectId": work, "preset": "Desk crew"}),
+        json!({"spaceId": work, "preset": "Desk crew"}),
     )
     .await;
     assert_eq!(picked["outcome"], "ok", "{picked}");
@@ -577,7 +577,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_preset_create",
-        json!({"projectId": work, "name": "desk crew", "base": "Minimal"}),
+        json!({"spaceId": work, "name": "desk crew", "base": "Minimal"}),
     )
     .await;
     assert_eq!(taken["outcome"], "conflict", "{taken}");
@@ -586,7 +586,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_preset_update",
-        json!({"projectId": work, "preset": "Minimal", "name": "Mine"}),
+        json!({"spaceId": work, "preset": "Minimal", "name": "Mine"}),
     )
     .await;
     assert_eq!(builtin["outcome"], "invalid_request", "{builtin}");
@@ -595,7 +595,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_preset_update",
-        json!({"projectId": work, "preset": "Desk crew", "show": {"area.nothing": true}}),
+        json!({"spaceId": work, "preset": "Desk crew", "show": {"area.nothing": true}}),
     )
     .await;
     assert_eq!(bad_part["outcome"], "invalid_request", "{bad_part}");
@@ -604,7 +604,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_preset_update",
-        json!({"projectId": work, "preset": preset_id, "name": "Desk team",
+        json!({"spaceId": work, "preset": preset_id, "name": "Desk team",
             "words": {"page": {"one": "note", "many": "notes"}},
             "expectedVersion": saved["value"]["preset"]["version"]}),
     )
@@ -618,7 +618,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_preset_update",
-        json!({"projectId": work, "preset": "Desk team", "description": "Old",
+        json!({"spaceId": work, "preset": "Desk team", "description": "Old",
             "expectedVersion": saved["value"]["preset"]["version"]}),
     )
     .await;
@@ -628,7 +628,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &agent_token,
         &agent_session,
         "layout_preset_create",
-        json!({"projectId": work, "name": "Bots", "base": "Minimal"}),
+        json!({"spaceId": work, "name": "Bots", "base": "Minimal"}),
     )
     .await;
     assert_eq!(
@@ -640,7 +640,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_preset_update",
-        json!({"projectId": work, "preset": "Desk team", "remove": true}),
+        json!({"spaceId": work, "preset": "Desk team", "remove": true}),
     )
     .await;
     assert_eq!(removed["outcome"], "ok", "{removed}");
@@ -650,7 +650,7 @@ async fn owners_choose_layouts_for_roles_and_people_and_members_only_hide_more()
         &app_token,
         &session,
         "layout_preset_update",
-        json!({"projectId": work, "preset": preset_id, "remove": true}),
+        json!({"spaceId": work, "preset": preset_id, "remove": true}),
     )
     .await;
     assert_eq!(gone["outcome"], "not_found", "{gone}");

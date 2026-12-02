@@ -112,7 +112,7 @@ async fn pages_and_boards_start_from_templates() {
         &rook.session,
         "page_create",
         json!({
-            "projectId": work,
+            "spaceId": work,
             "fromTemplateId": "meeting-notes",
             "clientRequestId": "rook-notes",
         }),
@@ -173,7 +173,7 @@ async fn pages_and_boards_start_from_templates() {
         &rook.token,
         &rook.session,
         "whiteboard_create",
-        json!({"title": "Release flow", "projectId": work, "fromTemplateId": "flowchart"}),
+        json!({"title": "Release flow", "spaceId": work, "fromTemplateId": "flowchart"}),
     )
     .await;
     assert_eq!(board["outcome"], "ok", "{board}");

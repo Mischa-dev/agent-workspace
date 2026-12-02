@@ -123,11 +123,13 @@ async fn every_kind_of_agent_gets_a_first_step() {
             .op_in(app, world.organization, "task_create", input)
             .await;
         assert!(status.is_success(), "{made}");
-        keys.push((
-            made["key"].as_str().expect("key").to_owned(),
-            made["id"].as_str().expect("id").to_owned(),
-            made["version"].as_i64().expect("version"),
-        ));
+        let id = ["id", "workItemId", "taskId"]
+            .iter()
+            .find_map(|key| made[*key].as_str())
+            .unwrap_or_else(|| panic!("an id: {made}"))
+            .to_owned();
+        let version = made["version"].as_i64().unwrap_or(1);
+        keys.push((made["key"].as_str().expect("key").to_owned(), id, version));
     }
     let (assigned, blocked) = (&keys[0], &keys[1]);
     let (status, marked) = world
@@ -364,7 +366,7 @@ async fn agents_use_one_vocabulary() {
         "{done}"
     );
     let task = ok(app, rook, "task_get", json!({"taskId": key})).await;
-    assert_eq!(task["status"], "Done", "{task}");
+    assert_eq!(task["task"]["status"]["name"], "Done", "{task}");
 
     // A channel by its #name.
     ok(

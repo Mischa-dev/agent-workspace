@@ -78,7 +78,7 @@ async fn sheets_go_out_to_excel_and_csv_and_come_back() {
         &session,
         "sheet_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Costs",
             "import": {"csv": "Item,Cost\nRent,1200\nFood,300\nTotal,=SUM(B2:B3)\n"},
             "clientRequestId": "import-1",
@@ -95,7 +95,7 @@ async fn sheets_go_out_to_excel_and_csv_and_come_back() {
         &session,
         "sheet_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "sheet": "Costs",
             "import": {"csv": "a"},
             "clientRequestId": "import-2",
@@ -110,7 +110,7 @@ async fn sheets_go_out_to_excel_and_csv_and_come_back() {
         &session,
         "sheet_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Unseen",
             "import": {"fileId": Uuid::now_v7().to_string()},
             "clientRequestId": "import-3",
@@ -126,7 +126,7 @@ async fn sheets_go_out_to_excel_and_csv_and_come_back() {
         &session,
         "sheet_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "sheet": "Costs",
             "tabs": [{"add": "Summary"}],
             "cells": [{"tab": "Summary", "cell": "A1", "input": "=Sheet1!B4*2"}],
@@ -229,7 +229,7 @@ async fn formats_and_styles_stay_through_writes_files_and_history() {
     let made = call(
         "sheet_create",
         json!({
-            "projectId": "LOOK",
+            "spaceId": "LOOK",
             "name": "Rates",
             "cells": [
                 {"cell": "A1", "input": "Rate"},
@@ -246,7 +246,7 @@ async fn formats_and_styles_stay_through_writes_files_and_history() {
     let read_at = made["value"]["revision"].as_i64().expect("revision");
     let read = call(
         "sheet_get",
-        json!({"projectId": "LOOK", "sheet": "Rates", "range": "A2:B2"}),
+        json!({"spaceId": "LOOK", "sheet": "Rates", "range": "A2:B2"}),
     )
     .await;
     assert_eq!(read["value"]["cells"][0]["value"], json!(0.1), "{read}");
@@ -257,7 +257,7 @@ async fn formats_and_styles_stay_through_writes_files_and_history() {
     let formatted = call(
         "sheet_update",
         json!({
-            "projectId": "LOOK",
+            "spaceId": "LOOK",
             "sheet": "Rates",
             "formats": [
                 {"range": "A1:C1", "bold": true, "fill": "#ffeeaa", "align": "center"},
@@ -275,7 +275,7 @@ async fn formats_and_styles_stay_through_writes_files_and_history() {
     let bad = call(
         "sheet_update",
         json!({
-            "projectId": "LOOK",
+            "spaceId": "LOOK",
             "sheet": "Rates",
             "formats": [{"range": "A1", "fill": "yellow"}],
             "clientRequestId": "look-bad",
@@ -288,7 +288,7 @@ async fn formats_and_styles_stay_through_writes_files_and_history() {
     let typed = call(
         "sheet_update",
         json!({
-            "projectId": "LOOK",
+            "spaceId": "LOOK",
             "sheet": "Rates",
             "cells": [{"cell": "A2", "input": "0.25", "ifRevision": read_at}, {"cell": "B4", "input": "7"}],
             "clientRequestId": "look-2",
@@ -297,7 +297,7 @@ async fn formats_and_styles_stay_through_writes_files_and_history() {
     .await;
     assert_eq!(typed["outcome"], "ok", "{typed}");
     let now = typed["value"]["revision"].as_i64().expect("revision");
-    let read = call("sheet_get", json!({"projectId": "LOOK", "sheet": "Rates"})).await;
+    let read = call("sheet_get", json!({"spaceId": "LOOK", "sheet": "Rates"})).await;
     let cells = read["value"]["cells"].as_array().expect("cells");
     let line = |address: &str| {
         cells
@@ -350,7 +350,7 @@ async fn formats_and_styles_stay_through_writes_files_and_history() {
     )
     .await;
     assert_eq!(restored["outcome"], "ok", "{restored}");
-    let read = call("sheet_get", json!({"projectId": "LOOK", "sheet": "Rates"})).await;
+    let read = call("sheet_get", json!({"spaceId": "LOOK", "sheet": "Rates"})).await;
     let cells = read["value"]["cells"].as_array().expect("cells");
     let a1 = cells.iter().find(|cell| cell["cell"] == "A1").expect("A1");
     assert!(a1.get("style").is_none(), "{read}");
@@ -383,7 +383,7 @@ async fn sorting_finding_and_saved_views() {
     let made = call(
         "sheet_create",
         json!({
-            "projectId": "SORT",
+            "spaceId": "SORT",
             "name": "Team",
             "cells": [
                 {"cell": "A1", "input": "Name"}, {"cell": "B1", "input": "Score"},
@@ -403,13 +403,13 @@ async fn sorting_finding_and_saved_views() {
 
     let sorted = call(
         "sheet_update",
-        json!({"projectId": "SORT", "sheet": sheet, "sorts": [{"range": "A2:B5", "by": [{"column": "A"}]}]}),
+        json!({"spaceId": "SORT", "sheet": sheet, "sorts": [{"range": "A2:B5", "by": [{"column": "A"}]}]}),
     )
     .await;
     assert_eq!(sorted["outcome"], "ok", "{sorted}");
     let read = call(
         "sheet_get",
-        json!({"projectId": "SORT", "sheet": sheet, "range": "A1:D5"}),
+        json!({"spaceId": "SORT", "sheet": sheet, "range": "A1:D5"}),
     )
     .await;
     let at = |name: &str| {
@@ -512,7 +512,7 @@ async fn a_less_than_zero_rule_colours_the_right_cells() {
     let made = call(
         "sheet_create",
         json!({
-            "projectId": "RULE",
+            "spaceId": "RULE",
             "name": "Money",
             "cells": [
                 {"cell": "A1", "input": "Net"},
@@ -530,7 +530,7 @@ async fn a_less_than_zero_rule_colours_the_right_cells() {
 
     let bad = call(
         "sheet_update",
-        json!({"projectId": "RULE", "sheet": sheet, "conditionalFormats": [{"rules": [
+        json!({"spaceId": "RULE", "sheet": sheet, "conditionalFormats": [{"rules": [
             {"range": "A2:A9", "when": "lessThan", "value": 0, "style": {"color": "red"}}
         ]}]}),
     )
@@ -543,7 +543,7 @@ async fn a_less_than_zero_rule_colours_the_right_cells() {
 
     let ruled = call(
         "sheet_update",
-        json!({"projectId": "RULE", "sheet": sheet, "conditionalFormats": [{"rules": [
+        json!({"spaceId": "RULE", "sheet": sheet, "conditionalFormats": [{"rules": [
             {"range": "a2:a9", "when": "lessThan", "value": 0, "style": {"color": "#C62828"}}
         ]}]}),
     )
@@ -561,7 +561,7 @@ async fn a_less_than_zero_rule_colours_the_right_cells() {
                     .map(str::to_owned)
             })
     };
-    let read = call("sheet_get", json!({"projectId": "RULE", "sheet": sheet})).await;
+    let read = call("sheet_get", json!({"spaceId": "RULE", "sheet": sheet})).await;
     assert_eq!(red(&read, "A2"), None, "{read}");
     assert_eq!(red(&read, "A3").as_deref(), Some("#C62828"), "{read}");
     assert_eq!(red(&read, "A4").as_deref(), Some("#C62828"), "{read}");
@@ -573,11 +573,11 @@ async fn a_less_than_zero_rule_colours_the_right_cells() {
     // An edit: A2 goes to 20, so A4 is 10 and no longer red; A2 turns red at -1.
     let edited = call(
         "sheet_update",
-        json!({"projectId": "RULE", "sheet": sheet, "cells": [{"cell": "A2", "input": "20"}, {"cell": "A3", "input": "-1"}]}),
+        json!({"spaceId": "RULE", "sheet": sheet, "cells": [{"cell": "A2", "input": "20"}, {"cell": "A3", "input": "-1"}]}),
     )
     .await;
     assert_eq!(edited["outcome"], "ok", "{edited}");
-    let read = call("sheet_get", json!({"projectId": "RULE", "sheet": sheet})).await;
+    let read = call("sheet_get", json!({"spaceId": "RULE", "sheet": sheet})).await;
     assert_eq!(red(&read, "A2"), None, "{read}");
     assert_eq!(red(&read, "A3").as_deref(), Some("#C62828"), "{read}");
     assert_eq!(red(&read, "A4"), None, "{read}");
@@ -585,11 +585,11 @@ async fn a_less_than_zero_rule_colours_the_right_cells() {
     // A row inserted above moves the rule with its cells.
     let moved = call(
         "sheet_update",
-        json!({"projectId": "RULE", "sheet": sheet, "tabs": [{"tab": "Sheet1", "insertRowsAt": 1, "count": 1}]}),
+        json!({"spaceId": "RULE", "sheet": sheet, "tabs": [{"tab": "Sheet1", "insertRowsAt": 1, "count": 1}]}),
     )
     .await;
     assert_eq!(moved["outcome"], "ok", "{moved}");
-    let read = call("sheet_get", json!({"projectId": "RULE", "sheet": sheet})).await;
+    let read = call("sheet_get", json!({"spaceId": "RULE", "sheet": sheet})).await;
     assert_eq!(
         read["value"]["tabs"][0]["conditionalFormats"][0]["range"], "A3:A10",
         "{read}"
@@ -597,7 +597,7 @@ async fn a_less_than_zero_rule_colours_the_right_cells() {
     assert_eq!(red(&read, "A4").as_deref(), Some("#C62828"), "{read}");
 
     // Back to before the rule: no rules, nothing red.
-    let current = call("sheet_get", json!({"projectId": "RULE", "sheet": sheet})).await;
+    let current = call("sheet_get", json!({"spaceId": "RULE", "sheet": sheet})).await;
     let revision = current["value"]["sheet"]["revision"]
         .as_i64()
         .expect("revision");
@@ -607,7 +607,7 @@ async fn a_less_than_zero_rule_colours_the_right_cells() {
     )
     .await;
     assert_eq!(restored["outcome"], "ok", "{restored}");
-    let read = call("sheet_get", json!({"projectId": "RULE", "sheet": sheet})).await;
+    let read = call("sheet_get", json!({"spaceId": "RULE", "sheet": sheet})).await;
     assert!(
         read["value"]["tabs"][0].get("conditionalFormats").is_none(),
         "{read}"

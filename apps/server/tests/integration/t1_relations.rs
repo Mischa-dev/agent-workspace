@@ -59,14 +59,14 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     let query = |collection: &'static str| {
         call(
             "record_list",
-            json!({"projectId": "WORK", "collection": collection, "limit": 50}),
+            json!({"spaceId": "WORK", "collection": collection, "limit": 50}),
         )
     };
 
     let testers = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Testers",
             "fields": [{"name": "Hours", "type": "number"}],
         }),
@@ -76,7 +76,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     let builds = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Builds",
             "fields": [
                 {"name": "Tested by", "type": "relation", "target": "record:Testers",
@@ -105,7 +105,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     // fields, and writing it again makes the same rollup.
     let described = call(
         "collection_get",
-        json!({"projectId": "WORK", "collection": "Builds"}),
+        json!({"spaceId": "WORK", "collection": "Builds"}),
     )
     .await;
     let kept = described["value"]["definition"]["fields"].clone();
@@ -123,7 +123,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     );
     let again = call(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Builds again", "fields": kept}),
+        json!({"spaceId": "WORK", "name": "Builds again", "fields": kept}),
     )
     .await;
     assert_eq!(again["outcome"], "ok", "{again}");
@@ -131,7 +131,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     let written = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Testers",
             "records": [
                 {"title": "Ada", "fields": {"Hours": 3}},
@@ -144,7 +144,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     let written = call(
         "record_create_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Builds",
             "records": [
                 {"title": "Build 1", "fields": {"Tested by": ["Ada", "Bo"]}},
@@ -184,7 +184,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
         let changed = call(
             "record_update_many",
             json!({
-                "projectId": "WORK",
+                "spaceId": "WORK",
                 "collection": "Testers",
                 "records": [{"record": title_ref(&people, title), "fields": {"Hours": hours}}],
             }),
@@ -218,7 +218,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     let changed = call(
         "record_update_many",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Builds",
             "records": [{"record": title_ref(&fresh, "Build 1"), "fields": {"Tested by": ["Ada"]}}],
         }),
@@ -258,7 +258,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     let required = call(
         "collection_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Testers",
             "fields": [{"field": "Builds", "rules": {"required": true}}],
         }),
@@ -268,7 +268,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     let builds = query("Builds").await;
     let off = |build: &str| {
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Builds",
             "records": [{"record": title_ref(&builds, build), "fields": {"Tested by": []}}],
         })
@@ -290,7 +290,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     let counted = call(
         "collection_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Testers",
             "fields": [{"name": "Build count", "type": "rollup",
                         "rollup": {"relation": "Builds", "aggregate": "count"}}],
@@ -301,7 +301,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     let summed = call(
         "collection_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Builds",
             "fields": [{"name": "Tester builds", "type": "rollup",
                         "rollup": {"relation": "Tested by", "field": "Build count", "aggregate": "sum"}}],
@@ -312,7 +312,7 @@ async fn relations_stay_paired_and_rollups_follow_related_records() {
     let looped = call(
         "collection_update",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "collection": "Testers",
             "fields": [{"field": "Build count",
                         "rollup": {"relation": "Builds", "field": "Tester builds", "aggregate": "sum"}}],
@@ -356,7 +356,7 @@ async fn a_whole_collection_recalculation_carries_on_after_a_stop() {
         &codex,
         &session,
         "collection_create",
-        json!({"projectId": "WORK", "name": "Parts", "fields": [{"name": "Weight", "type": "number"}]}),
+        json!({"spaceId": "WORK", "name": "Parts", "fields": [{"name": "Weight", "type": "number"}]}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");
@@ -397,7 +397,7 @@ async fn a_whole_collection_recalculation_carries_on_after_a_stop() {
         &codex,
         &session,
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Parts",
+        json!({"spaceId": "WORK", "collection": "Parts",
                "fields": [{"name": "Double", "type": "formula", "formula": "{Weight} * 2"}]}),
     )
     .await;

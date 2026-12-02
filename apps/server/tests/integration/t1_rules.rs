@@ -42,14 +42,14 @@ async fn field_rules_hold_on_every_way_in() {
         };
         call(
             name,
-            json!({"projectId": "WORK", "collection": "Parts", "records": records}),
+            json!({"spaceId": "WORK", "collection": "Parts", "records": records}),
         )
     };
 
     let made = call(
         "collection_create",
         json!({
-            "projectId": "WORK",
+            "spaceId": "WORK",
             "name": "Parts",
             "fields": [
                 {"name": "Code", "type": "text",
@@ -71,7 +71,7 @@ async fn field_rules_hold_on_every_way_in() {
     // A rule that doesn't fit its field is refused.
     let wrong = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Parts",
+        json!({"spaceId": "WORK", "collection": "Parts",
                "fields": [{"field": "Kind", "rules": {"unique": true}}]}),
     )
     .await;
@@ -81,7 +81,7 @@ async fn field_rules_hold_on_every_way_in() {
     // choice's default by its option's name.
     let described = call(
         "collection_get",
-        json!({"projectId": "WORK", "collection": "Parts"}),
+        json!({"spaceId": "WORK", "collection": "Parts"}),
     )
     .await;
     let kept = described["value"]["definition"]["fields"]
@@ -121,7 +121,7 @@ async fn field_rules_hold_on_every_way_in() {
     }
     let bins = call(
         "collection_get",
-        json!({"projectId": "WORK", "collection": "Bins"}),
+        json!({"spaceId": "WORK", "collection": "Bins"}),
     )
     .await;
     let kind = &bins["value"]["definition"]["fields"][0];
@@ -238,7 +238,7 @@ async fn field_rules_hold_on_every_way_in() {
     // side would set that one, so rita is refused here too.
     let suppliers = call(
         "collection_create",
-        json!({"projectId": "WORK", "name": "Suppliers",
+        json!({"spaceId": "WORK", "name": "Suppliers",
                "fields": [{"name": "Supplies", "type": "relation", "target": "record:Parts",
                            "twoWay": true, "pairName": "Supplied by"}]}),
     )
@@ -246,7 +246,7 @@ async fn field_rules_hold_on_every_way_in() {
     assert_eq!(suppliers["outcome"], "ok", "{suppliers}");
     let guarded = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Parts",
+        json!({"spaceId": "WORK", "collection": "Parts",
                "fields": [{"field": "Supplied by", "rules": {"buildersOnly": true}}]}),
     )
     .await;
@@ -281,7 +281,7 @@ async fn field_rules_hold_on_every_way_in() {
     assert_eq!(shared["outcome"], "ok", "{shared}");
     let stock_unique = call(
         "collection_update",
-        json!({"projectId": "WORK", "collection": "Parts",
+        json!({"spaceId": "WORK", "collection": "Parts",
                "fields": [{"field": "Stock", "rules": {"unique": true}}]}),
     )
     .await;

@@ -115,9 +115,9 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
     let session = initialize(&app, &codex).await.expect("Codex MCP");
 
     let projects = tool(&app, &codex, &session, "space_list", json!({})).await;
-    let names = projects["value"]["projects"]
+    let names = projects["value"]["spaces"]
         .as_array()
-        .expect("projects")
+        .expect("spaces")
         .iter()
         .map(|project| project["name"].as_str().unwrap_or_default().to_owned())
         .collect::<Vec<_>>();

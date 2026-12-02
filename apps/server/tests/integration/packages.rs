@@ -35,7 +35,7 @@ async fn an_exported_space_carries_its_setup_and_nothing_private() {
     let collection = call(
         "collection_create",
         json!({
-            "projectId": "PKG",
+            "spaceId": "PKG",
             "name": "Feedback",
             "fields": [
                 {"name": "Severity", "type": "single_choice", "options": [{"name": "Low"}, {"name": "High"}]},
@@ -55,7 +55,7 @@ async fn an_exported_space_carries_its_setup_and_nothing_private() {
     let form = call(
         "bug_report_link_create",
         json!({
-            "projectId": "PKG",
+            "spaceId": "PKG",
             "name": "Feedback form",
             "collection": "Feedback",
             "form": {"fields": [{"field": "Severity", "required": true}, {"field": "Notes"}]},
@@ -68,7 +68,7 @@ async fn an_exported_space_carries_its_setup_and_nothing_private() {
     let rule = call(
         "automation_create",
         json!({
-            "projectId": "PKG",
+            "spaceId": "PKG",
             "name": "Triage",
             "trigger": {"kind": "record_created", "collectionId": collection_id},
             "actions": [{"kind": "notify", "recipients": "owner", "message": "New: {{record.title}}"}],
@@ -107,7 +107,7 @@ async fn an_exported_space_carries_its_setup_and_nothing_private() {
     let skill = call(
         "page_create",
         json!({
-            "projectId": "PKG",
+            "spaceId": "PKG",
             "title": "Running a playtest",
             "body": "Book the room, then post the build.",
             "skillDescription": "Use when running a playtest",
@@ -120,7 +120,7 @@ async fn an_exported_space_carries_its_setup_and_nothing_private() {
     // that posts there must not export as posting to the open one.
     let channel = call(
         "channel_create",
-        json!({"projectId": "PKG", "name": "releases"}),
+        json!({"spaceId": "PKG", "name": "releases"}),
     )
     .await;
     assert_eq!(channel["outcome"], "ok", "{channel}");

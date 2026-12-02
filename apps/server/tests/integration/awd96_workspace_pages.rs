@@ -168,7 +168,7 @@ async fn workspace_pages_reach_the_whole_workspace_and_nobody_else() {
         &token,
         &session,
         "page_list",
-        json!({"projectId": "workspace"}),
+        json!({"spaceId": "workspace"}),
     )
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
@@ -178,7 +178,7 @@ async fn workspace_pages_reach_the_whole_workspace_and_nobody_else() {
         &token,
         &session,
         "page_create",
-        json!({"projectId": "workspace", "title": "Agent notes", "body": "Written with Projects off."}),
+        json!({"spaceId": "workspace", "title": "Agent notes", "body": "Written with Projects off."}),
     )
     .await;
     assert!(
