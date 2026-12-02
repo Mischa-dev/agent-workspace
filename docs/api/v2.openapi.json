@@ -4624,6 +4624,10 @@
             "format": "int32",
             "type": "integer"
           },
+          "projectLabels": {
+            "description": "Its options are the space's labels: they change as labels do, not\nhere.",
+            "type": "boolean"
+          },
           "rollup": {
             "anyOf": [
               {
@@ -4787,7 +4791,7 @@
             ]
           },
           "type": {
-            "description": "For a new field: text, long_text, number, date, single_choice,\nmultiple_choice, status, person, url, email, phone, checkbox, link or\nfile (the record's own files, uploaded to it first); created_time, edited_time, created_by, edited_by or auto_id, which\nshow the record's own and take no values; formula, worked out from\nthe record's other fields (give `formula`); or button, which runs\noperations when pressed (give `button`). It never changes.",
+            "description": "For a new field: text, long_text, number, date, single_choice,\nmultiple_choice, labels (a multiple choice of the space's labels,\nthe ones its tasks use; give no options), status, person, url,\nemail, phone, checkbox, link or\nfile (the record's own files, uploaded to it first); created_time, edited_time, created_by, edited_by or auto_id, which\nshow the record's own and take no values; formula, worked out from\nthe record's other fields (give `formula`); or button, which runs\noperations when pressed (give `button`). It never changes.",
             "type": [
               "string",
               "null"
