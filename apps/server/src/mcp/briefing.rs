@@ -287,17 +287,22 @@ pub(crate) async fn briefing(
             reached.clone()
         };
         // AWD-75: each part reads only where its module is on.
+        let mut every = reached.clone();
+        every.extend(projects.iter().filter(|project| !reached.contains(project)));
         let modules = {
             let mut connection = crate::db::scoped_tx(&state.pool).await?;
-            let mut every = reached.clone();
-            every.extend(projects.iter().filter(|project| !reached.contains(project)));
             ProjectModules::load(&mut connection, principal.actor_id, &every).await?
         };
         let talk_projects = modules.with_conversations(&projects);
+        let tasks_on = modules.with(&every, "tasks");
         let task_projects = crate::search::projects_showing_tasks(
             &state.pool,
             principal.actor_id,
-            &modules.with(&projects, "tasks"),
+            &tasks_on
+                .iter()
+                .copied()
+                .filter(|project| projects.contains(project))
+                .collect::<Vec<_>>(),
         )
         .await?;
         // Where the caller may see tasks, whatever the briefing is scoped
@@ -306,7 +311,7 @@ pub(crate) async fn briefing(
             crate::search::projects_showing_tasks(
                 &state.pool,
                 principal.actor_id,
-                &modules.with(&reached, "tasks"),
+                &tasks_on,
             )
             .await?
         } else {
