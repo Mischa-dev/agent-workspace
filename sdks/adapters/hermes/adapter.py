@@ -222,7 +222,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             return
         request = claim["request"]
         asked = next(
-            (m for m in claim.get("recentMessages") or [] if m.get("messageId") == request.get("messageId")),
+            (m for m in claim.get("recentMessages") or [] if m.get("id") == request.get("messageId")),
             {},
         )
         author_id = asked.get("authorId") or ""
@@ -244,7 +244,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         request_id = held.request_id
         conversation_id = held.conversation_id
         asked = next(
-            (m for m in claim.get("recentMessages") or [] if m.get("messageId") == request.get("messageId")),
+            (m for m in claim.get("recentMessages") or [] if m.get("id") == request.get("messageId")),
             {},
         )
         author_id = asked.get("authorId") or ""

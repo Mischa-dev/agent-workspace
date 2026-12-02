@@ -185,7 +185,7 @@ def prompt_for(claim, name):
         "Do not make unrelated external changes.",
         f"Conversation: {request['conversationName']} (with {request['otherMembers']})",
         "Recent conversation (oldest first):\n" + "\n".join(
-            f"{'>> ' if m['messageId'] == request['messageId'] else ''}{m['author']}: {m['text']}"
+            f"{'>> ' if m['id'] == request['messageId'] else ''}{m['author']}: {m['text']}"
             for m in claim["recentMessages"]
         ),
         "The message marked >> is the one you were asked about.",

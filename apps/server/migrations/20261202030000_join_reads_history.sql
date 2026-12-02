@@ -22,6 +22,9 @@ BEGIN
       -- The space's own talk; a DM or group is joined by being in it.
       AND conversation.kind IN ('channel', 'thread')
       AND conversation.last_message_sequence > 0
+      -- Only what they can now read: a channel they aren't let into, or a
+      -- thread under one, gets no mark.
+      AND conversation_visible_to(conversation.id, NEW.actor_id)
     ON CONFLICT (conversation_id, actor_id) DO NOTHING;
     RETURN NULL;
 END;

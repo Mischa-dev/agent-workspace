@@ -689,7 +689,10 @@ pub(crate) async fn task_lines(
                CASE WHEN claim.actor_id = $2 THEN claim.expires_at::text END AS claim_ends_at,
                COALESCE(claim.actor_id = $2 AND claim.expires_at <= now(), false) AS lapsed,
                COALESCE(item.blocked_reason, (
-                   SELECT string_agg(blocker_project.project_key || '-' || blocker.number::text, ', ')
+                   -- A blocker in a space the caller can't read is mentioned, never named.
+                   SELECT string_agg(DISTINCT CASE WHEN blocker.project_id = ANY($1)
+                              THEN blocker_project.project_key || '-' || blocker.number::text
+                              ELSE 'a task you can''t open' END, ', ')
                    FROM task_dependencies dependency
                    JOIN task_rows blocker
                      ON blocker.project_id = dependency.blocking_project_id

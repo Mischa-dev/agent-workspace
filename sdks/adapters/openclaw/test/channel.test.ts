@@ -49,7 +49,7 @@ class FakeWorkspace {
           messageExcerpt: '@helper what is left?',
           threadId: null,
         },
-        recentMessages: [{ messageId: MESSAGE, author: 'Ada', authorId: ASKER, text: '@helper what is left?' }],
+        recentMessages: [{ id: MESSAGE, author: 'Ada', authorId: ASKER, text: '@helper what is left?' }],
         instructions: '',
         session: null,
       })

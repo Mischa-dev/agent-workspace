@@ -2507,10 +2507,13 @@ impl TaskUpdateArguments {
     }
 }
 
+/// `walk`: a status more than one step away is reached through the steps
+/// between, in one transaction (writes::walk_between).
 pub(crate) async fn task_update(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: TaskUpdateArguments,
+    walk: bool,
 ) -> WriteResult {
     let client_request_id = arguments
         .client_request_id
@@ -2578,6 +2581,7 @@ pub(crate) async fn task_update(
                 status,
                 client_request_id,
             },
+            walk,
         )
         .await;
     }
@@ -2609,7 +2613,9 @@ pub(crate) async fn task_update(
         clear_delegate: matches!(delegate, Some(None)).then_some(true),
     };
     match status {
-        Some(status) => writes::update_work_item_and_status(state, principal, update, status).await,
+        Some(status) => {
+            writes::update_work_item_and_status(state, principal, update, status, walk).await
+        }
         None => writes::update_work_item(state, principal, update).await,
     }
 }

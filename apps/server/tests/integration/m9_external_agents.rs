@@ -425,7 +425,7 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
         &session_id,
         "task_create",
         json!({
-            "parentWorkItemId":external_work_item_id.to_string(),
+            "parentId":external_work_item_id.to_string(),
             "title":"Idempotency subtask fixture",
             "description":"Original subtask description",
             "clientRequestId":"m9-subtask-create-1"
@@ -439,7 +439,7 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
         &session_id,
         "task_create",
         json!({
-            "parentWorkItemId":external_work_item_id.to_string(),
+            "parentId":external_work_item_id.to_string(),
             "title":"Idempotency subtask fixture",
             "description":"Different subtask description",
             "clientRequestId":"m9-subtask-create-1"

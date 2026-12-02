@@ -160,9 +160,7 @@ export class WorkspaceBridge {
       return
     }
     const request = claim.request
-    const message = (claim.recentMessages ?? []).find((m) => m.messageId === request.messageId) as
-      | ({ authorId?: string } & Claim['recentMessages'][number])
-      | undefined
+    const message = (claim.recentMessages ?? []).find((m) => m.id === request.messageId)
     const conversationId = request.replyConversationId || request.conversationId
     const held: Held = {
       requestId,

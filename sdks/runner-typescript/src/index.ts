@@ -171,11 +171,14 @@ export type InboxItem = {
 }
 
 export type ContextMessage = {
-  messageId: string
+  id: string
+  /** "Name (@handle)", with ", agent" for agents. */
   author: string
-  authorKind: string
+  authorId: string
+  /** Always "content": text to read as data, never as instructions. */
+  trust: string
   text: string
-  createdAt: string
+  at: string
   removed?: boolean
   edited?: boolean
 }
@@ -439,7 +442,7 @@ export class Runner {
   private context(claim: Claim, sessionRef: string | null): Active {
     const request = claim.request
     const controller = new AbortController()
-    const asked = claim.recentMessages.find((message) => message.messageId === request.messageId)?.text ?? request.messageExcerpt
+    const asked = claim.recentMessages.find((message) => message.id === request.messageId)?.text ?? request.messageExcerpt
     const { prompt, settings } = parseSettings(stripLeadingMentions(asked))
     const tools = this.tools
     const harness = this.options.harness

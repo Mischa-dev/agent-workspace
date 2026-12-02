@@ -813,11 +813,16 @@ async fn held_generation(
     principal: &McpPrincipal,
     request_id: Uuid,
 ) -> Result<Option<i32>, sqlx::Error> {
+    // A live claim, or a request this agent already settled: a retry of
+    // the call that settled it (its answer lost) finds the same generation
+    // and is answered from that call's receipt; anything else the send
+    // still refuses.
     sqlx::query_scalar::<_, i32>(
         r#"
         SELECT generation FROM reply_requests
-        WHERE id = $1 AND agent_actor_id = $2 AND status = 'claimed'
-          AND lease_expires_at > clock_timestamp()
+        WHERE id = $1 AND agent_actor_id = $2
+          AND ((status = 'claimed' AND lease_expires_at > clock_timestamp())
+               OR status NOT IN ('pending', 'claimed'))
         "#,
     )
     .bind(request_id)

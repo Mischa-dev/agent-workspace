@@ -167,7 +167,7 @@ function claimFor(requestId: string, text: string, followsRequestId: string | nu
         threadId: 'thread-1',
         followsRequestId,
       },
-      recentMessages: [{ messageId: `m-${requestId}`, author: 'Mischa', authorKind: 'human', text, createdAt: 'now' }],
+      recentMessages: [{ id: `m-${requestId}`, author: 'Mischa (@mischa)', authorId: 'u-mischa', trust: 'content', text, at: 'now' }],
       instructions: 'Reply.',
       session: null,
     },

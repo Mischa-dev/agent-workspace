@@ -288,6 +288,25 @@ async fn dependencies_cross_projects_but_never_workspaces_or_private_projects() 
     );
     let ready = as_mara("task_list", json!({"spaceId": "WORK", "ready": true})).await;
     assert_eq!(keys(&ready["value"]["tasks"]), ["WORK-1"], "{ready}");
+    // Given WORK-3, Mara's briefing says what it waits on, the same way.
+    let current = call("task_get", json!({"taskId": "WORK-3"})).await;
+    let given = call(
+        "task_update",
+        json!({"taskId": "WORK-3", "expectedVersion": current["value"]["task"]["version"],
+            "assigneeActorId": mara_id.to_string()}),
+    )
+    .await;
+    assert_eq!(given["outcome"], "ok", "{given}");
+    let briefing = as_mara("briefing_get", json!({})).await;
+    assert_eq!(briefing["outcome"], "ok", "{briefing}");
+    let line = briefing["value"]["assigned"]
+        .as_array()
+        .and_then(|lines| lines.iter().find(|line| line["key"] == "WORK-3"))
+        .unwrap_or_else(|| panic!("WORK-3 in the briefing: {briefing}"));
+    let waits = line["blocked"].as_str().expect("blocked");
+    assert!(waits.contains("WORK-2"), "{line}");
+    assert!(waits.contains("a task you can't open"), "{line}");
+    assert!(!briefing.to_string().contains("SECRET"), "{briefing}");
 
     // Mara watches WORK-3; a duplicate closes and stops blocking.
     let watched = as_mara("task_watch_set", json!({"taskId": "WORK-3"})).await;

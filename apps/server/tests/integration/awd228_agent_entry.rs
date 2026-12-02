@@ -223,13 +223,12 @@ async fn every_kind_of_agent_gets_a_first_step() {
     let steps = next(app, rook).await;
     assert_eq!(steps[0].0, "reply_send", "{steps:#?}");
     assert_eq!(steps[0].1["requestId"], request);
-    ok(
-        app,
-        rook,
-        "reply_send",
-        json!({"requestId": request, "text": "Yes, with every field blank."}),
-    )
-    .await;
+    let answer = json!({"requestId": request, "text": "Yes, with every field blank."});
+    let sent = ok(app, rook, "reply_send", answer.clone()).await;
+    // Its answer lost, the same call again is answered with the same reply,
+    // not refused for want of a claim, and nothing is sent twice.
+    let again = ok(app, rook, "reply_send", answer).await;
+    assert_eq!(again["messageId"], sent["messageId"], "{again}");
 
     // Coming back to unread talk: read it, marking it read.
     let (status, sent) = send(
@@ -347,19 +346,45 @@ async fn agents_use_one_vocabulary() {
     .await;
     assert_eq!(taken["field"], "taskId", "{taken}");
 
-    // A status several steps along is reached in one call, through the
-    // ones between.
-    let done = ok(
+    // A walk that is refused at its end moves nothing: placed in Done
+    // before a task that isn't there, the task stays where it was.
+    let anchor = ok(
         app,
         rook,
-        "task_update",
-        json!({"taskId": key, "expectedVersion": version, "status": "Done"}),
+        "task_create",
+        json!({"spaceId": "AX", "title": "Stay put",
+            "clientRequestId": Uuid::now_v7().to_string()}),
     )
     .await;
+    let before = ok(app, rook, "task_get", json!({"taskId": key})).await;
+    let refused = tool(
+        app,
+        &rook.token,
+        &rook.session,
+        "task_update",
+        json!({"taskId": key, "expectedVersion": version, "status": "Done",
+            "beforeTaskId": anchor["key"]}),
+    )
+    .await;
+    assert_ne!(refused["outcome"], "ok", "{refused}");
+    let after = ok(app, rook, "task_get", json!({"taskId": key})).await;
+    assert_eq!(after["task"]["version"], version, "{after}");
+    assert_eq!(
+        after["task"]["status"]["name"], before["task"]["status"]["name"],
+        "{after}"
+    );
+
+    // A status several steps along is reached in one call, through the
+    // ones between, and a retry is answered from that call.
+    let walk = json!({"taskId": key, "expectedVersion": version, "status": "Done",
+        "clientRequestId": Uuid::now_v7().to_string()});
+    let done = ok(app, rook, "task_update", walk.clone()).await;
     assert!(
         done["version"].as_i64().expect("version") > version + 1,
         "{done}"
     );
+    let again = ok(app, rook, "task_update", walk).await;
+    assert_eq!(again["version"], done["version"], "{again}");
     let task = ok(app, rook, "task_get", json!({"taskId": key})).await;
     assert_eq!(task["task"]["status"]["name"], "Done", "{task}");
 
