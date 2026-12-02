@@ -222,7 +222,7 @@ async fn fields_are_typed_checked_recorded_and_filtered_the_same_for_agents_and_
         "PATCH",
         &format!(
             "/api/v1/projects/{work}/work-items/{}",
-            created["value"]["workItemId"].as_str().expect("id")
+            created["value"]["taskId"].as_str().expect("id")
         ),
         Some("web-wrong"),
         json!({"expectedVersion": version, "fieldValues": {risk.clone(): "Medium"}}),
@@ -254,10 +254,7 @@ async fn fields_are_typed_checked_recorded_and_filtered_the_same_for_agents_and_
     assert!(text.contains("Points: 3 → none"), "{text}");
 
     // The web reads and writes the same values, keyed by field ID.
-    let task_id = created["value"]["workItemId"]
-        .as_str()
-        .expect("id")
-        .to_owned();
+    let task_id = created["value"]["taskId"].as_str().expect("id").to_owned();
     let (status, body) = crate::support::tasks::send(
         app,
         &setup.browser,
