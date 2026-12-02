@@ -280,24 +280,33 @@ pub(crate) async fn briefing(
         return ToolResult::denied("This connection can't read.");
     }
     let result = async {
-        // Every space the caller reaches, whatever the briefing is scoped
-        // to: a blocker there is named.
-        let readable = accessible_project_ids(state, principal).await?;
+        let reached = accessible_project_ids(state, principal).await?;
         let projects = if principal.project_explicit {
             vec![principal.project_id]
         } else {
-            readable.clone()
+            reached.clone()
         };
         // AWD-75: each part reads only where its module is on.
         let modules = {
             let mut connection = crate::db::scoped_tx(&state.pool).await?;
-            ProjectModules::load(&mut connection, principal.actor_id, &projects).await?
+            let mut every = reached.clone();
+            every.extend(projects.iter().filter(|project| !reached.contains(project)));
+            ProjectModules::load(&mut connection, principal.actor_id, &every).await?
         };
         let talk_projects = modules.with_conversations(&projects);
-        let task_projects = modules.with(&projects, "tasks");
-        let task_projects =
-            crate::search::projects_showing_tasks(&state.pool, principal.actor_id, &task_projects)
-                .await?;
+        // Where the caller may see tasks, whatever the briefing is scoped
+        // to: a blocker there is named, anywhere else it isn't.
+        let readable = crate::search::projects_showing_tasks(
+            &state.pool,
+            principal.actor_id,
+            &modules.with(&reached, "tasks"),
+        )
+        .await?;
+        let task_projects = readable
+            .iter()
+            .copied()
+            .filter(|project| projects.contains(project))
+            .collect::<Vec<_>>();
         let (name, handle) = sqlx::query_as::<_, (String, String)>(
             "SELECT display_name, handle FROM project_memberships WHERE project_id = $1 AND actor_id = $2",
         )
