@@ -294,19 +294,29 @@ pub(crate) async fn briefing(
             ProjectModules::load(&mut connection, principal.actor_id, &every).await?
         };
         let talk_projects = modules.with_conversations(&projects);
-        // Where the caller may see tasks, whatever the briefing is scoped
-        // to: a blocker there is named, anywhere else it isn't.
-        let readable = crate::search::projects_showing_tasks(
+        let task_projects = crate::search::projects_showing_tasks(
             &state.pool,
             principal.actor_id,
-            &modules.with(&reached, "tasks"),
+            &modules.with(&projects, "tasks"),
         )
         .await?;
-        let task_projects = readable
-            .iter()
-            .copied()
-            .filter(|project| projects.contains(project))
-            .collect::<Vec<_>>();
+        // Where the caller may see tasks, whatever the briefing is scoped
+        // to: a blocker there is named, anywhere else it isn't.
+        let mut readable = if principal.project_explicit {
+            crate::search::projects_showing_tasks(
+                &state.pool,
+                principal.actor_id,
+                &modules.with(&reached, "tasks"),
+            )
+            .await?
+        } else {
+            task_projects.clone()
+        };
+        for project in &task_projects {
+            if !readable.contains(project) {
+                readable.push(*project);
+            }
+        }
         let (name, handle) = sqlx::query_as::<_, (String, String)>(
             "SELECT display_name, handle FROM project_memberships WHERE project_id = $1 AND actor_id = $2",
         )

@@ -750,8 +750,28 @@ pub fn agent_names(value: Value) -> Value {
         ("parentWorkItemId", "parentTaskId"),
     ];
     const DATA_KEYS: &[&str] = &[
-        "fields", "values", "cells", "rows", "row", "content", "nodes", "data", "elements",
-        "scene", "input", "payload", "body", "text",
+        "fields",
+        "values",
+        "cells",
+        "rows",
+        "row",
+        "content",
+        "nodes",
+        "data",
+        "elements",
+        "scene",
+        "input",
+        "payload",
+        "body",
+        "text",
+        "settings",
+        "parameters",
+        "package",
+        "config",
+        "overrides",
+        "runDefaults",
+        "metadata",
+        "harness",
     ];
     match value {
         Value::Object(object) => Value::Object(

@@ -36,8 +36,30 @@ const RENAMED: &[(&str, &str)] = &[
 
 /// Keys whose values are people's data, not the server's shapes.
 const DATA_KEYS: &[&str] = &[
-    "fields", "values", "cells", "rows", "row", "content", "nodes", "data", "elements", "scene",
-    "input", "payload", "body", "text",
+    "fields",
+    "values",
+    "cells",
+    "rows",
+    "row",
+    "content",
+    "nodes",
+    "data",
+    "elements",
+    "scene",
+    "input",
+    "payload",
+    "body",
+    "text",
+    // Caller-owned JSON kept as given (run settings, saved parameters,
+    // packages, view configs, overrides): their names are theirs.
+    "settings",
+    "parameters",
+    "package",
+    "config",
+    "overrides",
+    "runDefaults",
+    "metadata",
+    "harness",
 ];
 
 /// What an argument means when its tool says nothing of its own: the
@@ -430,6 +452,10 @@ mod tests {
         let mut old = json!({"workItemId": "t"});
         let refused = rename_incoming(&reads, &mut old).expect_err("inside name");
         assert_eq!(refused.say, "taskId");
+        // A run's own settings keep the caller's names.
+        let mut settings = json!({"spaceId": "p", "settings": {"projectId": "theirs"}});
+        rename_incoming(&reads, &mut settings).expect("settings kept");
+        assert_eq!(settings["settings"]["projectId"], "theirs");
     }
 }
 
