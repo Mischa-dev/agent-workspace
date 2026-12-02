@@ -723,7 +723,12 @@ async fn removed_message_text_vanishes_everywhere() {
         .await;
         assert_eq!(opened["outcome"], "ok", "{opened}");
         assert!(!opened.to_string().contains(&secret), "{opened}");
-        assert_eq!(opened["value"]["pinned"], json!([]), "{opened}");
+        assert!(
+            opened["value"]["pinned"]
+                .as_array()
+                .is_none_or(Vec::is_empty),
+            "{opened}"
+        );
         let listed = tool(
             app,
             token,

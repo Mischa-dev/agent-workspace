@@ -165,18 +165,23 @@ pub(crate) struct TaskLine {
     pub title: String,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[sqlx(default)]
     pub priority: Option<String>,
     /// Working: when your claim ends (or ended, when `lapsed`).
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[sqlx(default)]
     pub claim_ends_at: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[sqlx(default)]
     pub lapsed: bool,
     /// What it waits on: its blocked reason, or the unfinished tasks
     /// blocking it.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[sqlx(default)]
     pub blocked: Option<String>,
     /// Someone else is working on it.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[sqlx(default)]
     pub claimed_by: Option<String>,
 }
 

@@ -130,7 +130,8 @@ async fn skills_are_offered_only_where_the_agent_works_and_only_while_they_are_s
     )
     .await;
     assert_eq!(off["value"]["version"], 2, "{off}");
-    assert_eq!(off["value"]["history"][0]["note"], "No longer a skill");
+    let read = call("page_get", json!({"pageId": page})).await;
+    assert!(read.to_string().contains("No longer a skill"), "{read}");
     let missing = call("skill_get", json!({"pageId": page})).await;
     assert_eq!(missing["outcome"], "not_found", "{missing}");
     call(

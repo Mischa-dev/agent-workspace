@@ -193,7 +193,7 @@ async fn fields_are_typed_checked_recorded_and_filtered_the_same_for_agents_and_
 
     // Wrong types, unknown fields, people outside the project and links to
     // another project's tasks are refused, and nothing changes.
-    let side_task = other["value"]["workItemId"]
+    let side_task = other["value"]["taskId"]
         .as_str()
         .expect("side task")
         .to_owned();

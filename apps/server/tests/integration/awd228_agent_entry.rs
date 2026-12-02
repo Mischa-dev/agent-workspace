@@ -249,10 +249,11 @@ async fn every_kind_of_agent_gets_a_first_step() {
     let read = steps
         .iter()
         .find(|(tool, arguments, _)| {
-            tool == "conversation_get" && arguments["conversationId"] == channel
+            tool == "conversation_get"
+                && arguments["conversationId"] == channel
+                && arguments["markRead"] == true
         })
         .unwrap_or_else(|| panic!("unread step: {steps:#?}"));
-    assert_eq!(read.1["markRead"], true);
     ok(app, rook, &read.0, read.1.clone()).await;
     let steps = next(app, rook).await;
     assert!(

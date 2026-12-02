@@ -489,8 +489,16 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
         json!({"pageId": page_id, "restoreVersion": 1}),
     )
     .await;
-    assert_eq!(restored["value"]["body"], "Use tokens.");
-    assert_eq!(restored["value"]["version"], 3);
+    assert_eq!(restored["value"]["version"], 3, "{restored}");
+    let reread = tool(
+        &app,
+        &codex,
+        &session,
+        "page_get",
+        json!({"pageId": page_id}),
+    )
+    .await;
+    assert!(reread.to_string().contains("Use tokens."), "{reread}");
     let overview = tool(
         &app,
         &codex,

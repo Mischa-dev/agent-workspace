@@ -302,10 +302,7 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
     )
     .await;
     assert_eq!(timeline["outcome"], "ok");
-    assert_eq!(
-        timeline["value"]["messages"][0]["messageId"],
-        external_message_id
-    );
+    assert_eq!(timeline["value"]["messages"][0]["id"], external_message_id);
     let browser_timeline = application
         .clone()
         .oneshot(read_request(
@@ -1918,7 +1915,7 @@ async fn existing_agent_joins_another_project_without_another_identity_or_token(
     let inbox = call_mcp_tool(&application, token, &session, "inbox_list", json!({})).await;
     assert_eq!(inbox["outcome"], "ok");
     let request = &inbox["value"]["requests"][0];
-    assert_eq!(request["projectId"], second.to_string());
+    assert_eq!(request["spaceId"], second.to_string());
     assert_eq!(request["conversationId"], conversation);
     let request_id = request["requestId"]
         .as_str()
