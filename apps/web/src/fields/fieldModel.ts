@@ -14,8 +14,9 @@
  * A field's type: the one list (T1.2, T1.13a), in `fieldTypes.ts`;
  * `modules/contract.ts` re-exports it. The server's
  * `crate::fields::FieldType` is the same list. `FIELD_TYPES` are the ones a
- * field can be made with; `people` and `labels` are named by manifests only,
- * for now. System types (`isSystemType`) show the record's own columns and
+ * field can be made with; `people` is named by manifests only, for now. A
+ * `labels` field is made as a multiple choice of the space's labels
+ * (`projectLabels`). System types (`isSystemType`) show the record's own columns and
  * take no values.
  */
 export type { FieldType, FieldOp } from './fieldTypes'
@@ -60,6 +61,8 @@ export type FieldDefinition = {
   rollup?: RollupSettings | null
   /** Collection fields: what their values are held to. */
   rules?: FieldRules | null
+  /** A multiple choice whose options are the space's labels: they change as labels, not here. */
+  projectLabels?: boolean
   /** 1 is first. */
   position: number
   archived: boolean

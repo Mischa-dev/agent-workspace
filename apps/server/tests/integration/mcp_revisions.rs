@@ -286,6 +286,31 @@ async fn every_served_revision_lists_reads_writes_and_resumes() {
             "{revision} write: {wrote}"
         );
 
+        // AWD-233: a tool reached through `tool_run` runs on every
+        // revision, including the one that names the tool in `Mcp-Name`.
+        let (status, _, ran) = post(
+            app,
+            &token,
+            revision,
+            session.as_deref(),
+            request(
+                6,
+                "tools/call",
+                json!({
+                    "name": "tool_run",
+                    "arguments": { "name": "project_list", "arguments": {} },
+                }),
+                revision,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{revision} tool_run: {ran}");
+        assert_eq!(
+            ran.pointer("/result/structuredContent/outcome"),
+            Some(&json!("ok")),
+            "{revision} tool_run: {ran}"
+        );
+
         // A session the server no longer holds (a restart, five idle
         // minutes) is picked up again instead of answering 404.
         if session.is_some() {

@@ -1500,11 +1500,6 @@
     "title": "Use the workspace's own file bucket"
   },
   {
-    "kind": "change",
-    "name": "workspace_template_apply",
-    "title": "Use workspace template"
-  },
-  {
     "kind": "create",
     "name": "workspace_template_save",
     "title": "Save workspace template"

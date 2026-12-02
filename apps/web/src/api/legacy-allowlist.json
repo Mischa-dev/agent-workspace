@@ -62,6 +62,5 @@
   "whiteboards/api.ts": 9,
   "work-items/api.ts": 10,
   "work-items/moveApi.ts": 2,
-  "work-items/planningApi.ts": 2,
-  "workspace-templates/api.ts": 1
+  "work-items/planningApi.ts": 2
 }

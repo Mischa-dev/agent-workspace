@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { callOp, opKey, opPrefix, type OpOutput } from '../../api/ops'
 import { Button, ConfirmDialog, ErrorState, ListSkeleton, Row, RowList, StatusChip, describeError, showToast } from '../../ui'
-import { refreshAfterTemplate } from '../../workspace-templates/api'
+import { refreshAfterTemplate, removeTemplate } from '../../workspace-templates/api'
 
 // M1.11: Settings › Modules › Available. What the directory offers this
 // workspace (built in, the server's folder and lists, the workspace's own
@@ -48,6 +48,7 @@ export function AvailablePackages({ canManage, organizationId }: { canManage: bo
     queryFn: () => callOp('directory_list', input, { workspaceId: organizationId }),
   })
   const [asking, setAsking] = useState<{ entry: Entry; plan: Plan } | null>(null)
+  const [removing, setRemoving] = useState<Entry | null>(null)
   const preview = useMutation({
     mutationFn: (entry: Entry) => callOp('package_preview', { entry: entry.entry }, { workspaceId: organizationId }),
     onSuccess: (plan, entry) => setAsking({ entry, plan }),
@@ -69,6 +70,16 @@ export function AvailablePackages({ canManage, organizationId }: { canManage: bo
     },
   })
 
+  // A template saved here can go again; nothing it set up changes.
+  const remove = useMutation({
+    mutationFn: (entry: Entry) => removeTemplate(organizationId, entry.entry.replace(/^template:/, '')),
+    onSuccess: (_, entry) => {
+      setRemoving(null)
+      void queryClient.invalidateQueries({ queryKey: opPrefix('directory_list', organizationId) })
+      showToast({ title: `${entry.name} removed` })
+    },
+  })
+
   if (directory.isPending) return <ListSkeleton label="Loading what can be installed" rows={3} />
   if (directory.isError) {
     return <ErrorState error={directory.error} onRetry={() => void directory.refetch()} title="The directory didn’t load" />
@@ -83,13 +94,20 @@ export function AvailablePackages({ canManage, organizationId }: { canManage: bo
               entry.error ? (
                 <StatusChip tone="danger">Can’t be read</StatusChip>
               ) : canManage ? (
-                <Button
-                  disabled={preview.isPending || install.isPending}
-                  onClick={() => preview.mutate(entry)}
-                  size="sm"
-                >
-                  {preview.isPending && preview.variables?.entry === entry.entry ? 'Checking…' : 'Install'}
-                </Button>
+                <>
+                  <Button
+                    disabled={preview.isPending || install.isPending}
+                    onClick={() => preview.mutate(entry)}
+                    size="sm"
+                  >
+                    {preview.isPending && preview.variables?.entry === entry.entry ? 'Checking…' : 'Install'}
+                  </Button>
+                  {entry.source === 'saved_template' ? (
+                    <Button onClick={() => setRemoving(entry)} size="sm" variant="ghost">
+                      Remove
+                    </Button>
+                  ) : null}
+                </>
               ) : null
             }
             key={`${entry.source}:${entry.entry || entry.id}:${entry.version}`}
@@ -118,6 +136,20 @@ export function AvailablePackages({ canManage, organizationId }: { canManage: bo
       >
         {asking ? planWords(asking.plan) : null} Installing never deletes anything: what’s already here with the same name is
         reused.
+      </ConfirmDialog>
+      <ConfirmDialog
+        busy={remove.isPending}
+        confirmLabel="Remove"
+        error={remove.isError ? describeError(remove.error).message : undefined}
+        onClose={() => {
+          setRemoving(null)
+          remove.reset()
+        }}
+        onConfirm={() => removing && remove.mutate(removing)}
+        open={Boolean(removing)}
+        title={removing ? `Remove ${removing.name}?` : 'Remove this template?'}
+      >
+        Nothing it set up changes. Only the saved template goes.
       </ConfirmDialog>
     </>
   )

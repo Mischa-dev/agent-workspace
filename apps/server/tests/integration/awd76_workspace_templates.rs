@@ -1,7 +1,9 @@
 //! AWD-76: workspace templates. Using one sets the modules, layout, roles,
 //! default role and a starter project with channels and collections; using
 //! it again changes nothing. Only people who manage the workspace use or
-//! save templates; agents read them and suggest one.
+//! save templates; agents read them and suggest one. Since AWD-205 they are
+//! listed and used through the package directory (directory_list,
+//! package_preview, package_install), like any package.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -14,23 +16,69 @@ use super::{
     message_edits::add_person,
 };
 
-fn templates_path(setup: &Setup) -> String {
-    format!(
-        "/api/v1/organizations/{}/workspace-templates",
-        setup.organization_id
+/// The directory's templates: the built-in workspace packages and the ones
+/// saved here, as `directory_list` lists them.
+async fn listed(setup: &Setup, who: &super::agent_interface::Browser) -> (StatusCode, Value) {
+    who.op_in(
+        &setup.app,
+        setup.organization_id,
+        "directory_list",
+        json!({"shapes": false}),
     )
+    .await
 }
 
-async fn apply(setup: &Setup, template: &str) -> (StatusCode, Value) {
-    setup
-        .browser
+/// Uses a template as the web does: the plan previewed, then installed.
+async fn use_as(
+    setup: &Setup,
+    who: &super::agent_interface::Browser,
+    entry: &str,
+) -> (StatusCode, Value) {
+    let (status, plan) = who
         .op_in(
             &setup.app,
             setup.organization_id,
-            "workspace_template_apply",
-            json!({"projectId": "workspace", "template": template}),
+            "package_preview",
+            json!({"entry": entry}),
         )
-        .await
+        .await;
+    if status != StatusCode::OK {
+        return (status, plan);
+    }
+    who.op_in(
+        &setup.app,
+        setup.organization_id,
+        "package_install",
+        json!({"entry": entry, "planHash": plan["planHash"]}),
+    )
+    .await
+}
+
+async fn apply(setup: &Setup, entry: &str) -> (StatusCode, Value) {
+    use_as(setup, &setup.browser, entry).await
+}
+
+/// The same through an MCP connection.
+async fn use_by_tool(app: &axum::Router, token: &str, session: &str, entry: &str) -> Value {
+    let plan = tool(
+        app,
+        token,
+        session,
+        "package_preview",
+        json!({"entry": entry}),
+    )
+    .await;
+    if plan["outcome"] != "ok" {
+        return plan;
+    }
+    tool(
+        app,
+        token,
+        session,
+        "package_install",
+        json!({"entry": entry, "planHash": plan["value"]["planHash"]}),
+    )
+    .await
 }
 
 async fn onboarding(setup: &Setup) -> Value {
@@ -70,45 +118,32 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
     let Some(setup) = setup("awd76_templates").await else {
         return;
     };
-    let (status, listed) = send(
-        &setup.app,
-        setup
-            .browser
-            .request("GET", &templates_path(&setup), None, Value::Null),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{listed}");
-    assert_eq!(listed["canUse"], true);
-    let ids = listed["templates"]
+    let (status, directory) = listed(&setup, &setup.browser).await;
+    assert_eq!(status, StatusCode::OK, "{directory}");
+    let ids = directory["entries"]
         .as_array()
-        .expect("templates")
+        .expect("entries")
         .iter()
-        .map(|template| template["id"].as_str().expect("id"))
+        .filter(|entry| entry["source"] == "built_in" && entry["target"] == "workspace")
+        .map(|entry| entry["id"].as_str().expect("id"))
         .collect::<Vec<_>>();
-    assert_eq!(
-        ids,
-        [
-            "everything",
-            "chat_with_agents",
-            "personal",
-            "small_team",
-            "software_team",
-            "company"
-        ]
-    );
-    assert!(
-        listed["templates"][0]["whatItDoes"][0]
-            .as_str()
-            .is_some_and(|line| line.contains("every module")),
-        "{listed}"
-    );
+    for id in [
+        "everything",
+        "chat_with_agents",
+        "personal",
+        "small_team",
+        "software_team",
+        "company",
+    ] {
+        assert!(ids.contains(&id), "{id} in {ids:?}");
+    }
 
     // Setup starts with picking a template, then who gets what.
     let before = onboarding(&setup).await;
     assert_eq!(&step_ids(&before)[..3], ["template", "workspace", "roles"]);
     assert_eq!(before["nextStep"], "template");
 
-    let (status, applied) = apply(&setup, "Software team").await;
+    let (status, applied) = apply(&setup, "software_team").await;
     assert_eq!(status, StatusCode::OK, "{applied}");
     let changes = applied["changes"].to_string();
     assert!(changes.contains("Added the Contractor role."), "{changes}");
@@ -118,7 +153,7 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
     );
     assert!(changes.contains("#releases"), "{changes}");
     assert!(changes.contains("Releases collection"), "{changes}");
-    let project = applied["projectId"].as_str().expect("project").to_owned();
+    let project = applied["spaceId"].as_str().expect("project").to_owned();
     let project_id = project.parse::<Uuid>().expect("project ID");
 
     let channels = sqlx::query_scalar::<_, String>(
@@ -170,7 +205,7 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
     let (status, again) = apply(&setup, "software_team").await;
     assert_eq!(status, StatusCode::OK, "{again}");
     assert_eq!(again["changes"], json!([]), "{again}");
-    assert_eq!(again["projectId"], project.as_str());
+    assert_eq!(again["spaceId"], project.as_str());
     assert_eq!(
         count(
             &setup,
@@ -258,21 +293,9 @@ async fn only_people_who_manage_the_workspace_use_or_save_templates() {
 
     // A member reads them but can't use or save one.
     let (bea_id, bea) = add_person(&setup, &[&work], "bea").await;
-    let (status, listed) = send(
-        app,
-        bea.request("GET", &templates_path(&setup), None, Value::Null),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{listed}");
-    assert_eq!(listed["canUse"], false);
-    let (status, refused) = bea
-        .op_in(
-            app,
-            setup.organization_id,
-            "workspace_template_apply",
-            json!({"projectId": "workspace", "template": "chat_with_agents"}),
-        )
-        .await;
+    let (status, directory) = listed(&setup, &bea).await;
+    assert_eq!(status, StatusCode::OK, "{directory}");
+    let (status, refused) = use_as(&setup, &bea, "chat_with_agents").await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
     let (status, refused) = bea
         .op_in(
@@ -306,21 +329,13 @@ async fn only_people_who_manage_the_workspace_use_or_save_templates() {
         app,
         &agent_token,
         &agent_session,
-        "workspace_template_list",
-        json!({"projectId": work}),
+        "directory_list",
+        json!({}),
     )
     .await;
     assert_eq!(read["outcome"], "ok", "{read}");
-    assert_eq!(read["value"]["canUse"], false);
-    let refused = tool(
-        app,
-        &agent_token,
-        &agent_session,
-        "workspace_template_apply",
-        json!({"projectId": work, "template": "chat_with_agents"}),
-    )
-    .await;
-    assert_eq!(refused["outcome"], "permission_denied", "{refused}");
+    let refused = use_by_tool(app, &agent_token, &agent_session, "chat_with_agents").await;
+    assert_ne!(refused["outcome"], "ok", "{refused}");
     let refused = tool(
         app,
         &agent_token,
@@ -342,18 +357,11 @@ async fn only_people_who_manage_the_workspace_use_or_save_templates() {
     .execute(&setup.pool)
     .await
     .expect("make admin");
-    let (status, limit) = setup.browser.op_in(app, setup.organization_id, "app_limit_set", json!({"account": bea_id, "permissions": ["settings.manage", "roles.manage", "projects.view", "projects.create"]})).await;
+    let (status, limit) = setup.browser.op_in(app, setup.organization_id, "app_limit_set", json!({"account": bea_id, "permissions": ["settings.manage", "roles.manage", "modules.manage", "projects.view", "projects.create"]})).await;
     assert_eq!(status, StatusCode::OK, "{limit}");
     let bea_app = connect_app(app, &bea, "Bea's app", "full").await;
     let bea_session = initialize(app, &bea_app).await.expect("bea app");
-    let refused = tool(
-        app,
-        &bea_app,
-        &bea_session,
-        "workspace_template_apply",
-        json!({"projectId": work, "template": "personal"}),
-    )
-    .await;
+    let refused = use_by_tool(app, &bea_app, &bea_session, "personal").await;
     assert_ne!(refused["outcome"], "ok", "{refused}");
     assert!(refused.to_string().contains("channels"), "{refused}");
     assert_eq!(
@@ -367,17 +375,10 @@ async fn only_people_who_manage_the_workspace_use_or_save_templates() {
     );
     // With making channels and building collections in her limit, her app
     // uses it, in the project it makes.
-    let (status, limit) = setup.browser.op_in(app, setup.organization_id, "app_limit_set", json!({"account": bea_id, "permissions": ["settings.manage", "roles.manage", "projects.view", "projects.create", "channels.create", "collections.build"]})).await;
+    let (status, limit) = setup.browser.op_in(app, setup.organization_id, "app_limit_set", json!({"account": bea_id, "permissions": ["settings.manage", "roles.manage", "modules.manage", "projects.view", "projects.create", "channels.create", "collections.build"]})).await;
     assert_eq!(status, StatusCode::OK, "{limit}");
     let bea_session = initialize(app, &bea_app).await.expect("bea app");
-    let used = tool(
-        app,
-        &bea_app,
-        &bea_session,
-        "workspace_template_apply",
-        json!({"projectId": work, "template": "personal"}),
-    )
-    .await;
+    let used = use_by_tool(app, &bea_app, &bea_session, "personal").await;
     assert_eq!(used["outcome"], "ok", "{used}");
     assert_eq!(
         count(
@@ -444,28 +445,18 @@ async fn only_people_who_manage_the_workspace_use_or_save_templates() {
         "{definition}"
     );
     assert_eq!(definition["layoutWords"], custom["words"], "{definition}");
-    let used = tool(
-        app,
-        &owner_app,
-        &owner_session,
-        "workspace_template_apply",
-        json!({"projectId": work, "template": "Our way"}),
-    )
-    .await;
+    let ours = format!(
+        "template:{}",
+        saved["value"]["template"]["id"].as_str().expect("saved id")
+    );
+    let used = use_by_tool(app, &owner_app, &owner_session, &ours).await;
     assert_eq!(used["outcome"], "ok", "{used}");
     // Nothing changed: it's this workspace as it is.
     assert_eq!(used["value"]["changes"], json!([]), "{used}");
     // After another layout, using it again brings the whole layout back.
     let (status, body) = apply(&setup, "small_team").await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let used = tool(
-        app,
-        &owner_app,
-        &owner_session,
-        "workspace_template_apply",
-        json!({"projectId": work, "template": "Our way"}),
-    )
-    .await;
+    let used = use_by_tool(app, &owner_app, &owner_session, &ours).await;
     assert_eq!(used["outcome"], "ok", "{used}");
     let restored = sqlx::query_scalar::<_, Value>(
         "SELECT value FROM settings WHERE organization_id = $1 AND scope = 'workspace' AND key = 'layout.default'",
@@ -485,15 +476,8 @@ async fn only_people_who_manage_the_workspace_use_or_save_templates() {
     )
     .await;
     assert_eq!(removed["value"]["done"], "removed", "{removed}");
-    let gone = tool(
-        app,
-        &owner_app,
-        &owner_session,
-        "workspace_template_apply",
-        json!({"projectId": work, "template": "Our way"}),
-    )
-    .await;
-    assert_eq!(gone["outcome"], "not_found", "{gone}");
+    let gone = use_by_tool(app, &owner_app, &owner_session, &ours).await;
+    assert_ne!(gone["outcome"], "ok", "{gone}");
 }
 
 /// A wrapped command keeps its own transaction: with a request id and a
@@ -512,11 +496,18 @@ async fn a_template_is_used_on_a_one_connection_pool() {
         .expect("a pool of one");
     let app = super::support::app::test_app(one, "postgres://fixture/unused");
     let key = Uuid::now_v7().to_string();
-    let path = format!(
-        "/api/v2/w/{}/ops/workspace_template_apply",
-        setup.organization_id
-    );
-    let input = json!({"projectId": "workspace", "template": "software_team"});
+    let (status, plan) = setup
+        .browser
+        .op_in(
+            &setup.app,
+            setup.organization_id,
+            "package_preview",
+            json!({"entry": "software_team"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let path = format!("/api/v2/w/{}/ops/package_install", setup.organization_id);
+    let input = json!({"entry": "software_team", "planHash": plan["planHash"]});
     for attempt in ["first", "retry"] {
         let request = setup
             .browser

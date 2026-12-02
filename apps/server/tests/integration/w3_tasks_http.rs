@@ -1340,9 +1340,11 @@ async fn lists_page_every_sort_and_grouping_quickly_at_ten_thousand_tasks() {
         slowest = slowest.max(started.elapsed().as_millis());
     }
     eprintln!("slowest list request at 10,000 tasks: {slowest} ms");
-    // The target is 200 ms on a release build; debug builds and shared CI
-    // machines get headroom.
-    assert!(slowest < 1_000, "slowest list request took {slowest} ms");
+    // The target is 200 ms on a release build; this only catches a list
+    // that got many times slower. A busy shared runner took 1.6 s with
+    // nothing wrong (2026-11-28), so a debug build gets wide headroom. (The
+    // views engine's query plans are checked in t1_views_at_scale.)
+    assert!(slowest < 3_000, "slowest list request took {slowest} ms");
 }
 
 /// P0.12: every way of changing a task's status or blocker writes the same

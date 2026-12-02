@@ -24,7 +24,7 @@
 
 use std::{collections::BTreeMap, sync::OnceLock};
 
-use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
+use axum::{Json, http::StatusCode};
 use chrono::{DateTime, Utc};
 use rmcp::schemars;
 use serde::{Deserialize, Serialize};
@@ -33,13 +33,11 @@ use sqlx::{FromRow, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
-    AppState,
-    auth::AuthenticatedActor,
     collections::{
         self, CreateOutcome, NewCollection,
         definition::{self, CollectionDefinition},
     },
-    error::{ApiPath, AppError},
+    error::AppError,
     layouts,
     modules::{manifest, state},
     policy::Permission,
@@ -189,7 +187,7 @@ pub fn builtin_definitions() -> impl Iterator<
 #[schemars(rename = "WorkspaceTemplateView")]
 pub struct TemplateView {
     /// A built-in template's id (such as "software_team"), or a saved one's
-    /// ID. Pass it to workspace_template_apply.
+    /// ID.
     pub id: String,
     pub name: String,
     pub description: String,
@@ -1618,42 +1616,6 @@ pub(crate) async fn remove(
         )
         .await?;
     Ok(true)
-}
-
-// ---------------------------------------------------------------------------
-// The routes
-
-pub fn router() -> Router<AppState> {
-    Router::new().route(
-        "/api/v1/organizations/{organization_id}/workspace-templates",
-        get(list_route),
-    )
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ListResponse {
-    organization_id: Uuid,
-    templates: Vec<TemplateView>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    last_used: Option<TemplateUse>,
-    /// Whether the reader may use and save templates.
-    can_use: bool,
-}
-
-async fn list_route(
-    State(state): State<AppState>,
-    principal: AuthenticatedActor,
-    ApiPath(organization_id): ApiPath<Uuid>,
-) -> Result<Json<ListResponse>, AppError> {
-    let mut connection = crate::db::scoped_tx(&state.pool).await?;
-    let caller = roles::standing(&mut connection, organization_id, principal.actor_id).await?;
-    Ok(Json(ListResponse {
-        organization_id,
-        templates: list(&mut connection, organization_id).await?,
-        last_used: last_use(&mut connection, organization_id).await?,
-        can_use: may_use(caller),
-    }))
 }
 
 /// A refusal the person can act on, as the browser shows it.

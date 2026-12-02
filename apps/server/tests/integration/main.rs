@@ -23,6 +23,7 @@ mod agent_interface;
 mod agent_join;
 mod agent_refs;
 mod agent_register;
+mod awd100_enforced_limits;
 mod awd102_task_move;
 mod awd110_collection_forms;
 mod awd110_collection_views;

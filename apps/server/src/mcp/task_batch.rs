@@ -2228,6 +2228,38 @@ mod tests {
         assert_ne!(hash(&[(first, 2)]), hash(&[(first, 3)]));
     }
 
+    /// AWD-104: a task_create_many retry with the same clientRequestId but
+    /// other custom field values is a conflict, not the first batch's
+    /// replay, because the values are part of what the request ID stands
+    /// for. (Preview, replay and conflict themselves are covered once, in
+    /// mcp_task_batches, for every argument alike.)
+    #[test]
+    fn custom_field_values_are_part_of_a_created_batch() {
+        let hash = |fields: serde_json::Value| {
+            let tasks = serde_json::from_value::<Vec<super::NewTask>>(
+                json!([{ "title": "Ship it", "fields": fields }]),
+            )
+            .expect("tasks");
+            let (drafts, problems) = super::task_drafts::check_shapes(&tasks);
+            assert!(problems.is_empty());
+            RequestHash::for_value(&super::CreateManyFingerprint {
+                project_id: Uuid::nil(),
+                create_missing_labels: false,
+                tasks: &drafts,
+            })
+            .expect("hash")
+        };
+        assert_eq!(
+            hash(json!({ "Risk": "Low" })),
+            hash(json!({ "Risk": "Low" }))
+        );
+        assert_ne!(
+            hash(json!({ "Risk": "Low" })),
+            hash(json!({ "Risk": "High" }))
+        );
+        assert_ne!(hash(json!({ "Risk": "Low" })), hash(json!({})));
+    }
+
     #[test]
     fn stored_batch_results_still_decode() {
         // Only the fields every stored result has had since the first

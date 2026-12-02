@@ -31,8 +31,6 @@ pub fn register_ops(registry: &mut Registry) {
     registry
         .add::<ModuleList>()
         .add::<WorkspaceUpdate>()
-        .add::<WorkspaceTemplateList>()
-        .add::<WorkspaceTemplateApply>()
         .add::<WorkspaceTemplateSave>();
 }
 
@@ -75,8 +73,6 @@ macro_rules! in_space {
 
 in_space!(
     module_tools::WorkspaceUpdateArguments,
-    workspace_template_tools::WorkspaceTemplateListArguments,
-    workspace_template_tools::WorkspaceTemplateApplyArguments,
     workspace_template_tools::WorkspaceTemplateSaveArguments,
     project_template_tools::ProjectTemplateListArguments,
     project_template_tools::ProjectTemplateWriteArguments,
@@ -224,50 +220,9 @@ tool_op!(WorkspaceUpdate {
 // ---------------------------------------------------------------------------
 // Workspace templates
 
-tool_op!(WorkspaceTemplateList {
-    name: "workspace_template_list",
-    module: "workspace",
-    kind: Query,
-    permission: None,
-    idempotency: None,
-    title: "List workspace templates",
-    description: "The workspace's templates, built-in and saved: what using each does \
-        (modules, layout, roles, the role new members get, a starter space) with its full \
-        definition, and whether you may use it.",
-    emits: [],
-    input: workspace_template_tools::WorkspaceTemplateListArguments,
-    output: workspace_template_tools::WorkspaceTemplateListValue,
-    run: |call, input| {
-        run_tool!(
-            call,
-            workspace_template_tools::workspace_template_list,
-            input
-        )
-    }
-});
-
-tool_op!(WorkspaceTemplateApply {
-    name: "workspace_template_apply",
-    module: "workspace",
-    kind: Change,
-    permission: None,
-    idempotency: Dispatcher,
-    audited: true,
-    title: "Use workspace template",
-    description: "Use a workspace template: switch modules, set the default layout, add or \
-        update roles and the role new members get, and make its starter space. Nothing is \
-        deleted and what exists by name is reused, so using it twice changes nothing more.",
-    emits: ["workspace.updated"],
-    input: workspace_template_tools::WorkspaceTemplateApplyArguments,
-    output: crate::workspace_templates::Applied,
-    run: |call, input| {
-        run_tool!(
-            call,
-            workspace_template_tools::workspace_template_apply,
-            input
-        )
-    }
-});
+// AWD-205: templates are listed and used through the directory like any
+// package (directory_list, package_preview, package_install); saving the
+// workspace as one, or removing a saved one, is still here.
 
 tool_op!(WorkspaceTemplateSave {
     name: "workspace_template_save",

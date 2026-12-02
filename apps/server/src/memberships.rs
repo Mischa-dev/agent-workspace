@@ -1,6 +1,6 @@
 use axum::{Json, Router, extract::State, routing::get};
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, Postgres, Transaction};
+use sqlx::{FromRow, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::{
@@ -125,38 +125,80 @@ async fn list_members(
     let access = load_access(&state, principal.actor_id, project_id)
         .await?
         .ok_or(AppError::NotFound("project"))?;
-    authorize_access(
-        principal.actor_id,
-        &access,
-        project_id,
-        Action::MembershipView,
-    )?;
+    let authority = manage_authority(principal.actor_id, &access, project_id).ok();
+    // A space's own owner or admin sees its members to restrict them, though
+    // they don't see the workspace's member list (AWD-100).
+    if authority.is_none() {
+        authorize_access(
+            principal.actor_id,
+            &access,
+            project_id,
+            Action::MembershipView,
+        )?;
+    }
     let rows = sqlx::query_as::<_, MemberRow>(member_list_sql())
         .bind(project_id)
         .fetch_all(crate::db::scoped(&state.pool))
         .await?;
     let grantable = grantable_roles(&state, principal.actor_id, project_id).await?;
-    Ok(Json(MembersResponse {
-        members: rows
-            .into_iter()
-            .map(|row| {
-                let mut view = member_view(row, &principal, &access);
-                if view.capabilities.change_role {
-                    view.assignable_roles = grantable.clone();
-                }
-                view
-            })
-            .collect(),
-    }))
+    let mut members = Vec::with_capacity(rows.len());
+    for row in rows {
+        let held =
+            (authority == Some(ManageAuthority::Project)).then(|| (row.role.clone(), row.role_id));
+        let mut view = member_view(row, &principal, &access, authority);
+        if view.capabilities.change_role {
+            view.assignable_roles = grantable
+                .iter()
+                .filter(|role| role.grantable)
+                .filter(|role| {
+                    // The space's own owners and admins only restrict:
+                    // roles holding nothing the member's doesn't.
+                    held.as_ref().is_none_or(|(held_role, held_id)| {
+                        let current = grantable_role_permissions(&grantable, held_role, *held_id);
+                        current.is_some_and(|current| role.permissions.is_subset_of(current))
+                    })
+                })
+                .map(|role| role.value.clone())
+                .collect();
+        }
+        members.push(view);
+    }
+    Ok(Json(MembersResponse { members }))
 }
 
-/// W1.37: every role of the workspace but Owner that the caller could give
-/// someone in this project, by the test `require_grantable` makes.
+/// A role `grantable_roles` found: its picker value and what it holds in a
+/// project.
+#[derive(Clone, Debug)]
+struct GrantableRole {
+    value: String,
+    permissions: crate::policy::PermissionSet,
+    /// Every role of the workspace is listed, so a member's own is found
+    /// even when the caller couldn't give it.
+    grantable: bool,
+}
+
+/// What the member's current role holds in a project, from the roles
+/// `grantable_roles` read.
+fn grantable_role_permissions(
+    roles: &[GrantableRole],
+    role: &str,
+    role_id: Option<Uuid>,
+) -> Option<crate::policy::PermissionSet> {
+    let value = role_id.map_or_else(|| role.to_owned(), |id| id.to_string());
+    roles
+        .iter()
+        .find(|entry| entry.value == value)
+        .map(|entry| entry.permissions)
+}
+
+/// W1.37: every role of the workspace but Owner, with whether the caller
+/// could give it someone in this project, by the test `require_grantable`
+/// makes.
 async fn grantable_roles(
     state: &AppState,
     caller_actor_id: Uuid,
     project_id: Uuid,
-) -> Result<Vec<String>, AppError> {
+) -> Result<Vec<GrantableRole>, AppError> {
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     let roles = sqlx::query_as::<_, (Uuid, Uuid, String, bool, Option<Vec<String>>)>(
         r#"
@@ -190,9 +232,13 @@ async fn grantable_roles(
         .filter_map(|(_, id, base_role, built_in, permissions)| {
             let custom = (!built_in).then_some(permissions.unwrap_or_default());
             let grant = RoleGrant::stored(&base_role, custom.as_deref()).ok()?;
-            (grant.permissions().is_subset_of(standing)
-                && crate::roles::project_checked(grant.permissions()).is_subset_of(held))
-            .then(|| if built_in { base_role } else { id.to_string() })
+            let in_project = crate::roles::project_checked(grant.permissions());
+            Some(GrantableRole {
+                grantable: grant.permissions().is_subset_of(standing)
+                    && in_project.is_subset_of(held),
+                permissions: in_project,
+                value: if built_in { base_role } else { id.to_string() },
+            })
         })
         .collect())
 }
@@ -214,7 +260,7 @@ pub(crate) async fn change_member(
     role_id: Option<Uuid>,
     enabled: Option<bool>,
     expected_version: Option<i64>,
-) -> Result<(), AppError> {
+) -> Result<ManageAuthority, AppError> {
     if role.is_none() && role_id.is_none() && enabled.is_none() {
         return Err(AppError::Validation("project membership update"));
     }
@@ -234,12 +280,7 @@ pub(crate) async fn change_member(
     let access = load_access_for_update(transaction, caller_actor_id, project_id)
         .await?
         .ok_or(AppError::NotFound("project"))?;
-    authorize_access(
-        caller_actor_id,
-        &access,
-        project_id,
-        Action::MembershipManage,
-    )?;
+    let authority = manage_authority(caller_actor_id, &access, project_id)?;
     if access.project_archived {
         return Err(AppError::ProjectArchived);
     }
@@ -253,8 +294,25 @@ pub(crate) async fn change_member(
         (None, None) => (target.role.clone(), target.role_id),
     };
     let next_role = next_role.as_str();
-    authorize_target(&access, &target, next_role)?;
+    authorize_target(&access, authority, &target, next_role)?;
     let next_enabled = enabled.unwrap_or(target.enabled);
+    if authority == ManageAuthority::Project {
+        // AWD-100: a space's own owners and admins restrict; giving more,
+        // or bringing someone back, stays with the workspace's.
+        if next_enabled && !target.enabled {
+            return Err(AppError::Forbidden);
+        }
+        if (next_role != target.role || next_role_id != target.role_id)
+            && !role_within(
+                transaction,
+                (next_role, next_role_id),
+                (&target.role, target.role_id),
+            )
+            .await?
+        {
+            return Err(AppError::Forbidden);
+        }
+    }
     let (via_group, via_parent) = derived_seat(transaction, project_id, actor_id).await?;
     if via_group && target.enabled && !next_enabled {
         return Err(if via_parent {
@@ -296,7 +354,7 @@ pub(crate) async fn change_member(
 
     if next_role == target.role && next_role_id == target.role_id && next_enabled == target.enabled
     {
-        return Ok(());
+        return Ok(authority);
     }
 
     let updated = sqlx::query_as::<_, MemberRow>(
@@ -376,7 +434,7 @@ pub(crate) async fn change_member(
         }),
     )
     .await?;
-    Ok(())
+    Ok(authority)
 }
 
 pub mod expiry;
@@ -563,9 +621,75 @@ fn authorize_access(
     }
 }
 
-/// Whether the caller's workspace tier reaches someone: an owner reaches
-/// anyone, an admin those below admin in the workspace and the project.
-fn tier_reaches(caller_role: &str, target_workspace_role: &str, target_roles: &[&str]) -> bool {
+/// Where someone's say over a space's members comes from (AWD-100).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ManageAuthority {
+    /// They manage members in the workspace as well as in the space: they
+    /// change roles either way and bring people back, by their workspace
+    /// tier.
+    Workspace,
+    /// The space's own owner or admin, who doesn't manage the workspace's
+    /// members: in this space only, they restrict the members below them
+    /// (a lesser role, or out), people and agents alike. Giving more, or
+    /// bringing someone back, takes the workspace's.
+    Project,
+}
+
+/// Whether the caller may manage this space's members, and by which
+/// authority. Either way it takes "manage members" in the space itself
+/// (their role there, cut down by an app's limit); the workspace's
+/// authority also takes it in the workspace, the space's own an owner or
+/// admin role in the space.
+fn manage_authority(
+    actor_id: Uuid,
+    access: &AccessRow,
+    project_id: Uuid,
+) -> Result<ManageAuthority, AppError> {
+    use crate::access::tier;
+    let permission = Action::MembershipManage.permission();
+    if !access.organization_enabled {
+        return Err(AppError::NotFound("project"));
+    }
+    let grant = RoleGrant::stored(
+        &access.project_role,
+        access.project_role_permissions.as_deref(),
+    )?
+    .with_groups(crate::access::group_permissions(
+        access.project_group_permissions.as_deref(),
+    ));
+    if !crate::access::membership_allows(
+        actor_id,
+        project_id,
+        grant,
+        access.project_enabled,
+        permission,
+    ) {
+        return Err(AppError::NotFound("project"));
+    }
+    if access
+        .organization_grant()?
+        .permissions()
+        .contains(permission)
+    {
+        Ok(ManageAuthority::Workspace)
+    } else if tier::stored_high(&access.project_role) {
+        Ok(ManageAuthority::Project)
+    } else {
+        Err(AppError::NotFound("project"))
+    }
+}
+
+/// Whether the caller's tier reaches someone. By the workspace's
+/// authority: an owner reaches anyone, an admin those below admin in the
+/// workspace and the project. By the space's own: only those below admin
+/// in the workspace, and in the space those below the caller's role there
+/// (an owner reaches admins, an admin members and viewers).
+fn tier_reaches(
+    access: &AccessRow,
+    authority: ManageAuthority,
+    target_workspace_role: &str,
+    target_roles: &[&str],
+) -> bool {
     use crate::access::tier;
     let below_admin = |role: &str| {
         matches!(
@@ -573,19 +697,35 @@ fn tier_reaches(caller_role: &str, target_workspace_role: &str, target_roles: &[
             Some(crate::policy::MembershipRole::Member | crate::policy::MembershipRole::Viewer)
         )
     };
-    tier::stored_owner(caller_role)
-        || (tier::stored_high(caller_role)
-            && below_admin(target_workspace_role)
-            && target_roles.iter().all(|role| below_admin(role)))
+    match authority {
+        ManageAuthority::Workspace => {
+            tier::stored_owner(&access.organization_role)
+                || (tier::stored_high(&access.organization_role)
+                    && below_admin(target_workspace_role)
+                    && target_roles.iter().all(|role| below_admin(role)))
+        }
+        ManageAuthority::Project => {
+            let below_caller = |role: &str| {
+                if tier::stored_owner(&access.project_role) {
+                    !tier::stored_owner(role)
+                } else {
+                    below_admin(role)
+                }
+            };
+            below_admin(target_workspace_role) && target_roles.iter().all(|role| below_caller(role))
+        }
+    }
 }
 
 fn authorize_target(
     access: &AccessRow,
+    authority: ManageAuthority,
     target: &MemberRow,
     next_role: &str,
 ) -> Result<(), AppError> {
     if tier_reaches(
-        &access.organization_role,
+        access,
+        authority,
         &target.organization_role,
         &[&target.role, next_role],
     ) {
@@ -595,13 +735,45 @@ fn authorize_target(
     }
 }
 
-fn member_view(row: MemberRow, principal: &AuthenticatedActor, access: &AccessRow) -> MemberView {
+/// The permissions a project role (a built-in one, or the custom role
+/// `role_id`) holds where a project checks them.
+async fn role_permissions(
+    connection: &mut PgConnection,
+    role: &str,
+    role_id: Option<Uuid>,
+) -> Result<crate::policy::PermissionSet, AppError> {
+    let custom =
+        sqlx::query_scalar::<_, Option<Vec<String>>>("SELECT workspace_role_permissions($1)")
+            .bind(role_id)
+            .fetch_one(&mut *connection)
+            .await?;
+    let grant = RoleGrant::stored(role, custom.as_deref())?;
+    Ok(crate::roles::project_checked(grant.permissions()))
+}
+
+/// Whether the role `next` holds nothing in a project that `current`
+/// doesn't: a restriction, not a grant.
+async fn role_within(
+    connection: &mut PgConnection,
+    next: (&str, Option<Uuid>),
+    current: (&str, Option<Uuid>),
+) -> Result<bool, AppError> {
+    let next = role_permissions(connection, next.0, next.1).await?;
+    let current = role_permissions(connection, current.0, current.1).await?;
+    Ok(next.is_subset_of(current))
+}
+
+fn member_view(
+    row: MemberRow,
+    principal: &AuthenticatedActor,
+    access: &AccessRow,
+    authority: Option<ManageAuthority>,
+) -> MemberView {
     let manageable = row.actor_id != principal.actor_id
-        && tier_reaches(
-            &access.organization_role,
-            &row.organization_role,
-            &[&row.role],
-        );
+        && authority.is_some_and(|authority| {
+            tier_reaches(access, authority, &row.organization_role, &[&row.role])
+        });
+    let restores = authority == Some(ManageAuthority::Workspace);
     MemberView {
         id: row.id,
         project_id: row.project_id,
@@ -629,7 +801,7 @@ fn member_view(row: MemberRow, principal: &AuthenticatedActor, access: &AccessRo
         capabilities: MemberCapabilities {
             change_role: manageable,
             disable: manageable && row.enabled,
-            enable: manageable && !row.enabled,
+            enable: manageable && restores && !row.enabled,
         },
         assignable_roles: Vec::new(),
     }

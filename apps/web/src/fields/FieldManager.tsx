@@ -213,7 +213,7 @@ export function FieldDialog({
   const hasRules = Boolean(formulas) && takesRules(type)
   const status = type === 'status'
   // A new status field without options gets the server's three.
-  const choices = type === 'single_choice' || type === 'multiple_choice' || (status && (Boolean(field) || options.length > 0))
+  const choices = !field?.projectLabels && (type === 'single_choice' || type === 'multiple_choice' || (status && (Boolean(field) || options.length > 0)))
   // Tasks have their own status and record columns; a collection can have any type.
   const offered = FIELD_TYPES.filter(
     (entry) => (scope.path !== undefined || entry.tasks !== false) && (!['formula', 'button', 'relation', 'rollup'].includes(entry.type) || formulas),
@@ -309,7 +309,7 @@ export function FieldDialog({
       {problem ? <Banner tone="danger">{problem}</Banner> : null}
       <TextField autoFocus label="Name" maxLength={60} onChange={(event) => setName(event.target.value)} required value={name} />
       {field ? (
-        <p className="aw-pagesection__desc">Type: {typeLabel(field.type)}. A field’s type can’t change; add a new field for another.</p>
+        <p className="aw-pagesection__desc">Type: {field.projectLabels ? typeLabel('labels') : typeLabel(field.type)}. A field’s type can’t change; add a new field for another.</p>
       ) : (
         <SelectField label="Type" onChange={(event) => setType(event.target.value as FieldType)} value={type}>
           {offered.map((entry) => (
@@ -363,6 +363,9 @@ export function FieldDialog({
         {isFormula && formulas ? <FormulaEditor context={formulas} fieldId={field?.id} onChange={setFormula} value={formula} /> : null}
         {isButton && formulas ? <ButtonEditor context={formulas} draft={button} onChange={setButton} /> : null}
       </Suspense>
+      {field?.projectLabels || (!field && type === 'labels') ? (
+        <p className="aw-pagesection__desc">Its options are this space’s labels, the ones its tasks use. Add or rename labels to change them.</p>
+      ) : null}
       {!field && isSystemType(type) ? <p className="aw-pagesection__desc">Filled in from each {records === 'tasks' ? 'task' : 'record'} itself; nobody edits it.</p> : null}
       {!field && status && !options.length ? (
         <p className="aw-pagesection__desc">

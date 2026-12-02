@@ -232,7 +232,7 @@ export type FieldOp = "is" | "isNot" | "empty" | "notEmpty" | "contains" | "gt" 
 
 export type FieldType = ("text" | "number" | "date" | "single_choice" | "multiple_choice" | "person" | "url" | "checkbox" | "link") | "long_text" | "status" | "people" | "labels" | "email" | "phone" | "relation" | "rollup" | "file" | "created_time" | "edited_time" | "created_by" | "edited_by" | "auto_id" | "formula" | "button"
 
-export type FieldView = { archived: boolean; button?: ButtonView | null; collection?: string | null; description?: string; formula?: FormulaView | null; id: string; inverse?: string | null; name: string; options?: OptionView[]; position: number; rollup?: RollupView | null; rules?: RulesInput | null; target?: LinkTarget | null; type: FieldType; version: number }
+export type FieldView = { archived: boolean; button?: ButtonView | null; collection?: string | null; description?: string; formula?: FormulaView | null; id: string; inverse?: string | null; name: string; options?: OptionView[]; position: number; projectLabels?: boolean; rollup?: RollupView | null; rules?: RulesInput | null; target?: LinkTarget | null; type: FieldType; version: number }
 
 export type FieldWrite = { archived?: boolean | null; button?: ButtonInput | null; description?: string | null; field?: string | null; formula?: string | null; name?: string | null; options?: OptionInput[] | null; pairName?: string | null; position?: number | null; rollup?: RollupInput | null; rules?: RulesInput | null; target?: string | null; twoWay?: boolean | null; type?: string | null }
 
@@ -804,8 +804,6 @@ export type TaskSummary = { archived?: boolean; assignee?: string | null; blocke
 
 export type TemplateSubtask = { description?: string | null; title: string }
 
-export type TemplateUse = { projectId?: string | null; summary: string[]; template: string; templateName: string; usedAt: string; usedBy: string }
-
 export type TemplateView = { archived?: boolean; collectionId: string; fields: Record<string, unknown>; id: string; name: string; title: string; version: number }
 
 export type ThemeDocument = { css?: string; dark: ThemeMode; format: number; light: ThemeMode }
@@ -1002,7 +1000,7 @@ export type AppConsentSetOutput = { appAccountId: string; changed: boolean; conv
 
 export type AppLimitSetInput = { account?: string | null; lift?: boolean; permissions?: string[] | null }
 
-export type AppLimitSetOutput = { accountId: string; permissions?: string[] | null }
+export type AppLimitSetOutput = { accountId: string; managed: boolean; permissions?: string[] | null }
 
 export type AutomationCreateInput = { actions: Action[]; conditions?: Conditions | null; enabled?: boolean | null; name: string; projectId: string; trigger: Trigger }
 
@@ -1910,7 +1908,7 @@ export type PeopleSearchOutput = { nextCursor?: string | null; people: PersonFou
 
 export type PermissionsGetInput = { account?: string | null; spaceId?: string | null }
 
-export type PermissionsGetOutput = { actorId: string; personalAgentLimit?: string[] | null; project?: ScopePermissions | null; workspace: ScopePermissions }
+export type PermissionsGetOutput = { actorId: string; managedAgentLimit?: string[] | null; personalAgentLimit?: string[] | null; project?: ScopePermissions | null; workspace: ScopePermissions }
 
 export type PersonCreateInput = { displayName: string; handle: string; roleId?: string | null }
 
@@ -2712,14 +2710,6 @@ export type WorkspaceStoreSetInput = { accessKeyId: string; bucket: string; endp
 
 export type WorkspaceStoreSetOutput = { moving: boolean; store?: WorkspaceStoreView | null }
 
-export type WorkspaceTemplateApplyInput = { projectId: string; template: string }
-
-export type WorkspaceTemplateApplyOutput = { changes: string[]; projectId?: string | null; template: string; templateName: string }
-
-export type WorkspaceTemplateListInput = { projectId: string }
-
-export type WorkspaceTemplateListOutput = { canUse: boolean; lastUsed?: TemplateUse | null; templates: WorkspaceTemplateView[] }
-
 export type WorkspaceTemplateSaveInput = { description?: string | null; includeProject?: boolean | null; name?: string | null; projectId: string; remove?: string | null }
 
 export type WorkspaceTemplateSaveOutput = { done: string; template?: WorkspaceTemplateView | null }
@@ -3199,8 +3189,6 @@ export type Operations = {
   workspace_store_get: { input: WorkspaceStoreGetInput; output: WorkspaceStoreGetOutput }
   workspace_store_revoke: { input: WorkspaceStoreRevokeInput; output: WorkspaceStoreRevokeOutput }
   workspace_store_set: { input: WorkspaceStoreSetInput; output: WorkspaceStoreSetOutput }
-  workspace_template_apply: { input: WorkspaceTemplateApplyInput; output: WorkspaceTemplateApplyOutput }
-  workspace_template_list: { input: WorkspaceTemplateListInput; output: WorkspaceTemplateListOutput }
   workspace_template_save: { input: WorkspaceTemplateSaveInput; output: WorkspaceTemplateSaveOutput }
   workspace_theme_set: { input: WorkspaceThemeSetInput; output: WorkspaceThemeSetOutput }
   workspace_transfer_get: { input: WorkspaceTransferGetInput; output: WorkspaceTransferGetOutput }

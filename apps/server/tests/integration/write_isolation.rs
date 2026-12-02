@@ -706,7 +706,6 @@ const MCP_WRITE_TOOLS: &[&str] = &[
     "triage_rule_set",
     "cycle_set",
     "initiative_create",
-    "workspace_template_apply",
     "workspace_template_save",
     "space_template_create",
     "space_template_update",
@@ -5422,12 +5421,6 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
             vec![json!({"workspace": b.organization, "role": bx.custom_role})],
         )
         .rejecting(vec![json!({"role": bx.custom_role})]),
-        mcp_case(
-            "workspace_template_apply",
-            json!({"projectId": a.project, "template": "everything"}),
-            vec![json!({"projectId": b.project, "template": "everything"})],
-        )
-        .rejecting(vec![json!({"projectId": a.project, "template": bx.workspace_template})]),
         mcp_case(
             "workspace_template_save",
             json!({"projectId": a.project, "name": "Net tool template", "includeProject": true}),

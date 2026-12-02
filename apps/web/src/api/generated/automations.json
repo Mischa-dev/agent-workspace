@@ -1506,12 +1506,6 @@
     "title": "Stop using the workspace's own file bucket"
   },
   {
-    "kind": "change",
-    "module": "workspace",
-    "name": "workspace_template_apply",
-    "title": "Use workspace template"
-  },
-  {
     "kind": "create",
     "module": "workspace",
     "name": "workspace_template_save",

@@ -136,7 +136,6 @@ const HTTP_ROUTES: &[&str] = &[
     "/api/v1/organizations/{organization_id}/roles",
     "/api/v1/organizations/{organization_id}/secrets",
     "/api/v1/organizations/{organization_id}/transfers/{transfer_id}/archive",
-    "/api/v1/organizations/{organization_id}/workspace-templates",
     "/api/v1/organizations/{organization_id}/server",
     "/api/v1/pages/{id}",
     "/api/v1/pages/{id}/discussion",
@@ -1453,18 +1452,6 @@ pub(super) fn http_cases(a: &World, b: &World) -> Vec<HttpCase> {
             vec![],
         ),
         case(
-            "/api/v1/organizations/{organization_id}/workspace-templates",
-            vec![format!(
-                "/api/v1/organizations/{}/workspace-templates",
-                a.organization
-            )],
-            vec![format!(
-                "/api/v1/organizations/{}/workspace-templates",
-                b.organization
-            )],
-            vec![],
-        ),
-        case(
             "/api/v1/things/{id}",
             vec![
                 format!("/api/v1/things/{}", a.task),
@@ -2209,7 +2196,6 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "whiteboard_render",
     "workflow_get",
     "workspace_store_get",
-    "workspace_template_list",
     "workspace_transfer_get",
     "workspace_transfer_list",
     "workspace_usage_get",
@@ -2308,7 +2294,6 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
             ],
             vec![],
         ),
-        by_project("workspace_template_list"),
         by_project("space_template_list"),
         case(
             "role_get",

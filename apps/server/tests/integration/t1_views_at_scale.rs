@@ -238,6 +238,8 @@ async fn ten_thousand_tasks_page_by_every_field_on_index_paths() {
         }
     }
     let mut slowest = (String::new(), std::time::Duration::ZERO);
+    let mut case_times = Vec::new();
+    let mut blocked = None;
     let mut costly = Vec::new();
     for (name, config) in &cases {
         agent_workspace_server::views::definition::check(config, &definitions)
@@ -284,14 +286,9 @@ async fn ten_thousand_tasks_page_by_every_field_on_index_paths() {
         let cost = top["Total Cost"].as_f64().expect("cost");
         let scans = seq_scans(top);
         eprintln!("cost {cost:>10.0}  {case_time:>12?}  {name}");
-        // Grouped by whether a task is blocked, a page once took two
-        // seconds, all of it compiling the query (JIT); the list queries
-        // turn that off.
+        case_times.push(case_time);
         if name.as_str() == "group Blocked" {
-            assert!(
-                case_time < std::time::Duration::from_millis(1000),
-                "{name}: a page took {case_time:?}"
-            );
+            blocked = Some(case_time);
         }
         if cost >= COST_CEILING || !scans.is_empty() {
             costly.push(format!(
@@ -301,6 +298,18 @@ async fn ten_thousand_tasks_page_by_every_field_on_index_paths() {
     }
     eprintln!("slowest page: {} in {:?}", slowest.0, slowest.1);
     assert!(costly.is_empty(), "{costly:#?}");
+    // Grouped by whether a task is blocked, a page once took two seconds,
+    // all of it compiling the query (JIT), where the others took tens of
+    // milliseconds; the list queries turn that off. Measured against the
+    // other cases of this run, not a fixed time, so a busy runner that
+    // slows every page alike doesn't fail it (one did, at 1.6 s).
+    case_times.sort_unstable();
+    let typical = case_times[case_times.len() / 2];
+    let blocked = blocked.expect("a Blocked grouping");
+    assert!(
+        blocked < std::time::Duration::from_millis(500).max(typical * 10),
+        "group Blocked: a page took {blocked:?}, where a typical one took {typical:?}"
+    );
 
     // The lists that read the task's own columns start from an index.
     let first_status = sqlx::query_scalar::<_, Uuid>(

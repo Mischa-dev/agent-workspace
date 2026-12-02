@@ -204,6 +204,13 @@ impl FieldType {
         Self::ALL.contains(&self)
     }
 
+    /// Whether a collection's field can be added as this type: the stored
+    /// ones, and labels, which become a multiple choice of the space's
+    /// labels (AWD-176).
+    pub fn can_add(self) -> bool {
+        self.is_stored() || self == Self::Labels
+    }
+
     /// Whether it reads the record's own columns instead of a stored value:
     /// nobody writes it.
     pub fn is_system(self) -> bool {
@@ -292,6 +299,7 @@ impl FieldType {
             }
             "status" | "state" => Self::Status,
             "person" | "user" | "people" | "member" => Self::Person,
+            "labels" | "label" | "tags" => Self::Labels,
             "url" | "website" => Self::Url,
             "email" | "emailaddress" | "mail" => Self::Email,
             "phone" | "phonenumber" | "telephone" | "tel" | "mobile" => Self::Phone,
@@ -536,6 +544,11 @@ pub struct FieldConfig {
     /// Collection fields: what their values are held to (T1.19).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<rules::FieldRules>,
+    /// A multiple choice whose options are the space's labels, the ones its
+    /// tasks use (AWD-176): read in with the field (`DEFINITION_COLUMNS`),
+    /// never stored with it, and changed only as labels.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_labels: bool,
 }
 
 /// Where a field's value comes from in SQL (T1.5), so stored values, a
@@ -593,6 +606,16 @@ pub const STATUS_CATEGORIES: [&str; 8] = [
 ];
 
 impl FieldDefinition {
+    /// The type it was added as: labels for a multiple choice of the
+    /// space's labels, otherwise its own.
+    pub fn made_as(&self) -> FieldType {
+        if self.config.project_labels {
+            FieldType::Labels
+        } else {
+            self.field_type
+        }
+    }
+
     /// The type it filters, sorts and groups like: its type's
     /// (`FieldType::behaves_as`), or for a formula its result's.
     pub fn behaves_as(&self) -> FieldType {
@@ -785,6 +808,10 @@ pub struct FieldView {
     /// What its values are held to (collection fields).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rules: Option<rules::RulesInput>,
+    /// Its options are the space's labels: they change as labels do, not
+    /// here.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub project_labels: bool,
     /// 1 is first.
     pub position: i32,
     pub archived: bool,
@@ -834,6 +861,7 @@ impl From<&FieldDefinition> for FieldView {
             inverse: field.config.inverse.map(|id| id.to_string()),
             rollup: field.config.rollup.as_ref().map(rollup::RollupView::from),
             rules: field.config.rules.as_ref().map(rules::RulesInput::from),
+            project_labels: field.config.project_labels,
             position: field.position + 1,
             archived: field.archived,
             version: field.version,
@@ -846,6 +874,30 @@ impl From<&FieldDefinition> for FieldView {
 
 fn collapse(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The space's labels as a choice field's options, in the order a labels
+/// field shows them (`DEFINITION_COLUMNS`).
+async fn space_labels(
+    connection: &mut PgConnection,
+    project_id: Uuid,
+) -> Result<Vec<ChoiceOption>, AppError> {
+    Ok(sqlx::query_as::<_, (Uuid, String, String, bool)>(
+        "SELECT id, name, color, archived_at IS NOT NULL FROM project_labels \
+         WHERE project_id = $1 ORDER BY archived_at IS NOT NULL, lower(name), id",
+    )
+    .bind(project_id)
+    .fetch_all(&mut *connection)
+    .await?
+    .into_iter()
+    .map(|(id, name, color, archived)| ChoiceOption {
+        id,
+        name,
+        color,
+        archived,
+        category: None,
+    })
+    .collect())
 }
 
 /// A field or option name on one line: trimmed, runs of whitespace collapsed,
@@ -2778,6 +2830,23 @@ pub fn group_sql(
         {
             return None;
         }
+        // The space's labels, by name (AWD-176).
+        FieldType::MultipleChoice if definition.config.project_labels => GroupSql {
+            join: format!(
+                " LEFT JOIN LATERAL (SELECT choice.id::text AS id, choice.name, choice.color \
+                   FROM project_labels choice \
+                   WHERE choice.project_id = {project} \
+                     AND choice.id::text IN (SELECT element.value FROM {elements})) \
+                 group_field ON true"
+            ),
+            key: "COALESCE(group_field.id, 'none')".to_owned(),
+            label: "COALESCE(group_field.name, 'No value')".to_owned(),
+            color: "group_field.color".to_owned(),
+            order: vec![
+                key("(group_field.name IS NULL)::integer".to_owned(), "integer"),
+                key("COALESCE(lower(group_field.name), '')".to_owned(), "text"),
+            ],
+        },
         FieldType::MultipleChoice => GroupSql {
             join: format!(
                 " LEFT JOIN LATERAL (SELECT choice.option ->> 'id' AS id, \
@@ -2956,8 +3025,16 @@ pub fn group_clause(field: Uuid, key: &str) -> FieldClause {
 const FIELD_COLLECTION: &str =
     "COALESCE($2::uuid, (SELECT id FROM collections WHERE project_id = $1 AND builtin = 'tasks'))";
 
-const DEFINITION_COLUMNS: &str = "id, name, description, field_type, config, position, \
-     archived_at IS NOT NULL AS archived, version";
+/// A field of the space's labels gets them as its options here, so it reads
+/// like any multiple choice (AWD-176).
+const DEFINITION_COLUMNS: &str = "id, name, description, field_type, \
+     CASE WHEN (config ->> 'projectLabels')::boolean IS TRUE THEN jsonb_set(config, '{options}', \
+       COALESCE((SELECT jsonb_agg(jsonb_build_object('id', label.id, 'name', label.name, \
+           'color', label.color, 'archived', label.archived_at IS NOT NULL) \
+         ORDER BY label.archived_at IS NOT NULL, lower(label.name), label.id) \
+         FROM project_labels label WHERE label.project_id = field_definitions.project_id), '[]')) \
+     ELSE config END AS config, \
+     position, archived_at IS NOT NULL AS archived, version";
 
 /// A project's fields for one kind of record: active ones in order, then
 /// archived ones.
@@ -3359,8 +3436,32 @@ pub async fn create(
     project_id: Uuid,
     kind: RecordKind,
     actor_id: Uuid,
-    new: NewField,
+    mut new: NewField,
 ) -> Result<CreateFieldOutcome, AppError> {
+    // Labels are a multiple choice of the space's labels (AWD-176). Tasks
+    // have theirs built in, and the options are the labels themselves.
+    if new.field_type == FieldType::Labels {
+        if plain_collection_title(connection, project_id, kind)
+            .await?
+            .is_none()
+        {
+            return Ok(CreateFieldOutcome::InvalidSetting(
+                "type",
+                "Tasks have their labels built in.".to_owned(),
+            ));
+        }
+        if !new.config.options.is_empty() {
+            return Ok(CreateFieldOutcome::InvalidSetting(
+                "options",
+                "A labels field's options are the space's labels: add or rename those instead."
+                    .to_owned(),
+            ));
+        }
+        new.field_type = FieldType::MultipleChoice;
+        new.config.project_labels = true;
+        // Rules (a default label) are checked against them.
+        new.config.options = space_labels(connection, project_id).await?;
+    }
     if normalize_name(&new.name).as_deref() != Some(new.name.as_str()) {
         return Err(AppError::Validation("name"));
     }
@@ -3498,6 +3599,9 @@ pub async fn create(
         (Some(name), Some(collection)) => Some((name.trim().to_owned(), collection)),
         _ => None,
     };
+    if config.project_labels {
+        config.options.clear();
+    }
     let config =
         serde_json::to_value(&config).map_err(|_| AppError::Internal("encode field config"))?;
     sqlx::query(
@@ -3897,6 +4001,15 @@ pub async fn change(
         ..config.clone()
     };
     if options_part(&config) != options_part(&current.config) {
+        if current.config.project_labels {
+            return Ok(ChangeFieldOutcome::InvalidSetting(
+                "options",
+                format!(
+                    "\"{}\" shows the space's labels: add, rename or archive those instead.",
+                    current.name
+                ),
+            ));
+        }
         changed.push("options");
     }
     if moves {
@@ -3925,6 +4038,10 @@ pub async fn change(
     }
     if restoring && active.len() as i64 >= MAX_ACTIVE_FIELDS {
         return Ok(ChangeFieldOutcome::ProjectFull);
+    }
+    // The labels are read in, never kept with the field.
+    if config.project_labels {
+        config.options.clear();
     }
     let config_value =
         serde_json::to_value(&config).map_err(|_| AppError::Internal("encode field config"))?;

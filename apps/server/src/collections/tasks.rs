@@ -260,6 +260,7 @@ fn builtin(
             inverse: None,
             rollup: None,
             rules: None,
+            project_labels: false,
         },
         position,
         archived: false,

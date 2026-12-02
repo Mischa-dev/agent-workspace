@@ -2606,6 +2606,12 @@ async fn authenticate_mcp(
                     // AWD-227: `tool_run` becomes the call it names, here, so
                     // everything after treats it as that call.
                     let mut unwrapped = tool_list::unwrap_run(body);
+                    if unwrapped {
+                        // AWD-233: on the stateless revision the client also
+                        // names the tool in `Mcp-Name`, which the transport
+                        // checks against the body; it named `tool_run`.
+                        tool_list::rename_header(&mut parts.headers, body);
+                    }
                     // AWD-228: from agents' words into the tool's own.
                     let named = body["params"]["name"]
                         .as_str()

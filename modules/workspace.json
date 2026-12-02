@@ -124,8 +124,6 @@
     "role_assign": "change",
     "app_limit_set": "change",
     "permissions_get": "describe",
-    "workspace_template_list": "query",
-    "workspace_template_apply": "change",
     "workspace_template_save": "create",
     "package_export": "query",
     "package_preview": "query",
@@ -209,7 +207,7 @@
       "workspace.lifecycle_changed", "workspace.member_changed", "workspace.transfer_changed", "workspace_themes.changed"],
     "listens": []
   },
-  "notifications": ["thing_update", "budget_warning"],
+  "notifications": ["thing_update", "budget_warning", "account_retired"],
   "search": ["files"],
   "automations": { "triggers": ["module_event", "proposal_made"], "actions": [] },
   "things": [],

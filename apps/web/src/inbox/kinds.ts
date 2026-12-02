@@ -10,6 +10,7 @@ export const KIND_ICON: Record<string, IconName> = {
   keyword: 'search',
   connection_problem: 'circle-alert',
   agent_unresponsive: 'bot',
+  account_retired: 'bot',
   budget_warning: 'activity',
   thing_update: 'activity',
   reminder: 'clock',
