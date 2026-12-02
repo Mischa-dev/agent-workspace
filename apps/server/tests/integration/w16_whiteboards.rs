@@ -960,11 +960,11 @@ async fn creating_or_copying_a_board_again_makes_one() {
         "whiteboard_create",
         json!({
             "title": "Launch flow",
-            "projectId": work,
+            "spaceId": work,
             "operations": [{"op": "add", "type": "rectangle", "id": "plan", "text": "Plan"}],
             "clientRequestId": "board-retry-1",
         }),
-        json!({"title": "Other flow", "projectId": work, "clientRequestId": "board-retry-1"}),
+        json!({"title": "Other flow", "spaceId": work, "clientRequestId": "board-retry-1"}),
         boards,
     )
     .await;
@@ -1002,7 +1002,7 @@ async fn creating_or_copying_a_board_again_makes_one() {
             "whiteboard_create",
             json!({
                 "title": "Launch flow",
-                "projectId": work,
+                "spaceId": work,
                 "operations": [{"op": "add", "type": "rectangle", "id": "plan", "text": "Plan"}],
                 "clientRequestId": "board-retry-1",
             }),

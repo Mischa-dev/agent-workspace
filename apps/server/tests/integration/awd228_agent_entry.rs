@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::support::{
-    app::{create_agent, initialize, send, tool},
+    app::{create_agent, initialize, send, tool, tool_exact},
     callers::Agent,
     world::{Workspace, WorldBuilder},
 };
@@ -188,13 +188,7 @@ async fn every_kind_of_agent_gets_a_first_step() {
         .as_str()
         .expect("channel")
         .to_owned();
-    ok(
-        app,
-        rook,
-        "channel_join",
-        json!({"conversationId": channel}),
-    )
-    .await;
+    ok(app, rook, "channel_join", json!({"channelId": channel})).await;
     let (status, asked) = send(
         app,
         mara.browser.request(
@@ -321,7 +315,7 @@ async fn agents_use_one_vocabulary() {
         ("task_ready_list", json!({"projectId": space})),
         ("page_list", json!({"projectId": space})),
     ] {
-        let answer = tool(app, &rook.token, &rook.session, name, arguments).await;
+        let answer = tool_exact(app, &rook.token, &rook.session, name, arguments).await;
         assert_eq!(answer["outcome"], "invalid_request", "{name}: {answer}");
         assert_eq!(answer["field"], "spaceId", "{name}: {answer}");
         let message = answer["message"].as_str().expect("message");
@@ -342,7 +336,7 @@ async fn agents_use_one_vocabulary() {
     assert!(!text.contains("\"workItemId\""), "{text}");
     let key = made["key"].as_str().expect("key").to_owned();
     let version = made["version"].as_i64().expect("version");
-    let taken = tool(
+    let taken = tool_exact(
         app,
         &rook.token,
         &rook.session,
@@ -392,7 +386,8 @@ async fn agents_use_one_vocabulary() {
         json!({"conversationId": "#nowhere"}),
     )
     .await;
-    assert_eq!(missing["outcome"], "not_found", "{missing}");
+    assert_eq!(missing["outcome"], "invalid_request", "{missing}");
+    assert_eq!(missing["field"], "conversationId", "{missing}");
 
     // A create doesn't offer an update's arguments, and refuses them.
     let refused = tool(

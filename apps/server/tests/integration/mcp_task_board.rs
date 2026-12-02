@@ -1854,7 +1854,15 @@ async fn a_project_scoped_credential_copies_templates_only_from_its_project() {
     )
     .await;
     assert_eq!(at_home["outcome"], "ok", "{at_home}");
-    assert!(at_home.to_string().contains("HOME body"), "{at_home}");
+    let copied = tool(
+        app,
+        &scoped,
+        &scoped_session,
+        "page_get",
+        json!({"pageId": at_home["value"]["id"]}),
+    )
+    .await;
+    assert!(copied.to_string().contains("HOME body"), "{copied}");
     let from_secret = tool(
         app,
         &scoped,

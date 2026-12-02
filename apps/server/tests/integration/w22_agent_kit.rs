@@ -56,9 +56,11 @@ async fn skills_are_offered_only_where_the_agent_works_and_only_while_they_are_s
     .await;
     assert_eq!(written["outcome"], "ok", "{written}");
     let page = written["value"]["id"].as_str().expect("page").to_owned();
-    assert_eq!(
-        written["value"]["skillDescription"],
-        "Use when deploying the web app."
+    let read = call("page_get", json!({"pageId": page})).await;
+    assert!(
+        read.to_string()
+            .contains("\"skillDescription\":\"Use when deploying the web app.\""),
+        "{read}"
     );
     call(
         "page_create",

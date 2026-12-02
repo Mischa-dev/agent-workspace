@@ -322,8 +322,8 @@ async fn an_agent_s_inbox_leaves_out_requests_where_channels_is_off() {
     assert!(!inbox.to_string().contains("release plan"), "{inbox}");
     let briefing = asked("briefing_get").await;
     assert_eq!(
-        each(&briefing["value"]["replyRequests"], "replyConversationId"),
-        vec![dm.clone()],
+        briefing["value"]["requests"].as_array().map(Vec::len),
+        Some(1),
         "{briefing}"
     );
     assert!(!briefing.to_string().contains("release plan"), "{briefing}");

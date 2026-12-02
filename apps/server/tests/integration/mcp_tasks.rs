@@ -442,13 +442,20 @@ async fn an_agent_lays_out_a_plan_and_reorganizes_the_board() {
     assert!(payload["statusId"].is_string(), "{payload}");
     assert_eq!(payload["labelsAdded"].as_array().map(Vec::len), Some(1));
 
-    // The workflow still decides where a status can go.
-    let skipped = call(
+    // The workflow still decides where a status can go: a status several
+    // steps away is reached through the allowed steps between, in one call.
+    let version =
+        call("task_get", json!({"taskId": "WORK-6"})).await["value"]["task"]["version"].clone();
+    let walked = call(
         "task_update",
-        json!({"taskId": "WORK-5", "expectedVersion": 1, "status": "Done", "position": "top"}),
+        json!({"taskId": "WORK-6", "expectedVersion": version, "status": "Done"}),
     )
     .await;
-    assert_eq!(skipped["code"], "transition", "{skipped}");
+    assert_eq!(walked["outcome"], "ok", "{walked}");
+    assert!(
+        walked["value"]["version"].as_i64() > version.as_i64().map(|version| version + 1),
+        "{walked}"
+    );
     let nested = call(
         "task_update",
         json!({"taskId": "WORK-5", "expectedVersion": 1, "status": "Ready", "parentId": "WORK-4"}),
@@ -573,7 +580,7 @@ async fn reparenting_refuses_cycles_and_never_names_projects_out_of_reach() {
         )
         .await,
         "parentTaskId",
-        "The parent is in another space than projectId.",
+        "The parent is in another space than spaceId.",
     );
     assert_eq!(parent(&setup, c).await, Some(b));
 

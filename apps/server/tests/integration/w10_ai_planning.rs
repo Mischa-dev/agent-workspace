@@ -1041,7 +1041,9 @@ async fn public_tool(
                 .uri(format!("/api/public/v1/{tool}"))
                 .header(header::AUTHORIZATION, format!("Bearer {token}"))
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(serde_json::to_vec(&body).expect("tool body")))
+                .body(Body::from(
+                    serde_json::to_vec(&crate::support::app::agent_names(body)).expect("tool body"),
+                ))
                 .expect("tool request"),
         )
         .await

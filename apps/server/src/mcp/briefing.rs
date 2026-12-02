@@ -168,7 +168,7 @@ pub(crate) struct TaskLine {
     pub priority: Option<String>,
     /// Working: when your claim ends (or ended, when `lapsed`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub claim_until: Option<String>,
+    pub claim_ends_at: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lapsed: bool,
     /// What it waits on: its blocked reason, or the unfinished tasks
@@ -681,7 +681,7 @@ pub(crate) async fn task_lines(
         SELECT item.id::text AS id, project.project_key || '-' || item.number::text AS key,
                item.title, status.name AS status,
                NULLIF(item.priority, 'no_priority') AS priority,
-               CASE WHEN claim.actor_id = $2 THEN claim.expires_at::text END AS claim_until,
+               CASE WHEN claim.actor_id = $2 THEN claim.expires_at::text END AS claim_ends_at,
                COALESCE(claim.actor_id = $2 AND claim.expires_at <= now(), false) AS lapsed,
                COALESCE(item.blocked_reason, (
                    SELECT string_agg(blocker_project.project_key || '-' || blocker.number::text, ', ')

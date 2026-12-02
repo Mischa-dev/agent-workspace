@@ -432,6 +432,9 @@ pub(crate) struct PageSaved {
     pub url: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
+    /// Suggested edits waiting on someone (page_suggestion_list reads them).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pending_suggestions: i64,
     /// Set when your change to the text was kept as a suggestion instead
     /// (the page is someone else's); the page doesn't have it yet.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -450,6 +453,7 @@ impl From<PageValue> for PageSaved {
             version: page.version,
             url: page.url,
             archived: page.archived,
+            pending_suggestions: page.pending_suggestions,
             suggestion: page.suggestion,
             idempotent_replay: page.idempotent_replay,
         }

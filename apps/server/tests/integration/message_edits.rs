@@ -696,7 +696,7 @@ async fn removed_message_text_vanishes_everywhere() {
             .as_array()
             .expect("messages")
             .iter()
-            .find(|item| item["messageId"] == message.as_str())
+            .find(|item| item["id"] == message.as_str())
             .expect("tombstone item")
             .clone();
         assert_eq!(item["removed"], true, "{item}");

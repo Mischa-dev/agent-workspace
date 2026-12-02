@@ -428,14 +428,16 @@ async fn unread_follows_the_rules() {
     assert_eq!(briefing["outcome"], "ok", "{briefing}");
     let unread = briefing["value"]["unread"].as_array().expect("unread");
     assert!(
-        unread.iter().all(|item| item["id"] != general.as_str()),
+        unread
+            .iter()
+            .all(|item| item["conversationId"] != general.as_str()),
         "a muted channel isn't in the briefing: {briefing}"
     );
     let in_briefing = unread
         .iter()
-        .find(|item| item["id"] == dm.as_str())
+        .find(|item| item["conversationId"] == dm.as_str())
         .unwrap_or_else(|| panic!("the DM is unread: {briefing}"));
-    assert_eq!(in_briefing["unreadCount"], 99, "{briefing}");
+    assert_eq!(in_briefing["unread"], 99, "{briefing}");
 
     // R7: an archived conversation never counts.
     let (status, archived) = send(

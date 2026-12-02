@@ -52,6 +52,7 @@ fn id_of(result: &Value) -> String {
         "/decision/id",
         "/collection/id",
         "/project/id",
+        "/taskId",
     ] {
         if let Some(id) = value.pointer(path).and_then(Value::as_str) {
             return id.to_owned();

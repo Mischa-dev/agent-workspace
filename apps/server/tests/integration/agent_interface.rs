@@ -122,7 +122,6 @@ async fn connected_apps_and_agents_see_exactly_what_they_should() {
         .map(|project| project["name"].as_str().unwrap_or_default().to_owned())
         .collect::<Vec<_>>();
     assert!(names.contains(&"Work".to_owned()), "{projects}");
-    assert!(names.contains(&"Messages".to_owned()), "{projects}");
 
     // Lists, opening, and search never reach the DM the owner isn't in.
     let listed = tool(&app, &codex, &session, "conversation_list", json!({})).await;

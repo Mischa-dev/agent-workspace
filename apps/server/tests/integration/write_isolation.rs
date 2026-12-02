@@ -3789,7 +3789,7 @@ fn http_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> 
     let public = |tool: &str, arguments: Value| Call {
         method: "POST",
         uri: format!("/api/public/v1/{tool}"),
-        payload: Payload::Json(arguments),
+        payload: Payload::Json(crate::support::app::agent_names(arguments)),
         bearer: Some(a.app_token.clone()),
     };
 

@@ -1183,7 +1183,7 @@ async fn an_agent_forwards_messages_and_removes_files() {
         .as_array()
         .expect("messages")
         .iter()
-        .find(|message| message["messageId"] == forward_id.as_str())
+        .find(|message| message["id"] == forward_id.as_str())
         .cloned()
         .unwrap_or_else(|| panic!("the forward: {read}"));
     assert_eq!(shown["text"], "For the notes", "{shown}");
@@ -1207,7 +1207,7 @@ async fn an_agent_forwards_messages_and_removes_files() {
         .as_array()
         .expect("messages")
         .iter()
-        .find(|message| message["messageId"] == reply_id.as_str())
+        .find(|message| message["id"] == reply_id.as_str())
         .cloned()
         .unwrap_or_else(|| panic!("the reply: {read}"));
     assert_eq!(

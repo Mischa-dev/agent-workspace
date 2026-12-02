@@ -263,7 +263,7 @@ async fn members_never_read_what_they_are_not_in() {
         timeline.to_ascii_lowercase().contains(PRIVATE),
         "owner's DM: {timeline}"
     );
-    let task_id = string_at(&task, "/value/workItemId");
+    let task_id = string_at(&task, "/value/taskId");
     let task_uri = format!("/api/v1/projects/{}/work-items/{task_id}", a.project);
     let (status, item) = get_text(app, &a.browser, &task_uri).await;
     assert!(
@@ -1443,7 +1443,7 @@ async fn comment_writes_keep_to_what_the_writer_may_see() {
         json!({"spaceId": "WORK", "title": format!("The {TASK} task"), "clientRequestId": "privacy-task"}),
     )
     .await;
-    let task = string_at(&task, "/value/workItemId");
+    let task = string_at(&task, "/value/taskId");
     let (status, thread) = op(
         &world.owner.browser,
         "comment_create",

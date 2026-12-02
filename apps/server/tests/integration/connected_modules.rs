@@ -237,7 +237,9 @@ async fn as_app(
             .uri(format!("/api/public/v1/{name}"))
             .header(header::AUTHORIZATION, format!("Bearer {secret}"))
             .header(header::CONTENT_TYPE, "application/json")
-            .body(Body::from(arguments.to_string()))
+            .body(Body::from(
+                crate::support::app::agent_names(arguments).to_string(),
+            ))
             .expect("request"),
     )
     .await

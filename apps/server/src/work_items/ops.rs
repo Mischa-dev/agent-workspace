@@ -461,7 +461,15 @@ impl Operation for TaskUpdate {
                 if let Some(object) = direct.as_object_mut() {
                     object.remove("note");
                 }
-                task_commands::update_walking(call.state, call.ctx, &direct).await?
+                // Agents and scripts name where a task should end up and
+                // are walked there, a step at a time (AWD-228 3.5); the web
+                // board shows people where a card can go, so a move there
+                // that skips a step is still refused.
+                if matches!(call.ctx.edge, crate::ops::Edge::Web { .. }) {
+                    task_commands::update(call.state, call.ctx, &direct).await?
+                } else {
+                    task_commands::update_walking(call.state, call.ctx, &direct).await?
+                }
             }
         };
         settled(call, &written);

@@ -111,7 +111,7 @@ pub(super) fn item<'a>(result: &'a Value, message: &str) -> &'a Value {
         .as_array()
         .expect("messages")
         .iter()
-        .find(|item| item["messageId"] == message)
+        .find(|item| item["id"] == message)
         .unwrap_or_else(|| panic!("{message} in {result}"))
 }
 

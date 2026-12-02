@@ -697,8 +697,10 @@ async fn apps_connected_by_a_person_see_their_notifications() {
     let session = initialize(&setup.app, &token).await.expect("MCP session");
     let briefing = tool(&setup.app, &token, &session, "briefing_get", json!({})).await;
     assert_eq!(briefing["outcome"], "ok", "{briefing}");
+    // The mention is listed once, as a mention, not again as a
+    // notification.
     assert_eq!(
-        briefing["value"]["notifications"][0]["kind"], "mention",
+        briefing["value"]["mentions"][0]["text"], "Ping @mara",
         "{briefing}"
     );
 

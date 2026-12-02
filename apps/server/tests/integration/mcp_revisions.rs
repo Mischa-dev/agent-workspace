@@ -298,7 +298,7 @@ async fn every_served_revision_lists_reads_writes_and_resumes() {
                 "tools/call",
                 json!({
                     "name": "tool_run",
-                    "arguments": { "name": "project_list", "arguments": {} },
+                    "arguments": { "name": "space_list", "arguments": {} },
                 }),
                 revision,
             ),
@@ -691,7 +691,7 @@ async fn call(app: &axum::Router, token: &str, name: &str, arguments: Value) -> 
         request(
             9,
             "tools/call",
-            json!({ "name": name, "arguments": arguments }),
+            json!({ "name": name, "arguments": crate::support::app::agent_names(arguments) }),
             STATELESS,
         ),
     )

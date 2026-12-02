@@ -391,7 +391,7 @@ async fn personal_space_is_private() {
     assert_eq!(mine["value"]["kind"], "personal", "{mine}");
     assert_eq!(mine["value"]["role"], "owner", "{mine}");
     assert_eq!(
-        written["value"]["projectId"].as_str(),
+        written["value"]["spaceId"].as_str(),
         Some(rook_space.as_str()),
         "{written}"
     );

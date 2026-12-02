@@ -8,8 +8,9 @@
 //! JSON with ids in it; no model's own tokenizer runs here, so read them as
 //! comparable between runs, not exact.
 //!
-//! `AWD234_REPORT=<file>` writes the table as Markdown; the test also holds
-//! a ceiling on each journey so a change that makes one much dearer fails.
+//! `AWD234_REPORT=<file>` writes the table as Markdown and `AWD234_DUMP=<folder>`
+//! keeps each answer; the test also holds a ceiling on each journey so a
+//! change that makes one much dearer fails.
 
 use std::fmt::Write as _;
 
@@ -572,6 +573,30 @@ async fn what_an_agent_pays_for_its_everyday_work() {
     println!("{report}");
     if let Ok(path) = std::env::var("AWD234_REPORT") {
         std::fs::write(path, &report).expect("report");
+    }
+    // About half again what each journey costs now (bytes sent and read,
+    // and calls), so ordinary growth passes and a much dearer answer
+    // fails. The list of every tool grows with each tool added, so only
+    // the core list is held.
+    for (journey, calls, bytes) in [
+        ("connect", 2, 170_000),
+        ("orient", 2, 4_000),
+        ("answer a request", 2, 3_500),
+        ("take a task", 5, 12_500),
+        ("catch up", 3, 15_500),
+        ("pages", 3, 12_500),
+        ("find a tool", 2, 13_000),
+        ("search", 1, 16_000),
+        ("a mistake", 2, 1_000),
+        ("hand off", 3, 2_000),
+        ("return", 1, 1_000),
+    ] {
+        let (made, sent, answer) = meter.journey(journey);
+        assert!(
+            made <= calls && sent + answer <= bytes,
+            "{journey} costs {made} calls and {} bytes, over its ceiling of {calls} and {bytes}:\n{report}",
+            sent + answer
+        );
     }
     world.finish().await;
 }

@@ -1563,7 +1563,7 @@ async fn call_mcp_tool(
             "jsonrpc":"2.0",
             "id":2,
             "method":"tools/call",
-            "params":{"name":name,"arguments":arguments}
+            "params":{"name":name,"arguments":crate::support::app::agent_names(arguments)}
         }),
     )
     .await;

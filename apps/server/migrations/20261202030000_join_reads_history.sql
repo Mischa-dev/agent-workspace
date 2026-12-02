@@ -31,3 +31,23 @@ CREATE TRIGGER project_memberships_start_read
     AFTER INSERT ON project_memberships
     FOR EACH ROW
     EXECUTE FUNCTION membership_starts_read();
+
+-- share_levels (20261123050000) redefined the read state check and so lost
+-- its step aside inside an import (workspace_transfers): an archive's read
+-- mark for someone whose membership has since been turned off was refused
+-- on arrival. Put it back the way workspace_transfers added it.
+DO $$
+DECLARE
+    definition TEXT;
+BEGIN
+    SELECT pg_get_functiondef(p.oid) INTO definition
+    FROM pg_proc p
+    WHERE p.proname = 'validate_conversation_read_state'
+      AND p.pronamespace = current_schema()::regnamespace;
+    IF definition IS NOT NULL AND definition NOT LIKE '%importing()%' THEN
+        EXECUTE regexp_replace(
+            definition, '\mBEGIN\M',
+            'BEGIN IF importing() THEN RETURN COALESCE(NEW, OLD); END IF;', 'i');
+    END IF;
+END
+$$;

@@ -230,7 +230,7 @@ async fn lists_show_what_an_agent_can_act_on() {
     // on, and not once it is done.
     ok(app, rook, "task_claim", json!({"taskId": task})).await;
     let claims = |briefing: &Value| {
-        briefing["claims"]
+        briefing["working"]
             .as_array()
             .map(|claims| {
                 claims

@@ -3983,7 +3983,7 @@ pub(super) async fn call_tool(
         session,
         json!({
             "jsonrpc": "2.0", "id": crate::support::app::next_request_id(), "method": "tools/call",
-            "params": { "name": name, "arguments": arguments }
+            "params": { "name": name, "arguments": crate::support::app::agent_names(arguments) }
         }),
     )
     .await

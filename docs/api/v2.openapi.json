@@ -15837,7 +15837,7 @@
               "null"
             ]
           },
-          "claimUntil": {
+          "claimEndsAt": {
             "description": "Working: when your claim ends (or ended, when `lapsed`).",
             "type": [
               "string",
@@ -23681,7 +23681,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "allowedTools": {
-                    "description": "The tools its runs may use, by name; an empty list leaves the harness's\nown.",
+                    "description": "The tools its runs may use, by name.",
                     "items": {
                       "type": "string"
                     },
@@ -23691,14 +23691,14 @@
                     ]
                   },
                   "avatar": {
-                    "description": "An emoji or image address shown beside its name.",
+                    "description": "Its picture or emoji, shown beside its name.",
                     "type": [
                       "string",
                       "null"
                     ]
                   },
                   "color": {
-                    "description": "Its accent colour, as #rrggbb.",
+                    "description": "Its accent color.",
                     "type": [
                       "string",
                       "null"
@@ -23747,7 +23747,7 @@
                     ]
                   },
                   "instructions": {
-                    "description": "What it should always do, added to every run's prompt (Markdown).",
+                    "description": "What it should always do, given to each of its runs.",
                     "type": [
                       "string",
                       "null"
@@ -61666,7 +61666,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "connection": {
-                    "description": "Rows kept of an answer, 1 to 5,000.",
+                    "description": "an id, or a link to it",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -61693,6 +61693,7 @@
                     ]
                   },
                   "parameters": {
+                    "description": "New parameters, replacing the old ones.",
                     "items": {
                       "$ref": "#/components/schemas/Parameter"
                     },
@@ -61707,7 +61708,7 @@
                     "type": "string"
                   },
                   "rowCap": {
-                    "description": "New parameters, replacing the old ones.",
+                    "description": "Rows kept of an answer, 1 to 5,000.",
                     "format": "int32",
                     "type": [
                       "integer",
@@ -112688,6 +112689,7 @@
                     "type": "object"
                   },
                   "entry": {
+                    "description": "A package from the directory, as directory_list names it.",
                     "type": [
                       "string",
                       "null"
@@ -112713,6 +112715,7 @@
                     ]
                   },
                   "planHash": {
+                    "description": "package_upgrade_preview's planHash: the upgrade is refused if the\nplan changed since.",
                     "type": "string"
                   }
                 },
@@ -113146,6 +113149,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "entry": {
+                    "description": "A package from the directory, as directory_list names it.",
                     "type": [
                       "string",
                       "null"
@@ -115335,6 +115339,11 @@
                               "description": "True when this answers a retry: the page the first call created.",
                               "type": "boolean"
                             },
+                            "pendingSuggestions": {
+                              "description": "Suggested edits waiting on someone (page_suggestion_list reads them).",
+                              "format": "int64",
+                              "type": "integer"
+                            },
                             "projectId": {
                               "type": "string"
                             },
@@ -115513,6 +115522,11 @@
                             "idempotentReplay": {
                               "description": "True when this answers a retry: the page the first call created.",
                               "type": "boolean"
+                            },
+                            "pendingSuggestions": {
+                              "description": "Suggested edits waiting on someone (page_suggestion_list reads them).",
+                              "format": "int64",
+                              "type": "integer"
                             },
                             "projectId": {
                               "type": "string"
@@ -119019,6 +119033,11 @@
                               "description": "True when this answers a retry: the page the first call created.",
                               "type": "boolean"
                             },
+                            "pendingSuggestions": {
+                              "description": "Suggested edits waiting on someone (page_suggestion_list reads them).",
+                              "format": "int64",
+                              "type": "integer"
+                            },
                             "projectId": {
                               "type": "string"
                             },
@@ -119197,6 +119216,11 @@
                             "idempotentReplay": {
                               "description": "True when this answers a retry: the page the first call created.",
                               "type": "boolean"
+                            },
+                            "pendingSuggestions": {
+                              "description": "Suggested edits waiting on someone (page_suggestion_list reads them).",
+                              "format": "int64",
+                              "type": "integer"
                             },
                             "projectId": {
                               "type": "string"
@@ -166491,7 +166515,7 @@
     },
     "/api/v2/w/{workspace}/ops/space_list": {
       "post": {
-        "description": "The spaces in this workspace you can read, by name: the workspace's own space, projects, team spaces and your personal space, with each one's key, icon, who may find it, your role, and the project it is inside (parentId) when it is a sub-project. includeArchived also lists archived ones you're a member of.",
+        "description": "The spaces you can read, by name: each workspace's own space, projects, team spaces and your personal space, with each one's key, icon, who may find it, your role, and the project it is inside (parentId) when it is a sub-project. Naming no workspace when you reach several lists them all. includeArchived also lists archived ones you're a member of.",
         "operationId": "space_list",
         "parameters": [
           {

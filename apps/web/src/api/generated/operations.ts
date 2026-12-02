@@ -794,7 +794,7 @@ export type TaskHistory = { entries: TaskHistoryEntry[]; olderCursor?: string | 
 
 export type TaskHistoryEntry = { at: string; by: string; byHandle: string; byKind: string; changedFields?: string[]; criterionId?: string | null; fromStatus?: string | null; fromTaskId?: string | null; kind: string; sequence: number; text: string; textTruncated?: boolean; toStatus?: string | null; via?: string | null }
 
-export type TaskLine = { blocked?: string | null; claimUntil?: string | null; claimedBy?: string | null; id: string; key: string; lapsed?: boolean; priority?: string | null; status: string; title: string }
+export type TaskLine = { blocked?: string | null; claimEndsAt?: string | null; claimedBy?: string | null; id: string; key: string; lapsed?: boolean; priority?: string | null; status: string; title: string }
 
 export type TaskOverview = { blocked?: TaskLine[]; byStatus: StatusCount[]; claimed?: TaskLine[]; next: TaskLine[] }
 
@@ -1860,7 +1860,7 @@ export type PageCommentUpdateOutput = { commentId: string; threadId: string; url
 
 export type PageCreateInput = { body?: string | null; clientRequestId?: string | null; folderId?: string | null; fromTemplateId?: string | null; isGuide?: boolean | null; isTemplate?: boolean | null; note?: string | null; parentPageId?: string | null; pinToConversationId?: string | null; projectId?: string | null; skillDescription?: string | null; threadId?: string | null; title?: string | null }
 
-export type PageCreateOutput = { archived?: boolean; id: string; idempotentReplay?: boolean; projectId: string; suggestion?: SuggestionMade | null; title: string; url: string; version: number }
+export type PageCreateOutput = { archived?: boolean; id: string; idempotentReplay?: boolean; pendingSuggestions?: number; projectId: string; suggestion?: SuggestionMade | null; title: string; url: string; version: number }
 
 export type PageFileUploadInput = { contentType?: string | null; dataBase64?: string | null; name: string; pageId: string; text?: string | null }
 
@@ -1896,7 +1896,7 @@ export type PageTemplateListOutput = { templates: PageTemplateView[] }
 
 export type PageUpdateInput = { archived?: boolean | null; body?: string | null; clientRequestId?: string | null; expectedVersion?: number | null; fromTemplateId?: string | null; isGuide?: boolean | null; isTemplate?: boolean | null; note?: string | null; pageId: string | null; parentPageId?: string | null; pinToConversationId?: string | null; projectId?: string | null; restoreVersion?: number | null; skillDescription?: string | null; threadId?: string | null; title?: string | null }
 
-export type PageUpdateOutput = { archived?: boolean; id: string; idempotentReplay?: boolean; projectId: string; suggestion?: SuggestionMade | null; title: string; url: string; version: number }
+export type PageUpdateOutput = { archived?: boolean; id: string; idempotentReplay?: boolean; pendingSuggestions?: number; projectId: string; suggestion?: SuggestionMade | null; title: string; url: string; version: number }
 
 export type PageUpdateBlocksInput = { edits: PageEditInput[]; expectedVersion?: number | null; note?: string | null; pageId: string; suggest?: boolean | null; threadId?: string | null }
 

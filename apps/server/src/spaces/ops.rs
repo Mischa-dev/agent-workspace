@@ -402,6 +402,9 @@ impl Operation for SpaceList {
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const SPANS_WORKSPACES: bool = true;
+    // Its transaction sees every workspace the caller is in; the query
+    // keeps to the ones the call reaches.
+    const ACROSS_WORKSPACES: bool = true;
     const TITLE: &'static str = "List spaces";
     const DESCRIPTION: &'static str = "The spaces you can read, by name: each workspace's own \
         space, projects, team spaces and your personal space, with each one's key, icon, who \
@@ -420,7 +423,7 @@ impl Operation for SpaceList {
         let tx = call.tx().await?;
         // Naming no workspace when the caller reaches several: every one.
         let workspaces = if workspace_id.is_nil() {
-            crate::ops::access_shim::reach(&mut **tx, &caller).await?
+            crate::ops::access_shim::reach(&mut *tx, &caller).await?
         } else {
             vec![workspace_id]
         };

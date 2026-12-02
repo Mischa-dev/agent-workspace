@@ -675,7 +675,7 @@ async fn every_route_gives_one_run_with_the_same_cause_and_title() {
         )
         .await;
         assert_eq!(made["outcome"], "ok", "{made}");
-        let task = uuid_at(&made, "/value/workItemId");
+        let task = uuid_at(&made, "/value/taskId");
         let mut arguments = json!({"taskIds": [made["value"]["key"]], "prompt": prompt,
                                    "clientRequestId": format!("launch-{route}")});
         arguments

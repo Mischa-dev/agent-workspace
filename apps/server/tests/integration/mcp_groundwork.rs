@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::{
     agent_interface::{connect_app, create_agent, initialize, send, tool},
     mcp_admin::{create_project, setup},
+    support::app::tool_exact,
 };
 
 fn names(statuses: &Value) -> Vec<String> {
@@ -531,7 +532,7 @@ async fn message_links_name_the_message_everywhere() {
             .as_array()
             .expect("messages")
             .iter()
-            .any(|message| message["messageId"] == message_id.as_str()),
+            .any(|message| message["id"] == message_id.as_str()),
         "{around}"
     );
 
@@ -596,7 +597,7 @@ async fn tools_take_a_space_by_one_name() {
     assert_eq!(created["outcome"], "ok", "{created}");
     assert_eq!(created["value"]["key"], "WORK-1", "{created}");
     // The older name is refused, saying which to send.
-    let older = tool(
+    let older = tool_exact(
         app,
         &codex,
         &session,

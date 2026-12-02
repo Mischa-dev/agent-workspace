@@ -519,7 +519,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
                     "jsonrpc":"2.0",
                     "id":id,
                     "method":"tools/call",
-                    "params":{"name":name,"arguments":arguments}
+                    "params":{"name":name,"arguments":crate::support::app::agent_names(arguments)}
                 }),
             )
             .await,
@@ -653,7 +653,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         15,
         "task_create",
         json!({
-            "parentTaskId":work_item_id.to_string(),
+            "parentId":work_item_id.to_string(),
             "title":"Verify MCP audit",
             "clientRequestId":"m6-subtask-1"
         }),
@@ -1857,7 +1857,7 @@ async fn call_tool(
                 "jsonrpc":"2.0",
                 "id":id,
                 "method":"tools/call",
-                "params":{"name":name,"arguments":arguments}
+                "params":{"name":name,"arguments":crate::support::app::agent_names(arguments)}
             }),
         )
         .await,

@@ -1093,7 +1093,12 @@ async fn a_page_moves_to_another_space_with_what_it_keeps() {
     .await;
     assert_eq!(opened["outcome"], "ok", "{opened}");
     assert!(!opened.to_string().contains("Hello"), "{opened}");
-    assert_eq!(opened["value"]["pinned"], json!([]), "{opened}");
+    assert!(
+        opened["value"]["pinned"]
+            .as_array()
+            .is_none_or(Vec::is_empty),
+        "{opened}"
+    );
 
     // Where it went, it has its versions, its comment and its file.
     let (status, now) = send(

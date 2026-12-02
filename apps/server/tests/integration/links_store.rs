@@ -59,6 +59,7 @@ fn id_of(result: &Value) -> String {
         "/id",
         "/messageId",
         "/workItemId",
+        "/taskId",
         "/whiteboard/id",
         "/page/id",
         "/decision/id",

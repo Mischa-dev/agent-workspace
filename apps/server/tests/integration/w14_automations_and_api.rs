@@ -347,7 +347,7 @@ async fn webhooks_and_automations_walk() {
         None,
         "POST",
         "/api/public/v1/task_create",
-        json!({"projectId": seed.project_id, "title": "No token"}),
+        json!({"spaceId": seed.project_id, "title": "No token"}),
     )
     .await;
     assert_eq!(refused.0, StatusCode::UNAUTHORIZED, "{}", refused.1);
@@ -365,7 +365,7 @@ async fn webhooks_and_automations_walk() {
         Some(&token),
         "POST",
         "/api/public/v1/task_create",
-        json!({"projectId": seed.project_id, "title": "Made by a script"}),
+        json!({"spaceId": seed.project_id, "title": "Made by a script"}),
     )
     .await;
     assert_eq!(made.0, StatusCode::OK, "{}", made.1);
@@ -375,7 +375,7 @@ async fn webhooks_and_automations_walk() {
         Some(&token),
         "POST",
         "/api/public/v1/task_list",
-        json!({"projectId": seed.project_id}),
+        json!({"spaceId": seed.project_id}),
     )
     .await;
     assert_eq!(listed.0, StatusCode::OK, "{}", listed.1);
@@ -610,7 +610,7 @@ async fn webhooks_and_automations_walk() {
         "POST",
         "/api/public/v1/automation_create",
         json!({
-            "projectId": seed.project_id,
+            "spaceId": seed.project_id,
             "name": "Fix failing checks",
             "trigger": {"kind": "pull_request_checks_failed"},
             "actions": [{"kind": "launch"}],
@@ -659,7 +659,7 @@ async fn webhooks_and_automations_walk() {
         Some(&token),
         "POST",
         "/api/public/v1/automation_history",
-        json!({"projectId": seed.project_id, "ruleId": rule_id}),
+        json!({"spaceId": seed.project_id, "ruleId": rule_id}),
     )
     .await;
     assert_eq!(history.2["outcome"], "ok", "{}", history.1);
@@ -704,7 +704,7 @@ async fn webhooks_and_automations_walk() {
         "POST",
         "/api/public/v1/automation_create",
         json!({
-            "projectId": seed.project_id,
+            "spaceId": seed.project_id,
             "name": "Raise everything",
             "trigger": {"kind": "task_created"},
             "actions": [{"kind": "set_field", "field": "priority", "value": "urgent"}],
@@ -872,7 +872,7 @@ async fn webhooks_and_automations_walk() {
         "POST",
         "/api/public/v1/automation_create",
         json!({
-            "projectId": seed.project_id,
+            "spaceId": seed.project_id,
             "name": "Launch new tasks",
             "trigger": {"kind": "task_created"},
             "actions": [{"kind": "launch"}],
@@ -1138,7 +1138,7 @@ async fn webhooks_and_automations_walk() {
         "POST",
         "/api/public/v1/automation_create",
         json!({
-            "projectId": seed.project_id,
+            "spaceId": seed.project_id,
             "name": "Announce new tasks",
             "trigger": {"kind": "task_created"},
             "actions": [{"kind": "post_message", "conversationId": seed.channel_id, "text": "New: {{task.title}}"}],

@@ -290,7 +290,23 @@ pub(crate) fn next_request_id() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Call a tool and check its answer against its output schema. Arguments
+/// written with the inside names (`projectId`, `workItemId`) are sent in the
+/// names agents use (`agent_names`), so older tests read as they were
+/// written; `tool_exact` sends them as given, for tests of the names
+/// themselves.
 pub(crate) async fn tool(
+    app: &axum::Router,
+    token: &str,
+    session: &str,
+    name: &str,
+    arguments: Value,
+) -> Value {
+    tool_exact(app, token, session, name, agent_names(arguments)).await
+}
+
+/// `tool`, sending the arguments exactly as given.
+pub(crate) async fn tool_exact(
     app: &axum::Router,
     token: &str,
     session: &str,
@@ -380,7 +396,7 @@ pub(crate) async fn last_tool(
         Some(session),
         json!({
             "jsonrpc": "2.0", "id": next_request_id(), "method": "tools/call",
-            "params": { "name": name, "arguments": arguments }
+            "params": { "name": name, "arguments": agent_names(arguments) }
         }),
     )
     .await;
@@ -717,5 +733,45 @@ impl AppBuilder {
     pub(crate) fn build(self) -> (axum::Router, AppState) {
         let state = self.state();
         (router(state.clone()), state)
+    }
+}
+
+/// Arguments written with the inside names (`projectId`, `workItemId`, …)
+/// in the names agents send (`spaceId`, `taskId`, …), as the server's own
+/// edge renames them; data kept as given (`fields`, `input`, …) is left
+/// alone. For tests of what a call does, not what its arguments are called
+/// (`awd228_agent_entry` and `mcp_groundwork` hold the names).
+pub fn agent_names(value: Value) -> Value {
+    const RENAMED: &[(&str, &str)] = &[
+        ("projectId", "spaceId"),
+        ("projectIds", "spaceIds"),
+        ("toProjectId", "toSpaceId"),
+        ("workItemId", "taskId"),
+        ("parentWorkItemId", "parentTaskId"),
+    ];
+    const DATA_KEYS: &[&str] = &[
+        "fields", "values", "cells", "rows", "row", "content", "nodes", "data", "elements",
+        "scene", "input", "payload", "body", "text",
+    ];
+    match value {
+        Value::Object(object) => Value::Object(
+            object
+                .into_iter()
+                .map(|(key, value)| {
+                    let value = if DATA_KEYS.contains(&key.as_str()) {
+                        value
+                    } else {
+                        agent_names(value)
+                    };
+                    let key = RENAMED
+                        .iter()
+                        .find(|(inside, _)| *inside == key)
+                        .map_or(key, |(_, agents)| (*agents).to_owned());
+                    (key, value)
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.into_iter().map(agent_names).collect()),
+        other => other,
     }
 }
