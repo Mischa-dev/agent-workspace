@@ -46,6 +46,10 @@ export type ArchiveParts = "archive" | "keep"
 
 export type AssigneeProjection = { actorId: string; displayName: string; handle: string }
 
+export type AssistantAccount = { accountId: string; handle: string; name: string; spaces: AssistantSpace[] }
+
+export type AssistantSpace = { id: string; name: string }
+
 export type Audience = "public" | "internal"
 
 export type AudienceInput = { accounts?: string[]; roles?: string[] }
@@ -209,6 +213,10 @@ export type DocEntry = { id: string; kind: DocKind; parentId?: string | null; re
 export type DocKind = "folder" | "page" | "sheet" | "whiteboard" | "collection" | "dashboard"
 
 export type DocPerson = { account: string; displayName: string }
+
+export type DraftLabel = { color: string; id: string; name: string }
+
+export type DraftType = { id: string; name: string }
 
 export type DraftView = { conversationId: string; conversationKind: string; conversationName?: string | null; draft: unknown; previous?: unknown; spaceId: string; updatedAt: string }
 
@@ -1001,6 +1009,10 @@ export type AppConsentSetOutput = { appAccountId: string; changed: boolean; conv
 export type AppLimitSetInput = { account?: string | null; lift?: boolean; permissions?: string[] | null }
 
 export type AppLimitSetOutput = { accountId: string; managed: boolean; permissions?: string[] | null }
+
+export type AssistantGetInput = Record<string, never>
+
+export type AssistantGetOutput = { assistant?: AssistantAccount | null; hostId?: string | null; offerId: string; problem?: string | null; ready: boolean }
 
 export type AutomationCreateInput = { actions: Action[]; conditions?: Conditions | null; enabled?: boolean | null; name: string; projectId: string; trigger: Trigger }
 
@@ -2446,6 +2458,10 @@ export type TaskCriteriaUpdateInput = { expectedVersion: number; operations: Cri
 
 export type TaskCriteriaUpdateOutput = { completed: number; criteria: CriterionValue[]; idempotentReplay?: boolean; key: string; operations: CriterionOperationOutcome[]; taskId: string; total: number; url: string; version: number }
 
+export type TaskDraftInput = { spaceId: string; words: string }
+
+export type TaskDraftOutput = { criteria: string[]; description: string; labels: DraftLabel[]; priority: string; title: string; type?: DraftType | null }
+
 export type TaskFinishInput = { outcome?: string | null; result: string; taskId: string }
 
 export type TaskFinishOutput = { outcome: string; released: boolean; resultCommentId: string; taskId: string; url?: string | null; version: number }
@@ -2762,6 +2778,7 @@ export type Operations = {
   agent_usage_list: { input: AgentUsageListInput; output: AgentUsageListOutput }
   app_consent_set: { input: AppConsentSetInput; output: AppConsentSetOutput }
   app_limit_set: { input: AppLimitSetInput; output: AppLimitSetOutput }
+  assistant_get: { input: AssistantGetInput; output: AssistantGetOutput }
   automation_create: { input: AutomationCreateInput; output: AutomationCreateOutput }
   automation_delete: { input: AutomationDeleteInput; output: AutomationDeleteOutput }
   automation_history: { input: AutomationHistoryInput; output: AutomationHistoryOutput }
@@ -3123,6 +3140,7 @@ export type Operations = {
   task_create: { input: TaskCreateInput; output: TaskCreateOutput }
   task_create_many: { input: TaskCreateManyInput; output: TaskCreateManyOutput }
   task_criteria_update: { input: TaskCriteriaUpdateInput; output: TaskCriteriaUpdateOutput }
+  task_draft: { input: TaskDraftInput; output: TaskDraftOutput }
   task_finish: { input: TaskFinishInput; output: TaskFinishOutput }
   task_get: { input: TaskGetInput; output: TaskGetOutput }
   task_import: { input: TaskImportInput; output: TaskImportOutput }

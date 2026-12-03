@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import paletteClaims from 'virtual:modules/slots/palette'
 import slashClaims from 'virtual:modules/slots/slash'
 
+import { assistantReachable, useAssistant } from '../agents/assistant'
 import { clearAuthenticatedQueryCache, logout, useAuthenticatedSession } from '../auth/session'
 import { useProjectConversationSidebar } from '../conversations/hooks'
 import { MESSAGE_SHORTCUTS } from '../conversations/messageShortcuts'
@@ -104,6 +105,10 @@ export function CommandPalette() {
   const homeId = useWorkspaceId()
   const toWorkspace = useWorkspaceHref()
   const direct = useDirectOverview()
+  // AWD-57: whatever is typed can go to the workspace's assistant.
+  const assistantShown = homeExperience.shows('workspace.assistant') && homeExperience.moduleOn('agents')
+  const assistant = useAssistant(state.open === 'commands' && assistantShown)
+  const canAsk = assistantShown && assistantReachable(assistant.data, direct.data?.capabilities.manageAgents ?? false)
   const { mutateAsync: updateNavigation } = useUpdateProjectNavigation()
   const { mutateAsync: switchProject } = useSwitchProject()
   const sidebar = useProjectConversationSidebar(
@@ -465,8 +470,21 @@ export function CommandPalette() {
         onSelect: () => theme.setTheme(preset.id),
       })
     }
+    // Typed words that aren't a place or a command: ask the assistant, in your DM with it.
+    const asked = query.trim()
+    if (canAsk && asked.length >= 2) {
+      const name = assistant.data?.assistant?.name ?? 'the assistant'
+      list.push({
+        id: 'ask:assistant',
+        group: 'Assistant',
+        label: `Ask ${name}: “${asked.length > 80 ? `${asked.slice(0, 80)}…` : asked}”`,
+        icon: 'bot',
+        fallback: true,
+        onSelect: go(`/assistant?ask=${encodeURIComponent(asked)}`),
+      })
+    }
     return list
-  }, [current, direct.data, homeId, location.pathname, navigate, toWorkspace, notificationPause, places, projectSearch.data, projects, query, queryClient, savedSearches.data, session.user, sidebar.data, state.open, state.page, switchProject, tasks.data, theme, updateNavigation])
+  }, [assistant.data, canAsk, current, direct.data, homeId, location.pathname, navigate, toWorkspace, notificationPause, places, projectSearch.data, projects, query, queryClient, savedSearches.data, session.user, sidebar.data, state.open, state.page, switchProject, tasks.data, theme, updateNavigation])
 
   // AWD-75: an entry follows the module of where it leads, there: in another
   // project, that project's modules off (from the projects lists, so no

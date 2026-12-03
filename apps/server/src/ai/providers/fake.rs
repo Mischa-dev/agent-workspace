@@ -168,6 +168,7 @@ fn answer(prompt_id: &str, input: &Value) -> Result<Value, ProviderError> {
         "criteria" => criteria(input),
         "summary" => summary(input),
         "search_answer" => search_answer(input),
+        "task_draft" => task_draft(input),
         _ => return Err(ProviderError::BadRequest("unknown prompt".to_owned())),
     })
 }
@@ -452,6 +453,53 @@ fn criteria(input: &Value) -> Value {
     .map(|criterion| criterion.chars().take(200).collect::<String>())
     .collect::<Vec<_>>();
     json!({"criteria": if criteria.is_empty() { vec!["Done as described".to_owned()] } else { criteria }})
+}
+
+/// AWD-231: the first sentence of the words becomes the title, the rest
+/// the description; labels whose words appear apply; a bug's words make it
+/// a bug, urgent words make it high.
+fn task_draft(input: &Value) -> Value {
+    let said = text(input, "words");
+    let said = said.trim();
+    let (first, rest) = said
+        .find(['.', '\n', '!', '?'])
+        .map_or((said, ""), |at| (&said[..at], said[at + 1..].trim()));
+    let mut title = first.trim().chars().take(80).collect::<String>();
+    if let Some(initial) = title.chars().next() {
+        title = initial
+            .to_uppercase()
+            .chain(title.chars().skip(1))
+            .collect();
+    }
+    if title.is_empty() {
+        title = "New task".to_owned();
+    }
+    let found = words(said);
+    let labels = list(input, "labels")
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|label| {
+            let label_words = words(label);
+            !label_words.is_empty() && label_words.is_subset(&found)
+        })
+        .take(3)
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let is_bug = BUG_WORDS.iter().any(|word| found.contains(*word));
+    let kind = list(input, "types")
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|name| name.eq_ignore_ascii_case(if is_bug { "bug" } else { "task" }))
+        .map(str::to_owned);
+    let urgent = URGENT_WORDS.iter().any(|word| found.contains(*word)) || found.contains("urgent");
+    json!({
+        "title": title,
+        "description": rest.chars().take(2000).collect::<String>(),
+        "criteria": [format!("{} works as described", title.trim_end_matches('.'))],
+        "type": kind,
+        "priority": if urgent { "high" } else { "no_priority" },
+        "labels": labels,
+    })
 }
 
 fn summary(input: &Value) -> Value {

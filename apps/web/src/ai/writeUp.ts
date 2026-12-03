@@ -1,0 +1,18 @@
+// Write it up (AWD-231): a task drafted from someone's rough words with the
+// workspace's model. Nothing is made; the new-task form shows the draft to
+// change or undo, and creating it stays a separate step.
+import { callOp, type OpOutput } from '../api/ops'
+
+export type WrittenTask = OpOutput<'task_draft'>
+
+/** The most words a draft is written from (the server's limit). */
+export const MAX_WRITE_UP_CHARS = 6000
+
+/** The words a draft is written from: the title and description as typed so far. */
+export function wordsForWriteUp(title: string, description: string): string {
+  return [title.trim(), description.trim()].filter(Boolean).join('\n\n').slice(0, MAX_WRITE_UP_CHARS)
+}
+
+export function writeUpTask(projectId: string, words: string): Promise<WrittenTask> {
+  return callOp('task_draft', { spaceId: projectId, words })
+}

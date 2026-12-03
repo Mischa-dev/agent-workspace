@@ -472,7 +472,7 @@ pub const REGISTRY: &[SettingDef] = &[
     SettingDef {
         key: "ai.provider",
         label: "Provider",
-        description: "Which provider suggestions and summaries use.",
+        description: "Which provider the assistant, Write it up, suggestions and summaries use.",
         kind: SettingType::Identifier { optional: true },
         scopes: TEAM_SCOPES,
         launch_override: false,
@@ -511,7 +511,7 @@ pub const REGISTRY: &[SettingDef] = &[
     SettingDef {
         key: "ai.monthly_budget_usd",
         label: "Monthly budget (USD)",
-        description: "Suggestions and summaries stop for the rest of the month once the workspace has spent this much. 0 means no limit.",
+        description: "The assistant, Write it up, suggestions and summaries stop for the rest of the month once the workspace has spent this much. 0 means no limit.",
         kind: SettingType::Integer {
             min: 0,
             max: 100_000,

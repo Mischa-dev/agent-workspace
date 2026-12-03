@@ -34,6 +34,7 @@
     "host_agent_unbind": "change",
     "host_unlink": "change",
     "agent_offer_list": "query",
+    "assistant_get": "describe",
     "agent_offer_start": "create",
     "agent_recipe_list": "query",
     "agent_register_decide": "change",
@@ -75,12 +76,12 @@
   "embeds": [],
   "web": { "folder": "agents" },
   "slots": {
-    "pages": ["/messages/agents"],
-    "parts": ["area.agents", "talk.agent_mentions", "workspace.hosts", "workspace.budgets"],
+    "pages": ["/messages/agents", "/assistant"],
+    "parts": ["area.agents", "talk.agent_mentions", "workspace.hosts", "workspace.budgets", "workspace.assistant"],
     "sidebar": [],
     "home": [],
     "settings": ["project/agents", "workspace/hosts", "account/hosts", "account/webhooks"],
-    "palette": ["g:agents"],
+    "palette": ["g:agents", "g:assistant", "ask:assistant"],
     "shortcuts": [],
     "slash": ["tag"],
     "setup": ["agent"]

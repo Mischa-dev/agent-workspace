@@ -127,8 +127,19 @@ pub static SEARCH_ANSWER: Prompt = Prompt::new(
     1_200,
 );
 
+/// AWD-231: a task drafted from someone's rough words, for them to edit
+/// before they create it.
+pub static TASK_DRAFT: Prompt = Prompt::new(
+    "task_draft",
+    1,
+    include_str!("prompts/task_draft.v1.md"),
+    include_str!("prompts/task_draft.v1.schema.json"),
+    include_str!("prompts/fixtures/task_draft.v1.json"),
+    2_000,
+);
+
 /// Every prompt, for the tests and the fake provider.
-pub fn all() -> [&'static Prompt; 8] {
+pub fn all() -> [&'static Prompt; 9] {
     [
         &PING,
         &DEPENDENCY_JUDGE,
@@ -138,6 +149,7 @@ pub fn all() -> [&'static Prompt; 8] {
         &CRITERIA,
         &SUMMARY,
         &SEARCH_ANSWER,
+        &TASK_DRAFT,
     ]
 }
 

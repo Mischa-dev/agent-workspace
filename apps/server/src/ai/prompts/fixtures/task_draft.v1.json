@@ -1,0 +1,18 @@
+{
+  "input": {
+    "words": "export button does nothing on safari, people on ipad hit it too. kind of urgent, a customer demo is friday",
+    "project": "Acme web",
+    "types": ["Task", "Bug", "Feature"],
+    "labels": ["auth", "editor", "export", "web"],
+    "priorities": ["no_priority", "low", "medium", "high", "urgent"],
+    "recentTitles": ["Fix login redirect loop", "Add CSV import for contacts", "Show who edited a page last"]
+  },
+  "output": {
+    "title": "Fix the export button on Safari",
+    "description": "The export button does nothing on Safari, on desktop and on iPad. A customer demo on Friday depends on it.",
+    "criteria": ["Exporting on Safari for Mac downloads the file", "Exporting on Safari for iPad downloads the file", "Other browsers still export as before"],
+    "type": "Bug",
+    "priority": "high",
+    "labels": ["export", "web"]
+  }
+}

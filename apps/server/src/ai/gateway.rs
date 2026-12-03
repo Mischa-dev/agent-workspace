@@ -111,7 +111,7 @@ impl AiError {
         match self {
             Self::NotConfigured(message) => message.clone(),
             Self::OverBudget { budget_usd } => format!(
-                "This workspace has spent this month's budget for suggestions and summaries (${budget_usd}). An admin can raise it in Runs and models settings."
+                "This workspace has spent this month's model budget (${budget_usd}). An admin can raise it in Runs and models settings."
             ),
             Self::Provider(error) => format!("The model call failed: {}.", error.category()),
             Self::InvalidOutput => {
@@ -198,7 +198,7 @@ pub async fn resolve(state: &AppState, scope: Scope, tier: Tier) -> Result<Resol
     drop(connection);
     let Some(provider_id) = effective.string("ai.provider") else {
         return Err(AiError::NotConfigured(
-            "Choose a provider for suggestions and summaries in Runs and models settings first."
+            "Set up the workspace model (a provider and its key) in Runs and models settings first."
                 .to_owned(),
         ));
     };

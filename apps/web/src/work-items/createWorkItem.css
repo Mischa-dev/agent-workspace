@@ -1,0 +1,63 @@
+/* The new-task dialog's extras: Write it up and attaching files share a row
+   under the description; drafted criteria and labels follow, editable. */
+.aw-newtask-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.aw-newtask-hint {
+  margin: 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-newtask-criteria {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1-5);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.aw-newtask-criteria legend {
+  padding: 0;
+}
+
+.aw-newtask-criteria ol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-newtask-criteria li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.aw-newtask-criteria li .aw-field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.aw-newtask-labels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1-5);
+}
+
+/* Tall enough for its remove button. */
+.aw-newtask-label {
+  max-width: none;
+  height: var(--size-control-sm);
+  padding-right: 0;
+}

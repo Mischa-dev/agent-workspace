@@ -13,7 +13,8 @@
     "ai_suggestions_list": "query",
     "ai_suggestion_decide": "change",
     "ai_analyze": "suggest",
-    "ai_summarize": "suggest"
+    "ai_summarize": "suggest",
+    "task_draft": "suggest"
   },
   "routes": [
     "/api/v1/organizations/{organization_id}/ai*",
@@ -34,7 +35,7 @@
   "web": { "folder": "ai" },
   "slots": {
     "pages": ["/projects/:projectId/suggestions"],
-    "parts": ["task.suggestions"],
+    "parts": ["task.suggestions", "task.drafting"],
     "sidebar": [],
     "home": [],
     "settings": [],

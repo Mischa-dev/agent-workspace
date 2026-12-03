@@ -22,6 +22,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
+use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Transaction};
@@ -384,4 +385,156 @@ async fn carry_out(state: &AppState, run_id: Uuid, command_id: Uuid) -> Result<(
     let outcome = agent_workspace_builtin_host::assistant::run(&reporter, &start).await;
     tracing::info!(%run_id, ?outcome, "an assistant run ended");
     Ok(())
+}
+
+// ------------------------------------------------------------ assistant_get
+
+pub fn register_ops(registry: &mut crate::ops::Registry) {
+    registry.add::<AssistantGet>();
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AssistantGetInput {}
+
+impl crate::ops::Targeted for AssistantGetInput {
+    fn target(&self) -> crate::ops::Target {
+        crate::ops::Target::Workspace(None)
+    }
+}
+
+/// A space the assistant works in.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantSpace {
+    #[schemars(with = "String")]
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// The workspace's assistant, once it has one.
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantAccount {
+    #[schemars(with = "String")]
+    pub account_id: Uuid,
+    pub name: String,
+    pub handle: String,
+    /// The spaces it works in that you can see too (besides the
+    /// workspace's own).
+    pub spaces: Vec<AssistantSpace>,
+}
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantView {
+    /// The workspace's model is set up, so the assistant can think.
+    pub ready: bool,
+    /// What to set up first, when not ready.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// The assistant, once someone has turned it on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assistant: Option<AssistantAccount>,
+    /// To turn it on: agent_offer_start with this host and offerId.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub host_id: Option<Uuid>,
+    pub offer_id: &'static str,
+}
+
+/// AWD-57: the workspace's own assistant, for the web's ways in (a DM, a
+/// question from the command menu) and for anyone asking whether there is
+/// one.
+pub struct AssistantGet;
+
+impl crate::ops::Operation for AssistantGet {
+    const NAME: &'static str = "assistant_get";
+    const KIND: crate::ops::OpKind = crate::ops::OpKind::Describe;
+    const MODULE: &'static str = "agents";
+    const PERMISSION: Option<crate::ops::Perm> = None;
+    const IDEMPOTENCY: crate::ops::Idempotency = crate::ops::Idempotency::None;
+    const TITLE: &'static str = "The workspace's assistant";
+    const DESCRIPTION: &'static str = "Get the workspace's built-in assistant: whether the \
+        workspace's model is set up, and its account (message it, mention it, or assign it a \
+        task) with the spaces it works in. With none yet, someone who may add agents turns it \
+        on with agent_offer_start (hostId and offerId from here).";
+
+    type Input = AssistantGetInput;
+    type Output = AssistantView;
+
+    async fn run(
+        call: &mut crate::ops::OpCall<'_>,
+        _input: AssistantGetInput,
+    ) -> Result<AssistantView, crate::ops::OpError> {
+        let workspace_id = call.ctx.workspace_id;
+        let caller = call.account_id();
+        let problem = unavailable(call.state, workspace_id).await?;
+        let tx = call.tx().await?;
+        let host_id = builtin_host_id(tx, workspace_id).await?;
+        let found = sqlx::query_as::<_, (Uuid, Option<String>, Option<String>)>(
+            r#"
+            SELECT binding.account_id, profile.display_name, profile.handle
+            FROM host_agents binding
+            JOIN hosts host ON host.id = binding.host_id
+             AND host.builtin AND host.owner_workspace_id = $1 AND host.status <> 'revoked'
+            JOIN organization_memberships membership
+              ON membership.organization_id = $1 AND membership.actor_id = binding.account_id
+             AND membership.enabled
+            LEFT JOIN organization_actor_profiles profile
+              ON profile.organization_id = $1 AND profile.actor_id = binding.account_id
+            WHERE binding.status = 'active' AND starts_with(binding.host_agent_ref, $2)
+            ORDER BY binding.created_at, binding.account_id
+            LIMIT 1
+            "#,
+        )
+        .bind(workspace_id)
+        .bind(AGENT_REF_PREFIX)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(AppError::from)?;
+        let assistant = match found {
+            None => None,
+            Some((account_id, name, handle)) => {
+                // Only spaces the caller is in too: a space's name is no
+                // one else's to read.
+                let spaces = sqlx::query_as::<_, (Uuid, String)>(
+                    r#"
+                    SELECT project.id, project.name
+                    FROM project_memberships membership
+                    JOIN projects project ON project.id = membership.project_id
+                    WHERE membership.actor_id = $1 AND membership.enabled
+                      AND project.organization_id = $2 AND project.archived_at IS NULL
+                      AND project.kind = $4
+                      AND actor_can_access_project($3, NULL, project.id)
+                    ORDER BY project.name, project.id
+                    LIMIT 100
+                    "#,
+                )
+                .bind(account_id)
+                .bind(workspace_id)
+                .bind(caller)
+                .bind(crate::spaces::SpaceKind::Project.stored())
+                .fetch_all(&mut **tx)
+                .await
+                .map_err(AppError::from)?;
+                Some(AssistantAccount {
+                    account_id,
+                    name: name.unwrap_or_else(|| DEFAULT_NAME.to_owned()),
+                    handle: handle.unwrap_or_default(),
+                    spaces: spaces
+                        .into_iter()
+                        .map(|(id, name)| AssistantSpace { id, name })
+                        .collect(),
+                })
+            }
+        };
+        Ok(AssistantView {
+            ready: problem.is_none(),
+            problem,
+            assistant,
+            host_id,
+            offer_id: OFFER_ID,
+        })
+    }
 }
