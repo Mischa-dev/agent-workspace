@@ -19,13 +19,11 @@ import { PriorityIcon } from './WorkItemIcons'
 import './createWorkItem.css'
 
 /** What the form held before Write it up, for Undo. */
+/** What Undo goes back to: the words, and the fields this visit's write-up replaced (none after a reopen). */
 type BeforeWriteUp = {
   title: string
   description: string
-  typeId: string
-  priority: WorkItemPriority
-  criteria: string[]
-  labels: WorkItemLabel[]
+  fields?: { typeId: string; priority: WorkItemPriority; criteria: string[]; labels: WorkItemLabel[] }
 }
 
 export function CreateWorkItemDialog({
@@ -57,22 +55,24 @@ export function CreateWorkItemDialog({
   const { draft, update, clear } = useTaskDraft(projectId)
   const { title, description } = draft
   const [offline, setOffline] = useState(false)
-  const defaultTypeId = workflow.types.find((item) => item.isDefault)?.id ?? workflow.types[0]?.id ?? ''
-  const [typeId, setTypeId] = useState(defaultTypeId)
+  const [typeId, setTypeId] = useState(workflow.types.find((item) => item.isDefault)?.id ?? workflow.types[0]?.id ?? '')
   const [priority, setPriority] = useState<WorkItemPriority>('no_priority')
   const [criteria, setCriteria] = useState<string[]>([])
   const [labels, setLabels] = useState<WorkItemLabel[]>([])
   // A write-up left open in an earlier visit still offers Undo, back to the saved words.
-  const [before, setBefore] = useState<BeforeWriteUp | null>(() =>
-    draft.writtenFrom ? { ...draft.writtenFrom, typeId: defaultTypeId, priority: 'no_priority', criteria: [], labels: [] } : null,
-  )
+  const [before, setBefore] = useState<BeforeWriteUp | null>(() => (draft.writtenFrom ? { ...draft.writtenFrom } : null))
   const words = wordsForWriteUp(title, description)
-  const tooLongToWriteUp = words.length > MAX_WRITE_UP_CHARS
+  // Counted as the server counts: by character, so an emoji is one.
+  const tooLongToWriteUp = Array.from(words).length > MAX_WRITE_UP_CHARS
   const writeUp = useMutation({
     mutationFn: () => writeUpTask(projectId, words),
     onSuccess: (written: WrittenTask) => {
       // Undo goes back to the person's own words, however many times it's written up.
-      setBefore((kept) => kept ?? { title, description, typeId, priority, criteria, labels })
+      setBefore((kept) => ({
+        title: kept?.title ?? title,
+        description: kept?.description ?? description,
+        fields: kept?.fields ?? { typeId, priority, criteria, labels },
+      }))
       update({ title: written.title, description: written.description, writtenFrom: draft.writtenFrom ?? { title, description } })
       if (showType && written.type && workflow.types.some((type) => type.id === written.type?.id)) setTypeId(written.type.id)
       if (showPriority) setPriority(written.priority as WorkItemPriority)
@@ -83,10 +83,13 @@ export function CreateWorkItemDialog({
   const undoWriteUp = () => {
     if (!before) return
     update({ title: before.title, description: before.description, writtenFrom: undefined })
-    setTypeId(before.typeId)
-    setPriority(before.priority)
-    setCriteria(before.criteria)
-    setLabels(before.labels)
+    // Fields go back only where this visit's write-up set them; choices made since a reopen stay.
+    if (before.fields) {
+      setTypeId(before.fields.typeId)
+      setPriority(before.fields.priority)
+      setCriteria(before.fields.criteria)
+      setLabels(before.fields.labels)
+    }
     setBefore(null)
     writeUp.reset()
   }

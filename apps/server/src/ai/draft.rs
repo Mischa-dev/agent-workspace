@@ -234,6 +234,9 @@ impl Operation for TaskDraft {
     // A draft is for a person to read; as an automation step it would
     // only spend the workspace's model budget.
     const AUTOMATION: bool = false;
+    // Its reads are short and apart, and the model call holds no
+    // connection: a reviewer's hold is used in a short transaction first.
+    const OWN_TRANSACTION: bool = true;
     const MAX_BODY_BYTES: usize = 64 * 1024;
     const TITLE: &'static str = "Draft a task";
     const DESCRIPTION: &'static str = "Draft a task from rough words, with the workspace's \
