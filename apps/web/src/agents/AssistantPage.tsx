@@ -29,12 +29,14 @@ export function AssistantPage() {
   const canAddAgents = can(workspace, 'agents.create')
   const canSetUpModel = can(workspace, 'settings.manage')
   const [failure, setFailure] = useState<unknown>(null)
+  // One question, one send: Try again reuses it.
+  const [requestId] = useState(() => crypto.randomUUID())
   const opening = useRef(false)
   const open = (accountId: string) => {
     if (opening.current) return
     opening.current = true
     setFailure(null)
-    askAssistant(accountId, asked, workspaceId)
+    askAssistant(accountId, asked, workspaceId, requestId)
       .then((conversationId) => navigate(here(`/messages/${encodeURIComponent(conversationId)}`), { replace: true }))
       .catch((reason: unknown) => {
         opening.current = false

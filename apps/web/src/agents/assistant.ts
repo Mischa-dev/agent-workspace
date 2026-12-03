@@ -60,8 +60,17 @@ export async function turnOnAssistant(
   return { accountId, missed: spaceIds.filter((_, at) => added[at]?.status === 'rejected') }
 }
 
-/** Opens your DM with the assistant and, given words, sends them there. Answers the DM's id. */
-export async function askAssistant(accountId: string, words: string, workspaceId: string | null | undefined): Promise<string> {
+/**
+ * Opens your DM with the assistant and, given words, sends them there.
+ * Answers the DM's id. `requestId` names this question: a retry with the
+ * same one is answered with the first send, never sent twice.
+ */
+export async function askAssistant(
+  accountId: string,
+  words: string,
+  workspaceId: string | null | undefined,
+  requestId: string = crypto.randomUUID(),
+): Promise<string> {
   const conversationId = await openDm(accountId, workspaceId)
   const content = buildMessageContent(words.trim(), [])
   if (words.trim() && content) {
@@ -69,7 +78,7 @@ export async function askAssistant(accountId: string, words: string, workspaceId
       conversationId,
       kind: 'dm',
       content,
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey: requestId,
       attachments: [],
     })
   }
