@@ -30,8 +30,11 @@ export function AssistantTurnOn({
   // Every project starts picked; unticking one leaves it out.
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set())
   const picked = places.filter((project) => !left.has(project.id)).map((project) => project.id)
+  // One setup request for this form: trying again after an unclear answer
+  // finds the assistant the first try made instead of adding another.
+  const [requestId] = useState(() => crypto.randomUUID())
   const turnOn = useMutation({
-    mutationFn: () => turnOnAssistant(status, workspaceId, picked),
+    mutationFn: () => turnOnAssistant(status, workspaceId, picked, requestId),
     onSuccess: ({ accountId, missed }) => {
       if (missed.length) {
         const names = places.filter((project) => missed.includes(project.id)).map((project) => project.name)

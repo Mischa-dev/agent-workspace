@@ -44,11 +44,12 @@ export async function turnOnAssistant(
   status: AssistantStatus,
   workspaceId: string | null | undefined,
   spaceIds: readonly string[] = [],
+  requestId?: string,
 ): Promise<TurnedOn> {
   if (status.assistant) return { accountId: status.assistant.accountId, missed: [] }
   if (!status.ready) throw new Error(status.problem ?? 'Set up the workspace model first.')
   if (!status.hostId) throw new Error('This server can’t run the assistant.')
-  const started = await callOp('agent_offer_start', { host: status.hostId, offerId: status.offerId }, { workspaceId: workspaceId ?? undefined })
+  const started = await callOp('agent_offer_start', { host: status.hostId, offerId: status.offerId }, { workspaceId: workspaceId ?? undefined, requestId })
   const accountId = started.accountId
   if (!accountId) throw new Error('The assistant didn’t start. Try again.')
   // Each project on its own: one that refuses leaves the rest, and is named.
