@@ -671,6 +671,54 @@ async fn push_devices_stay_encrypted_follow_settings_and_lose_access_with_the_pr
         let (status, body) = receipt(token, event).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     }
+    // A push carries no words; the receipt fetches them, read live as the
+    // device's owner. Mara left the project, so it says nothing to her.
+    let (status, body) = receipt("cmVjZWlwdC1mb3ItbWFyYQ", "content").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    sqlx::query(
+        "UPDATE project_memberships SET enabled = true WHERE project_id = $1 AND actor_id = $2",
+    )
+    .bind(project_id)
+    .bind(mara_id)
+    .execute(&setup.pool)
+    .await
+    .expect("Mara rejoins");
+    let (status, words) = receipt("cmVjZWlwdC1mb3ItbWFyYQ", "content").await;
+    assert_eq!(status, StatusCode::OK, "{words}");
+    assert!(
+        words["body"]
+            .as_str()
+            .is_some_and(|text| text.contains("Can you look")),
+        "{words}"
+    );
+    assert!(
+        words["title"]
+            .as_str()
+            .is_some_and(|title| !title.is_empty()),
+        "{words}"
+    );
+    let (status, _) = receipt("bm90LWEtcmVjZWlwdA", "content").await;
+    assert_eq!(
+        status,
+        StatusCode::NO_CONTENT,
+        "an unknown receipt says nothing"
+    );
+    // Only while the push service could still be delivering it.
+    sqlx::query("UPDATE push_receipts SET created_at = now() - interval '2 days'")
+        .execute(&setup.pool)
+        .await
+        .expect("age the receipt");
+    let (status, _) = receipt("cmVjZWlwdC1mb3ItbWFyYQ", "content").await;
+    assert_eq!(
+        status,
+        StatusCode::NO_CONTENT,
+        "an old receipt says nothing"
+    );
+    sqlx::query("UPDATE push_receipts SET created_at = now()")
+        .execute(&setup.pool)
+        .await
+        .expect("restore the receipt");
+
     let (_, devices) = get(setup, &mara, "/api/v1/push/subscriptions").await;
     let mine = &devices["devices"][0];
     assert_eq!(mine["transport"], "web_push", "{devices}");

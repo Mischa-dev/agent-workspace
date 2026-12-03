@@ -1,0 +1,22 @@
+[package]
+name = "agent-workspace-tls"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "The TLS every outbound connection uses: rustls on aws-lc-rs, offering the hybrid post-quantum key exchange first (shared by the server, the hosts and the test tools)."
+
+[dependencies]
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-webpki-roots-no-provider"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
+thiserror = "2.0.17"
+tokio = { version = "1.48.0", features = ["net", "time"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["aws_lc_rs", "tls12"] }
+webpki-roots = "1.0.9"
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+tokio = { version = "1.48.0", features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+
+[lints]
+workspace = true

@@ -41,7 +41,9 @@ async fn follow_up(origin: &str, token: &str, workspace: &str) -> Result<(), Str
             .map(|elapsed| elapsed.as_nanos())
             .unwrap_or_default()
     );
-    let response = reqwest::Client::new()
+    let response = agent_workspace_tls::http_client_builder()
+        .build()
+        .map_err(|error| error.to_string())?
         .post(format!(
             "{}/api/v2/w/{workspace}/ops/schedule_create",
             origin.trim_end_matches('/')

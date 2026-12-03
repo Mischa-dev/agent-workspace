@@ -355,6 +355,24 @@ age_recipients() {
     | LC_ALL=C sort -u
 }
 
+# Every recipient must be post-quantum: the ML-KEM-768 + X25519 hybrid
+# that `age-keygen -pq` makes (age 1.3 or later), written age1pq1... A set
+# is kept for years, and anyone who copies it now could open a classical
+# (X25519 or SSH) one once a quantum computer breaks the key exchange.
+# BACKUP_CLASSICAL_RECIPIENTS=allow takes classical keys anyway.
+require_post_quantum_recipients() {
+  local setting="$1" file="$2" classical
+  [[ -n "$(age_recipients "${file}")" ]] || die "${file} lists no age recipients"
+  case "${BACKUP_CLASSICAL_RECIPIENTS:-refuse}" in
+    allow) return 0 ;;
+    refuse) ;;
+    *) die "BACKUP_CLASSICAL_RECIPIENTS must be allow or refuse" ;;
+  esac
+  classical="$(age_recipients "${file}" | grep -v '^age1pq1' | head -n 1 | cut -c1-16)"
+  [[ -z "${classical}" ]] \
+    || die "${setting} lists a recipient that isn't post-quantum (${classical}...): make the key with age-keygen -pq (age 1.3 or later), or set BACKUP_CLASSICAL_RECIPIENTS=allow"
+}
+
 require_separate_recipients() {
   local data_file="$1" key_file="$2" shared
   [[ -n "$(age_recipients "${key_file}")" ]] || die "${key_file} lists no age recipients"

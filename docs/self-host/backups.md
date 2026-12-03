@@ -21,7 +21,11 @@ such as `20261114T033000Z`, inside the folder given with `--to`.
 | `SHA256SUMS` | Checksums of the files above. |
 
 With `--recipient-file`, the dump and the archive are streamed through
-`age` and end in `.age`; nothing unencrypted is written. The set is built
+`age` and end in `.age`; nothing unencrypted is written. The recipients
+must be post-quantum keys (`age1pq1…`, made with `age-keygen -pq`, age 1.3
+or later), since a set is kept long enough for someone who copies it now to
+outlast X25519. Pass `--classical-recipients allow` to use classical keys
+anyway ([cryptography.md](../operations/cryptography.md)). The set is built
 in `<name>.partial` and renamed when complete, so a set folder without that
 suffix is always whole.
 

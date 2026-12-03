@@ -90,7 +90,9 @@ async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocatio
 
     let base_url = format!("http://{address}");
     let websocket_url = format!("ws://{address}/api/v1/realtime?v=2");
-    let client = reqwest::Client::new();
+    let client = agent_workspace_tls::http_client_builder()
+        .build()
+        .expect("http client");
     let mut actor_a_socket = connect(&websocket_url, &fixture.actor_a).await;
     let mut actor_b_socket = connect(&websocket_url, &fixture.actor_b).await;
 

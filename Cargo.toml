@@ -6,6 +6,7 @@ members = [
   "crates/host-conformance",
   "crates/host-protocol",
   "crates/redaction",
+  "crates/tls",
   "crates/builtin-host",
   "examples/minimal-host",
   "tools/codex-bridge-spike",

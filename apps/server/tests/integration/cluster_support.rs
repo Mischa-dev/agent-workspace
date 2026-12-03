@@ -373,7 +373,7 @@ impl Cluster {
             name,
             running: Some(running),
             base,
-            client: reqwest::Client::builder()
+            client: agent_workspace_tls::http_client_builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("client"),

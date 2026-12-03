@@ -48,8 +48,9 @@ const VAPID_SECRET: &str = "push.vapid_private_key";
 const MAX_DEVICES_PER_PERSON: i64 = 20;
 /// A device that fails this many sends in a row is dropped.
 const MAX_CONSECUTIVE_FAILURES: i32 = 10;
-/// How long a push service keeps an undelivered message.
-const TTL_SECONDS: u32 = 24 * 60 * 60;
+/// How long a push service keeps an undelivered message; a push's receipt
+/// fetches its words for as long.
+pub(crate) const TTL_SECONDS: u32 = 24 * 60 * 60;
 const BODY_CHARACTERS: usize = 240;
 
 /// Push services browsers use. An endpoint on any other host is refused.
@@ -444,12 +445,13 @@ pub enum SendResult {
     Failed,
 }
 
-/// The JSON the service worker reads (`sw.js`).
+/// The JSON the service worker reads (`sw.js`): ids, a kind, an address in
+/// the app and the buttons, never what the notification says. Web Push
+/// encrypts with P-256 (RFC 8291) and nothing else, which a quantum
+/// computer could one day open from a recording, and a push service has no
+/// need to hold the words either. The service worker fetches them over the
+/// app's own connection with the push's receipt (`receipts::words`).
 pub fn payload_for(notification: &NotificationView) -> Value {
-    let body = notification
-        .preview
-        .as_deref()
-        .map(|text| text.chars().take(BODY_CHARACTERS).collect::<String>());
     let mut actions = vec![json!({"action": "open", "title": "Open"})];
     let launch = notification
         .launch_href
@@ -461,12 +463,22 @@ pub fn payload_for(notification: &NotificationView) -> Value {
     json!({
         "id": notification.id,
         "kind": notification.kind,
-        "title": notification.title.chars().take(160).collect::<String>(),
-        "body": body,
-        "place": notification.project_name,
         "url": notification.href,
         "tag": notification.subject.id,
         "actions": actions,
+    })
+}
+
+/// What a notification says on a device, read live as its recipient: its
+/// one line, the place and up to `BODY_CHARACTERS` of its preview.
+pub(crate) fn words_for(notification: &NotificationView) -> Value {
+    json!({
+        "title": notification.title.chars().take(160).collect::<String>(),
+        "body": notification
+            .preview
+            .as_deref()
+            .map(|text| text.chars().take(BODY_CHARACTERS).collect::<String>()),
+        "place": notification.project_name,
     })
 }
 
@@ -584,7 +596,7 @@ async fn record(pool: &PgPool, device: &DeviceRow, result: SendResult) -> Result
 }
 
 fn http_client() -> Result<reqwest::Client, AppError> {
-    reqwest::Client::builder()
+    agent_workspace_tls::http_client_builder()
         .timeout(StdDuration::from_secs(15))
         .redirect(reqwest::redirect::Policy::none())
         .build()

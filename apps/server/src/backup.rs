@@ -277,13 +277,58 @@ pub struct CreatedSet {
     pub data_paths: Vec<String>,
 }
 
+/// Whether one recipient from an age recipients file is post-quantum: the
+/// hybrid of ML-KEM-768 and X25519 that `age-keygen -pq` makes (age 1.3 or
+/// later), written `age1pq1…`. A set kept for years is exactly what someone
+/// recording it now could open once a quantum computer breaks X25519.
+pub fn post_quantum_recipient(recipient: &str) -> bool {
+    recipient.starts_with("age1pq1")
+}
+
+/// The recipients in an age recipients file: comment and blank lines
+/// dropped.
+fn recipient_lines(path: &Path) -> anyhow::Result<Vec<String>> {
+    Ok(std::fs::read_to_string(path)
+        .with_context(|| format!("read {}", path.display()))?
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect())
+}
+
+/// Refuses a recipients file that lists nobody, or, unless
+/// `classical_recipients`, anyone who isn't post-quantum.
+pub fn check_recipients(path: &Path, classical_recipients: bool) -> anyhow::Result<()> {
+    let recipients = recipient_lines(path)?;
+    if recipients.is_empty() {
+        bail!("{} lists no age recipients", path.display());
+    }
+    if !classical_recipients
+        && let Some(classical) = recipients
+            .iter()
+            .find(|recipient| !post_quantum_recipient(recipient))
+    {
+        let shown = classical.chars().take(16).collect::<String>();
+        bail!(
+            "{} lists a recipient that isn't post-quantum ({shown}…): make the key with \
+             `age-keygen -pq` (age 1.3 or later), or pass --classical-recipients allow",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 /// Options for one backup set.
 #[derive(Clone, Debug)]
 pub struct CreateOptions {
     /// The folder sets go in; the set is a new folder inside it.
     pub to: PathBuf,
-    /// An `age` recipients file; unset, the set is not encrypted.
+    /// An `age` recipients file; unset, the set is not encrypted. Its
+    /// recipients must be post-quantum (see [`check_recipients`]).
     pub recipients: Option<PathBuf>,
+    /// Lets the recipients file hold classical keys (X25519, SSH, plugins).
+    pub classical_recipients: bool,
     /// Folders under the data root to keep.
     pub data_paths: Vec<String>,
 }
@@ -312,6 +357,9 @@ async fn connect(database_url: &str) -> anyhow::Result<PgPool> {
 /// Writes one backup set of the server's database and data root, and the
 /// status file the Server page and `preflight` read.
 pub async fn create(config: &AppConfig, options: &CreateOptions) -> anyhow::Result<CreatedSet> {
+    if let Some(recipients) = &options.recipients {
+        check_recipients(recipients, options.classical_recipients)?;
+    }
     let started_at = Utc::now();
     let result = crate::tenancy::system("backup", create_set(config, options, started_at)).await;
     let mut steps = BTreeMap::new();
@@ -527,6 +575,10 @@ pub async fn schedule(
     at: NaiveTime,
     keep_days: u32,
 ) -> anyhow::Result<()> {
+    // Refused at the start, not first at the scheduled hour.
+    if let Some(recipients) = &options.recipients {
+        check_recipients(recipients, options.classical_recipients)?;
+    }
     loop {
         let now = Utc::now();
         let mut next = now.date_naive().and_time(at).and_utc();
@@ -556,23 +608,17 @@ pub fn key(
     to: &Path,
     recipients: &Path,
     database_recipients: Option<&Path>,
+    classical_recipients: bool,
 ) -> anyhow::Result<PathBuf> {
     let keyring = config
         .secrets_key_path
         .as_ref()
         .context("no keyring is configured (AGENT_WORKSPACE_SECRETS_KEY_PATH)")?;
+    check_recipients(recipients, classical_recipients)?;
     if let Some(database_recipients) = database_recipients {
-        let lines = |path: &Path| -> anyhow::Result<Vec<String>> {
-            Ok(std::fs::read_to_string(path)?
-                .lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty() && !line.starts_with('#'))
-                .map(str::to_owned)
-                .collect())
-        };
-        let shared = lines(recipients)?
-            .into_iter()
-            .any(|line| lines(database_recipients).is_ok_and(|other| other.contains(&line)));
+        let shared = recipient_lines(recipients)?.into_iter().any(|line| {
+            recipient_lines(database_recipients).is_ok_and(|other| other.contains(&line))
+        });
         if shared {
             bail!("the key's recipients must not also open the database backups");
         }
@@ -1143,5 +1189,32 @@ mod tests {
         assert!(prune(folder.path(), 0, now).is_empty());
         assert!(valid_set_name("20261114T033000Z"));
         assert!(!valid_set_name("20261114T033000Z.partial"));
+    }
+
+    #[test]
+    fn only_post_quantum_recipients_pass_unless_classical_ones_are_allowed() {
+        let folder = tempfile::tempdir().expect("folder");
+        let file = |name: &str, text: &str| {
+            let path = folder.path().join(name);
+            std::fs::write(&path, text).expect("recipients");
+            path
+        };
+        let post_quantum = format!("age1pq1{}", "q".repeat(1900));
+        let x25519 = "age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p";
+        let ssh =
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHsKLqeplhpW+uObz5dvMgjz1OxfM/XXUB+VHtZ6isGN";
+        let plugin = "age1yubikey1qwt50d05nh5vutpdzmlg5wn80xq5negm4uj9ghv0snvdd3yysf5yw3rhl3t";
+
+        let good = file("pq", &format!("# the data key\n\n{post_quantum}\n"));
+        assert!(check_recipients(&good, false).is_ok());
+        for (name, classical) in [("x25519", x25519), ("ssh", ssh), ("plugin", plugin)] {
+            let mixed = file(name, &format!("{post_quantum}\n{classical}\n"));
+            let refused = check_recipients(&mixed, false).expect_err(name);
+            assert!(refused.to_string().contains("post-quantum"), "{refused}");
+            assert!(check_recipients(&mixed, true).is_ok(), "{name}");
+        }
+        let empty = file("empty", "# nobody\n");
+        assert!(check_recipients(&empty, true).is_err());
+        assert!(check_recipients(&folder.path().join("missing"), true).is_err());
     }
 }

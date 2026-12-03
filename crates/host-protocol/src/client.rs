@@ -88,7 +88,7 @@ pub struct ReqwestTransport {
 
 impl ReqwestTransport {
     pub fn new(base: impl Into<String>) -> Result<Self, ClientError> {
-        let http = reqwest::Client::builder()
+        let http = agent_workspace_tls::http_client_builder()
             .timeout(Duration::from_secs(MAX_WAIT_SECONDS + 15))
             .build()?;
         Ok(Self {

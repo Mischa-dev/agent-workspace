@@ -5,8 +5,10 @@
 // offers, nothing about any account), never API responses, so no
 // conversation or account data is kept by it. Everything else goes straight to
 // the network: API calls, sign-in callbacks, OAuth and MCP pages, health checks.
-// It also shows push notifications (the server sends only the notification's
-// title, preview and in-app links) and opens the app when one is tapped. An
+// It also shows push notifications and opens the app when one is tapped. A
+// push carries no words, only ids, in-app links and buttons: the worker
+// fetches what it says from the app with the push's receipt, so neither the
+// push service nor anyone who later breaks Web Push's encryption sees them. An
 // approval request has Approve and Deny buttons, and a question or mention a
 // Reply button; those send the push's own short-lived action token, never
 // the session cookie, and the server checks the person's access when they act.
@@ -65,9 +67,11 @@ self.addEventListener('fetch', (event) => {
   else if (url.pathname === CONFIG_URL) event.respondWith(config(event))
 })
 
-// Push: {id, kind, title, body, place, url, tag, actions, actionToken, badge,
-// receipt}. Every push shows a notification, as browsers require; anything
-// malformed shows a plain one. `badge` is the app's badge count, set here
+// Push: {id, kind, url, tag, actions, actionToken, badge, receipt}. Its
+// words ({title, body, place}) come from POST /api/v1/push-receipts with the
+// receipt and event "content"; if they can't be had in time (offline, or the
+// person can no longer see it) a plain notification shows. Every push shows
+// a notification, as browsers require; anything malformed shows a plain one. `badge` is the app's badge count, set here
 // while the app is closed; `receipt` names this one push to this device, and
 // goes back (without the session cookie) when it shows and when it is
 // tapped, so the person's device list can say how many arrive.
@@ -178,10 +182,47 @@ function sendReceipt(receipt, kind) {
   }).catch(() => undefined)
 }
 
-function showPush(event) {
+// How long a push waits for its words before showing a plain notification.
+const WORDS_WAIT_MS = 4000
+
+// The words a push's receipt fetches, or {} when they can't be had.
+async function pushWords(receipt) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), WORDS_WAIT_MS)
+  try {
+    const response = await fetch('/api/v1/push-receipts', {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ receipt, event: 'content' }),
+      signal: controller.signal,
+    })
+    if (response.status !== 200) return {}
+    const words = await response.json()
+    return words && typeof words === 'object' ? words : {}
+  } catch {
+    return {}
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+// The push with the words it fetched; a push that carried its own (one sent
+// before pushes stopped carrying words, or the device test) keeps them when
+// none came back.
+function withWords(payload, words) {
+  const shown = { ...payload }
+  for (const key of ['title', 'body', 'place']) {
+    if (typeof words[key] === 'string' && words[key]) shown[key] = words[key]
+  }
+  return shown
+}
+
+async function showPush(event) {
   const payload = pushPayload(event)
   const receipt = typeof payload.receipt === 'string' && payload.receipt ? payload.receipt : null
-  const shown = showPushNotification(payload)
+  const words = receipt ? await pushWords(receipt) : {}
+  const shown = showPushNotification(withWords(payload, words))
   const extras = [typeof payload.badge === 'number' ? setBadge(payload.badge) : null, receipt ? shown.then(() => sendReceipt(receipt, 'shown')) : null]
   return Promise.all([shown, ...extras.filter(Boolean)])
 }

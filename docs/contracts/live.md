@@ -38,19 +38,23 @@ An audience is written `<kind>:<id>`:
 
 ```json
 {
-  "ticket": "<payload>.<signature>",
+  "ticket": "<payload>.<ed25519>.<ml-dsa-87>",
   "url": "wss://workspace.example.com/live/v1/socket",
   "position": "18342",
   "expiresAt": 1763395200
 }
 ```
 
-The payload and the signature are both base64url without padding. The
-signature is Ed25519 over the payload's base64url text. The payload is JSON:
+Each part is base64url without padding. The signature is hybrid: an
+Ed25519 signature and an ML-DSA-87 signature (FIPS 204), each over the same
+message, and a ticket holds only when **both** verify. That message is the
+bytes `agent-workspace signature`, a zero byte, `live-ticket/v2`, a zero
+byte, then the payload's base64url text. The Ed25519 half is 64 bytes and
+the ML-DSA-87 half 4,627; anything else is refused. The payload is JSON:
 
 ```json
 {
-  "v": 1,
+  "v": 2,
   "kid": "k1",
   "account": "0193…",
   "session": "0193…",
@@ -67,10 +71,15 @@ signature is Ed25519 over the payload's base64url text. The payload is JSON:
 - `expires` is in Unix seconds. A ticket lasts five minutes, and the client
   fetches a new one before then.
 - `kid` names the signing key. The keys are at `GET /api/v2/live/key`
-  (public): `{"keys": [{"kid": "k1", "alg": "Ed25519", "key": "<32 bytes, base64url>"}]}`.
+  (public):
+  `{"keys": [{"kid": "k1", "alg": "Ed25519+ML-DSA-87", "key": "<ed25519>.<ml-dsa-87>"}]}`.
+  The key's halves are the raw 32-byte Ed25519 key and the raw 2,592-byte
+  ML-DSA-87 key, each base64url.
 
-A live service must refuse a ticket that fails its signature, names an
-unknown key, has expired, is not version 1, or is over 48 KiB.
+A live service must refuse a ticket that fails either half of its signature,
+names an unknown key, has expired, is not version 2, or is over 48 KiB.
+Version 1 (Ed25519 alone) is no longer issued or accepted. Why the signature
+is hybrid: [cryptography.md](../operations/cryptography.md).
 
 ## The connection
 
@@ -173,8 +182,11 @@ In process, publishing is a function call. A separate live service takes
 }
 ```
 
-- The `x-live-signature` header is `<kid>.<signature>`: Ed25519 over the
-  body's bytes, with the same keys as tickets.
+- The `x-live-signature` header is `<kid>.<ed25519>.<ml-dsa-87>`: the
+  same hybrid signature with the same keys as tickets, over the bytes
+  `agent-workspace signature`, a zero byte, `live-publish/v2`, a zero
+  byte, then the body's bytes. The different label means a ticket's
+  signature never passes for a publish's.
 - A publish whose signature fails, or whose `sentAt` is more than 60 seconds
   from now, is refused with 401.
 - `frame` is sent to connections as it is.

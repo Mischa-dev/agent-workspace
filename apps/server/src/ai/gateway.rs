@@ -369,7 +369,7 @@ pub fn cost_micros(prices: Option<&ModelPrices>, input_tokens: i64, output_token
 fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
+        agent_workspace_tls::http_client_builder()
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(15))
             .build()

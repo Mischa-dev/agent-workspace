@@ -131,6 +131,35 @@ describe('service worker push', () => {
     expect(worker.openWindow).toHaveBeenCalledWith(`${origin}/settings/account/usage?account=a1&ready=1#ready-tasks`)
   })
 
+  it('fetches a push\'s words with its receipt, and shows a plain notification without them', async () => {
+    const calls: { url: string; body: unknown }[] = []
+    const worker = loadPushWorker(async (input, init) => {
+      const body = JSON.parse(String(init?.body))
+      calls.push({ url: input, body })
+      if (body.event !== 'content') return new Response(null, { status: 204 })
+      return new Response(JSON.stringify({ title: 'Ada in #general', body: 'Can you look?', place: 'Platform' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+    const push = { id: 'n2', kind: 'mention', url: '/projects/p1/channels/c1', tag: 'c1', actions: [], receipt: 'r-1' }
+    await worker.dispatch('push', { data: { json: () => push } })
+    const [title, options] = worker.showNotification.mock.calls[0] as unknown as [string, ShownOptions & { body: string }]
+    expect(title).toBe('Ada in #general')
+    expect(options.body).toBe('Platform · Can you look?')
+    expect(calls[0]).toEqual({ url: '/api/v1/push-receipts', body: { receipt: 'r-1', event: 'content' } })
+    expect(calls.map((call) => (call.body as { event: string }).event)).toContain('shown')
+
+    // Offline, or nothing to say: the push still shows, with no words.
+    const offline = loadPushWorker(async () => {
+      throw new Error('offline')
+    })
+    await offline.dispatch('push', { data: { json: () => push } })
+    const [plain, plainOptions] = offline.showNotification.mock.calls[0] as unknown as [string, { body?: string }]
+    expect(plain).toBe('Agent Workspace')
+    expect(plainOptions.body).toBeUndefined()
+  })
+
   it('never follows a link off the app and still shows a malformed push', async () => {
     const worker = loadPushWorker()
     await worker.dispatch('push', {

@@ -1,16 +1,17 @@
 //! Live tickets (K5.19): what a connection may hear, signed by the
 //! database side so the live side can trust it without a database.
 //!
-//! A ticket is `<payload>.<signature>`, both base64url without padding: the
-//! payload is JSON (so another live service reads it easily), the signature
-//! Ed25519 under a key derived from the secrets keyring (`live-ticket`).
-//! The live side needs only the public key, which `GET /api/v2/live/key`
-//! serves. Publishes to an outside live service are signed the same way.
+//! A ticket is `<payload>.<ed25519>.<ml-dsa-87>`, each base64url without
+//! padding: the payload is JSON (so another live service reads it easily),
+//! the signature the hybrid one in `signing` (both halves must hold) under
+//! keys derived from the secrets keyring (`live-ticket/v2`). The live side
+//! needs only the public key, which `GET /api/v2/live/key` serves.
+//! Publishes to an outside live service are signed with the same keys in
+//! their own domain, so neither passes for the other.
 
 use std::collections::BTreeSet;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -19,12 +20,14 @@ use crate::{
     error::AppError,
     realtime::documents::{DocumentKind, DocumentRef},
     secrets,
+    signing::{self, Domain, KeyPair, PublicKey},
 };
 
 /// How long a ticket works; the client refreshes it through `api` first.
 pub const TICKET_LIFETIME_SECONDS: i64 = 5 * 60;
-const PURPOSE: &str = "live-ticket";
-const VERSION: u8 = 1;
+const PURPOSE: &str = "live-ticket/v2";
+/// Version 2: the hybrid signature. Version 1 (Ed25519 alone) is refused.
+pub const VERSION: u8 = 2;
 /// The largest ticket a live service need accept.
 pub const MAX_TICKET_BYTES: usize = 48 * 1024;
 
@@ -171,16 +174,14 @@ mod position {
 /// The signing key, on the database side.
 pub struct Signer {
     key_id: String,
-    pair: Ed25519KeyPair,
+    pair: KeyPair,
 }
 
 impl Signer {
     /// The current key, from the keyring.
     pub fn from_config(config: &AppConfig) -> Result<Self, AppError> {
         let keys = secrets::keyring(config)?;
-        let (key_id, seed) = keys.derived(None, PURPOSE)?;
-        let pair = Ed25519KeyPair::from_seed_unchecked(&seed[..])
-            .map_err(|_| AppError::Internal("derive the live key"))?;
+        let (key_id, pair) = KeyPair::derive(keys.as_ref(), None, PURPOSE)?;
         Ok(Self { key_id, pair })
     }
 
@@ -188,35 +189,33 @@ impl Signer {
         &self.key_id
     }
 
-    pub fn public_key(&self) -> [u8; 32] {
-        let mut key = [0_u8; 32];
-        key.copy_from_slice(self.pair.public_key().as_ref());
-        key
+    pub fn public_key(&self) -> PublicKey {
+        self.pair.public_key()
     }
 
-    /// `ticket`, signed under this key (its `kid` is set to it).
+    /// `ticket`, signed under this key (its `kid` and `v` are set).
     pub fn sign(&self, ticket: &Ticket) -> String {
         let mut ticket = ticket.clone();
         ticket.kid.clone_from(&self.key_id);
         ticket.v = VERSION;
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&ticket).unwrap_or_default());
-        let signature = URL_SAFE_NO_PAD.encode(self.pair.sign(payload.as_bytes()).as_ref());
+        let signature = self.pair.sign(Domain::LIVE_TICKET, payload.as_bytes());
         format!("{payload}.{signature}")
     }
 
-    /// A publish body's signature: `<kid>.<signature>`.
+    /// A publish body's signature: `<kid>.<ed25519>.<ml-dsa-87>`.
     pub fn sign_body(&self, body: &[u8]) -> String {
         format!(
             "{}.{}",
             self.key_id,
-            URL_SAFE_NO_PAD.encode(self.pair.sign(body).as_ref())
+            self.pair.sign(Domain::LIVE_PUBLISH, body)
         )
     }
 }
 
 /// The public keys the live side checks against, by key id.
 pub trait PublicKeys {
-    fn public_key(&self, key_id: &str) -> Option<[u8; 32]>;
+    fn public_key(&self, key_id: &str) -> Option<PublicKey>;
 }
 
 /// The public keys from this server's own keyring: what the in-process
@@ -224,18 +223,15 @@ pub trait PublicKeys {
 pub struct KeyringKeys<'a>(pub &'a AppConfig);
 
 impl PublicKeys for KeyringKeys<'_> {
-    fn public_key(&self, key_id: &str) -> Option<[u8; 32]> {
+    fn public_key(&self, key_id: &str) -> Option<PublicKey> {
         let keys = secrets::keyring(self.0).ok()?;
-        let (_, seed) = keys.derived(Some(key_id), PURPOSE).ok()?;
-        let pair = Ed25519KeyPair::from_seed_unchecked(&seed[..]).ok()?;
-        let mut key = [0_u8; 32];
-        key.copy_from_slice(pair.public_key().as_ref());
-        Some(key)
+        let (_, pair) = KeyPair::derive(keys.as_ref(), Some(key_id), PURPOSE).ok()?;
+        Some(pair.public_key())
     }
 }
 
-/// A ticket's claims, if it is well formed, signed by a known key and not
-/// expired at `now` (Unix seconds).
+/// A ticket's claims, if it is well formed, version 2, signed by a known
+/// key (both halves) and not expired at `now` (Unix seconds).
 pub fn verify(token: &str, keys: &(dyn PublicKeys + Sync), now: i64) -> Option<Ticket> {
     if token.len() > MAX_TICKET_BYTES {
         return None;
@@ -247,53 +243,46 @@ pub fn verify(token: &str, keys: &(dyn PublicKeys + Sync), now: i64) -> Option<T
         return None;
     }
     let key = keys.public_key(&ticket.kid)?;
-    let signature = URL_SAFE_NO_PAD.decode(signature).ok()?;
-    UnparsedPublicKey::new(&ED25519, key)
-        .verify(payload.as_bytes(), &signature)
-        .ok()?;
+    key.verify(Domain::LIVE_TICKET, payload.as_bytes(), signature)
+        .then_some(())?;
     (ticket.expires > now).then_some(ticket)
 }
 
-/// Whether `signature` (`<kid>.<signature>`) signs `body`.
+/// Whether `signature` (`<kid>.<ed25519>.<ml-dsa-87>`) signs `body`.
 pub fn verify_body(signature: &str, body: &[u8], keys: &(dyn PublicKeys + Sync)) -> bool {
+    if signature.len() > 64 + 1 + signing::MAX_ENCODED_SIGNATURE_BYTES {
+        return false;
+    }
     let Some((key_id, signature)) = signature.split_once('.') else {
         return false;
     };
-    let Some(key) = keys.public_key(key_id) else {
-        return false;
-    };
-    let Ok(signature) = URL_SAFE_NO_PAD.decode(signature) else {
-        return false;
-    };
-    UnparsedPublicKey::new(&ED25519, key)
-        .verify(body, &signature)
-        .is_ok()
+    keys.public_key(key_id)
+        .is_some_and(|key| key.verify(Domain::LIVE_PUBLISH, body, signature))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    struct Fixed(Ed25519KeyPair);
+    struct Fixed(PublicKey);
 
     impl PublicKeys for Fixed {
-        fn public_key(&self, key_id: &str) -> Option<[u8; 32]> {
-            (key_id == "k1").then(|| {
-                let mut key = [0_u8; 32];
-                key.copy_from_slice(self.0.public_key().as_ref());
-                key
-            })
+        fn public_key(&self, key_id: &str) -> Option<PublicKey> {
+            (key_id == "k1").then(|| self.0.clone())
+        }
+    }
+
+    fn make_signer(seed: u8) -> Signer {
+        Signer {
+            key_id: "k1".to_owned(),
+            pair: KeyPair::from_seeds(&[seed; 32], &[seed ^ 0xff; 32]).expect("pair"),
         }
     }
 
     #[test]
     fn a_ticket_verifies_only_as_signed_and_in_time() {
-        let seed = [3_u8; 32];
-        let signer = Signer {
-            key_id: "k1".to_owned(),
-            pair: Ed25519KeyPair::from_seed_unchecked(&seed).expect("pair"),
-        };
-        let keys = Fixed(Ed25519KeyPair::from_seed_unchecked(&seed).expect("pair"));
+        let signer = make_signer(3);
+        let keys = Fixed(signer.public_key());
         let ticket = Ticket {
             v: VERSION,
             kid: String::new(),
@@ -326,10 +315,7 @@ mod tests {
         let forged = format!("{}.{signature}", URL_SAFE_NO_PAD.encode(claims.to_string()));
         assert!(verify(&forged, &keys, 999).is_none(), "forged audiences");
         // Signed by another key.
-        let other = Signer {
-            key_id: "k1".to_owned(),
-            pair: Ed25519KeyPair::from_seed_unchecked(&[4_u8; 32]).expect("pair"),
-        };
+        let other = make_signer(4);
         assert!(verify(&other.sign(&ticket), &keys, 999).is_none());
         assert!(verify("nonsense", &keys, 0).is_none());
         // Bodies.
@@ -337,6 +323,39 @@ mod tests {
         assert!(verify_body(&signer.sign_body(body), body, &keys));
         assert!(!verify_body(&signer.sign_body(body), b"{}", &keys));
         assert!(!verify_body(&other.sign_body(body), body, &keys));
+        assert!(!verify_body("k1.", body, &keys));
+        assert!(!verify_body(&"k".repeat(MAX_TICKET_BYTES), body, &keys));
+
+        // A ticket's signature isn't a publish's, nor the other way round.
+        let ticket_signature = token.split_once('.').expect("parts").1;
+        assert!(!verify_body(
+            &format!("k1.{ticket_signature}"),
+            payload.as_bytes(),
+            &keys
+        ));
+        let body_signature = signer.sign_body(payload.as_bytes());
+        let (_, body_signature) = body_signature.split_once('.').expect("kid");
+        assert!(verify(&format!("{payload}.{body_signature}"), &keys, 999).is_none());
+
+        // A version 1 payload is refused, even under a good signature.
+        let mut old = ticket.clone();
+        old.v = 1;
+        old.kid = "k1".to_owned();
+        let old_payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&old).expect("json"));
+        let resigned = format!(
+            "{old_payload}.{}",
+            signer
+                .pair
+                .sign(Domain::LIVE_TICKET, old_payload.as_bytes())
+        );
+        assert!(verify(&resigned, &keys, 999).is_none(), "version 1");
+        // Only one half kept.
+        let (_, halves) = token.split_once('.').expect("parts");
+        let (classical, post_quantum) = halves.split_once('.').expect("halves");
+        let payload_only = token.split_once('.').expect("parts").0;
+        assert!(verify(&format!("{payload_only}.{classical}"), &keys, 999).is_none());
+        assert!(verify(&format!("{payload_only}.{post_quantum}"), &keys, 999).is_none());
+        assert!(token.len() < MAX_TICKET_BYTES / 4, "{} bytes", token.len());
     }
 
     #[test]

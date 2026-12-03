@@ -1081,6 +1081,70 @@ mod tests {
         );
     }
 
+    /// Every source file that uses public-key cryptography (signatures, key
+    /// exchange, TLS, JWTs) has a row in `docs/operations/cryptography.md`,
+    /// so the inventory a post-quantum move needs stays whole. Tests are
+    /// not counted; the TLS crate itself is the inventory's first row.
+    #[test]
+    fn public_key_crypto_is_in_the_inventory() {
+        const MARKERS: &[&str] = &[
+            "aws_lc_rs::signature",
+            "aws_lc_rs::agreement",
+            "aws_lc_rs::kem",
+            "aws_lc_rs::rsa",
+            "Ed25519KeyPair",
+            "EcdsaKeyPair",
+            "PqdsaKeyPair",
+            "ECDH_P256",
+            "jsonwebtoken",
+            "rustls",
+            "use ring",
+            "ring::signature",
+            "agent_workspace_tls",
+            "signing::",
+        ];
+        let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let inventory = std::fs::read_to_string(repository.join("docs/operations/cryptography.md"))
+            .expect("read docs/operations/cryptography.md");
+        let mut roots = vec!["apps/server/src".to_owned()];
+        for parent in ["crates", "connectors", "examples"] {
+            for entry in std::fs::read_dir(repository.join(parent)).expect("read a source folder") {
+                let source = entry.expect("entry").path().join("src");
+                if source.is_dir() {
+                    let name = source
+                        .strip_prefix(&repository)
+                        .expect("under the repository")
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    roots.push(name);
+                }
+            }
+        }
+        let mut missing = Vec::new();
+        for root in roots {
+            for (relative, source) in rust_files(&repository.join(&root)) {
+                let path = format!("{root}/{relative}");
+                if path.starts_with("crates/tls/")
+                    || path.starts_with("apps/server/src/test_support/")
+                    || path == "apps/server/src/structure_guards.rs"
+                {
+                    continue;
+                }
+                let code = strip_tests(&source);
+                if MARKERS.iter().any(|marker| code.contains(marker))
+                    && !inventory.contains(&format!("`{path}`"))
+                {
+                    missing.push(path);
+                }
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "these files use public-key cryptography; give each a row in \
+             docs/operations/cryptography.md: {missing:?}"
+        );
+    }
+
     /// C1.2: a thread is made only by `conversations/threads.rs` (and the
     /// development seed), so every path gets the same lock, name policy,
     /// read state, event and audit row.

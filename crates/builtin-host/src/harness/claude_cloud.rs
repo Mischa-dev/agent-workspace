@@ -198,7 +198,7 @@ impl ClaudeCloudAdapter {
         poll_interval: Duration,
         host: HostCell,
     ) -> Result<Self, HarnessError> {
-        let client = reqwest::Client::builder()
+        let client = agent_workspace_tls::http_client_builder()
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|_| HarnessError::InvalidConfiguration)?;
