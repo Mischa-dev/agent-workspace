@@ -25,7 +25,7 @@
     "/api/v1/projects/{project_id}/work-items/{work_item_id}/ai/*",
     "/api/v1/conversations/{id}/ai/*"
   ],
-  "events": { "emits": [], "listens": ["task.created", "task.updated", "message.created"] },
+  "events": { "emits": ["task.drafted"], "listens": ["task.created", "task.updated", "message.created"] },
   "notifications": ["ai_suggestions"],
   "search": [],
   "automations": { "triggers": [], "actions": [] },

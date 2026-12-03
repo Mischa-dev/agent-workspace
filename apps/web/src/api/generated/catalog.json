@@ -5976,8 +5976,10 @@
   {
     "automation": false,
     "destructive": false,
-    "emits": [],
-    "idempotent": false,
+    "emits": [
+      "task.drafted"
+    ],
+    "idempotent": true,
     "kind": "suggest",
     "long": false,
     "module": "suggestions",

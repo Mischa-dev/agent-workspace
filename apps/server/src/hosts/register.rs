@@ -917,15 +917,13 @@ async fn add_assistant(
     .execute(&mut **tx)
     .await
     .map_err(AppError::from)?;
-    let proposal = decide(
-        tx,
-        &caller,
-        proposal_id,
-        workspace_id,
-        true,
-        input.role_id.map(IdRef::id),
-    )
-    .await?;
+    // Unless someone picks its role, it acts on a request only within what
+    // the asker could do (K1.25).
+    let role_id = match input.role_id {
+        Some(role) => role.id(),
+        None => crate::roles::assistant_role(tx, workspace_id, caller.account_id).await?,
+    };
+    let proposal = decide(tx, &caller, proposal_id, workspace_id, true, Some(role_id)).await?;
     call.audit_target(
         "agent_proposal",
         proposal.id,

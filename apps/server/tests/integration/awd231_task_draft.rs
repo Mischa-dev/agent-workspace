@@ -4,8 +4,14 @@
 //! labels, and creates nothing; the usage row holds no words. Someone who
 //! can't create tasks can't spend the model on drafts. `assistant_get`
 //! says when the model is missing, and once the assistant is on, shows it
-//! with only the spaces the caller is in too.
+//! with only the spaces the caller is in too. Asked by someone, it acts
+//! only within what they could do.
 
+use agent_workspace_server::{
+    access::{self, Caller, Scope},
+    db::scoped_tx,
+    policy::{ActorKind, Permission, PermissionSet},
+};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -41,6 +47,19 @@ async fn tasks_in(world: &Workspace, space: &str) -> i64 {
         .fetch_one(world.pool())
         .await
         .expect("count")
+}
+
+/// What `caller` holds in `space`, as the policy works it out.
+async fn held(world: &Workspace, caller: &Caller, space: Uuid) -> PermissionSet {
+    super::support::as_member(caller.account_id, async {
+        let mut connection = scoped_tx(world.pool()).await.expect("begin");
+        access::holding(&mut connection, caller, Scope::Space(space))
+            .await
+            .expect("holding")
+            .map(|holding| holding.permissions)
+            .unwrap_or(PermissionSet::EMPTY)
+    })
+    .await
 }
 
 #[tokio::test]
@@ -204,5 +223,29 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
         .map(|space| space["id"].as_str().expect("id").to_owned())
         .collect::<Vec<_>>();
     assert_eq!(spaces, vec![work.clone()], "{assistant}");
+
+    // Asked by someone, it acts only within what they could do: a viewer
+    // can't make tasks through it, though its own role could.
+    let account = Uuid::parse_str(&account).expect("account id");
+    let work_id = Uuid::parse_str(&work).expect("space id");
+    let create = Permission::from_key("tasks.create").expect("key");
+    let mut caller = Caller::person(account, ActorKind::ExternalAgent);
+    // As its runs call: the run's credential, in the run's space.
+    caller.for_run = true;
+    caller.home_space = Some(work_id);
+    assert!(
+        held(&world, &caller, work_id).await.contains(create),
+        "its own role makes tasks"
+    );
+    caller.requested_by = Some(vera.actor);
+    assert!(
+        !held(&world, &caller, work_id).await.contains(create),
+        "not for a viewer"
+    );
+    caller.requested_by = Some(owner.actor);
+    assert!(
+        held(&world, &caller, work_id).await.contains(create),
+        "for the owner"
+    );
     world.finish().await;
 }

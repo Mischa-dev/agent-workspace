@@ -230,7 +230,8 @@ impl Operation for TaskDraft {
     const KIND: OpKind = OpKind::Suggest;
     const MODULE: &'static str = "suggestions";
     const PERMISSION: Option<Perm> = Some(Perm::TasksCreate);
-    const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const EMITS: &'static [&'static str] = &["task.drafted"];
     // A draft is for a person to read; as an automation step it would
     // only spend the workspace's model budget.
     const AUTOMATION: bool = false;
@@ -280,6 +281,20 @@ impl Operation for TaskDraft {
         )
         .await
         .map_err(refusal)?;
+        // Told to the one who asked only: ids, never the words.
+        let account = call.account_id();
+        let tx = call.tx().await?;
+        crate::events::emit(
+            tx,
+            crate::events::NewEvent::thing(
+                &crate::events::catalog::TASK_DRAFTED,
+                space_id,
+                "space",
+                space_id,
+            )
+            .audience(crate::events::Audience::Account(account)),
+        )
+        .await?;
         call.audit_target("space", space_id, json!({"drafted": "task"}));
         Ok(shape(answer.value, &facts))
     }
