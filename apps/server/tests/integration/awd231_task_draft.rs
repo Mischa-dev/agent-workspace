@@ -115,14 +115,16 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
     assert_eq!(status, StatusCode::OK, "{label}");
     let before = tasks_in(&world, &work).await;
 
-    let (status, drafted) = op(
-        app,
-        &world,
-        owner,
-        "task_draft",
-        json!({"spaceId": work, "words": WORDS}),
-    )
-    .await;
+    let drafting = Uuid::now_v7().to_string();
+    let draft_request = || {
+        owner.browser.request(
+            "POST",
+            &format!("/api/v2/w/{}/ops/task_draft", world.organization),
+            Some(&drafting),
+            json!({"spaceId": work, "words": WORDS}),
+        )
+    };
+    let (status, drafted) = send(app, draft_request()).await;
     assert_eq!(status, StatusCode::OK, "{drafted}");
     let draft = &drafted["value"];
     assert_eq!(draft["title"], "Export crashes on safari", "{draft}");
@@ -163,6 +165,28 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
     .expect("audit");
     assert_eq!(audited, 0, "the words stay out of the audit log");
 
+    // Nor is the draft kept to replay to a retry: the same request again
+    // hears an empty draft, without a second call to the model.
+    let kept = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM idempotency_keys receipt \
+         WHERE receipt::text LIKE '%ipad%' OR receipt::text LIKE '%Export crashes%'",
+    )
+    .fetch_one(world.pool())
+    .await
+    .expect("receipts");
+    assert_eq!(kept, 0, "the draft stays out of the stored answer");
+    let (status, replayed) = send(app, draft_request()).await;
+    assert_eq!(status, StatusCode::OK, "{replayed}");
+    assert_eq!(replayed["value"]["title"], Value::Null, "{replayed}");
+    let calls = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM ai_usage WHERE organization_id = $1 AND prompt_id = 'task_draft'",
+    )
+    .bind(world.organization)
+    .fetch_one(world.pool())
+    .await
+    .expect("usage");
+    assert_eq!(calls, 1, "a replay doesn't call the model again");
+
     // Someone who can't create tasks can't draft one either.
     let vera = &world.people["vera"];
     let (status, denied) = op(
@@ -191,6 +215,20 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
     let view = &assistant["value"];
     assert_eq!(view["ready"], true, "{assistant}");
     let host = view["hostId"].as_str().expect("built-in host").to_owned();
+    // A custom role already called Assistant (admin-based) is left alone:
+    // the assistant gets a member-based role of its own.
+    let custom = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO workspace_roles (id, organization_id, key, built_in, base_role, name, \
+         description, permissions, created_by_actor_id, updated_by_actor_id, act_within_requester) \
+         VALUES ($1, $2, 'assistant', false, 'admin', 'Assistant', '', '{}', $3, $3, true)",
+    )
+    .bind(custom)
+    .bind(world.organization)
+    .bind(owner.actor)
+    .execute(world.pool())
+    .await
+    .expect("custom role");
     let (status, added) = op(
         app,
         &world,
@@ -223,6 +261,17 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
         .map(|space| space["id"].as_str().expect("id").to_owned())
         .collect::<Vec<_>>();
     assert_eq!(spaces, vec![work.clone()], "{assistant}");
+    let (key, base) = sqlx::query_as::<_, (String, String)>(
+        "SELECT role.key, role.base_role FROM organization_memberships membership \
+         JOIN workspace_roles role ON role.id = membership.role_id \
+         WHERE membership.organization_id = $1 AND membership.actor_id = $2::uuid",
+    )
+    .bind(world.organization)
+    .bind(&account)
+    .fetch_one(world.pool())
+    .await
+    .expect("assistant's role");
+    assert_eq!((key.as_str(), base.as_str()), ("assistant-2", "member"));
 
     // Asked by someone, it acts only within what they could do: a viewer
     // can't make tasks through it, though its own role could.

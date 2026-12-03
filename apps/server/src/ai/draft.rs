@@ -232,6 +232,18 @@ impl Operation for TaskDraft {
     const PERMISSION: Option<Perm> = Some(Perm::TasksCreate);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["task.drafted"];
+    // Nothing of the draft is kept to replay to a retry: it holds the
+    // person's words, which stay out of every stored row. A retry whose
+    // first answer was lost hears an empty draft and is asked to write it
+    // up again.
+    const SHOWN_ONCE: &'static [&'static str] = &[
+        "title",
+        "description",
+        "criteria",
+        "type",
+        "priority",
+        "labels",
+    ];
     // A draft is for a person to read; as an automation step it would
     // only spend the workspace's model budget.
     const AUTOMATION: bool = false;

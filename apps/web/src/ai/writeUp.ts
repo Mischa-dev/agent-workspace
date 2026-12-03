@@ -18,5 +18,14 @@ export function wordsForWriteUp(title: string, description: string): string {
 }
 
 export function writeUpTask(projectId: string, words: string): Promise<WrittenTask> {
-  return callOp('task_draft', { spaceId: projectId, words }).then((written) => ranOrThrow(written, 'Writing it up'))
+  return callOp('task_draft', { spaceId: projectId, words })
+    .then((written) => ranOrThrow(written, 'Writing it up'))
+    .then((written) => {
+      // A retry of a call whose answer was lost hears an empty draft: the
+      // server never keeps the words it wrote.
+      if (typeof (written as { title?: unknown }).title !== 'string') {
+        throw new Error('The draft didn’t arrive. Write it up again.')
+      }
+      return written
+    })
 }

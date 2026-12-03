@@ -1283,17 +1283,6 @@ pub(crate) async fn assistant_role(
     actor_id: Uuid,
 ) -> Result<Uuid, AppError> {
     lock_roles(transaction, organization_id).await?;
-    if let Some(id) = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM workspace_roles WHERE organization_id = $1 AND key = $2 \
-         AND NOT built_in AND act_within_requester",
-    )
-    .bind(organization_id)
-    .bind(ASSISTANT_ROLE_KEY)
-    .fetch_optional(&mut **transaction)
-    .await?
-    {
-        return Ok(id);
-    }
     let member = MembershipRole::Member;
     let permissions = sqlx::query_scalar::<_, Vec<String>>(
         "SELECT workspace_role_permissions(id) FROM workspace_roles \
@@ -1307,6 +1296,27 @@ pub(crate) async fn assistant_role(
     .unwrap_or(PermissionSet::EMPTY)
     .union(PermissionSet::required())
     .implied();
+    // Reuse only a role this would make anyway: member-based, held to the
+    // requester and holding exactly these permissions. A custom role that
+    // happens to be called Assistant (an admin-based one, say, that the
+    // person turning this on couldn't grant) is left alone.
+    let earlier = sqlx::query_as::<_, (Uuid, Vec<String>)>(
+        "SELECT id, workspace_role_permissions(id) FROM workspace_roles \
+         WHERE organization_id = $1 AND NOT built_in AND act_within_requester \
+           AND base_role = $2 AND (key = $3 OR key ~ ('^' || $3 || '-[0-9]+$')) \
+         ORDER BY created_at, id",
+    )
+    .bind(organization_id)
+    .bind(member.key())
+    .bind(ASSISTANT_ROLE_KEY)
+    .fetch_all(&mut **transaction)
+    .await?;
+    if let Some((id, _)) = earlier
+        .into_iter()
+        .find(|(_, keys)| PermissionSet::from_keys(keys).implied() == permissions)
+    {
+        return Ok(id);
+    }
     let taken = sqlx::query_as::<_, (String, String)>(
         "SELECT key, lower(name) FROM workspace_roles WHERE organization_id = $1",
     )
