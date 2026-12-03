@@ -109,6 +109,12 @@ Restart the service after editing.
 - **Push (W9).** Optional `AGENT_WORKSPACE_PUSH_CONTACT=mailto:...`. Push needs
   the keyring, the app served over HTTPS, and outbound HTTPS to the push
   services (FCM, Mozilla, Apple, Windows). VAPID keys are made on first use.
+- **Post-quantum TLS (AWD-238).** Optional
+  `AGENT_WORKSPACE_TLS_POST_QUANTUM=require` makes every outbound connection
+  use the post-quantum key exchange or fail. Run
+  `agent-workspace-server tls-check <host>` for each service first; the
+  default (`prefer`) needs nothing set
+  (`docs/operations/cryptography.md`).
 - **Codex Cloud (W7).** A `codex` CLI on the service PATH that supports
   `codex cloud` (0.163 or later), and a Codex provider account signed in with
   ChatGPT. `AGENT_WORKSPACE_CODEX_CLOUD_POLL_MILLISECONDS` is optional.
@@ -217,7 +223,9 @@ Restart the service after editing.
 
 Fill in `/etc/agent-workspace/backup.env` from
 `deploy/redhat/backup.env.example` (off-host remote, age recipients, keyring
-path), as `docs/operations/backups.md` describes. The next deploy enables the
+path), as `docs/operations/backups.md` describes. The recipients must be
+post-quantum keys from `age-keygen -pq`, which needs age 1.3 or later on the
+host. The next deploy enables the
 timer; to start it now, run that guide's install step. Then run the restore
 drill once.
 
