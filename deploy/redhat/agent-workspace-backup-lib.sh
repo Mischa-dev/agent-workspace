@@ -368,7 +368,9 @@ require_post_quantum_recipients() {
     refuse) ;;
     *) die "BACKUP_CLASSICAL_RECIPIENTS must be allow or refuse" ;;
   esac
-  classical="$(age_recipients "${file}" | grep -v '^age1pq1' | head -n 1 | cut -c1-16)"
+  # awk, not grep -v: a file of only post-quantum keys matches nothing,
+  # and that must not fail under pipefail.
+  classical="$(age_recipients "${file}" | awk '!/^age1pq1/ && !found { print substr($0, 1, 16); found = 1 }')"
   [[ -z "${classical}" ]] \
     || die "${setting} lists a recipient that isn't post-quantum (${classical}...): make the key with age-keygen -pq (age 1.3 or later), or set BACKUP_CLASSICAL_RECIPIENTS=allow"
 }
