@@ -1,6 +1,8 @@
 import { useNavigate } from 'react-router-dom'
 
 import { here } from '../app/href'
+import { useWorkspace } from '../app/workspace'
+import { can } from '../auth/can'
 import { ButtonLink, Icon, Row, RowList, StatusChip } from '../ui'
 import { useAssistant } from './assistant'
 import { AssistantTurnOn } from './AssistantTurnOn'
@@ -12,6 +14,7 @@ import { AssistantTurnOn } from './AssistantTurnOn'
 export function AssistantSetting() {
   const navigate = useNavigate()
   const status = useAssistant()
+  const canAddAgents = can(useWorkspace(), 'agents.create')
   if (!status.data) return null
   const assistant = status.data.assistant
   return (
@@ -47,8 +50,10 @@ export function AssistantSetting() {
             }
           />
         </RowList>
-      ) : (
+      ) : canAddAgents ? (
         <AssistantTurnOn onDone={() => navigate(here('/assistant'))} status={status.data} />
+      ) : (
+        <p className="aw-quiet">It isn’t on yet. Someone who can add agents to this workspace can turn it on.</p>
       )}
     </div>
   )

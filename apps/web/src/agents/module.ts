@@ -11,6 +11,6 @@ export default {
   sidebar: [{ id: 'assistant', space: 'home', rank: 15, part: 'workspace.assistant', icon: 'bot', label: 'Assistant', path: '/assistant' }],
   palette: [
     { id: 'g:agents', space: 'workspace', rank: 80, label: 'Agents', icon: 'bot', path: '/messages/agents' },
-    { id: 'g:assistant', space: 'workspace', rank: 15, label: 'Assistant', icon: 'bot', keywords: ['ask', 'help', 'question', 'chat'], path: '/assistant' },
+    { id: 'g:assistant', space: 'workspace', rank: 15, part: 'workspace.assistant', label: 'Assistant', icon: 'bot', keywords: ['ask', 'help', 'question', 'chat'], path: '/assistant' },
   ],
 } satisfies WebModule

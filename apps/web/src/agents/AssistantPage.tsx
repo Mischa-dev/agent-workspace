@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 import { here } from '../app/href'
-import { useWorkspaceId } from '../app/workspace'
-import { useDirectOverview } from '../direct/api'
+import { useWorkspace, useWorkspaceId } from '../app/workspace'
+import { can } from '../auth/can'
 import { workspaceSettingsHref } from '../settings/paths'
 import { useShellPage } from '../shell/shellStore'
 import { Button, ButtonLink, EmptyState, ErrorState, PageHeader, PageSkeleton, Section, describeError } from '../ui'
@@ -13,18 +13,21 @@ import { AssistantTurnOn } from './AssistantTurnOn'
 /**
  * The Home sidebar's Assistant: your DM with the workspace's assistant,
  * opened at once when it's on. Otherwise what it takes to turn it on, for
- * the person who can, and who to ask for everyone else. `?ask=` (the
- * command menu's "Ask") sends those words there first.
+ * the person who can, and who to ask for everyone else. The command menu's
+ * "Ask" passes its words in history state, and they're sent there first.
  */
 export function AssistantPage() {
   useShellPage({ home: true, mainClassName: 'aw-main--page' })
   const navigate = useNavigate()
-  const [parameters] = useSearchParams()
-  const asked = parameters.get('ask') ?? ''
+  // Words from the command menu come in history state, which a link can't
+  // set, so nothing is sent as you unless you typed it here.
+  const location = useLocation()
+  const asked = typeof (location.state as { ask?: unknown } | null)?.ask === 'string' ? (location.state as { ask: string }).ask : ''
   const workspaceId = useWorkspaceId()
+  const workspace = useWorkspace()
   const status = useAssistant()
-  const overview = useDirectOverview()
-  const canAddAgents = overview.data?.capabilities.manageAgents ?? false
+  const canAddAgents = can(workspace, 'agents.create')
+  const canSetUpModel = can(workspace, 'settings.manage')
   const [failure, setFailure] = useState<unknown>(null)
   const opening = useRef(false)
   const open = (accountId: string) => {
@@ -63,7 +66,7 @@ export function AssistantPage() {
       </div>
     )
   }
-  if (!status.data || accountId || overview.isPending) return <PageSkeleton label="Opening the assistant" />
+  if (!status.data || accountId) return <PageSkeleton label="Opening the assistant" />
   const settings = workspaceSettingsHref('runs')
   return (
     <div className="aw-page">
@@ -71,7 +74,7 @@ export function AssistantPage() {
       {!status.data.ready ? (
         <EmptyState
           action={
-            canAddAgents ? (
+            canSetUpModel ? (
               <ButtonLink to={`${settings}#suggestions`} variant="primary">
                 Set up the workspace model
               </ButtonLink>
@@ -80,7 +83,7 @@ export function AssistantPage() {
           icon="bot"
           title="The assistant needs the workspace’s model"
         >
-          {canAddAgents
+          {canSetUpModel
             ? 'Add a provider and its key once, in Runs and models. The assistant, Write it up on new tasks, suggestions and summaries all use it.'
             : 'Ask a workspace admin to set up the workspace model in Runs and models.'}
         </EmptyState>

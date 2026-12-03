@@ -9,7 +9,8 @@ import { clearAuthenticatedQueryCache, logout, useAuthenticatedSession } from '.
 import { useProjectConversationSidebar } from '../conversations/hooks'
 import { MESSAGE_SHORTCUTS } from '../conversations/messageShortcuts'
 import { isWorkspacePath, legacyPathOf } from '../app/href'
-import { useWorkspaceHref, useWorkspaceId } from '../app/workspace'
+import { useWorkspace, useWorkspaceHref, useWorkspaceId } from '../app/workspace'
+import { can } from '../auth/can'
 import { useHomeExperience, useProjectExperience, type Experience } from '../experience/layout'
 import { conversationTitle, openDm, useDirectOverview } from '../direct/api'
 import { projectLocationHref } from '../projects/locations'
@@ -106,9 +107,10 @@ export function CommandPalette() {
   const toWorkspace = useWorkspaceHref()
   const direct = useDirectOverview()
   // AWD-57: whatever is typed can go to the workspace's assistant.
+  const workspace = useWorkspace()
   const assistantShown = homeExperience.shows('workspace.assistant') && homeExperience.moduleOn('agents')
   const assistant = useAssistant(state.open === 'commands' && assistantShown)
-  const canAsk = assistantShown && assistantReachable(assistant.data, direct.data?.capabilities.manageAgents ?? false)
+  const canAsk = assistantShown && assistantReachable(assistant.data, can(workspace, 'agents.create'))
   const { mutateAsync: updateNavigation } = useUpdateProjectNavigation()
   const { mutateAsync: switchProject } = useSwitchProject()
   const sidebar = useProjectConversationSidebar(
@@ -152,7 +154,7 @@ export function CommandPalette() {
       const id = current.id
       list.push(
         { id: 'p:overview', group: current.name, label: 'Overview', icon: 'home', onSelect: go(projectPath(id)) },
-        ...paletteEntries('project').map((entry) => ({ ...paletteItem(entry), group: current.name, onSelect: go(projectPath(id, entry.path)) })),
+        ...paletteEntries('project').filter((entry) => !entry.part || projectExperience.shows(entry.part)).map((entry) => ({ ...paletteItem(entry), group: current.name, onSelect: go(projectPath(id, entry.path)) })),
         { id: 'p:settings', group: current.name, label: 'Project settings', icon: 'settings', shortcut: 'G S', keywords: ['members', 'invite', 'repositories', 'github', 'agents', 'automation', 'environments'], onSelect: go(projectSettingsHref(id)) },
       )
       for (const channel of sidebar.data?.channels ?? []) {
@@ -387,7 +389,7 @@ export function CommandPalette() {
 
     list.push(
       { id: 'g:home', group: 'Go to', label: 'Home', icon: 'home', shortcut: 'G H', onSelect: go('/home') },
-      ...paletteEntries('workspace').map((entry) => ({ ...paletteItem(entry), group: 'Go to', onSelect: go(entry.path) })),
+      ...paletteEntries('workspace').filter((entry) => !entry.part || homeExperience.shows(entry.part)).map((entry) => ({ ...paletteItem(entry), group: 'Go to', onSelect: go(entry.path) })),
       { id: 'g:search', group: 'Go to', label: 'Search', icon: 'search', shortcut: '/', onSelect: go('/search') },
       { id: 'g:appearance', group: 'Go to', label: 'Appearance', icon: 'palette', shortcut: 'G A', keywords: ['theme', 'dark', 'light', 'density'], onSelect: go('/settings/account/appearance') },
       { id: 'g:settings', group: 'Go to', label: 'Settings', icon: 'settings', keywords: ['account', 'profile', 'workspace', 'security', 'tokens'], onSelect: go('/settings') },
@@ -480,11 +482,11 @@ export function CommandPalette() {
         label: `Ask ${name}: “${asked.length > 80 ? `${asked.slice(0, 80)}…` : asked}”`,
         icon: 'bot',
         fallback: true,
-        onSelect: go(`/assistant?ask=${encodeURIComponent(asked)}`),
+        onSelect: () => navigate(toWorkspace('/assistant'), { state: { ask: asked } }),
       })
     }
     return list
-  }, [assistant.data, canAsk, current, direct.data, homeId, location.pathname, navigate, toWorkspace, notificationPause, places, projectSearch.data, projects, query, queryClient, savedSearches.data, session.user, sidebar.data, state.open, state.page, switchProject, tasks.data, theme, updateNavigation])
+  }, [assistant.data, canAsk, current, direct.data, homeExperience, homeId, location.pathname, navigate, toWorkspace, notificationPause, places, projectExperience, projectSearch.data, projects, query, queryClient, savedSearches.data, session.user, sidebar.data, state.open, state.page, switchProject, tasks.data, theme, updateNavigation])
 
   // AWD-75: an entry follows the module of where it leads, there: in another
   // project, that project's modules off (from the projects lists, so no

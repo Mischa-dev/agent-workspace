@@ -1,7 +1,7 @@
 // Write it up (AWD-231): a task drafted from someone's rough words with the
 // workspace's model. Nothing is made; the new-task form shows the draft to
 // change or undo, and creating it stays a separate step.
-import { callOp, type OpOutput } from '../api/ops'
+import { callOp, ranOrThrow, type OpOutput } from '../api/ops'
 
 export type WrittenTask = OpOutput<'task_draft'>
 
@@ -18,5 +18,5 @@ export function wordsForWriteUp(title: string, description: string): string {
 }
 
 export function writeUpTask(projectId: string, words: string): Promise<WrittenTask> {
-  return callOp('task_draft', { spaceId: projectId, words })
+  return callOp('task_draft', { spaceId: projectId, words }).then((written) => ranOrThrow(written, 'Writing it up'))
 }
