@@ -296,5 +296,54 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
         held(&world, &caller, work_id).await.contains(create),
         "for the owner"
     );
+
+    // Nor does it read for someone what they couldn't: the owner's DM
+    // with it is out of a viewer's reach through it.
+    let (status, dm) = send(
+        app,
+        owner.browser.request(
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({"actorId": account.to_string(), "workspaceId": world.organization.to_string()}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{dm}");
+    let dm = Uuid::parse_str(dm["conversation"]["id"].as_str().expect("dm")).expect("dm id");
+    let reaches = |asker: Uuid| {
+        let pool = world.pool().clone();
+        async move {
+            // The test's own connection, which row security doesn't narrow
+            // to one workspace: the locator alone decides.
+            let mut connection = pool.begin().await.expect("tx");
+            let acting = access::acting::Acting {
+                requested_by: Some(asker),
+                ..Default::default()
+            };
+            let found = access::acting::within(acting, async {
+                agent_workspace_server::ops::target::locate(
+                    &mut connection,
+                    &agent_workspace_server::ops::Target::Thing {
+                        kind: "conversation",
+                        id: dm,
+                        expected_version: None,
+                    },
+                    account,
+                    None,
+                )
+                .await
+                .is_ok()
+            })
+            .await;
+            connection.rollback().await.expect("rollback");
+            found
+        }
+    };
+    assert!(
+        reaches(owner.actor).await,
+        "for the owner, its own DM with them"
+    );
+    assert!(!reaches(vera.actor).await, "not for a viewer");
     world.finish().await;
 }

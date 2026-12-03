@@ -472,6 +472,24 @@ pub async fn workspace_named(connection: &mut PgConnection, name: &str) -> Resul
     .ok_or(OpError::not_found("That workspace"))
 }
 
+/// Kinds read by who may see them, not only by the space they are in:
+/// conversations and what is said in them, pages, files and documents.
+const PRIVATE_KINDS: &[&str] = &[
+    "conversation",
+    "message",
+    "message_record",
+    "decision",
+    "doc",
+    "page",
+    "change_set",
+    "proposal",
+    "sheet",
+    "whiteboard",
+    "thing",
+    "file",
+    "file_upload",
+];
+
 async fn thing(
     connection: &mut PgConnection,
     kind: &str,
@@ -491,6 +509,23 @@ async fn thing(
         .await
         .map_err(|error| OpError::logged("locate", &error.into()))?;
     let (workspace_id, space_id) = row.ok_or(OpError::not_found(what_of(kind)))?;
+    // An agent held to its requester (K1.25) reaches a private thing only
+    // when they could too: it is shared by everyone who can ask it.
+    if PRIVATE_KINDS.contains(&kind)
+        && let Some(requester) = crate::replies::asker::read_bound(&mut *connection, viewer)
+            .await
+            .map_err(|error| OpError::logged("locate", &error))?
+    {
+        let theirs = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(sql)
+            .bind(id)
+            .bind(requester)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(|error| OpError::logged("locate", &error.into()))?;
+        if theirs.is_none() {
+            return Err(OpError::not_found(what_of(kind)));
+        }
+    }
     // A conversation or message with no space is in a DM or group.
     let direct = match (kind, space_id) {
         ("conversation", None) => Some(id),

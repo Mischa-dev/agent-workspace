@@ -682,6 +682,13 @@ pub(super) async fn list_rows(
     limit: i64,
 ) -> Result<Vec<ConversationRow>, AppError> {
     let filter_unread_only = filter.unread_only;
+    // An agent held to its requester lists only what they could read too.
+    let bound = {
+        let mut connection = crate::db::scoped_tx(&state.pool).await?;
+        let bound = crate::replies::asker::read_bound(&mut connection, viewer).await?;
+        connection.commit().await?;
+        bound
+    };
     let rows = sqlx::query_as::<_, ConversationRow>(
         r#"
         SELECT conversation.id, conversation.kind, conversation.name,
@@ -747,6 +754,7 @@ pub(super) async fn list_rows(
           AND ($8::uuid IS NULL OR conversation.id = $8)
           AND ($11::boolean IS NULL
                OR (COALESCE(parent.kind, conversation.kind) = 'comments') = $11)
+          AND ($12::uuid IS NULL OR conversation_visible_to(conversation.id, $12))
         ORDER BY COALESCE(last_entry.created_at, conversation.created_at) DESC, conversation.id
         OFFSET $9
         LIMIT $10
@@ -773,6 +781,7 @@ pub(super) async fn list_rows(
         Comments::LeftOut => Some(false),
         Comments::Only => Some(true),
     })
+    .bind(bound)
     .fetch_all(crate::db::scoped(&state.pool))
     .await?;
     // A DM or group is in no space, so a credential's limit can't narrow
@@ -936,6 +945,17 @@ async fn readable_conversation(
     let mut connection = crate::db::scoped_tx(&state.pool).await?;
     if crate::conversations::task_discussion_hidden(&mut connection, principal.actor_id, row.id)
         .await?
+    {
+        return Ok(Err(ToolResult::not_found("That conversation")));
+    }
+    // An agent held to its requester reads only what they could read too.
+    if let Some(requester) =
+        crate::replies::asker::read_bound(&mut connection, principal.actor_id).await?
+        && !sqlx::query_scalar::<_, bool>("SELECT conversation_visible_to($1, $2)")
+            .bind(row.id)
+            .bind(requester)
+            .fetch_one(&mut *connection)
+            .await?
     {
         return Ok(Err(ToolResult::not_found("That conversation")));
     }
