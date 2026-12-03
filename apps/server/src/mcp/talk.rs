@@ -2046,6 +2046,17 @@ pub(super) async fn conversation_start(
                 "Name someone other than yourself.",
             ));
         }
+        // An agent held to its requester (K1.25) starts only conversations
+        // they are in: one they can't read would be out of its reach too.
+        if let Some(requester) =
+            crate::replies::asker::read_bound(&mut transaction, principal.actor_id).await?
+            && !people.contains(&requester)
+        {
+            return Ok(ToolResult::invalid(
+                "people",
+                "Include the person who asked: a conversation started for them has them in it.",
+            ));
+        }
         // Started in the workspace named, else the connection's own; an app
         // acting across a person's account names one or starts a personal
         // DM (K4.6: never the last workspace used).

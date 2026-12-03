@@ -1191,6 +1191,19 @@ async fn by_share<O: Operation>(
     if !level.is_some_and(|level| level.admits(O::NAME)) {
         return Ok(None);
     }
+    // An agent held to its requester (K1.25) opens a shared page for them
+    // only when it is shared with them too.
+    if let Some(requester) = crate::replies::asker::read_bound(connection, caller.account_id)
+        .await
+        .map_err(|error| OpError::logged(O::NAME, &error))?
+    {
+        let theirs = crate::access::sharing::level_for(connection, requester, kind, *id)
+            .await
+            .map_err(|error| OpError::logged(O::NAME, &error))?;
+        if !theirs.is_some_and(|level| level.admits(O::NAME)) {
+            return Ok(None);
+        }
+    }
     // The credential still decides whether it may read or write at all.
     let credential = crate::access::check(
         connection,

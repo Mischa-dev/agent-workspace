@@ -487,7 +487,6 @@ const PRIVATE_KINDS: &[&str] = &[
     "whiteboard",
     "thing",
     "file",
-    "file_upload",
 ];
 
 async fn thing(
