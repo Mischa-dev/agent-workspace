@@ -3,7 +3,7 @@
 // change or undo, and creating it stays a separate step.
 import { callOp, ranOrThrow, type OpOutput } from '../api/ops'
 
-export type WrittenTask = OpOutput<'task_draft'>
+export type WrittenTask = NonNullable<OpOutput<'task_draft'>['draft']>
 
 /** The most words a draft is written from (the server's limit). */
 export const MAX_WRITE_UP_CHARS = 6000
@@ -20,12 +20,10 @@ export function wordsForWriteUp(title: string, description: string): string {
 export function writeUpTask(projectId: string, words: string): Promise<WrittenTask> {
   return callOp('task_draft', { spaceId: projectId, words })
     .then((written) => ranOrThrow(written, 'Writing it up'))
-    .then((written) => {
-      // A retry of a call whose answer was lost hears an empty draft: the
-      // server never keeps the words it wrote.
-      if (typeof (written as { title?: unknown }).title !== 'string') {
-        throw new Error('The draft didn’t arrive. Write it up again.')
-      }
-      return written
+    .then(({ draft }) => {
+      // A retry of a call whose answer was lost hears no draft: the server
+      // never keeps the words it wrote.
+      if (!draft) throw new Error('The draft didn’t arrive. Write it up again.')
+      return draft
     })
 }

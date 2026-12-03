@@ -126,7 +126,7 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
     };
     let (status, drafted) = send(app, draft_request()).await;
     assert_eq!(status, StatusCode::OK, "{drafted}");
-    let draft = &drafted["value"];
+    let draft = &drafted["value"]["draft"];
     assert_eq!(draft["title"], "Export crashes on safari", "{draft}");
     assert!(
         draft["description"]
@@ -177,7 +177,7 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
     assert_eq!(kept, 0, "the draft stays out of the stored answer");
     let (status, replayed) = send(app, draft_request()).await;
     assert_eq!(status, StatusCode::OK, "{replayed}");
-    assert_eq!(replayed["value"]["title"], Value::Null, "{replayed}");
+    assert_eq!(replayed["value"]["draft"], Value::Null, "{replayed}");
     let calls = sqlx::query_scalar::<_, i64>(
         "SELECT count(*) FROM ai_usage WHERE organization_id = $1 AND prompt_id = 'task_draft'",
     )

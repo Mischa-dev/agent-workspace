@@ -71,6 +71,13 @@ pub struct DraftType {
     pub name: String,
 }
 
+/// What `task_draft` answers.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct TaskDrafted {
+    /// The draft, shown once: a retry of the same request answers null.
+    pub draft: Option<TaskDraftView>,
+}
+
 /// A task to review; nothing has been created.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -232,18 +239,10 @@ impl Operation for TaskDraft {
     const PERMISSION: Option<Perm> = Some(Perm::TasksCreate);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["task.drafted"];
-    // Nothing of the draft is kept to replay to a retry: it holds the
-    // person's words, which stay out of every stored row. A retry whose
-    // first answer was lost hears an empty draft and is asked to write it
-    // up again.
-    const SHOWN_ONCE: &'static [&'static str] = &[
-        "title",
-        "description",
-        "criteria",
-        "type",
-        "priority",
-        "labels",
-    ];
+    // The draft isn't kept to replay to a retry: it holds the person's
+    // words, which stay out of every stored row. A retry whose first
+    // answer was lost hears `draft: null` and writes it up again.
+    const SHOWN_ONCE: &'static [&'static str] = &["draft"];
     // A draft is for a person to read; as an automation step it would
     // only spend the workspace's model budget.
     const AUTOMATION: bool = false;
@@ -255,12 +254,13 @@ impl Operation for TaskDraft {
     const DESCRIPTION: &'static str = "Draft a task from rough words, with the workspace's \
         model: a title in the space's style, a description, suggested acceptance criteria, \
         and the type, priority and labels that fit. Creates nothing; pass what you keep to \
-        task_create. Fails when the workspace has no model set up.";
+        task_create. Fails when the workspace has no model set up. The draft is shown once: \
+        a retry with the same clientRequestId answers draft: null, so ask again.";
 
     type Input = TaskDraftInput;
-    type Output = TaskDraftView;
+    type Output = TaskDrafted;
 
-    async fn run(call: &mut OpCall<'_>, input: TaskDraftInput) -> Result<TaskDraftView, OpError> {
+    async fn run(call: &mut OpCall<'_>, input: TaskDraftInput) -> Result<TaskDrafted, OpError> {
         let space_id = call.ctx.space_id.ok_or(OpError::Unavailable)?;
         let words = input.words.trim();
         if words.is_empty() || words.chars().count() > MAX_WORDS_CHARS {
@@ -308,7 +308,9 @@ impl Operation for TaskDraft {
         )
         .await?;
         call.audit_target("space", space_id, json!({"drafted": "task"}));
-        Ok(shape(answer.value, &facts))
+        Ok(TaskDrafted {
+            draft: Some(shape(answer.value, &facts)),
+        })
     }
 }
 

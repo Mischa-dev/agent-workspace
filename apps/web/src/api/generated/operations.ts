@@ -796,6 +796,8 @@ export type TabWrite = { add?: string | null; columnWidths?: Record<string, unkn
 
 export type TaskCounts = { done: number; open: number }
 
+export type TaskDraftView = { criteria: string[]; description: string; labels: DraftLabel[]; priority: string; title: string; type?: DraftType | null }
+
 export type TaskFieldValue = { name: string; type: FieldType; value: unknown }
 
 export type TaskHistory = { entries: TaskHistoryEntry[]; olderCursor?: string | null; total: number }
@@ -2460,7 +2462,7 @@ export type TaskCriteriaUpdateOutput = { completed: number; criteria: CriterionV
 
 export type TaskDraftInput = { spaceId: string; words: string }
 
-export type TaskDraftOutput = { criteria: string[]; description: string; labels: DraftLabel[]; priority: string; title: string; type?: DraftType | null }
+export type TaskDraftOutput = { draft?: TaskDraftView | null }
 
 export type TaskFinishInput = { outcome?: string | null; result: string; taskId: string }
 

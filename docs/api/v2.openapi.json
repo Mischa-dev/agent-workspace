@@ -15776,6 +15776,55 @@
         ],
         "type": "object"
       },
+      "TaskDraftView": {
+        "description": "A task to review; nothing has been created.",
+        "properties": {
+          "criteria": {
+            "description": "Suggested acceptance criteria (none for a small or vague task).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "description": "Markdown; empty when the title says it all.",
+            "type": "string"
+          },
+          "labels": {
+            "description": "Labels the space already has.",
+            "items": {
+              "$ref": "#/components/schemas/DraftLabel"
+            },
+            "type": "array"
+          },
+          "priority": {
+            "description": "no_priority, low, medium, high or urgent.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftType"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of the space's task types, when one fits."
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "criteria",
+          "priority",
+          "labels"
+        ],
+        "type": "object"
+      },
       "TaskFieldValue": {
         "description": "One of a task's fields as task_get shows it.",
         "properties": {
@@ -178889,7 +178938,7 @@
     },
     "/api/v2/w/{workspace}/ops/task_draft": {
       "post": {
-        "description": "Draft a task from rough words, with the workspace's model: a title in the space's style, a description, suggested acceptance criteria, and the type, priority and labels that fit. Creates nothing; pass what you keep to task_create. Fails when the workspace has no model set up. Needs \"Create tasks\" where it acts.",
+        "description": "Draft a task from rough words, with the workspace's model: a title in the space's style, a description, suggested acceptance criteria, and the type, priority and labels that fit. Creates nothing; pass what you keep to task_create. Fails when the workspace has no model set up. The draft is shown once: a retry with the same clientRequestId answers draft: null, so ask again. Needs \"Create tasks\" where it acts.",
         "operationId": "task_draft",
         "parameters": [
           {
@@ -178969,53 +179018,21 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "A task to review; nothing has been created.",
+                          "description": "What `task_draft` answers.",
                           "properties": {
-                            "criteria": {
-                              "description": "Suggested acceptance criteria (none for a small or vague task).",
-                              "items": {
-                                "type": "string"
-                              },
-                              "type": "array"
-                            },
-                            "description": {
-                              "description": "Markdown; empty when the title says it all.",
-                              "type": "string"
-                            },
-                            "labels": {
-                              "description": "Labels the space already has.",
-                              "items": {
-                                "$ref": "#/components/schemas/DraftLabel"
-                              },
-                              "type": "array"
-                            },
-                            "priority": {
-                              "description": "no_priority, low, medium, high or urgent.",
-                              "type": "string"
-                            },
-                            "title": {
-                              "type": "string"
-                            },
-                            "type": {
+                            "draft": {
                               "anyOf": [
                                 {
-                                  "$ref": "#/components/schemas/DraftType"
+                                  "$ref": "#/components/schemas/TaskDraftView"
                                 },
                                 {
                                   "type": "null"
                                 }
                               ],
-                              "description": "One of the space's task types, when one fits."
+                              "description": "The draft, shown once: a retry of the same request answers null."
                             }
                           },
-                          "required": [
-                            "title",
-                            "description",
-                            "criteria",
-                            "priority",
-                            "labels"
-                          ],
-                          "title": "TaskDraftView",
+                          "title": "TaskDrafted",
                           "type": "object"
                         }
                       },
@@ -179149,53 +179166,21 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "A task to review; nothing has been created.",
+                          "description": "What `task_draft` answers.",
                           "properties": {
-                            "criteria": {
-                              "description": "Suggested acceptance criteria (none for a small or vague task).",
-                              "items": {
-                                "type": "string"
-                              },
-                              "type": "array"
-                            },
-                            "description": {
-                              "description": "Markdown; empty when the title says it all.",
-                              "type": "string"
-                            },
-                            "labels": {
-                              "description": "Labels the space already has.",
-                              "items": {
-                                "$ref": "#/components/schemas/DraftLabel"
-                              },
-                              "type": "array"
-                            },
-                            "priority": {
-                              "description": "no_priority, low, medium, high or urgent.",
-                              "type": "string"
-                            },
-                            "title": {
-                              "type": "string"
-                            },
-                            "type": {
+                            "draft": {
                               "anyOf": [
                                 {
-                                  "$ref": "#/components/schemas/DraftType"
+                                  "$ref": "#/components/schemas/TaskDraftView"
                                 },
                                 {
                                   "type": "null"
                                 }
                               ],
-                              "description": "One of the space's task types, when one fits."
+                              "description": "The draft, shown once: a retry of the same request answers null."
                             }
                           },
-                          "required": [
-                            "title",
-                            "description",
-                            "criteria",
-                            "priority",
-                            "labels"
-                          ],
-                          "title": "TaskDraftView",
+                          "title": "TaskDrafted",
                           "type": "object"
                         }
                       },
