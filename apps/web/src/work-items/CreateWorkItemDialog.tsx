@@ -2,7 +2,7 @@ import { useRef, useState, type ClipboardEvent, type FormEvent, type RefObject }
 import { useMutation } from '@tanstack/react-query'
 
 import { useProjectAi } from '../ai/hooks'
-import { wordsForWriteUp, writeUpTask, type WrittenTask } from '../ai/writeUp'
+import { MAX_WRITE_UP_CHARS, wordsForWriteUp, writeUpTask, type WrittenTask } from '../ai/writeUp'
 import { isConnectionError } from '../app/localDrafts'
 import { useRetryWhenOnline } from '../app/useRetryWhenOnline'
 import { useProjectExperience } from '../experience/layout'
@@ -63,6 +63,7 @@ export function CreateWorkItemDialog({
   const [labels, setLabels] = useState<WorkItemLabel[]>([])
   const [before, setBefore] = useState<BeforeWriteUp | null>(null)
   const words = wordsForWriteUp(title, description)
+  const tooLongToWriteUp = words.length > MAX_WRITE_UP_CHARS
   const writeUp = useMutation({
     mutationFn: () => writeUpTask(projectId, words),
     onSuccess: (written: WrittenTask) => {
@@ -237,7 +238,7 @@ export function CreateWorkItemDialog({
               <Button
                 aria-describedby="new-work-item-writeup-hint"
                 busy={writeUp.isPending}
-                disabled={!words || mutation.isPending}
+                disabled={!words || tooLongToWriteUp || mutation.isPending}
                 icon="pencil"
                 onClick={() => writeUp.mutate()}
                 size="sm"
@@ -272,11 +273,13 @@ export function CreateWorkItemDialog({
               </>
             ) : null}
           </div>
-          {canWriteUp && !before && !writeUp.isPending && !writeUp.isError ? (
+          {canWriteUp && (tooLongToWriteUp || !before) && !writeUp.isPending && !writeUp.isError ? (
             <p className="aw-newtask-hint" id="new-work-item-writeup-hint">
-              {words
-                ? `Turns your words into a full ${experience.word('task')}: title, description${showCriteria ? ', criteria' : ''} and the fields that fit.`
-                : `Type a few rough words above, then let them be written up as a ${experience.word('task')}.`}
+              {tooLongToWriteUp
+                ? `That’s too long to write up. Shorten the title and description to ${MAX_WRITE_UP_CHARS.toLocaleString()} characters or fewer.`
+                : words
+                  ? `Turns your words into a full ${experience.word('task')}: title, description${showCriteria ? ', criteria' : ''} and the fields that fit.`
+                  : `Type a few rough words above, then let them be written up as a ${experience.word('task')}.`}
             </p>
           ) : null}
         </div>

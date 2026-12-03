@@ -32,24 +32,30 @@ export function assistantReachable(status: AssistantStatus | undefined, canAddAg
   return status.ready && canAddAgents && Boolean(status.hostId)
 }
 
+/** The assistant's account once it's on, and the projects it couldn't be added to. */
+export type TurnedOn = { accountId: string; missed: string[] }
+
 /**
  * Turns the assistant on, working in `spaceIds` too, and answers its
- * account. One already on is answered as it is.
+ * account with any project that refused it. One already on is answered as
+ * it is.
  */
 export async function turnOnAssistant(
   status: AssistantStatus,
   workspaceId: string | null | undefined,
   spaceIds: readonly string[] = [],
-): Promise<string> {
-  if (status.assistant) return status.assistant.accountId
+): Promise<TurnedOn> {
+  if (status.assistant) return { accountId: status.assistant.accountId, missed: [] }
   if (!status.ready) throw new Error(status.problem ?? 'Set up the workspace model first.')
   if (!status.hostId) throw new Error('This server can’t run the assistant.')
   const started = await callOp('agent_offer_start', { host: status.hostId, offerId: status.offerId }, { workspaceId: workspaceId ?? undefined })
   const accountId = started.accountId
   if (!accountId) throw new Error('The assistant didn’t start. Try again.')
-  // Each project on its own: one that refuses leaves the rest.
-  await Promise.allSettled(spaceIds.map((spaceId) => callOp('space_member_add', { spaceId, account: accountId }, { workspaceId: workspaceId ?? undefined })))
-  return accountId
+  // Each project on its own: one that refuses leaves the rest, and is named.
+  const added = await Promise.allSettled(
+    spaceIds.map((spaceId) => callOp('space_member_add', { spaceId, account: accountId }, { workspaceId: workspaceId ?? undefined })),
+  )
+  return { accountId, missed: spaceIds.filter((_, at) => added[at]?.status === 'rejected') }
 }
 
 /** Opens your DM with the assistant and, given words, sends them there. Answers the DM's id. */

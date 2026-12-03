@@ -5,7 +5,7 @@ import { queryKeys } from '../api/queryKeys'
 import { useWorkspaceId } from '../app/workspace'
 import { directQueryKey } from '../direct/api'
 import { useProjects } from '../projects/hooks'
-import { Banner, Button, Checkbox, describeError } from '../ui'
+import { Banner, Button, Checkbox, describeError, showToast } from '../ui'
 import { assistantKey, turnOnAssistant, type AssistantStatus } from './assistant'
 import './agents.css'
 
@@ -32,7 +32,15 @@ export function AssistantTurnOn({
   const picked = places.filter((project) => !left.has(project.id)).map((project) => project.id)
   const turnOn = useMutation({
     mutationFn: () => turnOnAssistant(status, workspaceId, picked),
-    onSuccess: (accountId) => {
+    onSuccess: ({ accountId, missed }) => {
+      if (missed.length) {
+        const names = places.filter((project) => missed.includes(project.id)).map((project) => project.name)
+        showToast({
+          tone: 'danger',
+          title: `The assistant is on, but wasn’t added to ${names.join(', ') || 'every project you picked'}`,
+          description: 'Add it from each project’s members to work there.',
+        })
+      }
       void queryClient.invalidateQueries({ queryKey: assistantKey(workspaceId) })
       void queryClient.invalidateQueries({ queryKey: directQueryKey })
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects })

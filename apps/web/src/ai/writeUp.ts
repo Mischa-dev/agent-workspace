@@ -8,9 +8,13 @@ export type WrittenTask = OpOutput<'task_draft'>
 /** The most words a draft is written from (the server's limit). */
 export const MAX_WRITE_UP_CHARS = 6000
 
-/** The words a draft is written from: the title and description as typed so far. */
+/**
+ * The words a draft is written from: the title and description as typed so
+ * far, whole. Longer than `MAX_WRITE_UP_CHARS` isn't written up at all, so
+ * no part of them is quietly left out of the draft that replaces them.
+ */
 export function wordsForWriteUp(title: string, description: string): string {
-  return [title.trim(), description.trim()].filter(Boolean).join('\n\n').slice(0, MAX_WRITE_UP_CHARS)
+  return [title.trim(), description.trim()].filter(Boolean).join('\n\n')
 }
 
 export function writeUpTask(projectId: string, words: string): Promise<WrittenTask> {
