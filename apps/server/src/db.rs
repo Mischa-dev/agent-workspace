@@ -60,8 +60,9 @@ pub async fn connect(config: &crate::config::AppConfig) -> Result<PgPool, sqlx::
 /// network must take TLS and settle on the post-quantum hybrid. sqlx builds
 /// its own TLS (it offers the hybrid first, but would fall back to X25519),
 /// so the server asks the database itself once, before connecting, and
-/// refuses to start otherwise. A Unix socket or a loopback address never
-/// leaves the machine and needs neither.
+/// refuses to start otherwise; the URL's `sslmode` must insist on TLS too,
+/// so no connection made from it can go without. A Unix socket or a
+/// loopback address never leaves the machine and needs neither.
 async fn require_post_quantum(options: &PgConnectOptions) -> Result<(), String> {
     use sqlx::postgres::PgSslMode;
     let host = options.get_host();
@@ -72,14 +73,20 @@ async fn require_post_quantum(options: &PgConnectOptions) -> Result<(), String> 
             .trim_start_matches('[')
             .trim_end_matches(']')
             .parse::<std::net::IpAddr>()
-            .is_ok_and(|address| address.is_loopback());
+            .is_ok_and(|address| address.to_canonical().is_loopback());
     if local {
         return Ok(());
     }
     const REQUIRED: &str = "AGENT_WORKSPACE_TLS_POST_QUANTUM=require";
-    if matches!(options.get_ssl_mode(), PgSslMode::Disable) {
+    // disable, allow and prefer all let a connection go without TLS (prefer
+    // whenever the server, or someone in the way, declines it); every
+    // connection made from this URL must insist on it.
+    if !matches!(
+        options.get_ssl_mode(),
+        PgSslMode::Require | PgSslMode::VerifyCa | PgSslMode::VerifyFull
+    ) {
         return Err(format!(
-            "{REQUIRED}, but the database connection turns TLS off (sslmode=disable)"
+            "{REQUIRED}, but the database URL lets a connection go without TLS: set sslmode=require, verify-ca or verify-full"
         ));
     }
     match agent_workspace_tls::probe_postgres(
@@ -300,15 +307,18 @@ mod tests {
             "postgres://u@127.0.0.1:5432/d?sslmode=disable",
             "postgres://u@localhost/d?sslmode=disable",
             "postgres://u@[::1]/d?sslmode=disable",
+            "postgres://u@[::ffff:127.0.0.1]/d?sslmode=disable",
             "postgres://u@%2Frun%2Fpostgresql/d",
         ] {
             let options = local.parse::<PgConnectOptions>().expect("options");
             assert_eq!(require_post_quantum(&options).await, Ok(()), "{local}");
         }
-        let remote = "postgres://u@db.example.invalid/d?sslmode=disable"
-            .parse::<PgConnectOptions>()
-            .expect("options");
-        let refused = require_post_quantum(&remote).await.expect_err("refused");
-        assert!(refused.contains("sslmode=disable"), "{refused}");
+        for mode in ["disable", "allow", "prefer"] {
+            let remote = format!("postgres://u@db.example.invalid/d?sslmode={mode}")
+                .parse::<PgConnectOptions>()
+                .expect("options");
+            let refused = require_post_quantum(&remote).await.expect_err(mode);
+            assert!(refused.contains("sslmode=require"), "{mode}: {refused}");
+        }
     }
 }
