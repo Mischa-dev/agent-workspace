@@ -18,11 +18,10 @@ use axum::{
     Json,
     extract::{Query, State},
 };
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 
 use super::ticket::{
-    Audience, ConnectionKind, Signer, TICKET_LIFETIME_SECONDS, Ticket, document_name,
+    Audience, ConnectionKind, Signer, TICKET_LIFETIME_SECONDS, Ticket, VERSION, document_name,
     parse_document,
 };
 use crate::{
@@ -156,7 +155,7 @@ fn issue(
     let signer = Signer::from_config(&state.config)?;
     let expires = chrono::Utc::now().timestamp() + TICKET_LIFETIME_SECONDS;
     let ticket = signer.sign(&Ticket {
-        v: 1,
+        v: VERSION,
         kid: String::new(),
         account: principal.actor_id,
         session: principal.session_id,
@@ -268,8 +267,10 @@ pub struct KeyResponse {
 #[serde(rename_all = "camelCase")]
 pub struct PublicKey {
     pub kid: String,
+    /// `Ed25519+ML-DSA-87`: a signature holds only when both halves do.
     pub alg: &'static str,
-    /// The raw 32-byte Ed25519 key, base64url.
+    /// `<ed25519>.<ml-dsa-87>`: the raw 32-byte Ed25519 key and the raw
+    /// 2,592-byte ML-DSA-87 key, each base64url.
     pub key: String,
 }
 
@@ -280,8 +281,8 @@ pub async fn key(State(state): State<AppState>) -> Result<Json<KeyResponse>, App
     Ok(Json(KeyResponse {
         keys: vec![PublicKey {
             kid: signer.key_id().to_owned(),
-            alg: "Ed25519",
-            key: URL_SAFE_NO_PAD.encode(signer.public_key()),
+            alg: crate::signing::ALGORITHM,
+            key: signer.public_key().encode(),
         }],
     }))
 }

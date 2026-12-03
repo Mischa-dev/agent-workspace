@@ -58,7 +58,10 @@ pub async fn check_server(base: &str, code: &str) -> Report {
         report.record("builds a client", false, "");
         return report;
     };
-    let http = reqwest::Client::new();
+    let Ok(http) = agent_workspace_tls::http_client_builder().build() else {
+        report.record("builds a client", false, "");
+        return report;
+    };
     let unspoken = http
         .post(format!("{}/api/v1/host/heartbeat", client.base()))
         .bearer_auth(&token)

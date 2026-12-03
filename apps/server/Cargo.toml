@@ -10,11 +10,12 @@ default-run = "agent-workspace-server"
 anyhow = "1.0.100"
 argon2 = "0.5.3"
 async-trait = "0.1.91"
-aws-lc-rs = { version = "1.17.3", default-features = false, features = ["aws-lc-sys"] }
+aws-lc-rs = { version = "1.19.0", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8.7", features = ["json", "ws"] }
 base64 = "0.22.1"
 command-fds = { version = "0.3.3", features = ["tokio"] }
 agent-workspace-redaction = { version = "0.0.1", path = "../../crates/redaction" }
+agent-workspace-tls = { version = "0.0.1", path = "../../crates/tls" }
 agent-workspace-builtin-host = { version = "0.0.1", path = "../../crates/builtin-host" }
 codex-bridge-spike = { version = "0.0.1", path = "../../tools/codex-bridge-spike" }
 agent-workspace-host-protocol = { version = "0.0.1", path = "../../crates/host-protocol" }
@@ -31,7 +32,7 @@ http = "1.3.1"
 jsonwebtoken = { version = "11.0.0", default-features = false, features = ["aws_lc_rs", "use_pem"] }
 qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
 rand_core = { version = "0.6.4", features = ["getrandom"] }
-reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls-webpki-roots-no-provider"] }
 regex-lite = "0.1.9"
 resvg = { version = "0.48.1", default-features = false, features = ["text", "raster-images"] }
 rmcp = { version = "=3.9.0", features = ["transport-streamable-http-server"] }
@@ -43,26 +44,25 @@ serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
 serde_path_to_error = "0.1.20"
 serde_urlencoded = "0.7.1"
-ring = "0.17.14"
 sha2 = "0.10.9"
 skrifa = "0.44.0"
 sqlx = { version = "0.8.6", default-features = false, features = [
   "migrate",
   "macros",
   "postgres",
-  "runtime-tokio-rustls",
+  "runtime-tokio",
+  "tls-rustls-aws-lc-rs",
   "uuid",
   "chrono",
 ] }
 subtle = "2.6.1"
 thiserror = "2.0.17"
 tokio = { version = "1.48.0", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
-tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["aws_lc_rs", "tls12"] }
 tokio-util = "0.7.16"
 tower-http = { version = "0.6.6", features = ["fs", "request-id", "set-header", "trace"] }
 tracing = "0.1.41"
 tracing-subscriber = { version = "0.3.20", features = ["env-filter", "json"] }
-webpki-roots = "1.0.9"
 uuid = { version = "1.18.1", features = ["serde", "v7"] }
 yrs = "0.28.1"
 ironcalc_base = "0.9.1"

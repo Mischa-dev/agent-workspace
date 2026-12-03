@@ -783,7 +783,7 @@ enum GitHubError {
 
 impl GitHubClient {
     fn new(config: &GitHubConfig) -> Result<Self, GitHubError> {
-        let http = reqwest::Client::builder()
+        let http = agent_workspace_tls::http_client_builder()
             .https_only(true)
             .redirect(Policy::none())
             .connect_timeout(Duration::from_secs(5))

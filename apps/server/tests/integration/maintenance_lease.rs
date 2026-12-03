@@ -77,6 +77,7 @@ async fn the_keyring_lease_refuses_a_second_holder_until_it_expires() {
     let options = backup::CreateOptions {
         to: sets.path().to_owned(),
         recipients: None,
+        classical_recipients: false,
         data_paths: Vec::new(),
     };
     let refused = backup::create(&config, &options)
@@ -201,6 +202,7 @@ async fn a_database_from_before_the_lease_table_is_still_backed_up() {
         &backup::CreateOptions {
             to: sets.path().to_owned(),
             recipients: None,
+            classical_recipients: false,
             data_paths: Vec::new(),
         },
     )

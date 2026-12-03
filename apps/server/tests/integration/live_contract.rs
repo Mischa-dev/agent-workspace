@@ -350,7 +350,7 @@ async fn conformance(name: &str, target: Target) {
     );
     let signer = Signer::from_config(&api.state().config).expect("signer");
     let expired = signer.sign(&Ticket {
-        v: 1,
+        v: 2,
         kid: String::new(),
         account: Uuid::now_v7(),
         session: Uuid::now_v7(),
@@ -602,7 +602,14 @@ async fn the_ticket_key_is_public_and_tickets_need_a_session() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{keys}");
-    assert_eq!(keys["keys"][0]["alg"], "Ed25519");
+    assert_eq!(keys["keys"][0]["alg"], "Ed25519+ML-DSA-87");
+    let key = keys["keys"][0]["key"].as_str().expect("key");
+    let decoded =
+        agent_workspace_server::signing::PublicKey::decode(key).expect("both halves, full length");
+    assert_eq!(
+        decoded.ml_dsa_87.len(),
+        agent_workspace_server::signing::ML_DSA_87_PUBLIC_KEY_BYTES
+    );
     for path in ["/api/v2/live/ticket", "/api/v2/live/resume?after=0"] {
         let (status, _) = api
             .send(

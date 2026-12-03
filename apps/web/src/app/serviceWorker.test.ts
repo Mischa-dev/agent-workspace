@@ -83,7 +83,12 @@ type ShownOptions = { actions: { title: string }[]; data: { url: string; launch:
 describe('service worker push', () => {
   const origin = 'https://workspace.example'
 
-  function loadPushWorker(fetch: (input: string, init?: RequestInit) => Promise<Response> = async () => new Response('')) {
+  // The start-up configuration cached with the shell: `{}` when the app
+  // and the API share an origin.
+  function loadPushWorker(
+    fetch: (input: string, init?: RequestInit) => Promise<Response> = async () => new Response(''),
+    configuration: Record<string, unknown> = {},
+  ) {
     const listeners: Record<string, (event: unknown) => void> = {}
     const showNotification = vi.fn(async () => undefined)
     const openWindow = vi.fn(async () => null)
@@ -95,7 +100,8 @@ describe('service worker push', () => {
       registration: { showNotification },
       clients: { matchAll: async () => [], openWindow },
     }
-    new Function('self', 'caches', 'fetch', workerSource)(self, {}, fetch)
+    const caches = { match: async (key: string) => (key === '/client-config' ? Response.json(configuration) : undefined) }
+    new Function('self', 'caches', 'fetch', workerSource)(self, caches, fetch)
     const dispatch = async (type: string, event: Record<string, unknown>) => {
       const waits: Promise<unknown>[] = []
       listeners[type]?.({ ...event, waitUntil: (promise: Promise<unknown>) => waits.push(promise) })
@@ -129,6 +135,47 @@ describe('service worker push', () => {
     await worker.dispatch('notificationclick', { action: 'launch', notification: { close, data: options.data } })
     expect(close).toHaveBeenCalled()
     expect(worker.openWindow).toHaveBeenCalledWith(`${origin}/settings/account/usage?account=a1&ready=1#ready-tasks`)
+  })
+
+  it('fetches a push\'s words with its receipt, and shows a plain notification without them', async () => {
+    const calls: { url: string; body: unknown }[] = []
+    const worker = loadPushWorker(async (input, init) => {
+      const body = JSON.parse(String(init?.body))
+      calls.push({ url: input, body })
+      if (body.event !== 'content') return new Response(null, { status: 204 })
+      return new Response(JSON.stringify({ title: 'Ada in #general', body: 'Can you look?', place: 'Platform' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    })
+    const push = { id: 'n2', kind: 'mention', url: '/projects/p1/channels/c1', tag: 'c1', actions: [], receipt: 'r-1' }
+    await worker.dispatch('push', { data: { json: () => push } })
+    const [title, options] = worker.showNotification.mock.calls[0] as unknown as [string, ShownOptions & { body: string }]
+    expect(title).toBe('Ada in #general')
+    expect(options.body).toBe('Platform · Can you look?')
+    expect(calls[0]).toEqual({ url: `${origin}/api/v1/push-receipts`, body: { receipt: 'r-1', event: 'content' } })
+    expect(calls.map((call) => (call.body as { event: string }).event)).toContain('shown')
+
+    // A static host names the API's own origin: the receipt goes there.
+    const split: string[] = []
+    const apart = loadPushWorker(
+      async (input) => {
+        split.push(input)
+        return new Response(null, { status: 204 })
+      },
+      { apiOrigin: 'https://api.workspace.example' },
+    )
+    await apart.dispatch('push', { data: { json: () => push } })
+    expect(split[0]).toBe('https://api.workspace.example/api/v1/push-receipts')
+
+    // Offline, or nothing to say: the push still shows, with no words.
+    const offline = loadPushWorker(async () => {
+      throw new Error('offline')
+    })
+    await offline.dispatch('push', { data: { json: () => push } })
+    const [plain, plainOptions] = offline.showNotification.mock.calls[0] as unknown as [string, { body?: string }]
+    expect(plain).toBe('Agent Workspace')
+    expect(plainOptions.body).toBeUndefined()
   })
 
   it('never follows a link off the app and still shows a malformed push', async () => {
@@ -167,7 +214,7 @@ describe('service worker push', () => {
 
     await worker.dispatch('notificationclick', { action: 'approve', notification: { close: vi.fn(), data: options.data } })
     const [url, init] = fetch.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toBe('/api/v1/notification-actions')
+    expect(url).toBe(`${origin}/api/v1/notification-actions`)
     expect(init.credentials).toBe('omit')
     expect(JSON.parse(String(init.body))).toEqual({ token: 'tok_123', action: 'approve' })
     expect(worker.showNotification).toHaveBeenLastCalledWith('Approved', expect.objectContaining({ tag: 'r1' }))

@@ -195,7 +195,9 @@ async fn websocket_upgrade_delivery_isolation_logout_revocation_and_lag_resync()
     let _ = resumed_event_id;
     assert_eq!(resumed["delta"], "re-enabled");
 
-    let logout_response = reqwest::Client::new()
+    let logout_response = agent_workspace_tls::http_client_builder()
+        .build()
+        .expect("http client")
         .post(format!("http://{address}/api/v1/auth/logout"))
         .header(ORIGIN, ALLOWED_ORIGIN)
         .header(COOKIE, fixture.full_cookie_header())

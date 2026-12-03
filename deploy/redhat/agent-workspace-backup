@@ -36,6 +36,7 @@ apply_common_defaults
 require_setting BACKUP_AGE_RECIPIENTS_FILE
 require_setting BACKUP_REMOTE
 require_file BACKUP_AGE_RECIPIENTS_FILE "${BACKUP_AGE_RECIPIENTS_FILE}"
+require_post_quantum_recipients BACKUP_AGE_RECIPIENTS_FILE "${BACKUP_AGE_RECIPIENTS_FILE}"
 validate_count BACKUP_LOCAL_KEEP_DAYS "${BACKUP_LOCAL_KEEP_DAYS}"
 validate_count BACKUP_REMOTE_KEEP_DAYS "${BACKUP_REMOTE_KEEP_DAYS}"
 validate_count BACKUP_KEEP_MIN "${BACKUP_KEEP_MIN}"
@@ -48,6 +49,7 @@ fi
 # secrets key would defeat keeping them apart.
 if [[ -n "${BACKUP_KEY_AGE_RECIPIENTS_FILE:-}" ]]; then
   require_file BACKUP_KEY_AGE_RECIPIENTS_FILE "${BACKUP_KEY_AGE_RECIPIENTS_FILE}"
+  require_post_quantum_recipients BACKUP_KEY_AGE_RECIPIENTS_FILE "${BACKUP_KEY_AGE_RECIPIENTS_FILE}"
   require_separate_recipients "${BACKUP_AGE_RECIPIENTS_FILE}" "${BACKUP_KEY_AGE_RECIPIENTS_FILE}"
 fi
 [[ "${BACKUP_LOCAL_DIR}" == /* ]] || die "BACKUP_LOCAL_DIR must be absolute"

@@ -15,10 +15,7 @@ use tokio::{
     net::TcpStream,
     time::timeout,
 };
-use tokio_rustls::{
-    TlsConnector,
-    rustls::{ClientConfig, RootCertStore, pki_types::ServerName},
-};
+use tokio_rustls::{TlsConnector, rustls::pki_types::ServerName};
 
 use super::MailError;
 
@@ -245,22 +242,10 @@ fn check(reply: Reply, what: &str) -> Result<Reply, MailError> {
     }
 }
 
+/// The one TLS every outbound connection speaks (post-quantum key
+/// exchange first; `agent_workspace_tls`).
 fn tls_connector() -> TlsConnector {
-    let roots = RootCertStore {
-        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
-    };
-    let config = ClientConfig::builder_with_provider(Arc::new(
-        tokio_rustls::rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map(|builder| builder.with_root_certificates(roots).with_no_client_auth());
-    // The ring provider supports the safe defaults, so this can't fail;
-    // fall back to an empty config only to stay panic-free.
-    TlsConnector::from(Arc::new(config.unwrap_or_else(|_| {
-        ClientConfig::builder()
-            .with_root_certificates(RootCertStore::empty())
-            .with_no_client_auth()
-    })))
+    TlsConnector::from(Arc::new(agent_workspace_tls::client_config()))
 }
 
 async fn upgrade(stream: Box<dyn Stream>, host: &str) -> Result<Box<dyn Stream>, MailError> {

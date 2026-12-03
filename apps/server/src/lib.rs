@@ -141,6 +141,7 @@ pub mod settings;
 pub mod setup;
 pub mod sheets;
 pub mod sign_ins;
+pub mod signing;
 pub mod spaces;
 pub mod startup;
 pub mod statuses;

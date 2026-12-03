@@ -21,3 +21,16 @@ The first numbered release: the rebuilt foundations.
   its user agent; `AGENT_WORKSPACE_UPDATE_CHECK=off` turns it off.
 - Files in a DM or group never go to a workspace's own bucket; they stay in
   the server's store.
+- Post-quantum readiness
+  ([cryptography.md](docs/operations/cryptography.md)): every outbound TLS
+  connection (model providers, GitHub, email, push, webhooks, the database,
+  hosts) offers the hybrid X25519MLKEM768 key exchange first;
+  `AGENT_WORKSPACE_TLS_POST_QUANTUM=require` offers nothing else, and
+  `agent-workspace-server tls-check HOST` says what a service settles on.
+  Live tickets and publishes are signed with Ed25519 and ML-DSA-87 together
+  (contract version 2; version 1 tickets are refused, and a ticket lasts
+  five minutes, so none outlive the upgrade for long). Push notifications no
+  longer carry their words; the phone fetches them from the server. **Before
+  upgrading with encrypted backups:** the backup tools now refuse classical
+  age keys. Make new keys with `age-keygen -pq` (age 1.3 or later), or set
+  `BACKUP_CLASSICAL_RECIPIENTS=allow` / pass `--classical-recipients allow`.

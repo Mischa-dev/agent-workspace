@@ -203,6 +203,7 @@ async fn a_set_restores_into_an_empty_target_and_refuses_a_full_one() {
         &backup::CreateOptions {
             to: sets.path().to_owned(),
             recipients: None,
+            classical_recipients: false,
             data_paths: backup::DEFAULT_DATA_PATHS
                 .iter()
                 .map(|path| (*path).to_owned())
@@ -265,12 +266,22 @@ async fn a_set_restores_into_an_empty_target_and_refuses_a_full_one() {
 
     // The drill restores into a spare database and checks it; with `age`
     // installed, from an encrypted set.
+    // A post-quantum key where this age makes one (1.3 or later); an older
+    // age only makes classical keys, which a set takes only when told to.
     let identity = sets.path().join("identity.txt");
-    let encrypted = Command::new("age-keygen")
-        .arg("-o")
-        .arg(&identity)
-        .output()
-        .is_ok_and(|output| output.status.success());
+    let keygen = |post_quantum: bool| {
+        let mut command = Command::new("age-keygen");
+        if post_quantum {
+            command.arg("-pq");
+        }
+        command
+            .arg("-o")
+            .arg(&identity)
+            .output()
+            .is_ok_and(|output| output.status.success())
+    };
+    let post_quantum = keygen(true);
+    let encrypted = post_quantum || keygen(false);
     let drilled = if encrypted {
         let public = Command::new("age-keygen")
             .arg("-y")
@@ -280,16 +291,21 @@ async fn a_set_restores_into_an_empty_target_and_refuses_a_full_one() {
         let recipients = sets.path().join("recipients.txt");
         std::fs::write(&recipients, &public.stdout).expect("recipients");
         let encrypted_sets = tempfile::tempdir().expect("encrypted sets");
-        let set = backup::create(
-            &config,
-            &backup::CreateOptions {
-                to: encrypted_sets.path().to_owned(),
-                recipients: Some(recipients),
-                data_paths: vec!["attachments".to_owned()],
-            },
-        )
-        .await
-        .expect("create an encrypted set");
+        let options = |classical_recipients: bool| backup::CreateOptions {
+            to: encrypted_sets.path().to_owned(),
+            recipients: Some(recipients.clone()),
+            classical_recipients,
+            data_paths: vec!["attachments".to_owned()],
+        };
+        if !post_quantum {
+            let refused = backup::create(&config, &options(false))
+                .await
+                .expect_err("a classical recipient needs saying so");
+            assert!(refused.to_string().contains("post-quantum"), "{refused}");
+        }
+        let set = backup::create(&config, &options(!post_quantum))
+            .await
+            .expect("create an encrypted set");
         assert!(set.encrypted);
         assert!(
             backup::drill(&set.path, &drill_url, None, None)

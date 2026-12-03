@@ -7,7 +7,9 @@
 - [`hosting/shapes.md`](hosting/shapes.md): one box, small hosted and edge,
   and what each costs at idle.
 - [`operations/`](operations/): backups, retention, abuse controls,
-  performance, and the threat model for outside agents.
+  performance, the threat model for outside agents, and
+  [the cryptography inventory](operations/cryptography.md) (what is
+  post-quantum, and what isn't yet).
 - [`self-hosted-red-hat.md`](self-hosted-red-hat.md): the runbook for the
   project's own private host (an example of a hardened single host).
 

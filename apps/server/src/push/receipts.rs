@@ -5,8 +5,19 @@
 //! knowing it is the permission, and all it can do is set those two times.
 //! Each device's list in settings shows how many of its recent pushes showed
 //! and were opened.
+//!
+//! The receipt also fetches what the push says (`content`): a push carries
+//! no words (see `push::payload_for`), so the service worker asks for them
+//! here, over the app's own connection. They are read live as the device's
+//! owner, so a notification they can no longer see says nothing, and only
+//! while the push service could still be delivering it.
 
-use axum::{Json, extract::State, http::HeaderMap, http::StatusCode};
+use axum::{
+    Json,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
@@ -61,17 +72,18 @@ pub async fn prune(pool: &PgPool) -> Result<u64, AppError> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ReceiptRequest {
     receipt: String,
-    /// shown or opened.
+    /// shown or opened; content asks for what the push says.
     event: String,
 }
 
-/// What the service worker says about a push. Always 204: an unknown
-/// receipt tells the sender nothing.
+/// What the service worker says about a push, or asks of it. 204 unless it
+/// asked for a push's words and may have them: an unknown receipt tells the
+/// sender nothing.
 pub(crate) async fn receipt_http(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<ReceiptRequest>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Response, AppError> {
     // The receipt itself names the push it is for; the service worker has no session.
     crate::tenancy::system(
         "auth.link",
@@ -84,20 +96,27 @@ async fn receipt_http_here(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<ReceiptRequest>,
-) -> Result<StatusCode, AppError> {
+) -> Result<Response, AppError> {
     require_allowed_origin(&state.config, &headers)?;
     let opened = match request.event.as_str() {
-        "shown" => false,
-        "opened" => true,
+        "shown" => Some(false),
+        "opened" => Some(true),
+        "content" => None,
         _ => return Err(AppError::Validation("event")),
     };
     if request.receipt.is_empty()
         || request.receipt.len() > 128
         || URL_SAFE_NO_PAD.decode(&request.receipt).is_err()
     {
-        return Ok(StatusCode::NO_CONTENT);
+        return Ok(StatusCode::NO_CONTENT.into_response());
     }
     let hash = receipt_hash(&request.receipt);
+    let Some(opened) = opened else {
+        return Ok(match words(&state, &hash).await? {
+            Some(words) => Json(words).into_response(),
+            None => StatusCode::NO_CONTENT.into_response(),
+        });
+    };
     crate::db::scoped_one(&state.pool, async |connection| {
         sqlx::query(
             r#"
@@ -113,5 +132,37 @@ async fn receipt_http_here(
         .await
     })
     .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// What the push `hash` names says, read as its device's owner, while the
+/// push service could still be delivering it.
+async fn words(state: &AppState, hash: &[u8]) -> Result<Option<serde_json::Value>, AppError> {
+    let Some((notification_id, owner)) = sqlx::query_as::<_, (Uuid, Uuid)>(
+        r#"
+        SELECT receipt.notification_id, device.actor_id
+        FROM push_receipts receipt
+        JOIN push_subscriptions device ON device.id = receipt.subscription_id
+        WHERE receipt.receipt_hash = $1
+          AND receipt.created_at > now() - make_interval(secs => $2)
+        "#,
+    )
+    .bind(hash)
+    .bind(f64::from(super::TTL_SECONDS))
+    .fetch_optional(crate::db::scoped(&state.pool))
+    .await?
+    else {
+        return Ok(None);
+    };
+    // Read as the owner: a notification they can no longer see says nothing.
+    let notification = crate::notifications::get_many(
+        &state.pool,
+        crate::addresses::Addresses::of(state),
+        owner,
+        &[notification_id],
+    )
+    .await?
+    .into_iter()
+    .next();
+    Ok(notification.as_ref().map(super::words_for))
 }

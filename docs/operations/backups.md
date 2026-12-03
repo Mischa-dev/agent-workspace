@@ -115,12 +115,13 @@ in the environment overrides the file.
 
 Do these once on the Red Hat host.
 
-1. **Install age.** It is in EPEL:
+1. **Install age 1.3 or later.** Backups are encrypted only to
+   post-quantum keys, which age 1.3 added. It is in EPEL:
 
    ```bash
    sudo dnf install -y https://dl.fedoraproject.org/pub/epel/epel-release-latest-9.noarch.rpm
    sudo dnf install -y age rsync
-   age --version
+   age --version   # 1.3.0 or later
    ```
 
    On RHEL proper, EPEL may also need
@@ -128,22 +129,34 @@ Do these once on the Red Hat host.
    If EPEL is not an option, install the release binary from
    `https://github.com/FiloSottile/age/releases` after checking its checksum.
 
-2. **Make two key pairs, off the host** (on the Mac: `brew install age`):
+2. **Make two post-quantum key pairs, off the host** (on the Mac:
+   `brew install age`):
 
    ```bash
-   age-keygen -o agent-workspace-backup-data.key
-   age-keygen -o agent-workspace-backup-secrets-key.key
+   age-keygen -pq -o agent-workspace-backup-data.key
+   age-keygen -pq -o agent-workspace-backup-secrets-key.key
    ```
 
-   Each command prints its public key (`age1...`). Keep both private files in
-   the password manager or offline, in different places. Do not copy either
-   private key to the host for daily use.
+   Each command prints its public key (`age1pq1...`, about 2,000
+   characters). The key is a hybrid of ML-KEM-768 and X25519: a set someone
+   copies today stays closed even after a quantum computer can break
+   X25519. The backup tools refuse any other kind of recipient (a classical
+   `age1...` key or an SSH key) unless `BACKUP_CLASSICAL_RECIPIENTS=allow`
+   is set (`--classical-recipients allow` for the server's own `backup`
+   command). Keep both private files in the password manager or offline, in
+   different places. Do not copy either private key to the host for daily
+   use.
+
+   Moving from classical keys: make the new pairs and swap the recipients
+   files. New sets use the new keys. Keep the old identities until every
+   set encrypted to them has aged out, since re-encrypting a set doesn't
+   protect a copy someone already has.
 
 3. **Write the public keys on the host:**
 
    ```bash
-   echo 'age1...data...' | sudo install -m 0600 /dev/stdin /etc/agent-workspace/backup-recipients.txt
-   echo 'age1...key...'  | sudo install -m 0600 /dev/stdin /etc/agent-workspace/backup-key-recipients.txt
+   echo 'age1pq1...data...' | sudo install -m 0600 /dev/stdin /etc/agent-workspace/backup-recipients.txt
+   echo 'age1pq1...key...'  | sudo install -m 0600 /dev/stdin /etc/agent-workspace/backup-key-recipients.txt
    ```
 
 4. **Set up the off-host targets.** Make a backup user on each target machine

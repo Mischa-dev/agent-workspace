@@ -497,7 +497,13 @@ async fn files_live_in_an_object_store() {
         .expect("location")
         .to_owned();
     assert!(location.contains("X-Amz-Signature="), "{location}");
-    let fetched = reqwest::get(&location).await.expect("presigned get");
+    let fetched = agent_workspace_tls::http_client_builder()
+        .build()
+        .expect("http client")
+        .get(&location)
+        .send()
+        .await
+        .expect("presigned get");
     assert_eq!(fetched.status(), 200);
     assert!(
         fetched.headers()["content-disposition"]
@@ -922,7 +928,9 @@ async fn op_at(setup: &Setup, path: &str, input: Value) -> (StatusCode, Value) {
 
 /// Sends bytes to a direct upload link as a client would.
 async fn put_direct(started: &Value, bytes: Vec<u8>) -> reqwest::StatusCode {
-    let mut request = reqwest::Client::new()
+    let mut request = agent_workspace_tls::http_client_builder()
+        .build()
+        .expect("http client")
         .put(
             started["url"]
                 .as_str()

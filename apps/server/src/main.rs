@@ -12,6 +12,11 @@ use uuid::Uuid;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Every TLS connection this process opens offers the post-quantum key
+    // exchange first; a policy it can't read stops it here, before anything
+    // connects.
+    agent_workspace_tls::Policy::from_env()?;
+    agent_workspace_tls::install_default();
     // Runs without the service configuration: the restore drill pipes secret
     // rows from a spare database in and gets counts back.
     if std::env::args().nth(1).as_deref() == Some("secrets-verify-export") {
@@ -26,6 +31,10 @@ async fn main() -> anyhow::Result<()> {
     // its address, so it works with nothing else configured.
     if std::env::args().nth(1).as_deref() == Some("health") {
         return health_command().await;
+    }
+    // Which key exchange outside services settle on; needs no configuration.
+    if std::env::args().nth(1).as_deref() == Some("tls-check") {
+        return tls_check_command().await;
     }
     let config = Arc::new(AppConfig::load().context("load application configuration")?);
     init_tracing(&config.log_filter)?;
@@ -755,15 +764,22 @@ async fn backup_command(config: &AppConfig) -> anyhow::Result<()> {
     use agent_workspace_server::backup;
     const USAGE: &str = "usage: backup create --to DIR [--recipient-file PATH] [--data-paths a,b] \
         | backup schedule --to DIR --at HH:MM [--keep-days N] [--recipient-file PATH] [--data-paths a,b] \
-        | backup key --to DIR --recipient-file PATH [--database-recipient-file PATH]";
+        | backup key --to DIR --recipient-file PATH [--database-recipient-file PATH] \
+        (recipients must be post-quantum, from age-keygen -pq, unless --classical-recipients allow)";
     let mut arguments = std::env::args().skip(2);
     let action = arguments.next().context(USAGE)?;
     let options = parse_options(arguments)?;
+    let classical_recipients = match options.get("classical-recipients").map(String::as_str) {
+        None | Some("refuse") => false,
+        Some("allow") => true,
+        Some(_) => bail!("--classical-recipients must be allow or refuse"),
+    };
     let create_options =
         |options: &BTreeMap<String, String>| -> anyhow::Result<backup::CreateOptions> {
             Ok(backup::CreateOptions {
                 to: required_option(options, "to")?.into(),
                 recipients: options.get("recipient-file").map(Into::into),
+                classical_recipients,
                 data_paths: options.get("data-paths").map_or_else(
                     || {
                         backup::DEFAULT_DATA_PATHS
@@ -784,14 +800,24 @@ async fn backup_command(config: &AppConfig) -> anyhow::Result<()> {
         };
     match action.as_str() {
         "create" => {
-            reject_unknown_options(&options, &["to", "recipient-file", "data-paths"])?;
+            reject_unknown_options(
+                &options,
+                &["to", "recipient-file", "data-paths", "classical-recipients"],
+            )?;
             let set = backup::create(config, &create_options(&options)?).await?;
             println!("{}", serde_json::to_string_pretty(&set)?);
         }
         "schedule" => {
             reject_unknown_options(
                 &options,
-                &["to", "at", "keep-days", "recipient-file", "data-paths"],
+                &[
+                    "to",
+                    "at",
+                    "keep-days",
+                    "recipient-file",
+                    "data-paths",
+                    "classical-recipients",
+                ],
             )?;
             let at = chrono::NaiveTime::parse_from_str(required_option(&options, "at")?, "%H:%M")
                 .context("--at must be HH:MM (UTC)")?;
@@ -803,7 +829,12 @@ async fn backup_command(config: &AppConfig) -> anyhow::Result<()> {
         "key" => {
             reject_unknown_options(
                 &options,
-                &["to", "recipient-file", "database-recipient-file"],
+                &[
+                    "to",
+                    "recipient-file",
+                    "database-recipient-file",
+                    "classical-recipients",
+                ],
             )?;
             let path = backup::key(
                 config,
@@ -812,6 +843,7 @@ async fn backup_command(config: &AppConfig) -> anyhow::Result<()> {
                 options
                     .get("database-recipient-file")
                     .map(std::path::Path::new),
+                classical_recipients,
             )?;
             println!("{}", path.display());
         }
@@ -1011,6 +1043,52 @@ async fn while_starting<T>(
 /// `agent-workspace-server health`: exits 0 when the server on
 /// `AGENT_WORKSPACE_SERVER_ADDR` (on this machine) answers `/health/ready`
 /// with 200. A plain request on loopback, for container health checks.
+/// `tls-check HOST[:PORT]…`: connects to each (port 443 unless given),
+/// finishes the TLS handshake the server's own clients would, and prints
+/// the version and key exchange it settled on. Sends no request. Fails if
+/// any address can't be reached, or under `AGENT_WORKSPACE_TLS_POST_QUANTUM=
+/// require` if any settled on a classical key exchange.
+async fn tls_check_command() -> anyhow::Result<()> {
+    let addresses = std::env::args().skip(2).collect::<Vec<_>>();
+    if addresses.is_empty() {
+        bail!("usage: tls-check HOST[:PORT]...");
+    }
+    let mut failed = false;
+    for address in &addresses {
+        let (host, port) = match address.rsplit_once(':') {
+            Some((host, port)) => (host, port.parse::<u16>().context("invalid port")?),
+            None => (address.as_str(), 443),
+        };
+        match agent_workspace_tls::probe(
+            host,
+            port,
+            agent_workspace_tls::client_config(),
+            std::time::Duration::from_secs(10),
+        )
+        .await
+        {
+            Ok(negotiated) => println!(
+                "{host}:{port}  {:?}  {}  {}",
+                negotiated.version,
+                negotiated.key_exchange_name(),
+                if negotiated.post_quantum() {
+                    "post-quantum"
+                } else {
+                    "CLASSICAL"
+                }
+            ),
+            Err(error) => {
+                failed = true;
+                println!("{host}:{port}  failed: {error}");
+            }
+        }
+    }
+    if failed {
+        bail!("some addresses couldn't be checked");
+    }
+    Ok(())
+}
+
 async fn health_command() -> anyhow::Result<()> {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

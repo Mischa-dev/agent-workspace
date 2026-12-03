@@ -182,7 +182,7 @@ pub fn pinned_client(
     timeouts: Timeouts,
     user_agent: Option<&'static str>,
 ) -> Result<reqwest::Client, reqwest::Error> {
-    let mut builder = reqwest::Client::builder()
+    let mut builder = agent_workspace_tls::http_client_builder()
         .connect_timeout(timeouts.connect)
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy();
@@ -217,7 +217,7 @@ pub async fn client_for(
 /// workspace can set: the built-in host program reaching its own server to
 /// enrol. Follows no redirect, so the enrolment code goes only there.
 pub fn operator_client(timeouts: Timeouts) -> Result<reqwest::Client, reqwest::Error> {
-    let mut builder = reqwest::Client::builder()
+    let mut builder = agent_workspace_tls::http_client_builder()
         .connect_timeout(timeouts.connect)
         .redirect(reqwest::redirect::Policy::none());
     if let Some(total) = timeouts.total {
@@ -772,10 +772,12 @@ mod tests {
             ),
         ];
         const BUILDERS: &[&str] = &[
+            "http_client_builder(",
             "Client::builder(",
             "ClientBuilder::new(",
             "reqwest::Client::new(",
             "reqwest::Client::default(",
+            "reqwest::get(",
         ];
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut folders = vec![root.clone()];

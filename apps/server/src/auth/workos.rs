@@ -260,7 +260,7 @@ struct SessionClaims {
     sid: String,
 }
 fn client() -> Result<reqwest::Client, AppError> {
-    reqwest::Client::builder()
+    agent_workspace_tls::http_client_builder()
         .timeout(std::time::Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .build()
