@@ -5,7 +5,7 @@
 use std::{sync::Arc, time::Duration};
 
 use agent_workspace_tls::{
-    POST_QUANTUM_GROUP, Policy, client_config_with, http_client_builder_with, probe,
+    POST_QUANTUM_GROUP, Policy, client_config_with, http_client_builder_with, probe, probe_postgres,
 };
 use rustls::{
     NamedGroup, RootCertStore, ServerConfig,
@@ -27,9 +27,9 @@ struct Server {
     groups: mpsc::UnboundedReceiver<Option<NamedGroup>>,
 }
 
-/// A TLS server on localhost speaking only `group`, answering any request
-/// with `200 OK`.
-async fn server(group: NamedGroup) -> Server {
+/// A self-signed certificate for localhost, a TLS acceptor speaking only
+/// `group` with it, and roots that trust it.
+fn acceptor(group: NamedGroup) -> (tokio_rustls::TlsAcceptor, RootCertStore) {
     let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])
         .expect("self-signed certificate");
     let certificate = CertificateDer::from(certified.cert.der().to_vec());
@@ -50,7 +50,13 @@ async fn server(group: NamedGroup) -> Server {
         .with_no_client_auth()
         .with_single_cert(vec![certificate], key)
         .expect("server config");
-    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    (tokio_rustls::TlsAcceptor::from(Arc::new(config)), roots)
+}
+
+/// A TLS server on localhost speaking only `group`, answering any request
+/// with `200 OK`.
+async fn server(group: NamedGroup) -> Server {
+    let (acceptor, roots) = acceptor(group);
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let port = listener.local_addr().expect("address").port();
     let (sender, groups) = mpsc::unbounded_channel();
@@ -155,4 +161,69 @@ async fn a_certificate_from_outside_the_roots_is_refused() {
     )
     .await;
     assert!(refused.is_err(), "certificates are still checked");
+}
+
+/// A PostgreSQL server's opening on localhost: it answers the `SSLRequest`
+/// with `S` and a TLS handshake speaking only `group`, or with `N` (no TLS)
+/// when there is none. Returns its port.
+async fn postgres(group: Option<NamedGroup>) -> u16 {
+    let acceptor = group.map(|group| acceptor(group).0);
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let port = listener.local_addr().expect("address").port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let acceptor = acceptor.clone();
+            tokio::spawn(async move {
+                let mut request = [0_u8; 8];
+                if stream.read_exact(&mut request).await.is_err()
+                    || request != [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f]
+                {
+                    return;
+                }
+                let Some(acceptor) = acceptor else {
+                    let _ = stream.write_all(b"N").await;
+                    return;
+                };
+                if stream.write_all(b"S").await.is_ok() {
+                    let _ = acceptor.accept(stream).await;
+                }
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn a_database_is_asked_which_key_exchange_it_takes() {
+    let port = postgres(Some(POST_QUANTUM_GROUP)).await;
+    let negotiated = probe_postgres("localhost", port, Policy::Require, WAIT)
+        .await
+        .expect("handshake")
+        .expect("the server takes TLS");
+    assert!(negotiated.post_quantum(), "{negotiated:?}");
+
+    let port = postgres(Some(NamedGroup::X25519)).await;
+    let negotiated = probe_postgres("localhost", port, Policy::Prefer, WAIT)
+        .await
+        .expect("handshake")
+        .expect("the server takes TLS");
+    assert_eq!(negotiated.key_exchange, Some(NamedGroup::X25519));
+    assert!(
+        probe_postgres("localhost", port, Policy::Require, WAIT)
+            .await
+            .is_err(),
+        "required, a classical database is refused"
+    );
+
+    let port = postgres(None).await;
+    assert_eq!(
+        probe_postgres("localhost", port, Policy::Require, WAIT)
+            .await
+            .expect("an answer"),
+        None,
+        "a database without TLS says so"
+    );
 }

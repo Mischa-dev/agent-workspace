@@ -108,7 +108,7 @@ async function act(data, action, reply) {
   const url = data.url || '/w/-/home'
   let message = null
   try {
-    const response = await fetch('/api/v1/notification-actions', {
+    const response = await fetch(await apiUrl('/api/v1/notification-actions'), {
       method: 'POST',
       credentials: 'omit',
       headers: { accept: 'application/json', 'content-type': 'application/json' },
@@ -173,13 +173,34 @@ function setBadge(count) {
   return Promise.resolve(done).catch(() => undefined)
 }
 
-function sendReceipt(receipt, kind) {
-  return fetch('/api/v1/push-receipts', {
+async function sendReceipt(receipt, kind) {
+  return fetch(await apiUrl('/api/v1/push-receipts'), {
     method: 'POST',
     credentials: 'omit',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ receipt, event: kind }),
   }).catch(() => undefined)
+}
+
+// Where the API answers: the app's own origin, or the apiOrigin a static
+// host's /client-config names (docs/self-host/static-web-app.md), read from
+// the copy cached with the shell, or fetched when there is none.
+async function apiUrl(path) {
+  let configuration = null
+  try {
+    const cached = await caches.match(CONFIG_URL, { cacheName: SHELL_CACHE })
+    const response = cached || (await fetch(CONFIG_URL, { credentials: 'omit', signal: AbortSignal.timeout(2000) }))
+    if (response.ok) configuration = JSON.parse(await response.text())
+  } catch {
+    // No configuration (offline, or a static host without one): the app's own origin.
+  }
+  try {
+    const origin = new URL(configuration && configuration.apiOrigin)
+    if (origin.protocol === 'https:' || origin.protocol === 'http:') return new URL(path, origin.origin).href
+  } catch {
+    // Not an address.
+  }
+  return new URL(path, self.location.origin).href
 }
 
 // How long a push waits for its words before showing a plain notification.
@@ -190,7 +211,7 @@ async function pushWords(receipt) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), WORDS_WAIT_MS)
   try {
-    const response = await fetch('/api/v1/push-receipts', {
+    const response = await fetch(await apiUrl('/api/v1/push-receipts'), {
       method: 'POST',
       credentials: 'omit',
       headers: { 'content-type': 'application/json' },

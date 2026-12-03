@@ -175,8 +175,15 @@ where
     F: AsyncFnOnce() -> Result<(), String>,
 {
     let mut report = Report::default();
+    let http = match agent_workspace_tls::http_client_builder().build() {
+        Ok(http) => http,
+        Err(error) => {
+            report.record("http client", false, error.to_string());
+            return report;
+        }
+    };
     let server = Server {
-        http: Client::new(),
+        http,
         origin: origin.trim_end_matches('/').to_owned(),
         token: token.to_owned(),
     };

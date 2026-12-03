@@ -21,9 +21,18 @@
 use std::{sync::Arc, time::Duration};
 
 use rustls::{
-    ClientConfig, NamedGroup, ProtocolVersion, RootCertStore,
-    crypto::{CryptoProvider, aws_lc_rs},
-    pki_types::ServerName,
+    ClientConfig, DigitallySignedStruct, NamedGroup, ProtocolVersion, RootCertStore,
+    SignatureScheme,
+    client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier},
+    crypto::{
+        CryptoProvider, WebPkiSupportedAlgorithms, aws_lc_rs, verify_tls12_signature,
+        verify_tls13_signature,
+    },
+    pki_types::{CertificateDer, ServerName, UnixTime},
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
 };
 
 /// The key exchange offered first.
@@ -159,6 +168,8 @@ pub enum ProbeError {
     Handshake(std::io::Error),
     #[error("timed out")]
     Timeout,
+    #[error("not a PostgreSQL server")]
+    NotPostgres,
 }
 
 /// Connects to `host:port` with `config`, finishes the handshake and says
@@ -170,19 +181,70 @@ pub async fn probe(
     timeout: Duration,
 ) -> Result<Negotiated, ProbeError> {
     let name = ServerName::try_from(host.to_owned()).map_err(|_| ProbeError::Name)?;
-    let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
-    let handshake = async {
-        let stream = tokio::net::TcpStream::connect((host, port))
+    tokio::time::timeout(timeout, async {
+        let stream = TcpStream::connect((host, port))
             .await
             .map_err(ProbeError::Connect)?;
-        connector
-            .connect(name, stream)
+        handshake(stream, name, config).await
+    })
+    .await
+    .map_err(|_| ProbeError::Timeout)?
+}
+
+/// What a PostgreSQL server settles on: `None` when it doesn't take TLS at
+/// all. Asks for TLS the way a PostgreSQL client does (an `SSLRequest`),
+/// then shakes hands offering only what `policy` allows.
+///
+/// The database driver (sqlx) builds its own TLS configuration and can't be
+/// handed this one. It offers the post-quantum hybrid first as well, but
+/// would fall back to X25519, so under [`Policy::Require`] the server asks
+/// this at start and refuses to run against a database that can't. The
+/// certificate is the driver's to check (its `sslmode`); this only asks
+/// which key exchange the server agrees to, so it accepts any certificate,
+/// while still checking that the server holds its key.
+pub async fn probe_postgres(
+    host: &str,
+    port: u16,
+    policy: Policy,
+    timeout: Duration,
+) -> Result<Option<Negotiated>, ProbeError> {
+    /// PostgreSQL's `SSLRequest`: its length, then the code 1234/5679.
+    const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
+    let name = ServerName::try_from(host.to_owned()).map_err(|_| ProbeError::Name)?;
+    tokio::time::timeout(timeout, async {
+        let mut stream = TcpStream::connect((host, port))
             .await
-            .map_err(ProbeError::Handshake)
-    };
-    let stream = tokio::time::timeout(timeout, handshake)
+            .map_err(ProbeError::Connect)?;
+        stream
+            .write_all(&SSL_REQUEST)
+            .await
+            .map_err(ProbeError::Connect)?;
+        let mut answer = [0_u8; 1];
+        stream
+            .read_exact(&mut answer)
+            .await
+            .map_err(ProbeError::Connect)?;
+        match answer[0] {
+            b'S' => handshake(stream, name, key_exchange_config(policy))
+                .await
+                .map(Some),
+            b'N' => Ok(None),
+            _ => Err(ProbeError::NotPostgres),
+        }
+    })
+    .await
+    .map_err(|_| ProbeError::Timeout)?
+}
+
+async fn handshake(
+    stream: TcpStream,
+    name: ServerName<'static>,
+    config: ClientConfig,
+) -> Result<Negotiated, ProbeError> {
+    let stream = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect(name, stream)
         .await
-        .map_err(|_| ProbeError::Timeout)??;
+        .map_err(ProbeError::Handshake)?;
     let (_, connection) = stream.get_ref();
     Ok(Negotiated {
         version: connection.protocol_version(),
@@ -190,6 +252,57 @@ pub async fn probe(
             .negotiated_key_exchange_group()
             .map(|group| group.name()),
     })
+}
+
+/// A configuration that asks only which key exchange a server agrees to:
+/// any certificate, but the handshake's signature must still verify.
+fn key_exchange_config(policy: Policy) -> ClientConfig {
+    let provider = Arc::new(provider_for(policy));
+    let verifier = Arc::new(AnyCertificate(provider.signature_verification_algorithms));
+    ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|_| unreachable!("the default protocol versions are supported"))
+        .dangerous()
+        .with_custom_certificate_verifier(verifier)
+        .with_no_client_auth()
+}
+
+#[derive(Debug)]
+struct AnyCertificate(WebPkiSupportedAlgorithms);
+
+impl ServerCertVerifier for AnyCertificate {
+    fn verify_server_cert(
+        &self,
+        _end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        Ok(ServerCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls12_signature(message, certificate, signature, &self.0)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        certificate: &CertificateDer<'_>,
+        signature: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        verify_tls13_signature(message, certificate, signature, &self.0)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.0.supported_schemes()
+    }
 }
 
 #[cfg(test)]
