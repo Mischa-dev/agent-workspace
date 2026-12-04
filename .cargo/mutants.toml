@@ -1,0 +1,22 @@
+# Mutation testing for the kernel crate (tools/ci/mutants.sh; weekly in CI).
+#
+# cargo-mutants changes the kernel's code one small piece at a time (an
+# operator, a returned value, a branch) and runs its tests against each
+# change. A change no test notices is a rule nothing checks: the report
+# lists it as "missed", and the run fails.
+#
+# The proofs are not run for each mutant (a proof run takes minutes), so a
+# rule held only by a proof would show as missed: give it a test or a
+# property too.
+
+# The proofs are compiled by the Kani verifier alone, and the models are
+# tests, not code under test.
+exclude_globs = [
+  "crates/kernel/src/proofs.rs",
+  "crates/kernel/src/**/model.rs",
+]
+
+# A mutant that makes a model explore forever is caught by this, not by
+# waiting an hour.
+timeout_multiplier = 3.0
+minimum_test_timeout = 60
