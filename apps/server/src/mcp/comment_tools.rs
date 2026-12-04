@@ -87,7 +87,7 @@ async fn task_in_scope(
     let found = match parse_id(reference) {
         Some(id) => {
             sqlx::query_scalar::<_, Uuid>(
-                "SELECT id FROM work_items WHERE id = $1 AND project_id = $2",
+                "SELECT id FROM task_rows WHERE id = $1 AND project_id = $2",
             )
             .bind(id)
             .bind(principal.project_id)

@@ -241,7 +241,7 @@ pub(crate) async fn usage_batch_launch(
                     };
                     let Some(project_id) = sqlx::query_scalar::<_, Uuid>(
                         r#"
-                        SELECT project_id FROM work_items
+                        SELECT project_id FROM task_rows
                         WHERE id = $1 AND actor_can_access_project($2, $3, project_id)
                         "#,
                     )

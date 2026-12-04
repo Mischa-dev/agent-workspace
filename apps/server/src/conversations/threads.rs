@@ -351,7 +351,7 @@ pub(crate) async fn create(
     if let Some(work_item_id) = spec.link_task {
         // A thread is linked to a task of its own project.
         let in_space = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS (SELECT 1 FROM work_items WHERE id = $1 AND project_id = $2)",
+            "SELECT EXISTS (SELECT 1 FROM task_rows WHERE id = $1 AND project_id = $2)",
         )
         .bind(work_item_id)
         .bind(parent.project_id)

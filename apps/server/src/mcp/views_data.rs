@@ -880,7 +880,7 @@ pub(crate) async fn task_from_template(
                 // Only while the task is still here, where the caller was
                 // just checked: it may have moved or gone since.
                 let here = sqlx::query_scalar::<_, bool>(
-                    "SELECT EXISTS (SELECT 1 FROM work_items WHERE id = $1 AND project_id = $2)",
+                    "SELECT EXISTS (SELECT 1 FROM task_rows WHERE id = $1 AND project_id = $2)",
                 )
                 .bind(task_id)
                 .bind(project_id)

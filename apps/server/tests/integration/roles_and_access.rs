@@ -5629,7 +5629,7 @@ async fn notified_of(setup: &Setup, actor: Uuid, text: &str) -> i64 {
 
 /// A task's current version.
 async fn task_version(setup: &Setup, project: Uuid, task: Uuid) -> i64 {
-    sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE project_id = $1 AND id = $2")
+    sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE project_id = $1 AND id = $2")
         .bind(project)
         .bind(task)
         .fetch_one(&setup.pool)

@@ -2686,7 +2686,7 @@ pub fn sort_keys(field: &FieldDefinition, column: &str, project: &str) -> Vec<So
             ),
             _ => key(
                 format!(
-                    "COALESCE((SELECT sort_task.number FROM work_items sort_task \
+                    "COALESCE((SELECT sort_task.number FROM task_rows sort_task \
                      WHERE sort_task.project_id = {project} AND {}), 0)",
                     matches("sort_task.id")
                 ),
@@ -4306,7 +4306,7 @@ mod tests {
             op: FieldOp::Is,
             values: vec![" 0012 ".to_owned()],
         };
-        let mut builder = QueryBuilder::<Postgres>::new("SELECT 1 FROM work_items item WHERE true");
+        let mut builder = QueryBuilder::<Postgres>::new("SELECT 1 FROM task_rows item WHERE true");
         push_clause(&mut builder, "item.field_values", &clause);
         let sql = builder.sql();
         let stored = format!("(item.field_values -> '{}')", clause.field);

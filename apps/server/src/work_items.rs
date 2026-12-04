@@ -1784,7 +1784,7 @@ pub(crate) async fn notify_files_changed(
 ) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(pool).await?;
     let version = sqlx::query_scalar::<_, i64>(
-        "SELECT version FROM work_items WHERE project_id = $1 AND id = $2",
+        "SELECT version FROM task_rows WHERE project_id = $1 AND id = $2",
     )
     .bind(project_id)
     .bind(work_item_id)
@@ -1820,7 +1820,7 @@ pub(crate) async fn authorize_task_view(
         Some(work_item_id),
     )?;
     let exists = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM work_items WHERE project_id = $1 AND id = $2)",
+        "SELECT EXISTS (SELECT 1 FROM task_rows WHERE project_id = $1 AND id = $2)",
     )
     .bind(project_id)
     .bind(work_item_id)
@@ -1948,18 +1948,12 @@ async fn advance_work_item_version(
     work_item_id: Uuid,
     expected_version: i64,
 ) -> Result<i64, AppError> {
-    sqlx::query_scalar(
-        r#"
-        UPDATE work_items
-        SET version = version + 1, updated_at = now()
-        WHERE project_id = $1 AND id = $2 AND version = $3
-        RETURNING version
-        "#,
+    crate::task_records::advance(
+        transaction,
+        project_id,
+        work_item_id,
+        Some(expected_version),
     )
-    .bind(project_id)
-    .bind(work_item_id)
-    .bind(expected_version)
-    .fetch_optional(&mut **transaction)
     .await?
     .ok_or(AppError::Internal("locked Work Item lost its version"))
 }

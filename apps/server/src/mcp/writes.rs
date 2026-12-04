@@ -1408,7 +1408,7 @@ async fn update_work_item_inner(
             Some(status_id) => status_id,
             None => {
                 sqlx::query_scalar::<_, Uuid>(
-                    "SELECT status_id FROM work_items WHERE project_id = $1 AND id = $2",
+                    "SELECT status_id FROM task_rows WHERE project_id = $1 AND id = $2",
                 )
                 .bind(principal.project_id)
                 .bind(work_item_id)
@@ -2026,7 +2026,7 @@ async fn set_archived_inner(
         .ok_or(AppError::Internal("archive returned an empty conflict"))?),
         ArchiveOutcome::MovedAway { moved_to } => {
             let (number, version) = sqlx::query_as::<_, (i64, i64)>(
-                "SELECT number, version FROM work_items WHERE project_id = $1 AND id = $2",
+                "SELECT number, version FROM task_rows WHERE project_id = $1 AND id = $2",
             )
             .bind(principal.project_id)
             .bind(work_item_id)

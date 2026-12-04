@@ -473,8 +473,8 @@ fn priority_value(task: &str) -> String {
 /// `collection_records` has, the task's built-in fields folded into
 /// `field_values` beside its own, so a record reads the same whatever
 /// collection it's in. Used to show records a page at a time (the query
-/// itself reads columns through `TasksSource`). The version is the task's,
-/// which task writes check. The last editor is the record's, the one
+/// itself reads columns through `TasksSource`). The version is the one a
+/// task and its record share. The last editor is the record's, the one
 /// filters and grouping read (AWD-180).
 pub fn source() -> String {
     format!(
@@ -490,7 +490,7 @@ pub fn source() -> String {
                           WHERE label.project_id = core.project_id AND label.work_item_id = core.id) \
            )) AS field_values, record.computed_values, \
            core.created_by_actor_id, record.updated_by_actor_id, \
-           record.archived_at, core.version, record.created_at, core.updated_at \
+           record.archived_at, record.version, record.created_at, core.updated_at \
          FROM collection_records record JOIN work_items core ON core.id = record.id)",
         priority = priority_value("core"),
     )

@@ -433,7 +433,8 @@ async fn read_back(
 ) -> Result<TriagedTask, AppError> {
     let (version, status, snoozed_until) =
         sqlx::query_as::<_, (i64, String, Option<DateTime<Utc>>)>(
-            "SELECT task.version, status.name, task.snoozed_until FROM work_items task \
+            "SELECT record.version, status.name, task.snoozed_until FROM work_items task \
+         JOIN collection_records record ON record.id = task.id \
          JOIN work_item_statuses status \
            ON status.project_id = task.project_id AND status.id = task.status_id \
          WHERE task.project_id = $1 AND task.id = $2",

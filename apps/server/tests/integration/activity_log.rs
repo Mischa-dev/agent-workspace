@@ -77,12 +77,11 @@ async fn the_audit_trail_names_who_how_and_for_whom_and_keeps_private_conversati
     assert_eq!(staged.rows_affected(), 1, "one task.created staged");
 
     // The owner renames it through their connected app.
-    let version =
-        sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1::uuid")
-            .bind(&task)
-            .fetch_one(pool)
-            .await
-            .expect("task version");
+    let version = sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1::uuid")
+        .bind(&task)
+        .fetch_one(pool)
+        .await
+        .expect("task version");
     let updated = tool(
         app,
         &helper.token,

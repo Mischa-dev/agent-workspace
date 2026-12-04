@@ -1831,7 +1831,7 @@ pub(crate) async fn run_now(
     }
     if let Some(work_item_id) = request.work_item_id {
         let found = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS (SELECT 1 FROM work_items WHERE project_id = $1 AND id = $2)",
+            "SELECT EXISTS (SELECT 1 FROM task_rows WHERE project_id = $1 AND id = $2)",
         )
         .bind(project_id)
         .bind(work_item_id)
@@ -1949,7 +1949,7 @@ pub(crate) async fn preview(
     }
     if let Some(work_item_id) = request.work_item_id {
         let found = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS (SELECT 1 FROM work_items WHERE project_id = $1 AND id = $2)",
+            "SELECT EXISTS (SELECT 1 FROM task_rows WHERE project_id = $1 AND id = $2)",
         )
         .bind(project_id)
         .bind(work_item_id)
@@ -3577,7 +3577,7 @@ async fn run_action(
             let mut last_error = None;
             for task in &tasks {
                 let version = sqlx::query_scalar::<_, i64>(
-                    "SELECT version FROM work_items WHERE project_id = $1 AND id = $2",
+                    "SELECT version FROM task_rows WHERE project_id = $1 AND id = $2",
                 )
                 .bind(rule.project_id)
                 .bind(task)

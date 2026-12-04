@@ -701,7 +701,7 @@ pub(super) async fn comment_content_from_text(
         return Ok(content);
     }
     let tasks = sqlx::query_as::<_, (i64, Uuid)>(
-        "SELECT number, id FROM work_items WHERE project_id = $1 AND number = ANY($2)",
+        "SELECT number, id FROM task_rows WHERE project_id = $1 AND number = ANY($2)",
     )
     .bind(project_id)
     .bind(&numbers)

@@ -285,7 +285,7 @@ impl Operation for MessageList {
                   AND ($10 OR (COALESCE(parent.subject_kind, conversation.subject_kind) = 'task'
                                OR (COALESCE(parent.subject_kind, conversation.subject_kind) = 'record'
                                    AND EXISTS (
-                                       SELECT 1 FROM work_items item
+                                       SELECT 1 FROM task_rows item
                                        WHERE item.id = COALESCE(parent.subject_id,
                                                                 conversation.subject_id))))
                               IS NOT TRUE)

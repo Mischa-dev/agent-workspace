@@ -1083,7 +1083,7 @@ async fn list_tasks(
     let mut words = Vec::new();
     if let Some((key, number)) = task_key(&query) {
         let found = sqlx::query_scalar::<_, Uuid>(
-            "SELECT item.id FROM work_items item JOIN projects project ON project.id = item.project_id \
+            "SELECT item.id FROM task_rows item JOIN projects project ON project.id = item.project_id \
              WHERE item.project_id = ANY($1) AND upper(project.project_key) = $2 AND item.number = $3",
         )
         .bind(&projects)
@@ -1595,7 +1595,7 @@ async fn resolve_among(
 ) -> Result<Option<(Uuid, Uuid)>, AppError> {
     let reachable = |id: Uuid| {
         sqlx::query_as::<_, (Uuid, Uuid)>(
-            "SELECT id, project_id FROM work_items WHERE id = $1 AND project_id = ANY($2)",
+            "SELECT id, project_id FROM task_rows WHERE id = $1 AND project_id = ANY($2)",
         )
         .bind(id)
         .bind(projects)
@@ -2973,17 +2973,17 @@ async fn task_reorder_inner(
     let actor = command_actor(principal, project_id);
     let mut tasks = Vec::with_capacity(ids.len());
     for (id, rank) in ids.iter().zip(ranks) {
-        let version = sqlx::query_scalar::<_, i64>(
-            r#"
-            UPDATE work_items SET board_rank = $3, version = version + 1, updated_at = now()
-            WHERE project_id = $1 AND id = $2
-            RETURNING version
-            "#,
+        let version = crate::task_records::bump(&mut transaction, project_id, *id, None)
+            .await?
+            .ok_or(AppError::Internal("a placed task lost its record"))?;
+        sqlx::query(
+            "UPDATE work_items SET board_rank = $3, updated_at = now() \
+             WHERE project_id = $1 AND id = $2",
         )
         .bind(project_id)
         .bind(id)
         .bind(rank)
-        .fetch_one(&mut *transaction)
+        .execute(&mut *transaction)
         .await?;
         let position = place_of(*id);
         let payload = ChangePayload {
@@ -3372,7 +3372,7 @@ async fn task_whiteboard_link(
             linked,
         )
         .await?;
-        let version = sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1")
+        let version = sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1")
             .bind(task_id)
             .fetch_one(crate::db::scoped(&state.pool))
             .await?;

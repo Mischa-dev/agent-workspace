@@ -378,6 +378,9 @@ pub async fn replace_workflow(
     };
     // A number means points or hours by this setting, so changing it while
     // tasks carry estimates would silently change what those estimates say.
+    // Every task counts, read from the task's own row: one whose collection
+    // is switched off keeps its estimate and shows it again when switched
+    // on.
     if estimate_unit != current_unit {
         let estimated = sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM work_items WHERE project_id = $1 AND estimate IS NOT NULL",
@@ -791,10 +794,14 @@ async fn move_tasks(
         r#"
         WITH moved AS (
             UPDATE work_items
-            SET {column} = $3, version = version + 1, updated_at = now(),
+            SET {column} = $3, updated_at = now(),
                 next_timeline_sequence = next_timeline_sequence + 1
             WHERE project_id = $1 AND {column} = $2
-            RETURNING id, version, next_timeline_sequence - 1 AS sequence
+            RETURNING id, next_timeline_sequence - 1 AS sequence
+        ), versioned AS (
+            UPDATE collection_records record SET version = record.version + 1
+            FROM moved WHERE record.id = moved.id
+            RETURNING record.id, record.version
         ), activity AS (
             INSERT INTO work_item_activity (id, project_id, work_item_id, actor_id, kind, summary, payload)
             SELECT gen_random_uuid(), $1, moved.id, $4, 'work_item_updated', $5, $6
@@ -805,7 +812,7 @@ async fn move_tasks(
             SELECT $1, moved.id, moved.sequence, 'activity', activity.id
             FROM moved JOIN activity ON activity.work_item_id = moved.id
         )
-        SELECT id, version FROM moved
+        SELECT id, version FROM versioned
         "#
     ))
     .bind(actor.project_id)

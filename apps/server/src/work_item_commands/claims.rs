@@ -101,7 +101,7 @@ async fn version(
     task_id: Uuid,
 ) -> Result<i64, AppError> {
     Ok(
-        sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1")
+        sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1")
             .bind(task_id)
             .fetch_one(&mut **transaction)
             .await?,

@@ -642,7 +642,7 @@ pub async fn create_work_item_with_id(
     let board_rank = match command.board_placement {
         None => {
             sqlx::query_scalar::<_, i64>(
-                "SELECT COALESCE(max(board_rank), 0) + $3 FROM work_items WHERE project_id = $1 AND status_id = $2",
+                "SELECT COALESCE(max(board_rank), 0) + $3 FROM task_rows WHERE project_id = $1 AND status_id = $2",
             )
             .bind(actor.project_id)
             .bind(status_id)
@@ -1131,22 +1131,37 @@ pub async fn update_locked_work_item(
         },
     )
     .await?;
+    // One version for the whole change, checked against the one it was
+    // read at (the task is locked, so it holds).
+    if crate::task_records::bump(
+        transaction,
+        actor.project_id,
+        current.id,
+        Some(command.expected_version),
+    )
+    .await?
+    .is_none()
+    {
+        return Err(AppError::Internal(
+            "locked Work Item update lost its version",
+        ));
+    }
     let updated = sqlx::query(
         r#"
         UPDATE work_items
         SET description = $4, type_id = $5, status_id = $6,
-            priority = $7, assignee_actor_id = $8, parent_work_item_id = $10,
-            board_rank = $11, milestone_id = $12, start_date = $13, due_date = $14,
-            estimate = $15, delegate_actor_id = $17, cycle_id = $18,
-            blocked_reason = $16,
-            blocked_at = CASE WHEN $16::text IS NULL THEN NULL
-                              WHEN blocked_reason IS NOT DISTINCT FROM $16 THEN blocked_at
+            priority = $7, assignee_actor_id = $8, parent_work_item_id = $9,
+            board_rank = $10, milestone_id = $11, start_date = $12, due_date = $13,
+            estimate = $14, delegate_actor_id = $16, cycle_id = $17,
+            blocked_reason = $15,
+            blocked_at = CASE WHEN $15::text IS NULL THEN NULL
+                              WHEN blocked_reason IS NOT DISTINCT FROM $15 THEN blocked_at
                               ELSE now() END,
-            blocked_by_actor_id = CASE WHEN $16::text IS NULL THEN NULL
-                                       WHEN blocked_reason IS NOT DISTINCT FROM $16 THEN blocked_by_actor_id
+            blocked_by_actor_id = CASE WHEN $15::text IS NULL THEN NULL
+                                       WHEN blocked_reason IS NOT DISTINCT FROM $15 THEN blocked_by_actor_id
                                        ELSE $3::uuid END,
-            version = version + 1, updated_at = now()
-        WHERE project_id = $1 AND id = $2 AND version = $9
+            updated_at = now()
+        WHERE project_id = $1 AND id = $2
         "#,
     )
     .bind(actor.project_id)
@@ -1157,7 +1172,6 @@ pub async fn update_locked_work_item(
     .bind(status_id)
     .bind(priority)
     .bind(assignee_actor_id)
-    .bind(command.expected_version)
     .bind(parent_work_item_id)
     .bind(board_rank)
     .bind(milestone_id)
@@ -1263,7 +1277,7 @@ async fn ancestor_chain(
     Ok(sqlx::query_scalar::<_, Uuid>(
         r#"
         WITH RECURSIVE chain(id, parent_id, depth) AS (
-            SELECT id, parent_work_item_id, 1 FROM work_items
+            SELECT id, parent_work_item_id, 1 FROM task_rows
             WHERE project_id = $1 AND id = $2
             UNION ALL
             SELECT item.id, item.parent_work_item_id, chain.depth + 1
@@ -1301,7 +1315,7 @@ async fn levels_below(
     let depth = sqlx::query_scalar::<_, i32>(
         r#"
         WITH RECURSIVE tree(id, depth) AS (
-            SELECT id, 0 FROM work_items WHERE project_id = $1 AND id = $2
+            SELECT id, 0 FROM task_rows WHERE project_id = $1 AND id = $2
             UNION ALL
             SELECT child.id, tree.depth + 1
             FROM task_rows child JOIN tree ON child.parent_work_item_id = tree.id
@@ -1411,8 +1425,7 @@ pub async fn set_archived(
     {
         return Ok(ArchiveOutcome::MovedAway { moved_to });
     }
-    // Archive state is the record's (crate::task_records); the version is
-    // the task's.
+    // Archive state is the record's (crate::task_records).
     if !crate::task_records::write_shared(
         transaction,
         actor.project_id,
@@ -2751,7 +2764,7 @@ async fn task_collection(
     work_item_id: Uuid,
 ) -> Result<Option<Uuid>, AppError> {
     Ok(
-        sqlx::query_scalar::<_, Option<Uuid>>("SELECT collection_id FROM work_items WHERE id = $1")
+        sqlx::query_scalar::<_, Option<Uuid>>("SELECT collection_id FROM task_rows WHERE id = $1")
             .bind(work_item_id)
             .fetch_optional(&mut **transaction)
             .await?
@@ -2955,19 +2968,30 @@ async fn write_snoozes(
         None => (None, None, None),
     };
     Ok(sqlx::query_as::<_, (Uuid, Uuid, Option<Uuid>, i64)>(
-        "UPDATE work_items task SET snoozed_until = $4, \
-           triaged_at = CASE WHEN $5::uuid IS NULL THEN task.triaged_at ELSE now() END, \
-           triaged_by_actor_id = COALESCE($5, task.triaged_by_actor_id), \
-           version = task.version + \
-             CASE WHEN $5::uuid IS NULL OR $4::timestamptz IS NOT NULL THEN 1 ELSE 0 END, \
-           updated_at = CASE WHEN $5::uuid IS NULL OR $4::timestamptz IS NOT NULL \
-             THEN now() ELSE task.updated_at END \
-         FROM (SELECT id FROM work_items \
-               WHERE CASE WHEN $2::uuid IS NULL THEN snoozed_until <= now() \
-                          ELSE project_id = $1 AND id = $2 END \
-               ORDER BY snoozed_until, id LIMIT $3 FOR UPDATE SKIP LOCKED) chosen \
-         WHERE task.id = chosen.id \
-         RETURNING task.id, task.project_id, task.triaged_by_actor_id, task.version",
+        "WITH written AS ( \
+           UPDATE work_items task SET snoozed_until = $4, \
+             triaged_at = CASE WHEN $5::uuid IS NULL THEN task.triaged_at ELSE now() END, \
+             triaged_by_actor_id = COALESCE($5, task.triaged_by_actor_id), \
+             updated_at = CASE WHEN $5::uuid IS NULL OR $4::timestamptz IS NOT NULL \
+               THEN now() ELSE task.updated_at END \
+           FROM (SELECT id FROM work_items \
+                 WHERE CASE WHEN $2::uuid IS NULL THEN snoozed_until <= now() \
+                            ELSE project_id = $1 AND id = $2 END \
+                 ORDER BY snoozed_until, id LIMIT $3 FOR UPDATE SKIP LOCKED) chosen \
+           WHERE task.id = chosen.id \
+           RETURNING task.id, task.project_id, task.triaged_by_actor_id \
+         ), versioned AS ( \
+           UPDATE collection_records record SET version = record.version + 1 \
+           FROM written \
+           WHERE record.id = written.id \
+             AND ($5::uuid IS NULL OR $4::timestamptz IS NOT NULL) \
+           RETURNING record.id, record.version \
+         ) \
+         SELECT written.id, written.project_id, written.triaged_by_actor_id, \
+                COALESCE(versioned.version, record.version) \
+         FROM written \
+         JOIN collection_records record ON record.id = written.id \
+         LEFT JOIN versioned ON versioned.id = written.id",
     )
     .bind(project_id)
     .bind(task_id)
@@ -3113,15 +3137,9 @@ pub async fn advance_version(
     work_item_id: Uuid,
     expected: i64,
 ) -> Result<i64, AppError> {
-    sqlx::query_scalar(
-        "UPDATE work_items SET version = version + 1, updated_at = now() WHERE project_id = $1 AND id = $2 AND version = $3 RETURNING version",
-    )
-    .bind(project_id)
-    .bind(work_item_id)
-    .bind(expected)
-    .fetch_optional(&mut **transaction)
-    .await?
-    .ok_or(AppError::Internal("locked Work Item version changed"))
+    crate::task_records::advance(transaction, project_id, work_item_id, Some(expected))
+        .await?
+        .ok_or(AppError::Internal("locked Work Item version changed"))
 }
 
 /// Records a change: its activity, the event, a note for an assigned

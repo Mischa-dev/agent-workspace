@@ -305,6 +305,22 @@ async fn an_import_resumes_copies_and_refuses_what_it_must() {
         &archive,
         &older,
         |name, bytes| {
+            // An archive from before a task's version was its record's
+            // (AWD-244) carries the task's own: here, far ahead of its
+            // record's.
+            if name.ends_with("/work_items.jsonl") {
+                let text = String::from_utf8(bytes).expect("text");
+                let lines = text
+                    .lines()
+                    .map(|line| {
+                        let mut row = serde_json::from_str::<Value>(line).expect("a task line");
+                        row["data"]["version"] = json!(41);
+                        format!("{row}\n")
+                    })
+                    .collect::<String>();
+                assert!(!lines.is_empty(), "the archive has tasks");
+                return Some((name.to_owned(), lines.into_bytes()));
+            }
             if !name.contains("collection_record") {
                 return Some((name.to_owned(), bytes));
             }
@@ -352,6 +368,24 @@ async fn an_import_resumes_copies_and_refuses_what_it_must() {
     .await
     .expect("pages without records");
     assert_eq!(without, 0, "every page has its record");
+    let behind = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM task_rows task JOIN projects space ON space.id = task.project_id \
+         WHERE space.organization_id = $1 AND task.version <> 41",
+    )
+    .bind(backfilled.workspace_id)
+    .fetch_one(pool)
+    .await
+    .expect("task versions");
+    assert_eq!(behind, 0, "an older archive's task keeps its version");
+    let tasks = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM task_rows task JOIN projects space ON space.id = task.project_id \
+         WHERE space.organization_id = $1",
+    )
+    .bind(backfilled.workspace_id)
+    .fetch_one(pool)
+    .await
+    .expect("tasks");
+    assert!(tasks > 0, "the older archive brought its tasks");
 
     // Every reference points into the copy, text included.
     let copied_task = sqlx::query_scalar::<_, Uuid>(

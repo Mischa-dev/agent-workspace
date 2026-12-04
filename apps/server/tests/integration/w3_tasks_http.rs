@@ -1439,7 +1439,7 @@ async fn every_status_change_says_what_changed() {
     };
     pump().await;
     let version = |task: Uuid| async move {
-        sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1")
+        sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1")
             .bind(task)
             .fetch_one(pool)
             .await

@@ -172,7 +172,7 @@ async fn a_cycle_closes_rolls_unfinished_work_over_and_counts_its_days() {
 
     // An ended cycle takes no more tasks.
     let version = sqlx::query_scalar::<_, i64>(
-        "SELECT task.version FROM work_items task JOIN projects project \
+        "SELECT task.version FROM task_rows task JOIN projects project \
          ON project.id = task.project_id WHERE project.project_key || '-' || task.number = $1",
     )
     .bind(&keys[3])

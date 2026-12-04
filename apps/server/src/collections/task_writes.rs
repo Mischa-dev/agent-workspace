@@ -477,7 +477,7 @@ async fn update(
     };
     // Only the collection's own tasks.
     let task_id = sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM work_items WHERE project_id = $1 \
+        "SELECT id FROM task_rows WHERE project_id = $1 \
            AND (id = $2 OR ($2 IS NULL AND number = $3)) \
            AND collection_id IS NOT DISTINCT FROM $4",
     )

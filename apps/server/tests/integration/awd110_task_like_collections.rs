@@ -371,6 +371,12 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     assert_eq!(released["outcome"], "ok", "{released}");
 
     // Switched off, its tasks are hidden and its records are plain records.
+    let as_task = sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1")
+        .bind(crash)
+        .fetch_one(pool)
+        .await
+        .expect("version as a task");
+    assert!(as_task > 1, "the task changed since its record was made");
     let off = call(
         "collection_update",
         json!({"spaceId": "WORK", "collection": "Bugs", "actsLikeTask": false}),
@@ -393,12 +399,82 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
             .all(|task| task["title"] != "Crash on save"),
         "{all}"
     );
+    // Put away means put away: not by id or by key either, until the
+    // switch brings it back.
+    for task in [crash.to_string(), format!("WORK-{crash_number}")] {
+        let opened = call("task_get", json!({"taskId": task})).await;
+        assert_eq!(opened["outcome"], "not_found", "{opened}");
+        let said = call(
+            "task_comment_create",
+            json!({"taskId": task, "text": "Still here?", "clientRequestId": format!("off-{task}")}),
+        )
+        .await;
+        assert_eq!(said["outcome"], "not_found", "{said}");
+    }
+    // A put-away task keeps its estimate, so it still holds the space's
+    // estimate unit: the number comes back when the switch does, and must
+    // mean what it meant.
+    sqlx::query("UPDATE work_items SET estimate = NULL WHERE project_id = $1::uuid")
+        .bind(&work)
+        .execute(pool)
+        .await
+        .expect("no estimates");
+    sqlx::query("UPDATE work_items SET estimate = 8 WHERE id = $1")
+        .bind(crash)
+        .execute(pool)
+        .await
+        .expect("the hidden task's estimate");
+    let workflow = call("workflow_get", json!({"spaceId": "WORK"})).await;
+    assert_eq!(workflow["outcome"], "ok", "{workflow}");
+    let unit = workflow["value"]["estimateUnit"].as_str().expect("unit");
+    let other = if unit == "points" { "hours" } else { "points" };
+    let listed = |field: &str, keys: &[&str]| {
+        workflow["value"][field]
+            .as_array()
+            .expect("list")
+            .iter()
+            .map(|row| {
+                keys.iter()
+                    .map(|key| ((*key).to_owned(), row[*key].clone()))
+                    .collect::<serde_json::Map<_, _>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let changed = call(
+        "workflow_update",
+        json!({
+            "spaceId": "WORK", "expectedVersion": workflow["value"]["version"],
+            "statuses": listed("statuses", &["id", "name", "category", "isDefault"]),
+            "types": listed("types", &["id", "name", "isDefault"]),
+            "estimateUnit": other,
+        }),
+    )
+    .await;
+    assert_eq!(changed["outcome"], "invalid_request", "{changed}");
+    assert!(changed.to_string().contains("estimateUnit"), "{changed}");
+    sqlx::query("UPDATE work_items SET estimate = NULL WHERE id = $1")
+        .bind(crash)
+        .execute(pool)
+        .await
+        .expect("clear the estimate");
+
     let version =
         sqlx::query_scalar::<_, i64>("SELECT version FROM collection_records WHERE id = $1")
             .bind(crash)
             .fetch_one(pool)
             .await
             .expect("version");
+    // One counter (AWD-244): the record carries on from the task's version,
+    // so a version read before the switch still means what it meant.
+    assert_eq!(version, as_task);
+    let stale = call(
+        "record_update_many",
+        json!({"spaceId": "WORK", "collection": "Bugs", "clientRequestId": "bugs-off-0",
+               "records": [{"record": crash.to_string(), "title": "From an old read",
+                            "expectedVersion": version - 1}]}),
+    )
+    .await;
+    assert_ne!(stale["outcome"], "ok", "{stale}");
     let renamed = call(
         "record_update_many",
         json!({"spaceId": "WORK", "collection": "Bugs", "clientRequestId": "bugs-off-1",
@@ -418,6 +494,16 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
     .await;
     assert_eq!(on["outcome"], "ok", "{on}");
     assert_eq!(key_of(crash).await, crash_number);
+    let back_as_task = sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1")
+        .bind(crash)
+        .fetch_one(pool)
+        .await
+        .expect("version as a task again");
+    assert_eq!(
+        back_as_task,
+        version + 1,
+        "the rename while off counted once"
+    );
     let back = sqlx::query_as::<_, (String, i64)>(
         "SELECT title, number FROM task_rows WHERE collection_id = $1 ORDER BY number",
     )

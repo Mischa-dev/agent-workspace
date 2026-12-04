@@ -131,12 +131,11 @@ async fn task_changed(
     transaction: &mut Transaction<'_, Postgres>,
     work_item_id: Uuid,
 ) -> Result<(), AppError> {
-    let Some((project_id, version)) = sqlx::query_as::<_, (Uuid, i64)>(
-        "SELECT project_id, version FROM work_items WHERE id = $1",
-    )
-    .bind(work_item_id)
-    .fetch_optional(&mut **transaction)
-    .await?
+    let Some((project_id, version)) =
+        sqlx::query_as::<_, (Uuid, i64)>("SELECT project_id, version FROM task_rows WHERE id = $1")
+            .bind(work_item_id)
+            .fetch_optional(&mut **transaction)
+            .await?
     else {
         return Ok(());
     };
