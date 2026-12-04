@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::{
     Idempotency, OpKind, Operation, Perm,
-    dispatch::{Answer, DispatchRequest},
+    dispatch::{Answer, DispatchRequest, Shaped},
 };
 use crate::AppState;
 
@@ -263,10 +263,22 @@ pub fn entry<O: Operation>() -> OpEntry {
             requires: O::REQUIRES,
             output_schema: schema_of::<O::Output>,
         },
-        call: |state, request, input| Box::pin(super::dispatch::run::<O>(state, request, input)),
+        // The pipeline is compiled once; an entry only says which shape.
+        call: |state, request, input| {
+            Box::pin(super::dispatch::run(
+                <O as Shaped>::SHAPE,
+                state,
+                request,
+                input,
+            ))
+        },
         check: |state, caller, workspace, target| {
-            Box::pin(super::dispatch::check::<O>(
-                state, caller, workspace, target,
+            Box::pin(super::dispatch::check(
+                <O as Shaped>::SHAPE,
+                state,
+                caller,
+                workspace,
+                target,
             ))
         },
     }
