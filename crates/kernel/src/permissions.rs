@@ -1163,7 +1163,7 @@ const fn same_text(left: &str, right: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Level, PERMISSIONS, Permission, PermissionSet};
+    use super::{Level, PERMISSIONS, Permission, PermissionScope, PermissionSet};
     use crate::roles::MembershipRole;
 
     /// Level implication as the catalogue defines it, one entry at a time:
@@ -1207,6 +1207,15 @@ mod tests {
             some_level_implies_another |= alone.implied() != alone;
         }
         assert!(some_level_implies_another);
+        // The table holds strictly lower levels: never the entry itself.
+        for (index, info) in PERMISSIONS.iter().enumerate() {
+            assert_eq!(
+                super::LOWER_LEVELS[index] & info.permission.bit(),
+                0,
+                "{}",
+                info.key
+            );
+        }
         // The order of the levels is the order they are declared in.
         let levels = [
             Level::See,
@@ -1222,6 +1231,54 @@ mod tests {
                 .windows(2)
                 .all(|pair| (pair[0] as u8) < (pair[1] as u8))
         );
+    }
+
+    /// Stored and shown names: `permission_catalogue` in SQL and the Roles
+    /// page read these.
+    #[test]
+    fn levels_and_scopes_have_stable_keys() {
+        assert_eq!(
+            [
+                Level::See,
+                Level::Comment,
+                Level::Suggest,
+                Level::EditOwn,
+                Level::Edit,
+                Level::Manage
+            ]
+            .map(Level::key),
+            ["see", "comment", "suggest", "edit_own", "edit", "manage"]
+        );
+        assert_eq!(
+            [
+                PermissionScope::Project,
+                PermissionScope::Workspace,
+                PermissionScope::Both
+            ]
+            .map(PermissionScope::key),
+            ["project", "workspace", "both"]
+        );
+    }
+
+    #[test]
+    fn only_seeing_is_a_see_level_or_a_capability_that_only_reads() {
+        for info in PERMISSIONS {
+            let sees_a_level = matches!(info.level, Some((_, Level::See)));
+            let reads = matches!(
+                info.permission,
+                Permission::MembersView | Permission::DirectoryView | Permission::SpacesBrowse
+            );
+            assert_eq!(
+                info.permission.only_sees(),
+                sees_a_level || reads,
+                "{}",
+                info.key
+            );
+        }
+        assert!(Permission::TasksView.only_sees());
+        assert!(Permission::MembersView.only_sees());
+        assert!(!Permission::TasksEdit.only_sees());
+        assert!(!Permission::ProjectsCreate.only_sees());
     }
 
     #[test]

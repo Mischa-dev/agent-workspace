@@ -16,6 +16,14 @@ exclude_globs = [
   "crates/kernel/src/**/model.rs",
 ]
 
+exclude_re = [
+  # Generators only the Kani verifier compiles.
+  "impl kani::Arbitrary",
+  # A loop counter that stops counting: the loop never ends, which the
+  # timeout catches and then reports as a timeout, not as caught.
+  'replace \+= with \*= in PermissionSet::implied',
+]
+
 # A mutant that makes a model explore forever is caught by this, not by
 # waiting an hour.
 timeout_multiplier = 3.0

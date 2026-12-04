@@ -164,6 +164,49 @@ mod tests {
     }
 
     #[test]
+    fn a_path_prints_its_steps_in_order_and_where_it_ends() {
+        let explored = explore(&Counters { cap: 2 }, 100);
+        let path = explored
+            .reaches(|&state| state == (1, 2))
+            .expect("a reachable state");
+        let printed = path.to_string();
+        let lines = printed.lines().collect::<Vec<_>>();
+        assert_eq!(lines.len(), 4, "{printed}");
+        assert!(lines[0].starts_with("  1. "), "{printed}");
+        assert!(lines[2].starts_with("  3. "), "{printed}");
+        assert_eq!(lines[3], "  ends in (1, 2)");
+        assert_eq!(
+            lines[..3]
+                .iter()
+                .filter(|line| line.ends_with("left"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            lines[..3]
+                .iter()
+                .filter(|line| line.ends_with("right"))
+                .count(),
+            2
+        );
+        // A failed test shows the path the same way.
+        assert_eq!(format!("{path:?}"), printed);
+    }
+
+    #[test]
+    fn nothing_found_passes() {
+        let explored = explore(&Counters { cap: 2 }, 100);
+        never(explored.breaks(|&(left, right)| left <= 2 && right <= 2));
+    }
+
+    #[test]
+    #[should_panic(expected = "reached by:\n  1. left\n  ends in (1, 0)")]
+    fn a_state_that_must_not_be_reached_fails_with_its_path() {
+        let explored = explore(&Counters { cap: 2 }, 100);
+        never(explored.reaches(|&state| state == (1, 0)));
+    }
+
+    #[test]
     #[should_panic(expected = "bound it")]
     fn a_model_that_never_stops_is_refused() {
         explore(&Counters { cap: u8::MAX }, 100);

@@ -505,6 +505,53 @@ mod tests {
     }
 
     #[test]
+    fn liveness_has_stable_names() {
+        let named = [
+            (Liveness::Ok, "ok"),
+            (Liveness::Quiet, "quiet"),
+            (Liveness::NotResponding, "not_responding"),
+        ];
+        for (liveness, name) in named {
+            assert_eq!(liveness.as_str(), name);
+            assert_eq!(Liveness::parse(name), Some(liveness));
+        }
+        assert_eq!(Liveness::parse("OK"), None);
+        assert_eq!(Liveness::parse(""), None);
+    }
+
+    #[test]
+    fn an_outcome_is_read_from_its_name_in_either_spelling() {
+        let named = [
+            ("done", Outcome::Done, RunState::Done),
+            ("failed", Outcome::Failed, RunState::Failed),
+            ("cancelled", Outcome::Cancelled, RunState::Cancelled),
+            ("canceled", Outcome::Cancelled, RunState::Cancelled),
+        ];
+        for (name, outcome, state) in named {
+            assert_eq!(Outcome::parse(name), Some(outcome));
+            assert_eq!(outcome.state(), state);
+            assert!(state.is_terminal());
+        }
+        assert_eq!(Outcome::parse("interrupted"), None);
+        assert_eq!(Outcome::parse("Done"), None);
+    }
+
+    /// Liveness applies only while the work is out with someone.
+    #[test]
+    fn only_a_run_someone_has_taken_is_expected_to_report() {
+        for state in RunState::ALL {
+            let out_with_someone = matches!(
+                state,
+                RunState::Accepted
+                    | RunState::Working
+                    | RunState::Waiting
+                    | RunState::CancelRequested
+            );
+            assert_eq!(state.expects_reports(), out_with_someone, "{state}");
+        }
+    }
+
+    #[test]
     fn silence_turns_quiet_then_not_responding() {
         assert_eq!(Liveness::after_silence(10, 60), Liveness::Ok);
         assert_eq!(Liveness::after_silence(60, 60), Liveness::Quiet);
