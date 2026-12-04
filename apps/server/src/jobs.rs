@@ -29,6 +29,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use agent_workspace_kernel::leases::{lease_still_held, renewal_patience, renewal_wait};
 use chrono::{DateTime, Utc};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -823,19 +824,6 @@ async fn execute(
     }
 }
 
-/// How long a worker waits between renewals of a lease. A sixth, as long
-/// as one renewal may take, so a renewal that fails slowly after one that
-/// succeeded slowly still leaves room for a second try before the handler
-/// has to stop (AWD-225; `jobs::model` checks the pair).
-fn renewal_wait(lease: Duration) -> Duration {
-    lease / 6
-}
-
-/// How long a worker waits for one renewal before giving it up.
-fn renewal_patience(lease: Duration) -> Duration {
-    lease / 6
-}
-
 /// Extend a lease this worker holds. `Ok(false)` means the lease is no
 /// longer this worker's.
 async fn extend_lease(pool: &PgPool, id: Uuid, token: Uuid, lease: Duration) -> Result<bool, ()> {
@@ -902,12 +890,6 @@ async fn renew_lease(
             }
         }
     }
-}
-
-/// Whether a lease last renewed `since_renewed` ago is sure to still hold
-/// through one more wait and one more renewal.
-fn lease_still_held(since_renewed: Duration, lease: Duration) -> bool {
-    since_renewed + renewal_wait(lease) + renewal_patience(lease) < lease
 }
 
 async fn finish(pool: &PgPool, job: &Job, result: Result<(), JobError>) -> Result<(), AppError> {
@@ -1080,9 +1062,6 @@ pub async fn queue_stats(pool: &PgPool) -> Result<QueueStats, AppError> {
     })
     .await
 }
-
-#[cfg(test)]
-mod model;
 
 #[cfg(test)]
 mod tests {

@@ -229,7 +229,7 @@ pub async fn issuer_may_grant(
     if MembershipRole::parse(role) == Some(MembershipRole::Admin)
         && !access::holding(connection, issuer, scope)
             .await?
-            .is_some_and(|holding| holding.tier == access::Tier::Owner)
+            .is_some_and(|holding| holding.tier() == access::Tier::Owner)
     {
         return Ok(false);
     }

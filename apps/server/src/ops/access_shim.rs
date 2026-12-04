@@ -38,7 +38,7 @@ async fn space_permissions(
     let held = crate::access::holding(connection, caller, crate::access::Scope::Space(space_id))
         .await
         .map_err(|error| OpError::logged("access", &error))?;
-    Ok(held.map(|holding| holding.permissions))
+    Ok(held.map(|holding| holding.permissions()))
 }
 
 /// What the caller holds at workspace level. The access core answers this
@@ -59,7 +59,7 @@ async fn workspace_permissions(
     )
     .await
     .map_err(|error| OpError::logged("access", &error))?;
-    Ok(held.map(|holding| holding.permissions))
+    Ok(held.map(|holding| holding.permissions()))
 }
 
 /// The workspaces a caller reaches: where they're an active member, or the

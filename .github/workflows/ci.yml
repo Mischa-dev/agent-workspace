@@ -25,6 +25,7 @@ concurrency:
 # parallel jobs, each running one part (CI_PART, see checks.sh):
 #
 #   changes ─┬─ lint (quick checks, fmt, clippy, deny)
+#            ├─ proofs (the kernel crate's proofs, tools/ci/proofs.sh)
 #            ├─ web (lint, types, tests, build, budgets)
 #            └─ rust-build ─┬─ rust-tests × 6 (one slice of the tests each)
 #                           └─ e2e × 3 (one shard of the browser tests each)
@@ -100,6 +101,25 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Checks
         run: ./tools/ci/checks.sh "${AREAS}"
+
+  # The kernel crate's proofs (crates/kernel/src/proofs.rs): the rules about
+  # permissions, holdings, decisions, receipts, leases and run states, checked
+  # by the Kani verifier for every input rather than the ones a test names.
+  # They build the kernel crate alone, so this job shares nothing with the
+  # others and needs no cache of the server's build.
+  proofs:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Proofs
+        run: tools/ci/proofs.sh
 
   web:
     needs: changes
@@ -288,7 +308,7 @@ jobs:
   # The required check. Every job above that ran must have passed; one a pull
   # request's files didn't need is skipped and counts as passing.
   ci:
-    needs: [changes, lint, web, rust-build, rust-tests, e2e]
+    needs: [changes, lint, proofs, web, rust-build, rust-tests, e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

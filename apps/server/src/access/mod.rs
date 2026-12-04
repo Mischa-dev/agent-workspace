@@ -76,73 +76,71 @@ impl From<MembershipRole> for Tier {
     }
 }
 
-/// What the caller holds in one scope after every narrowing.
+/// What the caller holds in one scope after every narrowing. Only this
+/// module makes one (`holding::load` and its siblings): the fields are
+/// read through the methods below, and can't be set or built from outside,
+/// so a decision never runs on a holding somebody assembled by hand.
 #[derive(Clone, Copy, Debug)]
 pub struct Holding {
-    pub scope: Scope,
-    pub workspace_id: Uuid,
-    pub permissions: PermissionSet,
-    pub tier: Tier,
+    pub(in crate::access) scope: Scope,
+    pub(in crate::access) workspace_id: Uuid,
+    pub(in crate::access) permissions: PermissionSet,
+    pub(in crate::access) tier: Tier,
     /// The modules on there for this caller; `None` when the space has no
     /// module set of its own.
-    pub modules: Option<ModuleSet>,
+    pub(in crate::access) modules: Option<ModuleSet>,
     /// The holding was narrowed by a delegation limit (an app acting for
     /// the account).
-    pub delegated: bool,
+    pub(in crate::access) delegated: bool,
 }
 
-/// What a call needs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Need {
-    /// The permission; `None` means "may see the target".
-    pub permission: Option<Permission>,
-    /// The module that must be on where it acts.
-    pub module: Option<&'static str>,
-    /// Whether the call changes anything.
-    pub writes: bool,
-}
+impl Holding {
+    pub const fn scope(&self) -> Scope {
+        self.scope
+    }
 
-impl Need {
-    pub const SEE: Self = Self {
-        permission: None,
-        module: None,
-        writes: false,
-    };
+    pub const fn workspace_id(&self) -> Uuid {
+        self.workspace_id
+    }
 
-    pub const fn permission(permission: Permission) -> Self {
-        Self {
-            permission: Some(permission),
-            module: None,
-            writes: false,
+    pub const fn permissions(&self) -> PermissionSet {
+        self.permissions
+    }
+
+    pub const fn tier(&self) -> Tier {
+        self.tier
+    }
+
+    pub const fn modules(&self) -> Option<ModuleSet> {
+        self.modules
+    }
+
+    pub const fn delegated(&self) -> bool {
+        self.delegated
+    }
+
+    /// What the kernel's decision reads of it.
+    fn held(&self) -> agent_workspace_kernel::decide::Held<'_> {
+        agent_workspace_kernel::decide::Held {
+            permissions: self.permissions,
+            delegated: self.delegated,
+            modules: self
+                .modules
+                .as_ref()
+                .map(|modules| modules as &dyn agent_workspace_kernel::decide::Switches),
         }
     }
+}
 
-    pub const fn maybe(permission: Option<Permission>) -> Self {
-        Self {
-            permission,
-            module: None,
-            writes: false,
-        }
-    }
-
-    #[must_use]
-    pub const fn writes(mut self) -> Self {
-        self.writes = true;
-        self
-    }
-
-    #[must_use]
-    pub const fn writing(mut self, writes: bool) -> Self {
-        self.writes = writes;
-        self
-    }
-
-    #[must_use]
-    pub const fn in_module(mut self, module: &'static str) -> Self {
-        self.module = Some(module);
-        self
+impl agent_workspace_kernel::decide::Switches for ModuleSet {
+    fn on(&self, module: &str) -> bool {
+        self.contains(module)
     }
 }
+
+pub use agent_workspace_kernel::decide::{
+    Denied, DenyReason, Grant, Need, WriteMode, level_permission,
+};
 
 /// What a call acts on.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -164,73 +162,6 @@ impl Target {
             Self::Workspace(id) => ("workspace", Some(*id)),
             Self::Space(id) => ("space", Some(*id)),
             Self::Conversation(id) => ("conversation", Some(*id)),
-        }
-    }
-}
-
-/// How a write may be applied.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WriteMode {
-    Direct,
-    /// Held as a proposal for someone who may edit (C1).
-    Propose,
-}
-
-/// Proof that a check passed.
-#[must_use]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Grant {
-    pub permission: Option<Permission>,
-    pub mode: WriteMode,
-}
-
-/// Why a permission was refused.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DenyReason {
-    Role,
-    Delegation,
-    ReadOnlyCredential,
-    CredentialCannotRead,
-}
-
-/// A refusal.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Denied {
-    /// The caller can't see the thing: answer 404.
-    NotFound,
-    /// Visible, but the role, a delegation limit or the credential leaves
-    /// this out.
-    Permission {
-        permission: Option<Permission>,
-        because: DenyReason,
-    },
-    ModuleOff {
-        module: &'static str,
-    },
-}
-
-impl Denied {
-    /// A short key for logs and records.
-    pub fn key(&self) -> &'static str {
-        match self {
-            Self::NotFound => "not_found",
-            Self::Permission {
-                because: DenyReason::Role,
-                ..
-            } => "role",
-            Self::Permission {
-                because: DenyReason::Delegation,
-                ..
-            } => "delegation",
-            Self::Permission {
-                because: DenyReason::ReadOnlyCredential,
-                ..
-            } => "read_only_credential",
-            Self::Permission {
-                because: DenyReason::CredentialCannotRead,
-                ..
-            } => "credential_cannot_read",
-            Self::ModuleOff { .. } => "module_off",
         }
     }
 }
@@ -329,19 +260,10 @@ async fn check_with(
     );
     Ok(decided)
 }
-/// The permission for `level` on things of `kind` (`"page"`), from the
-/// catalogue.
-pub fn level_permission(kind: &str, level: catalogue::Level) -> Option<Permission> {
-    catalogue::PERMISSIONS
-        .iter()
-        .find(|info| info.level == Some((kind, level)))
-        .map(|info| info.permission)
-}
-
 /// The three-way answer for a write on a kind with levels, from a holding
-/// (pure, for `write_mode` and its tests): `Direct` with the kind's edit
-/// level, or its edit-own level on the caller's own thing (`own`);
-/// `Propose` with only its suggest level; otherwise the refusal for edit.
+/// (the kernel's `decide_write_mode`): `Direct` with the kind's edit level,
+/// or its edit-own level on the caller's own thing (`own`); `Propose` with
+/// only its suggest level; otherwise the refusal for edit.
 pub fn decide_write_mode(
     held: Option<&Holding>,
     kind: &str,
@@ -349,28 +271,13 @@ pub fn decide_write_mode(
     module: Option<&'static str>,
     credential: Credential,
 ) -> Result<Grant, Denied> {
-    let need = |level| Need {
-        permission: level_permission(kind, level),
+    agent_workspace_kernel::decide::decide_write_mode(
+        held.map(Holding::held),
+        kind,
+        own,
         module,
-        writes: true,
-    };
-    let edit = decide(held, &need(catalogue::Level::Edit), credential);
-    if edit.is_ok() {
-        return edit;
-    }
-    if own {
-        let edit_own = decide(held, &need(catalogue::Level::EditOwn), credential);
-        if edit_own.is_ok() {
-            return edit_own;
-        }
-    }
-    match decide(held, &need(catalogue::Level::Suggest), credential) {
-        Ok(grant) => Ok(Grant {
-            mode: WriteMode::Propose,
-            ..grant
-        }),
-        Err(_) => edit,
-    }
+        credential,
+    )
 }
 
 /// For writes on kinds with levels (K1.12): `Direct` with edit (or

@@ -2,7 +2,7 @@
 //! request id makes: however a call is retried, its write is made once.
 //!
 //! The decision at each arrival is the server's own `standing`. The steps
-//! around it are the dispatcher's, in `ops/dispatch.rs::dispatch`: with the
+//! around it are the dispatcher's, in the server's `ops/dispatch.rs::dispatch`: with the
 //! write (`call.tx()`, where the id, the write and the answer commit
 //! together) or apart from it (`OWN_TRANSACTION`: `reserve_apart` commits,
 //! the command runs in its own transactions, then `complete` keeps its

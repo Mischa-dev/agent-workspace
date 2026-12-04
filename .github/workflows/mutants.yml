@@ -1,0 +1,42 @@
+name: Mutation testing
+
+# Weekly, and on demand: cargo-mutants changes the kernel crate's code one
+# small piece at a time and runs its tests against each change
+# (.cargo/mutants.toml, tools/ci/mutants.sh). A change no test notices fails
+# the run and is listed in the uploaded report. Too slow for every pull
+# request (half an hour), and what it finds is a missing test, not a broken
+# build, so it does not gate merges.
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutants
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      # actions/checkout v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Rust toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Mutants
+        run: tools/ci/mutants.sh
+      # actions/upload-artifact v7.0.2
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mutants-kernel
+          path: mutants.out
+          if-no-files-found: ignore
+          retention-days: 30

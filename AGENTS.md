@@ -31,6 +31,26 @@ skill that says what it covers and how to read a failure: `request-receipts`
 (how a retried call is answered) and `job-leases` (how a background job's
 lease is claimed, renewed and given up). Read it before changing that code.
 
+## The kernel crate
+
+`crates/kernel` holds the rules a mistake in would be silent and costly, as
+pure functions, and checks them four ways. Its `lib.rs` says what belongs
+there. After changing anything in it:
+
+- `cargo test -p agent-workspace-kernel`: its tests, the property tests
+  (`tests/properties.rs`, each rule against a second way of working it out)
+  and the protocol models. A few seconds; it builds without the server.
+- `tools/ci/proofs.sh`: the proofs in `src/proofs.rs`, checked by the Kani
+  verifier for every input. CI runs them as the `proofs` job. A new rule a
+  caller relies on gets a proof or a property, not only an example.
+- `tools/ci/mutants.sh --file <the file you changed>`: mutation testing,
+  which fails when a change to the code goes unnoticed by every test. CI
+  runs all of it weekly.
+
+A proof that compares text or loops over the catalogue with a symbolic
+value can take minutes; keep the symbolic part to sets, roles and flags,
+and leave names to the property tests.
+
 ## Commands
 
 - Install frontend dependencies: `corepack pnpm install`
@@ -262,7 +282,11 @@ setup.
 
 - A new write is an operation in `apps/server/src/<module>/ops.rs`; never
   a hand-written route or tool (the `add-operation` skill).
-- Keep one Rust server crate until module boundaries are proven.
+- Decisions that touch no database live in the kernel crate (`crates/kernel`:
+  permissions and roles, the access decision, what a holding is narrowed to,
+  request receipts, lease timing, run states). It depends on nothing that
+  does I/O, and the server decides none of this itself. Everything else
+  stays in one server crate until its module boundaries are proven.
 - Keep provider-specific JSON inside provider modules.
 - Resolve Actor identity server-side; clients cannot choose authorship.
 - Conversation access follows rule 7 above: `conversation_visible_to` paired

@@ -64,7 +64,7 @@ pub(crate) async fn builtin_run_record(
     let built_in = state
         .parse::<agent_workspace_server::domain::RunState>()
         .expect("a built-in run state");
-    let state = agent_workspace_server::runs::state::RunState::from_legacy(built_in, None);
+    let state = agent_workspace_server::runs::state::from_legacy(built_in, None);
     let mut connection = executor.acquire().await.expect("connection");
     sqlx::query(
         r#"
@@ -144,7 +144,7 @@ pub(crate) async fn builtin_run_moved(
     let built_in = state
         .parse::<agent_workspace_server::domain::RunState>()
         .expect("a built-in run state");
-    let state = agent_workspace_server::runs::state::RunState::from_legacy(built_in, None);
+    let state = agent_workspace_server::runs::state::from_legacy(built_in, None);
     sqlx::query(
         "UPDATE runs SET state = $2, finished_at = CASE WHEN $3 THEN now() END WHERE id = $1",
     )
