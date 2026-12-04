@@ -1469,7 +1469,7 @@ async fn more_targets(app: &axum::Router, pool: &PgPool, world: &World) -> Targe
         ok(app, browser, method, &uri, body).await;
     }
     // After the thread link, which moves the task's version on.
-    let version = version_now(pool, "work_items", world.task).await;
+    let version = version_now(pool, "task_rows", world.task).await;
     ok(
         app,
         browser,
@@ -4509,16 +4509,16 @@ fn http_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> 
             &[project(), task()],
             |values| {
                 Payload::Json(json!({
-                    "expectedVersion": version("work_items", &values[1]),
+                    "expectedVersion": version("task_rows", &values[1]),
                     "channelId": if is_a(values, &a.project) { &a.channel } else { &b.channel },
                     "prompt": "Net work",
                 }))
             },
         )
         .rejecting(vec![
-            json!({"expectedVersion": version("work_items", a.task), "channelId": b.channel, "prompt": "Net work"}),
+            json!({"expectedVersion": version("task_rows", a.task), "channelId": b.channel, "prompt": "Net work"}),
             json!({
-                "expectedVersion": version("work_items", a.task),
+                "expectedVersion": version("task_rows", a.task),
                 "channelId": a.channel,
                 "prompt": "Net work",
                 "repositoryId": b.repository,
@@ -4790,7 +4790,7 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
     let theme_document = json!({"format": 1, "light": {"base": "quiet", "tokens": {}}, "dark": {"base": "quiet-dark", "tokens": {}}});
     let soon = (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc3339();
     let far = (chrono::Utc::now() + chrono::Duration::days(30)).to_rfc3339();
-    let task_version = |task: Uuid| version("work_items", task);
+    let task_version = |task: Uuid| version("task_rows", task);
     let generation = |request: Uuid| {
         current(
             "reply_requests",

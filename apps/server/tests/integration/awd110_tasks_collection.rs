@@ -309,7 +309,7 @@ async fn a_tasks_record_changes_as_its_task() {
         .expect("id")
         .to_owned();
     let (task, version) = sqlx::query_as::<_, (uuid::Uuid, i64)>(
-        "SELECT id, version FROM work_items WHERE project_id = $1::uuid",
+        "SELECT id, version FROM task_rows WHERE project_id = $1::uuid",
     )
     .bind(&work)
     .fetch_one(pool)
@@ -398,7 +398,7 @@ async fn a_tasks_record_changes_as_its_task() {
         label("Gone").await,
     );
     let version_now = || async {
-        sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1")
+        sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1")
             .bind(task)
             .fetch_one(pool)
             .await

@@ -106,11 +106,6 @@ async fn a_pull_request_naming_a_task_key_is_suggested_on_that_task_only() {
         .execute(pool)
         .await
         .expect("archive the old idea");
-    sqlx::query("UPDATE work_items SET version = version + 1 WHERE id = $1")
-        .bind(old)
-        .execute(pool)
-        .await
-        .expect("bump the old idea");
     // Another project's task with the same number must never match.
     let beta = create_project(&setup, "BETA", "Beta").await;
     let beta_task = tool(
@@ -402,7 +397,7 @@ async fn a_suggested_pull_request_is_confirmed_or_dismissed_on_the_task() {
     assert!(listed.contains("\"suggested\":true"), "{opened}");
 
     let version = |pool: PgPool| async move {
-        sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1")
+        sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1")
             .bind(task)
             .fetch_one(&pool)
             .await

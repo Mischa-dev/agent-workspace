@@ -353,10 +353,10 @@ async fn every_kind_keeps_its_row_in_step_and_converts_once() {
         "task",
         "a record write never takes a task's row"
     );
-    // Ruling R53: a task's thing version is its public revision,
-    // `work_items.version`, never the record's own counter.
+    // A task's thing version is the one version the task and its record
+    // share.
     let revision =
-        sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1::uuid")
+        sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1::uuid")
             .bind(&subtask)
             .fetch_one(pool)
             .await

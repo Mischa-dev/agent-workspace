@@ -4,9 +4,12 @@
 //! The task commands write them here; readers read them through the
 //! `task_rows` view (the record joined to the task's core).
 //!
-//! The record's version is its own: a write here bumps the record's, and the
-//! command that calls it bumps the task's, so `expectedVersion` on the task
-//! tools keeps meaning the task's version.
+//! A task has one version, its record's (`collection_records.version`,
+//! which `task_rows` shows as the task's). Every change to a task advances
+//! it once, whichever columns it wrote: the command calls [`advance`], or
+//! [`bump`] when it goes on to write the task's own columns itself.
+//! [`write_shared`] leaves the version alone, so a command that writes both
+//! halves still counts once.
 
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
@@ -71,10 +74,10 @@ pub async fn create(
     Ok(())
 }
 
-/// Writes the shared columns of a task's record, bumping the record's
-/// version once. Returns false when the record isn't there, or `archived`
-/// asks for the state it's already in (nothing is written then). The
-/// caller holds the task's lock and bumps the task's own version.
+/// Writes the shared columns of a task's record. Returns false when the
+/// record isn't there, or `archived` asks for the state it's already in
+/// (nothing is written then). The caller holds the task's lock and
+/// advances its version ([`advance`], [`bump`]).
 pub async fn write_shared(
     transaction: &mut Transaction<'_, Postgres>,
     project_id: Uuid,
@@ -98,7 +101,7 @@ pub async fn write_shared(
                                WHEN $6 THEN now() END,
             archived_by_actor_id = CASE WHEN $6::boolean IS NULL THEN archived_by_actor_id
                                         WHEN $6 THEN $3::uuid END,
-            updated_by_actor_id = $3, updated_at = now(), version = version + 1
+            updated_by_actor_id = $3, updated_at = now()
         WHERE project_id = $1 AND id = $2
           AND ($6::boolean IS NULL OR (archived_at IS NOT NULL) <> $6)
         "#,
@@ -112,4 +115,53 @@ pub async fn write_shared(
     .execute(&mut **transaction)
     .await?;
     Ok(written.rows_affected() == 1)
+}
+
+/// Advances a task's version by one and answers the new one. With
+/// `expected`, only from that version: `None` when the task has moved on
+/// (or isn't there). For a command that then writes the task's own columns
+/// and its `updated_at`; any other calls [`advance`].
+pub async fn bump(
+    transaction: &mut Transaction<'_, Postgres>,
+    project_id: Uuid,
+    task_id: Uuid,
+    expected: Option<i64>,
+) -> Result<Option<i64>, AppError> {
+    Ok(sqlx::query_scalar(
+        "UPDATE collection_records SET version = version + 1 \
+         WHERE project_id = $1 AND id = $2 AND ($3::bigint IS NULL OR version = $3) \
+         RETURNING version",
+    )
+    .bind(project_id)
+    .bind(task_id)
+    .bind(expected)
+    .fetch_optional(&mut **transaction)
+    .await?)
+}
+
+/// A change to a task that wrote none of its own columns (a comment's
+/// link, a label, a criterion, its record's title): advances its version
+/// as [`bump`] does and marks the task changed now.
+pub async fn advance(
+    transaction: &mut Transaction<'_, Postgres>,
+    project_id: Uuid,
+    task_id: Uuid,
+    expected: Option<i64>,
+) -> Result<Option<i64>, AppError> {
+    Ok(sqlx::query_scalar(
+        "WITH versioned AS ( \
+             UPDATE collection_records SET version = version + 1 \
+             WHERE project_id = $1 AND id = $2 AND ($3::bigint IS NULL OR version = $3) \
+             RETURNING id, version \
+         ), touched AS ( \
+             UPDATE work_items task SET updated_at = now() \
+             FROM versioned WHERE task.id = versioned.id \
+         ) \
+         SELECT version FROM versioned",
+    )
+    .bind(project_id)
+    .bind(task_id)
+    .bind(expected)
+    .fetch_optional(&mut **transaction)
+    .await?)
 }

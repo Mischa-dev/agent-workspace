@@ -239,7 +239,7 @@ async fn task_in_space(
     let found = match crate::ops::refs::parse_id(reference) {
         Some(id) => {
             sqlx::query_scalar::<_, Uuid>(
-                "SELECT id FROM work_items WHERE id = $1 AND project_id = $2",
+                "SELECT id FROM task_rows WHERE id = $1 AND project_id = $2",
             )
             .bind(id)
             .bind(space)
@@ -256,7 +256,7 @@ async fn task_in_space(
             };
             sqlx::query_scalar::<_, Uuid>(
                 r#"
-                SELECT item.id FROM work_items item
+                SELECT item.id FROM task_rows item
                 JOIN projects project ON project.id = item.project_id
                 WHERE item.project_id = $3
                   AND upper(project.project_key) = upper($1) AND item.number = $2

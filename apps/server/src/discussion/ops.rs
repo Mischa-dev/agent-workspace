@@ -376,7 +376,7 @@ impl Operation for CommentList {
                 SubjectKind::Task => true,
                 // A record of a collection that acts like a task is that task.
                 SubjectKind::Record => sqlx::query_scalar::<_, bool>(
-                    "SELECT EXISTS (SELECT 1 FROM work_items WHERE id = $1)",
+                    "SELECT EXISTS (SELECT 1 FROM task_rows WHERE id = $1)",
                 )
                 .bind(thing_id)
                 .fetch_one(&mut *connection)

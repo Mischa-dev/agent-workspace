@@ -67,7 +67,7 @@ async fn scalar(setup: &Setup, query: &str) -> i64 {
 }
 
 async fn version(setup: &Setup, task: Uuid) -> i64 {
-    sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1")
+    sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1")
         .bind(task)
         .fetch_one(&setup.pool)
         .await

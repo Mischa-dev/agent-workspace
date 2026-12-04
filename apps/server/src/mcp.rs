@@ -2963,7 +2963,7 @@ async fn original_task_by_key(
             UNION ALL
             SELECT original.id, 1, original.project_id
             FROM work_item_key_aliases alias
-            JOIN work_items original ON original.id = alias.source_work_item_id
+            JOIN task_rows original ON original.id = alias.source_work_item_id
             WHERE upper(alias.project_key) = upper($3) AND alias.number = $4
         ) found
         JOIN project_memberships membership
@@ -2997,7 +2997,7 @@ const PRIMARY_SCOPES: &[(&str, &str)] = &[
     // project, never in a parent it was given. Task anchors (beforeTaskId,
     // afterTaskId) are left out on purpose: an anchor must never pick the
     // project a task is created in.
-    ("taskId", "SELECT project_id FROM work_items WHERE id = $1"),
+    ("taskId", "SELECT project_id FROM task_rows WHERE id = $1"),
     ("runId", crate::runs::store::SPACE_OF_VISIBLE_RUN),
     (
         "threadId",

@@ -178,7 +178,7 @@ pub async fn active_for_collection_tasks(
         SELECT EXISTS (
             SELECT 1
             FROM runs run
-            JOIN work_items task ON task.id = run.work_item_id AND task.project_id = run.space_id
+            JOIN task_rows task ON task.id = run.work_item_id AND task.project_id = run.space_id
             WHERE run.space_id = $1 AND task.collection_id = $2 AND run.state = ANY($3)
         )
         "#,

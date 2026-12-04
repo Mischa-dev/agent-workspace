@@ -1360,7 +1360,7 @@ pub async fn send_on(
     if let (Notice::WorkItemUpdated(p), Some(task)) = (&notice, &task)
         && [catalog::TASK_CREATED.name, catalog::TASK_UPDATED.name].contains(&task.ty.name)
         && let Some(collection_id) = sqlx::query_scalar::<_, Option<Uuid>>(
-            "SELECT collection_id FROM work_items WHERE project_id = $1 AND id = $2",
+            "SELECT collection_id FROM task_rows WHERE project_id = $1 AND id = $2",
         )
         .bind(place)
         .bind(p.work_item_id)

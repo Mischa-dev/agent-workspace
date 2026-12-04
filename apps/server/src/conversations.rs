@@ -3884,7 +3884,7 @@ pub(crate) async fn task_discussion_hidden(
           AND (discussion.subject_kind = 'task'
                -- A record of a collection that acts like a task is that task.
                OR (discussion.subject_kind = 'record'
-                   AND EXISTS (SELECT 1 FROM work_items item WHERE item.id = discussion.subject_id)))
+                   AND EXISTS (SELECT 1 FROM task_rows item WHERE item.id = discussion.subject_id)))
           AND conversation_visible_to(place.id, $2)
         "#,
     )

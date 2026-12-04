@@ -646,7 +646,7 @@ async fn fields_are_typed_checked_recorded_and_filtered_the_same_for_agents_and_
 }
 
 async fn task_version(pool: &sqlx::PgPool, task_id: &str) -> i64 {
-    sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1::uuid")
+    sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1::uuid")
         .bind(task_id)
         .fetch_one(pool)
         .await

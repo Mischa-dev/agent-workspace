@@ -721,12 +721,9 @@ async fn record_link_activities(
         let Some(end) = ends.get(&work_item_id) else {
             continue;
         };
-        let version = sqlx::query_scalar::<_, i64>(
-            "UPDATE work_items SET version = version + 1, updated_at = now() WHERE id = $1 RETURNING version",
-        )
-        .bind(work_item_id)
-        .fetch_one(&mut **transaction)
-        .await?;
+        let version = crate::task_records::advance(transaction, end.project_id, work_item_id, None)
+            .await?
+            .ok_or(AppError::Internal("a linked task lost its record"))?;
         versions.insert(work_item_id, version);
         let member = end.project_id == actor.project_id
             || sqlx::query_scalar::<_, bool>(

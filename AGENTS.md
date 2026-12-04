@@ -189,10 +189,13 @@ rules that protect data and hosting never go up.
    Specifically: no new `INSERT INTO conversations` (C1 makes one
    thread-creation function; until then add no new path), no new
    `INSERT INTO messages` outside the send pipeline, no new
-   `UPDATE work_items` outside `work_item_commands.rs`, and no new caller of
-   `mcp::call_tool_direct`. New task view, board and filter features are
-   built in the collections view engine, not the task list (until T1 merges
-   them).
+   `UPDATE work_items` outside `work_item_commands.rs`, no new read of
+   `work_items` (a task is read through `task_rows`, which joins its record
+   and leaves out a task whose collection was switched off; a task's one
+   version is its record's, advanced through `task_records`), and no new
+   caller of `mcp::call_tool_direct`. New task view, board and filter
+   features are built in the collections view engine, not the task list
+   (until T1 merges them).
 5. **State lives in PostgreSQL, work runs on the job queue.** No new
    process-local shared state (`static … Mutex`, `LazyLock<Mutex<HashMap…>>`,
    a new map in `AppState`) and no new `tokio::spawn` outside `main.rs`;

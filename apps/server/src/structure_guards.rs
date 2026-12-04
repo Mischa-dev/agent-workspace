@@ -90,6 +90,11 @@ pub(crate) const RULES: &[Rule] = &[
         count: task_core_updates,
     },
     Rule {
+        id: "task_core_reads",
+        agents_rule: "rule 4, \"One edge per operation\"",
+        count: task_core_reads,
+    },
+    Rule {
         id: "direct_tool_calls",
         agents_rule: "rule 4, \"One edge per operation\"",
         count: direct_tool_calls,
@@ -414,6 +419,15 @@ pub(crate) fn message_inserts(source: &str) -> usize {
 pub(crate) fn task_core_updates(source: &str) -> usize {
     sql(source)
         .map(|sql| count_word(&sql, "UPDATE work_items"))
+        .sum()
+}
+
+/// A task read from its core row instead of through `task_rows`, which
+/// joins its record (title, version, archive state) and leaves out a task
+/// whose collection was switched off from acting like one.
+pub(crate) fn task_core_reads(source: &str) -> usize {
+    sql(source)
+        .map(|sql| count_word(&sql, "FROM work_items") + count_word(&sql, "JOIN work_items"))
         .sum()
 }
 
@@ -1278,6 +1292,18 @@ async fn notify(pool: &PgPool, client: &reqwest::Client) -> Result<(), Error> {
         );
         assert_eq!(
             task_core_updates(&literal("UPDATE work_item_labels SET kind = $2")),
+            0
+        );
+        assert_eq!(
+            task_core_reads(&literal(
+                "SELECT 1 FROM work_items task JOIN work_items parent ON true"
+            )),
+            2
+        );
+        assert_eq!(
+            task_core_reads(&literal(
+                "SELECT 1 FROM task_rows task JOIN work_items_archive old ON true"
+            )),
             0
         );
         assert_eq!(

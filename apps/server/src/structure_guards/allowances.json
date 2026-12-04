@@ -1,8 +1,6 @@
 {
-  "access_bypasses": {
-  },
-  "account_kind_checks": {
-  },
+  "access_bypasses": {},
+  "account_kind_checks": {},
   "account_kind_strings": {},
   "active_run_states_literal": {},
   "agent_runs_sql": {},
@@ -109,18 +107,20 @@
     "provider/registry.rs": 1,
     "secrets.rs": 1
   },
-  "raw_role_checks": {
-  },
+  "raw_role_checks": {},
   "rust_role_checks": {},
+  "server_runs_agents": {},
+  "task_core_reads": {
+    "collections/tasks.rs": 2,
+    "work_item_commands.rs": 1,
+    "work_items/triage.rs": 1
+  },
   "task_core_updates": {
     "mcp/tasks.rs": 1,
-    "work_item_commands.rs": 5,
-    "work_item_move.rs": 1,
-    "work_item_planning.rs": 1,
-    "work_item_workflow.rs": 1,
-    "work_items.rs": 1
+    "task_records.rs": 1,
+    "work_item_commands.rs": 4,
+    "work_item_workflow.rs": 1
   },
-  "server_runs_agents": {},
   "transactions_across_calls": {
     "auth/workos/agents.rs": 3
   },

@@ -125,7 +125,8 @@ async fn the_record_owns_title_values_and_archive_state() {
     assert_eq!(after.task_values, after.record_values);
     assert_eq!((after.record_version, after.task_version), (3, 3));
 
-    // A change to the task's own columns leaves the record alone.
+    // A change to the task's own columns advances the same counter: a task
+    // has one version, its record's (AWD-244).
     let prioritised = call(
         "task_update",
         json!({"taskId": "WORK-1", "priority": "high", "expectedVersion": 3}),
@@ -133,7 +134,16 @@ async fn the_record_owns_title_values_and_archive_state() {
     .await;
     assert_eq!(prioritised["outcome"], "ok", "{prioritised}");
     let after = both(pool, task).await;
-    assert_eq!((after.record_version, after.task_version), (3, 4));
+    assert_eq!((after.record_version, after.task_version), (4, 4));
+    let column = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM information_schema.columns \
+         WHERE table_schema = current_schema() AND table_name = 'work_items' \
+           AND column_name = 'version'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("columns");
+    assert_eq!(column, 0, "the task keeps no counter of its own");
 
     // work_items keeps no copy of them (T1.4d).
     let copies = sqlx::query_scalar::<_, i64>(
@@ -156,7 +166,7 @@ async fn the_record_owns_title_values_and_archive_state() {
     assert_eq!(archived["outcome"], "ok", "{archived}");
     let after = both(pool, task).await;
     assert!(after.record_archived && after.task_archived, "{after:?}");
-    assert_eq!((after.record_version, after.task_version), (4, 5));
+    assert_eq!((after.record_version, after.task_version), (5, 5));
     let restored = call(
         "task_update",
         json!({"taskId": "WORK-1", "archived": false, "expectedVersion": 5}),
@@ -165,7 +175,7 @@ async fn the_record_owns_title_values_and_archive_state() {
     assert_eq!(restored["outcome"], "ok", "{restored}");
     let after = both(pool, task).await;
     assert!(!after.record_archived && !after.task_archived, "{after:?}");
-    assert_eq!((after.record_version, after.task_version), (5, 6));
+    assert_eq!((after.record_version, after.task_version), (6, 6));
 
     // A move to another project archives the original on its record, and
     // the copy's record is made with its title.
@@ -193,7 +203,7 @@ async fn the_record_owns_title_values_and_archive_state() {
     assert_eq!(moved["outcome"], "ok", "{moved}");
     let after = both(pool, task).await;
     assert!(after.record_archived && after.task_archived, "{after:?}");
-    assert_eq!((after.record_version, after.task_version), (6, 7));
+    assert_eq!((after.record_version, after.task_version), (7, 7));
     let copy = moved["value"]["moved"][0]["id"]
         .as_str()
         .expect("copy")
@@ -205,8 +215,9 @@ async fn the_record_owns_title_values_and_archive_state() {
     assert!(!copy.record_archived && !copy.task_archived);
 }
 
-/// Ruling R53: a task has one public revision, `work_items.version`, that
-/// every change advances exactly once, whichever side writes it: the task
+/// A task has one version, kept on its record (ruling R53 asked for one
+/// public revision; AWD-244 made it the only counter), that every change
+/// advances exactly once, whichever side writes it: the task
 /// tools or the task's record. A stale version from either side conflicts,
 /// and the task read and its events show the one revision.
 #[tokio::test]

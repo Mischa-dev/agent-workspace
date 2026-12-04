@@ -82,7 +82,7 @@ pub async fn refusal(
     if !acts_like_task && current.acts_like_task {
         let claimed = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM work_item_claims claim \
-             JOIN work_items task ON task.id = claim.work_item_id \
+             JOIN task_rows task ON task.id = claim.work_item_id \
              WHERE task.project_id = $1 AND task.collection_id = $2 AND claim.expires_at > now())",
         )
         .bind(current.project_id)

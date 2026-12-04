@@ -444,7 +444,7 @@ async fn look_up(
                 r#"
                 SELECT alias.source_work_item_id
                 FROM work_item_key_aliases alias
-                JOIN work_items source ON source.id = alias.source_work_item_id
+                JOIN task_rows source ON source.id = alias.source_work_item_id
                 WHERE upper(alias.project_key || '-' || alias.number::text) = upper($2)
                   AND (alias.work_item_id = $1 OR alias.work_item_id = (
                       SELECT onward.work_item_id FROM work_item_key_aliases onward
@@ -498,7 +498,7 @@ pub(super) async fn task_history(
     )
     .await?;
     let total = sqlx::query_scalar::<_, i64>(
-        "SELECT next_timeline_sequence - 1 FROM work_items WHERE project_id = $1 AND id = $2",
+        "SELECT next_timeline_sequence - 1 FROM task_rows WHERE project_id = $1 AND id = $2",
     )
     .bind(project_id)
     .bind(task_id)

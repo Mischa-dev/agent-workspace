@@ -881,7 +881,7 @@ pub(crate) async fn pull_request_list(
             None => (allowed.clone(), None),
             Some(task_id) => {
                 let found = sqlx::query_scalar::<_, Uuid>(
-                    "SELECT id FROM work_items WHERE id = $1 AND project_id = ANY($2)",
+                    "SELECT id FROM task_rows WHERE id = $1 AND project_id = ANY($2)",
                 )
                 .bind(task_id)
                 .bind(&allowed)

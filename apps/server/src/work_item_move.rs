@@ -629,7 +629,7 @@ async fn load_tree(
     let query = format!(
         r#"
         WITH RECURSIVE tree AS (
-            SELECT id, 0 AS depth FROM work_items
+            SELECT id, 0 AS depth FROM task_rows
             WHERE project_id = $1 AND id = $2
             UNION ALL
             SELECT child.id, tree.depth + 1
@@ -2533,8 +2533,7 @@ async fn archive(
     task: &SourceTask,
     new_key: &str,
 ) -> Result<(), AppError> {
-    // Archive state is the record's (crate::task_records); the version is
-    // the task's.
+    // Archive state is the record's (crate::task_records).
     if !crate::task_records::write_shared(
         transaction,
         actor.project_id,
@@ -2549,18 +2548,9 @@ async fn archive(
     {
         return Err(AppError::Internal("a moved task was already archived"));
     }
-    let version = sqlx::query_scalar::<_, i64>(
-        r#"
-        UPDATE work_items
-        SET version = version + 1, updated_at = now()
-        WHERE project_id = $1 AND id = $2
-        RETURNING version
-        "#,
-    )
-    .bind(actor.project_id)
-    .bind(task.id)
-    .fetch_one(&mut **transaction)
-    .await?;
+    let version = crate::task_records::advance(transaction, actor.project_id, task.id, None)
+        .await?
+        .ok_or(AppError::Internal("a moved task lost its record"))?;
     let summary = format!("Task moved to {new_key}");
     finalize_change(
         transaction,

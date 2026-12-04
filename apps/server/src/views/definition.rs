@@ -603,7 +603,7 @@ pub async fn check_references(
             }
             (FieldType::Link, _) => {
                 sqlx::query_scalar::<_, i64>(
-                    "SELECT count(*) FROM work_items WHERE project_id = $1 AND id = ANY($2)",
+                    "SELECT count(*) FROM task_rows WHERE project_id = $1 AND id = ANY($2)",
                 )
                 .bind(project_id)
                 .bind(&ids)

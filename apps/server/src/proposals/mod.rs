@@ -313,7 +313,7 @@ pub async fn decide(
         ))),
         "task" => {
             let creator = sqlx::query_scalar::<_, Uuid>(
-                "SELECT created_by_actor_id FROM work_items WHERE id = $1",
+                "SELECT created_by_actor_id FROM task_rows WHERE id = $1",
             )
             .bind(thing_id)
             .fetch_optional(&mut **transaction)

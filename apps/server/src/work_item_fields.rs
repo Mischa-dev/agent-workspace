@@ -73,7 +73,7 @@ pub async fn task_collection(
     task_id: Uuid,
 ) -> Result<Option<Uuid>, AppError> {
     Ok(sqlx::query_scalar::<_, Option<Uuid>>(
-        "SELECT collection_id FROM work_items WHERE project_id = $1 AND id = $2",
+        "SELECT collection_id FROM task_rows WHERE project_id = $1 AND id = $2",
     )
     .bind(project_id)
     .bind(task_id)

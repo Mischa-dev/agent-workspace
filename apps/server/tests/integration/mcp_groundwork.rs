@@ -101,7 +101,7 @@ async fn refused_status_changes_explain_the_way_and_writes_name_the_task() {
             .contains("can't move straight to"),
         "{refused}"
     );
-    let version = sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1")
+    let version = sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1")
         .bind(task.parse::<Uuid>().expect("task UUID"))
         .fetch_one(&setup.pool)
         .await
@@ -392,7 +392,7 @@ async fn archiving_releases_claims_and_moved_originals_stay_archived() {
     // The original stays archived: restoring it would make a live copy
     // whose old key opens the moved task.
     let original_version =
-        sqlx::query_scalar::<_, i64>("SELECT version FROM work_items WHERE id = $1")
+        sqlx::query_scalar::<_, i64>("SELECT version FROM task_rows WHERE id = $1")
             .bind(task.parse::<Uuid>().expect("task UUID"))
             .fetch_one(&setup.pool)
             .await

@@ -522,7 +522,7 @@ async fn open_with(
     }
     if let Some(work_item) = cause.work_item_id {
         let found = sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS (SELECT 1 FROM work_items WHERE id = $1 AND project_id = $2)",
+            "SELECT EXISTS (SELECT 1 FROM task_rows WHERE id = $1 AND project_id = $2)",
         )
         .bind(work_item)
         .bind(input.space_id)

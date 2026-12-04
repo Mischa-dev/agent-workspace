@@ -847,7 +847,7 @@ impl RunContext<'_> {
             SELECT work_item_id, other_work_item_id FROM task_relations
             WHERE project_id = $1 OR other_project_id = $1
             UNION ALL
-            SELECT id, parent_work_item_id FROM work_items
+            SELECT id, parent_work_item_id FROM task_rows
             WHERE project_id = $1 AND parent_work_item_id IS NOT NULL
             UNION ALL
             SELECT work_item_id, other_work_item_id FROM ai_suggestions
