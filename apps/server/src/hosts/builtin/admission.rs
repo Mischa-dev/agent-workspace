@@ -1,3 +1,9 @@
+//! The built-in host's admission: which queued run starts next. One holder
+//! claims at a time (the host's cluster lease and an advisory lock), under
+//! the host-wide cap, each account's slots and one turn per thread; whoever
+//! asked for the run must still be allowed to start one. A claimed run is
+//! told to start as any host's is (`issue_start`).
+
 use std::time::Duration;
 
 use sqlx::{FromRow, Postgres, Transaction};
@@ -453,10 +459,13 @@ async fn claim_one(state: &AppState, fence: Option<(&Cluster, &Lease)>) -> Resul
     sqlx::query(&format!("SET LOCAL lock_timeout = '{THREAD_LOCK_TIMEOUT}'"))
         .execute(&mut *transaction)
         .await?;
-    match sqlx::query("SELECT id FROM conversations WHERE id = $1 FOR SHARE")
-        .bind(candidate.conversation_id)
-        .execute(&mut *transaction)
-        .await
+    match sqlx::query(
+        "-- visibility: the host locks the thread of a queued run by id; nothing is read from it\n\
+         SELECT id FROM conversations WHERE id = $1 FOR SHARE",
+    )
+    .bind(candidate.conversation_id)
+    .execute(&mut *transaction)
+    .await
     {
         Ok(_) => {}
         Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("55P03") => {

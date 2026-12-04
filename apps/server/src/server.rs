@@ -207,7 +207,11 @@ impl Server {
                 "the run scheduler",
                 crate::tenancy::system(
                     "runs.host",
-                    crate::scheduler::run_host(state.clone(), cluster.clone(), receiver.clone()),
+                    crate::hosts::builtin::admission::run_host(
+                        state.clone(),
+                        cluster.clone(),
+                        receiver.clone(),
+                    ),
                 ),
             );
         }

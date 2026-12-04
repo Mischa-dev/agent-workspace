@@ -257,7 +257,7 @@ async fn accounts_run_concurrently_with_frozen_settings_and_stay_with_their_owne
         json!({"prompt": "two"}),
     )
     .await;
-    agent_workspace_server::scheduler::drain_now(&state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&state)
         .await
         .expect("admit two runs");
     wait_for_state(&pool, first, "blocked").await;
@@ -270,7 +270,7 @@ async fn accounts_run_concurrently_with_frozen_settings_and_stay_with_their_owne
         json!({"prompt": "three"}),
     )
     .await;
-    agent_workspace_server::scheduler::drain_now(&state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&state)
         .await
         .expect("leave the third run queued");
     sleep(Duration::from_millis(300)).await;
@@ -322,7 +322,7 @@ async fn accounts_run_concurrently_with_frozen_settings_and_stay_with_their_owne
         interrupt(&application, owner.0, owner.1, first).await.0,
         StatusCode::OK
     );
-    agent_workspace_server::scheduler::drain_now(&state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&state)
         .await
         .expect("admit the third run");
     wait_for_state(&pool, third, "blocked").await;

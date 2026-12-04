@@ -3321,7 +3321,7 @@ async fn approving_a_run_that_cant_be_admitted_fails_it_with_the_reason() {
     // can't carry on and fails it, saying why.
     let (status, body) = send(app, respond("unadmitted-http", "approve")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    agent_workspace_server::scheduler::drain_now(&fixture.state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&fixture.state)
         .await
         .expect("the host hears the answer");
     let (run_state, failure) = sqlx::query_as::<_, (String, Option<String>)>(
@@ -3361,7 +3361,7 @@ async fn approving_a_run_that_cant_be_admitted_fails_it_with_the_reason() {
     )
     .await;
     assert_eq!(structured(&body)["outcome"], "ok", "{body}");
-    agent_workspace_server::scheduler::drain_now(&fixture.state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&fixture.state)
         .await
         .expect("the host hears the answer");
     let run_state = sqlx::query_scalar::<_, String>("SELECT state FROM agent_runs WHERE id = $1")

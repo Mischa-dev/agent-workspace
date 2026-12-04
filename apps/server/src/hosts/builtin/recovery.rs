@@ -17,7 +17,7 @@ use crate::{
     domain::RunState,
     error::AppError,
     outbox,
-    provider::{self, ProviderRecovery},
+    provider::ProviderRecovery,
 };
 
 /// Reconciles runs that were non-terminal when the host process stopped.
@@ -214,11 +214,11 @@ impl RecoveryHost for Recovery<'_> {
     }
 
     async fn inspect_harness(&self, run_id: Uuid, worktree: PathBuf) -> ProviderRecovery {
-        provider::inspect_provider_for_recovery(self.state, run_id, worktree).await
+        super::turns::inspect_provider_for_recovery(self.state, run_id, worktree).await
     }
 
     async fn complete(&self, run: &RecoverableRun, message: &str, found: Found) -> bool {
-        provider::complete_recovered_run(
+        super::turns::complete_recovered_run(
             self.state,
             self.fence,
             run.id,
@@ -232,7 +232,7 @@ impl RecoveryHost for Recovery<'_> {
     }
 
     async fn follow(&self, run_id: Uuid, worktree: PathBuf) -> bool {
-        provider::follow_recovered_run(self.state, self.fence, run_id, worktree)
+        super::turns::follow_recovered_run(self.state, self.fence, run_id, worktree)
             .await
             .unwrap_or(false)
     }

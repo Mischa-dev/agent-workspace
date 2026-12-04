@@ -1,34 +1,15 @@
 //! A1.2: guard rails for the run service (A1 section 6).
 //!
-//! - G1: SQL that reads or writes the run tables lives in `src/runs/`.
-//!   `LEGACY_RUN_SQL` names each file not moved yet and the slice that moves
-//!   it. The test fails on a new file, and on a listed file that no longer
-//!   needs its entry, so the list only shrinks.
+//! - G1: SQL that reads or writes the run tables lives in `src/runs/`, and
+//!   in the built-in host for its own detail rows. A query elsewhere that
+//!   needs a run beside its own rows takes the piece from `runs::sql`.
 //! - G4: lists of active run states are written once, in `runs/state.rs`
-//!   (`RunState::is_active`); `LEGACY_STATE_LISTS` names the files that still
-//!   spell the built-in host's states out, the same way.
+//!   (`RunState::is_active`), and for the built-in host's states by
+//!   `runs::sql::builtin_active_states`.
 //! - G5: no account-kind checks in the run service: a person running a
 //!   script reports exactly as an agent does.
 
 use std::{collections::BTreeMap, path::Path};
-
-/// Files outside `src/runs/` with SQL on the run tables, and the slice
-/// that moves each into the run service.
-const LEGACY_RUN_SQL: &[(&str, &str)] = &[
-    ("github.rs", "A1.17"),
-    ("mcp/code.rs", "A1.17"),
-    ("provider.rs", "A1.17"),
-    ("scheduler.rs", "A1.17"),
-    ("usage/history.rs", "A1.17"),
-];
-
-/// Files that still spell out the built-in host's active states, and the
-/// slice that replaces each list with `RunState`.
-const LEGACY_STATE_LISTS: &[(&str, &str)] = &[
-    ("github.rs", "A1.17"),
-    ("provider.rs", "A1.17"),
-    ("scheduler.rs", "A1.17"),
-];
 
 const RUN_TABLES: &[&str] = &[
     "runs",
@@ -110,32 +91,12 @@ fn lists_states(source: &str) -> bool {
     })
 }
 
-fn check(
-    guard: &str,
-    allowed: &[(&str, &str)],
-    exempt: impl Fn(&str) -> bool,
-    offends: impl Fn(&str) -> bool,
-) {
-    let sources = sources();
-    let mut failures = Vec::new();
-    for (name, source) in &sources {
-        if exempt(name) || !offends(source) {
-            continue;
-        }
-        if !allowed.iter().any(|(file, _)| file == name) {
-            failures.push(format!(
-                "{name}: move this into src/runs/ (the run service) instead"
-            ));
-        }
-    }
-    for (file, slice) in allowed {
-        match sources.get(*file) {
-            Some(source) if offends(source) => {}
-            _ => failures.push(format!(
-                "{file} no longer needs its {guard} entry (was for {slice}): remove it"
-            )),
-        }
-    }
+fn check(guard: &str, exempt: impl Fn(&str) -> bool, offends: impl Fn(&str) -> bool, fix: &str) {
+    let failures = sources()
+        .iter()
+        .filter(|(name, source)| !exempt(name) && offends(source))
+        .map(|(name, _)| format!("{name}: {fix}"))
+        .collect::<Vec<_>>();
     assert!(failures.is_empty(), "{guard}:\n{}", failures.join("\n"));
 }
 
@@ -143,7 +104,6 @@ fn check(
 fn g1_run_sql_lives_in_the_run_service() {
     check(
         "G1",
-        LEGACY_RUN_SQL,
         // structure_guards.rs names the tables as the patterns it counts;
         // the built-in host keeps its detail rows until it leaves (A1.17).
         |name| {
@@ -152,6 +112,7 @@ fn g1_run_sql_lives_in_the_run_service() {
                 || name == "structure_guards.rs"
         },
         touches_run_tables,
+        "take the piece from runs::sql, or add a function to the run service (src/runs/)",
     );
 }
 
@@ -159,7 +120,6 @@ fn g1_run_sql_lives_in_the_run_service() {
 fn g4_active_states_are_listed_once() {
     check(
         "G4",
-        LEGACY_STATE_LISTS,
         |name| {
             name == "runs/state.rs"
                 || name == "runs/guards.rs"
@@ -167,6 +127,7 @@ fn g4_active_states_are_listed_once() {
                 || name.starts_with("hosts/builtin/")
         },
         lists_states,
+        "use runs::ACTIVE_RUN_STATES or runs::sql::builtin_active_states",
     );
 }
 

@@ -4,17 +4,8 @@
   "account_kind_checks": {
   },
   "account_kind_strings": {},
-  "active_run_states_literal": {
-    "github.rs": 3,
-    "provider.rs": 2
-  },
-  "agent_runs_sql": {
-    "github.rs": 8,
-    "mcp/code.rs": 6,
-    "provider.rs": 17,
-    "scheduler.rs": 15,
-    "usage/history.rs": 1
-  },
+  "active_run_states_literal": {},
+  "agent_runs_sql": {},
   "audit_inserts": {
     "account_security.rs": 3,
     "accounts/claims.rs": 1,
@@ -48,10 +39,10 @@
   },
   "background_spawns": {
     "github.rs": 1,
+    "hosts/builtin/admission.rs": 1,
+    "hosts/builtin/turns.rs": 1,
     "hosts/builtin/worktrees.rs": 1,
-    "provider.rs": 1,
-    "repositories.rs": 1,
-    "scheduler.rs": 1
+    "repositories.rs": 1
   },
   "conversation_inserts": {
     "conversations.rs": 1,
@@ -79,7 +70,6 @@
     "reactions.rs": 2,
     "replies.rs": 2,
     "runs/views.rs": 1,
-    "scheduler.rs": 1,
     "workspace_templates.rs": 1
   },
   "custom_role_allows": {},
@@ -104,7 +94,7 @@
     "conversations.rs": 1,
     "external_execution.rs": 1,
     "hosts/builtin/http.rs": 1,
-    "provider.rs": 1
+    "hosts/builtin/turns.rs": 1
   },
   "notification_detail_text": {
     "automations.rs": 2,

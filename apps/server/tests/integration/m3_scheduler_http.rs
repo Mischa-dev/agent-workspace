@@ -393,7 +393,7 @@ async fn queued_runs_are_idempotent_and_create_no_workspace_before_admission() {
 
     let interrupted = interrupt(&application, &cookie, &csrf, first_run_id).await;
     assert_eq!(interrupted.0, StatusCode::OK);
-    agent_workspace_server::scheduler::drain_now(&state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&state)
         .await
         .expect("drain scheduler after releasing host capacity");
     wait_for_state(&pool, second_run_id, "blocked").await;
@@ -488,7 +488,7 @@ async fn queued_runs_are_idempotent_and_create_no_workspace_before_admission() {
     .await
     .expect("run changes");
     assert!(reported, "the built-in host reports the run's changes");
-    agent_workspace_server::scheduler::drain_now(&state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&state)
         .await
         .expect("promote explicit repository run after completion");
     wait_for_state(&pool, explicit_run_id, "blocked").await;
@@ -1017,7 +1017,7 @@ impl AdmissionFixture {
     /// workspace.
     async fn release_and_drain(&self, run_id: Uuid) -> (String, Option<Uuid>) {
         self.lapse_claim(run_id).await;
-        agent_workspace_server::scheduler::drain_now(&self.state)
+        agent_workspace_server::hosts::builtin::admission::drain_now(&self.state)
             .await
             .expect("drain the queue");
         sqlx::query_as::<_, (String, Option<Uuid>)>(
@@ -1120,7 +1120,7 @@ async fn a_claim_skips_a_run_whose_thread_is_locked() {
         .expect("hold the thread");
     tokio::time::timeout(
         Duration::from_secs(5),
-        agent_workspace_server::scheduler::drain_now(&fixture.state),
+        agent_workspace_server::hosts::builtin::admission::drain_now(&fixture.state),
     )
     .await
     .expect("the claim waited on the locked thread")
@@ -1140,7 +1140,7 @@ async fn a_claim_skips_a_run_whose_thread_is_locked() {
 
     // The thread free again: the next pass claims and starts it.
     holder.rollback().await.expect("free the thread");
-    agent_workspace_server::scheduler::drain_now(&fixture.state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&fixture.state)
         .await
         .expect("drain the queue");
     let state = sqlx::query_scalar::<_, String>("SELECT state FROM agent_runs WHERE id = $1")
@@ -1659,7 +1659,7 @@ async fn scheduler_keeps_running_through_a_database_error() {
         return;
     };
     survives_a_missing_table(state.clone(), "agent_runs", |state, shutdown| {
-        agent_workspace_server::scheduler::run(state, shutdown)
+        agent_workspace_server::hosts::builtin::admission::run(state, shutdown)
     })
     .await;
     state.pool.close().await;

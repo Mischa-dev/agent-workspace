@@ -20,7 +20,7 @@ use agent_workspace_host_protocol::{Ack, Command, CommandKind, HostClient};
 use sqlx::{FromRow, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::{AppState, domain::RunState, error::AppError, provider};
+use crate::{AppState, domain::RunState, error::AppError};
 
 use super::report::RunReports;
 
@@ -67,7 +67,7 @@ impl commands::CommandHost for BuiltinCommands<'_> {
 }
 
 /// Carry out every command the built-in hosts have waiting. The lease holder
-/// calls it on each tick; tests call it through `scheduler::drain_now`.
+/// calls it on each tick; tests call it through `admission::drain_now`.
 pub async fn pump(state: &AppState) -> Result<usize, AppError> {
     let between = || async { Ok::<(), AppError>(()) };
     pump_with(state, &super::transport::client(state), between).await
@@ -118,7 +118,7 @@ pub(crate) async fn go_on(
         }
         Err(AppError::RunNotAdmitted { reason }) => {
             drop(transaction);
-            provider::fail_run(state, reports, run_id, reason).await
+            super::turns::fail_run(state, reports, run_id, reason).await
         }
         Err(error) => Err(error),
     }
@@ -265,7 +265,7 @@ impl StartHost for BuiltinCommands<'_> {
     }
 
     async fn report_changes(&self, reports: &RunReports, run_id: Uuid) {
-        provider::report_changes_of(self.state, reports, run_id).await;
+        super::turns::report_changes_of(self.state, reports, run_id).await;
     }
 
     async fn interrupted(&self, run_id: Uuid, reason: &str) -> Result<(), AppError> {
@@ -278,7 +278,7 @@ impl StartHost for BuiltinCommands<'_> {
         )
         .await?;
         super::http::retain_run_workspace(&mut transaction, run_id).await?;
-        provider::idle_provider_session_for_terminal_run(&mut transaction, run_id).await?;
+        super::turns::idle_provider_session_for_terminal_run(&mut transaction, run_id).await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -531,7 +531,7 @@ impl StartHost for BuiltinCommands<'_> {
         run: &ClaimedRun,
         worktree: PathBuf,
     ) -> Result<(), AppError> {
-        provider::start_run(
+        super::turns::start_run(
             self.state,
             reports,
             run.run_id,
@@ -552,7 +552,7 @@ impl StartHost for BuiltinCommands<'_> {
     ) -> Result<(), AppError> {
         let mut transaction = crate::db::scoped_tx(&self.state.pool).await?;
         super::move_detail(&mut transaction, run.run_id, RunState::Failed, Some(reason)).await?;
-        provider::idle_provider_session_for_terminal_run(&mut transaction, run.run_id).await?;
+        super::turns::idle_provider_session_for_terminal_run(&mut transaction, run.run_id).await?;
         if let Some(worktree_id) = failed_worktree {
             sqlx::query(
                 "UPDATE git_worktrees SET state = 'failed', updated_at = now() WHERE id = $1",

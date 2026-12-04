@@ -55,7 +55,7 @@ fn assistant_offer(listed: &Value) -> (String, Value) {
 async fn settle(state: &agent_workspace_server::AppState) {
     for _ in 0..4 {
         run_due_jobs(state).await;
-        agent_workspace_server::scheduler::drain_now(state)
+        agent_workspace_server::hosts::builtin::admission::drain_now(state)
             .await
             .expect("drain");
     }
@@ -257,7 +257,7 @@ async fn the_assistant_is_offered_with_a_model_and_answers_a_dm_with_its_tools()
     .await;
     assert!(status.is_success(), "{sent}");
     run_due_jobs(&state).await;
-    agent_workspace_server::scheduler::drain_now(&state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&state)
         .await
         .expect("drain");
     let second = sqlx::query_scalar::<_, Uuid>(
@@ -271,7 +271,7 @@ async fn the_assistant_is_offered_with_a_model_and_answers_a_dm_with_its_tools()
     let (status, stopped) = op(&app, &world, owner, "run_cancel", json!({"runId": second})).await;
     assert_eq!(status, StatusCode::OK, "{stopped}");
     // The host hears the stop before the turn it accepted gets to run.
-    agent_workspace_server::scheduler::drain_now(&state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&state)
         .await
         .expect("drain");
     settle(&state).await;

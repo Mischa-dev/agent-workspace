@@ -1268,7 +1268,7 @@ async fn sponsored_run_cancelled_when_a_party_loses_start_runs(party: SponsoredP
     .await
     .expect("finish the run holding the slot");
     finished.commit().await.expect("free the slot");
-    agent_workspace_server::scheduler::drain_now(&state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&state)
         .await
         .expect("drain the queue");
     let (run_state, reason) = sqlx::query_as::<_, (String, Option<String>)>(

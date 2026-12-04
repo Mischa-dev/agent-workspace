@@ -1147,7 +1147,7 @@ async fn pipeline(
             .map_err(|error| OpError::logged(op.name, &error.into()))?;
     }
     if call.start_queued_runs {
-        crate::scheduler::kick(state.clone());
+        crate::hosts::builtin::admission::kick(state.clone());
     }
     for work in std::mem::take(&mut call.after_commit) {
         work(state.clone()).await;
