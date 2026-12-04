@@ -18,7 +18,7 @@ use crate::{
     events::{self, Audience, NewEvent, catalog},
     ops::{
         ConflictReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target,
-        Targeted, access_shim, refs::IdRef, target::Located,
+        Targeted, refs::IdRef,
     },
 };
 
@@ -432,21 +432,14 @@ fn check_hidden(hidden: &[String]) -> Result<Vec<String>, OpError> {
 
 /// A shared view is made and changed by people who can edit the sheet.
 async fn may_share(call: &OpCall<'_>) -> Result<(), OpError> {
-    let located = Located {
-        workspace_id: call.ctx.workspace_id,
-        space_id: call.ctx.space_id,
-        direct: None,
-    };
     let mut connection = crate::db::scoped_tx(&call.state.pool)
         .await
         .map_err(crate::error::AppError::from)?;
-    access_shim::check(
+    crate::ops::also_needs(
         &mut connection,
         &call.ctx.caller,
-        &call.ctx.target,
-        &located,
-        Some(Perm::SheetsEdit),
-        true,
+        call.ctx.lands(),
+        Perm::SheetsEdit,
         "Change a shared view",
     )
     .await?;

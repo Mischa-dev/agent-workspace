@@ -2208,6 +2208,7 @@ pub(crate) async fn acting_of(
         (None, None)
     };
     Ok(crate::access::acting::Acting {
+        account: Some(principal.actor_id),
         credential: Some(principal.credential_id),
         requested_by,
         run,
@@ -2736,7 +2737,9 @@ async fn alias_workspace(
         .map_err(|error| crate::ops::OpError::logged("workspace", &error))?
         .1;
     let caller = crate::ops::Caller::of_principal(principal, limits);
-    let reach = crate::ops::access_shim::reach(&mut connection, &caller).await?;
+    let reach = crate::access::workspaces(&mut connection, &caller)
+        .await
+        .map_err(|error| crate::ops::OpError::logged("workspace", &error))?;
     if !reach.contains(&workspace) {
         return Err(crate::ops::OpError::not_found("That workspace"));
     }

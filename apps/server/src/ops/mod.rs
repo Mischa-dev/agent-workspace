@@ -19,9 +19,10 @@
 //! - `target`: what an input acts on, and where that lives.
 //! - `error` and `envelope`: one error list and one result shape for every
 //!   edge.
-//! - `access_shim`: today's role and membership checks behind the shape K1's
-//!   access module will have (deleted by K2.17).
-//! - `dispatch`: the pipeline every call goes through.
+//! - `dispatch`: the pipeline every call goes through. It asks the access
+//!   module (`access::check`) whether the caller may run the operation
+//!   where it lands; an operation that needs one more permission than its
+//!   own asks the same way (`also_needs`).
 //! - `registry`: the list of operations, built once.
 //! - `long`: long calls answered `started` and finished by a job (K2.21).
 //! - `web` and `mcp`: the generated edges (the v2 route for the web app and
@@ -34,7 +35,6 @@ use std::future::Future;
 use rmcp::schemars::JsonSchema;
 use serde::{Serialize, de::DeserializeOwned};
 
-pub mod access_shim;
 pub mod codegen;
 pub mod context;
 pub mod conventions;
@@ -52,7 +52,7 @@ pub mod web;
 pub mod wrapped;
 
 pub use context::{Caller, Edge, OpCall, OpContext};
-pub use dispatch::{Answer, DispatchRequest, Unkeyed, dispatch, may_run};
+pub use dispatch::{Answer, DispatchRequest, Unkeyed, also_needs, dispatch, may_run};
 pub use envelope::Envelope;
 pub use error::{ConflictReason, DenyReason, OpError, RetryCategory};
 pub use registry::{OpEntry, OpMeta, Registry, registry};

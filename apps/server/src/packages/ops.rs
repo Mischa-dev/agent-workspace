@@ -22,7 +22,7 @@ use super::{
     upgrade,
 };
 use crate::ops::{
-    Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted, access_shim,
+    Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
     error::{ConflictReason, DenyReason},
     refs::IdRef,
 };
@@ -446,12 +446,7 @@ pub(super) async fn check_rights(
     ctx: &crate::ops::OpContext,
     lines: &[(&str, bool)],
 ) -> Result<(), OpError> {
-    let located = crate::ops::Located {
-        workspace_id: ctx.workspace_id,
-        space_id: None,
-        direct: None,
-    };
-    let workspace_target = Target::Workspace(Some(ctx.workspace_id));
+    let workspace = crate::access::Target::Workspace(ctx.workspace_id);
     // A connection held to one space installs only into that space, and only
     // what stays there: its workspace role came with the account.
     if ctx.caller.confined_space.is_some()
@@ -469,13 +464,11 @@ pub(super) async fn check_rights(
         });
     }
     if lines.iter().any(|(kind, _)| *kind == "role") {
-        access_shim::check(
+        crate::ops::also_needs(
             tx,
             &ctx.caller,
-            &workspace_target,
-            &located,
-            Some(Perm::RolesManage),
-            true,
+            workspace,
+            Perm::RolesManage,
             "Installing a package that adds or changes a role",
         )
         .await?;
@@ -484,13 +477,11 @@ pub(super) async fn check_rights(
         .iter()
         .any(|(kind, needs_admin)| *needs_admin && *kind != "role")
     {
-        access_shim::check(
+        crate::ops::also_needs(
             tx,
             &ctx.caller,
-            &workspace_target,
-            &located,
-            Some(Perm::SettingsManage),
-            true,
+            workspace,
+            Perm::SettingsManage,
             "Installing a package that changes the workspace's settings",
         )
         .await?;

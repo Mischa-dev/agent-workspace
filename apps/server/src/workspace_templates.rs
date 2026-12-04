@@ -1217,9 +1217,15 @@ pub(crate) async fn starter_contents(
         )
         .unwrap_or_else(crate::policy::PermissionSet::all)
     } else {
-        roles::project_holding(transaction, actor_id, project_id)
-            .await?
-            .unwrap_or(crate::policy::PermissionSet::EMPTY)
+        crate::access::holding_of(
+            transaction,
+            actor_id,
+            crate::access::Scope::Space(project_id),
+        )
+        .await?
+        .map_or(crate::policy::PermissionSet::EMPTY, |held| {
+            held.permissions()
+        })
     };
     if !project.channels.is_empty() && !holding.contains(Permission::ChannelsCreate) {
         return Err(ApplyError::Problem(problem(

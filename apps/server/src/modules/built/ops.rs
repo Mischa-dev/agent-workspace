@@ -17,7 +17,6 @@ use crate::{
     collections::{self, CreateOutcome, NewCollection, definition},
     ops::{
         Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
-        access_shim,
         error::{ConflictReason, DenyReason},
         refs::IdRef,
     },
@@ -321,20 +320,13 @@ impl Operation for ModuleCreate {
         };
         if !input.collections.is_empty() || !input.forms.is_empty() {
             // Making collections and forms is building collections there.
-            let located = crate::ops::Located {
-                workspace_id: call.ctx.workspace_id,
-                space_id: call.ctx.space_id,
-                direct: None,
-            };
             let ctx = call.ctx;
             let tx = call.tx().await?;
-            access_shim::check(
+            crate::ops::also_needs(
                 tx,
                 &ctx.caller,
-                &ctx.target,
-                &located,
-                Some(Perm::CollectionsBuild),
-                true,
+                ctx.lands(),
+                Perm::CollectionsBuild,
                 "Making collections and forms",
             )
             .await?;

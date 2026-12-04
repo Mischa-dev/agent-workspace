@@ -18,8 +18,10 @@
 //! How the functions relate: `decide` is the pure core, called only here.
 //! `check` and `check_locked` answer allow or deny for a need on a target.
 //! `holding` says what the caller holds in a scope (tool lists, "my
-//! permissions"). `write_mode` (K1.12) answers the three-way question for
-//! writes on kinds with levels. Everything else calls these.
+//! permissions"); `holding_of` is the same for an account named by id.
+//! `workspaces` lists where a caller reaches at all. `write_mode` (K1.12)
+//! answers the three-way question for writes on kinds with levels.
+//! Everything else calls these.
 
 pub mod acting;
 pub mod caller;
@@ -180,6 +182,48 @@ pub async fn holding(
     scope: Scope,
 ) -> Result<Option<Holding>, AppError> {
     holding::load(connection, caller, scope, false).await
+}
+
+/// What `account`'s seat holds in `scope`, for code that is handed an
+/// account's id rather than a `Caller`: a route that predates operations,
+/// a rule shared with one, or a check on someone other than the caller
+/// (the account that sent an invitation). It reads the same rows by the
+/// same rule as `holding`, without asking how the account signs in, which
+/// the edge that admitted the call has checked. When the call now running
+/// acts for that account, what narrows the call narrows this too: the
+/// limit of the app it came through, and what its requester holds (K1.25).
+pub async fn holding_of(
+    connection: &mut PgConnection,
+    account: Uuid,
+    scope: Scope,
+) -> Result<Option<Holding>, AppError> {
+    let kind = sqlx::query_scalar::<_, String>("SELECT kind FROM actors WHERE id = $1")
+        .bind(account)
+        .fetch_optional(&mut *connection)
+        .await?;
+    // The kind is carried for mechanics and never read to decide.
+    let Some(kind) = kind
+        .as_deref()
+        .and_then(|kind| crate::accounts::actor_kind(kind).ok())
+    else {
+        return Ok(None);
+    };
+    let mut caller = Caller::person(account, kind);
+    caller.limits = crate::policy::current_agent_limits(account);
+    let acting = acting::current();
+    if acting.account == Some(account) {
+        caller.requested_by = acting.requested_by;
+    }
+    holding::load_seat(connection, &caller, scope).await
+}
+
+/// The workspaces a caller reaches: where they're an active member, or the
+/// one their space-scoped credential is in, within its credential's limit.
+pub async fn workspaces(
+    connection: &mut PgConnection,
+    caller: &Caller,
+) -> Result<Vec<Uuid>, AppError> {
+    holding::workspaces(connection, caller).await
 }
 
 /// The one question: may this caller do this to this target?

@@ -13,6 +13,8 @@ use uuid::Uuid;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Acting {
+    /// The account the call is made as.
+    pub account: Option<Uuid>,
     pub credential: Option<Uuid>,
     pub requested_by: Option<Uuid>,
     pub run: Option<Uuid>,
@@ -37,6 +39,7 @@ pub fn current() -> Acting {
 impl Acting {
     pub fn of(caller: &super::Caller) -> Self {
         Self {
+            account: Some(caller.account_id),
             credential: caller.credential_id,
             requested_by: caller.requested_by,
             run: caller.run_id,

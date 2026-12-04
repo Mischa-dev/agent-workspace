@@ -309,9 +309,10 @@ async fn a_token_carries_who_asked_and_holds_to_them() {
     })
     .await;
 
-    // The operation layer's workspace-level check gives the access core's
-    // answer too (it once read the role by itself, and so missed all three
-    // of these). Starting a DM needs a permission for the workspace as a
+    // A second permission an operation asks for at workspace level
+    // (`ops::also_needs`) is the access core's answer too (the operation
+    // layer once read the role by itself, and so missed all three of
+    // these). Starting a DM needs a permission for the workspace as a
     // whole, which rook's own role holds; Vic's is changed to one that
     // doesn't (a workspace has no viewer role: a viewer in a project is a
     // member of the workspace).
@@ -350,26 +351,30 @@ async fn a_token_carries_who_asked_and_holds_to_them() {
         agent_workspace_server::policy::ActorKind::ExternalAgent,
     );
     super::support::as_member(rook.actor, async {
-        use agent_workspace_server::ops::{Located, OpError, Target, access_shim};
+        use agent_workspace_server::{access, ops::OpError};
         let mut connection = scoped_tx(pool).await.expect("begin");
         let start = Permission::from_key("direct.start").expect("key");
-        let workspace_level = Located {
-            workspace_id: world.organization,
-            space_id: None,
-            direct: None,
-        };
-        let mut ask = async |caller: &agent_workspace_server::access::Caller,
-                             permission: Option<Permission>| {
-            access_shim::check(
-                &mut connection,
-                caller,
-                &Target::Workspace(None),
-                &workspace_level,
-                permission,
-                true,
-                "direct_start",
-            )
-            .await
+        let workspace_level = access::Target::Workspace(world.organization);
+        let mut ask = async |caller: &access::Caller, permission: Option<Permission>| {
+            match permission {
+                Some(permission) => {
+                    agent_workspace_server::ops::also_needs(
+                        &mut connection,
+                        caller,
+                        workspace_level,
+                        permission,
+                        "direct_start",
+                    )
+                    .await
+                }
+                // What a call that needs no permission asks: may it see
+                // the workspace at all.
+                None => access::check(&mut connection, caller, access::Need::SEE, workspace_level)
+                    .await
+                    .expect("ask the access core")
+                    .map(|_| ())
+                    .map_err(|_| OpError::not_found("That workspace")),
+            }
         };
         assert!(ask(&own, Some(start)).await.is_ok(), "rook's own role");
 

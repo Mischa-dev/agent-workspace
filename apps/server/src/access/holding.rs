@@ -48,7 +48,21 @@ pub async fn load(
     scope: Scope,
     lock: bool,
 ) -> Result<Option<Holding>, AppError> {
-    load_with(connection, caller, scope, lock, false).await
+    load_with(connection, caller, scope, lock, false, false).await
+}
+
+/// What the account's own seat holds in `scope`, whichever credential it
+/// signs in with: its role and its groups' roles there, with every
+/// narrowing `caller` carries. Unlike [`load`] it doesn't ask that the
+/// account can sign in (a person's sign-in, an agent's connection): for a
+/// check on an account that isn't the one calling, and for code that is
+/// handed an account's id after the edge has checked its credential.
+pub async fn load_seat(
+    connection: &mut PgConnection,
+    caller: &Caller,
+    scope: Scope,
+) -> Result<Option<Holding>, AppError> {
+    load_with(connection, caller, scope, false, false, true).await
 }
 
 /// [`load`], also for an archived space: what its members held there, for
@@ -59,7 +73,43 @@ pub async fn load_archived(
     space: Uuid,
     lock: bool,
 ) -> Result<Option<Holding>, AppError> {
-    load_with(connection, caller, Scope::Space(space), lock, true).await
+    load_with(connection, caller, Scope::Space(space), lock, true, false).await
+}
+
+/// The workspaces a caller reaches: where they're an active member, or the
+/// one their space-scoped credential is in, within its credential's limit.
+pub async fn workspaces(
+    connection: &mut PgConnection,
+    caller: &Caller,
+) -> Result<Vec<Uuid>, AppError> {
+    let mut workspaces = match caller.reach() {
+        Reach::Space(space) => {
+            sqlx::query_scalar::<_, Uuid>("SELECT organization_id FROM projects WHERE id = $1")
+                .bind(space)
+                .fetch_all(&mut *connection)
+                .await?
+        }
+        Reach::AllMemberships => {
+            sqlx::query_scalar::<_, Uuid>(
+                r#"
+                SELECT membership.organization_id FROM organization_memberships membership
+                JOIN actors actor ON actor.id = membership.actor_id AND actor.status = 'active'
+                WHERE membership.actor_id = $1 AND membership.enabled
+                ORDER BY membership.organization_id
+                "#,
+            )
+            .bind(caller.account_id)
+            .fetch_all(&mut *connection)
+            .await?
+        }
+    };
+    // A credential's limit (a token's workspace, an app's delegation) keeps
+    // the workspaces it doesn't name out: a token for one workspace reaches
+    // that one, whatever else its account belongs to.
+    if let Some(limits) = &caller.limits {
+        workspaces.retain(|workspace| limits.organizations.contains_key(workspace));
+    }
+    Ok(workspaces)
 }
 
 /// The caller's holding in a DM or group (K4.17), which is in no space:
@@ -175,6 +225,7 @@ async fn load_with(
     scope: Scope,
     lock: bool,
     archived: bool,
+    seat: bool,
 ) -> Result<Option<Holding>, AppError> {
     let lock_clause = if lock { "FOR SHARE OF membership" } else { "" };
     let row = match scope {
@@ -202,7 +253,14 @@ async fn load_with(
                   ON workspace_membership.organization_id = project.organization_id
                  AND workspace_membership.actor_id = $1
                  AND workspace_membership.enabled",
-                    "actor_can_access_project($1, $3, $2)",
+                    // The seat alone: an enabled membership of an active
+                    // account, in the space and its workspace (joined
+                    // above), whatever it signs in with.
+                    if seat {
+                        "($3::uuid IS NULL OR TRUE)"
+                    } else {
+                        "actor_can_access_project($1, $3, $2)"
+                    },
                 )
             };
             sqlx::query_as::<_, RoleRow>(&format!(
@@ -328,9 +386,16 @@ async fn load_with(
     {
         let as_requester = Caller::person(requester, caller.kind);
         requester_holds = Some(
-            Box::pin(load_with(connection, &as_requester, scope, lock, archived))
-                .await?
-                .map_or(PermissionSet::EMPTY, |holding| holding.permissions),
+            Box::pin(load_with(
+                connection,
+                &as_requester,
+                scope,
+                lock,
+                archived,
+                seat,
+            ))
+            .await?
+            .map_or(PermissionSet::EMPTY, |holding| holding.permissions),
         );
     }
     // The one rule for putting these together is the kernel's, where it is

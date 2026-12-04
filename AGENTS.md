@@ -164,7 +164,7 @@ rules that protect data and hosting never go up.
    no new `custom_role_allows(…)`, no new `WorkspaceRole` or `.manages()`, and
    in the web no `role === 'owner'`. Ask the policy: `policy::authorize`
    through `work_item_commands::lock_membership` and `authorize_mutation`,
-   `roles::standing` or `roles::project_holding`, and on the web the
+   `roles::standing` or `access::holding_of`, and on the web the
    permissions the server returns (the `access` module). No role name
    compared in Rust (`== "owner"`), no hand-built `Subject` or direct
    `authorize(` call, no agent limit applied by hand.

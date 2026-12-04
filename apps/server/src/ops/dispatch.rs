@@ -14,7 +14,6 @@ use uuid::Uuid;
 
 use super::{
     Caller, Edge, Envelope, Idempotency, OpCall, OpContext, OpError, OpKind, Operation, Perm,
-    access_shim::{self},
     error::DenyReason,
     registry,
     target::{self, Target, Targeted},
@@ -577,7 +576,9 @@ async fn admit(
     // caller reaches only one.
     let mut spans = false;
     if workspace.is_none() && matches!(target, Target::Account | Target::Workspace(None)) {
-        let reach = access_shim::reach(&mut connection, caller).await?;
+        let reach = crate::access::workspaces(&mut connection, caller)
+            .await
+            .map_err(|error| OpError::logged(op.name, &error))?;
         match reach.as_slice() {
             [only] => *workspace = Some(*only),
             [] => {}
@@ -617,7 +618,7 @@ async fn admit(
         )
         .await
         .map_err(|error| OpError::logged(op.name, &error))?
-        .map_err(|denied| denied_error(op, denied, caller, &located))?;
+        .map_err(|denied| refusal(op.title, denied, caller, crate::access::Target::Account))?;
         return Ok(Admitted {
             located,
             paused: false,
@@ -674,7 +675,12 @@ async fn admit(
         {
             return Err(refused.into());
         }
-        return Err(denied_error(op, denied, caller, &located));
+        return Err(refusal(
+            op.title,
+            denied,
+            caller,
+            access_target(target, &located),
+        ));
     }
     // H1.24: a suspended workspace, or one being deleted, refuses every
     // call but the ones that still work then (keeping it).
@@ -1312,7 +1318,6 @@ fn access_target(target: &Target, located: &target::Located) -> crate::access::T
     }
 }
 
-/// `access`'s refusal in the words the operation layer uses.
 /// Where a page shared with the caller on its own is, when its share lets
 /// them run `op` and their credential allows it; `None` otherwise.
 async fn by_share(
@@ -1395,18 +1400,22 @@ async fn by_share(
         }))
 }
 
-fn denied_error(
-    op: &Shape,
+/// `access`'s refusal in the words the operation layer uses. `doing` names
+/// what was refused (an operation's title); a target the caller can't
+/// reach is `not_found`, never `permission_denied`, so a refusal reveals
+/// nothing.
+fn refusal(
+    doing: &str,
     denied: crate::access::Denied,
     caller: &Caller,
-    located: &target::Located,
+    at: crate::access::Target,
 ) -> OpError {
-    use crate::access::{Denied, DenyReason as Because};
+    use crate::access::{Denied, DenyReason as Because, Target as At};
     match denied {
-        Denied::NotFound => match (located.space_id, located.direct) {
-            (Some(_), _) => OpError::not_found("That space"),
-            (None, Some(_)) => OpError::not_found("That conversation"),
-            (None, None) => OpError::not_found("That workspace"),
+        Denied::NotFound => match at {
+            At::Space(_) => OpError::not_found("That space"),
+            At::Conversation(_) => OpError::not_found("That conversation"),
+            At::Workspace(_) | At::Account => OpError::not_found("That workspace"),
         },
         Denied::ModuleOff { module } => OpError::Denied {
             reason: DenyReason::ModuleOff {
@@ -1437,8 +1446,7 @@ fn denied_error(
             Some(permission) => OpError::Denied {
                 reason: DenyReason::Role { permission },
                 message: format!(
-                    "{} needs \"{}\" here, which your role doesn't give you{}. Ask a workspace owner or admin.",
-                    op.title,
+                    "{doing} needs \"{}\" here, which your role doesn't give you{}. Ask a workspace owner or admin.",
                     permission.info().label,
                     if caller.limits.is_some() {
                         " through this app"
@@ -1451,6 +1459,30 @@ fn denied_error(
             None => OpError::not_found("That workspace"),
         },
     }
+}
+
+/// One more permission a call needs than its operation's own (building a
+/// collection while installing, raising a request while reporting on a
+/// run): asked of the access core at `at`, and refused in the words the
+/// dispatcher uses for the operation's own permission. `doing` names what
+/// needs it, as an operation's title does.
+pub async fn also_needs(
+    connection: &mut sqlx::PgConnection,
+    caller: &Caller,
+    at: crate::access::Target,
+    permission: super::Perm,
+    doing: &str,
+) -> Result<(), OpError> {
+    crate::access::check(
+        connection,
+        caller,
+        crate::access::Need::permission(permission).writes(),
+        at,
+    )
+    .await
+    .map_err(|error| OpError::logged("access", &error))?
+    .map(|_| ())
+    .map_err(|denied| refusal(doing, denied, caller, at))
 }
 
 /// Begin a call's transaction narrowed to the call's workspace

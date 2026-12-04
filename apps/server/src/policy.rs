@@ -241,6 +241,16 @@ pub async fn within_agent_limits<F: std::future::Future>(
     }
 }
 
+/// The whole limit of the app acting for `actor_id` in the call now
+/// running; `None` outside such a call. What the access core takes on a
+/// `Caller` (`access::holding_of`).
+pub fn current_agent_limits(actor_id: Uuid) -> Option<AgentLimits> {
+    AGENT_LIMITS
+        .try_with(|limits| (limits.actor_id == actor_id).then(|| limits.clone()))
+        .ok()
+        .flatten()
+}
+
 /// The limit on `actor_id` in `scope` while a call acting for them runs.
 pub fn current_agent_limit(actor_id: Uuid, scope: MembershipScope) -> Option<PermissionSet> {
     AGENT_LIMITS

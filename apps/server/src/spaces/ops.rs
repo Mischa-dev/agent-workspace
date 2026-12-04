@@ -423,7 +423,9 @@ impl Operation for SpaceList {
         let tx = call.tx().await?;
         // Naming no workspace when the caller reaches several: every one.
         let workspaces = if workspace_id.is_nil() {
-            crate::ops::access_shim::reach(&mut *tx, &caller).await?
+            crate::access::workspaces(&mut *tx, &caller)
+                .await
+                .map_err(|error| OpError::logged(Self::NAME, &error))?
         } else {
             vec![workspace_id]
         };
