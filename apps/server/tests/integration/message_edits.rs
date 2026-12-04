@@ -1195,8 +1195,8 @@ async fn removed_message_text_vanishes_everywhere() {
     // Events say what changed, never the text.
     let events = sqlx::query_scalar::<_, Value>(&format!(
         r#"
-        SELECT payload FROM {n} outbox
-        WHERE event_type = 'conversation.message.updated' AND resource_id = $1
+        SELECT payload FROM {n} notice
+        WHERE event_type IN ('message.edited', 'message.removed') AND resource_id = $1
         ORDER BY event_cursor
         "#,
         n = crate::support::NOTICES
@@ -1296,7 +1296,7 @@ async fn only_authors_edit_and_owners_or_admins_remove() {
     let events_before = count(
         &setup.pool,
         &format!(
-            "SELECT count(*) FROM {n} outbox WHERE resource_id = $1",
+            "SELECT count(*) FROM {n} notice WHERE resource_id = $1",
             n = crate::support::NOTICES
         ),
         &patted,
@@ -1318,7 +1318,7 @@ async fn only_authors_edit_and_owners_or_admins_remove() {
         count(
             &setup.pool,
             &format!(
-                "SELECT count(*) FROM {n} outbox WHERE resource_id = $1",
+                "SELECT count(*) FROM {n} notice WHERE resource_id = $1",
                 n = crate::support::NOTICES
             ),
             &patted
@@ -1913,7 +1913,7 @@ async fn edits_keep_every_revision_and_projections_follow() {
     assert!(texts[1].ends_with("instead") && texts[2].starts_with("back to"));
     let payload = sqlx::query_scalar::<_, Value>(
         &format!(
-"SELECT payload FROM {n} outbox WHERE event_type = 'conversation.message.updated' AND resource_id = $1::uuid ORDER BY event_cursor DESC LIMIT 1",
+"SELECT payload FROM {n} notice WHERE event_type IN ('message.edited', 'message.removed') AND resource_id = $1::uuid ORDER BY event_cursor DESC LIMIT 1",
  n = crate::support::NOTICES
 ),
     )

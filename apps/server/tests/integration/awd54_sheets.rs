@@ -325,7 +325,7 @@ async fn people_and_agents_build_and_edit_a_sheet_without_losing_each_others_cel
     // Open screens hear about every revision.
     let events = sqlx::query_scalar::<_, i64>(
         &format!(
-"SELECT (payload->>'revision')::bigint FROM {n} outbox WHERE event_type = 'sheet.updated' AND payload->>'sheetId' = $1 ORDER BY event_cursor",
+"SELECT (payload->>'revision')::bigint FROM {n} notice WHERE event_type = 'sheet.updated' AND payload->>'sheetId' = $1 ORDER BY event_cursor",
  n = crate::support::NOTICES
 ),
     )

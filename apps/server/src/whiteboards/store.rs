@@ -1,7 +1,7 @@
 //! A board's stored scene: the element rows, their merge, the images, and
 //! the saved revisions. Browsers and agents write through `write_elements`
 //! alone, so every change merges the same way, bumps the board's `scene_seq`
-//! once, and reaches open boards through the outbox.
+//! once, and reaches open boards as an event.
 
 use std::collections::{HashMap, HashSet};
 
@@ -20,8 +20,8 @@ use super::{
 use crate::{
     AppState,
     error::AppError,
+    events::notice::{self, Notice, WhiteboardUpdatedPayload},
     files,
-    outbox::{OutboxEventPayload, WhiteboardUpdatedPayload, enqueue_typed},
 };
 
 /// Most image bytes one board keeps.
@@ -49,10 +49,10 @@ pub async fn notify(
     .await?;
     // Every board lives in a space (K4.10); realtime delivers its events by
     // whiteboard_visible_to.
-    enqueue_typed(
+    notice::send(
         transaction,
         project_id,
-        OutboxEventPayload::WhiteboardUpdated(WhiteboardUpdatedPayload {
+        Notice::WhiteboardUpdated(WhiteboardUpdatedPayload {
             whiteboard_id,
             scene_seq,
             version,

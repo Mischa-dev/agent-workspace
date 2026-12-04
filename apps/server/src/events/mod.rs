@@ -10,7 +10,7 @@
 //! their own access.
 //!
 //! Writers that predate the catalogue stage typed change notices with
-//! `outbox::enqueue` (`notice`); they are events like any other.
+//! `notice::enqueue` (`notice`); they are events like any other.
 
 pub mod activity;
 pub mod archive;
@@ -210,8 +210,6 @@ pub struct NewEvent<'a> {
     pub payload: serde_json::Value,
     /// Who acted, when the transaction's context doesn't say.
     pub actor: Option<Uuid>,
-    /// The outbox's name for it, while the web still reads that.
-    pub legacy_type: Option<&'static str>,
 }
 
 impl<'a> NewEvent<'a> {
@@ -232,7 +230,6 @@ impl<'a> NewEvent<'a> {
             audience: Audience::Space,
             payload: serde_json::json!({}),
             actor: None,
-            legacy_type: None,
         }
     }
 
@@ -333,7 +330,7 @@ pub async fn emit_on(connection: &mut PgConnection, event: NewEvent<'_>) -> Resu
             thing_version, type, class, changes, audience, conversation_id,
             conversation_restricted, audience_account_id, actor_account_id,
             via_credential_id, requested_by_account_id, run_id, request_id,
-            legacy_type, payload
+            payload
         )
         SELECT $1, COALESCE($2, project.organization_id), $3, $4, $5, $6,
                $7, $8, $9, $10, $11,
@@ -347,7 +344,7 @@ pub async fn emit_on(connection: &mut PgConnection, event: NewEvent<'_>) -> Resu
                current_requested_by(),
                NULLIF(current_setting('aw.run', true), '')::uuid,
                NULLIF(current_setting('aw.request_id', true), ''),
-               $17, $18
+               $17
         FROM (SELECT 1) AS one
         LEFT JOIN projects project ON project.id = $3
         -- visibility: only the root and its restriction are read, to route the event
@@ -371,7 +368,6 @@ pub async fn emit_on(connection: &mut PgConnection, event: NewEvent<'_>) -> Resu
     .bind(restricted)
     .bind(account)
     .bind(event.actor)
-    .bind(event.legacy_type)
     .bind(&event.payload)
     .execute(&mut *connection)
     .await?;
@@ -404,7 +400,6 @@ pub struct LoggedEvent {
     pub requested_by_account_id: Option<Uuid>,
     pub run_id: Option<Uuid>,
     pub request_id: Option<String>,
-    pub legacy_type: Option<String>,
     pub payload: serde_json::Value,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
@@ -422,7 +417,7 @@ impl LoggedEvent {
 pub(crate) const LOGGED_EVENT_COLUMNS: &str = "position, id, workspace_id, space_id, thing_id, \
     thing_kind, access_thing_id, thing_version, type, class, changes, audience, conversation_id, \
     conversation_restricted, audience_account_id, actor_account_id, via_credential_id, \
-    requested_by_account_id, run_id, request_id, legacy_type, payload, created_at";
+    requested_by_account_id, run_id, request_id, payload, created_at";
 
 /// Unfiltered read by position, for the live tail and the consumers only
 /// (K5.4, K3.3). Never answers an account: readers that do re-check access.

@@ -276,7 +276,7 @@ impl Operation for RecordCreate {
             )
             .await?;
         }
-        crate::outbox::enqueue_collection_updated(tx, space_id, collection.id, &[record.id])
+        crate::events::notice::collection_updated(tx, space_id, collection.id, &[record.id])
             .await?;
         call.audit_target("record", record.id, serde_json::json!({}));
         Ok(RecordCreateOutput {
@@ -583,7 +583,7 @@ impl Operation for RecordUpdate {
             None => return Err(OpError::Unavailable),
         };
         if !changed.is_empty() {
-            crate::outbox::enqueue_collection_updated(tx, space_id, collection.id, &[record.id])
+            crate::events::notice::collection_updated(tx, space_id, collection.id, &[record.id])
                 .await?;
         }
         call.audit_target(

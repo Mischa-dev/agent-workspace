@@ -191,7 +191,7 @@ async fn human_memberships_are_reversible_idempotent_and_revoke_credentials() {
         ),
         (
             crate::support::NOTICES,
-            "event_type = 'project.membership.updated' AND resource_id = $1",
+            "event_type = 'space.member.changed' AND resource_id = $1",
         ),
     ] {
         let query = format!("SELECT count(*) FROM {table} notice WHERE {predicate}");

@@ -81,7 +81,7 @@ impl Operation for AgentCreate {
     // The answer carries the credential, which must not be stored for a
     // replay: the connection keeps the request id itself.
     const IDEMPOTENCY: Idempotency = Idempotency::Command;
-    const EMITS: &'static [&'static str] = &["project.membership.updated"];
+    const EMITS: &'static [&'static str] = &["space.member.changed"];
     const TITLE: &'static str = "Make an agent in this workspace";
     const DESCRIPTION: &'static str = "Make an agent in this workspace with a role within \
         yours. It starts in the workspace's own space and joins projects like anyone. You \

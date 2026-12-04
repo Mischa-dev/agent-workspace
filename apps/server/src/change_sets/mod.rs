@@ -735,7 +735,7 @@ async fn undo_sheet(
     if applied.revision == sheet.revision {
         return Ok(Err(Refusal::NothingLeft));
     }
-    crate::outbox::enqueue_sheet_updated(transaction, space_id, sheet_id, applied.revision).await?;
+    crate::events::notice::sheet_updated(transaction, space_id, sheet_id, applied.revision).await?;
     Ok(Ok((applied.revision, skipped)))
 }
 

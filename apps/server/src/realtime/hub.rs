@@ -23,6 +23,7 @@ use tokio::{
 use uuid::Uuid;
 
 use super::{
+    frame::EventFrame,
     subscriptions::{self, Hearing, Route, RouteAudience, SubscriptionSet},
     wire::{self, WireQuery},
 };
@@ -30,7 +31,6 @@ use crate::{
     AppState,
     auth::{AuthenticatedActor, load_authenticated_actor, origin_is_allowed},
     error::AppError,
-    outbox::{OUTBOX_SCHEMA_VERSION, OutboxEnvelope, OutboxPublisher},
     policy::{Action, MembershipRole, RoleGrant},
 };
 
@@ -43,10 +43,8 @@ const MAX_REALTIME_FRAME_BYTES: usize = 70_000;
 const MAX_REALTIME_CLIENT_FRAME_BYTES: usize = 4_096;
 const MAX_EPHEMERAL_PAYLOAD_BYTES: usize = 65_536;
 
-/// Compatibility event for the M0/M1 provider stream.
-///
-/// Durable M2 state changes use [`OutboxEnvelope`]. Only bounded streaming
-/// `message.delta` events are accepted through this compatibility path.
+/// A run's streamed words. Durable changes are logged events, framed by
+/// [`EventFrame`]; only bounded `message.delta` events come this way.
 
 #[derive(Clone, Debug, Serialize)]
 pub struct RealtimeEvent {
@@ -60,7 +58,7 @@ pub struct RealtimeEvent {
 #[derive(Clone, Debug)]
 pub(super) enum RealtimeDelivery {
     Durable {
-        envelope: OutboxEnvelope,
+        frame: EventFrame,
         /// Who hears it, from the log's audience (K5.8).
         route: Route,
     },
@@ -80,7 +78,7 @@ pub(super) enum RealtimeDelivery {
 impl RealtimeDelivery {
     fn event_id(&self) -> Uuid {
         match self {
-            Self::Durable { envelope, .. } => envelope.event_id,
+            Self::Durable { frame, .. } => frame.event_id,
             Self::Ephemeral(event) => event.event_id,
             Self::Restart(_) | Self::AccessChanged(_) | Self::Live(_) => Uuid::nil(),
         }
@@ -88,7 +86,7 @@ impl RealtimeDelivery {
 
     fn project_id(&self) -> Uuid {
         match self {
-            Self::Durable { envelope, .. } => envelope.project_id,
+            Self::Durable { frame, .. } => frame.project_id,
             Self::Ephemeral(event) => event.project_id,
             Self::Restart(_) | Self::AccessChanged(_) | Self::Live(_) => Uuid::nil(),
         }
@@ -97,7 +95,7 @@ impl RealtimeDelivery {
     #[cfg(test)]
     fn conversation_id(&self) -> Option<Uuid> {
         match self {
-            Self::Durable { envelope, .. } => envelope.conversation_id,
+            Self::Durable { frame, .. } => frame.conversation_id,
             Self::Ephemeral(event) => event.conversation_id,
             Self::Restart(_) | Self::AccessChanged(_) | Self::Live(_) => None,
         }
@@ -105,7 +103,7 @@ impl RealtimeDelivery {
 
     fn recipient_actor_id(&self) -> Option<Uuid> {
         match self {
-            Self::Durable { envelope, .. } => envelope.recipient_actor_id,
+            Self::Durable { frame, .. } => frame.recipient,
             Self::Ephemeral(_) | Self::Restart(_) | Self::AccessChanged(_) | Self::Live(_) => None,
         }
     }
@@ -117,7 +115,7 @@ impl RealtimeDelivery {
 
     fn to_wire_json(&self) -> Result<String, RealtimePublishError> {
         let json = match self {
-            Self::Durable { envelope, .. } => serde_json::to_string(envelope),
+            Self::Durable { frame, .. } => serde_json::to_string(frame),
             Self::Ephemeral(event) => serde_json::to_string(event),
             Self::Restart(_) | Self::AccessChanged(_) | Self::Live(_) => {
                 return Err(RealtimePublishError::Serialization);
@@ -133,8 +131,6 @@ impl RealtimeDelivery {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum RealtimePublishError {
-    #[error("realtime event metadata is invalid")]
-    InvalidMetadata,
     #[error("realtime event payload exceeds its bound")]
     FrameTooLarge,
     #[error("realtime event serialization failed")]
@@ -192,8 +188,8 @@ impl RealtimeHub {
         self.origin
     }
 
-    /// A logged event, from this instance's tail, to its sockets as protocol
-    /// 1's frame. Events that were never outbox events have no frame yet.
+    /// A logged event, from this instance's tail, to its sockets. An event
+    /// that is no notice has no frame for a browser.
     pub fn deliver_logged(&self, event: &crate::events::LoggedEvent) {
         self.contract
             .publish_local(super::contract::publish::of_logged(event));
@@ -201,25 +197,22 @@ impl RealtimeHub {
             let _ = self.sender.send(RealtimeDelivery::AccessChanged(account));
             return;
         }
-        let Some(envelope) = OutboxEnvelope::from_logged(event) else {
+        let Some(delivery) = durable(event) else {
             return;
         };
-        let Some(route) = Route::of_logged(event) else {
+        // Bound the exact frame before making it observable.
+        if let Err(error) = delivery.to_wire_json() {
             tracing::warn!(
-                event_id = %envelope.event_id,
-                event_position = envelope.event_cursor,
-                "logged event has no complete audience"
-            );
-            return;
-        };
-        if let Err(error) = self.publish_routed(&envelope, route) {
-            tracing::warn!(
-                event_id = %envelope.event_id,
-                event_position = envelope.event_cursor,
+                event_id = %event.id,
+                event_position = event.position,
                 error_category = %error,
                 "logged event has no valid realtime frame"
             );
+            return;
         }
+        // No connected browser is still a successful broadcast: reconnect
+        // correctness comes from the log's replay and HTTP refetch.
+        let _ = self.sender.send(delivery);
     }
 
     /// The tail skipped ahead: every socket here closes to refetch.
@@ -275,240 +268,14 @@ impl RealtimeHub {
     }
 }
 
-impl RealtimeHub {
-    fn publish_routed(
-        &self,
-        envelope: &OutboxEnvelope,
-        route: Route,
-    ) -> Result<(), RealtimePublishError> {
-        let delivery = checked_delivery(envelope, route)?;
-        // Validate and bound the exact frame before making it observable.
-        delivery.to_wire_json()?;
-        // No connected browser is still a successful broadcast operation:
-        // reconnect correctness comes from HTTP refetch, not socket replay.
-        let _ = self.sender.send(delivery);
-        Ok(())
-    }
-}
-
-impl OutboxPublisher for RealtimeHub {
-    type Error = RealtimePublishError;
-
-    /// An envelope with no log row behind it (tests): routed as narrowly as
-    /// its fields allow, a conversation as restricted.
-    fn publish(&self, envelope: &OutboxEnvelope) -> Result<(), Self::Error> {
-        self.publish_routed(envelope, envelope_route(envelope))
-    }
-}
-
-/// An envelope's route from its own fields alone, a conversation as
-/// restricted (fail closed).
-fn envelope_route(envelope: &OutboxEnvelope) -> Route {
-    let audience = match (envelope.recipient_actor_id, envelope.conversation_id) {
-        (Some(account), _) => RouteAudience::Account(account),
-        (None, Some(root)) => RouteAudience::Conversation {
-            root,
-            restricted: true,
-        },
-        (None, None) => RouteAudience::Space,
-    };
-    Route {
-        workspace: Uuid::nil(),
-        space: Some(envelope.project_id),
-        audience,
-        event_type: envelope.event_type.clone(),
-        about_account: None,
-    }
-}
-
-pub(super) fn checked_delivery(
-    envelope: &OutboxEnvelope,
-    route: Route,
-) -> Result<RealtimeDelivery, RealtimePublishError> {
-    {
-        let payload_conversation_id = envelope
-            .payload
-            .get("conversationId")
-            .and_then(serde_json::Value::as_str)
-            .and_then(|value| Uuid::parse_str(value).ok())
-            .filter(|value| !value.is_nil());
-        let payload_actor_id = envelope
-            .payload
-            .get("actorId")
-            .and_then(serde_json::Value::as_str)
-            .and_then(|value| Uuid::parse_str(value).ok())
-            .filter(|value| !value.is_nil());
-        // Actor-targeted events reach only the actor named in their payload.
-        let actor_targeted_event = matches!(
-            envelope.event_type.as_str(),
-            "conversation.read_state.updated"
-                | "conversation.member.removed"
-                | "notifications.updated"
-                | "account.managers.changed"
-                | "message_draft.changed"
-                | "notification_keywords.changed"
-                | "theme.changed"
-                | "sidebar.changed"
-                | "saved_searches.changed"
-                | "follows.changed"
-                | "inbox_views.changed"
-                | "dm_rules.changed"
-        );
-        let invalid_actor_scope = if actor_targeted_event {
-            payload_actor_id.is_none() || payload_actor_id != envelope.recipient_actor_id
-        } else {
-            envelope.recipient_actor_id.is_some()
-        };
-        let supported_event_type = matches!(
-            envelope.event_type.as_str(),
-            "conversation.created"
-                | "conversation.updated"
-                | "conversation.reply_requests.updated"
-                | "conversation.archived"
-                | "conversation.message.created"
-                | "conversation.message.updated"
-                | "conversation.message.reactions.updated"
-                | "conversation.read_state.updated"
-                | "conversation.member.removed"
-                | "conversation.member.added"
-                | "conversation.agent_run.updated"
-                | "work_item.updated"
-                | "project.membership.updated"
-                | "notifications.updated"
-                | "account.managers.changed"
-                | "account.status.changed"
-                | "account.profile_changed"
-                | "whiteboard.updated"
-                | "page.updated"
-                | "page.discussion.updated"
-                | "collection.updated"
-                | "sheet.updated"
-                | "dashboard.updated"
-                | "project.modules.updated"
-                | "custom_emoji.changed"
-                | "guards.changed"
-                | "budgets.changed"
-                | "message_draft.changed"
-                | "notification_keywords.changed"
-                | "theme.changed"
-                | "workspace_themes.changed"
-                | "module.created"
-                | "module.updated"
-                | "module.switched"
-                | "module.removed"
-                | "module.connected"
-                | "sidebar.changed"
-                | "saved_searches.changed"
-                | "follows.changed"
-                | "inbox_views.changed"
-                | "dm_rules.changed"
-                | "workspace.lifecycle.changed"
-        );
-        let project_scoped_event = matches!(
-            envelope.event_type.as_str(),
-            "work_item.updated"
-                | "project.membership.updated"
-                | "notifications.updated"
-                | "account.managers.changed"
-                | "account.status.changed"
-                | "account.profile_changed"
-                | "whiteboard.updated"
-                | "page.updated"
-                | "page.discussion.updated"
-                | "collection.updated"
-                | "sheet.updated"
-                | "dashboard.updated"
-                | "project.modules.updated"
-                | "custom_emoji.changed"
-                | "guards.changed"
-                | "budgets.changed"
-                | "message_draft.changed"
-                | "notification_keywords.changed"
-                | "theme.changed"
-                | "workspace_themes.changed"
-                | "module.created"
-                | "module.updated"
-                | "module.switched"
-                | "module.removed"
-                | "module.connected"
-                | "sidebar.changed"
-                | "saved_searches.changed"
-                | "follows.changed"
-                | "inbox_views.changed"
-                | "dm_rules.changed"
-                | "workspace.lifecycle.changed"
-        );
-        let invalid_conversation_scope = if project_scoped_event {
-            envelope.conversation_id.is_some() || envelope.payload.get("conversationId").is_some()
-        } else if envelope.event_type == "conversation.member.removed" {
-            // The removed actor can no longer see the group, so this event
-            // is never conversation-scoped; it still names the group.
-            envelope.conversation_id.is_some() || payload_conversation_id.is_none()
-        } else {
-            envelope.conversation_id.is_none()
-                || payload_conversation_id != envelope.conversation_id
-        };
-        let invalid_membership_project_scope = envelope.event_type == "project.membership.updated"
-            && envelope
-                .payload
-                .get("projectId")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|value| Uuid::parse_str(value).ok())
-                != Some(envelope.project_id);
-        if envelope.event_id.is_nil()
-            || envelope.event_cursor < 1
-            || envelope.version != OUTBOX_SCHEMA_VERSION
-            || envelope.project_id.is_nil()
-            || envelope.conversation_id.is_some_and(|id| id.is_nil())
-            || invalid_conversation_scope
-            || invalid_membership_project_scope
-            || (envelope.event_type == "whiteboard.updated"
-                && envelope
-                    .payload
-                    .get("whiteboardId")
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(|value| Uuid::parse_str(value).ok())
-                    .is_none_or(|id| id.is_nil()))
-            || (matches!(
-                envelope.event_type.as_str(),
-                "page.updated" | "page.discussion.updated"
-            ) && envelope
-                .payload
-                .get("pageId")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|value| Uuid::parse_str(value).ok())
-                .is_none_or(|id| id.is_nil()))
-            || (envelope.event_type == "collection.updated"
-                && envelope
-                    .payload
-                    .get("collectionId")
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(|value| Uuid::parse_str(value).ok())
-                    .is_none_or(|id| id.is_nil()))
-            || (envelope.event_type == "sheet.updated"
-                && envelope
-                    .payload
-                    .get("sheetId")
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(|value| Uuid::parse_str(value).ok())
-                    .is_none_or(|id| id.is_nil()))
-            || envelope
-                .recipient_actor_id
-                .is_some_and(|actor_id| actor_id.is_nil())
-            || invalid_actor_scope
-            || !supported_event_type
-            || envelope.event_type.is_empty()
-            || envelope.event_type.len() > 120
-            || envelope.occurred_at.is_empty()
-            || envelope.occurred_at.len() > 40
-        {
-            return Err(RealtimePublishError::InvalidMetadata);
-        }
-        Ok(RealtimeDelivery::Durable {
-            envelope: envelope.clone(),
-            route,
-        })
-    }
+/// A logged event as a delivery to this instance's sockets: its frame, and
+/// its route from the log's audience (K5.8). None for an event with no
+/// frame or an incomplete audience, which no connection hears.
+pub(super) fn durable(event: &crate::events::LoggedEvent) -> Option<RealtimeDelivery> {
+    Some(RealtimeDelivery::Durable {
+        frame: EventFrame::of(event)?,
+        route: Route::of_logged(event)?,
+    })
 }
 
 fn ephemeral_event_is_valid(event: &RealtimeEvent) -> bool {
@@ -753,8 +520,8 @@ async fn serve_socket(
                     }
                     continue;
                 }
-                if let RealtimeDelivery::Durable { envelope, .. } = &event
-                    && envelope.event_cursor <= last_position
+                if let RealtimeDelivery::Durable { frame, .. } = &event
+                    && frame.event_cursor <= last_position
                 {
                     // The replay sent it already.
                     continue;
@@ -816,8 +583,8 @@ async fn serve_socket(
                 if socket.send(Message::Text(json.into())).await.is_err() {
                     break;
                 }
-                if let RealtimeDelivery::Durable { envelope, .. } = &event {
-                    last_position = last_position.max(envelope.event_cursor);
+                if let RealtimeDelivery::Durable { frame, .. } = &event {
+                    last_position = last_position.max(frame.event_cursor);
                 }
             }
             revoked = session_revocations.recv() => {
@@ -1151,11 +918,11 @@ pub(super) fn contract_frame(event: &RealtimeDelivery) -> Result<String, Realtim
 }
 
 /// The frame a delivery is sent as: protocol 2's `event` around the
-/// envelope, or a stream delta.
+/// event's frame, or a stream delta.
 fn frame(event: &RealtimeDelivery) -> Result<String, RealtimePublishError> {
     let json = event.to_wire_json()?;
     Ok(match event {
-        RealtimeDelivery::Durable { envelope, .. } => wire::event(envelope.event_cursor, &json),
+        RealtimeDelivery::Durable { frame, .. } => wire::event(frame.event_cursor, &json),
         RealtimeDelivery::Ephemeral(delta) => {
             wire::stream_delta(delta.conversation_id, &delta.payload)
         }
@@ -1244,13 +1011,7 @@ pub(super) async fn replay(
             }
             continue;
         }
-        let Some(envelope) = OutboxEnvelope::from_logged(logged) else {
-            continue;
-        };
-        let Some(route) = Route::of_logged(logged) else {
-            continue;
-        };
-        let Ok(delivery) = checked_delivery(&envelope, route) else {
+        let Some(delivery) = durable(logged) else {
             continue;
         };
         if let Some(access) = refresh_if_changed(state, principal, subscription, &delivery).await? {
@@ -1441,13 +1202,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        RealtimeDelivery, RealtimeEvent, RealtimeHub, RealtimePublishError, realtime_policy_allows,
+        RealtimeDelivery, RealtimeEvent, RealtimeHub, RouteAudience, realtime_policy_allows,
     };
-    use crate::{
-        auth::origin_is_allowed,
-        config::AppConfig,
-        outbox::{OUTBOX_SCHEMA_VERSION, OutboxEnvelope, OutboxPublisher},
-    };
+    use crate::{auth::origin_is_allowed, config::AppConfig, events::LoggedEvent};
 
     #[test]
     fn websocket_origin_uses_the_exact_configured_allowlist() {
@@ -1495,514 +1252,321 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn durable_outbox_envelope_preserves_scope_and_wire_contract() {
+    /// A logged event as the tail reads it: in a space, filed for
+    /// `audience`.
+    fn logged(event_type: &str, audience: &str, payload: serde_json::Value) -> LoggedEvent {
+        LoggedEvent {
+            position: 41,
+            id: Uuid::now_v7(),
+            workspace_id: Uuid::now_v7(),
+            space_id: Some(Uuid::now_v7()),
+            thing_id: None,
+            thing_kind: None,
+            access_thing_id: None,
+            thing_version: None,
+            event_type: event_type.to_owned(),
+            class: "fact".to_owned(),
+            changes: Vec::new(),
+            audience: audience.to_owned(),
+            conversation_id: None,
+            conversation_restricted: None,
+            audience_account_id: None,
+            actor_account_id: None,
+            via_credential_id: None,
+            requested_by_account_id: None,
+            run_id: None,
+            request_id: None,
+            payload,
+            created_at: chrono::Utc::now(),
+        }
+    }
+
+    /// The event filed for a conversation's readers.
+    fn in_conversation(mut event: LoggedEvent, root: Uuid, restricted: bool) -> LoggedEvent {
+        event.conversation_id = Some(root);
+        event.conversation_restricted = Some(restricted);
+        event
+    }
+
+    /// The event filed for one account.
+    fn for_account(mut event: LoggedEvent, account: Uuid) -> LoggedEvent {
+        event.audience_account_id = Some(account);
+        event
+    }
+
+    fn wire(delivery: &RealtimeDelivery) -> serde_json::Value {
+        serde_json::from_str(&delivery.to_wire_json().expect("bounded wire JSON"))
+            .expect("decode wire JSON")
+    }
+
+    /// What a socket is sent for the event, if anything.
+    fn delivered(event: &LoggedEvent) -> Option<RealtimeDelivery> {
         let hub = RealtimeHub::new(4);
         let mut receiver = hub.subscribe();
-        let conversation_id = Uuid::now_v7();
-        let envelope = OutboxEnvelope {
-            event_id: Uuid::now_v7(),
-            event_cursor: 41,
-            version: OUTBOX_SCHEMA_VERSION,
-            project_id: Uuid::now_v7(),
-            conversation_id: Some(conversation_id),
-            recipient_actor_id: None,
-            event_type: "conversation.message.created".to_owned(),
-            occurred_at: "2026-07-31T15:00:00.000000Z".to_owned(),
-            payload: serde_json::json!({
-                "conversationId": conversation_id,
-                "messageId": Uuid::now_v7(),
-                "sequence": 2,
-                "authorActorId": Uuid::now_v7(),
-            }),
-        };
+        hub.deliver_logged(event);
+        receiver.try_recv().ok()
+    }
 
-        OutboxPublisher::publish(&hub, &envelope).expect("publish durable envelope");
-        let delivery = receiver.recv().await.expect("durable delivery");
-        assert_eq!(delivery.conversation_id(), Some(conversation_id));
-        assert_eq!(delivery.event_id(), envelope.event_id);
-        let wire: serde_json::Value =
-            serde_json::from_str(&delivery.to_wire_json().expect("bounded realtime wire JSON"))
-                .expect("decode realtime wire JSON");
+    #[test]
+    fn a_logged_notice_reaches_sockets_under_its_catalogue_name() {
+        let conversation = Uuid::now_v7();
+        let event = in_conversation(
+            logged(
+                "message.created",
+                "conversation",
+                serde_json::json!({
+                    "conversationId": conversation,
+                    "messageId": Uuid::now_v7(),
+                    "sequence": 2,
+                    "authorActorId": Uuid::now_v7(),
+                }),
+            ),
+            conversation,
+            false,
+        );
+        let delivery = delivered(&event).expect("a frame for the message");
+        assert_eq!(delivery.conversation_id(), Some(conversation));
+        assert_eq!(delivery.event_id(), event.id);
+        assert_eq!(Some(delivery.project_id()), event.space_id);
+        let wire = wire(&delivery);
         assert_eq!(wire["event_cursor"], 41);
-        assert_eq!(wire["version"], OUTBOX_SCHEMA_VERSION);
-        assert_eq!(wire["conversationId"], conversation_id.to_string());
-        assert_eq!(wire["type"], "conversation.message.created");
+        assert_eq!(wire["version"], crate::realtime::FRAME_VERSION);
+        assert_eq!(wire["conversationId"], conversation.to_string());
+        assert_eq!(wire["type"], "message.created");
         assert!(wire.get("kind").is_none());
+        assert!(wire.get("recipient").is_none());
+    }
+
+    /// A message in a thread is filed under the thread's root, and its
+    /// frame still names the thread: the route is the log's, the frame's
+    /// conversation is the notice's.
+    #[test]
+    fn a_threads_event_is_routed_by_its_root_and_names_the_thread() {
+        let (root, thread) = (Uuid::now_v7(), Uuid::now_v7());
+        let event = in_conversation(
+            logged(
+                "message.reactions_changed",
+                "conversation",
+                serde_json::json!({ "conversationId": thread, "messageId": Uuid::now_v7() }),
+            ),
+            root,
+            true,
+        );
+        let delivery = delivered(&event).expect("a frame for the reaction");
+        assert_eq!(delivery.conversation_id(), Some(thread));
+        let RealtimeDelivery::Durable { route, .. } = &delivery else {
+            panic!("a durable delivery")
+        };
+        assert_eq!(
+            route.audience,
+            RouteAudience::Conversation {
+                root,
+                restricted: true
+            }
+        );
     }
 
     /// A module change as the tail reads it from the log, for its space or
-    /// (workspace-wide) the workspace's own space: each reaches a socket.
-    #[tokio::test]
-    async fn module_changes_reach_live_sockets() {
-        use crate::outbox::{ModuleChange, ModuleChangedPayload};
-        let hub = RealtimeHub::new(16);
-        let mut receiver = hub.subscribe();
+    /// (workspace-wide) the workspace: each reaches a socket.
+    #[test]
+    fn module_changes_reach_live_sockets() {
         let (workspace, space, module) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        for (position, change) in [
-            ModuleChange::Created,
-            ModuleChange::Updated,
-            ModuleChange::Switched,
-            ModuleChange::Removed,
-            ModuleChange::Connected,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let whole_workspace = change == ModuleChange::Connected;
-            let payload = serde_json::to_value(ModuleChangedPayload {
-                workspace_id: workspace,
-                project_id: space,
-                module_id: module,
-                change,
-                whole_workspace,
-            })
-            .expect("payload JSON");
-            let event = crate::events::LoggedEvent {
-                position: 100 + i64::try_from(position).expect("position"),
-                id: Uuid::now_v7(),
-                workspace_id: workspace,
-                space_id: Some(space),
-                thing_id: Some(module),
-                thing_kind: Some("module".to_owned()),
-                access_thing_id: None,
-                thing_version: None,
-                event_type: change.event_type().to_owned(),
-                class: "fact".to_owned(),
-                changes: Vec::new(),
-                audience: if whole_workspace {
+        for (change, event_type) in [
+            ("created", "module.created"),
+            ("updated", "module.updated"),
+            ("switched", "module.switched"),
+            ("removed", "module.removed"),
+            ("connected", "module.connected"),
+        ] {
+            let whole_workspace = change == "connected";
+            let event = logged(
+                event_type,
+                if whole_workspace {
                     "workspace"
                 } else {
                     "space"
-                }
-                .to_owned(),
-                conversation_id: None,
-                conversation_restricted: None,
-                audience_account_id: None,
-                actor_account_id: None,
-                via_credential_id: None,
-                requested_by_account_id: None,
-                run_id: None,
-                request_id: None,
-                legacy_type: Some(change.event_type().to_owned()),
-                payload,
-                created_at: chrono::Utc::now(),
-            };
-            hub.deliver_logged(&event);
-            let delivery = receiver
-                .try_recv()
-                .expect("a live frame for the module change");
-            let wire: serde_json::Value =
-                serde_json::from_str(&delivery.to_wire_json().expect("wire JSON")).expect("decode");
-            assert_eq!(wire["type"], change.event_type());
+                },
+                serde_json::json!({
+                    "workspaceId": workspace,
+                    "projectId": space,
+                    "moduleId": module,
+                    "change": change,
+                    "wholeWorkspace": whole_workspace,
+                }),
+            );
+            let wire = wire(&delivered(&event).expect("a live frame for the module change"));
+            assert_eq!(wire["type"], event_type);
             assert_eq!(wire["payload"]["moduleId"], module.to_string());
             assert_eq!(wire["payload"]["workspaceId"], workspace.to_string());
+            assert!(wire["conversationId"].is_null());
         }
     }
 
+    /// A task's change is heard by its space, under each name the log
+    /// files it by, with no conversation.
     #[test]
-    fn conversation_updates_and_reply_requests_reach_subscribers() {
-        let hub = RealtimeHub::new(2);
-        let mut receiver = hub.subscribe();
-        let conversation_id = Uuid::now_v7();
-        let project_id = Uuid::now_v7();
-        for (event_cursor, event_type, payload) in [
-            (
-                41,
-                "conversation.updated",
-                serde_json::json!({ "conversationId": conversation_id, "version": 2 }),
-            ),
-            (
-                42,
-                "conversation.reply_requests.updated",
-                serde_json::json!({ "conversationId": conversation_id }),
-            ),
-        ] {
-            let envelope = OutboxEnvelope {
-                event_id: Uuid::now_v7(),
-                event_cursor,
-                version: OUTBOX_SCHEMA_VERSION,
-                project_id,
-                conversation_id: Some(conversation_id),
-                recipient_actor_id: None,
-                event_type: event_type.to_owned(),
-                occurred_at: "2026-09-26T15:00:00Z".to_owned(),
-                payload,
-            };
-            OutboxPublisher::publish(&hub, &envelope).expect("publish conversation update");
-            let delivery = receiver.try_recv().expect("conversation update delivery");
-            assert_eq!(delivery.conversation_id(), Some(conversation_id));
-            let wire: serde_json::Value =
-                serde_json::from_str(&delivery.to_wire_json().expect("bounded wire JSON"))
-                    .expect("decode wire JSON");
+    fn a_tasks_change_is_space_wide_under_each_of_its_names() {
+        for event_type in ["task.created", "task.updated", "task.placement_changed"] {
+            let task = Uuid::now_v7();
+            let event = logged(
+                event_type,
+                "space",
+                serde_json::json!({ "workItemId": task, "version": 3 }),
+            );
+            let delivery = delivered(&event).expect("a frame for the task");
+            assert_eq!(delivery.conversation_id(), None);
+            let wire = wire(&delivery);
             assert_eq!(wire["type"], event_type);
-            assert_eq!(wire["conversationId"], conversation_id.to_string());
+            assert_eq!(wire["payload"]["workItemId"], task.to_string());
         }
     }
 
+    /// A run record's change (any host's run) reaches browsers as the run
+    /// event everyone else hears, in a conversation or outside one.
     #[test]
-    fn message_updates_are_conversation_scoped() {
-        let hub = RealtimeHub::new(2);
-        let mut receiver = hub.subscribe();
-        let conversation_id = Uuid::now_v7();
-        let message_id = Uuid::now_v7();
-        for (event_type, payload) in [
-            (
-                "conversation.message.updated",
+    fn a_run_records_change_reaches_sockets() {
+        let run = Uuid::now_v7();
+        let event = logged(
+            "run.updated",
+            "space",
+            serde_json::json!({
+                "runId": run, "change": "activity", "state": "working", "version": 2,
+            }),
+        );
+        let wire_frame = wire(&delivered(&event).expect("a frame for the run"));
+        assert_eq!(wire_frame["type"], "run.updated");
+        assert_eq!(wire_frame["payload"]["runId"], run.to_string());
+
+        let conversation = Uuid::now_v7();
+        let finished = in_conversation(
+            logged(
+                "run.finished",
+                "conversation",
                 serde_json::json!({
-                    "conversationId": conversation_id,
-                    "messageId": message_id,
-                    "revision": 2,
-                    "removed": true,
+                    "runId": run, "conversationId": conversation, "change": "finished",
+                    "state": "done", "version": 3,
                 }),
             ),
-            (
-                "conversation.message.reactions.updated",
-                serde_json::json!({
-                    "conversationId": conversation_id,
-                    "messageId": message_id,
-                }),
-            ),
-        ] {
-            let envelope = OutboxEnvelope {
-                event_id: Uuid::now_v7(),
-                event_cursor: 43,
-                version: OUTBOX_SCHEMA_VERSION,
-                project_id: Uuid::now_v7(),
-                conversation_id: Some(conversation_id),
-                recipient_actor_id: None,
-                event_type: event_type.to_owned(),
-                occurred_at: "2026-10-01T15:00:00Z".to_owned(),
-                payload,
-            };
-            OutboxPublisher::publish(&hub, &envelope).expect("publish message update");
-            let delivery = receiver.try_recv().expect("message update delivery");
-            assert_eq!(delivery.conversation_id(), Some(conversation_id));
-
-            // Never project-wide, never targeted, never about another conversation.
-            let mut unscoped = envelope.clone();
-            unscoped.conversation_id = None;
-            assert!(OutboxPublisher::publish(&hub, &unscoped).is_err());
-            let mut targeted = envelope.clone();
-            targeted.recipient_actor_id = Some(Uuid::now_v7());
-            assert!(OutboxPublisher::publish(&hub, &targeted).is_err());
-            let mut mismatched = envelope;
-            mismatched.payload["conversationId"] = serde_json::json!(Uuid::now_v7());
-            assert!(OutboxPublisher::publish(&hub, &mismatched).is_err());
-        }
+            conversation,
+            false,
+        );
+        let delivery = delivered(&finished).expect("a frame for the finished run");
+        assert_eq!(delivery.conversation_id(), Some(conversation));
+        assert_eq!(wire(&delivery)["type"], "run.finished");
     }
 
+    /// An event that is no notice has no frame: a type browsers aren't
+    /// told about, another writer's payload under a notice's type, or
+    /// anything beside the ids a notice names.
     #[test]
-    fn durable_publication_without_a_connected_browser_is_successful() {
-        let hub = RealtimeHub::new(1);
-        let conversation_id = Uuid::now_v7();
-        let envelope = OutboxEnvelope {
-            event_id: Uuid::now_v7(),
-            event_cursor: 1,
-            version: OUTBOX_SCHEMA_VERSION,
-            project_id: Uuid::now_v7(),
-            conversation_id: Some(conversation_id),
-            recipient_actor_id: None,
-            event_type: "conversation.created".to_owned(),
-            occurred_at: "2026-07-31T15:00:00Z".to_owned(),
-            payload: serde_json::json!({
-                "conversationId": conversation_id,
-                "kind": "channel",
-                "version": 1,
-            }),
-        };
-
-        OutboxPublisher::publish(&hub, &envelope)
-            .expect("no subscriber does not make durable publication fail");
+    fn an_event_that_is_no_notice_has_no_frame() {
+        let page = serde_json::json!({ "pageId": Uuid::now_v7(), "version": 2 });
+        assert!(delivered(&logged("page.content_saved", "space", page.clone())).is_some());
+        assert!(delivered(&logged("page.updated", "space", page.clone())).is_none());
+        assert!(
+            delivered(&logged(
+                "space.member.changed",
+                "space",
+                serde_json::json!({ "groupId": Uuid::now_v7() }),
+            ))
+            .is_none()
+        );
+        let mut with_text = page;
+        with_text["title"] = serde_json::json!("must not pass through");
+        assert!(delivered(&logged("page.content_saved", "space", with_text)).is_none());
     }
 
+    /// One account's notice reaches that account alone, and only when the
+    /// log filed it for that account.
     #[test]
-    fn durable_project_scoped_work_item_event_has_no_conversation() {
-        let hub = RealtimeHub::new(2);
-        let mut receiver = hub.subscribe();
-        let work_item_id = Uuid::now_v7();
-        let envelope = OutboxEnvelope {
-            event_id: Uuid::now_v7(),
-            event_cursor: 2,
-            version: OUTBOX_SCHEMA_VERSION,
-            project_id: Uuid::now_v7(),
-            conversation_id: None,
-            recipient_actor_id: None,
-            event_type: "work_item.updated".to_owned(),
-            occurred_at: "2026-07-31T15:00:00Z".to_owned(),
-            payload: serde_json::json!({
-                "workItemId": work_item_id,
-                "version": 1,
-            }),
+    fn one_accounts_notice_reaches_that_account_alone() {
+        let (conversation, reader, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let read = serde_json::json!({
+            "conversationId": conversation,
+            "actorId": reader,
+            "highestSeenSequence": 3,
+            "version": 1,
+        });
+        let delivery = delivered(&for_account(
+            logged("conversation.read", "account", read.clone()),
+            reader,
+        ))
+        .expect("the reader's own frame");
+        assert!(delivery.is_visible_to_actor(reader));
+        assert!(!delivery.is_visible_to_actor(other));
+        let RealtimeDelivery::Durable { route, .. } = &delivery else {
+            panic!("a durable delivery")
         };
+        assert_eq!(route.audience, RouteAudience::Account(reader));
+        let wire_frame = wire(&delivery);
+        assert_eq!(wire_frame["conversationId"], conversation.to_string());
+        assert!(wire_frame.get("recipient").is_none());
 
-        OutboxPublisher::publish(&hub, &envelope).expect("publish Work Item invalidation");
-        let delivery = receiver.try_recv().expect("Work Item delivery");
-        assert_eq!(delivery.conversation_id(), None);
-        let wire: serde_json::Value = serde_json::from_str(
-            &delivery
-                .to_wire_json()
-                .expect("bounded Work Item wire JSON"),
-        )
-        .expect("decode Work Item wire JSON");
-        assert!(wire["conversationId"].is_null());
-        assert_eq!(wire["payload"]["workItemId"], work_item_id.to_string());
+        // Filed for the space, for another account, or for nobody: no frame.
+        assert!(delivered(&logged("conversation.read", "space", read.clone())).is_none());
+        assert!(
+            delivered(&for_account(
+                logged("conversation.read", "account", read.clone()),
+                other
+            ))
+            .is_none()
+        );
+        assert!(delivered(&logged("conversation.read", "account", read)).is_none());
     }
 
-    #[test]
-    fn membership_update_is_project_scoped_and_cannot_cross_projects() {
-        let hub = RealtimeHub::new(2);
-        let mut receiver = hub.subscribe();
-        let project_id = Uuid::now_v7();
-        let actor_id = Uuid::now_v7();
-        let envelope = OutboxEnvelope {
-            event_id: Uuid::now_v7(),
-            event_cursor: 3,
-            version: OUTBOX_SCHEMA_VERSION,
-            project_id,
-            conversation_id: None,
-            recipient_actor_id: None,
-            event_type: "project.membership.updated".to_owned(),
-            occurred_at: "2026-09-26T15:00:00Z".to_owned(),
-            payload: serde_json::json!({
-                "projectId": project_id,
-                "actorId": actor_id,
-                "version": 2,
-            }),
-        };
-        OutboxPublisher::publish(&hub, &envelope).expect("publish membership update");
-        let delivery = receiver.try_recv().expect("membership update delivery");
-        assert_eq!(delivery.conversation_id(), None);
-        let wire: serde_json::Value =
-            serde_json::from_str(&delivery.to_wire_json().expect("bounded wire JSON"))
-                .expect("decode wire JSON");
-        assert_eq!(wire["type"], "project.membership.updated");
-        assert_eq!(wire["payload"]["projectId"], project_id.to_string());
-
-        let other_project = OutboxEnvelope {
-            project_id: Uuid::now_v7(),
-            ..envelope.clone()
-        };
-        assert_eq!(
-            OutboxPublisher::publish(&hub, &other_project),
-            Err(RealtimePublishError::InvalidMetadata)
-        );
-        let conversation_scoped = OutboxEnvelope {
-            conversation_id: Some(Uuid::now_v7()),
-            ..envelope
-        };
-        assert_eq!(
-            OutboxPublisher::publish(&hub, &conversation_scoped),
-            Err(RealtimePublishError::InvalidMetadata)
-        );
-    }
-
-    #[test]
-    fn durable_publication_rejects_missing_scope_and_oversized_frames() {
-        let hub = RealtimeHub::new(1);
-        let conversation_id = Uuid::now_v7();
-        let base = OutboxEnvelope {
-            event_id: Uuid::now_v7(),
-            event_cursor: 1,
-            version: OUTBOX_SCHEMA_VERSION,
-            project_id: Uuid::now_v7(),
-            conversation_id: Some(conversation_id),
-            recipient_actor_id: None,
-            event_type: "conversation.created".to_owned(),
-            occurred_at: "2026-07-31T15:00:00Z".to_owned(),
-            payload: serde_json::json!({
-                "conversationId": conversation_id,
-                "kind": "channel",
-                "version": 1
-            }),
-        };
-        let missing_scope = OutboxEnvelope {
-            conversation_id: Some(Uuid::nil()),
-            ..base.clone()
-        };
-        assert_eq!(
-            OutboxPublisher::publish(&hub, &missing_scope),
-            Err(RealtimePublishError::InvalidMetadata)
-        );
-        let absent_scope = OutboxEnvelope {
-            conversation_id: None,
-            payload: serde_json::json!({
-                "kind": "channel",
-                "version": 1
-            }),
-            ..base.clone()
-        };
-        assert_eq!(
-            OutboxPublisher::publish(&hub, &absent_scope),
-            Err(RealtimePublishError::InvalidMetadata)
-        );
-
-        let work_item_with_conversation = OutboxEnvelope {
-            conversation_id: Some(conversation_id),
-            event_type: "work_item.updated".to_owned(),
-            payload: serde_json::json!({
-                "workItemId": Uuid::now_v7(),
-                "version": 1
-            }),
-            ..base.clone()
-        };
-        assert_eq!(
-            OutboxPublisher::publish(&hub, &work_item_with_conversation),
-            Err(RealtimePublishError::InvalidMetadata)
-        );
-
-        let oversized = OutboxEnvelope {
-            payload: serde_json::json!({
-                "conversationId": conversation_id,
-                "value": "x".repeat(70_000),
-            }),
-            ..base
-        };
-        assert_eq!(
-            OutboxPublisher::publish(&hub, &oversized),
-            Err(RealtimePublishError::FrameTooLarge)
-        );
-    }
-
-    #[test]
-    fn read_state_delivery_is_visible_only_to_its_actor_and_scope_is_not_serialized() {
-        let recipient = Uuid::now_v7();
-        let other_project_member = Uuid::now_v7();
-        let conversation_id = Uuid::now_v7();
-        let envelope = OutboxEnvelope {
-            event_id: Uuid::now_v7(),
-            event_cursor: 1,
-            version: OUTBOX_SCHEMA_VERSION,
-            project_id: Uuid::now_v7(),
-            conversation_id: Some(conversation_id),
-            recipient_actor_id: Some(recipient),
-            event_type: "conversation.read_state.updated".to_owned(),
-            occurred_at: "2026-07-31T15:00:00Z".to_owned(),
-            payload: serde_json::json!({
-                "conversationId": conversation_id,
-                "actorId": recipient,
-                "highestSeenSequence": 4,
-                "version": 2,
-            }),
-        };
-        OutboxPublisher::publish(&RealtimeHub::new(1), &envelope)
-            .expect("publish correctly targeted read state");
-        let mismatched = OutboxEnvelope {
-            recipient_actor_id: Some(other_project_member),
-            ..envelope.clone()
-        };
-        assert_eq!(
-            OutboxPublisher::publish(&RealtimeHub::new(1), &mismatched),
-            Err(RealtimePublishError::InvalidMetadata)
-        );
-        let route = super::envelope_route(&envelope);
-        let delivery = RealtimeDelivery::Durable { envelope, route };
-
-        assert!(delivery.is_visible_to_actor(recipient));
-        assert!(!delivery.is_visible_to_actor(other_project_member));
-        let wire: serde_json::Value = serde_json::from_str(
-            &delivery
-                .to_wire_json()
-                .expect("bounded targeted wire event"),
-        )
-        .expect("decode targeted wire event");
-        assert_eq!(wire["conversationId"], conversation_id.to_string());
-        assert!(wire.get("recipient_actor_id").is_none());
-    }
-
+    /// Someone removed from a group can no longer see it: they alone are
+    /// told, outside the conversation's scope, and the payload still names
+    /// the group so their screens can drop it.
     #[test]
     fn member_removed_reaches_only_the_removed_actor() {
-        let removed = Uuid::now_v7();
-        let other = Uuid::now_v7();
-        let group = Uuid::now_v7();
-        let envelope = OutboxEnvelope {
-            event_id: Uuid::now_v7(),
-            event_cursor: 1,
-            version: OUTBOX_SCHEMA_VERSION,
-            project_id: Uuid::now_v7(),
-            conversation_id: None,
-            recipient_actor_id: Some(removed),
-            event_type: "conversation.member.removed".to_owned(),
-            occurred_at: "2026-10-02T15:00:00Z".to_owned(),
-            payload: serde_json::json!({
-                "conversationId": group,
-                "actorId": removed,
-                "version": 3,
-            }),
-        };
-        OutboxPublisher::publish(&RealtimeHub::new(1), &envelope)
-            .expect("publish an unscoped member removal to its actor");
-        let refused = [
-            // Conversation-scoped: delivery would depend on visibility the
-            // actor just lost.
-            OutboxEnvelope {
-                conversation_id: Some(group),
-                ..envelope.clone()
-            },
-            // Aimed at someone other than the actor it names.
-            OutboxEnvelope {
-                recipient_actor_id: Some(other),
-                ..envelope.clone()
-            },
-            // Aimed at nobody: it would reach everyone in the project.
-            OutboxEnvelope {
-                recipient_actor_id: None,
-                ..envelope.clone()
-            },
-            // No group named.
-            OutboxEnvelope {
-                payload: serde_json::json!({"actorId": removed, "version": 3}),
-                ..envelope.clone()
-            },
-        ];
-        for envelope in &refused {
-            assert_eq!(
-                OutboxPublisher::publish(&RealtimeHub::new(1), envelope),
-                Err(RealtimePublishError::InvalidMetadata)
-            );
-        }
-        // Other conversation events keep their scope checks: none may go out
-        // without a conversation the way member.removed does.
-        for event_type in [
-            "conversation.updated",
-            "conversation.message.updated",
-            "conversation.message.reactions.updated",
-            "conversation.read_state.updated",
-        ] {
-            let unscoped = OutboxEnvelope {
-                event_type: event_type.to_owned(),
-                recipient_actor_id: if event_type == "conversation.read_state.updated" {
-                    Some(removed)
-                } else {
-                    None
-                },
-                ..envelope.clone()
-            };
-            assert_eq!(
-                OutboxPublisher::publish(&RealtimeHub::new(1), &unscoped),
-                Err(RealtimePublishError::InvalidMetadata),
-                "{event_type} without a conversation scope"
-            );
-        }
-        // A read-state event must name its actor in the payload too.
-        let read_without_actor = OutboxEnvelope {
-            conversation_id: Some(group),
-            event_type: "conversation.read_state.updated".to_owned(),
-            payload: serde_json::json!({
-                "conversationId": group,
-                "highestSeenSequence": 1,
-                "version": 2,
-            }),
-            ..envelope.clone()
-        };
-        assert_eq!(
-            OutboxPublisher::publish(&RealtimeHub::new(1), &read_without_actor),
-            Err(RealtimePublishError::InvalidMetadata)
-        );
-        let route = super::envelope_route(&envelope);
-        let delivery = RealtimeDelivery::Durable { envelope, route };
+        let (group, removed, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let payload = serde_json::json!({
+            "conversationId": group, "actorId": removed, "version": 3,
+        });
+        let delivery = delivered(&for_account(
+            logged("conversation.member.removed", "account", payload.clone()),
+            removed,
+        ))
+        .expect("the removed member's frame");
+        assert_eq!(delivery.conversation_id(), None);
         assert!(delivery.is_visible_to_actor(removed));
         assert!(!delivery.is_visible_to_actor(other));
+        let wire_frame = wire(&delivery);
+        assert!(wire_frame["conversationId"].is_null());
+        assert_eq!(wire_frame["payload"]["conversationId"], group.to_string());
+        // Never to the group's readers.
+        assert!(
+            delivered(&in_conversation(
+                logged("conversation.member.removed", "conversation", payload),
+                group,
+                true,
+            ))
+            .is_none()
+        );
+    }
+
+    /// A notice for many is never one account's, and an audience the log
+    /// left incomplete is heard by nobody.
+    #[test]
+    fn a_wrongly_filed_or_incomplete_audience_is_heard_by_nobody() {
+        let conversation = Uuid::now_v7();
+        let message = serde_json::json!({
+            "conversationId": conversation,
+            "messageId": Uuid::now_v7(),
+            "sequence": 2,
+            "authorActorId": Uuid::now_v7(),
+        });
+        assert!(
+            delivered(&for_account(
+                logged("message.created", "account", message.clone()),
+                Uuid::now_v7(),
+            ))
+            .is_none()
+        );
+        // No root conversation beside a conversation audience.
+        assert!(delivered(&logged("message.created", "conversation", message.clone())).is_none());
+        // An audience this server doesn't know.
+        assert!(delivered(&logged("message.created", "everyone", message)).is_none());
     }
 
     #[test]

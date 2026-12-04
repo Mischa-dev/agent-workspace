@@ -64,9 +64,9 @@ impl Operation for AgentManagersSet {
         app account (its profile, credentials and connections). You must be able to manage the \
         account yourself, and each account you add must be able to manage agents in this \
         workspace. Returns the managers named now.";
-    // Recorded in the audit row; the outbox is per space, so the event
-    // itself waits for K3's log.
-    const EMITS: &'static [&'static str] = &["account.managers.changed"];
+    // Each account whose managing changed is told, in the workspace's own
+    // space.
+    const EMITS: &'static [&'static str] = &["account.managers_changed"];
 
     type Input = AgentManagersSetInput;
     type Output = AgentManagersView;
@@ -174,17 +174,17 @@ impl Operation for AgentManagersSet {
         .map_err(crate::error::AppError::from)?;
         changed.extend(unnamed.into_iter().map(|manager| (manager, false)));
         // Everyone whose rights changed hears of it in the same transaction
-        // (rule 6). The envelope needs a space: the workspace's own, which
+        // (rule 6). The event needs a space: the workspace's own, which
         // every workspace has and every member is in (K4.10), so realtime
         // delivers it to each manager.
         if !changed.is_empty() {
             let space = crate::spaces::workspace::ensure(tx, workspace_id).await?;
             for (manager, managing) in &changed {
-                crate::outbox::enqueue_typed(
+                crate::events::notice::send(
                     tx,
                     space,
-                    crate::outbox::OutboxEventPayload::AccountManagersChanged(
-                        crate::outbox::AccountManagersChangedPayload {
+                    crate::events::notice::Notice::AccountManagersChanged(
+                        crate::events::notice::AccountManagersChangedPayload {
                             actor_id: *manager,
                             account_id: agent,
                             workspace_id,

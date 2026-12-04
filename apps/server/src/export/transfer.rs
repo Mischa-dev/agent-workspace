@@ -140,7 +140,6 @@ pub(crate) fn changed(workspace: Uuid, transfer: Uuid, requester: Uuid) -> NewEv
         audience: Audience::Account(requester),
         payload: json!({}),
         actor: None,
-        legacy_type: None,
     }
 }
 

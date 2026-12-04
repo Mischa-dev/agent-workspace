@@ -1791,7 +1791,7 @@ pub(crate) async fn notify_files_changed(
     .fetch_optional(&mut *transaction)
     .await?;
     if let Some(version) = version {
-        crate::outbox::enqueue_work_item_updated(
+        crate::events::notice::work_item_updated(
             &mut transaction,
             project_id,
             work_item_id,

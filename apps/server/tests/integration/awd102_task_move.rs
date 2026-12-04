@@ -24,7 +24,7 @@ const SECRET_PERSON: &str = "patsentinel";
 const SECRET_PAGE: &str = "Sentinel page";
 
 /// Every row of the target project that a move writes (history, comments,
-/// audit, outbox, notifications) and every receipt, as text.
+/// audit, events, notifications) and every receipt, as text.
 async fn target_rows(setup: &Setup, project: &str) -> String {
     let mut text = String::new();
     for query in [

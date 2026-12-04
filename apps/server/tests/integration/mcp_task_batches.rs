@@ -70,7 +70,7 @@ fn assert_invalid(result: &Value, field: &str, says: &str) {
     assert!(message(result).contains(says), "{result}");
 }
 
-/// Every row a batch could leave behind: tasks, activity, audit, outbox,
+/// Every row a batch could leave behind: tasks, activity, audit, events,
 /// labels, criteria, stored replays and task numbers.
 async fn footprint(setup: &Setup) -> Vec<i64> {
     let row = sqlx::query_as::<_, (i64, i64, i64, i64, i64, i64, i64, i64)>(&format!(
@@ -78,7 +78,7 @@ async fn footprint(setup: &Setup) -> Vec<i64> {
         SELECT (SELECT count(*) FROM work_items),
                (SELECT count(*) FROM work_item_activity),
                (SELECT count(*) FROM audit_events),
-               (SELECT count(*) FROM {n} outbox),
+               (SELECT count(*) FROM {n} notice),
                (SELECT count(*) FROM project_labels),
                (SELECT count(*) FROM work_item_acceptance_criteria),
                (SELECT count(*) FROM idempotency_keys),
@@ -186,7 +186,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
     });
 
     // A preview checks everything for real and leaves nothing behind: no
-    // task, activity, audit or outbox row, and no task number used up.
+    // task, activity, audit row or event, and no task number used up.
     let before = footprint(&setup).await;
     let mut preview = plan.clone();
     preview["preview"] = json!(true);
@@ -243,7 +243,7 @@ async fn plan_import_previews_creates_once_and_rejects_as_a_whole() {
         .map(|task| id(&task["id"]))
         .collect::<Vec<_>>();
     let after = footprint(&setup).await;
-    // Four tasks, each with one activity, audit row and outbox event, plus
+    // Four tasks, each with one activity, audit row and event, plus
     // one audit row for the batch; two criteria; one stored replay.
     assert_eq!(after[0] - before[0], 4);
     assert_eq!(after[1] - before[1], 4);
@@ -602,7 +602,7 @@ async fn bulk_status_change_follows_the_workflow_or_changes_nothing() {
         assert_eq!(updated["changedFields"], json!(["status", "priority"]));
         assert_eq!(updated["status"], "Done");
     }
-    // One activity, audit row and outbox event per task, plus the batch's
+    // One activity, audit row and event per task, plus the batch's
     // audit row.
     let after = footprint(&setup).await;
     assert_eq!(

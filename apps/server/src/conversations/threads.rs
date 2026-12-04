@@ -21,7 +21,7 @@ use super::{
 use crate::{
     auth::AuthenticatedActor,
     error::AppError,
-    outbox::{ConversationCreatedPayload, OutboxConversationKind, OutboxEventPayload},
+    events::notice::{ConversationCreatedPayload, Notice, NoticeConversationKind},
     policy::Action,
 };
 
@@ -372,9 +372,9 @@ pub(crate) async fn create(
     enqueue_event(
         transaction,
         parent.place(),
-        OutboxEventPayload::ConversationCreated(ConversationCreatedPayload {
+        Notice::ConversationCreated(ConversationCreatedPayload {
             conversation_id: thread_id,
-            kind: OutboxConversationKind::Thread,
+            kind: NoticeConversationKind::Thread,
             version: 1,
         }),
     )
@@ -583,9 +583,9 @@ pub(crate) async fn open_comments(
     enqueue_event(
         transaction,
         project_id,
-        OutboxEventPayload::ConversationCreated(ConversationCreatedPayload {
+        Notice::ConversationCreated(ConversationCreatedPayload {
             conversation_id: id,
-            kind: OutboxConversationKind::Comments,
+            kind: NoticeConversationKind::Comments,
             version: 1,
         }),
     )

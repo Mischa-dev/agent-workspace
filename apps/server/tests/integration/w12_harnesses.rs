@@ -577,7 +577,7 @@ async fn agents_are_made_by_managers_tagged_into_runs_and_turned_off() {
     for _ in 0..10 {
         let published = agent_workspace_server::events::catch_up(&state.pool)
             .await
-            .expect("publish outbox");
+            .expect("sequence events");
         let ran = jobs::run_due(&state, &jobs::default_registry(), &options())
             .await
             .expect("run jobs");

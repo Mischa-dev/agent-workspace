@@ -990,7 +990,7 @@ impl Operation for PackageRemove {
                         .fetch_one(&mut **tx)
                         .await
                         .map_err(|error| OpError::logged(Self::NAME, &error.into()))?;
-                        crate::outbox::enqueue_collection_updated(tx, space, *id, &[]).await?;
+                        crate::events::notice::collection_updated(tx, space, *id, &[]).await?;
                     }
                 }
             }

@@ -5,8 +5,8 @@
 //! 10,000 positions behind it jumps to the head and says `Resync`.
 //!
 //! It counts what it sees (position, lag, gaps), and since K5.5 it feeds
-//! this instance's sockets (`feed`): the outbox publisher keeps side effects
-//! only. A gap in positions is a bug (the sequencer makes them dense), so it
+//! this instance's sockets (`feed`), which hear of an event from nowhere
+//! else. A gap in positions is a bug (the sequencer makes them dense), so it
 //! is counted and logged, never skipped silently.
 
 use std::{

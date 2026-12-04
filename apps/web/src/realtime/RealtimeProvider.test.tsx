@@ -92,7 +92,7 @@ describe('authenticated realtime provider', () => {
       eventCursor: 1,
       version: 1,
       projectId,
-      type: 'conversation.message.created',
+      type: 'message.created',
       occurredAt: '2026-07-31T15:00:00Z',
       payload: { conversationId },
     }
@@ -169,7 +169,7 @@ describe('authenticated realtime provider', () => {
       version: 1,
       projectId,
       conversationId,
-      type: 'conversation.message.updated',
+      type: 'message.removed',
       occurredAt: '2026-10-01T10:01:00Z',
       payload: { conversationId, messageId: removedId, revision: 1, removed: true },
     })
@@ -249,7 +249,7 @@ describe('authenticated realtime provider', () => {
     expect(connectionRendered).toHaveBeenCalledTimes(rendersBefore)
   })
 
-  it('converges an ephemeral delta to its durable outbox Message', async () => {
+  it('converges an ephemeral delta to its durable message', async () => {
     const queryClient = new QueryClient()
     let frame: FrameRequestCallback | undefined
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
@@ -280,7 +280,7 @@ describe('authenticated realtime provider', () => {
       event_cursor: 2,
       version: 1,
       project_id: projectId,
-      type: 'conversation.message.created',
+      type: 'message.created',
       occurred_at: '2026-07-31T15:00:01Z',
       payload: {
         conversationId,
@@ -318,7 +318,7 @@ describe('authenticated realtime provider', () => {
       version: 1,
       projectId,
       conversationId,
-      type: 'conversation.agent_run.updated',
+      type: 'run.updated',
       occurredAt: '2026-07-31T15:00:02Z',
       payload: {
         conversationId,
@@ -341,7 +341,7 @@ describe('authenticated realtime provider', () => {
       version: 1,
       projectId,
       conversationId,
-      type: 'conversation.message.created',
+      type: 'message.created',
       occurredAt: '2026-07-31T15:00:03Z',
       payload: {
         conversationId,
@@ -356,7 +356,7 @@ describe('authenticated realtime provider', () => {
       version: 1,
       projectId,
       conversationId,
-      type: 'conversation.message.created',
+      type: 'message.created',
       occurredAt: '2026-07-31T15:00:04Z',
       payload: { conversationId, messageId: messageStreamId },
     })
@@ -392,7 +392,7 @@ describe('authenticated realtime provider', () => {
       version: 1,
       projectId,
       conversationId,
-      type: 'conversation.agent_run.updated',
+      type: 'run.finished',
       occurredAt: '2026-07-31T15:00:05Z',
       payload: {
         conversationId,
@@ -439,7 +439,7 @@ describe('authenticated realtime provider', () => {
       version: 1,
       projectId,
       conversationId,
-      type: 'conversation.agent_run.updated',
+      type: 'run.finished',
       occurredAt: '2026-07-31T15:00:06Z',
       payload: { conversationId, agentRunId: runId, state: 'failed' },
     })
@@ -451,7 +451,7 @@ describe('authenticated realtime provider', () => {
       version: 1,
       projectId,
       conversationId,
-      type: 'conversation.agent_run.updated',
+      type: 'run.finished',
       occurredAt: '2026-07-31T15:00:07Z',
       payload: { conversationId, agentRunId: secondRunId, state: 'canceled' },
     })

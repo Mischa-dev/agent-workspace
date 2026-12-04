@@ -7,7 +7,7 @@ use crate::{
     AppState,
     auth::AuthenticatedActor,
     error::{ApiPath, AppError},
-    outbox::{OutboxEventPayload, ProjectMembershipUpdatedPayload, enqueue_typed},
+    events::notice::{self, Notice, ProjectMembershipUpdatedPayload},
     policy::{Action, RoleGrant},
 };
 
@@ -428,10 +428,10 @@ pub(crate) async fn change_member(
         // A group they're in may still give them the space (K1.27).
         sync_group_seat(transaction, project_id, actor_id).await?;
     }
-    enqueue_typed(
+    notice::send(
         transaction,
         project_id,
-        OutboxEventPayload::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
+        Notice::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
             project_id,
             actor_id,
             version: updated.version,
@@ -462,10 +462,10 @@ pub(crate) async fn expire_member(
     .await?;
     revoke_project_credentials(transaction, project_id, actor_id).await?;
     sync_group_seat(transaction, project_id, actor_id).await?;
-    enqueue_typed(
+    notice::send(
         transaction,
         project_id,
-        OutboxEventPayload::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
+        Notice::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
             project_id,
             actor_id,
             version,
@@ -1154,10 +1154,10 @@ pub(crate) async fn add_member(
     let inserted = inserted.rows_affected() > 0;
     if inserted {
         crate::roles::apply_arrival_defaults(tx, project_id, actor_id, caller_actor_id).await?;
-        enqueue_typed(
+        notice::send(
             tx,
             project_id,
-            OutboxEventPayload::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
+            Notice::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
                 project_id,
                 actor_id,
                 version: member.version,
@@ -1255,10 +1255,10 @@ pub(crate) async fn join(
     .await
     .map_err(map_membership_database_error)?;
     crate::roles::apply_arrival_defaults(tx, space, account, account).await?;
-    enqueue_typed(
+    notice::send(
         tx,
         space,
-        OutboxEventPayload::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
+        Notice::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
             project_id: space,
             actor_id: account,
             version: membership,
@@ -1351,10 +1351,10 @@ pub(crate) async fn leave(
     .await?;
     revoke_project_credentials(tx, space, account).await?;
     sync_group_seat(tx, space, account).await?;
-    enqueue_typed(
+    notice::send(
         tx,
         space,
-        OutboxEventPayload::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
+        Notice::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
             project_id: space,
             actor_id: account,
             version,

@@ -28,12 +28,12 @@ use crate::{
     auth::AuthenticatedActor,
     domain::allocate_conversation_sequence,
     error::{ApiPath, ApiQuery, AppError},
+    events::notice::{
+        self, ConversationArchivedPayload, ConversationCreatedPayload, MessageCreatedPayload,
+        Notice, NoticeConversationKind, ReadStateUpdatedPayload,
+    },
     idempotency::{self, IdempotencyKey, IdempotencyOutcome, IdempotencyReservation, RequestHash},
     message_content::{MessageContent, MessageContentError},
-    outbox::{
-        self, ConversationArchivedPayload, ConversationCreatedPayload, MessageCreatedPayload,
-        NewOutboxEvent, OutboxConversationKind, OutboxEventPayload, ReadStateUpdatedPayload,
-    },
     policy::{Action, ActorKind, RoleGrant},
     reactions::{self, ReactionView},
     replies::{self, ReplyRequestView},
@@ -1119,9 +1119,9 @@ pub(crate) async fn insert_channel(
     enqueue_event(
         transaction,
         project_id,
-        OutboxEventPayload::ConversationCreated(ConversationCreatedPayload {
+        Notice::ConversationCreated(ConversationCreatedPayload {
             conversation_id,
-            kind: OutboxConversationKind::Channel,
+            kind: NoticeConversationKind::Channel,
             version: 1,
         }),
     )
@@ -1399,7 +1399,7 @@ pub(crate) async fn update_thread(
     enqueue_event(
         transaction,
         thread.place(),
-        OutboxEventPayload::ConversationUpdated(crate::outbox::ConversationUpdatedPayload {
+        Notice::ConversationUpdated(crate::events::notice::ConversationUpdatedPayload {
             conversation_id: thread.id,
             version,
         }),
@@ -1459,7 +1459,7 @@ pub(crate) async fn rename_conversation(
     enqueue_event(
         transaction,
         conversation.place(),
-        OutboxEventPayload::ConversationUpdated(crate::outbox::ConversationUpdatedPayload {
+        Notice::ConversationUpdated(crate::events::notice::ConversationUpdatedPayload {
             conversation_id: conversation.id,
             version: view.version,
         }),
@@ -1840,7 +1840,7 @@ pub(crate) async fn append_message_command_with(
     enqueue_event(
         &mut transaction,
         conversation.place(),
-        OutboxEventPayload::MessageCreated(MessageCreatedPayload {
+        Notice::MessageCreated(MessageCreatedPayload {
             conversation_id: conversation.id,
             message_id,
             sequence,
@@ -2803,7 +2803,7 @@ pub(crate) async fn mark_unread_from(
     enqueue_event(
         transaction,
         conversation.place(),
-        OutboxEventPayload::ReadStateUpdated(ReadStateUpdatedPayload {
+        Notice::ReadStateUpdated(ReadStateUpdatedPayload {
             conversation_id: conversation.id,
             actor_id,
             highest_seen_sequence: row.highest_seen_sequence,
@@ -2943,12 +2943,12 @@ pub(crate) async fn set_conversation_archived(
         }
     })?;
     let payload = if archive {
-        OutboxEventPayload::ConversationArchived(ConversationArchivedPayload {
+        Notice::ConversationArchived(ConversationArchivedPayload {
             conversation_id: conversation.id,
             version: changed.version,
         })
     } else {
-        OutboxEventPayload::ConversationUpdated(crate::outbox::ConversationUpdatedPayload {
+        Notice::ConversationUpdated(crate::events::notice::ConversationUpdatedPayload {
             conversation_id: conversation.id,
             version: changed.version,
         })
@@ -4285,11 +4285,9 @@ async fn fetch_run_projection(
 pub(crate) async fn enqueue_event(
     transaction: &mut Transaction<'_, Postgres>,
     project_id: Uuid,
-    payload: OutboxEventPayload,
+    payload: Notice,
 ) -> Result<(), AppError> {
-    let event = NewOutboxEvent::new(project_id, payload)
-        .map_err(|_| AppError::Internal("construct Conversation outbox event"))?;
-    outbox::enqueue(transaction, &event).await?;
+    notice::send(transaction, project_id, payload).await?;
     Ok(())
 }
 
@@ -4474,12 +4472,10 @@ pub(crate) async fn refresh_auto_thread_names(
             enqueue_event(
                 transaction,
                 project_id,
-                OutboxEventPayload::ConversationUpdated(
-                    crate::outbox::ConversationUpdatedPayload {
-                        conversation_id: thread_id,
-                        version,
-                    },
-                ),
+                Notice::ConversationUpdated(crate::events::notice::ConversationUpdatedPayload {
+                    conversation_id: thread_id,
+                    version,
+                }),
             )
             .await?;
         }

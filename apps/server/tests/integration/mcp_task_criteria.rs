@@ -57,11 +57,11 @@ fn assert_refused(result: &Value, field: &str, says: &str) {
     assert!(message(result).contains(says), "{result}");
 }
 
-/// Activity, audit and outbox rows.
+/// Activity, audit rows and events.
 async fn side_effects(setup: &Setup) -> (i64, i64, i64) {
     sqlx::query_as::<_, (i64, i64, i64)>(
         &format!(
-"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} outbox)",
+"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} notice)",
  n = crate::support::NOTICES
 ),
     )
@@ -119,7 +119,7 @@ async fn criteria_change_all_together_and_retry_safely() {
     assert_eq!(created["value"]["version"], 1, "{created}");
     let task = id(&created["value"]["taskId"]);
 
-    // Three adds are one change: one version, one audit row, one outbox
+    // Three adds are one change: one version, one audit row, one event:
     // event, and an activity each.
     let first = json!({
         "taskId": "WORK-1",

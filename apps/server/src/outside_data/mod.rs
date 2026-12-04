@@ -483,7 +483,7 @@ pub async fn announce_answer(
     .fetch_all(&mut **transaction)
     .await?;
     for (dashboard, version) in dashboards {
-        crate::outbox::enqueue_dashboard_updated(transaction, space_id, dashboard, version).await?;
+        crate::events::notice::dashboard_updated(transaction, space_id, dashboard, version).await?;
     }
     Ok(())
 }

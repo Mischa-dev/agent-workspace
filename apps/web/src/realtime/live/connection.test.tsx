@@ -176,7 +176,7 @@ describe('the live connection on protocol 2', () => {
           version: 1,
           project_id: '0192a0aa-0000-7000-8000-000000000002',
           conversationId: CONVERSATION,
-          type: 'conversation.message.created',
+          type: 'message.created',
           occurred_at: '2026-11-19T10:02:03Z',
           payload: { conversationId: CONVERSATION, messageId: '0193a0aa-0000-7000-8000-000000000004', sequence: 4, authorActorId: ACCOUNT },
         },

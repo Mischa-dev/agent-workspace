@@ -18,10 +18,10 @@ use agent_workspace_server::{
     config::AppConfig,
     domain::RunState,
     events,
+    events::notice::{self, AgentRunUpdatedPayload, Notice},
     hosts::builtin::git::expected_repository_mirror_path,
     jobs::{self, WorkerOptions},
     launch,
-    outbox::{self, AgentRunUpdatedPayload, OutboxEventPayload},
     provider::SupervisorRegistry,
     rate_limit::RateLimiters,
     realtime::RealtimeHub,
@@ -76,7 +76,7 @@ async fn receiver() -> (String, Received) {
     (origin, received)
 }
 
-/// Publishes the outbox and runs due jobs until both are quiet.
+/// Sequences staged events and runs due jobs until both are quiet.
 async fn pump(state: &AppState) {
     let registry = jobs::default_registry();
     let options = WorkerOptions {
@@ -88,7 +88,7 @@ async fn pump(state: &AppState) {
     for _ in 0..10 {
         let published = agent_workspace_server::events::catch_up(&state.pool)
             .await
-            .expect("publish outbox");
+            .expect("sequence events");
         let ran = jobs::run_due(state, &registry, &options)
             .await
             .expect("run jobs");
@@ -524,10 +524,10 @@ async fn webhooks_and_automations_walk() {
         .execute(&mut *transaction)
         .await
         .expect("complete run");
-    outbox::enqueue_typed(
+    notice::send(
         &mut transaction,
         seed.project_id,
-        OutboxEventPayload::AgentRunUpdated(AgentRunUpdatedPayload {
+        Notice::AgentRunUpdated(AgentRunUpdatedPayload {
             conversation_id,
             agent_run_id: run_id,
             state: Some(RunState::Completed),

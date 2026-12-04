@@ -30,26 +30,41 @@ pub(crate) async fn agents_suggest(pool: &sqlx::PgPool) {
     transaction.commit().await.expect("commit");
 }
 
-/// Every change notice `outbox::enqueue` staged in the log, whether the
-/// sequencer has given it a position yet or not, with the columns tests ask
-/// about. Staged notices are numbered after the log's head in staging
-/// order, which is the order they will get. Use it with an alias:
-/// `FROM {NOTICES} notice`.
-pub(crate) const NOTICES: &str = "(SELECT id AS event_id, legacy_type AS event_type, \
+/// Every change notice in the log (the events `events::notice` sends, by
+/// the catalogue types they go by), whether the sequencer has given it a
+/// position yet or not, with the columns tests ask about. Staged notices
+/// are numbered after the log's head in staging order, which is the order
+/// they will get. Use it with an alias: `FROM {NOTICES} notice`.
+pub(crate) const NOTICES: &str = "(SELECT id AS event_id, type AS event_type, \
     space_id AS project_id, \
-    CASE WHEN legacy_type = 'conversation.member.removed' THEN NULL \
+    CASE WHEN type = 'conversation.member.removed' THEN NULL \
          ELSE (payload ->> 'conversationId')::uuid END AS conversation_id, \
-    CASE WHEN legacy_type = 'conversation.read_state.updated' THEN audience_account_id \
+    CASE WHEN type = 'conversation.read' THEN audience_account_id \
          ELSE COALESCE(thing_id, audience_account_id) END AS resource_id, \
     audience, payload, created_at, \
     event_cursor \
-    FROM (SELECT position AS event_cursor, id, legacy_type, space_id, thing_id, \
+    FROM (SELECT position AS event_cursor, id, type, space_id, thing_id, \
                  audience_account_id, audience, payload, created_at FROM events \
           UNION ALL \
-          SELECT (SELECT next_position FROM event_position_counter) + ordinal, id, legacy_type, \
+          SELECT (SELECT next_position FROM event_position_counter) + ordinal, id, type, \
                  space_id, thing_id, audience_account_id, audience, payload, created_at \
           FROM event_staging) logged \
-    WHERE legacy_type IS NOT NULL)";
+    WHERE type IN ('conversation.created', 'conversation.updated', \
+        'conversation.reply_requests_changed', 'conversation.archived', \
+        'message.created', 'message.edited', 'message.removed', \
+        'message.reactions_changed', 'conversation.read', \
+        'conversation.member.removed', 'conversation.member.added', 'run.updated', \
+        'run.finished', 'task.created', 'task.updated', 'task.placement_changed', \
+        'space.member.changed', 'space.modules_changed', 'notification.changed', \
+        'account.managers_changed', 'account.status_changed', \
+        'account.profile_changed', 'whiteboard.scene_changed', 'page.content_saved', \
+        'page.discussion_changed', 'collection.updated', 'sheet.updated', \
+        'dashboard.updated', 'custom_emoji.changed', 'guards.changed', \
+        'budgets.changed', 'message_draft.changed', 'notification_keywords.changed', \
+        'theme.changed', 'workspace_themes.changed', 'module.created', \
+        'module.updated', 'module.switched', 'module.removed', 'module.connected', \
+        'sidebar.changed', 'saved_searches.changed', 'follows.changed', \
+        'inbox_views.changed', 'dm_rules.changed', 'workspace.lifecycle_changed'))";
 
 /// The run record of a built-in run a test writes by hand (the server opens
 /// it with `runs::builtin::open`). Call it before inserting the run's

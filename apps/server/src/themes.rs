@@ -540,21 +540,21 @@ pub(crate) async fn announce(
     everyone: bool,
 ) -> Result<(), AppError> {
     let space = crate::spaces::workspace::ensure(transaction, workspace_id).await?;
-    crate::outbox::enqueue_typed(
+    crate::events::notice::send(
         transaction,
         space,
-        crate::outbox::OutboxEventPayload::ThemeChanged(crate::outbox::ThemeChangedPayload {
+        crate::events::notice::Notice::ThemeChanged(crate::events::notice::ThemeChangedPayload {
             actor_id: owner_account_id,
             theme_id,
         }),
     )
     .await?;
     if everyone {
-        crate::outbox::enqueue_typed(
+        crate::events::notice::send(
             transaction,
             space,
-            crate::outbox::OutboxEventPayload::WorkspaceThemesChanged(
-                crate::outbox::WorkspaceThemesChangedPayload {
+            crate::events::notice::Notice::WorkspaceThemesChanged(
+                crate::events::notice::WorkspaceThemesChangedPayload {
                     workspace_id,
                     project_id: space,
                     theme_id,

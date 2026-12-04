@@ -41,9 +41,6 @@ pub struct EventType {
     pub audited: bool,
     /// Can be a rule's trigger (webhooks and automations hear it).
     pub automatable: bool,
-    /// Older names for the same event: the outbox's type, which the web's
-    /// realtime envelope still carries until W1 moves to catalogue names.
-    pub legacy_names: &'static [&'static str],
 }
 
 const fn fact(
@@ -60,7 +57,6 @@ const fn fact(
         summary,
         audited: true,
         automatable: false,
-        legacy_names: &[],
     }
 }
 
@@ -78,7 +74,6 @@ const fn signal(
         summary,
         audited: false,
         automatable: false,
-        legacy_names: &[],
     }
 }
 
@@ -98,16 +93,10 @@ const fn addressed(
         summary,
         audited: false,
         automatable: false,
-        legacy_names: &[],
     }
 }
 
 impl EventType {
-    const fn legacy(mut self, names: &'static [&'static str]) -> Self {
-        self.legacy_names = names;
-        self
-    }
-
     /// Webhooks and rules can hear it.
     const fn automatable(mut self) -> Self {
         self.automatable = true;
@@ -121,57 +110,49 @@ pub static CONVERSATION_CREATED: EventType = fact(
     "messages",
     Some("conversation"),
     "A conversation was started",
-)
-.legacy(&["conversation.created"]);
+);
 pub static CONVERSATION_UPDATED: EventType = fact(
     "conversation.updated",
     "messages",
     Some("conversation"),
     "A conversation's details changed",
-)
-.legacy(&["conversation.updated"]);
+);
 pub static CONVERSATION_ARCHIVED: EventType = fact(
     "conversation.archived",
     "messages",
     Some("conversation"),
     "A conversation was archived",
-)
-.legacy(&["conversation.archived"]);
+);
 pub static CONVERSATION_MEMBER_REMOVED: EventType = fact(
     "conversation.member.removed",
     "messages",
     Some("conversation"),
     "Someone left or was removed from a conversation",
-)
-.legacy(&["conversation.member.removed"]);
+);
 pub static CONVERSATION_MEMBER_ADDED: EventType = fact(
     "conversation.member.added",
     "messages",
     Some("conversation"),
     "Someone was added to a conversation",
-)
-.legacy(&["conversation.member.added"]);
+);
 pub static CONVERSATION_REPLY_REQUESTS_CHANGED: EventType = signal(
     "conversation.reply_requests_changed",
     "messages",
     Some("conversation"),
     "Who is answering in a conversation changed",
-)
-.legacy(&["conversation.reply_requests.updated"]);
+);
 pub static CONVERSATION_READ: EventType = signal(
     "conversation.read",
     "messages",
     Some("conversation"),
     "Someone read a conversation",
-)
-.legacy(&["conversation.read_state.updated"]);
+);
 pub static MESSAGE_CREATED: EventType = fact(
     "message.created",
     "messages",
     Some("message"),
     "A message was posted",
 )
-.legacy(&["conversation.message.created"])
 .automatable();
 pub static MESSAGE_MENTIONED: EventType = addressed(
     "message.mentioned",
@@ -184,22 +165,19 @@ pub static MESSAGE_EDITED: EventType = fact(
     "messages",
     Some("message"),
     "A message was edited",
-)
-.legacy(&["conversation.message.updated"]);
+);
 pub static MESSAGE_REMOVED: EventType = fact(
     "message.removed",
     "messages",
     Some("message"),
     "A message was removed",
-)
-.legacy(&["conversation.message.updated"]);
+);
 pub static MESSAGE_REACTIONS_CHANGED: EventType = signal(
     "message.reactions_changed",
     "messages",
     Some("message"),
     "Reactions on a message changed",
-)
-.legacy(&["conversation.message.reactions.updated"]);
+);
 
 pub static CONVERSATION_PINS_CHANGED: EventType = fact(
     "conversation.pins_changed",
@@ -259,9 +237,8 @@ pub static THREAD_STATUS_CHANGED: EventType = fact(
 );
 
 // --- runs ------------------------------------------------------------------
-pub static RUN_UPDATED: EventType = fact("run.updated", "runs", Some("run"), "A run changed state")
-    .legacy(&["conversation.agent_run.updated"])
-    .automatable();
+pub static RUN_UPDATED: EventType =
+    fact("run.updated", "runs", Some("run"), "A run changed state").automatable();
 pub static RUN_FINISHED: EventType = fact(
     "run.finished",
     "runs",
@@ -385,8 +362,7 @@ pub static TASK_PLACEMENT_CHANGED: EventType = signal(
     "tasks",
     Some("task"),
     "A task changed or moved on its board",
-)
-.legacy(&["work_item.updated"]);
+);
 pub static TASK_COMMENTED: EventType = fact(
     "task.commented",
     "tasks",
@@ -436,8 +412,7 @@ pub static PAGE_CONTENT_SAVED: EventType = signal(
     "pages",
     Some("page"),
     "A page's content or details were saved",
-)
-.legacy(&["page.updated"]);
+);
 /// A page's content was kept as a new version: quick saves merged into one
 /// version are one fact, which rules and webhooks hear (K3.5).
 pub static PAGE_UPDATED: EventType = fact(
@@ -452,8 +427,7 @@ pub static PAGE_DISCUSSION_CHANGED: EventType = signal(
     "pages",
     Some("page"),
     "A page's comments or suggestions changed",
-)
-.legacy(&["page.discussion.updated"]);
+);
 // --- comments, proposals and changes on documents (C1.28) ------------------
 /// A comment on a task, page, sheet, board or record: about the thing, with
 /// the message's id (never its text).
@@ -524,7 +498,6 @@ pub static SHEET_UPDATED: EventType = fact(
     Some("sheet"),
     "A sheet's cells, tabs or name changed",
 )
-.legacy(&["sheet.updated"])
 .automatable();
 pub static SHEET_VERSION_RESTORED: EventType = fact(
     "sheet.version_restored",
@@ -563,8 +536,7 @@ pub static DASHBOARD_UPDATED: EventType = fact(
     "dashboards",
     Some("dashboard"),
     "A shared dashboard's name or tiles changed, or it was removed",
-)
-.legacy(&["dashboard.updated"]);
+);
 
 // --- outside data (T1.34) ---------------------------------------------------
 pub static DATA_CONNECTION_CHANGED: EventType = fact(
@@ -587,8 +559,7 @@ pub static WHITEBOARD_SCENE_CHANGED: EventType = signal(
     "whiteboards",
     Some("whiteboard"),
     "A whiteboard's scene or details changed",
-)
-.legacy(&["whiteboard.updated"]);
+);
 
 /// A whiteboard's scene was kept as a new version (its revision cadence),
 /// which rules and webhooks hear (K3.5).
@@ -624,8 +595,7 @@ pub static COLLECTION_UPDATED: EventType = fact(
     "collections",
     Some("collection"),
     "A collection, its fields, views or records changed",
-)
-.legacy(&["collection.updated"]);
+);
 pub static RECORD_CREATED: EventType = fact(
     "record.created",
     "collections",
@@ -740,16 +710,14 @@ pub static SPACE_MEMBER_CHANGED: EventType = fact(
     "workspace",
     Some("space"),
     "Someone joined, left or changed role in a space",
-)
-.legacy(&["project.membership.updated"]);
+);
 
 pub static SPACE_MODULES_CHANGED: EventType = fact(
     "space.modules_changed",
     "projects",
     Some("space"),
     "A space's own module switches changed",
-)
-.legacy(&["project.modules.updated"]);
+);
 
 pub static SETTING_CHANGED: EventType = fact(
     "setting.changed",
@@ -775,8 +743,7 @@ pub static WORKSPACE_LIFECYCLE_CHANGED: EventType = fact(
     "workspace",
     Some("workspace"),
     "A workspace was suspended, resumed, scheduled for deletion or kept",
-)
-.legacy(&["workspace.lifecycle.changed"]);
+);
 
 // --- workspace -------------------------------------------------------------
 pub static FILE_ATTACHED: EventType = fact(
@@ -814,8 +781,7 @@ pub static ACCOUNT_STATUS_CHANGED: EventType = signal(
     "workspace",
     None,
     "Someone's status changed",
-)
-.legacy(&["account.status.changed"]);
+);
 pub static ACCOUNT_PROFILE_CHANGED: EventType = signal(
     "account.profile_changed",
     "workspace",
@@ -919,8 +885,7 @@ pub static NOTIFICATION_CHANGED: EventType = signal(
     "inbox",
     None,
     "Someone's notifications changed",
-)
-.legacy(&["notifications.updated"]);
+);
 pub static REPLY_REQUESTED: EventType = addressed(
     "reply.requested",
     "agents",
@@ -967,8 +932,7 @@ pub static ACCOUNT_MANAGERS_CHANGED: EventType = signal(
     "agents",
     None,
     "Who manages an agent or app changed",
-)
-.legacy(&["account.managers.changed"]);
+);
 /// Who may read what changed for an account (K5.8): staged by triggers
 /// on memberships, whatever wrote them, so live connections work out what
 /// they hear again.
@@ -1207,16 +1171,6 @@ mod tests {
                 !(ty.audited && ty.class == EventClass::Signal),
                 "{}",
                 ty.name
-            );
-        }
-    }
-
-    #[test]
-    fn every_legacy_outbox_type_maps_to_the_catalogue() {
-        for legacy in crate::outbox::LEGACY_EVENT_TYPES {
-            assert!(
-                catalog().iter().any(|ty| ty.legacy_names.contains(legacy)),
-                "the outbox type {legacy} has no catalogue entry"
             );
         }
     }

@@ -37,11 +37,11 @@ afterEach(() => {
 
 describe('live documents from the realtime socket', () => {
   it('reads page and board changes, and nothing malformed', () => {
-    expect(pageChange(envelope('page.updated', { pageId: PAGE, version: 4 }))).toEqual({ pageId: PAGE, version: 4 })
-    expect(pageChange(envelope('page.updated', { pageId: 'nope', version: 4 }))).toBeNull()
-    expect(pageChange(envelope('page.updated', { pageId: PAGE, version: 0 }))).toBeNull()
-    expect(pageChange(envelope('whiteboard.updated', { pageId: PAGE, version: 4 }))).toBeNull()
-    expect(whiteboardChange(envelope('whiteboard.updated', { whiteboardId: BOARD, sceneSeq: 2, version: 3 }))).toEqual({
+    expect(pageChange(envelope('page.content_saved', { pageId: PAGE, version: 4 }))).toEqual({ pageId: PAGE, version: 4 })
+    expect(pageChange(envelope('page.content_saved', { pageId: 'nope', version: 4 }))).toBeNull()
+    expect(pageChange(envelope('page.content_saved', { pageId: PAGE, version: 0 }))).toBeNull()
+    expect(pageChange(envelope('whiteboard.scene_changed', { pageId: PAGE, version: 4 }))).toBeNull()
+    expect(whiteboardChange(envelope('whiteboard.scene_changed', { whiteboardId: BOARD, sceneSeq: 2, version: 3 }))).toEqual({
       whiteboardId: BOARD,
       sceneSeq: 2,
       version: 3,
@@ -56,12 +56,12 @@ describe('live documents from the realtime socket', () => {
     const stop = onPageChange(PAGE, (change) => heard.push(change.version))
     const board = vi.fn()
     const stopBoard = onWhiteboardChange(BOARD, board)
-    documentChanged(queryClient, envelope('page.updated', { pageId: PAGE, version: 2 }))
-    documentChanged(queryClient, envelope('page.updated', { pageId: PAGE, version: 3 }))
+    documentChanged(queryClient, envelope('page.content_saved', { pageId: PAGE, version: 2 }))
+    documentChanged(queryClient, envelope('page.content_saved', { pageId: PAGE, version: 3 }))
     expect(heard).toEqual([2, 3])
     // A page that opens next hears where the page got to.
     expect(lastHeardVersion(PAGE)).toBe(3)
-    documentChanged(queryClient, envelope('page.updated', { pageId: PAGE, version: 2 }))
+    documentChanged(queryClient, envelope('page.content_saved', { pageId: PAGE, version: 2 }))
     expect(lastHeardVersion(PAGE)).toBe(3)
     expect(board).not.toHaveBeenCalled()
     expect(invalidate).not.toHaveBeenCalled()
@@ -70,7 +70,7 @@ describe('live documents from the realtime socket', () => {
     expect(invalidate).toHaveBeenCalledTimes(2)
     stop()
     stopBoard()
-    documentChanged(queryClient, envelope('page.updated', { pageId: PAGE, version: 4 }))
+    documentChanged(queryClient, envelope('page.content_saved', { pageId: PAGE, version: 4 }))
     expect(heard).toEqual([2, 3, 2])
   })
 
@@ -78,7 +78,7 @@ describe('live documents from the realtime socket', () => {
     vi.useFakeTimers()
     expect(collectionChange(envelope('collection.updated', { collectionId: COLLECTION, recordIds: [] }))).toEqual({ collectionId: COLLECTION })
     expect(collectionChange(envelope('collection.updated', { collectionId: 'nope' }))).toBeNull()
-    expect(collectionChange(envelope('page.updated', { collectionId: COLLECTION }))).toBeNull()
+    expect(collectionChange(envelope('page.content_saved', { collectionId: COLLECTION }))).toBeNull()
     const queryClient = new QueryClient()
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue()
     documentChanged(queryClient, envelope('collection.updated', { collectionId: COLLECTION, recordIds: [PAGE] }))
@@ -174,9 +174,9 @@ describe('live documents from the realtime socket', () => {
     for (const key of Object.values(seeded)) queryClient.setQueryData(key, { seeded: true })
     documentChanged(queryClient, envelope('collection.updated', { collectionId: COLLECTION, recordIds: [] }))
     documentChanged(queryClient, envelope('sheet.updated', { sheetId: COLLECTION, revision: 3 }))
-    documentChanged(queryClient, envelope('page.discussion.updated', { pageId: PAGE }))
-    documentChanged(queryClient, envelope('page.updated', { pageId: PAGE, version: 9 }))
-    documentChanged(queryClient, envelope('whiteboard.updated', { whiteboardId: BOARD, sceneSeq: 2, version: 2 }))
+    documentChanged(queryClient, envelope('page.discussion_changed', { pageId: PAGE }))
+    documentChanged(queryClient, envelope('page.content_saved', { pageId: PAGE, version: 9 }))
+    documentChanged(queryClient, envelope('whiteboard.scene_changed', { whiteboardId: BOARD, sceneSeq: 2, version: 2 }))
     await vi.dynamicImportSettled()
     vi.advanceTimersByTime(5_000)
     const invalidated = (key: readonly unknown[]) => queryClient.getQueryState(key)?.isInvalidated

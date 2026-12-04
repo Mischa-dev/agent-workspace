@@ -681,7 +681,6 @@ async fn task_file_event(
             // The command's own transaction carries no event context, so
             // the event names who uploaded or removed the file.
             actor: Some(actor),
-            legacy_type: None,
         },
     )
     .await

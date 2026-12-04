@@ -218,7 +218,7 @@ async fn announce(
     let tx = call.tx().await?;
     if shared {
         crate::collections::touch(tx, held.project_id, held.collection_id).await?;
-        crate::outbox::enqueue_collection_updated(tx, held.project_id, held.collection_id, &[])
+        crate::events::notice::collection_updated(tx, held.project_id, held.collection_id, &[])
             .await?;
     }
     call.audit_target(
@@ -258,7 +258,6 @@ async fn tell_view_changed(
         },
         payload: json!({ "collectionId": held.collection_id }),
         actor: Some(actor),
-        legacy_type: None,
     };
     crate::events::emit(tx, event).await?;
     Ok(())

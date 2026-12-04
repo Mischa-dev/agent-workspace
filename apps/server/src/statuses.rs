@@ -217,7 +217,7 @@ pub async fn clear(
 }
 
 /// Tells the spaces of `workspace_id` that `account_id` belongs to that its
-/// status changed (`account.status.changed`), in the change's transaction.
+/// status changed (`account.status_changed`), in the change's transaction.
 /// Other workspaces' screens read it again when they next load it.
 pub async fn announce(
     transaction: &mut Transaction<'_, Postgres>,
@@ -237,11 +237,11 @@ pub async fn announce(
     .fetch_all(&mut **transaction)
     .await?;
     for space in spaces {
-        crate::outbox::enqueue_typed(
+        crate::events::notice::send(
             transaction,
             space,
-            crate::outbox::OutboxEventPayload::AccountStatusChanged(
-                crate::outbox::AccountStatusChangedPayload {
+            crate::events::notice::Notice::AccountStatusChanged(
+                crate::events::notice::AccountStatusChangedPayload {
                     account_id,
                     workspace_id: workspace_only.then_some(workspace_id),
                 },

@@ -155,7 +155,7 @@ impl Operation for SheetRowAdd {
         // elsewhere can recalculate below it.
         let row = applied.rows.first().copied().unwrap_or(0);
         if applied.revision != sheet.revision {
-            crate::outbox::enqueue_sheet_updated(tx, space, sheet.id, applied.revision).await?;
+            crate::events::notice::sheet_updated(tx, space, sheet.id, applied.revision).await?;
         }
         if let Some((message_id, conversation_id, _)) = source {
             // The link back, whether or not the conversation is told.

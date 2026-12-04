@@ -36,11 +36,11 @@ async fn tell(call: &mut OpCall<'_>, accounts: &[Uuid]) -> Result<(), OpError> {
         crate::spaces::workspace::ensure(tx, workspace).await?
     };
     for account in accounts {
-        crate::outbox::enqueue_typed(
+        crate::events::notice::send(
             tx,
             space,
-            crate::outbox::OutboxEventPayload::DmRulesChanged(
-                crate::outbox::DmRulesChangedPayload { actor_id: *account },
+            crate::events::notice::Notice::DmRulesChanged(
+                crate::events::notice::DmRulesChangedPayload { actor_id: *account },
             ),
         )
         .await?;

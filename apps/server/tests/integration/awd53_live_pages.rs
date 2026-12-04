@@ -353,7 +353,7 @@ async fn two_people_and_an_agent_edit_one_page_at_once_without_losing_text() {
     // Every change told open pages about it.
     let events = sqlx::query_scalar::<_, i64>(
         &format!(
-"SELECT count(*) FROM {n} outbox WHERE event_type = 'page.updated' AND payload->>'pageId' = $1",
+"SELECT count(*) FROM {n} notice WHERE event_type = 'page.content_saved' AND payload->>'pageId' = $1",
  n = crate::support::NOTICES
 ),
     )
@@ -361,7 +361,7 @@ async fn two_people_and_an_agent_edit_one_page_at_once_without_losing_text() {
     .fetch_one(&setup.pool)
     .await
     .expect("events");
-    assert!(events >= 5, "{events} page.updated events");
+    assert!(events >= 5, "{events} page.content_saved events");
 
     // The page's Markdown round-trips: written back as it is, nothing changes,
     // and it reads back as the document.

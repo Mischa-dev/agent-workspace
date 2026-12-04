@@ -441,7 +441,7 @@ async fn announce(
 ) -> Result<(), OpError> {
     if dashboard.owner_actor_id.is_none() {
         let tx = call.tx().await?;
-        crate::outbox::enqueue_dashboard_updated(tx, dashboard.project_id, dashboard.id, version)
+        crate::events::notice::dashboard_updated(tx, dashboard.project_id, dashboard.id, version)
             .await?;
     }
     call.audit_target(

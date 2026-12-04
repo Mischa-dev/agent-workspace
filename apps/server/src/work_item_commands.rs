@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    outbox::enqueue_work_item_updated,
+    events::notice,
     policy::{Action, ActorKind, Decision, DenyReason, RoleGrant},
     work_item_fields::FieldValueChanges,
     work_item_history::FieldChanges,
@@ -837,7 +837,7 @@ pub async fn update_work_item_by_id(
 }
 
 /// Changes a task the caller has locked. Whatever mix of fields changes, the
-/// task gets one version bump, one activity, one audit row and one outbox
+/// task gets one version bump, one activity, one audit row and one event
 /// event.
 ///
 /// task_update_many previews run this and then roll back, so every side
@@ -2424,7 +2424,7 @@ pub enum CriteriaOutcome {
 /// Changes a task's acceptance criteria, all operations or none, for the
 /// web app and MCP alike. The caller has locked the project
 /// (`lock_membership`) and checked the actor may edit tasks there. However
-/// many operations apply, the task gets one version bump, one outbox event
+/// many operations apply, the task gets one version bump, one event
 /// and one audit row, with an activity for each operation that changed
 /// something.
 pub async fn change_criteria(
@@ -3124,7 +3124,7 @@ pub async fn advance_version(
     .ok_or(AppError::Internal("locked Work Item version changed"))
 }
 
-/// Records a change: its activity, the outbox event, a note for an assigned
+/// Records a change: its activity, the event, a note for an assigned
 /// agent, and the audit row. Batch previews roll all of it back, so it must
 /// only ever write in this transaction.
 pub async fn finalize_change(
@@ -3167,7 +3167,7 @@ pub struct FinalizedBatch {
 
 /// Records one change to a task that shows as several activity entries (such
 /// as several acceptance criteria at once): an activity row each, then one
-/// outbox event, one note for an assigned agent, and one audit row.
+/// event, one note for an assigned agent, and one audit row.
 #[allow(clippy::too_many_arguments)]
 pub async fn finalize_changes(
     transaction: &mut Transaction<'_, Postgres>,
@@ -3299,7 +3299,7 @@ pub async fn enqueue_update(
     work_item_id: Uuid,
     version: i64,
 ) -> Result<(), AppError> {
-    enqueue_work_item_updated(transaction, project_id, work_item_id, version).await?;
+    notice::work_item_updated(transaction, project_id, work_item_id, version).await?;
     Ok(())
 }
 
@@ -3361,7 +3361,7 @@ pub enum PullRequestLinkChange {
 /// link made here is explicit and confirmed, so the project's GitHub
 /// automation moves the task when the pull request opens or merges; a
 /// suggested link (from a branch name) becomes explicit. A change bumps the
-/// version and writes the activity and the outbox event; the caller has
+/// version and writes the activity and the event; the caller has
 /// locked the project and the task and writes the audit row.
 /// `expected_version` is checked only when something would change, so a
 /// retry of a link that's already there answers `Unchanged`.

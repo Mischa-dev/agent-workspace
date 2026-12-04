@@ -28,7 +28,7 @@ fn value_of(page: &Value, title: &str, field: &str) -> Value {
 /// `collection.updated` events naming `record` with `cause`.
 async fn events_for(pool: &sqlx::PgPool, record: &str, cause: &str) -> i64 {
     sqlx::query_scalar::<_, i64>(&format!(
-        "SELECT count(*) FROM {n} outbox WHERE event_type = 'collection.updated' \
+        "SELECT count(*) FROM {n} notice WHERE event_type = 'collection.updated' \
          AND payload->>'cause' = $2 AND payload->'recordIds' ? $1",
         n = crate::support::NOTICES
     ))

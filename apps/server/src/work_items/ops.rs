@@ -1754,7 +1754,7 @@ impl Operation for InitiativeCreate {
             .ok_or(OpError::Unavailable)?
             .record()
             .clone();
-        crate::outbox::enqueue_collection_updated(tx, space, collection.id, &[record.id]).await?;
+        crate::events::notice::collection_updated(tx, space, collection.id, &[record.id]).await?;
         call.audit_target("record", record.id, json!({"initiative": true}));
         Ok(InitiativeCreateOutput {
             id: record.id.to_string(),

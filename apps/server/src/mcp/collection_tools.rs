@@ -42,9 +42,10 @@ use crate::{
         views::{self, ViewConfig},
     },
     error::AppError,
+    events::notice,
     fields::{self, FieldView},
     idempotency::{IdempotencyKey, IdempotencyOutcome, RequestHash, reserve, resource_bound_scope},
-    memory, outbox,
+    memory,
     policy::Action,
     work_item_commands::lock_membership,
     work_item_fields::{self, Writer},
@@ -907,7 +908,7 @@ pub(crate) async fn collection_write(
                 json!({ "name": collection.name, "changes": changes }),
             )
             .await?;
-            outbox::enqueue_collection_updated(&mut transaction, project_id, collection.id, &[])
+            notice::collection_updated(&mut transaction, project_id, collection.id, &[])
                 .await?;
         }
         let current = collections::get(&mut *transaction, project_id, collection.id)
@@ -1677,13 +1678,8 @@ pub(crate) async fn record_write(
             .map(|written| written.record().id)
             .collect::<Vec<_>>();
         if !changed_ids.is_empty() {
-            outbox::enqueue_collection_updated(
-                &mut transaction,
-                project_id,
-                collection.id,
-                &changed_ids,
-            )
-            .await?;
+            notice::collection_updated(&mut transaction, project_id, collection.id, &changed_ids)
+                .await?;
         }
         let references = work_item_fields::references(
             &mut transaction,

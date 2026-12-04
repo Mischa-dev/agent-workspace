@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::support::{
     app::send,
-    callers::{Call, Caller, drain_outbox},
+    callers::{Call, Caller, drain_events},
     world::{Workspace, WorldBuilder},
 };
 
@@ -26,7 +26,7 @@ async fn tool(world: &Workspace, who: &str, name: &'static str, arguments: Value
     }
 }
 
-/// Publishes the outbox and runs due jobs until both are quiet.
+/// Sequences staged events and runs due jobs until both are quiet.
 async fn pump(world: &Workspace) {
     let registry = jobs::default_registry();
     let options = WorkerOptions {
@@ -36,7 +36,7 @@ async fn pump(world: &Workspace) {
         worker_id: "m16-test".to_owned(),
     };
     for _ in 0..10 {
-        drain_outbox(&world.state).await;
+        drain_events(&world.state).await;
         let ran = jobs::run_due(&world.state, &registry, &options)
             .await
             .expect("run jobs");
@@ -335,12 +335,13 @@ async fn a_module_switched_off_hides_its_parts_and_loses_nothing() {
 
     // Each change told the module's other readers (other tabs' sidebars and
     // settings refetch `module_list`), in the write's own transaction, as a
-    // typed notice the live socket can carry (its legacy type set).
+    // typed notice the live socket can carry (it names the module's
+    // workspace and whether the whole workspace hears it).
     let told: Vec<String> = sqlx::query_scalar(
-        "SELECT type FROM (SELECT thing_id, type, legacy_type FROM event_staging \
-             UNION ALL SELECT thing_id, type, legacy_type FROM events) event \
+        "SELECT type FROM (SELECT thing_id, type, payload FROM event_staging \
+             UNION ALL SELECT thing_id, type, payload FROM events) event \
          WHERE event.thing_id = $1::text::uuid AND event.type LIKE 'module.%' \
-           AND event.legacy_type = event.type",
+           AND event.payload ? 'wholeWorkspace'",
     )
     .bind(&module_id)
     .fetch_all(&pool)

@@ -105,22 +105,22 @@ const sorted = (names: string[]) => [...names].sort()
 
 describe('per-event handlers', () => {
   it('a message in a channel refetches its timeline and unread marks, and leaves documents, tasks and other spaces alone', async () => {
-    expect(await replay(event('conversation.message.created', { conversationId: CHANNEL }, CHANNEL))).toEqual(
+    expect(await replay(event('message.created', { conversationId: CHANNEL }, CHANNEL))).toEqual(
       sorted(['channel timeline', 'sidebar', 'rail', 'channel card', 'referenced in']),
     )
   })
 
   it("a message in a thread also refetches thread boards (reply counts), and in a DM the Messages overview", async () => {
-    expect(await replay(event('conversation.message.created', { conversationId: THREAD }, THREAD))).toEqual(
+    expect(await replay(event('message.created', { conversationId: THREAD }, THREAD))).toEqual(
       sorted(['thread timeline', 'sidebar', 'rail', 'thread board', 'referenced in']),
     )
-    expect(await replay(event('conversation.message.created', { conversationId: DM }, DM))).toEqual(
+    expect(await replay(event('message.created', { conversationId: DM }, DM))).toEqual(
       sorted(['dm timeline', 'sidebar', 'rail', 'direct', 'referenced in']),
     )
   })
 
   it('an edited message refetches everything that quotes it', async () => {
-    expect(await replay(event('conversation.message.updated', { conversationId: CHANNEL }, CHANNEL))).toEqual(
+    expect(await replay(event('message.edited', { conversationId: CHANNEL }, CHANNEL))).toEqual(
       sorted([
         'channel timeline',
         'sidebar',
@@ -137,13 +137,13 @@ describe('per-event handlers', () => {
   })
 
   it('reactions, reply requests and read marks touch only what shows them', async () => {
-    expect(await replay(event('conversation.message.reactions.updated', { conversationId: CHANNEL }, CHANNEL))).toEqual([
+    expect(await replay(event('message.reactions_changed', { conversationId: CHANNEL }, CHANNEL))).toEqual([
       'channel timeline',
     ])
-    expect(await replay(event('conversation.reply_requests.updated', { conversationId: CHANNEL }, CHANNEL))).toEqual([
+    expect(await replay(event('conversation.reply_requests_changed', { conversationId: CHANNEL }, CHANNEL))).toEqual([
       'channel timeline',
     ])
-    expect(await replay(event('conversation.read_state.updated', { conversationId: CHANNEL }, CHANNEL))).toEqual(
+    expect(await replay(event('conversation.read', { conversationId: CHANNEL }, CHANNEL))).toEqual(
       sorted(['sidebar', 'rail']),
     )
   })
@@ -163,31 +163,36 @@ describe('per-event handlers', () => {
     )
   })
 
-  it('a changed task refetches what shows it besides the patched lists', async () => {
-    expect(await replay(event('work_item.updated', { workItemId: TASK, version: 3 }))).toEqual(
-      sorted(['task history', 'my work', 'task card', 'referenced in', 'planning', 'command menu', 'channel timeline']),
-    )
+  it('a task made, changed or moved refetches what shows it besides the patched lists', async () => {
+    for (const type of ['task.created', 'task.updated', 'task.placement_changed']) {
+      expect(await replay(event(type, { workItemId: TASK, version: 3 })), type).toEqual(
+        sorted(['task history', 'my work', 'task card', 'referenced in', 'planning', 'command menu', 'channel timeline']),
+      )
+    }
   })
 
   it('runs refetch their page, the lists and, for cost changes, usage', async () => {
-    expect(await replay(event('run.changed', { runId: RUN, change: 'activity', state: 'running', version: 2 }))).toEqual(
+    expect(await replay(event('run.updated', { runId: RUN, change: 'activity', state: 'working', version: 2 }))).toEqual(
       sorted(['run', 'runs']),
     )
     expect(
-      await replay(event('run.changed', { runId: RUN, conversationId: CHANNEL, change: 'finished', state: 'completed', version: 3 }, CHANNEL)),
+      await replay(event('run.finished', { runId: RUN, conversationId: CHANNEL, change: 'finished', state: 'done', version: 3 }, CHANNEL)),
     ).toEqual(sorted(['run', 'runs', 'usage', 'channel timeline']))
-    expect(await replay(event('conversation.agent_run.updated', { conversationId: CHANNEL, agentRunId: RUN }, CHANNEL))).toEqual(
-      sorted(['channel timeline', 'run', 'runs']),
-    )
+    // An agent's reply run in a conversation, while it goes and when it ends.
+    for (const [type, state] of [['run.updated', 'working'], ['run.finished', 'completed']]) {
+      expect(await replay(event(type, { conversationId: CHANNEL, agentRunId: RUN, state }, CHANNEL)), type).toEqual(
+        sorted(['channel timeline', 'run', 'runs']),
+      )
+    }
   })
 
   it('notifications, account managers and membership', async () => {
-    expect(await replay(event('notifications.updated', { actorId: WS }))).toEqual(sorted(['inbox', 'rail']))
-    expect(await replay(event('account.managers.changed', { actorId: WS, accountId: RUN, workspaceId: WS, managing: true }))).toEqual(
+    expect(await replay(event('notification.changed', { actorId: WS }))).toEqual(sorted(['inbox', 'rail']))
+    expect(await replay(event('account.managers_changed', { actorId: WS, accountId: RUN, workspaceId: WS, managing: true }))).toEqual(
       sorted(['workspace members', 'agent profiles']),
     )
     // Who may see what can change: the one event that refetches a whole space.
-    const membership = await replay(event('project.membership.updated', { projectId: P, actorId: WS, version: 2 }))
+    const membership = await replay(event('space.member.changed', { projectId: P, actorId: WS, version: 2 }))
     expect(membership).toContain('sheet list')
     expect(membership).toContain('direct')
     expect(membership).not.toContain('other sidebar')
@@ -222,11 +227,14 @@ describe('per-event handlers', () => {
     expect(queryClient.getQueryState(queryKeys.conversationSidebar(OTHER, CHANNEL))?.isInvalidated).toBe(true)
   })
 
-  it('every event the server sends has a handler, or a module that handles it', () => {
-    const outbox = readFileSync(join(process.cwd(), '..', 'server', 'src', 'outbox.rs'), 'utf8')
-    const body = outbox.slice(outbox.indexOf('pub fn event_type(&self)'), outbox.indexOf('pub fn conversation_id(&self)'))
-    const types = [...body.matchAll(/=> "([a-z_.]+)"/g)].map((match) => match[1])
-    expect(types.length).toBeGreaterThan(10)
+  it('every event the server frames for browsers has a handler, or a module that handles it', () => {
+    // The names a notice goes by: the arms of `Notice::decode`.
+    const notice = readFileSync(join(process.cwd(), '..', 'server', 'src', 'events', 'notice.rs'), 'utf8')
+    const start = notice.indexOf('pub(crate) fn decode(')
+    const body = notice.slice(start, notice.indexOf('_ => return Err(NoticeError::UnknownEventType)', start))
+    const types = [...new Set([...body.matchAll(/"([a-z_]+\.[a-z_.]+)"/g)].map((match) => match[1]))]
+    expect(types.length).toBeGreaterThan(40)
+    expect(types).toContain('task.placement_changed')
     for (const type of types) expect(type in HANDLERS || SELF_HANDLED.has(type), type).toBe(true)
   })
 })

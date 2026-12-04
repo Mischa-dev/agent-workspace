@@ -26,7 +26,7 @@ use crate::{
     AppState,
     access::{self, Caller, Scope},
     error::AppError,
-    outbox::{OutboxEventPayload, ProjectMembershipUpdatedPayload, enqueue_typed},
+    events::notice::{self, Notice, ProjectMembershipUpdatedPayload},
     policy::{MembershipRole, PermissionSet, RoleGrant},
 };
 
@@ -260,7 +260,7 @@ pub fn is_ownership(role: &str) -> bool {
 }
 
 /// Put a newly admitted account in the workspace's own space and tell the
-/// space (`project.membership.updated`), so lists and pickers there pick it
+/// space (`space.member.changed`), so lists and pickers there pick it
 /// up. Returns the space.
 pub async fn join_workspace_space(
     transaction: &mut Transaction<'_, Postgres>,
@@ -282,10 +282,10 @@ pub async fn join_workspace_space(
     .bind(account_id)
     .fetch_one(&mut **transaction)
     .await?;
-    enqueue_typed(
+    notice::send(
         transaction,
         space,
-        OutboxEventPayload::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
+        Notice::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
             project_id: space,
             actor_id: account_id,
             version,

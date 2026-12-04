@@ -28,7 +28,7 @@ describe('protocol 2 frames', () => {
   })
 
   it('leaves protocol 1 envelopes to the old reader', () => {
-    expect(parseServerFrame({ type: 'conversation.message.created', event_id: 'x' })).toBeNull()
+    expect(parseServerFrame({ type: 'message.created', event_id: 'x' })).toBeNull()
     expect(parseServerFrame({ type: 'event', position: 'not a number', event: {} })).toBeNull()
   })
 

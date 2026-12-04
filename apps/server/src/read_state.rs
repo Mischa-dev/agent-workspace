@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    outbox::{OutboxEventPayload, ReadStateUpdatedPayload},
+    events::notice::{Notice, ReadStateUpdatedPayload},
 };
 
 /// Where an actor's read mark stands.
@@ -56,7 +56,7 @@ pub async fn mark_seen(
         crate::conversations::enqueue_event(
             transaction,
             project_id,
-            OutboxEventPayload::ReadStateUpdated(ReadStateUpdatedPayload {
+            Notice::ReadStateUpdated(ReadStateUpdatedPayload {
                 conversation_id,
                 actor_id,
                 highest_seen_sequence: state.highest_seen_sequence,

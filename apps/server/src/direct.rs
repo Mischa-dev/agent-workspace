@@ -31,12 +31,12 @@ use crate::{
         insert_audit_event, lock_seen_conversation_for, normalize_conversation_name,
     },
     error::{ApiJson, ApiQuery, AppError},
-    idempotency::{self, IdempotencyKey, IdempotencyOutcome, RequestHash},
-    outbox::{
+    events::notice::{
         ConversationCreatedPayload, ConversationMemberAddedPayload,
-        ConversationMemberRemovedPayload, ConversationUpdatedPayload, OutboxConversationKind,
-        OutboxEventPayload,
+        ConversationMemberRemovedPayload, ConversationUpdatedPayload, Notice,
+        NoticeConversationKind,
     },
+    idempotency::{self, IdempotencyKey, IdempotencyOutcome, RequestHash},
     policy::Action,
     replies::{self, Withdraw},
     spaces::DIRECT,
@@ -401,7 +401,7 @@ async fn open_dm(
             &headers,
             &principal,
             conversation_id,
-            OutboxConversationKind::Dm,
+            NoticeConversationKind::Dm,
             "conversation.dm_created",
         )
         .await?;
@@ -476,7 +476,7 @@ async fn create_group(
         &headers,
         &principal,
         conversation_id,
-        OutboxConversationKind::Group,
+        NoticeConversationKind::Group,
         "conversation.group_created",
     )
     .await?;
@@ -691,7 +691,7 @@ pub(crate) async fn change_group_members(
     enqueue_event(
         transaction,
         place,
-        OutboxEventPayload::ConversationUpdated(ConversationUpdatedPayload {
+        Notice::ConversationUpdated(ConversationUpdatedPayload {
             conversation_id,
             version,
         }),
@@ -701,7 +701,7 @@ pub(crate) async fn change_group_members(
         enqueue_event(
             transaction,
             place,
-            OutboxEventPayload::ConversationMemberAdded(ConversationMemberAddedPayload {
+            Notice::ConversationMemberAdded(ConversationMemberAddedPayload {
                 conversation_id,
                 actor_id: actor.id,
                 version,
@@ -713,7 +713,7 @@ pub(crate) async fn change_group_members(
         enqueue_event(
             transaction,
             place,
-            OutboxEventPayload::ConversationMemberRemoved(ConversationMemberRemovedPayload {
+            Notice::ConversationMemberRemoved(ConversationMemberRemovedPayload {
                 conversation_id,
                 actor_id: *actor_id,
                 version,
@@ -1158,13 +1158,13 @@ async fn announce_created(
     headers: &HeaderMap,
     principal: &AuthenticatedActor,
     conversation_id: Uuid,
-    kind: OutboxConversationKind,
+    kind: NoticeConversationKind,
     audit_action: &'static str,
 ) -> Result<(), AppError> {
     enqueue_event(
         transaction,
         DIRECT,
-        OutboxEventPayload::ConversationCreated(ConversationCreatedPayload {
+        Notice::ConversationCreated(ConversationCreatedPayload {
             conversation_id,
             kind,
             version: 1,

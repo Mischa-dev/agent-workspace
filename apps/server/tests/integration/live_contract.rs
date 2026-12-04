@@ -312,7 +312,7 @@ fn position(frame: &Value) -> i64 {
 
 fn message_in(frame: &Value, conversation: Uuid) -> bool {
     frame["type"] == "event"
-        && frame["event"]["type"] == "conversation.message.created"
+        && frame["event"]["type"] == "message.created"
         && frame["event"]["conversationId"] == conversation.to_string()
 }
 

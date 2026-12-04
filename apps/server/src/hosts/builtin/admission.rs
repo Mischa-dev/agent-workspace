@@ -15,7 +15,7 @@ use crate::{
     cluster::{Cluster, Lease, LeaseName},
     domain::RunState,
     error::AppError,
-    outbox,
+    events::notice,
     policy::{Action, RoleGrant, within_agent_limits},
 };
 
@@ -512,7 +512,7 @@ async fn claim_one(state: &AppState, fence: Option<(&Cluster, &Lease)>) -> Resul
             Some(reason),
         )
         .await?;
-        outbox::enqueue_agent_run_updated(
+        notice::agent_run_updated(
             &mut transaction,
             candidate.project_id,
             candidate.conversation_id,
@@ -541,7 +541,7 @@ async fn claim_one(state: &AppState, fence: Option<(&Cluster, &Lease)>) -> Resul
     .await?;
     crate::hosts::builtin::transition(&mut transaction, candidate.run_id, RunState::Starting, None)
         .await?;
-    outbox::enqueue_agent_run_updated(
+    notice::agent_run_updated(
         &mut transaction,
         candidate.project_id,
         candidate.conversation_id,

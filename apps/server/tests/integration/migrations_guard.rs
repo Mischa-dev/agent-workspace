@@ -49,3 +49,58 @@ fn migration_versions_are_unique_and_new_ones_are_timestamps() {
     timestamps.dedup();
     assert_eq!(timestamps.len(), count, "two migrations share a timestamp");
 }
+
+/// The host's retention cleanup (`tools/host-maintenance`) names tables in
+/// SQL of its own, which no build checks against the schema: one that a
+/// migration has since dropped fails the whole cleanup on the host. Every
+/// table its two statements read or change exists as the migrations leave
+/// the schema.
+#[tokio::test]
+async fn the_hosts_retention_cleanup_names_only_tables_that_exist() {
+    let Some(world) = crate::support::world::WorldBuilder::default()
+        .build("retention_tables")
+        .await
+    else {
+        return;
+    };
+    let source = include_str!("../../../../tools/host-maintenance/src/lib.rs");
+    let start = source
+        .find("fn retention_report_query()")
+        .expect("the report statement");
+    let end = start
+        + source[start..]
+            .find("COMMIT;\"")
+            .expect("the end of the apply statement");
+    let words = source[start..end]
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>();
+    // A statement's own names (CTEs, the VALUES alias) are not tables.
+    let own = words
+        .windows(2)
+        .filter(|pair| pair[1] == "AS")
+        .map(|pair| pair[0])
+        .chain(["summary", "value"])
+        .collect::<std::collections::BTreeSet<_>>();
+    let tables = words
+        .windows(2)
+        .filter(|pair| {
+            ["FROM", "UPDATE"].contains(&pair[0])
+                && !own.contains(pair[1])
+                && pair[1].starts_with(|c: char| c.is_ascii_lowercase())
+        })
+        .map(|pair| pair[1])
+        .collect::<std::collections::BTreeSet<_>>();
+    assert!(tables.contains("idempotency_keys"), "{tables:?}");
+    for table in tables {
+        let exists = sqlx::query_scalar::<_, bool>("SELECT to_regclass($1) IS NOT NULL")
+            .bind(table)
+            .fetch_one(world.pool())
+            .await
+            .expect("look the table up");
+        assert!(
+            exists,
+            "tools/host-maintenance's retention cleanup names `{table}`, which the migrations no longer leave"
+        );
+    }
+}

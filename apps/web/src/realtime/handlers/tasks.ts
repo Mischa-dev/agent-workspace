@@ -2,6 +2,7 @@ import type { Query } from '@tanstack/react-query'
 
 import { aiKeys } from '../../ai/keys'
 import { queryKeys } from '../../api/queryKeys'
+import { TASK_EVENTS } from '../workItemEvent'
 import { dashboards, myWork, payloadId, references, thing, treesHolding, type Handler } from './touches'
 
 // Tasks' events. A changed task is patched into lists, boards and its detail
@@ -44,6 +45,5 @@ const workItemUpdated: Handler = (event) => {
   ]
 }
 
-export const taskHandlers: Record<string, Handler> = {
-  'work_item.updated': workItemUpdated,
-}
+// One payload under each of a task's events: made, changed, or only moved.
+export const taskHandlers: Record<string, Handler> = Object.fromEntries(TASK_EVENTS.map((type) => [type, workItemUpdated]))

@@ -63,7 +63,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "project.membership.updated",
+      "space.member.changed",
       "request.raised"
     ],
     "idempotent": true,
@@ -124,7 +124,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "project.membership.updated"
+      "space.member.changed"
     ],
     "idempotent": true,
     "kind": "create",
@@ -154,7 +154,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "account.managers.changed"
+      "account.managers_changed"
     ],
     "idempotent": true,
     "kind": "change",
@@ -201,7 +201,7 @@
     "destructive": false,
     "emits": [
       "agent.paused",
-      "account.status.changed"
+      "account.status_changed"
     ],
     "idempotent": true,
     "kind": "change",
@@ -342,7 +342,7 @@
     "destructive": false,
     "emits": [
       "agent.resumed",
-      "account.status.changed"
+      "account.status_changed"
     ],
     "idempotent": true,
     "kind": "change",
@@ -1404,7 +1404,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "conversation.read_state.updated"
+      "conversation.read"
     ],
     "idempotent": true,
     "kind": "change",
@@ -4049,7 +4049,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "project.membership.updated"
+      "space.member.changed"
     ],
     "idempotent": true,
     "kind": "create",
@@ -4156,7 +4156,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "page.discussion.updated",
+      "page.discussion_changed",
       "sheet.proposals_changed",
       "whiteboard.proposals_changed",
       "record.proposals_changed",
@@ -5028,7 +5028,8 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "run.changed"
+      "run.updated",
+      "run.finished"
     ],
     "idempotent": true,
     "kind": "change",
@@ -5154,7 +5155,8 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "run.changed"
+      "run.updated",
+      "run.finished"
     ],
     "idempotent": true,
     "kind": "change",
@@ -5991,7 +5993,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "account.status.changed"
+      "account.status_changed"
     ],
     "idempotent": true,
     "kind": "change",
@@ -6021,7 +6023,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "account.status.changed"
+      "account.status_changed"
     ],
     "idempotent": true,
     "kind": "change",
@@ -7178,7 +7180,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "workspace.lifecycle.changed"
+      "workspace.lifecycle_changed"
     ],
     "idempotent": true,
     "kind": "change",
@@ -7194,7 +7196,7 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "workspace.lifecycle.changed"
+      "workspace.lifecycle_changed"
     ],
     "idempotent": true,
     "kind": "change",

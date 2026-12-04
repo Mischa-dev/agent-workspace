@@ -226,7 +226,7 @@ async fn receiver() -> (String, Received) {
     (origin, received)
 }
 
-/// Publishes the outbox and runs due jobs until both are quiet.
+/// Sequences staged events and runs due jobs until both are quiet.
 async fn pump(state: &AppState) {
     let registry = jobs::default_registry();
     let options = WorkerOptions {
@@ -238,7 +238,7 @@ async fn pump(state: &AppState) {
     for _ in 0..10 {
         let published = agent_workspace_server::events::catch_up(&state.pool)
             .await
-            .expect("publish outbox");
+            .expect("sequence events");
         let ran = jobs::run_due(state, &registry, &options)
             .await
             .expect("run jobs");
@@ -436,7 +436,7 @@ async fn record_events_reach_rules_and_webhooks_for_their_collection() {
     assert_eq!(late["outcome"], "ok", "{late}");
     agent_workspace_server::events::catch_up(&state.pool)
         .await
-        .expect("publish outbox");
+        .expect("sequence events");
     sqlx::query(
         "UPDATE collections SET archived_at = now(), archived_by_actor_id = created_by_actor_id \
          WHERE id = $1::uuid",

@@ -478,7 +478,7 @@ async fn recalculate_batch(pool: &sqlx::PgPool, project_id: Uuid) -> Result<usiz
         if changed.is_empty() {
             continue;
         }
-        crate::outbox::enqueue_records_changed(
+        crate::events::notice::records_changed(
             &mut transaction,
             project_id,
             collection,
@@ -610,7 +610,7 @@ pub async fn recompute_collection(
     // Open tables and dashboards fetch the new values (a field's own event
     // can reach them before the run is done).
     if !ids.is_empty() {
-        crate::outbox::enqueue_records_changed(
+        crate::events::notice::records_changed(
             &mut transaction,
             project_id,
             collection_id,

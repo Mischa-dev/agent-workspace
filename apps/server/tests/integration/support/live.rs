@@ -1,5 +1,5 @@
 //! Live updates the way a running server delivers them (K5.5): sockets hear
-//! the event log through the tail, not the outbox publisher.
+//! the event log through the tail, not a publisher of its own.
 
 use std::sync::Arc;
 

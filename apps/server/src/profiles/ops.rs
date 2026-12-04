@@ -436,11 +436,11 @@ impl Operation for ProfileUpdate {
         .map_err(AppError::from)?;
         for workspace in workspaces {
             let space = crate::spaces::workspace::ensure(tx, workspace).await?;
-            crate::outbox::enqueue_typed(
+            crate::events::notice::send(
                 tx,
                 space,
-                crate::outbox::OutboxEventPayload::AccountProfileChanged(
-                    crate::outbox::AccountProfileChangedPayload {
+                crate::events::notice::Notice::AccountProfileChanged(
+                    crate::events::notice::AccountProfileChangedPayload {
                         account_id: account,
                     },
                 ),

@@ -399,7 +399,7 @@ impl Operation for RecordTemplateCreate {
         .execute(&mut **tx)
         .await
         .map_err(AppError::from)?;
-        crate::outbox::enqueue_collection_updated(tx, space, collection.id, &[]).await?;
+        crate::events::notice::collection_updated(tx, space, collection.id, &[]).await?;
         call.audit_target(
             "record_template",
             id,
@@ -520,7 +520,7 @@ impl Operation for RecordTemplateUpdate {
             .await
             .map_err(AppError::from)?;
         }
-        crate::outbox::enqueue_collection_updated(tx, space, row.collection_id, &[]).await?;
+        crate::events::notice::collection_updated(tx, space, row.collection_id, &[]).await?;
         call.audit_target("record_template", row.id, json!({}));
         let tx = call.tx().await?;
         let row = template(tx, space, row.id, false)
@@ -862,7 +862,7 @@ impl Operation for RecurringRecordCreate {
         .execute(&mut **tx)
         .await
         .map_err(AppError::from)?;
-        crate::outbox::enqueue_collection_updated(tx, space, row.collection_id, &[]).await?;
+        crate::events::notice::collection_updated(tx, space, row.collection_id, &[]).await?;
         call.audit_target("recurring_record", id, json!({ "template": row.id }));
         let tx = call.tx().await?;
         let made = recurring(tx, Some(space), id, false)
@@ -983,7 +983,7 @@ impl Operation for RecurringRecordUpdate {
         .execute(&mut **tx)
         .await
         .map_err(AppError::from)?;
-        crate::outbox::enqueue_collection_updated(tx, space, row.collection_id, &[]).await?;
+        crate::events::notice::collection_updated(tx, space, row.collection_id, &[]).await?;
         call.audit_target("recurring_record", row.id, json!({ "enabled": enabled }));
         let tx = call.tx().await?;
         let changed = recurring(tx, Some(space), row.id, false)
@@ -1043,7 +1043,7 @@ impl Operation for RecurringRecordDelete {
             .execute(&mut **tx)
             .await
             .map_err(AppError::from)?;
-        crate::outbox::enqueue_collection_updated(tx, space, row.collection_id, &[]).await?;
+        crate::events::notice::collection_updated(tx, space, row.collection_id, &[]).await?;
         call.audit_target("recurring_record", row.id, json!({}));
         Ok(RecurringDeleted { id: row.id })
     }

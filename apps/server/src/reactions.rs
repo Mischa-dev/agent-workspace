@@ -29,7 +29,7 @@ use crate::{
         lock_message_conversation,
     },
     error::AppError,
-    outbox::{MessageReactionsUpdatedPayload, OutboxEventPayload},
+    events::notice::{MessageReactionsUpdatedPayload, Notice},
     policy::Action,
 };
 
@@ -366,7 +366,7 @@ pub(crate) struct ReactionOutcome {
 /// connection), the same lock and order as sending, so a removal or archive
 /// and a reaction never interleave. A message the actor can't see, that isn't
 /// in `conversation_hint`, or whose project isn't `project_hint`, is NotFound.
-/// Writes an outbox event only when something changed.
+/// Emits an event only when something changed.
 pub(crate) async fn set_reaction(
     transaction: &mut Transaction<'_, Postgres>,
     actor: &MessageCommandActor,
@@ -470,7 +470,7 @@ pub(crate) async fn set_reaction(
         enqueue_event(
             transaction,
             conversation.place(),
-            OutboxEventPayload::MessageReactionsUpdated(MessageReactionsUpdatedPayload {
+            Notice::MessageReactionsUpdated(MessageReactionsUpdatedPayload {
                 conversation_id: conversation.id,
                 message_id,
             }),

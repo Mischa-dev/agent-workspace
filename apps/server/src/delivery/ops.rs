@@ -714,7 +714,6 @@ async fn changed(
             audience: crate::events::Audience::Account(delivery.account_id),
             payload: json!({ "connectionId": delivery.id }),
             actor: None,
-            legacy_type: None,
         },
     )
     .await?;

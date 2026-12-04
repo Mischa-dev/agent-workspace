@@ -3,7 +3,7 @@
 //! positions can pass JavaScript's safe integers); a connection that says
 //! where it stopped (`hello` with `resumeFrom`) is sent what it missed and
 //! then `ready` with `resumed: true`, so it needn't refetch everything.
-//! Protocol 1's bare envelopes stay until the web client has moved (K5.15).
+//! The event inside is the notice's frame (`realtime::frame`).
 //!
 //! `tests/fixtures/realtime_wire_v2.json` holds an example of every frame,
 //! which the server's tests and the web's parse alike.
@@ -152,7 +152,7 @@ pub(crate) fn ready(position: i64, resumed: bool, replayed: usize) -> String {
     .to_string()
 }
 
-/// An event, wrapping protocol 1's envelope.
+/// An event: its position and its frame (`realtime::frame`).
 pub(crate) fn event(position: i64, envelope: &str) -> String {
     format!("{{\"type\":\"event\",\"position\":\"{position}\",\"event\":{envelope}}}")
 }

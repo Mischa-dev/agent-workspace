@@ -952,13 +952,9 @@ async fn message_sent_on_one_instance_reaches_a_browser_on_the_other() {
     let (_, channel) = work_channel(&cluster, &browser).await;
     let mut on_b = cluster.instance(1).socket(&browser).await;
     let message = say(cluster.instance(0), &browser, channel, "k5-5-hello").await;
-    let frame = frame_of(
-        &mut on_b,
-        "conversation.message.created",
-        Duration::from_secs(2),
-    )
-    .await
-    .expect("the message reached B's socket within 2 s");
+    let frame = frame_of(&mut on_b, "message.created", Duration::from_secs(2))
+        .await
+        .expect("the message reached B's socket within 2 s");
     assert_eq!(frame["conversationId"], channel.to_string(), "{frame}");
     assert_eq!(
         frame["payload"]["messageId"],
@@ -1011,7 +1007,7 @@ async fn private_conversation_events_stay_private_on_both() {
         let mut heard_public = false;
         while let Frame::Json(frame) = next_frame(socket, Duration::from_secs(2)).await {
             assert!(!frame.to_string().contains(&group), "Rook heard {frame}");
-            if frame["event"]["type"] == "conversation.message.created"
+            if frame["event"]["type"] == "message.created"
                 && frame["event"]["conversationId"] == channel.to_string()
             {
                 heard_public = true;
@@ -1262,13 +1258,9 @@ async fn the_cluster_works_as_a_pooler_needs() {
     let (_, channel) = work_channel(&cluster, &browser).await;
     let mut on_b = cluster.instance(1).socket(&browser).await;
     let message = say(cluster.instance(0), &browser, channel, "k5-17-hello").await;
-    let frame = frame_of(
-        &mut on_b,
-        "conversation.message.created",
-        Duration::from_secs(5),
-    )
-    .await
-    .expect("the message reached B's socket on polls");
+    let frame = frame_of(&mut on_b, "message.created", Duration::from_secs(5))
+        .await
+        .expect("the message reached B's socket on polls");
     assert_eq!(
         frame["payload"]["messageId"],
         message.to_string(),
@@ -1562,7 +1554,7 @@ async fn heard_until(socket: &mut crate::cluster_support::Socket, last: Uuid) ->
                 } else {
                     frame.clone()
                 };
-                let done = event["type"] == "conversation.message.created"
+                let done = event["type"] == "message.created"
                     && event["conversationId"] == last.to_string();
                 heard.push(frame);
                 if done {
@@ -1657,7 +1649,7 @@ async fn added_to_private_conversation_starts_hearing() {
     let heard = heard_until(&mut mara_on_b, channel).await;
     assert!(
         heard.iter().any(|frame| {
-            frame["event"]["type"] == "conversation.message.created"
+            frame["event"]["type"] == "message.created"
                 && frame["event"]["conversationId"] == group.to_string()
         }),
         "Mara never heard the group she was added to: {heard:?}"
@@ -1761,7 +1753,7 @@ async fn resume_replays_what_was_missed() {
     );
     let messages = replayed
         .iter()
-        .filter(|frame| frame["event"]["type"] == "conversation.message.created")
+        .filter(|frame| frame["event"]["type"] == "message.created")
         .map(|frame| {
             frame["event"]["payload"]["messageId"]
                 .as_str()
@@ -1800,7 +1792,7 @@ async fn resume_replays_what_was_missed() {
     let heard = heard_until(&mut back, channel).await;
     let messages = heard
         .iter()
-        .filter(|frame| frame["event"]["type"] == "conversation.message.created")
+        .filter(|frame| frame["event"]["type"] == "message.created")
         .map(|frame| frame["event"]["payload"]["messageId"].clone())
         .collect::<Vec<_>>();
     assert_eq!(messages, vec![json!(live.to_string())], "{heard:?}");

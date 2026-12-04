@@ -127,11 +127,11 @@ impl Operation for NotificationKeywordSet {
         // Their other devices hear of it (their id only) in the same
         // transaction. The envelope needs a space: the workspace's own.
         let space = crate::spaces::workspace::ensure(tx, workspace).await?;
-        crate::outbox::enqueue_typed(
+        crate::events::notice::send(
             tx,
             space,
-            crate::outbox::OutboxEventPayload::NotificationKeywordsChanged(
-                crate::outbox::NotificationKeywordsChangedPayload { actor_id: account },
+            crate::events::notice::Notice::NotificationKeywordsChanged(
+                crate::events::notice::NotificationKeywordsChangedPayload { actor_id: account },
             ),
         )
         .await?;

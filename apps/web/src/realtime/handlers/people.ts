@@ -87,10 +87,10 @@ const themesChanged: Handler = (event) => {
 const statusChanged: Handler = () => [{ id: 'statuses', filters: { queryKey: queryKeys.statuses } }]
 
 export const peopleHandlers: Record<string, Handler> = {
-  'project.membership.updated': membershipUpdated,
-  'notifications.updated': notificationsUpdated,
-  'account.managers.changed': managersChanged,
-  'workspace.lifecycle.changed': lifecycleChanged,
+  'space.member.changed': membershipUpdated,
+  'notification.changed': notificationsUpdated,
+  'account.managers_changed': managersChanged,
+  'workspace.lifecycle_changed': lifecycleChanged,
   'custom_emoji.changed': customEmojiChanged,
   'theme.changed': themesChanged,
   'workspace_themes.changed': themesChanged,
@@ -106,5 +106,5 @@ export const peopleHandlers: Record<string, Handler> = {
   'budgets.changed': ownList('budget_list'),
   'dm_rules.changed': dmRulesChanged,
   'account.profile_changed': profileChanged,
-  'account.status.changed': statusChanged,
+  'account.status_changed': statusChanged,
 }

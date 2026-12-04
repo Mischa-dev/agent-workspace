@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use crate::support::legacy::router;
 use agent_workspace_server::{
-    AppState, config::AppConfig, outbox, rate_limit::RateLimiters, realtime::RealtimeHub,
+    AppState, config::AppConfig, events::notice, rate_limit::RateLimiters, realtime::RealtimeHub,
 };
 use futures_util::StreamExt;
 use http::{
@@ -28,7 +28,7 @@ const ALLOWED_ORIGIN: &str = "http://127.0.0.1:3100";
 type TestSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 #[tokio::test]
-async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocation() {
+async fn two_actors_converge_privately_across_http_realtime_and_revocation() {
     let Ok(database_url) = std::env::var("AGENT_WORKSPACE_DATABASE_URL") else {
         eprintln!("skipping PostgreSQL integration test: AGENT_WORKSPACE_DATABASE_URL is unset");
         return;
@@ -145,8 +145,8 @@ async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocatio
         sqlx::query_scalar::<_, i64>(&format!(
             r#"
             SELECT count(*)
-            FROM {n} outbox
-            WHERE event_type = 'conversation.read_state.updated'
+            FROM {n} notice
+            WHERE event_type = 'conversation.read'
               AND resource_id = $1
               AND payload->>'highestSeenSequence' = '1'
             "#,
@@ -155,7 +155,7 @@ async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocatio
         .bind(fixture.actor_b.actor_id)
         .fetch_one(&pool)
         .await
-        .expect("count Actor B equal-first-write outbox events"),
+        .expect("count Actor B equal-first-write events"),
         1,
         "concurrent equal first writes must commit one read-state change"
     );
@@ -204,7 +204,7 @@ async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocatio
     assert_eq!(actor_b_thread["highestSeenSequence"], 1);
     assert_eq!(actor_b_thread["attention"]["kind"], "unread");
 
-    let (_, foreign_event_id) = append_message_with_outbox(
+    let (_, foreign_event_id) = append_message_with_notice(
         &pool,
         fixture.foreign_project_id,
         fixture.foreign_conversation_id,
@@ -224,7 +224,7 @@ async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocatio
         .close(None)
         .await
         .expect("disconnect Actor A before the durable event");
-    let (missed_message_id, missed_event_id) = append_message_with_outbox(
+    let (missed_message_id, missed_event_id) = append_message_with_notice(
         &pool,
         fixture.shared_project_id,
         fixture.shared_conversation_id,
@@ -313,8 +313,8 @@ async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocatio
         sqlx::query_scalar::<_, i64>(&format!(
             r#"
             SELECT count(*)
-            FROM {n} outbox
-            WHERE event_type = 'conversation.read_state.updated'
+            FROM {n} notice
+            WHERE event_type = 'conversation.read'
               AND resource_id = $1
               AND payload->>'highestSeenSequence' = '3'
             "#,
@@ -323,7 +323,7 @@ async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocatio
         .bind(fixture.actor_a.actor_id)
         .fetch_one(&pool)
         .await
-        .expect("count Actor A high-water outbox events"),
+        .expect("count Actor A high-water events"),
         1,
         "concurrent high-vs-stale writes must emit only the advancing change"
     );
@@ -336,7 +336,7 @@ async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocatio
     .execute(&pool)
     .await
     .expect("disable Actor B membership");
-    let (_, post_revocation_event_id) = append_message_with_outbox(
+    let (_, post_revocation_event_id) = append_message_with_notice(
         &pool,
         fixture.shared_project_id,
         fixture.shared_conversation_id,
@@ -383,7 +383,7 @@ async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocatio
         resumed_timeline["readState"]["highestSeenSequence"], 1,
         "re-enable resumes the Actor's durable prior cursor"
     );
-    let (_, resumed_event_id) = append_message_with_outbox(
+    let (_, resumed_event_id) = append_message_with_notice(
         &pool,
         fixture.shared_project_id,
         fixture.shared_conversation_id,
@@ -422,7 +422,7 @@ async fn two_actors_converge_privately_across_http_outbox_realtime_and_revocatio
     .execute(&pool)
     .await
     .expect("disable Actor B Organization membership");
-    let (_, organization_revoked_event_id) = append_message_with_outbox(
+    let (_, organization_revoked_event_id) = append_message_with_notice(
         &pool,
         fixture.shared_project_id,
         fixture.shared_conversation_id,
@@ -487,7 +487,7 @@ fn assert_read_state_event(
     actor_id: Uuid,
     highest_seen_sequence: i64,
 ) {
-    assert_eq!(event["type"], "conversation.read_state.updated");
+    assert_eq!(event["type"], "conversation.read");
     assert_eq!(event["project_id"], project_id.to_string());
     assert_eq!(event["conversationId"], conversation_id.to_string());
     assert_eq!(
@@ -713,7 +713,7 @@ async fn wait_until_published(pool: &PgPool, event_id: Uuid) {
     .expect("log position deadline");
 }
 
-async fn append_message_with_outbox(
+async fn append_message_with_notice(
     pool: &PgPool,
     project_id: Uuid,
     conversation_id: Uuid,
@@ -745,7 +745,7 @@ async fn append_message_with_outbox(
         text,
     )
     .await;
-    let event_id = outbox::enqueue_message_created(
+    let event_id = notice::message_created(
         &mut transaction,
         project_id,
         conversation_id,

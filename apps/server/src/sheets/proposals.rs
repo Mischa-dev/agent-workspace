@@ -345,7 +345,7 @@ pub async fn decide(
                 Err(problem) => return Ok(Err(Refusal::Stale(problem.message))),
             };
             if applied.revision != sheet.revision {
-                crate::outbox::enqueue_sheet_updated(
+                crate::events::notice::sheet_updated(
                     transaction,
                     space_id,
                     sheet_id,

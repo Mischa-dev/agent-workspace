@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::support::{
     app::send,
-    callers::{Call, Caller, drain_outbox},
+    callers::{Call, Caller, drain_events},
     world::{Workspace, WorldBuilder},
 };
 
@@ -118,7 +118,7 @@ async fn marking_read_through_an_app_reads_the_mentions() {
     )
     .await;
     assert_eq!(sent["outcome"], "ok", "{sent}");
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     let unread = || async {
         sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM notifications \

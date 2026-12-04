@@ -76,13 +76,13 @@ async fn step_here(pool: &PgPool) -> Result<u64, AppError> {
                 position, id, workspace_id, space_id, thing_id, thing_kind, access_thing_id,
                 thing_version, type, class, changes, audience, conversation_id,
                 conversation_restricted, audience_account_id, actor_account_id,
-                via_credential_id, requested_by_account_id, run_id, request_id, legacy_type,
-                payload, created_at)
+                via_credential_id, requested_by_account_id, run_id, request_id, payload,
+                created_at)
             SELECT $1 + row_number() OVER (ORDER BY ordinal) - 1, id, workspace_id, space_id,
                    thing_id, thing_kind, access_thing_id, thing_version, type, class, changes,
                    audience, conversation_id, conversation_restricted, audience_account_id,
                    actor_account_id, via_credential_id, requested_by_account_id, run_id,
-                   request_id, legacy_type, payload, created_at
+                   request_id, payload, created_at
             FROM batch
             RETURNING 1
         )

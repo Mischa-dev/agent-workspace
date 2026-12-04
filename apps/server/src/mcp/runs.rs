@@ -535,7 +535,7 @@ pub(crate) async fn run_dismiss_failure(
         .execute(&mut *transaction)
         .await?;
         if inserted.rows_affected() == 1 {
-            crate::outbox::enqueue_agent_run_updated(
+            crate::events::notice::agent_run_updated(
                 &mut transaction,
                 project_id,
                 conversation_id,

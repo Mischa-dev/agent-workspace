@@ -55,7 +55,7 @@ async fn statuses_show_where_they_belong_and_clear_themselves() {
     // Other tabs and agents hear of each change, in the spaces it shows in.
     let announced = sqlx::query_scalar::<_, i64>(&format!(
         "SELECT count(*) FROM {NOTICES} notice \
-         WHERE event_type = 'account.status.changed' AND payload->>'accountId' = ANY($1)",
+         WHERE event_type = 'account.status_changed' AND payload->>'accountId' = ANY($1)",
     ))
     .bind(vec![owner.to_string(), rook.actor.to_string()])
     .fetch_one(pool)
@@ -140,7 +140,7 @@ async fn statuses_show_where_they_belong_and_clear_themselves() {
     .await;
     assert_eq!(again["outcome"], "ok", "{again}");
     let heard_there = sqlx::query_scalar::<_, i64>(&format!(
-        "SELECT count(*) FROM {NOTICES} notice WHERE event_type = 'account.status.changed' \
+        "SELECT count(*) FROM {NOTICES} notice WHERE event_type = 'account.status_changed' \
          AND payload->>'accountId' = $1 AND notice.project_id = $2",
     ))
     .bind(owner.to_string())
@@ -175,7 +175,7 @@ async fn statuses_show_where_they_belong_and_clear_themselves() {
     assert!(here.is_empty(), "{here:?}");
     drop(connection);
     let announced_before = sqlx::query_scalar::<_, i64>(&format!(
-        "SELECT count(*) FROM {NOTICES} notice WHERE event_type = 'account.status.changed' \
+        "SELECT count(*) FROM {NOTICES} notice WHERE event_type = 'account.status_changed' \
          AND payload->>'accountId' = $1",
     ))
     .bind(owner.to_string())
@@ -185,7 +185,7 @@ async fn statuses_show_where_they_belong_and_clear_themselves() {
     assert!(statuses::clear_due(pool, 500).await.expect("clear due") >= 1);
     // Screens that show it hear it went, as they do for an explicit clear.
     let announced_after = sqlx::query_scalar::<_, i64>(&format!(
-        "SELECT count(*) FROM {NOTICES} notice WHERE event_type = 'account.status.changed' \
+        "SELECT count(*) FROM {NOTICES} notice WHERE event_type = 'account.status_changed' \
          AND payload->>'accountId' = $1",
     ))
     .bind(owner.to_string())

@@ -1121,7 +1121,7 @@ async fn a_client_id_comes_back_and_a_file_link_follows_access() {
     assert_eq!(posted, 1);
     let payload = sqlx::query_scalar::<_, Value>(&format!(
         "SELECT payload FROM {} notice WHERE notice.payload ->> 'messageId' = $1 \
-         AND notice.event_type = 'conversation.message.created'",
+         AND notice.event_type = 'message.created'",
         super::support::NOTICES
     ))
     .bind(&message)

@@ -123,7 +123,7 @@ impl Operation for StatusSet {
         clears by itself, awayUntil. Left out, it shows in every workspace you are in; with \
         workspaceOnly it is a line about work here and shows only here. Clear it with \
         status_delete.";
-    const EMITS: &'static [&'static str] = &["account.status.changed"];
+    const EMITS: &'static [&'static str] = &["account.status_changed"];
 
     type Input = StatusSetInput;
     type Output = StatusView;
@@ -193,7 +193,7 @@ impl Operation for StatusDelete {
     const TITLE: &'static str = "Clear status";
     const DESCRIPTION: &'static str = "Clear your status (or an agent's you manage): the one \
         shown everywhere, or with workspaceOnly the line about work in this workspace.";
-    const EMITS: &'static [&'static str] = &["account.status.changed"];
+    const EMITS: &'static [&'static str] = &["account.status_changed"];
 
     type Input = StatusDeleteInput;
     type Output = StatusCleared;
@@ -336,7 +336,6 @@ async fn told(
             audience: crate::events::Audience::Account(account),
             payload: json!({ "accountId": account, "everywhere": everywhere }),
             actor: Some(by),
-            legacy_type: None,
         },
     )
     .await?;
@@ -357,7 +356,7 @@ impl Operation for AgentPause {
         resumed it is asked nothing new, hears only about its own pause, its connections and \
         stopped replies, and its changes do nothing (each answers ok with status \"paused\"). \
         What it would have heard waits and arrives in order when it is resumed.";
-    const EMITS: &'static [&'static str] = &["agent.paused", "account.status.changed"];
+    const EMITS: &'static [&'static str] = &["agent.paused", "account.status_changed"];
 
     type Input = AgentPauseInput;
     type Output = PauseView;
@@ -426,7 +425,7 @@ impl Operation for AgentResume {
     const TITLE: &'static str = "Resume agent";
     const DESCRIPTION: &'static str = "Lift an agent's pause, here or (everywhere) the one \
         set for every workspace. What it missed arrives in order.";
-    const EMITS: &'static [&'static str] = &["agent.resumed", "account.status.changed"];
+    const EMITS: &'static [&'static str] = &["agent.resumed", "account.status_changed"];
 
     type Input = AgentPauseInput;
     type Output = PauseView;

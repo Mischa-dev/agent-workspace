@@ -718,10 +718,10 @@ async fn authenticated_conversation_http_flow_is_scoped_idempotent_and_paginated
             .expect("count idempotent Messages"),
         4
     );
-    let outbox_counts = sqlx::query_as::<_, (String, i64)>(&format!(
+    let notice_counts = sqlx::query_as::<_, (String, i64)>(&format!(
         r#"
         SELECT event_type, count(*)
-        FROM {n} outbox
+        FROM {n} notice
         WHERE project_id = $1
         GROUP BY event_type
         "#,
@@ -730,15 +730,15 @@ async fn authenticated_conversation_http_flow_is_scoped_idempotent_and_paginated
     .bind(project_id)
     .fetch_all(&pool)
     .await
-    .expect("count typed transactional outbox events")
+    .expect("count typed transactional events")
     .into_iter()
     .collect::<BTreeMap<_, _>>();
-    assert_eq!(outbox_counts.get("conversation.created"), Some(&4));
-    assert_eq!(outbox_counts.get("conversation.message.created"), Some(&5));
-    assert_eq!(outbox_counts.get("conversation.archived"), Some(&2));
+    assert_eq!(notice_counts.get("conversation.created"), Some(&4));
+    assert_eq!(notice_counts.get("message.created"), Some(&5));
+    assert_eq!(notice_counts.get("conversation.archived"), Some(&2));
     assert!(
-        outbox_counts
-            .get("conversation.read_state.updated")
+        notice_counts
+            .get("conversation.read")
             .is_some_and(|count| *count >= 2),
         "each independently advanced read cursor emits a durable invalidation"
     );

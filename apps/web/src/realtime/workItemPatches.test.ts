@@ -67,7 +67,7 @@ describe('work item live patches', () => {
 
   it('reads the placement and ignores a malformed one', () => {
     expect(workItemChange({
-      type: 'work_item.updated',
+      type: 'task.updated',
       payload: { workItemId: id(2), version: 3, placement: { statusId: doing.id, archived: false, afterId: id(4) } },
     })).toEqual({
       workItemId: id(2),
@@ -75,10 +75,14 @@ describe('work item live patches', () => {
       placement: { statusId: doing.id, archived: false, afterId: id(4), beforeId: null },
     })
     expect(workItemChange({
-      type: 'work_item.updated',
+      type: 'task.updated',
       payload: { workItemId: id(2), version: 3, placement: { statusId: 'nope', archived: false } },
     })?.placement).toBeNull()
-    expect(workItemChange({ type: 'conversation.message.created', payload: {} })).toBeNull()
+    // The same payload under each of a task's events.
+    for (const type of ['task.created', 'task.placement_changed']) {
+      expect(workItemChange({ type, payload: { workItemId: id(2), version: 3 } })?.workItemId, type).toBe(id(2))
+    }
+    expect(workItemChange({ type: 'message.created', payload: { workItemId: id(2), version: 3 } })).toBeNull()
   })
 
   it('drops a card that no longer matches the filters, and keeps newer copies', () => {

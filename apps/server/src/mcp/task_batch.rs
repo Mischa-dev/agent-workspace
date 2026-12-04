@@ -15,7 +15,7 @@
 //! `work_item_commands::create_work_item`, changed through
 //! `update_locked_work_item`, and archived or restored through `set_archived`,
 //! so each task gets one version bump, one activity, one audit row and one
-//! outbox event per call, exactly as a single write would.
+//! event per call, exactly as a single write would.
 
 use std::collections::{BTreeMap, HashMap};
 

@@ -262,7 +262,7 @@ async fn a_task_has_one_revision_whichever_side_writes_it() {
             .as_i64()
             .expect("version");
         let event = sqlx::query_scalar::<_, Option<i64>>(&format!(
-            "SELECT max((payload ->> 'version')::bigint) FROM {n} outbox \
+            "SELECT max((payload ->> 'version')::bigint) FROM {n} notice \
              WHERE payload ->> 'workItemId' = $1::text",
             n = crate::support::NOTICES
         ))

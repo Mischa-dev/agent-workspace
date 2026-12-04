@@ -27,9 +27,9 @@ use crate::{
         update_thread,
     },
     error::AppError,
+    events::notice::{ConversationCreatedPayload, Notice, NoticeConversationKind},
     idempotency::IdempotencyKey,
     message_content::MessageContent,
-    outbox::{ConversationCreatedPayload, OutboxConversationKind, OutboxEventPayload},
     policy::{Action, ActorKind},
     reactions::reaction_rows,
 };
@@ -2092,7 +2092,7 @@ pub(crate) async fn conversation_start(
             let (id, created) =
                 crate::direct::open_dm_in(&mut transaction, principal.actor_id, people[0], inside)
                     .await?;
-            (id, created, OutboxConversationKind::Dm)
+            (id, created, NoticeConversationKind::Dm)
         } else {
             let id = crate::direct::create_group_in(
                 &mut transaction,
@@ -2102,13 +2102,13 @@ pub(crate) async fn conversation_start(
                 inside,
             )
             .await?;
-            (id, true, OutboxConversationKind::Group)
+            (id, true, NoticeConversationKind::Group)
         };
         if created {
             enqueue_event(
                 &mut transaction,
                 space_id,
-                OutboxEventPayload::ConversationCreated(ConversationCreatedPayload {
+                Notice::ConversationCreated(ConversationCreatedPayload {
                     conversation_id,
                     kind,
                     version: 1,

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::{
     app::{Browser, PASSWORD, app, connect_app, create_agent, initialize, login, send, test_app},
-    callers::{Agent, Call, Caller, ConnectedApp, Person, assert_absent, drain_outbox},
+    callers::{Agent, Call, Caller, ConnectedApp, Person, assert_absent, drain_events},
     db::{Db, DropWhenDone, db},
 };
 use crate::{
@@ -455,6 +455,6 @@ async fn a_world_has_every_kind_of_caller() {
     assert_absent(&opened, &["\"ops\""]);
     assert!(world.conversations.contains_key("lena+mara"));
     assert!(world.roles.contains_key("Contractor"));
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     world.finish().await;
 }

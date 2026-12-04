@@ -171,11 +171,11 @@ async fn announce(call: &mut OpCall<'_>) -> Result<(), OpError> {
     let (workspace, account) = (call.ctx.workspace_id, call.account_id());
     let tx = call.tx().await?;
     let space = crate::spaces::workspace::ensure(tx, workspace).await?;
-    crate::outbox::enqueue_typed(
+    crate::events::notice::send(
         tx,
         space,
-        crate::outbox::OutboxEventPayload::SavedSearchesChanged(
-            crate::outbox::SavedSearchesChangedPayload { actor_id: account },
+        crate::events::notice::Notice::SavedSearchesChanged(
+            crate::events::notice::SavedSearchesChangedPayload { actor_id: account },
         ),
     )
     .await?;

@@ -34,7 +34,7 @@ use super::{
     message_edits::{say, text},
     support::{
         app::{Browser, connect_app, initialize, send},
-        callers::{Agent, Call, Caller, ConnectedApp, Person, drain_outbox},
+        callers::{Agent, Call, Caller, ConnectedApp, Person, drain_events},
         two_workspaces::{
             TwoWorkspaces, World, add_person, login_as, string_at, two_workspaces, upload,
         },
@@ -1283,7 +1283,7 @@ async fn naming_an_agents_managers_follows_the_one_rule() {
     // Ada hears of it in the same transaction, and nobody else does.
     let events = sqlx::query_scalar::<_, Option<Uuid>>(&format!(
         "SELECT (payload->>'actorId')::uuid FROM {n} notice \
-         WHERE event_type = 'account.managers.changed'",
+         WHERE event_type = 'account.managers_changed'",
         n = crate::support::NOTICES
     ))
     .fetch_all(world.pool())
@@ -1702,7 +1702,7 @@ async fn chat_writes_keep_to_what_the_writer_may_see() {
         text(&format!("The zephyr {PRIVATE} plan")),
     )
     .await;
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     let told = sqlx::query_scalar::<_, i64>(
         "SELECT count(*) FROM notifications WHERE recipient_actor_id = $1 AND kind = 'keyword'",
     )

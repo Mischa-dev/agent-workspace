@@ -16,7 +16,7 @@
 //! before acting again; where a remote API takes a deduplication key, it
 //! sends one derived from the same cause.
 //!
-//! The outbox publisher, reply webhooks, GitHub jobs and the run scheduler
+//! The event sequencer, reply webhooks, GitHub jobs and the run scheduler
 //! keep their own loops. New background work (usage polling, AI jobs,
 //! notification fan-out, push delivery, the launch queue, automations,
 //! outgoing webhooks) goes here instead of another hand-written loop.

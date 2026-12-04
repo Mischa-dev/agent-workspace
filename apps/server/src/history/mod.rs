@@ -615,7 +615,7 @@ pub async fn restore(
             .bind(version)
             .execute(&mut **transaction)
             .await?;
-            crate::outbox::enqueue_sheet_updated(transaction, space, id, applied.revision).await?;
+            crate::events::notice::sheet_updated(transaction, space, id, applied.revision).await?;
             (&catalog::SHEET_VERSION_RESTORED, applied.revision)
         }
         _ => return Err(AppError::Internal("restore on a kind that has none")),

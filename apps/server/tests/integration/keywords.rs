@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::support::{
     NOTICES,
     app::{Browser, send},
-    callers::drain_outbox,
+    callers::drain_events,
     world::WorldBuilder,
 };
 
@@ -215,7 +215,7 @@ async fn keywords_reach_only_people_who_can_read_and_listen() {
     )
     .await;
     // Mara mutes the channel (after hearing of what came before).
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     let (status, muted) = send(
         app,
         mara.browser.request(
@@ -233,7 +233,7 @@ async fn keywords_reach_only_people_who_can_read_and_listen() {
         "launch, again",
     )
     .await;
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     assert_eq!(told(mara.actor, first).await, 1);
     assert_eq!(told(nina.actor, first).await, 1);
     assert_eq!(told(lena.actor, first).await, 0, "never your own message");

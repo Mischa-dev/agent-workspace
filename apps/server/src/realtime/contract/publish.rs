@@ -18,10 +18,9 @@ use crate::{
     cluster::{Cluster, Lease, LeaseName, while_held},
     error::AppError,
     events::LoggedEvent,
-    outbox::OutboxEnvelope,
     realtime::{
         ephemeral::EphemeralFrame,
-        hub::{access_changed, checked_delivery, contract_frame},
+        hub::{access_changed, contract_frame, durable},
         subscriptions::{Route, RouteAudience},
         wire,
     },
@@ -110,16 +109,13 @@ pub(crate) fn of_logged(event: &LoggedEvent) -> Vec<Publish> {
         return Vec::new();
     };
     let mut items = Vec::new();
-    if let Some(envelope) = OutboxEnvelope::from_logged(event)
-        && let Ok(delivery) = checked_delivery(&envelope, route.clone())
+    // A frame for one account is filed for that account in the log, so the
+    // route's audience is already that account alone.
+    if let Some(delivery) = durable(event)
         && let Ok(frame) = contract_frame(&delivery)
     {
-        let audiences = envelope.recipient_actor_id.map_or_else(
-            || audiences_of(&route),
-            |account| vec![Audience::Account(account)],
-        );
         items.push(Publish::Frame {
-            audiences,
+            audiences: audiences_of(&route),
             position: Some(event.position),
             except_account: None,
             frame,

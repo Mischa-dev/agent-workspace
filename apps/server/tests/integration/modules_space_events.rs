@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::support::{
     app::send,
-    callers::{Call, Caller, drain_outbox},
+    callers::{Call, Caller, drain_events},
     world::WorldBuilder,
 };
 
@@ -71,7 +71,7 @@ async fn a_module_off_in_one_space_stops_its_events_only() {
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     let (_, page) = send(
         &world.app,
         world.owner.browser.request(
