@@ -237,7 +237,10 @@ rules that protect data and hosting never go up.
    it needs no isolation case of its own; write a privacy test when it reads
    or changes something private (a conversation, a page shared to one
    person, a credential). The old hand-written routes don't have to be moved
-   onto operations.
+   onto operations. An operation is written in its module with
+   `impl Operation` and runs in the dispatcher's transaction: no new
+   `tool_op!` over a command in `apps/server/src/mcp/` (those are the tools
+   that existed before operations, and their number only goes down).
 10. **Content stays in its record.** Events, notifications, job payloads,
     delivery bodies and logs carry ids, kinds and field names, never message,
     comment, page or cell text. Readers fetch the text live, with the
