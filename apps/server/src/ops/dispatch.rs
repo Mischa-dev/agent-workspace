@@ -1192,7 +1192,8 @@ async fn by_share<O: Operation>(
         return Ok(None);
     }
     // An agent held to its requester (K1.25) opens a shared page for them
-    // only when they can read it too: shared with them, or theirs to see.
+    // only when they could run it themselves: shared with them at a level
+    // that admits it, or, for a read, a page they can see anyway.
     if let Some(requester) = crate::replies::asker::read_bound(connection, caller.account_id)
         .await
         .map_err(|error| OpError::logged(O::NAME, &error))?
@@ -1206,7 +1207,8 @@ async fn by_share<O: Operation>(
             .fetch_one(&mut *connection)
             .await
             .map_err(|error| OpError::logged(O::NAME, &error.into()))?;
-        if !sees && !theirs.is_some_and(|level| level.admits(O::NAME)) {
+        let read_they_could = sees && !O::KIND.writes();
+        if !read_they_could && !theirs.is_some_and(|level| level.admits(O::NAME)) {
             return Ok(None);
         }
     }
