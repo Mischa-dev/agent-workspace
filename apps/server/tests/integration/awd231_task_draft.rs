@@ -345,5 +345,91 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
         "for the owner, its own DM with them"
     );
     assert!(!reaches(vera.actor).await, "not for a viewer");
+
+    // A page inside one everyone reads, shared only with the owner and the
+    // assistant, isn't shown to a viewer through it, not even by title.
+    let (status, outer) = op(
+        app,
+        &world,
+        owner,
+        "page_create",
+        json!({"projectId": work, "title": "Handbook", "body": "Open."}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{outer}");
+    let outer = outer["value"]["id"].as_str().expect("page").to_owned();
+    let (status, inner) = op(
+        app,
+        &world,
+        owner,
+        "page_create",
+        json!({"projectId": work, "title": "Pay bands", "body": "Closed.", "parentPageId": outer}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{inner}");
+    let inner = inner["value"]["id"].as_str().expect("page").to_owned();
+    let (status, access) = op(
+        app,
+        &world,
+        owner,
+        "doc_access_set",
+        json!({"id": inner, "restricted": true, "people": [account.to_string()]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{access}");
+    let read = |asker: Uuid, page: String| {
+        let state = world.state.clone();
+        let mut caller = caller.clone();
+        caller.requested_by = Some(asker);
+        async move {
+            let request = agent_workspace_server::ops::DispatchRequest {
+                caller,
+                edge: agent_workspace_server::ops::Edge::Mcp {
+                    credential_id: None,
+                    oauth_grant_id: None,
+                    connection_id: None,
+                    client_name: "assistant test".to_owned(),
+                    authentication_class: "oauth_access_token",
+                },
+                trace_id: None,
+                workspace: None,
+                on_screen: None,
+                request_id: None,
+                unkeyed: agent_workspace_server::ops::Unkeyed::RunOnce,
+                preview: false,
+                defer_long: false,
+            };
+            super::support::as_member(
+                account,
+                agent_workspace_server::ops::dispatch(
+                    &state,
+                    request,
+                    "page_get",
+                    json!({"pageId": page}),
+                ),
+            )
+            .await
+            .body
+        }
+    };
+    let inside = |answer: &Value| {
+        answer["value"]["pagesInside"]
+            .as_array()
+            .map(|pages| {
+                pages
+                    .iter()
+                    .map(|page| page["id"].clone())
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    let for_owner = read(owner.actor, outer.clone()).await;
+    assert_eq!(inside(&for_owner), vec![json!(inner)], "{for_owner}");
+    let for_vera = read(vera.actor, outer.clone()).await;
+    assert_eq!(for_vera["outcome"], "ok", "{for_vera}");
+    assert!(inside(&for_vera).is_empty(), "{for_vera}");
+    let opened = read(vera.actor, inner.clone()).await;
+    assert_ne!(opened["outcome"], "ok", "{opened}");
+    assert!(!opened.to_string().contains("Pay bands"), "{opened}");
     world.finish().await;
 }

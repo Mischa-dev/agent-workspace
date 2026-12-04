@@ -1304,6 +1304,30 @@ async fn readable_page(
         page.updated_by = None;
         page.shared_level = Some(level);
     }
+    // An agent held to its requester (K1.25) shows only the pages around
+    // this one that they could open too.
+    let mut connection = crate::db::scoped_tx(&state.pool).await?;
+    if let Some(requester) =
+        crate::replies::asker::read_bound(&mut connection, principal.actor_id).await?
+    {
+        let ids = std::iter::once(page.id)
+            .chain(page.ancestors.iter().map(|crumb| crumb.id))
+            .chain(page.children.iter().map(|crumb| crumb.id))
+            .collect::<Vec<_>>();
+        let theirs = sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM unnest($1::uuid[]) AS id WHERE page_visible_to(id, $2)",
+        )
+        .bind(&ids)
+        .bind(requester)
+        .fetch_all(&mut *connection)
+        .await?;
+        if !theirs.contains(&page.id) {
+            return Ok(None);
+        }
+        page.ancestors.retain(|crumb| theirs.contains(&crumb.id));
+        page.children.retain(|crumb| theirs.contains(&crumb.id));
+    }
+    connection.commit().await?;
     Ok(Some(page))
 }
 
