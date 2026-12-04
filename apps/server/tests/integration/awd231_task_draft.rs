@@ -432,16 +432,15 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
     assert_ne!(opened["outcome"], "ok", "{opened}");
     assert!(!opened.to_string().contains("Pay bands"), "{opened}");
 
-    // Out of the space but shared the page to see, the viewer gets it
-    // through the assistant as they would themselves: as it is now, with
-    // nothing from around it.
+    // Out of the space, a page shared with the viewer on its own stays
+    // closed through the assistant: what else it would open is read with
+    // the assistant's own access.
     sqlx::query("DELETE FROM project_memberships WHERE project_id = $1::uuid AND actor_id = $2")
         .bind(&work)
         .bind(vera.actor)
         .execute(world.pool())
         .await
         .expect("vera leaves WORK");
-    assert_ne!(read(vera.actor, outer.clone()).await["outcome"], "ok");
     let (status, shared) = op(
         app,
         &world,
@@ -452,7 +451,10 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
     .await;
     assert_eq!(status, StatusCode::OK, "{shared}");
     let through_share = read(vera.actor, outer.clone()).await;
-    assert_eq!(through_share["outcome"], "ok", "{through_share}");
-    assert!(inside(&through_share).is_empty(), "{through_share}");
+    assert_ne!(through_share["outcome"], "ok", "{through_share}");
+    assert!(
+        !through_share.to_string().contains("Handbook"),
+        "{through_share}"
+    );
     world.finish().await;
 }
