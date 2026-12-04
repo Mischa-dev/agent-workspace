@@ -508,23 +508,29 @@ pub const MUST_BE_GLOBAL: &[&str] = &[
 pub const MISSING_WORKSPACE_COLUMN: &[(&str, &str)] = &[];
 
 /// Tables that may hold rows of the direct scope (DMs and groups, R20):
-/// conversations and what hangs off them. Row rules give these a
-/// participants-only branch; no membership or role row may name the direct
-/// scope.
+/// conversations and what hangs off them. Each carries a second row rule,
+/// `direct_participants`: a row in the direct scope is there only for an
+/// account in its conversation. No membership or role row may name the
+/// direct scope.
 pub const DIRECT_SCOPE_TABLES: &[&str] = &[
     "conversations",
     "conversation_members",
+    "conversation_agent_settings",
+    "conversation_app_consents",
     "conversation_read_states",
     "conversation_notification_levels",
     "conversation_entries",
     "conversation_pins",
+    "conversation_tabs",
     "messages",
+    "message_drafts",
     "message_mentions",
     "message_reactions",
     "message_revisions",
     "message_link_previews",
     "message_work_item_references",
     "reply_requests",
+    "sidebar_items",
     "files",
 ];
 

@@ -1,0 +1,69 @@
+#!/usr/bin/bash
+set -euo pipefail
+
+# Gives the app a database role that row security binds (app-role.sql), and
+# sets its password from a file. docs/operations/database-role.md has the
+# whole cutover.
+#
+#     sudo PGDATABASE=agent_workspace \
+#       deploy/redhat/agent-workspace-app-role /root/aw_app.password
+#
+# The password file is owner-only and holds one line of letters, digits,
+# `-` and `_` (`openssl rand -hex 32`), so it goes into the server's
+# database address as it is. It is never an argument or a variable of a
+# command, and the statement that sets it is kept out of PostgreSQL's log.
+# Running this again is safe: without a file it only moves ownership.
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly here
+readonly psql="${AGENT_WORKSPACE_PSQL:-${here}/agent-workspace-psql}"
+readonly script="${here}/app-role.sql"
+
+if (( $# > 1 )); then
+  echo "usage: PGDATABASE=<database> agent-workspace-app-role [<password-file>]" >&2
+  exit 64
+fi
+if [[ -z ${PGDATABASE+x} ]]; then
+  echo "PGDATABASE is required" >&2
+  exit 64
+fi
+if [[ ! -r ${script} ]]; then
+  echo "${script} is missing" >&2
+  exit 66
+fi
+
+if (( $# == 1 )); then
+  readonly password_file="$1"
+  if [[ ! -f ${password_file} ]]; then
+    echo "${password_file} is not a file" >&2
+    exit 66
+  fi
+  mode="$(stat -c '%a' "${password_file}")"
+  if [[ ${mode} != 600 && ${mode} != 400 ]]; then
+    echo "${password_file} must be readable by its owner only (chmod 600)" >&2
+    exit 77
+  fi
+  IFS= read -r password < "${password_file}" || true
+  if [[ ! ${password} =~ ^[A-Za-z0-9_-]{24,}$ ]]; then
+    echo "The password must be 24 or more letters, digits, - or _ (openssl rand -hex 32)" >&2
+    exit 65
+  fi
+fi
+
+"${psql}" --quiet --no-align --tuples-only --set ON_ERROR_STOP=1 --file - < "${script}"
+
+if [[ -n ${password_file+x} ]]; then
+  # On stdin, never a command line; the settings keep it out of the log.
+  "${psql}" --quiet --set ON_ERROR_STOP=1 --file - <<SQL
+BEGIN;
+SET LOCAL log_statement = 'none';
+SET LOCAL log_min_duration_statement = -1;
+SET LOCAL log_min_error_statement = 'panic';
+ALTER ROLE aw_app PASSWORD '${password}';
+COMMIT;
+SQL
+  echo "aw_app has its password. Next: put aw_app and the password in" >&2
+  echo "AGENT_WORKSPACE_DATABASE_URL, then restart or deploy." >&2
+else
+  echo "Ownership moved. aw_app's password is unchanged." >&2
+fi

@@ -48,12 +48,10 @@
   },
   "background_spawns": {
     "github.rs": 1,
-    "hosts/builtin/custom.rs": 1,
     "hosts/builtin/worktrees.rs": 1,
     "provider.rs": 1,
     "repositories.rs": 1,
-    "scheduler.rs": 1,
-    "server.rs": 5
+    "scheduler.rs": 1
   },
   "conversation_inserts": {
     "conversations.rs": 1,

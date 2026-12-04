@@ -56,6 +56,66 @@ pub async fn connect(config: &crate::config::AppConfig) -> Result<PgPool, sqlx::
         .await
 }
 
+/// The role the server is connected as, and whether PostgreSQL lets it past
+/// the row rules: a superuser, or a role with `BYPASSRLS`, is never bound by
+/// row security, however a table is marked, so every tenancy rule would be
+/// decoration.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ConnectedRole {
+    pub name: String,
+    pub superuser: bool,
+    pub bypasses_row_rules: bool,
+}
+
+impl ConnectedRole {
+    /// Why the server must not serve as this role, if it mustn't.
+    pub fn problem(&self) -> Option<String> {
+        let power = match (self.superuser, self.bypasses_row_rules) {
+            (true, _) => "a superuser",
+            (false, true) => "allowed to bypass row security (BYPASSRLS)",
+            (false, false) => return None,
+        };
+        Some(format!(
+            "the database role \"{}\" is {power}, so PostgreSQL applies no row rules to it and \
+             nothing in the database keeps one workspace's rows from another; connect as a plain \
+             role that owns the schema (NOSUPERUSER NOBYPASSRLS), see \
+             docs/operations/database-role.md",
+            self.name
+        ))
+    }
+}
+
+/// Reads the connected role from the catalog.
+pub async fn connected_role(pool: &PgPool) -> Result<ConnectedRole, sqlx::Error> {
+    let (name, superuser, bypasses_row_rules): (String, bool, bool) = sqlx::query_as(
+        "SELECT rolname::text, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user",
+    )
+    .fetch_one(scoped(pool))
+    .await?;
+    Ok(ConnectedRole {
+        name,
+        superuser,
+        bypasses_row_rules,
+    })
+}
+
+/// Before serving: outside development and tests the server refuses a role
+/// the row rules don't bind; there it only warns, since a developer's
+/// database container starts with one superuser and nothing else.
+pub async fn require_row_rules_bind(
+    pool: &PgPool,
+    environment: crate::config::Environment,
+) -> Result<(), sqlx::Error> {
+    let Some(problem) = connected_role(pool).await?.problem() else {
+        return Ok(());
+    };
+    if environment.is_production() {
+        return Err(sqlx::Error::Configuration(problem.into()));
+    }
+    tracing::warn!("{problem}");
+    Ok(())
+}
+
 /// Under `AGENT_WORKSPACE_TLS_POST_QUANTUM=require`, a database across the
 /// network must take TLS and settle on the post-quantum hybrid. sqlx builds
 /// its own TLS (it offers the hybrid first, but would fall back to X25519),
@@ -300,6 +360,21 @@ fn observe_unscoped(caller: &'static Location<'static>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_plain_role_may_serve() {
+        let role = |superuser, bypasses_row_rules| ConnectedRole {
+            name: "app".to_owned(),
+            superuser,
+            bypasses_row_rules,
+        };
+        assert_eq!(role(false, false).problem(), None);
+        let superuser = role(true, false).problem().expect("a superuser is refused");
+        assert!(superuser.contains("\"app\" is a superuser"), "{superuser}");
+        let bypass = role(false, true).problem().expect("BYPASSRLS is refused");
+        assert!(bypass.contains("BYPASSRLS"), "{bypass}");
+        assert!(role(true, true).problem().is_some());
+    }
 
     #[tokio::test]
     async fn requiring_post_quantum_skips_only_local_databases() {

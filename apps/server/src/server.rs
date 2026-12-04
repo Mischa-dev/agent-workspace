@@ -17,19 +17,19 @@
 //! `work` instances migrate and do the startup work, so an `api` starts
 //! cold, with nothing but its pool.
 
+mod loops;
 pub mod tick;
 
-use std::{future::Future, net::SocketAddr, sync::Arc, time::Duration};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use sqlx::PgPool;
-use tokio::{net::TcpListener, sync::watch, task::JoinHandle};
+use tokio::{net::TcpListener, sync::watch};
 
 use crate::{
     AppState,
     cluster::Cluster,
     config::AppConfig,
-    error::AppError,
     github,
     health::{self, HealthState, Process},
     hosts::builtin::SupervisorRegistry,
@@ -146,6 +146,7 @@ impl Server {
         let wakes = crate::realtime::wake::Wakes {
             control: cluster.release_wake(),
             ephemeral: roles.live.then(|| state.realtime.clone()),
+            moved: state.realtime.log_moved().clone(),
             ..crate::realtime::wake::Wakes::default()
         };
         let tail = crate::realtime::tail::channel();
@@ -180,144 +181,147 @@ impl Server {
         // Every instance serves harness manifests (launches, catalogues,
         // accounts), so each reloads them: one registered or switched off
         // through another instance shows here too.
-        crate::hosts::builtin::custom::spawn_reloader(state.clone());
+        // The built-in host's clients share one way into this server's
+        // router for as long as it runs, instead of building the router
+        // again for each of them.
+        let host_transport = state
+            .config
+            .builtin_host_remote
+            .is_none()
+            .then(|| crate::hosts::builtin::transport::shared(&state));
+        let mut loops = loops::Loops::new();
+        loops.watch_plain(
+            "the harness reloader",
+            crate::hosts::builtin::custom::run_reloader(state.clone(), receiver.clone()),
+        );
         // Every instance knows its cluster, host or not, so a run started
         // through this one's API wakes the lease holder instead of being
         // admitted here without the lease.
         state.supervisors.set_cluster(cluster.clone());
         // The run scheduler, recovery and host jobs, on whichever instance
         // holds the built-in host's lease (K5.3).
-        let scheduler = tokio::spawn({
-            let state = state.clone();
-            let cluster = cluster.clone();
-            let receiver = receiver.clone();
-            async move {
-                if host {
-                    // Claims runs of every workspace; each is then checked against
-                    // its run's space.
-                    crate::tenancy::system(
-                        "runs.host",
-                        crate::scheduler::run_host(state, cluster, receiver),
-                    )
-                    .await
-                } else {
-                    wait_for_shutdown(receiver).await;
-                    Ok(())
-                }
-            }
-        });
-        let github = tokio::spawn({
-            let state = state.clone();
-            let receiver = receiver.clone();
-            async move {
-                if looping {
-                    crate::tenancy::system("github.jobs", github::run_jobs(state, receiver)).await
-                } else {
-                    wait_for_shutdown(receiver).await;
-                    Ok(())
-                }
-            }
-        });
-        // Not supervised like the loops above: a failure here delays
-        // wakeups and lease expiry but never loses data, so it must not
-        // stop the server.
-        // The log's sequencer, the instance's heartbeat, the wake listener
-        // and the tail run beside it on the same task, for the same reason:
-        // a failed step is retried on the next round (a heartbeat that
-        // stays late fences this instance, it never stops it).
-        let replies = tokio::spawn({
-            let replies = crate::tenancy::system(
-                "replies.sweep",
-                crate::replies::run(state.clone(), receiver.clone()),
+        if host {
+            // Claims runs of every workspace; each is then checked against
+            // its run's space.
+            loops.watch(
+                "the run scheduler",
+                crate::tenancy::system(
+                    "runs.host",
+                    crate::scheduler::run_host(state.clone(), cluster.clone(), receiver.clone()),
+                ),
             );
-            let sequencer = crate::events::sequencer::run(
-                state.pool.clone(),
-                Arc::clone(&wakes.log),
-                receiver.clone(),
+        }
+        if looping {
+            loops.watch(
+                "the GitHub job worker",
+                crate::tenancy::system(
+                    "github.jobs",
+                    github::run_jobs(state.clone(), receiver.clone()),
+                ),
             );
-            let tail = crate::realtime::tail::run(
-                state.pool.clone(),
-                tail_start,
-                Arc::clone(&wakes.events),
-                tail.clone(),
-                progress,
-                receiver.clone(),
-            );
-            let listener = crate::realtime::wake::run(
-                state
-                    .config
-                    .database_listen_url
-                    .as_ref()
-                    .map(|url| url.expose().to_owned()),
-                format!("aw-listen-{}", cluster.instance_id().0.simple()),
-                wakes,
-                receiver.clone(),
+            // Expires reply leases and marks unresponsive agents.
+            loops.watch_plain(
+                "the reply worker",
+                crate::tenancy::system(
+                    "replies.sweep",
+                    crate::replies::run(state.clone(), receiver.clone()),
+                ),
             );
             // Webhooks and automations read the log (K3.4), on whichever
             // instance holds the router's lease.
-            let router = crate::events::run_consumer(
-                cluster.clone(),
-                crate::events::Router,
-                receiver.clone(),
+            loops.watch_plain(
+                "the webhook and automation consumer",
+                crate::events::run_consumer(
+                    cluster.clone(),
+                    crate::events::Router,
+                    receiver.clone(),
+                ),
             );
             // Notifications read the log too (K3.9).
-            let notifier = crate::events::run_consumer(
-                cluster.clone(),
-                crate::notifications::Notifier,
-                receiver.clone(),
+            loops.watch_plain(
+                "the notification consumer",
+                crate::events::run_consumer(
+                    cluster.clone(),
+                    crate::notifications::Notifier,
+                    receiver.clone(),
+                ),
             );
             // Agent deliveries read the log too (A2.3).
-            let pusher = crate::events::run_consumer(
-                cluster.clone(),
-                crate::delivery::push::Pusher,
-                receiver.clone(),
+            loops.watch_plain(
+                "the delivery consumer",
+                crate::events::run_consumer(
+                    cluster.clone(),
+                    crate::delivery::push::Pusher,
+                    receiver.clone(),
+                ),
             );
-            let heartbeat_cluster = cluster.clone();
-            let heartbeat_shutdown = receiver.clone();
-            async move {
-                let heartbeat = heartbeat_cluster.run_heartbeat(heartbeat_shutdown);
-                tokio::join!(
-                    only_if(looping, replies),
-                    only_if(sequencing, sequencer),
-                    only_if(roles.live, tail),
-                    only_if(roles.live, feed),
-                    listener,
-                    only_if(looping, router),
-                    only_if(looping, notifier),
-                    only_if(looping, pusher),
-                    async move {
-                        if let Some(publisher) = live_publisher {
-                            publisher.await;
-                        }
-                    },
-                    heartbeat
-                );
+            // Background jobs (F9). A job lost to a crash is retried once
+            // its lease runs out.
+            loops.watch("the job workers", {
+                let options = jobs::WorkerOptions {
+                    concurrency: state.config.job_concurrency,
+                    ..jobs::WorkerOptions::default()
+                };
+                jobs::run_workers(state.clone(), jobs, options, receiver.clone())
+            });
+        }
+        // Each of these retries a failed step on its next round (a heartbeat
+        // that stays late fences this instance, it never stops it), so none
+        // of them ends before shutdown unless something is badly wrong: a
+        // loop that does, or panics, stops the server (`loops`).
+        if sequencing {
+            loops.watch_plain(
+                "the event sequencer",
+                crate::events::sequencer::run(
+                    state.pool.clone(),
+                    Arc::clone(&wakes.log),
+                    receiver.clone(),
+                ),
+            );
+        }
+        if roles.live {
+            loops.watch_plain(
+                "the event tail",
+                crate::realtime::tail::run(
+                    state.pool.clone(),
+                    tail_start,
+                    Arc::clone(&wakes.events),
+                    tail.clone(),
+                    progress,
+                    receiver.clone(),
+                ),
+            );
+            loops.watch_plain("the socket feed", feed);
+        }
+        if let Some(publisher) = live_publisher {
+            loops.watch_plain("the live publisher", publisher);
+        }
+        // Without a listen URL the instance runs on its polls alone.
+        match state.config.database_listen_url.as_ref() {
+            Some(url) => loops.watch_plain(
+                "the wake listener",
+                crate::realtime::wake::run(
+                    Some(url.expose().to_owned()),
+                    format!("aw-listen-{}", cluster.instance_id().0.simple()),
+                    wakes,
+                    receiver.clone(),
+                ),
+            ),
+            None => {
+                crate::metrics::listener_up(false);
+                state.realtime.log_moved().listening(false);
             }
-        });
-        // Background jobs (F9). A job lost to a crash is retried once its
-        // lease runs out, so like the reply worker this doesn't stop the
-        // server.
-        let job_workers = tokio::spawn({
-            let state = state.clone();
-            let receiver = receiver.clone();
-            async move {
-                if looping {
-                    let options = jobs::WorkerOptions {
-                        concurrency: state.config.job_concurrency,
-                        ..jobs::WorkerOptions::default()
-                    };
-                    jobs::run_workers(state, jobs, options, receiver).await
-                } else {
-                    wait_for_shutdown(receiver).await;
-                    Ok(())
-                }
-            }
+        }
+        loops.watch_plain("the instance heartbeat", {
+            let cluster = cluster.clone();
+            let shutdown = receiver.clone();
+            async move { cluster.run_heartbeat(shutdown).await }
         });
         let application_shutdown = receiver.clone();
         let webhook_shutdown = receiver;
         let http_state = state.clone();
         let http_process = process.clone();
-        let http = tokio::spawn(async move {
+        loops.watch("the HTTP server", async move {
             let application = if roles.api {
                 router(http_state.clone())
             } else if roles.live {
@@ -359,11 +363,8 @@ impl Server {
             tail,
             address,
             shutdown,
-            http,
-            scheduler,
-            github,
-            replies,
-            job_workers,
+            loops,
+            host_transport,
         }
     }
 }
@@ -387,12 +388,6 @@ fn live_router(state: AppState) -> axum::Router {
 fn health_router(state: AppState) -> axum::Router {
     health::router(HealthState { pool: state.pool })
         .layer(axum::middleware::from_fn(crate::tenancy::scope_requests))
-}
-
-async fn only_if(on: bool, work: impl Future<Output = ()>) {
-    if on {
-        work.await;
-    }
 }
 
 /// The first steps of a graceful stop (K5.7): say "not ready" at once, give
@@ -429,11 +424,9 @@ pub struct RunningServer {
     tail: crate::realtime::tail::TailSender,
     address: Option<SocketAddr>,
     shutdown: watch::Sender<bool>,
-    http: JoinHandle<std::io::Result<()>>,
-    scheduler: JoinHandle<Result<(), AppError>>,
-    github: JoinHandle<Result<(), AppError>>,
-    replies: JoinHandle<()>,
-    job_workers: JoinHandle<anyhow::Result<()>>,
+    loops: loops::Loops,
+    /// Held so every built-in host client here shares it.
+    host_transport: Option<Arc<crate::hosts::builtin::transport::InProcess>>,
 }
 
 impl RunningServer {
@@ -479,65 +472,29 @@ impl RunningServer {
     /// Stop abruptly, as a crash would: every task is aborted and nothing
     /// is released or finished.
     pub fn abort(self) {
-        self.http.abort();
-        self.scheduler.abort();
-        self.github.abort();
-        self.replies.abort();
-        self.job_workers.abort();
+        self.loops.abort();
     }
 
-    /// Run until a shutdown is asked for or a supervised loop stops; a loop
-    /// that stops on its own is an error.
+    /// Run until a shutdown is asked for, then until every loop has
+    /// finished its step. A loop that stops on its own, fails or panics is
+    /// an error: this instance says "not ready", closes its sockets so
+    /// their browsers move to another instance, and stops the rest.
     pub async fn wait(self) -> anyhow::Result<()> {
         let Self {
+            drainer,
             state,
             shutdown,
-            http,
-            mut scheduler,
-            mut github,
-            replies,
-            job_workers,
+            loops,
+            host_transport: _host_transport,
             ..
         } = self;
-        let mut http = http;
-        let unexpected =
-            |name: &str| -> anyhow::Result<()> { bail!("{name} stopped unexpectedly") };
-        let result = tokio::select! {
-            served = &mut http => {
-                let _ = shutdown.send(true);
-                let scheduler_result = scheduler.await.context("join Agent Run scheduler")?;
-                let github_result = github.await.context("join GitHub job worker")?;
-                served.context("join HTTP application")?.context("serve HTTP application")?;
-                scheduler_result.context("run Agent Run scheduler")?;
-                github_result.context("run GitHub job worker")
-            }
-            scheduler_result = &mut scheduler => {
-                let already_shutting_down = *shutdown.borrow();
-                let _ = shutdown.send(true);
-                http.await.context("join HTTP application")?.context("serve HTTP application")?;
-                let github_result = github.await.context("join GitHub job worker")?;
-                scheduler_result
-                    .context("join Agent Run scheduler")?
-                    .context("run Agent Run scheduler")?;
-                github_result.context("run GitHub job worker")?;
-                if already_shutting_down { Ok(()) } else { unexpected("Agent Run scheduler") }
-            }
-            github_result = &mut github => {
-                let already_shutting_down = *shutdown.borrow();
-                let _ = shutdown.send(true);
-                http.await.context("join HTTP application")?.context("serve HTTP application")?;
-                let scheduler_result = scheduler.await.context("join Agent Run scheduler")?;
-                github_result
-                    .context("join GitHub job worker")?
-                    .context("run GitHub job worker")?;
-                scheduler_result.context("run Agent Run scheduler")?;
-                if already_shutting_down { Ok(()) } else { unexpected("GitHub job worker") }
-            }
-        };
-        let _ = replies.await;
-        if let Err(error) = job_workers.await {
-            tracing::warn!(%error, "background job workers stopped abnormally");
-        }
+        let result = loops
+            .wait(&shutdown, || {
+                drainer.process.drain();
+                drainer.hub.drain();
+                state.supervisors.request_shutdown();
+            })
+            .await;
         state.supervisors.shutdown_all().await;
         result
     }

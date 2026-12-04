@@ -7,7 +7,15 @@ import type { NounId, PartId } from './parts'
 // from lazy pages: the registry is too big for the initial bundle.
 
 export type RegistryGroup = { id: string; label: string; description: string }
-export type RegistryPart = { id: PartId; label: string; description: string; group: string; default: boolean }
+export type RegistryPart = {
+  id: PartId
+  label: string
+  description: string
+  group: string
+  default: boolean
+  /** The areas this part lives in: it is only there to see while one of them is shown. */
+  within?: PartId[]
+}
 export type RegistryNoun = { id: NounId; label: string; one: string; many: string }
 export type BuiltinPreset = {
   id: string

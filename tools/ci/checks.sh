@@ -317,6 +317,11 @@ every_rust_file_formatted() {
 if has rust && runs lint; then
   rustup toolchain install >/dev/null 2>&1 || true
   step "CI script tests" python3 -m unittest discover -s tools/ci -p 'test_*.py'
+  # Against the base branch when this checkout knows it; a pull request's
+  # own check (ci.yml) compares with its real base.
+  if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+    step "guard allowances only come down" python3 tools/ci/guard_allowances.py origin/main WORKTREE
+  fi
   step "admission lock tests" tools/ci/test_admission.sh
   step "pinned Node tests" tools/ci/test_pinned_node.sh
   step "cargo fmt" cargo fmt --check

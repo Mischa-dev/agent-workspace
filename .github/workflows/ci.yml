@@ -71,6 +71,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: ./tools/ci/applied-migrations.sh "${BASE_SHA}" "${HEAD_SHA}"
+      - name: Guard allowances only come down
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/ci/guard_allowances.py "${BASE_SHA}" "${HEAD_SHA}"
 
   lint:
     needs: changes

@@ -33,6 +33,9 @@ pub struct Wakes {
     pub control: Arc<Notify>,
     /// Where frames from other instances go (none: they are ignored).
     pub ephemeral: Option<super::RealtimeHub>,
+    /// This instance's waiting reads (long-polls, streams): they look when
+    /// positions are announced, and poll less while the listener is up.
+    pub moved: super::log_moved::LogMoved,
 }
 
 impl Wakes {
@@ -54,12 +57,21 @@ impl Wakes {
         }
     }
 
+    /// The listener connected or dropped.
+    fn listening(&self, up: bool) {
+        crate::metrics::listener_up(up);
+        self.moved.listening(up);
+    }
+
     /// Wake whoever follows `suffix`; false for a channel nobody follows.
     fn wake(&self, suffix: &str) -> bool {
         match suffix {
             // One loop each: a stored permit means a wake is never lost.
             "log" => self.log.notify_one(),
-            "events" => self.events.notify_one(),
+            "events" => {
+                self.events.notify_one();
+                self.moved.wake();
+            }
             // Any number of lease loops.
             "control" => self.control.notify_waiters(),
             // Frames, not wakes: nothing to look at after a reconnect.
@@ -80,7 +92,7 @@ pub async fn run(
     mut shutdown: watch::Receiver<bool>,
 ) {
     let Some(url) = url else {
-        crate::metrics::listener_up(false);
+        wakes.listening(false);
         return;
     };
     let mut retry = FIRST_RETRY;
@@ -91,7 +103,7 @@ pub async fn run(
         match listen(&url, &name, &wakes, &mut shutdown, &mut retry).await {
             Ok(()) => break,
             Err(error) => {
-                crate::metrics::listener_up(false);
+                wakes.listening(false);
                 tracing::warn!(
                     error_category = crate::error::AppError::from(error).log_category(),
                     "event listener lost; the polls carry on"
@@ -106,7 +118,7 @@ pub async fn run(
         }
         retry = (retry * 2).min(LAST_RETRY);
     }
-    crate::metrics::listener_up(false);
+    wakes.listening(false);
 }
 
 async fn listen(
@@ -143,7 +155,7 @@ async fn listen(
     listener
         .listen_all(channels.iter().map(String::as_str))
         .await?;
-    crate::metrics::listener_up(true);
+    wakes.listening(true);
     *retry = FIRST_RETRY;
     // Whatever happened before we listened.
     wakes.all();
@@ -156,7 +168,7 @@ async fn listen(
                 }
                 // The connection dropped; the next receive reconnects.
                 None => {
-                    crate::metrics::listener_up(false);
+                    wakes.listening(false);
                     wakes.all();
                 }
             },

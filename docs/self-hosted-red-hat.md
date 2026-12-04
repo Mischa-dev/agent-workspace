@@ -196,6 +196,18 @@ podman ps --filter name=agent-workspace_postgres_1
 The named volume retains PostgreSQL independently of application releases.
 Never run `podman-compose down -v` on a retained host.
 
+That password is the container's administrator's (`agent_workspace`, a
+superuser), which the backup and `psql` wrappers use. The server itself
+connects as a plain role, `aw_app`, because row security doesn't bind a
+superuser and the server refuses to start as one. Make it now, with a
+password of its own in an owner-only file
+(`docs/operations/database-role.md`):
+
+```bash
+sudo PGDATABASE=agent_workspace \
+  deploy/redhat/agent-workspace-app-role /root/aw_app.password
+```
+
 ## Owner-only runtime configuration
 
 Create `/etc/agent-workspace/agent-workspace.env` with `sudoedit`; do not pass
@@ -206,7 +218,7 @@ AGENT_WORKSPACE_ENV=production
 AGENT_WORKSPACE_SERVER_ADDR=127.0.0.1:3100
 AGENT_WORKSPACE_WEBHOOK_ADDR=127.0.0.1:3101
 AGENT_WORKSPACE_ALLOWED_ORIGINS=http://127.0.0.1:3100
-AGENT_WORKSPACE_DATABASE_URL=postgres://agent_workspace:REPLACE_INTERACTIVELY@127.0.0.1:55432/agent_workspace
+AGENT_WORKSPACE_DATABASE_URL=postgres://aw_app:REPLACE_INTERACTIVELY@127.0.0.1:55432/agent_workspace
 AGENT_WORKSPACE_DATABASE_MAX_CONNECTIONS=10
 AGENT_WORKSPACE_DATA_ROOT=/var/lib/agent-workspace
 AGENT_WORKSPACE_DATA_QUOTA_BYTES=21474836480

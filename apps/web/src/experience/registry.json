@@ -303,21 +303,24 @@
       "group": "talk",
       "label": "Browse channels",
       "description": "Finding and joining the space's other channels, and leaving one.",
-      "default": true
+      "default": true,
+      "within": ["area.chat"]
     },
     {
       "id": "channel.tabs",
       "group": "talk",
       "label": "Channel tabs",
       "description": "Pages shown as tabs on a channel, beside its messages.",
-      "default": true
+      "default": true,
+      "within": ["area.chat"]
     },
     {
       "id": "channel.details",
       "group": "talk",
       "label": "Channel details",
       "description": "A panel beside a channel with its topic, members, pins, tasks and files.",
-      "default": true
+      "default": true,
+      "within": ["area.chat"]
     },
     {
       "id": "talk.sidebar_sections",
@@ -345,7 +348,8 @@
       "group": "talk",
       "label": "Channel memory",
       "description": "A memory page for each channel and thread: what anyone working there should know first.",
-      "default": true
+      "default": true,
+      "within": ["area.chat"]
     },
     {
       "id": "thing.comments",
@@ -366,77 +370,88 @@
       "group": "pages",
       "label": "Live editing",
       "description": "Writing in a page itself, with everyone who has it open typing at once.",
-      "default": true
+      "default": true,
+      "within": ["area.pages", "area.docs"]
     },
     {
       "id": "page.comments",
       "group": "pages",
       "label": "Comments and suggestions",
       "description": "Comments on a page's words, and changes agents suggest to someone else's page.",
-      "default": true
+      "default": true,
+      "within": ["area.pages", "area.docs"]
     },
     {
       "id": "page.import_export",
       "group": "pages",
       "label": "Import and download",
       "description": "Downloading a page as Markdown or a Word document, and making a page from one.",
-      "default": true
+      "default": true,
+      "within": ["area.pages", "area.docs"]
     },
     {
       "id": "page.nesting",
       "group": "pages",
       "label": "Pages inside pages",
       "description": "A page's own pages listed under it, and making a new page inside it.",
-      "default": true
+      "default": true,
+      "within": ["area.pages", "area.docs"]
     },
     {
       "id": "page.recent_edits",
       "group": "pages",
       "label": "Recent edits",
       "description": "Outlines on what others just changed in pages, sheets and whiteboards, with who and when, and undo for the newest.",
-      "default": true
+      "default": true,
+      "within": ["area.pages", "area.sheets", "area.whiteboards", "area.docs"]
     },
     {
       "id": "page.move",
       "group": "pages",
       "label": "Moving pages",
       "description": "Moving a page, with the pages inside it, to another space.",
-      "default": true
+      "default": true,
+      "within": ["area.pages", "area.docs"]
     },
     {
       "id": "page.sharing",
       "group": "pages",
       "label": "Sharing a page",
       "description": "Sharing one page with someone outside its space, or by a link anyone can open.",
-      "default": true
+      "default": true,
+      "within": ["area.pages", "area.docs"]
     },
     {
       "id": "whiteboard.convert",
       "group": "pages",
       "label": "Boards into tasks and pages",
       "description": "Making tasks from a board's notes, and a page from a board.",
-      "default": true
+      "default": true,
+      "within": ["area.whiteboards", "area.docs"]
     },
     {
       "id": "whiteboard.presence",
       "group": "pages",
       "label": "Others on a whiteboard",
       "description": "Where the others on a whiteboard are pointing and what they have selected, and following someone's view.",
-      "default": true
+      "default": true,
+      "within": ["area.whiteboards", "area.docs"]
     },
     {
       "id": "sheet.charts",
       "group": "pages",
       "label": "Sheet charts",
       "description": "Charts drawn from a sheet's cells, made and changed from the sheet.",
-      "default": true
+      "default": true,
+      "within": ["area.sheets", "area.docs"]
     },
     {
       "id": "sheet.validation",
       "group": "pages",
       "label": "Sheet data validation",
       "description": "Rules and dropdowns that limit what a sheet's cells hold, set from the sheet.",
-      "default": true
+      "default": true,
+      "within": ["area.sheets", "area.docs"]
     },
     {
       "id": "page.references",
@@ -1168,13 +1183,9 @@
         "task.criteria",
         "task.suggestions",
         "talk.threads",
-        "channel.browse",
         "talk.sidebar_sections",
-        "channel.tabs",
-        "channel.details",
         "talk.replies",
         "talk.typing",
-        "talk.channel_memory",
         "thing.comments",
         "thing.proposals",
         "page.live_editing",

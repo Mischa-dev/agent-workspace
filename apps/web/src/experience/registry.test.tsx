@@ -16,7 +16,7 @@ import { MemoryTabs, WorkTabs } from '../shell/ProjectTabs'
 import { authenticatedSession, organization } from '../test/appHarness'
 import { OWN_WORDS, layoutKeys, normalizeEffective, type EffectiveLayout } from './layout'
 import { NOUN_IDS, PART_IDS } from './parts'
-import { REGISTRY, keepModuleChanges, layoutFrom, layoutShowsModule, modulePart, moduleSwitches, withModuleSwitches, type SavedPreset } from './registry'
+import { REGISTRY, keepModuleChanges, layoutFrom, layoutShowsModule, modulePart, moduleSwitches, presetShape, withModuleSwitches, type SavedPreset } from './registry'
 
 // Keeps layouts (AWD-66) whole as the app grows: the ids the code names
 // match registry.json, presets name only real parts, and every row of a
@@ -136,6 +136,32 @@ describe('layout registry', () => {
       }
       for (const noun of Object.keys(preset.words ?? {})) expect(nouns.has(noun), `${preset.id} renames ${noun}`).toBe(true)
       expect(preset.name && preset.description && preset.tone, `${preset.id} needs a name, a description and a tone`).toBeTruthy()
+    }
+  })
+
+  it('shows no part in a preset without an area it lives in', () => {
+    // A sheet's charts are nowhere to be seen in a layout with neither Sheets
+    // nor Docs; a preset that lists them anyway offers a switch that does
+    // nothing. `within` names the areas a part lives in (any one will do).
+    const parts = new Set<string>(PART_IDS)
+    const housed = REGISTRY.parts.filter((part) => part.within)
+    expect(housed.length).toBeGreaterThan(0)
+    for (const part of housed) {
+      expect(part.group, `${part.id} is an area itself`).not.toBe('areas')
+      for (const area of part.within ?? []) {
+        expect(parts.has(area) && area.startsWith('area.'), `${part.id} lives in ${area}, which isn't an area`).toBe(true)
+      }
+    }
+    for (const preset of REGISTRY.presets) {
+      const shape = presetShape(preset.id, [])
+      expect(shape, preset.id).not.toBeNull()
+      for (const part of housed) {
+        if (!shape?.visible.has(part.id)) continue
+        expect(
+          part.within?.some((area) => shape.visible.has(area)),
+          `${preset.id} shows ${part.id} but none of ${part.within?.join(', ')}`,
+        ).toBe(true)
+      }
     }
   })
 

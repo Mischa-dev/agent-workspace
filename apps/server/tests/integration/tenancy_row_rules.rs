@@ -14,8 +14,10 @@ use super::{a1_runs_record::seed, support::db::row_rules_role, tenancy_tables::m
 
 /// What is wrong with `tables`' row rules, in words: each must have row
 /// security on and forced, and one policy named `tenancy` that applies
-/// `tenancy_allows` to its tenant column for reads and writes (and, on a
-/// table that may hold direct-scope rows, the direct branch too).
+/// `tenancy_allows` to its tenant column for reads and writes. A table that
+/// may hold direct-scope rows must also carry `direct_participants`, a
+/// restrictive policy for every command that asks who is in the row's
+/// conversation.
 async fn policy_problems(pool: &PgPool, tables: &[(&str, &str)]) -> Vec<String> {
     let mut problems = Vec::new();
     for (table, column) in tables {
@@ -35,15 +37,42 @@ async fn policy_problems(pool: &PgPool, tables: &[(&str, &str)]) -> Vec<String> 
         .expect("read a table's row rules");
         let rule = format!("tenancy_allows({column})");
         let direct = DIRECT_SCOPE_TABLES.contains(table);
-        let covers = |expression: &str| {
-            expression.contains(&rule) && (!direct || expression.contains("tenancy_direct_allows"))
-        };
         match found {
-            (true, true, Some(using), Some(check)) if covers(&using) && covers(&check) => {}
+            (true, true, Some(using), Some(check))
+                if using.contains(&rule) && check.contains(&rule) => {}
             other => problems.push(format!(
                 "{table}: {other:?}; protect it in its migration with \
                  SELECT tenancy_protect('{table}', '{column}'{})",
                 if direct { ", '<its conversation>'" } else { "" }
+            )),
+        }
+        let participants = sqlx::query_as::<_, (bool, String, String, String)>(
+            r#"
+            SELECT policy.polpermissive, policy.polcmd::text,
+                   pg_get_expr(policy.polqual, policy.polrelid),
+                   pg_get_expr(policy.polwithcheck, policy.polrelid)
+            FROM pg_policy policy
+            WHERE policy.polrelid = $1::regclass AND policy.polname = 'direct_participants'
+            "#,
+        )
+        .bind(table)
+        .fetch_optional(pool)
+        .await
+        .expect("read a table's participants rule");
+        let asks = |expression: &str| {
+            expression.contains("direct_scope_id()")
+                && (expression.contains("conversation_members")
+                    || expression.contains("tenancy_direct_member")
+                    || expression.contains("tenancy_direct_message"))
+        };
+        match participants {
+            None if !direct => {}
+            Some((false, command, using, check))
+                if direct && command == "*" && asks(&using) && asks(&check) => {}
+            other => problems.push(format!(
+                "{table}: participants rule {other:?}; a table with direct-scope rows is \
+                 protected with its conversation (tenancy_protect's third argument) and \
+                 listed in DIRECT_SCOPE_TABLES, and no other table is"
             )),
         }
     }
@@ -201,89 +230,243 @@ async fn rows_follow_the_scope_once_strict_and_nothing_is_refused_before() {
     assert!(moved.is_err(), "a row was written outside the scope");
     transaction.rollback().await.expect("rollback");
 
-    // The direct scope (R20): a DM's rows are invisible under every member
-    // and workspace scope, including a scope naming every workspace its
-    // participants belong to as their admins, and visible to a participant
-    // from any scope. K4 makes the direct scope and owns the helper's body;
-    // here the seeded thread stands in for a DM, moved
-    // into a stand-in direct workspace, and the helper names one participant.
-    let direct = Uuid::now_v7();
-    let dm = seed.thread_id;
-    let mut transaction = pool.begin().await.expect("begin");
-    for statement in [
-        format!(
-            "INSERT INTO organizations (id, name, slug) VALUES ('{direct}', 'Direct', 'direct-{}')",
-            direct.simple()
-        ),
-        "ALTER TABLE messages DISABLE TRIGGER USER".to_owned(),
-        format!("UPDATE conversations SET workspace_id = '{direct}' WHERE id = '{dm}'"),
-        format!("UPDATE messages SET workspace_id = '{direct}' WHERE conversation_id = '{dm}'"),
-        "ALTER TABLE messages ENABLE TRIGGER USER".to_owned(),
-        format!(
-            "CREATE OR REPLACE FUNCTION tenancy_direct_allows(workspace UUID, conversation UUID) \
-             RETURNS BOOLEAN LANGUAGE sql STABLE AS $$ SELECT workspace = '{direct}' \
-             AND conversation = '{}' AND tenancy_account() = '{}' $$",
-            dm, seed.collaborator_actor_id
-        ),
-    ] {
-        sqlx::query(&statement)
-            .execute(&mut *transaction)
-            .await
-            .unwrap_or_else(|error| panic!("{statement}: {error}"));
-    }
-    let in_dm =
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM messages WHERE conversation_id = $1")
-            .bind(dm)
-            .fetch_one(&mut *transaction)
-            .await
-            .expect("the DM's messages");
-    assert!(in_dm > 0, "the stand-in DM has messages");
-    if let Some(role) = role {
-        sqlx::query(&format!("SET LOCAL ROLE {role}"))
-            .execute(&mut *transaction)
-            .await
-            .expect("role");
-    }
-    sqlx::query("SET LOCAL app.tenancy_strict = 'on'")
-        .execute(&mut *transaction)
-        .await
-        .expect("strict");
+    // The direct scope (R20), under the rule production runs: a real DM,
+    // with a thread under it, is there only for the accounts in it, from
+    // whichever workspace their scope names. An account that isn't in it
+    // reads and writes nothing of it, even with a scope naming every
+    // workspace its participants belong to. Work on nobody's behalf (a job,
+    // a system scope) still reaches it.
+    let dm = Uuid::now_v7();
+    let thread = Uuid::now_v7();
+    let said = Uuid::now_v7();
+    let outsider = Uuid::now_v7();
     let human = seed.human_actor_id;
     let collaborator = seed.collaborator_actor_id;
     let organization = seed.organization_id;
-    let dm_scopes = [
-        (format!("w:|{organization}"), 0),
-        (format!("w:{human}|{organization}"), 0),
-        (format!("m:{human}|{organization},{other}"), 0),
-        (format!("m:{collaborator}|{organization}"), in_dm),
-        (format!("m:{collaborator}|{other}"), in_dm),
-        (format!("w:{collaborator}|{other}"), in_dm),
-        ("a".to_owned(), 0),
-    ];
-    for (scope, expected) in dm_scopes {
-        sqlx::query("SELECT set_config('app.tenancy', $1, true)")
-            .bind(&scope)
-            .execute(&mut *transaction)
+    let message = "INSERT INTO messages (id, conversation_id, author_actor_id, content, plain_text) \
+         VALUES ($1, $2, $3, jsonb_build_object('version', 1, 'nodes', jsonb_build_array( \
+             jsonb_build_object('type', 'text', 'text', 'Hello'))), 'Hello')";
+    let seat = "INSERT INTO conversation_members (conversation_id, actor_id, added_by_actor_id) \
+         VALUES ($1, $2, $3)";
+    let mention = "INSERT INTO message_mentions (message_id, actor_id) VALUES ($1, $2)";
+    {
+        let mut setup = pool.begin().await.expect("begin");
+        sqlx::query("INSERT INTO actors (id, kind, status) VALUES ($1, 'human', 'active')")
+            .bind(outsider)
+            .execute(&mut *setup)
             .await
-            .expect("scope");
-        let seen = sqlx::query_as::<_, (i64, i64)>(
-            "SELECT (SELECT count(*) FROM messages WHERE conversation_id = $1), \
-                    (SELECT count(*) FROM conversations WHERE id = $1)",
+            .expect("someone outside the DM");
+        sqlx::query(
+            "INSERT INTO conversations (id, workspace_id, kind, name, visibility, dm_key) \
+             VALUES ($1, direct_scope_id(), 'dm', 'Direct message', 'members', $2)",
         )
         .bind(dm)
+        .bind(format!("{human}:{collaborator}"))
+        .execute(&mut *setup)
+        .await
+        .expect("a DM");
+        for account in [human, collaborator] {
+            sqlx::query(seat)
+                .bind(dm)
+                .bind(account)
+                .bind(human)
+                .execute(&mut *setup)
+                .await
+                .expect("a seat in the DM");
+        }
+        sqlx::query(
+            "INSERT INTO conversations (id, workspace_id, kind, parent_channel_id, name, visibility) \
+             VALUES ($1, direct_scope_id(), 'thread', $2, 'A thread', 'members')",
+        )
+        .bind(thread)
+        .bind(dm)
+        .execute(&mut *setup)
+        .await
+        .expect("a thread under the DM");
+        // The DM's message mentions the other participant and the outsider.
+        sqlx::query(
+            "INSERT INTO messages (id, conversation_id, author_actor_id, content, plain_text) \
+             VALUES ($1, $2, $3, jsonb_build_object('version', 1, 'nodes', jsonb_build_array( \
+                 jsonb_build_object('type', 'mention', 'actorId', $4::text), \
+                 jsonb_build_object('type', 'mention', 'actorId', $5::text))), '')",
+        )
+        .bind(said)
+        .bind(dm)
+        .bind(human)
+        .bind(collaborator)
+        .bind(outsider)
+        .execute(&mut *setup)
+        .await
+        .expect("a message in the DM");
+        sqlx::query(message)
+            .bind(Uuid::now_v7())
+            .bind(thread)
+            .bind(human)
+            .execute(&mut *setup)
+            .await
+            .expect("a message in the thread");
+        // What hangs off a message follows it.
+        sqlx::query(mention)
+            .bind(said)
+            .bind(collaborator)
+            .execute(&mut *setup)
+            .await
+            .expect("a mention in the DM");
+        setup.commit().await.expect("commit");
+    }
+    // (messages in the DM, in its thread, the two conversations, its seats,
+    // the mention)
+    let everything = (1, 1, 2, 2, 1);
+    let nothing = (0, 0, 0, 0, 0);
+    let dm_scopes = [
+        (format!("m:{human}|{organization},{other}"), everything),
+        (format!("w:{human}|{organization}"), everything),
+        (format!("m:{collaborator}|{other}"), everything),
+        (format!("w:{collaborator}|{other}"), everything),
+        (format!("m:{outsider}|{organization},{other}"), nothing),
+        (format!("w:{outsider}|{organization}"), nothing),
+        ("a".to_owned(), nothing),
+        (format!("w:|{organization}"), everything),
+        ("s:jobs.claim".to_owned(), everything),
+    ];
+    for (scope, expected) in dm_scopes {
+        let mut transaction = as_server(&pool, role, Some(&scope), true).await;
+        let seen = sqlx::query_as::<_, (i64, i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM messages WHERE conversation_id = $1), \
+                    (SELECT count(*) FROM messages WHERE conversation_id = $2), \
+                    (SELECT count(*) FROM conversations WHERE id IN ($1, $2)), \
+                    (SELECT count(*) FROM conversation_members WHERE conversation_id = $1), \
+                    (SELECT count(*) FROM message_mentions WHERE message_id = $3)",
+        )
+        .bind(dm)
+        .bind(thread)
+        .bind(said)
         .fetch_one(&mut *transaction)
         .await
         .expect("read the DM");
-        assert_eq!(
-            seen,
-            (expected, i64::from(expected > 0)),
-            "the DM under {scope}"
-        );
+        assert_eq!(seen, expected, "the DM under {scope}");
+        transaction.rollback().await.expect("rollback");
     }
+
+    // Writes: from outside, nothing lands and nobody seats themselves.
+    let outside = format!("m:{outsider}|{organization},{other}");
+    let mut transaction = as_server(&pool, role, Some(&outside), true).await;
+    let renamed = sqlx::query("UPDATE conversations SET name = 'Mine now' WHERE id = $1")
+        .bind(dm)
+        .execute(&mut *transaction)
+        .await
+        .expect("an update that finds nothing")
+        .rows_affected();
+    assert_eq!(renamed, 0);
+    transaction.rollback().await.expect("rollback");
+    for conversation in [dm, thread] {
+        let mut transaction = as_server(&pool, role, Some(&outside), true).await;
+        let written = sqlx::query(message)
+            .bind(Uuid::now_v7())
+            .bind(conversation)
+            .bind(outsider)
+            .execute(&mut *transaction)
+            .await;
+        assert!(written.is_err(), "an outsider wrote into {conversation}");
+        transaction.rollback().await.expect("rollback");
+    }
+    let mut transaction = as_server(&pool, role, Some(&outside), true).await;
+    let mentioned = sqlx::query(mention)
+        .bind(said)
+        .bind(outsider)
+        .execute(&mut *transaction)
+        .await;
+    assert!(
+        mentioned.is_err(),
+        "an outsider hung a mention on a message"
+    );
+    transaction.rollback().await.expect("rollback");
+    let mut transaction = as_server(&pool, role, Some(&outside), true).await;
+    let seated = sqlx::query(seat)
+        .bind(dm)
+        .bind(outsider)
+        .bind(outsider)
+        .execute(&mut *transaction)
+        .await;
+    assert!(seated.is_err(), "an outsider seated themselves");
+    transaction.rollback().await.expect("rollback");
+
+    // From inside: a participant writes, and seats someone, who then reads.
+    let inside = format!("m:{collaborator}|{other}");
+    let mut transaction = as_server(&pool, role, Some(&inside), true).await;
+    sqlx::query(message)
+        .bind(Uuid::now_v7())
+        .bind(thread)
+        .bind(collaborator)
+        .execute(&mut *transaction)
+        .await
+        .expect("a participant writes in the thread");
+    sqlx::query(mention)
+        .bind(said)
+        .bind(outsider)
+        .execute(&mut *transaction)
+        .await
+        .expect("a participant hangs a mention on a message");
+    sqlx::query(seat)
+        .bind(dm)
+        .bind(outsider)
+        .bind(collaborator)
+        .execute(&mut *transaction)
+        .await
+        .expect("a participant seats someone");
+    sqlx::query("SELECT set_config('app.tenancy', $1, true)")
+        .bind(&outside)
+        .execute(&mut *transaction)
+        .await
+        .expect("scope");
+    let now_seen = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM messages WHERE conversation_id IN ($1, $2)",
+    )
+    .bind(dm)
+    .bind(thread)
+    .fetch_one(&mut *transaction)
+    .await
+    .expect("read as the newly seated");
+    assert_eq!(now_seen, 3);
     transaction.rollback().await.expect("rollback");
 
     agent_workspace_server::test_support::drop_schema(&pool, &schema)
         .await
         .expect("drop the test schema");
     pool.close().await;
+}
+
+/// A test that redefines one of the database's own functions proves nothing
+/// about production: the DM rule above was once tested against a stand-in
+/// helper while the real one answered `false`. A test may add a function
+/// of its own (a trigger that fails on purpose); it never replaces, alters
+/// or drops one the migrations made.
+#[test]
+fn no_test_redefines_a_database_function() {
+    let needles = [
+        ["CREATE OR", " REPLACE FUNCTION"].concat(),
+        ["ALTER", " FUNCTION"].concat(),
+        ["DROP", " FUNCTION"].concat(),
+    ];
+    let mut folders = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests")];
+    let mut found = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("read the tests folder") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            if path.extension().is_none_or(|extension| extension != "rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).expect("read a test file");
+            for needle in &needles {
+                if source.to_uppercase().contains(needle.as_str()) {
+                    found.push(format!("{}: {needle}", path.display()));
+                }
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
 }

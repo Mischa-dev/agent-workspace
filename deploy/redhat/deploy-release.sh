@@ -111,9 +111,11 @@ sudo install -m 0755 \
   deploy/redhat/agent-workspace-restore-drill \
   deploy/redhat/agent-workspace-pg-restore \
   deploy/redhat/agent-workspace-psql \
+  deploy/redhat/agent-workspace-app-role \
   deploy/redhat/install-file-secret.sh \
   deploy/redhat/measure-service-lifecycle.sh \
   "${release_root}/bin/"
+sudo install -m 0644 deploy/redhat/app-role.sql "${release_root}/bin/app-role.sql"
 sudo cp -R "${web_dist}/." "${release_root}/web/"
 sudo chown -R root:root "${release_root}"
 

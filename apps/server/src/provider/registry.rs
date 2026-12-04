@@ -7,7 +7,9 @@ use std::{ops::Deref, sync::Arc};
 pub use agent_workspace_builtin_host::harness::registry::ShutdownSignal;
 pub use agent_workspace_builtin_host::harness::registry::{CustomAdapter, HostLease};
 
-use crate::{config::AppConfig, provider::adapter::HarnessError};
+use crate::{
+    config::AppConfig, hosts::builtin::transport::InProcess, provider::adapter::HarnessError,
+};
 
 /// The harness adapters the server can run agents on, and the cluster whose
 /// `builtin-host` lease decides where their turns run.
@@ -15,6 +17,10 @@ use crate::{config::AppConfig, provider::adapter::HarnessError};
 pub struct SupervisorRegistry {
     inner: agent_workspace_builtin_host::harness::registry::SupervisorRegistry,
     cluster: Arc<std::sync::OnceLock<crate::cluster::Cluster>>,
+    /// The built-in host's way into this server's own router, while anyone
+    /// holds it (`in_process`). Weak: the router holds the state this
+    /// registry is part of.
+    transport: Arc<std::sync::Mutex<std::sync::Weak<InProcess>>>,
 }
 
 impl Deref for SupervisorRegistry {
@@ -32,7 +38,25 @@ impl SupervisorRegistry {
                 &config.harness(),
             )?,
             cluster: Arc::new(std::sync::OnceLock::new()),
+            transport: Arc::default(),
         })
+    }
+
+    /// The in-process transport every built-in host client of this server
+    /// shares: `make` builds it (the whole router) only when nobody holds
+    /// one. A running server holds one for its life, so its clients never
+    /// build another.
+    pub(crate) fn in_process(&self, make: impl FnOnce() -> InProcess) -> Arc<InProcess> {
+        let mut held = self
+            .transport
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(shared) = held.upgrade() {
+            return shared;
+        }
+        let made = Arc::new(make());
+        *held = Arc::downgrade(&made);
+        made
     }
 
     /// The instance whose lease decides where local turns run (K5.3). Set

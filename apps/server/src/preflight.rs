@@ -75,6 +75,24 @@ pub async fn run(config: &AppConfig, pool: &PgPool) -> anyhow::Result<Report> {
         ),
     }
 
+    // A role PostgreSQL lets past the row rules: the server refuses to start
+    // as one outside development, so a release must not switch to it either.
+    let role = crate::db::connected_role(pool).await?;
+    match role.problem() {
+        None => report.push(
+            Level::Ok,
+            format!("database role \"{}\" is bound by the row rules", role.name),
+        ),
+        Some(problem) => report.push(
+            if config.environment.is_production() {
+                Level::Fail
+            } else {
+                Level::Warn
+            },
+            problem,
+        ),
+    }
+
     for (name, version) in crate::hosts::builtin::preflight::harness_programs(config).await {
         match version {
             Some(version) => report.push(Level::Ok, format!("{name} CLI: {version}")),

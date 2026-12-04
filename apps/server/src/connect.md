@@ -169,7 +169,9 @@ allow (sheets, collections, automations, roles, runs and so on):
 
 If your client searches its own tools and would rather have all of them,
 add `?tools=all` to the server's address: `{origin}/api/v1/mcp?tools=all`.
-Nothing else changes.
+If it works with a fixed handful, name them instead and be sent only those:
+`{origin}/api/v1/mcp?tools=task_list,task_get,page_get`. Nothing else
+changes.
 
 Your client loads the tool list when it connects. When the server adds
 tools, reconnect to see them (in Claude Code: `/mcp`, pick

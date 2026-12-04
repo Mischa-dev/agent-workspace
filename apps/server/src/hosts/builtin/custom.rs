@@ -105,21 +105,23 @@ async fn reload_here(state: &AppState) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Keeps the registry in step with the database for the life of the server.
-pub fn spawn_reloader(state: AppState) {
-    tokio::spawn(async move {
-        loop {
-            // Every workspace's registered harnesses.
-            if let Err(error) = crate::tenancy::system("harnesses.reload", reload(&state)).await {
-                tracing::warn!(
-                    error_category = error.log_category(),
-                    "registered harnesses not reloaded"
-                );
-            }
-            tokio::select! {
-                () = tokio::time::sleep(RELOAD_EVERY) => {}
-                () = state.supervisors.shutdown_requested() => return,
-            }
+/// Keeps the registry in step with the database for the life of the server:
+/// one of the server's watched loops.
+pub async fn run_reloader(state: AppState, mut shutdown: tokio::sync::watch::Receiver<bool>) {
+    loop {
+        if *shutdown.borrow() {
+            return;
         }
-    });
+        // Every workspace's registered harnesses.
+        if let Err(error) = crate::tenancy::system("harnesses.reload", reload(&state)).await {
+            tracing::warn!(
+                error_category = error.log_category(),
+                "registered harnesses not reloaded"
+            );
+        }
+        tokio::select! {
+            () = tokio::time::sleep(RELOAD_EVERY) => {}
+            _ = shutdown.changed() => {}
+        }
+    }
 }

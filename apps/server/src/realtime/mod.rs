@@ -8,6 +8,7 @@ pub mod documents;
 pub mod ephemeral;
 pub mod follow;
 mod hub;
+pub mod log_moved;
 pub mod presence;
 mod subscriptions;
 pub mod tail;

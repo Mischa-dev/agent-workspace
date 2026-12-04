@@ -758,18 +758,21 @@ async fn principal_scope(
 impl McpServer {
     /// The list a connection is sent (AWD-74, AWD-227): out of the tools its
     /// caller can use, the core ones and the two that find and run the rest,
-    /// or all of them when its address asks (`tool_list`). The list differs
-    /// per caller, so it's cached only by them.
+    /// or all of them, or the ones it names, when its address asks
+    /// (`tool_list`). The list differs per caller, so it's cached only by
+    /// them.
     async fn list_tools_here(
         &self,
         context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let tools = self.tools_of_caller(&context).await;
-        let all = context
-            .extensions
-            .get::<http::request::Parts>()
-            .is_some_and(|parts| tool_list::wants_all(parts.uri.query()));
-        let tools = if all { tools } else { tool_list::core(tools) };
+        let asked = tool_list::asked(
+            context
+                .extensions
+                .get::<http::request::Parts>()
+                .and_then(|parts| parts.uri.query()),
+        );
+        let tools = tool_list::list_for(tools, &asked);
         Ok(ListToolsResult::with_all_items(tools)
             .with_ttl_ms(LIST_TTL_MS)
             .with_cache_scope(CacheScope::Private))

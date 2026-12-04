@@ -7,7 +7,9 @@
 //! tool the caller can use, with its arguments, and `tool_run` runs it.
 //! Nothing is taken away: every tool is still called by its own name by a
 //! client that can, and a connection that wants the whole list asks for it
-//! by adding `?tools=all` to the server's address.
+//! by adding `?tools=all` to the server's address. One that knows exactly
+//! which tools it works with names them, `?tools=task_list,page_get`, and
+//! is sent those alone.
 //!
 //! Both tools belong to the list, not to the app: `tool_search` reads only
 //! the caller's own tool list, and `tool_run` is rewritten into the call it
@@ -97,20 +99,71 @@ const FULL_MATCHES: usize = 3;
 /// How many names one search describes.
 const MOST_NAMES: usize = 25;
 
-/// Whether a connection asked for every tool: `tools=all` in the query of
-/// the address it calls.
-pub(super) fn wants_all(query: Option<&str>) -> bool {
-    query.is_some_and(|query| {
+/// Which tools a connection's address asks to be sent.
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum Asked {
+    /// Nothing said: the core list and the two tools that reach the rest.
+    Core,
+    /// `tools=all`: every tool.
+    All,
+    /// `tools=task_list,page_get`: these, and only these. For a client
+    /// that knows its working set (the built-in assistant), so it isn't
+    /// sent several hundred descriptions to pick a dozen from.
+    Named(Vec<String>),
+}
+
+/// Reads `tools` from the query of the address a connection calls.
+/// Anything that isn't `all` or a list of tool names is the core list.
+pub(super) fn asked(query: Option<&str>) -> Asked {
+    let Some(value) = query.and_then(|query| {
         url::form_urlencoded::parse(query.as_bytes())
-            .any(|(name, value)| name == "tools" && value.eq_ignore_ascii_case("all"))
-    })
+            .find(|(name, _)| name == "tools")
+            .map(|(_, value)| value.into_owned())
+    }) else {
+        return Asked::Core;
+    };
+    if value.eq_ignore_ascii_case("all") {
+        return Asked::All;
+    }
+    let names: Vec<String> = value
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let named = !names.is_empty()
+        && names.iter().all(|name| {
+            name.contains('_')
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+        });
+    if named {
+        Asked::Named(names)
+    } else {
+        Asked::Core
+    }
+}
+
+/// The list a connection is sent, out of every tool its caller can use.
+/// Asking for tools by name gives no more than the caller could use
+/// anyway: a name they can't use is simply not there.
+pub(super) fn list_for(tools: Vec<Tool>, asked: &Asked) -> Vec<Tool> {
+    match asked {
+        Asked::Core => core(tools),
+        Asked::All => tools,
+        Asked::Named(names) => tools
+            .into_iter()
+            .filter(|tool| names.iter().any(|name| name == tool.name.as_ref()))
+            .collect(),
+    }
 }
 
 /// The list a connection is sent by default, out of every tool its caller
 /// can use: the core ones, without their result schemas (a client checks a
 /// result against one only when it is sent, and they are half the list's
 /// size) and with `context` in a line, then the two that reach the rest.
-pub(super) fn core(tools: Vec<Tool>) -> Vec<Tool> {
+fn core(tools: Vec<Tool>) -> Vec<Tool> {
     tools
         .into_iter()
         .filter(|tool| CORE.contains(&tool.name.as_ref()))
@@ -650,11 +703,45 @@ mod tests {
 
     #[test]
     fn a_connection_asks_for_every_tool_in_its_address() {
-        assert!(wants_all(Some("tools=all")));
-        assert!(wants_all(Some("x=1&tools=ALL")));
-        assert!(!wants_all(Some("tools=core")));
-        assert!(!wants_all(Some("")));
-        assert!(!wants_all(None));
+        assert_eq!(asked(Some("tools=all")), Asked::All);
+        assert_eq!(asked(Some("x=1&tools=ALL")), Asked::All);
+        assert_eq!(asked(Some("tools=core")), Asked::Core);
+        assert_eq!(asked(Some("tools=")), Asked::Core);
+        assert_eq!(asked(Some("")), Asked::Core);
+        assert_eq!(asked(None), Asked::Core);
+    }
+
+    #[test]
+    fn a_connection_asks_for_tools_by_name_and_is_sent_only_those() {
+        let by_name = asked(Some("tools=task_get,%20page_list,no_such_tool"));
+        assert_eq!(
+            by_name,
+            Asked::Named(vec![
+                "task_get".to_owned(),
+                "page_list".to_owned(),
+                "no_such_tool".to_owned()
+            ])
+        );
+        let sent = list_for(listed(), &by_name);
+        let mut names: Vec<&str> = sent.iter().map(|tool| tool.name.as_ref()).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            ["page_list", "task_get"],
+            "neither more nor the two helpers"
+        );
+        // Whole, as the full list shows them.
+        let whole = listed();
+        for tool in &sent {
+            let same = whole.iter().find(|other| other.name == tool.name);
+            assert_eq!(
+                same.map(|other| &other.input_schema),
+                Some(&tool.input_schema)
+            );
+        }
+        // Something that isn't a list of tool names is the default list.
+        assert_eq!(asked(Some("tools=Task%20Get")), Asked::Core);
+        assert_eq!(asked(Some("tools=../all")), Asked::Core);
     }
 
     #[test]
