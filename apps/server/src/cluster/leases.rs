@@ -1,7 +1,7 @@
 //! Leases (K5 3.2): one holder at a time for work that must not run twice,
-//! with a fencing token that grows on every takeover. A lease lives
-//! `ttl`; its holder renews all it holds in one statement with the
-//! heartbeat, and another instance may take it only after it expires.
+//! with a fencing token that grows on every take. A lease lives `ttl`; its
+//! holder renews all it holds in one statement with the heartbeat, and
+//! another instance may take it only after it expires.
 
 use std::{fmt, future::Future, time::Duration};
 
@@ -47,8 +47,10 @@ pub struct Lease {
     pub lost: CancellationToken,
 }
 
-/// Take `name` for `ttl`, or renew it if this instance holds it. The token
-/// when taken; None while another instance holds it.
+/// Take `name` for `ttl`. The token when taken, one nobody has held: taking
+/// a lease this instance's row still has starts a new holding, so a release
+/// or renewal still on its way for the earlier one can't touch it (the
+/// cluster lease model replays both). None while another instance holds it.
 pub(super) async fn try_acquire(
     cluster: &Cluster,
     name: &str,
@@ -60,12 +62,8 @@ pub(super) async fn try_acquire(
         INSERT INTO leases AS l (name, holder_instance_id, token, acquired_at, expires_at)
         VALUES ($1, $2, 1, now(), now() + make_interval(secs => $3))
         ON CONFLICT (name) DO UPDATE SET
-            token = CASE WHEN l.holder_instance_id = EXCLUDED.holder_instance_id
-                              AND l.expires_at > now()
-                         THEN l.token ELSE l.token + 1 END,
-            acquired_at = CASE WHEN l.holder_instance_id = EXCLUDED.holder_instance_id
-                                    AND l.expires_at > now()
-                               THEN l.acquired_at ELSE now() END,
+            token = l.token + 1,
+            acquired_at = EXCLUDED.acquired_at,
             holder_instance_id = EXCLUDED.holder_instance_id,
             expires_at = EXCLUDED.expires_at
         WHERE l.expires_at <= now() OR l.holder_instance_id = EXCLUDED.holder_instance_id
@@ -129,14 +127,19 @@ pub(super) async fn fence(
     Ok(())
 }
 
-/// The heartbeat and the renewal of `names` in one statement; the names
-/// and tokens still held. Only leases this instance still believes it holds
-/// are renewed, so one it gave up (self-fencing) runs out.
+/// The heartbeat and the renewal of `held` in one statement; the names and
+/// tokens renewed. Only the tokens this instance still believes it holds
+/// are renewed, so one it gave up runs out, and a lease it is taking again
+/// is left to the take.
 pub(super) async fn renew(
     cluster: &Cluster,
-    names: &[String],
+    held: &[(String, i64)],
     ttl: Duration,
 ) -> Result<Vec<(String, i64)>, AppError> {
+    let (names, tokens): (Vec<&str>, Vec<i64>) = held
+        .iter()
+        .map(|(name, token)| (name.as_str(), *token))
+        .unzip();
     let mut transaction = crate::db::scoped_tx(cluster.pool()).await?;
     // A blocked renewal fails rather than waits: the holder fences itself
     // long before this runs out.
@@ -157,13 +160,14 @@ pub(super) async fn renew(
           -- The clock, not the transaction's start: a release that commits
           -- while this waits for the row must not be undone by it.
           AND expires_at > clock_timestamp()
-          AND name = ANY($3)
+          AND (name, token) IN (SELECT * FROM unnest($3::text[], $4::bigint[]))
         RETURNING name, token
         "#,
     )
     .bind(cluster.instance_id().0)
     .bind(ttl.as_secs_f64())
     .bind(names)
+    .bind(tokens)
     .fetch_all(&mut *transaction)
     .await?;
     transaction.commit().await?;

@@ -291,6 +291,186 @@ async fn self_fencing_cancels_work_when_renewal_stops() {
     cluster.finish().await;
 }
 
+// AWD-245: what the cluster lease model (`crates/kernel/src/cluster/model.rs`)
+// found, each against PostgreSQL.
+
+/// Holds the lease's row, so a statement on it waits.
+async fn hold_lease_row(pool: &sqlx::PgPool, name: &LeaseName) -> Transaction<'static, Postgres> {
+    let mut blocker = pool.begin().await.expect("transaction");
+    sqlx::query("SELECT 1 FROM leases WHERE name = $1 FOR UPDATE")
+        .bind(name.to_string())
+        .execute(&mut *blocker)
+        .await
+        .expect("lock the lease's row");
+    blocker
+}
+
+/// Holds an instance's own row, so its heartbeat can't renew.
+async fn hold_instance_row(
+    pool: &sqlx::PgPool,
+    cluster: &agent_workspace_server::cluster::Cluster,
+) -> Transaction<'static, Postgres> {
+    let mut blocker = pool.begin().await.expect("transaction");
+    sqlx::query("SELECT 1 FROM server_instances WHERE id = $1 FOR UPDATE")
+        .bind(cluster.instance_id().0)
+        .execute(&mut *blocker)
+        .await
+        .expect("lock the instance's row");
+    blocker
+}
+
+#[tokio::test]
+async fn a_take_answered_too_late_is_let_go() {
+    let Some(cluster) = cluster_with("awd245_late_take", 2, SHORT_LEASES).await else {
+        return;
+    };
+    let name = LeaseName::Consumer("slow-take");
+    let a = cluster.instance(0).cluster().clone();
+    let b = cluster.instance(1).cluster().clone();
+    // The row exists and has run out, so a take has a row to wait on.
+    let first = a
+        .try_acquire(name.clone())
+        .await
+        .expect("acquire")
+        .expect("A takes it");
+    a.release(&first).await.expect("release");
+    // A's take is answered after three quarters of the lease's life.
+    let blocker = hold_lease_row(&cluster.pool, &name).await;
+    let (taken, ()) = tokio::join!(a.try_acquire(name.clone()), async {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        blocker.commit().await.expect("commit");
+    });
+    assert!(
+        taken.expect("try").is_none(),
+        "an answer this late isn't a lease to count on"
+    );
+    assert!(!a.holds(&name));
+    // Let go, not left to run out: B has it at once.
+    let waited = Instant::now();
+    let next = b
+        .try_acquire(name.clone())
+        .await
+        .expect("try")
+        .expect("B takes it at once");
+    assert!(waited.elapsed() < Duration::from_millis(400));
+    assert_eq!(
+        next.token,
+        first.token + 2,
+        "A's slow take had its own token"
+    );
+    cluster.finish().await;
+}
+
+#[tokio::test]
+async fn a_lease_taken_again_gets_a_token_nobody_held() {
+    let Some(cluster) = cluster_with("awd245_new_token", 2, SHORT_LEASES).await else {
+        return;
+    };
+    let name = LeaseName::Consumer("taken-again");
+    let a = cluster.instance(0).cluster().clone();
+    let first = a
+        .try_acquire(name.clone())
+        .await
+        .expect("acquire")
+        .expect("A takes it");
+    // A can't renew, so it gives the lease up while its row still has it.
+    let blocker = hold_instance_row(&cluster.pool, &a).await;
+    tokio::time::timeout(Duration::from_secs(5), first.lost.cancelled())
+        .await
+        .expect("A gave the lease up");
+    let again = a
+        .try_acquire(name.clone())
+        .await
+        .expect("try")
+        .expect("its own lease, taken again");
+    assert_eq!(again.token, first.token + 1);
+    // What is left of the first holding can't pass for the second.
+    let mut transaction = cluster.pool.begin().await.expect("transaction");
+    let refused = a.fence(&mut transaction, &first).await;
+    assert!(matches!(refused, Err(AppError::LeaseLost)), "{refused:?}");
+    a.fence(&mut transaction, &again)
+        .await
+        .expect("the second holding");
+    transaction.rollback().await.expect("rollback");
+    blocker.rollback().await.expect("rollback");
+    cluster.finish().await;
+}
+
+#[tokio::test]
+async fn a_renewal_leaves_a_token_it_was_not_asked_about() {
+    let Some(cluster) = cluster_with("awd245_renew_by_token", 2, SHORT_LEASES).await else {
+        return;
+    };
+    let name = LeaseName::Consumer("renewed-by-token");
+    let a = cluster.instance(0).cluster().clone();
+    let first = a
+        .try_acquire(name.clone())
+        .await
+        .expect("acquire")
+        .expect("A takes it");
+    // As if A had taken it again and not heard yet: the row is under a
+    // token A's heartbeat doesn't ask about.
+    sqlx::query("UPDATE leases SET token = token + 1 WHERE name = $1")
+        .bind(name.to_string())
+        .execute(&cluster.pool)
+        .await
+        .expect("a newer token");
+    tokio::time::timeout(Duration::from_secs(5), first.lost.cancelled())
+        .await
+        .expect("the token A asked about wasn't renewed");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let (token, live) = sqlx::query_as::<_, (i64, bool)>(
+        "SELECT token, expires_at > now() FROM leases WHERE name = $1",
+    )
+    .bind(name.to_string())
+    .fetch_one(&cluster.pool)
+    .await
+    .expect("the lease's row");
+    assert_eq!(token, first.token + 1);
+    assert!(live, "the renewal let go of a lease it wasn't asked about");
+    cluster.finish().await;
+}
+
+#[tokio::test]
+async fn a_lease_is_counted_on_from_when_its_take_was_sent() {
+    let leases = &[("AGENT_WORKSPACE_LEASE_SECONDS", "6")];
+    let Some(cluster) = cluster_with("awd245_sure_from", 2, leases).await else {
+        return;
+    };
+    let name = LeaseName::Consumer("slow-but-in-time");
+    let a = cluster.instance(0).cluster().clone();
+    let first = a
+        .try_acquire(name.clone())
+        .await
+        .expect("acquire")
+        .expect("A takes it");
+    a.release(&first).await.expect("release");
+    // A's take is answered after half the lease's life: in time to count
+    // on, with one more third of it. Its heartbeat renewed in the meantime
+    // (not this lease, which it didn't hold yet) and can't from then on.
+    let slow = hold_lease_row(&cluster.pool, &name).await;
+    let sent = Instant::now();
+    let (taken, heartbeat) = tokio::join!(a.try_acquire(name.clone()), async {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        let heartbeat = hold_instance_row(&cluster.pool, &a).await;
+        slow.commit().await.expect("commit");
+        heartbeat
+    });
+    let lease = taken.expect("try").expect("answered in time");
+    tokio::time::timeout(Duration::from_secs(10), lease.lost.cancelled())
+        .await
+        .expect("A gave the lease up");
+    // Two thirds of the lease after the take was sent, not after the last
+    // good heartbeat (which would be at or past the lease's end).
+    let counted = sent.elapsed();
+    assert!(
+        counted >= Duration::from_millis(3900) && counted < Duration::from_millis(4700),
+        "{counted:?}"
+    );
+    heartbeat.rollback().await.expect("rollback");
+    cluster.finish().await;
+}
+
 // K5.4: positions, the wake and the tail.
 
 /// A project to hang events on, made through A's HTTP.

@@ -28,8 +28,10 @@ request to green). Claude Code loads them by itself.
 
 Some protocols have a model that checks every order of their steps, with a
 skill that says what it covers and how to read a failure: `request-receipts`
-(how a retried call is answered) and `job-leases` (how a background job's
-lease is claimed, renewed and given up). Read it before changing that code.
+(how a retried call is answered), `job-leases` (how a background job's
+lease is claimed, renewed and given up) and `cluster-leases` (how a server
+instance takes, renews, gives up and releases a cluster lease). Read it
+before changing that code.
 
 ## The kernel crate
 

@@ -3,8 +3,8 @@
 //! Everything here is a pure function of its arguments: no SQL, no clock, no
 //! network, no task-local state. The server loads rows and calls these; it
 //! decides nothing of its own about what a role allows, whether a need is
-//! met, what a retried call gets, whether a lease still holds, or where a
-//! run may go next.
+//! met, what a retried call gets, whether a job's lease or a cluster lease
+//! can still be counted on, or where a run may go next.
 //!
 //! Being pure is what lets this code be checked harder than the rest:
 //!
@@ -16,8 +16,9 @@
 //! - `tests/properties.rs` checks the same rules, and the ones a bounded
 //!   proof can't reach (stored keys, long logs of run events), on generated
 //!   inputs with every ordinary test run.
-//! - `receipts::model` and `leases::model` explore every order of steps of a
-//!   protocol with `model_check`, calling the functions the server runs.
+//! - `receipts::model`, `leases::model` and `cluster::model` explore every
+//!   order of steps of a protocol with `model_check`, calling the functions
+//!   the server runs.
 //! - Mutation testing (`.cargo/mutants.toml`, weekly in CI) changes this
 //!   code one operator at a time and fails when no test or model notices.
 //!
@@ -26,6 +27,7 @@
 //! account's kind, and a proof or a property for every rule a caller relies
 //! on.
 
+pub mod cluster;
 pub mod decide;
 pub mod holding;
 pub mod leases;
