@@ -12,6 +12,7 @@ import { runKeys } from '../../runs/keys'
 import { sheetKeys } from '../../sheets/keys'
 import { RealtimeProvider } from '../RealtimeProvider'
 import { FIXTURE_IDS, type FixtureIdName } from './fixtureIds'
+import { sockets, StubSocket, stubLive } from './liveStub'
 
 // W1.7: replays a recorded stream of server frames through the real live
 // connection into a real query cache, with a stub socket and a counting
@@ -50,8 +51,17 @@ const FACTORIES: Record<string, (...args: never[]) => QueryKey> = {
 export type SeedEntry = { name: string; key: [string, ...unknown[]]; data?: unknown }
 /** Queries on screen (they refetch when stale) and queries only cached. */
 export type Seed = { open?: SeedEntry[]; cached?: SeedEntry[] }
-/** A recorded frame, or a socket event the recorder marked. */
-export type Frame = Record<string, unknown> | { $: 'close' } | { $: 'open' }
+/**
+ * A recorded frame, or something the recorder marked: the socket closing or
+ * opening, a connection that started fresh (a page that loaded), or what a
+ * connection was told it missed when it asked.
+ */
+export type Frame =
+  | Record<string, unknown>
+  | { $: 'close' }
+  | { $: 'open' }
+  | { $: 'ticket' }
+  | { $: 'resume'; position: string; resync?: boolean; events: unknown[] }
 
 export type ReplayRun = {
   /** Open queries by name, and how many times each was fetched. */
@@ -60,6 +70,8 @@ export type ReplayRun = {
   invalidated: string[]
   /** What the client sent once the stream started, frame by frame (W1.6). */
   sent: unknown[]
+  /** What the connection asked `api` once the stream started: the call, and the position it asked from. */
+  asked: Array<{ call: string; after: string | null }>
 }
 
 export function seedKey([factory, ...args]: SeedEntry['key']): QueryKey {
@@ -77,40 +89,6 @@ export function parseFrames(text: string): Frame[] {
     .map((line) => JSON.parse(line) as Frame)
 }
 
-class ReplaySocket extends EventTarget {
-  static readonly CONNECTING = 0
-  static readonly OPEN = 1
-  static readonly CLOSING = 2
-  static readonly CLOSED = 3
-  static instances: ReplaySocket[] = []
-  readyState = ReplaySocket.CONNECTING
-  sent: string[] = []
-
-  constructor(public readonly url: string) {
-    super()
-    ReplaySocket.instances.push(this)
-  }
-
-  open() {
-    this.readyState = ReplaySocket.OPEN
-    this.dispatchEvent(new Event('open'))
-  }
-
-  send(data: string) {
-    this.sent.push(data)
-  }
-
-  close() {
-    if (this.readyState === ReplaySocket.CLOSED) return
-    this.readyState = ReplaySocket.CLOSED
-    this.dispatchEvent(new Event('close'))
-  }
-
-  receive(frame: unknown) {
-    this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(frame) }))
-  }
-}
-
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
@@ -119,10 +97,9 @@ const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
  * details' 3 s).
  */
 export async function replay(frames: Frame[], seed: Seed, { settleMs = 200 } = {}): Promise<ReplayRun> {
-  ReplaySocket.instances = []
-  vi.stubGlobal('WebSocket', ReplaySocket)
-  // Anything that does reach the network is a fetch the stream caused.
-  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)))
+  // The connection's ticket is answered; anything else that reaches the
+  // network is a fetch the stream caused, and never answers.
+  const api = stubLive()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
   const fetches: Record<string, number> = {}
   const unsubscribes: Array<() => void> = []
@@ -140,39 +117,56 @@ export async function replay(frames: Frame[], seed: Seed, { settleMs = 200 } = {
     unsubscribes.push(observer.subscribe(() => undefined))
   }
   try {
-    render(createElement(QueryClientProvider, { client: queryClient }, createElement(RealtimeProvider, null, null)))
-    const socket = () => ReplaySocket.instances[ReplaySocket.instances.length - 1]
+    const page = () => render(createElement(QueryClientProvider, { client: queryClient }, createElement(RealtimeProvider, null, null)))
+    let view = page()
+    const socket = () => StubSocket.latest()
     // The stream starts on an open connection: what opening refetches isn't
     // the stream's, including the refresh a fresh start's `ready` brings.
     const [first] = frames
-    const opening = first && !('$' in first) && first.type === 'ready' && first.resumed === false
+    const opening = first && !('$' in first) && first.type === 'ready'
+    await sockets(1)
     await act(async () => {
       socket().open()
       if (opening) socket().receive(first)
       await settle(50)
     })
     for (const entry of seed.open ?? []) fetches[entry.name] = 0
-    const started = ReplaySocket.instances.length - 1
+    const started = StubSocket.all.length - 1
+    const calls = api.calls.length
     socket().sent = []
     for (const query of queryClient.getQueryCache().getAll()) query.reset()
     for (const entry of [...(seed.open ?? []), ...(seed.cached ?? [])]) queryClient.setQueryData(seedKey(entry.key), entry.data ?? {})
-    await act(async () => {
-      for (const frame of opening ? frames.slice(1) : frames) {
-        if ('$' in frame && frame.$ === 'close') socket().close()
-        else if ('$' in frame && frame.$ === 'open') {
-          // The browser came back online: the connection reconnects at once.
-          window.dispatchEvent(new Event('online'))
-          socket().open()
-        } else socket().receive(frame)
+    let loaded = false
+    for (const frame of opening ? frames.slice(1) : frames) {
+      if (!('$' in frame)) act(() => socket().receive(frame))
+      else if (frame.$ === 'close') act(() => socket().close())
+      else if (frame.$ === 'ticket') loaded = true
+      else if (frame.$ === 'resume') api.next.push({ position: frame.position, resync: frame.resync === true, events: frame.events })
+      else if (frame.$ === 'open') {
+        const next = StubSocket.all.length + 1
+        if (loaded) {
+          // The page loaded again: a new connection, starting fresh, over
+          // what the cache still holds.
+          loaded = false
+          view.unmount()
+          view = page()
+        } else {
+          // The browser came back online: the connection asks what it
+          // missed and opens the next socket.
+          act(() => void window.dispatchEvent(new Event('online')))
+        }
+        await sockets(next)
+        act(() => socket().open())
       }
-      await settle(settleMs)
-    })
+    }
+    await act(() => settle(settleMs))
     const invalidated = [...(seed.open ?? []), ...(seed.cached ?? [])]
       .filter((entry) => queryClient.getQueryState(seedKey(entry.key))?.isInvalidated || fetches[entry.name] > 0)
       .map((entry) => entry.name)
       .sort()
-    const sent = ReplaySocket.instances.slice(started).flatMap((each) => each.sent.map((frame) => JSON.parse(frame) as unknown))
-    return { fetches, invalidated, sent }
+    const sent = StubSocket.all.slice(started).flatMap((each) => each.sent as unknown[])
+    const asked = api.calls.slice(calls).map((call) => ({ call: call.path.split('/').at(-1) as string, after: call.query.get('after') }))
+    return { fetches, invalidated, sent, asked }
   } finally {
     for (const unsubscribe of unsubscribes) unsubscribe()
     cleanup()

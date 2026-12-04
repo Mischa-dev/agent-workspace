@@ -1,5 +1,5 @@
 {
-  "about": "Protocol 2: the connection drops and comes back saying where it stopped; the server replays what was missed and says it resumed, so only what those events name refetches, never everything open.",
+  "about": "The connection drops and comes back saying where it stopped: the server answers with what was missed, so only what those events name refetches, never everything open.",
   "fetched": {
     "channel timeline": {
       "min": 1
@@ -19,11 +19,10 @@
     "members",
     "messages overview"
   ],
-  "sent": [
+  "asked": [
     {
-      "type": "hello",
-      "protocol": 2,
-      "resumeFrom": "19"
+      "call": "resume",
+      "after": "19"
     }
   ]
 }

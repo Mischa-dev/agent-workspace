@@ -535,6 +535,24 @@ async fn conformance(name: &str, target: Target) {
         }
     }
     assert!(accepted, "the new ticket is in use");
+    // The ticket this connection opened with was cut before the group and
+    // is still in date. Sent again it is refused: an older ticket never
+    // undoes what a newer one changed (here it would lose the group; for
+    // someone removed, it would bring back what they lost).
+    socket
+        .send(Message::Text(
+            json!({"type": "ticket", "ticket": resumed["ticket"]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .expect("the older ticket");
+    let answer = until(&mut socket, WAIT, |frame| {
+        frame["type"] == "ticket.accepted" || frame["type"] == "ticket.stale"
+    })
+    .await
+    .expect("an answer to the older ticket");
+    assert_eq!(answer["type"], "ticket.stale", "{answer}");
     say(&world, &owner, group, "live-group-0").await;
     say(&world, &owner, general, "live-general-after-group").await;
     until(&mut socket, WAIT, |frame| message_in(frame, group))
@@ -691,11 +709,13 @@ async fn document_rooms(name: &str, target: Target) {
     assert_eq!(outsider_ticket["documents"], json!([]), "may not see it");
     let owner_ticket = ticket(&world, &owner).await;
     let mut sockets = Vec::new();
+    let mut called = Vec::new();
     for issued in [&mara_ticket, &outsider_ticket, &owner_ticket] {
         let mut socket = open(&world, issued["ticket"].as_str().expect("ticket")).await;
-        until(&mut socket, WAIT, |frame| frame["type"] == "ready")
+        let ready = until(&mut socket, WAIT, |frame| frame["type"] == "ready")
             .await
             .expect("ready");
+        called.push(ready["connection"].clone());
         sockets.push(socket);
     }
     let change = |version: i64| EphemeralFrame::DocumentUpdate {
@@ -718,6 +738,53 @@ async fn document_rooms(name: &str, target: Target) {
             "only the room hears"
         );
     }
+
+    // A cursor: a connection in the room says where it is, and the room
+    // hears it under that connection's name, so its own page can tell it
+    // from everyone else's. One from a connection whose ticket doesn't
+    // name the room goes nowhere.
+    let owner_watching = watch(&owner).await;
+    let mut beside = open(&world, owner_watching["ticket"].as_str().expect("ticket")).await;
+    until(&mut beside, WAIT, |frame| frame["type"] == "ready")
+        .await
+        .expect("ready");
+    let cursor = |anchor: i64| {
+        Message::Text(
+            json!({
+                "type": "awareness",
+                "document": {"kind": "page", "id": page},
+                "state": {"anchor": anchor},
+            })
+            .to_string()
+            .into(),
+        )
+    };
+    let is_cursor = |frame: &Value| frame["kind"] == "awareness";
+    sockets[1]
+        .send(cursor(7))
+        .await
+        .expect("the outsider's cursor");
+    assert!(
+        until(&mut beside, Duration::from_secs(1), is_cursor)
+            .await
+            .is_none(),
+        "a cursor from outside the room reaches nobody"
+    );
+    sockets[0].send(cursor(3)).await.expect("Mara's cursor");
+    let seen = until(&mut beside, WAIT, is_cursor)
+        .await
+        .expect("the room hears Mara's cursor");
+    assert_eq!(seen["document"]["id"], page.to_string());
+    assert_eq!(seen["accountId"], mara.to_string());
+    assert_eq!(seen["state"], json!({"anchor": 3}));
+    assert_eq!(seen["connection"], called[0], "named as `ready` named it");
+    assert!(
+        until(&mut sockets[2], Duration::from_secs(1), is_cursor)
+            .await
+            .is_none(),
+        "only the room hears a cursor"
+    );
+    drop(beside);
 
     // Access gone: the ticket goes stale, and a new one has no room.
     let version = sqlx::query_scalar::<_, i64>(

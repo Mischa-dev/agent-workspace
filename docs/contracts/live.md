@@ -41,9 +41,25 @@ An audience is written `<kind>:<id>`:
   "ticket": "<payload>.<ed25519>.<ml-dsa-87>",
   "url": "wss://workspace.example.com/live/v1/socket",
   "position": "18342",
-  "expiresAt": 1763395200
+  "expiresAt": 1763395200,
+  "expiresIn": 300,
+  "documents": [],
+  "connection": "0193…",
+  "online": ["0192…"],
+  "hears": {"workspaces": ["0193…"], "spaces": ["0193…"], "conversations": ["0193…"]}
 }
 ```
+
+- `expiresIn` is the ticket's life in seconds, for a client whose clock may
+  be off.
+- `hears` lists what the ticket names. A client keeps the last one and
+  compares: what is gone from it, the account may no longer see, so the
+  client drops what it holds of it.
+- `connection` and `online` are presence (see What `api` keeps for the live
+  side), and `documents` the rooms the ticket names (see Document rooms).
+- `url` is where the server believes its live side is reached. A browser
+  the app was loaded into opens `/live/v1/socket` at the live origin its
+  client configuration names, or at the origin it was loaded from.
 
 Each part is base64url without padding. The signature is hybrid: an
 Ed25519 signature and an ML-DSA-87 signature (FIPS 204), each over the same
@@ -77,7 +93,9 @@ the ML-DSA-87 half 4,627; anything else is refused. The payload is JSON:
   ML-DSA-87 key, each base64url.
 
 A live service must refuse a ticket that fails either half of its signature,
-names an unknown key, has expired, is not version 2, or is over 48 KiB.
+names an unknown key, has expired, is not version 2, or is over 1 MiB (a
+ticket names every private conversation its account is in; `api` issues none
+larger).
 Version 1 (Ed25519 alone) is no longer issued or accepted. Why the signature
 is hybrid: [cryptography.md](../operations/cryptography.md).
 
@@ -98,7 +116,10 @@ The live side answers with one of these:
   frame after the ticket's `from`. The client resumes through `api` first:
   `{"type": "resync", "reason": "resume_through_api", "position": "18342"}`.
 - Otherwise, the durable frames it holds after `from` that the ticket may
-  hear, then `{"type": "ready", "contract": "live.1", "position": "18350"}`.
+  hear, then
+  `{"type": "ready", "contract": "live.1", "position": "18350", "connection": "0193…"}`.
+  `connection` is what the live side calls this connection in the cursors
+  it relays (see Document rooms).
 
 After `ready`, the connection hears:
 
@@ -110,20 +131,33 @@ After `ready`, the connection hears:
 - `{"type": "ticket.stale"}` when what it may hear may have changed. The
   client resumes through `api` with its position, then sends the new ticket.
   A connection that hasn't sent one 15 seconds later is closed with 4401.
+  Until the new ticket is in, the connection is sent no frame that carries
+  content (streamed text, a document's changes, cursors), only durable
+  frames, which carry ids. The live side learns of a change when it reaches
+  the log, so someone removed from a conversation may be sent a reply's
+  streamed text for that long after the removal: well under a second (the
+  sequencer and the live side's reader are woken at once, and each looks
+  every 250 ms regardless).
 - `{"type": "ticket.expired"}`, then a close with 4401, when the ticket runs
   out.
 - `{"type": "reconnect", "afterMs": 1000, "reason": "server_draining"}`, then
   a close with 1012, when the live side is stopping.
 - `{"type": "resync", "reason": "too_far_behind", "position": "…"}`, then a
   close with 1012, when the connection fell too far behind.
+- `{"type": "resync", "reason": "resume_through_api", "position": "…"}`,
+  then a close with 1012, when the live side's own feed skipped ahead and
+  it can no longer vouch for every durable frame. `position` is the last
+  one this connection was sent. The client resumes through `api` from it.
 
 The client sends a new ticket on the open connection with
 `{"type": "ticket", "ticket": "<ticket>"}`. It must be for the same account
 and session, or the connection closes with 4401. Its audiences replace the
 old ones from the next frame on, and the live side answers
 `{"type": "ticket.accepted", "position": "…"}`. A ticket cut before the
-latest change to what the connection may hear is refused with
-`{"type": "ticket.stale"}` again, and the client fetches another.
+latest change to what the connection may hear, or before the ticket in
+force (its `head` is lower), is refused with `{"type": "ticket.stale"}`
+again, and the client fetches another: an older ticket never brings back
+what a newer one took away.
 
 ## Document rooms
 
@@ -131,10 +165,31 @@ A ticket can name rooms: `document:page.<id>`, `document:sheet.<id>` or
 `document:whiteboard.<id>`. The client asks for them when it fetches a
 ticket or resumes, with `documents=page.<id>,sheet.<id>` (at most 20). The
 server checks that the caller may see each one now, and the answer's
-`documents` lists the rooms the ticket names. A document's changes and its
-watchers' cursors are published to its room. When access changes, the
-ticket goes stale, and the new ticket leaves out the rooms the caller lost.
-Each watcher ignores cursor frames whose `connection` is its own.
+`documents` lists the rooms the ticket names. A document's changes are
+published to its room. When access changes, the ticket goes stale, and the
+new ticket leaves out the rooms the caller lost. A client that opens or
+closes a document asks for a new ticket and sends it on the open
+connection.
+
+A watcher says where its cursor is on the connection itself:
+
+```json
+{"type": "awareness", "document": {"kind": "page", "id": "0193…"}, "state": {"anchor": 120, "head": 131}}
+```
+
+The live side relays it to the document's room as it is, naming the
+connection and the ticket's account:
+
+```json
+{"type": "ephemeral", "kind": "awareness", "document": {"kind": "page", "id": "0193…"}, "connection": "0193…", "accountId": "0192…", "state": {"anchor": 120, "head": 131}}
+```
+
+It relays one only when the connection's ticket names that room, the state
+is at most 1,024 bytes, the connection's last one was at least 50 ms ago,
+and the ticket is not stale. Any other is dropped without an answer. The
+room includes the sender, so each watcher ignores cursor frames whose
+`connection` is the one its `ready` named. A separate live service relays
+cursors itself; nothing is published for them.
 
 When a session signs out, its connections close with 4401.
 
@@ -142,7 +197,7 @@ When a session signs out, its connections close with 4401.
 
 `GET /api/v2/live/resume?after=N`, signed in, answers with what the caller
 missed after `N`, checked against what they may hear now, and a ticket that
-starts where that ends:
+starts where that ends (with every field a ticket's answer has):
 
 ```json
 {
@@ -156,6 +211,16 @@ starts where that ends:
 }
 ```
 
+`position` is the log's head once nothing is left to read (`more` false),
+even when the last events before it weren't the caller's to hear: a client
+whose own spaces were quiet still moves on, and stays inside the live
+side's window.
+
+A client resumes whenever it has a position: when its connection dropped,
+when the live side said `resync` or `ticket.stale`, and before its ticket
+runs out. An event that also came over the connection meanwhile is the
+same event: the client drops the repeat by its id.
+
 - When `more` is true, the client asks again from `position`.
 - When `resync` is true, `N` is too far back to replay (more than 5,000
   positions). The client refetches what it shows, then follows from
@@ -164,6 +229,28 @@ starts where that ends:
 The live side keeps no history. It keeps a short window of recent durable
 frames, so a ticket that starts a little behind the newest frame catches up
 without a gap.
+
+## What `api` keeps for the live side
+
+The live side reads no database, so two things a connection would say are
+said to `api` instead. Both posts are a session's writes like any other:
+they carry its request token and spend its write allowance.
+
+**Presence.** A connection counts as online while it holds a ticket that
+works. The client names its connection with `connection=<id>` (a UUID it
+chose, or the one its first answer gave in `connection`) each time it asks
+for a ticket or resumes, so the same connection keeps counting. An id that
+is another account's counts for nothing. The answer's `online`
+lists the accounts online now in the caller's workspaces, and after that
+`presence` frames say who came and went. `POST /api/v2/live/leave` with
+`{"connection": "<id>"}` says the page closed. A connection that vanishes
+without saying so stops counting when its last ticket has run out, and a
+sweep (every two minutes) tells its workspaces it went offline.
+
+**Typing.** `POST /api/v2/live/typing` with `{"conversationId": "<id>"}`
+says the caller is typing. Everyone else who may see the conversation gets
+a `typing` frame that holds for six seconds. A conversation the caller
+can't see is `404 not_found`, as one that doesn't exist is, and tells nobody.
 
 ## Publishing
 

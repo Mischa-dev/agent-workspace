@@ -216,12 +216,10 @@ agent-workspace-server::integration	cluster::api_only_instance_runs_no_jobs	4.3
 agent-workspace-server::integration	cluster::document_update_reaches_watchers_only	7.3
 agent-workspace-server::integration	cluster::draining_instance_moves_its_sockets	5.2
 agent-workspace-server::integration	cluster::fenced_write_fails_with_a_stale_token	3.1
-agent-workspace-server::integration	cluster::follow_catches_up_then_goes_live_without_gaps	3.2
 agent-workspace-server::integration	cluster::lease_moves_after_holder_stops	3.5
 agent-workspace-server::integration	cluster::limits_survive_a_restart	4.4
 agent-workspace-server::integration	cluster::login_limit_holds_across_instances	3.0
 agent-workspace-server::integration	cluster::message_sent_on_one_instance_reaches_a_browser_on_the_other	2.7
-agent-workspace-server::integration	cluster::one_stream_walks_several_workspaces_and_the_direct_scope	2.6
 agent-workspace-server::integration	cluster::positions_follow_commit_order	3.1
 agent-workspace-server::integration	cluster::presence_follows_connections_across_instances	2.7
 agent-workspace-server::integration	cluster::private_conversation_events_stay_private_on_both	4.4
@@ -329,7 +327,6 @@ agent-workspace-server::integration	log_side_effects::a_batch_whose_side_effects
 agent-workspace-server::integration	m0_database::walking_skeleton_schema_enforces_core_invariants	6.7
 agent-workspace-server::integration	m1_api_policy_database::durable_m0_routes_require_a_session_and_exact_project_membership	12.6
 agent-workspace-server::integration	m1_http_projects::authenticated_project_lifecycle_is_scoped_csrf_safe_and_idempotent	23.0
-agent-workspace-server::integration	m1_realtime_websocket::websocket_upgrade_delivery_isolation_logout_revocation_and_lag_resync	16.9
 agent-workspace-server::integration	m1_recovery_provider_sessions::startup_recovery_idles_the_provider_session_after_interrupting_its_run	17.6
 agent-workspace-server::integration	m2_actor_realtime_convergence::two_actors_converge_privately_across_http_realtime_and_revocation	18.2
 agent-workspace-server::integration	m2_concurrent_commands::concurrent_thread_create_is_linearizable_and_exactly_once	17.4

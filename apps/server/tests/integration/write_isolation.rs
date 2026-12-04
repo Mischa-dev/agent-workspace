@@ -92,6 +92,7 @@ const WRITE_ROUTES: &[&str] = &[
     "POST /api/public/v1/{tool}",
     "POST /api/v2/ops/{name}",
     "POST /api/v2/w/{workspace}/ops/{name}",
+    "POST /api/v2/live/typing",
     "POST /api/v1/account/api-tokens",
     "POST /api/v1/account/api-tokens/{credential_id}/revoke",
     "PATCH /api/v1/account/connected-apps/{id}",
@@ -205,6 +206,12 @@ const CAPABILITY: &str = "the secret token in the request is the permission; it 
 
 /// Mutating routes this suite deliberately doesn't call, and why.
 const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
+    (
+        "POST /api/v2/live/leave",
+        "names no workspace's row: it ends one of the caller's own live connections, found by \
+         its id and the caller's account together, so another account's id ends nothing; \
+         covered in cluster::presence_follows_connections_across_instances",
+    ),
     (
         "POST /api/v1/setup",
         "first run (H1.14): only while nobody has an account, with the server's setup code; \
@@ -3816,6 +3823,17 @@ fn http_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> 
             )],
             last: false,
         },
+        // Typing is told only to who may see the conversation, by someone
+        // who may.
+        body_case(
+            "POST /api/v2/live/typing",
+            &[],
+            json!({"conversationId": a.channel}),
+            vec![
+                json!({"conversationId": b.channel}),
+                json!({"conversationId": b.dm}),
+            ],
+        ),
         // Account
         body_case(
             "POST /api/v1/account/api-tokens",

@@ -379,10 +379,6 @@ fn live_router(state: AppState) -> axum::Router {
         .merge(health::router(HealthState {
             pool: state.pool.clone(),
         }))
-        .route(
-            "/api/v1/realtime",
-            axum::routing::get(crate::realtime::websocket),
-        )
         .merge(crate::realtime::contract::live::router())
         .with_state(state)
         .layer(axum::middleware::from_fn(crate::tenancy::scope_requests))

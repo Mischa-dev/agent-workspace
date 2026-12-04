@@ -9,7 +9,25 @@ const inSpace = (key: QueryKey, spaceId: string) => key[0] === 'project' && key[
 const listsConversations = (key: QueryKey) => key[0] === 'project' && typeof key[2] === 'string' && LISTS.has(key[2])
 
 /**
- * What a connection may hear changed (protocol 2's `access` frame): someone
+ * What one ticket lets a connection hear that the one before didn't, and
+ * what it no longer does.
+ */
+export function accessBetween(before: AccessSets, now: AccessSets): { added: AccessSets; removed: AccessSets } {
+  const beyond = (ids: string[], other: string[]) => {
+    const known = new Set(other)
+    return ids.filter((id) => !known.has(id))
+  }
+  const sets = (from: AccessSets, other: AccessSets): AccessSets => ({
+    workspaces: beyond(from.workspaces, other.workspaces),
+    spaces: beyond(from.spaces, other.spaces),
+    conversations: beyond(from.conversations, other.conversations),
+  })
+  return { added: sets(now, before), removed: sets(before, now) }
+}
+
+/**
+ * What a connection may hear changed (its new ticket names other things
+ * than its last): someone
  * joined or left a space, a private conversation or a workspace. What was
  * lost leaves the cache at once, so nothing it said stays on screen (an open
  * page asks again and is told no); the

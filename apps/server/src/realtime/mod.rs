@@ -1,12 +1,14 @@
-//! Live updates (K5 3.4). `hub` is the in-process fan-out to browsers'
-//! sockets; `wake` is the one listening connection that says when to look;
-//! `tail` follows the event log on every instance and feeds the hub (K5.5);
-//! `ephemeral` carries what is never stored between instances.
+//! Live updates (K5 3.4). Browsers connect the live contract's way
+//! (`contract`, `docs/contracts/live.md`): a signed ticket from `api`, one
+//! socket on the live side. `hub` is this instance's live side and what a
+//! resume reads from the log; `wake` is the one listening connection that
+//! says when to look; `tail` follows the event log on every instance and
+//! feeds the hub (K5.5); `ephemeral` carries what is never stored between
+//! instances; `presence` is who holds a ticket that works.
 
 pub mod contract;
 pub mod documents;
 pub mod ephemeral;
-pub mod follow;
 mod frame;
 mod hub;
 pub mod log_moved;

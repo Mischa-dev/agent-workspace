@@ -29,7 +29,7 @@ async function received(recorder: Recorder, type: string, count: number) {
     .toBeGreaterThanOrEqual(count)
 }
 
-/** Every recorded frame is a socket marker or a protocol 2 frame the client reads, events carrying an envelope. */
+/** Every recorded frame is a marker or a frame the client reads, events carrying an envelope. */
 function expectReadable(recorder: Recorder) {
   for (const frame of recorder.frames()) {
     if ((frame as { $?: string }).$) continue

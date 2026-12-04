@@ -107,8 +107,10 @@ Settings › General shows the running commit under "Server version".
 
 Restart the service after editing.
 
-- **Secrets keyring (W1).** Two-factor, AI provider keys, push and webhook
-  secrets all need it. Create it with the new release, as the service user,
+- **Secrets keyring (W1).** Live updates in the browser (their tickets are
+  signed with it), two-factor, AI provider keys, push and webhook secrets
+  all need it, and `preflight` fails without one. Create it with the new
+  release, as the service user,
   outside any Git work tree (etckeeper's `/etc` counts):
   `sudo /opt/agent-workspace/current/bin/agent-workspace-service-command secret-key-init --path <path>`,
   then set `AGENT_WORKSPACE_SECRETS_KEY_PATH=<path>`. Back the keyring up

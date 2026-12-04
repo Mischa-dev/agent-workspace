@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { RealtimeProvider } from './RealtimeProvider'
+import { stubLive } from './live/liveStub'
 import { useConversationRealtime, useOptionalRealtime } from './realtimeContext'
 
 const projectId = '019fb600-0000-7000-8000-000000000001'
@@ -19,7 +20,7 @@ class WebSocketStub extends EventTarget {
   static instances: WebSocketStub[] = []
   readyState = WebSocketStub.CONNECTING
   close = vi.fn()
-  // The page sends `hello`, watches and typing frames (W1.6).
+  // The page sends `hello`, new tickets and cursors.
   send = vi.fn()
 
   constructor(public readonly url: string) {
@@ -53,6 +54,12 @@ function Probe() {
 
 const connectionRendered = vi.fn()
 
+/** The page's socket, once its ticket came back. */
+async function opened() {
+  await waitFor(() => expect(WebSocketStub.instances).toHaveLength(1))
+  return WebSocketStub.instances[0]
+}
+
 /** Reads only the connection, as the shell's "Reconnecting" banner does. */
 function ConnectionProbe() {
   connectionRendered()
@@ -62,6 +69,9 @@ function ConnectionProbe() {
 describe('authenticated realtime provider', () => {
   beforeEach(() => {
     WebSocketStub.instances = []
+    // `stubLive` answers the connection's ticket; this file's own socket
+    // stub then takes the socket's place.
+    stubLive()
     vi.stubGlobal('WebSocket', WebSocketStub)
   })
 
@@ -85,8 +95,7 @@ describe('authenticated realtime provider', () => {
         </RealtimeProvider>
       </QueryClientProvider>,
     )
-    expect(WebSocketStub.instances).toHaveLength(1)
-    const socket = WebSocketStub.instances[0]
+    const socket = await opened()
     const event = {
       eventId,
       eventCursor: 1,
@@ -163,7 +172,7 @@ describe('authenticated realtime provider', () => {
         </RealtimeProvider>
       </QueryClientProvider>,
     )
-    WebSocketStub.instances[0].message({
+    ;(await opened()).message({
       eventId,
       eventCursor: 4,
       version: 1,
@@ -196,7 +205,7 @@ describe('authenticated realtime provider', () => {
         </RealtimeProvider>
       </QueryClientProvider>,
     )
-    const socket = WebSocketStub.instances[0]
+    const socket = await opened()
     socket.message({
       event_id: eventId,
       project_id: projectId,
@@ -231,7 +240,7 @@ describe('authenticated realtime provider', () => {
         </RealtimeProvider>
       </QueryClientProvider>,
     )
-    const socket = WebSocketStub.instances[0]
+    const socket = await opened()
     const rendersBefore = connectionRendered.mock.calls.length
     for (let index = 0; index < 100; index += 1) {
       act(() => {
@@ -263,7 +272,7 @@ describe('authenticated realtime provider', () => {
         </RealtimeProvider>
       </QueryClientProvider>,
     )
-    const socket = WebSocketStub.instances[0]
+    const socket = await opened()
     socket.message({
       event_id: eventId,
       project_id: projectId,
@@ -302,7 +311,7 @@ describe('authenticated realtime provider', () => {
         </RealtimeProvider>
       </QueryClientProvider>,
     )
-    const socket = WebSocketStub.instances[0]
+    const socket = await opened()
     socket.message({
       event_id: eventId,
       project_id: projectId,
@@ -372,7 +381,7 @@ describe('authenticated realtime provider', () => {
         </RealtimeProvider>
       </QueryClientProvider>,
     )
-    const socket = WebSocketStub.instances[0]
+    const socket = await opened()
     socket.message({
       event_id: eventId,
       project_id: projectId,
@@ -412,7 +421,7 @@ describe('authenticated realtime provider', () => {
         </RealtimeProvider>
       </QueryClientProvider>,
     )
-    const socket = WebSocketStub.instances[0]
+    const socket = await opened()
     socket.message({
       event_id: eventId,
       project_id: projectId,

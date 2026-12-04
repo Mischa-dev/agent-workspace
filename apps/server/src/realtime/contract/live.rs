@@ -33,7 +33,14 @@ use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use super::ticket::{self, Audience, KeyringKeys, PublicKeys, Ticket};
-use crate::AppState;
+use crate::{
+    AppState,
+    realtime::{
+        documents::DocumentRef,
+        ephemeral::EphemeralFrame,
+        wire::{self, MAX_AWARENESS_BYTES},
+    },
+};
 
 /// Durable frames the router keeps for connections that start a little
 /// behind.
@@ -42,8 +49,11 @@ const WINDOW: usize = 2_048;
 const HELLO_WAIT: Duration = Duration::from_secs(5);
 /// How long a connection told its ticket is stale has to send a new one.
 pub const STALE_GRACE: Duration = Duration::from_secs(15);
-/// The largest frame a client sends (a `hello` or `ticket` carries one).
-const MAX_CLIENT_FRAME_BYTES: usize = 64 * 1024;
+/// A connection's cursors closer together than this are dropped.
+const CURSOR_EVERY: Duration = Duration::from_millis(50);
+/// The largest frame a client sends: a `hello` or `ticket` carries a
+/// ticket, with a little JSON around it.
+const MAX_CLIENT_FRAME_BYTES: usize = super::ticket::MAX_TICKET_BYTES + 1024;
 /// A publish older than this is refused (replays).
 const PUBLISH_MAX_AGE_SECONDS: i64 = 60;
 /// The header a publish's signature comes in.
@@ -136,7 +146,13 @@ enum Delivery {
     Item(Arc<Publish>),
     /// This instance is stopping: reconnect elsewhere.
     Drain,
+    /// This instance's feed skipped ahead: resume through `api`.
+    Skipped,
 }
+
+/// The router's start after a skip whose end it wasn't told: it vouches
+/// for nothing until the next event says where the feed is.
+const UNKNOWN: i64 = i64::MAX - 1;
 
 /// The in-process live role's routing: every connection hears every
 /// delivery and keeps those for its audiences.
@@ -145,7 +161,8 @@ pub struct LiveRouter {
     sender: broadcast::Sender<Delivery>,
     recent: Arc<Mutex<Window>>,
     /// The position this router has every durable frame after (until the
-    /// next is published); `i64::MAX` until it knows.
+    /// next is published); `i64::MAX` until it knows, and [`UNKNOWN`]
+    /// after its feed skipped ahead to it knows not where.
     start: Arc<AtomicI64>,
     /// Fed by publishes from the database side (an outside publisher, with
     /// `AGENT_WORKSPACE_LIVE_URL`), not by this instance's own tail.
@@ -165,11 +182,33 @@ impl LiveRouter {
         }
     }
 
-    /// This instance's feed starts after `position` (its tail's start).
+    /// This instance's feed starts after `position` (its tail's start, or
+    /// the first event after a skip of unknown length).
     pub fn begin(&self, position: i64) {
-        let _ = self
-            .start
-            .compare_exchange(i64::MAX, position, Ordering::SeqCst, Ordering::SeqCst);
+        for unset in [i64::MAX, UNKNOWN] {
+            let _ =
+                self.start
+                    .compare_exchange(unset, position, Ordering::SeqCst, Ordering::SeqCst);
+        }
+    }
+
+    /// This instance's feed skipped ahead, to `position` when it says: the
+    /// frames in between never come, so every connection here resumes
+    /// through `api`, and the window starts again.
+    pub fn skipped(&self, position: Option<i64>) {
+        if self.external {
+            return;
+        }
+        {
+            let mut recent = self
+                .recent
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            recent.clear();
+            self.start
+                .store(position.unwrap_or(UNKNOWN), Ordering::SeqCst);
+        }
+        let _ = self.sender.send(Delivery::Skipped);
     }
 
     /// Whether frames come from publishes rather than this instance.
@@ -233,6 +272,16 @@ impl LiveRouter {
         }
     }
 
+    /// What this router sends its connections from now on, one item a call.
+    #[cfg(test)]
+    pub(crate) fn watch(&self) -> impl FnMut() -> Option<Publish> {
+        let mut receiver = self.sender.subscribe();
+        move || match receiver.try_recv() {
+            Ok(Delivery::Item(item)) => Some(item.as_ref().clone()),
+            _ => None,
+        }
+    }
+
     /// Every connection is told to reconnect elsewhere; none opens.
     pub fn drain(&self) {
         self.draining.store(true, Ordering::SeqCst);
@@ -246,8 +295,8 @@ impl LiveRouter {
             .recent
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if from < self.start.load(Ordering::SeqCst) && self.start.load(Ordering::SeqCst) != i64::MAX
-        {
+        let start = self.start.load(Ordering::SeqCst);
+        if from < start && start != i64::MAX {
             return None;
         }
         Some(
@@ -281,7 +330,7 @@ pub async fn socket(State(state): State<AppState>, upgrade: WebSocketUpgrade) ->
             let keys = KeyringKeys(&state.config);
             crate::tenancy::system(
                 "realtime.connections",
-                serve(socket, &router, receiver, &keys, &state.pool),
+                serve(socket, &router, receiver, &keys, &state),
             )
             .await;
         })
@@ -320,6 +369,31 @@ fn ticket_in(text: &str, kind: &str) -> Option<String> {
         .flatten()
 }
 
+/// A client's cursor frame: the document and the state to relay, when the
+/// state is small enough.
+fn cursor_in(text: &str) -> Option<(DocumentRef, serde_json::Value)> {
+    let mut value: serde_json::Value = serde_json::from_str(text).ok()?;
+    if value.get("type")?.as_str()? != "awareness" {
+        return None;
+    }
+    let document = serde_json::from_value(value.get("document")?.clone()).ok()?;
+    let cursor = value.get_mut("state")?.take();
+    (cursor.to_string().len() <= MAX_AWARENESS_BYTES).then_some((document, cursor))
+}
+
+/// Sends a connection's own signal to everyone it is for: over the bus
+/// between this server's instances, or straight to this router when its
+/// frames come from publishes (the one live service there is).
+async fn relay(state: &AppState, router: &LiveRouter, frame: EphemeralFrame) {
+    if router.external() {
+        for item in super::publish::of_ephemeral(&frame) {
+            router.publish(item);
+        }
+    } else {
+        crate::realtime::ephemeral::publish(state, frame).await;
+    }
+}
+
 /// Whether a ticket's session is still signed in.
 async fn session_open(pool: &sqlx::PgPool, session: Uuid) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar::<_, bool>(
@@ -335,8 +409,13 @@ async fn serve(
     router: &LiveRouter,
     mut receiver: broadcast::Receiver<Delivery>,
     keys: &(dyn PublicKeys + Sync),
-    pool: &sqlx::PgPool,
+    state: &AppState,
 ) {
+    let pool = &state.pool;
+    // What this connection is called in the cursors it sends, so its own
+    // page can tell them from everyone else's.
+    let connection = Uuid::now_v7();
+    let mut last_cursor: Option<tokio::time::Instant> = None;
     let now = || chrono::Utc::now().timestamp();
     let hello = match tokio::time::timeout(HELLO_WAIT, socket.recv()).await {
         Ok(Some(Ok(Message::Text(text)))) => ticket_in(&text, "hello"),
@@ -375,9 +454,7 @@ async fn serve(
     // What it missed between its ticket and now, from the window, and any
     // change to its access since the ticket was cut.
     let Some(missed) = router.after(last.min(ticket.head)) else {
-        let frame =
-            json!({"type": "resync", "reason": "resume_through_api", "position": last.to_string()});
-        let _ = send(&mut socket, frame.to_string()).await;
+        let _ = send(&mut socket, wire::resync("resume_through_api", last)).await;
         close(&mut socket, CLOSE_RESTART, "resume_through_api").await;
         return;
     };
@@ -420,8 +497,7 @@ async fn serve(
             }
         }
     }
-    let ready = json!({"type": "ready", "contract": "live.1", "position": last.to_string()});
-    if !send(&mut socket, ready.to_string()).await {
+    if !send(&mut socket, wire::ready(last, connection)).await {
         return;
     }
     if stale_at.is_some() {
@@ -438,6 +514,24 @@ async fn serve(
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Text(text))) => {
                     let Some(token) = ticket_in(&text, "ticket") else {
+                        // A cursor in a document whose room the ticket
+                        // names, relayed to that room as it is. Nothing is
+                        // read to decide it, and none goes out while the
+                        // ticket is stale.
+                        if stale_until.is_none()
+                            && let Some((document, cursor)) = cursor_in(&text)
+                            && ticket.audiences.contains(&Audience::Document(document))
+                            && last_cursor.is_none_or(|at| at.elapsed() >= CURSOR_EVERY)
+                        {
+                            last_cursor = Some(tokio::time::Instant::now());
+                            relay(state, router, EphemeralFrame::Awareness {
+                                document,
+                                connection,
+                                account: ticket.account,
+                                state: cursor,
+                            })
+                            .await;
+                        }
                         continue;
                     };
                     match ticket::verify(&token, keys, now()) {
@@ -446,10 +540,14 @@ async fn serve(
                         // one cut between two changes) still verifies but
                         // may name what this account can no longer see. The
                         // client is told it is still stale, to ask again.
+                        // The same goes, stale or not, for a ticket cut
+                        // before the one in force: taking it back would
+                        // undo what the newer one took away.
                         Some(fresh)
                             if fresh.account == ticket.account
                                 && fresh.session == ticket.session
-                                && stale_at.is_some_and(|at| fresh.head < at) =>
+                                && (fresh.head < ticket.head
+                                    || stale_at.is_some_and(|at| fresh.head < at)) =>
                         {
                             if !send(&mut socket, json!({"type": "ticket.stale"}).to_string()).await {
                                 return;
@@ -526,15 +624,18 @@ async fn serve(
                         }
                     }
                 },
+                Ok(Delivery::Skipped) => {
+                    let _ = send(&mut socket, wire::resync("resume_through_api", last)).await;
+                    close(&mut socket, CLOSE_RESTART, "resume_through_api").await;
+                    return;
+                }
                 Ok(Delivery::Drain) => {
-                    let frame = json!({"type": "reconnect", "afterMs": 1_000, "reason": "server_draining"});
-                    let _ = send(&mut socket, frame.to_string()).await;
+                    let _ = send(&mut socket, wire::reconnect(1_000, "server_draining")).await;
                     close(&mut socket, CLOSE_RESTART, "server_draining").await;
                     return;
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    let frame = json!({"type": "resync", "reason": "too_far_behind", "position": last.to_string()});
-                    let _ = send(&mut socket, frame.to_string()).await;
+                    let _ = send(&mut socket, wire::resync("too_far_behind", last)).await;
                     close(&mut socket, CLOSE_RESTART, "too_far_behind").await;
                     return;
                 }
@@ -651,6 +752,57 @@ mod tests {
         assert_eq!(kept.len(), 2);
         assert_eq!(kept[1].as_ref(), &logged);
         assert!(router.after(8).expect("window").is_empty());
+    }
+
+    #[test]
+    fn the_client_frames_in_the_shared_fixture_are_read() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/realtime_wire_v2.json"
+        ))
+        .expect("fixture");
+        let frames = fixture["client"].as_array().expect("client frames");
+        let of = |kind: &str| {
+            frames
+                .iter()
+                .find(|frame| frame["type"] == kind)
+                .unwrap_or_else(|| panic!("no {kind} frame"))
+                .to_string()
+        };
+        assert!(ticket_in(&of("hello"), "hello").is_some());
+        assert!(ticket_in(&of("ticket"), "ticket").is_some());
+        assert!(ticket_in(&of("hello"), "ticket").is_none());
+        let (document, cursor) = cursor_in(&of("awareness")).expect("a cursor");
+        assert_eq!(
+            document.kind,
+            crate::realtime::documents::DocumentKind::Whiteboard
+        );
+        assert!(cursor.is_object());
+        // One too large to relay is dropped.
+        let large = json!({
+            "type": "awareness",
+            "document": {"kind": "page", "id": Uuid::now_v7()},
+            "state": {"text": "x".repeat(MAX_AWARENESS_BYTES)},
+        });
+        assert!(cursor_in(&large.to_string()).is_none());
+    }
+
+    #[test]
+    fn a_skip_ends_what_the_window_vouches_for() {
+        let router = LiveRouter::new(8, false);
+        router.begin(0);
+        router.publish(frame(1));
+        // Skipped to a known position: nothing before it, everything after.
+        router.skipped(Some(40));
+        assert!(router.after(1).is_none());
+        assert_eq!(router.after(40).map(|items| items.len()), Some(0));
+        // Skipped to nobody knows where: nothing, until the next event.
+        router.skipped(None);
+        assert!(router.after(40).is_none());
+        assert!(router.after(1_000_000).is_none());
+        router.begin(59);
+        router.publish(frame(60));
+        assert!(router.after(58).is_none());
+        assert_eq!(router.after(59).map(|items| items.len()), Some(1));
     }
 
     #[test]

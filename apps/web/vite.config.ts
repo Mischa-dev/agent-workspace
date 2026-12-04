@@ -171,7 +171,9 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     proxy: {
-      '/api': {
+      '/api': apiTarget,
+      // The live connection (docs/contracts/live.md).
+      '/live': {
         target: apiTarget,
         ws: true,
       },

@@ -8,9 +8,9 @@ import { parseFrames, replay, type Seed } from './replay'
 
 // W1.7: every recorded stream under fixtures/ (from e2e/live-streams.spec.ts,
 // re-recorded with RECORD_FRAMES=1) replays through the real live connection
-// with its seed, and meets its expectations file. All are protocol 2's
-// (W1.6): the first four were recorded again on it when protocol 1's path
-// went (W1.6b) and meet the expectations they met on protocol 1.
+// with its seed, and meets its expectations file. The first four are
+// recorded from the real server; `resume` and `resync` are written by hand,
+// since a test can't make the server fall behind.
 
 type Count = number | { min: number }
 type Expectations = {
@@ -24,6 +24,8 @@ type Expectations = {
   untouched?: string[]
   /** Frames the client sends (protocol 2), each matched on the fields given. */
   sent?: Array<Record<string, unknown>>
+  /** What the connection asks `api` (a ticket, a resume), each matched on the fields given. */
+  asked?: Array<Record<string, unknown>>
 }
 
 const frames = import.meta.glob<string>('./fixtures/*.jsonl', { eager: true, import: 'default', query: '?raw' })
@@ -45,8 +47,8 @@ describe('recorded event streams', () => {
   })
 
   it.each(fixtures.map((fixture) => [fixture.name, fixture] as const))('%s: every frame is one the client reads and handles', (_, fixture) => {
-    for (const frame of fixture.frames) {
-      if ('$' in frame) continue
+    const recorded = fixture.frames.flatMap((frame) => ('$' in frame ? (frame.$ === 'resume' ? (frame.events as Array<Record<string, unknown>>) : []) : [frame]))
+    for (const frame of recorded) {
       const wire = parseServerFrame(frame)
       expect(wire, JSON.stringify(frame)).not.toBeNull()
       expect(wire?.type, JSON.stringify(frame)).not.toBe('other')
@@ -67,6 +69,7 @@ describe('recorded event streams', () => {
       for (const name of fixture.expect.stale ?? []) expect(run.invalidated, `${name} stale`).toContain(name)
       for (const name of fixture.expect.untouched ?? []) expect(run.invalidated, `${name} untouched`).not.toContain(name)
       for (const frame of fixture.expect.sent ?? []) expect(run.sent).toContainEqual(expect.objectContaining(frame))
+      for (const call of fixture.expect.asked ?? []) expect(run.asked).toContainEqual(expect.objectContaining(call))
     },
     10_000,
   )

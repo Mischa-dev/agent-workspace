@@ -11,8 +11,9 @@ export type DocumentFrame =
   | { type: 'awareness'; connection: string; accountId: string; state: unknown }
 
 /**
- * What the page sends over the live connection (protocol 2). On a server
- * without it these send nothing that matters: it ignores them.
+ * What the page says while it is live: typing goes to the server, the
+ * documents on screen are named in the connection's ticket, and cursors go
+ * over the connection itself.
  */
 export type LiveControls = {
   /** Say the signed-in person is typing in a conversation; sent at most every 3 s. */

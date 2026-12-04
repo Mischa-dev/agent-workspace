@@ -1,5 +1,5 @@
 {
-  "about": "Protocol 2: the server fell behind and says resync, the connection comes back from its last position, and the server can't replay that far: everything open refetches once more, cached lists only go stale.",
+  "about": "The live side fell behind and says resync, the connection comes back asking from its last position, and that is too far back to replay: everything open refetches once more, cached lists only go stale.",
   "fetched": {
     "channel timeline": {
       "min": 1
@@ -23,11 +23,10 @@
       "min": 1
     }
   },
-  "sent": [
+  "asked": [
     {
-      "type": "hello",
-      "protocol": 2,
-      "resumeFrom": "41"
+      "call": "resume",
+      "after": "41"
     }
   ]
 }

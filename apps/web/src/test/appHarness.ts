@@ -5,6 +5,7 @@ import type {
   OrganizationSummary,
   SessionResponse,
 } from '../auth/session'
+import { answerLive } from '../realtime/live/liveStub'
 import { permissionsOf } from './permissions'
 
 export const organization: OrganizationSummary = {
@@ -172,7 +173,7 @@ export class WebSocketStub extends EventTarget {
   static instances: WebSocketStub[] = []
   readyState = WebSocketStub.CONNECTING
   close = vi.fn()
-  // The page sends `hello`, watches and typing frames (W1.6).
+  // The page sends `hello`, new tickets and cursors.
   send = vi.fn()
 
   constructor(public readonly url: string) {
@@ -208,6 +209,9 @@ export function installStandardApi(
       if (path.endsWith('/api/v1/auth/session')) {
         return jsonResponse(currentSession)
       }
+      // The live connection's ticket (and what it asks after).
+      const live = answerLive(input, init)
+      if (live) return live
       if (path.endsWith('/api/v1/auth/login')) {
         currentSession = authenticatedSession
         return jsonResponse(currentSession)

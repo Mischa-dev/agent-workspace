@@ -131,12 +131,56 @@ impl Instance {
         }
     }
 
-    /// A browser's realtime socket on this instance, past `ready` (protocol
-    /// 2, the only one since K5.15; no resume).
+    /// A browser's live connection on this instance, past `ready`: a
+    /// ticket from this instance's `api`, then its live side.
     pub(crate) async fn socket(&self, browser: &Browser) -> Socket {
-        use futures_util::StreamExt;
+        self.socket_with(browser, "ticket").await.0
+    }
+
+    /// A live connection opened with the ticket `GET /api/v2/live/<call>`
+    /// answers (`ticket`, `ticket?documents=…`, `resume?after=…`), past
+    /// `ready`; with that answer and the `ready` frame.
+    pub(crate) async fn socket_with(
+        &self,
+        browser: &Browser,
+        call: &str,
+    ) -> (Socket, Value, Value) {
+        let answer = self.live(browser, call).await;
+        let ticket = answer["ticket"].as_str().expect("a ticket").to_owned();
+        let (socket, ready) = self.open_live(&ticket).await;
+        (socket, answer, ready)
+    }
+
+    /// `GET /api/v2/live/<call>` as the browser: a ticket or a resume.
+    pub(crate) async fn live(&self, browser: &Browser, call: &str) -> Value {
+        let (status, body) = self
+            .send(browser.request("GET", &format!("/api/v2/live/{call}"), None, Value::Null))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    /// A connection to this instance's live side, having said `hello` with
+    /// `ticket` and heard `ready`.
+    pub(crate) async fn open_live(&self, ticket: &str) -> (Socket, Value) {
+        use futures_util::{SinkExt, StreamExt};
         use tokio_tungstenite::tungstenite::Message;
-        let mut socket = self.socket_v2(browser, None).await;
+        let url = format!(
+            "{}/live/v1/socket",
+            self.base.replacen("http://", "ws://", 1)
+        );
+        let mut socket = tokio_tungstenite::connect_async(url)
+            .await
+            .expect("socket")
+            .0;
+        socket
+            .send(Message::Text(
+                serde_json::json!({"type": "hello", "ticket": ticket})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .expect("hello");
         loop {
             let frame = tokio::time::timeout(std::time::Duration::from_secs(5), socket.next())
                 .await
@@ -144,53 +188,44 @@ impl Instance {
                 .expect("open socket")
                 .expect("valid frame");
             if let Message::Text(text) = frame {
-                let frame: serde_json::Value = serde_json::from_str(&text).expect("frame");
+                let frame: Value = serde_json::from_str(&text).expect("frame");
+                assert_ne!(frame["type"], "resync", "{frame}");
                 if frame["type"] == "ready" {
-                    return socket;
+                    return (socket, frame);
                 }
             }
         }
     }
 
-    /// A browser's protocol 2 socket on this instance (K5.9), having said
-    /// `hello` with where it would resume from.
-    pub(crate) async fn socket_v2(&self, browser: &Browser, resume_from: Option<i64>) -> Socket {
-        use futures_util::SinkExt;
-        use tokio_tungstenite::tungstenite::{
-            Message,
-            client::IntoClientRequest,
-            http::{
-                HeaderValue,
-                header::{COOKIE, ORIGIN},
-            },
-        };
-        let url = format!(
-            "{}/api/v1/realtime?v=2",
-            self.base.replacen("http://", "ws://", 1)
-        );
-        let mut request = url.into_client_request().expect("socket request");
-        request
-            .headers_mut()
-            .insert(ORIGIN, HeaderValue::from_static("http://127.0.0.1:3100"));
-        request.headers_mut().insert(
-            COOKIE,
-            HeaderValue::from_str(&browser.cookie).expect("cookie"),
-        );
-        let mut socket = tokio_tungstenite::connect_async(request)
-            .await
-            .expect("socket")
-            .0;
-        let hello = serde_json::json!({
-            "type": "hello",
-            "protocol": 2,
-            "resumeFrom": resume_from.map(|position| position.to_string()),
-            "client": "test",
-        });
+    /// What a client does once told its ticket is stale: it asks `api` what
+    /// it missed after `after` (which cuts a ticket from what it may see
+    /// now), sends that ticket on the open connection and hears it
+    /// accepted. Answers what the resume said.
+    pub(crate) async fn renew(&self, browser: &Browser, socket: &mut Socket, after: &str) -> Value {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message;
+        let resumed = self.live(browser, &format!("resume?after={after}")).await;
         socket
-            .send(Message::Text(hello.to_string().into()))
+            .send(Message::Text(
+                serde_json::json!({"type": "ticket", "ticket": resumed["ticket"]})
+                    .to_string()
+                    .into(),
+            ))
             .await
-            .expect("hello");
-        socket
+            .expect("send the new ticket");
+        loop {
+            let frame = tokio::time::timeout(std::time::Duration::from_secs(5), socket.next())
+                .await
+                .expect("ticket.accepted deadline")
+                .expect("open socket")
+                .expect("valid frame");
+            if let Message::Text(text) = frame {
+                let frame: Value = serde_json::from_str(&text).expect("frame");
+                if frame["type"] == "ticket.accepted" {
+                    return resumed;
+                }
+            }
+        }
     }
 
     /// What drains this instance before it stops (K5.7).
