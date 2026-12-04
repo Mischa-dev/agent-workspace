@@ -153,48 +153,10 @@ macro_rules! row_for_key {
     };
 }
 
-/// What is kept under a request id when a call arrives with it.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct Kept<Answer> {
-    pub(crate) same_request: bool,
-    pub(crate) answer: Option<Answer>,
-    /// Unanswered for longer than any command runs.
-    pub(crate) stalled: bool,
-    pub(crate) lapsed: bool,
-}
-
-/// What a call that arrives with a request id may do.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Standing<Answer> {
-    /// Nothing is kept for the id: the call runs.
-    Free,
-    /// The first call with the id finished: this one gets its answer.
-    Answered(Answer),
-    /// The first call may still be running.
-    Running,
-    /// The first call stopped midway, with its write made or not.
-    OutcomeUnknown,
-    /// The id was used for a different request.
-    Mismatch,
-}
-
 /// The one rule for a retried call, which `reserve` and `finished` both
-/// follow and `idempotency/model.rs` checks in every order of steps. An
-/// unanswered id never becomes free before it lapses: a call that stopped
-/// between its command's commit and its answer may have made its write.
-pub(crate) fn standing<Answer>(kept: Option<Kept<Answer>>) -> Standing<Answer> {
-    let Some(kept) = kept.filter(|kept| !kept.lapsed) else {
-        return Standing::Free;
-    };
-    if !kept.same_request {
-        return Standing::Mismatch;
-    }
-    match kept.answer {
-        Some(answer) => Standing::Answered(answer),
-        None if kept.stalled => Standing::OutcomeUnknown,
-        None => Standing::Running,
-    }
-}
+/// follow, lives in the kernel crate (`crates/kernel/src/receipts.rs`) with
+/// the model that checks it in every order of steps.
+pub(crate) use agent_workspace_kernel::receipts::{Kept, Standing, standing};
 
 pub fn resource_bound_scope(
     namespace: &str,
@@ -396,9 +358,6 @@ fn validate_scope(scope: &str) -> Result<(), AppError> {
         Err(AppError::Internal("invalid idempotency scope"))
     }
 }
-
-#[cfg(test)]
-mod model;
 
 #[cfg(test)]
 mod tests {

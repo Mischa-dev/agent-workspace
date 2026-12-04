@@ -24,3 +24,6 @@ playwright-report/
 test-results/
 apps/web/e2e-output/
 .agent-workspace-secrets/
+
+# Mutation testing reports (tools/ci/mutants.sh)
+mutants.out*/

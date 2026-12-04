@@ -9,24 +9,7 @@ pub enum ActorKind {
     System,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MembershipRole {
-    Owner,
-    Admin,
-    Member,
-    Viewer,
-    Worker,
-}
-
-impl MembershipRole {
-    pub const ALL: [Self; 5] = [
-        Self::Owner,
-        Self::Admin,
-        Self::Member,
-        Self::Viewer,
-        Self::Worker,
-    ];
-}
+pub use agent_workspace_kernel::roles::{MembershipRole, RoleGrant, UnknownRole};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {
@@ -212,92 +195,6 @@ impl Action {
 pub use crate::access::catalogue::{
     Level, PERMISSIONS, Permission, PermissionInfo, PermissionScope, PermissionSet,
 };
-
-/// The role a membership holds: its built-in role (which every check that
-/// reads the plain role sees) and the permissions it grants, which a custom
-/// role narrows from its base.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct RoleGrant {
-    role: MembershipRole,
-    permissions: PermissionSet,
-}
-
-/// A stored role the server doesn't know.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct UnknownRole;
-
-impl RoleGrant {
-    pub fn built_in(role: MembershipRole) -> Self {
-        Self {
-            role,
-            permissions: PermissionSet::built_in(role),
-        }
-    }
-
-    /// A membership as stored: its `role`, and the custom role's permissions
-    /// when it holds one (`workspace_role_permissions(role_id)`). A custom
-    /// role never holds more than its base, whatever was stored.
-    pub fn stored<S: AsRef<str>>(role: &str, custom: Option<&[S]>) -> Result<Self, UnknownRole> {
-        let role = MembershipRole::parse(role).ok_or(UnknownRole)?;
-        let base = PermissionSet::built_in(role);
-        Ok(Self {
-            role,
-            permissions: match custom {
-                None => base,
-                // Owners always hold everything.
-                Some(_) if role == MembershipRole::Owner => base,
-                Some(keys) => PermissionSet::from_keys(keys)
-                    .union(PermissionSet::required())
-                    .implied()
-                    .intersect(base),
-            },
-        })
-    }
-
-    pub const fn role(self) -> MembershipRole {
-        self.role
-    }
-
-    pub const fn permissions(self) -> PermissionSet {
-        self.permissions
-    }
-
-    /// The grant with what the account's groups are given in the same
-    /// space added (K1.27). A worker's membership takes nothing from them:
-    /// it acts only through its run.
-    pub fn with_groups(self, groups: PermissionSet) -> Self {
-        if self.role == MembershipRole::Worker {
-            return self;
-        }
-        Self {
-            role: self.role,
-            permissions: self.permissions.union(groups),
-        }
-    }
-}
-
-impl MembershipRole {
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "owner" => Some(Self::Owner),
-            "admin" => Some(Self::Admin),
-            "member" => Some(Self::Member),
-            "viewer" => Some(Self::Viewer),
-            "worker" => Some(Self::Worker),
-            _ => None,
-        }
-    }
-
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Owner => "owner",
-            Self::Admin => "admin",
-            Self::Member => "member",
-            Self::Viewer => "viewer",
-            Self::Worker => "worker",
-        }
-    }
-}
 
 tokio::task_local! {
     static AGENT_LIMITS: AgentLimits;

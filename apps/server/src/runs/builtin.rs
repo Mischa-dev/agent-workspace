@@ -9,7 +9,6 @@ use serde_json::Value;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
-use super::state::RunState;
 use crate::{domain::RunState as BuiltinState, error::AppError};
 
 /// What the record of a new built-in run says.
@@ -175,7 +174,7 @@ pub async fn moved(
     run_id: Uuid,
     moved: Moved<'_>,
 ) -> Result<(), AppError> {
-    let state = RunState::from_legacy(moved.state, moved.failure_reason);
+    let state = super::state::from_legacy(moved.state, moved.failure_reason);
     let status_line =
         (moved.state == BuiltinState::Recovering).then_some("Recovering after a restart");
     let failure_reason = moved

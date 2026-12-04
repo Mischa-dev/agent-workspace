@@ -5,19 +5,18 @@
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use agent_workspace_kernel::holding::{Sources, narrowed, permissions};
+
 use super::{Caller, Holding, Reach, Scope, Tier};
 use crate::{
     error::AppError,
-    policy::{MembershipRole, Permission, PermissionSet, RoleGrant},
+    policy::{MembershipRole, PermissionSet, RoleGrant},
 };
 
 /// What a run delegates to its agent in the run's space when the agent
 /// holds only a worker membership there (the built-in host's agents, A1.16):
 /// seeing the space, reporting on the run and asking people through it.
-pub const RUN_DELEGATION: PermissionSet = PermissionSet::EMPTY
-    .with(Permission::ProjectsView)
-    .with(Permission::RunsReport)
-    .with(Permission::RequestsRaise);
+pub use agent_workspace_kernel::holding::RUN_DELEGATION;
 
 #[derive(sqlx::FromRow)]
 struct RoleRow {
@@ -88,21 +87,21 @@ pub async fn load_direct(
     let Some((workspace_id, keys)) = row else {
         return Ok(None);
     };
-    let mut permissions = PermissionSet::from_keys(&keys);
-    if let Some(limits) = &caller.limits {
+    let limit = match &caller.limits {
         // A kept DM follows its workspace's limit; a personal one what the
         // limit allows in any workspace.
         // A kept DM in a workspace the limit doesn't reach isn't reached.
-        let limit = match limits.organizations.get(&workspace_id) {
+        Some(limits) => Some(match limits.organizations.get(&workspace_id) {
             Some(limit) => *limit,
             None if workspace_id == crate::spaces::DIRECT => limits
                 .organizations
                 .values()
                 .fold(PermissionSet::EMPTY, |all, limit| all.union(*limit)),
             None => return Ok(None),
-        };
-        permissions = permissions.intersect(limit);
-    }
+        }),
+        None => None,
+    };
+    let mut requester_holds = None;
     if let Some(requester) = caller.requested_by
         && requester != caller.account_id
     {
@@ -116,13 +115,13 @@ pub async fn load_direct(
         if let Some(theirs) = theirs
             && within_requester_held(connection, caller.account_id, workspace_id).await?
         {
-            permissions = permissions.intersect(PermissionSet::from_keys(&theirs));
+            requester_holds = Some(PermissionSet::from_keys(&theirs));
         }
     }
     Ok(Some(Holding {
         scope: Scope::Workspace(workspace_id),
         workspace_id,
-        permissions,
+        permissions: narrowed(PermissionSet::from_keys(&keys), limit, requester_holds),
         tier: Tier::Member,
         modules: None,
         delegated: caller.limits.is_some(),
@@ -291,59 +290,60 @@ async fn load_with(
         }
     }
     let grant = RoleGrant::stored(&row.role, row.role_permissions.as_deref())?;
-    // A worker membership holds nothing of its own: it acts only within
-    // what a run delegates (the role's tier, not the account's kind).
-    let mut permissions = if grant.role() == MembershipRole::Worker {
-        if caller.for_run && matches!(scope, Scope::Space(_)) {
-            RUN_DELEGATION
-        } else {
-            PermissionSet::EMPTY
-        }
-    } else {
-        grant.permissions()
-    };
-    // K1.27: and whatever the roles given to their groups in this space
-    // allow.
+    // K1.27: whatever the roles given to their groups in this space allow.
+    // (A worker membership takes nothing from them; the kernel leaves them
+    // out, and there is no need to read them.)
+    let mut groups = PermissionSet::EMPTY;
     if let Scope::Space(space) = scope
         && grant.role() != MembershipRole::Worker
     {
         for keys in group_grants(connection, caller.account_id, space).await? {
-            permissions = permissions.union(PermissionSet::from_keys(&keys));
+            groups = groups.union(PermissionSet::from_keys(&keys));
         }
     }
     // A credential confined to one space acts at workspace level only
-    // within what it holds in that space, and never with a permission that
-    // reaches the whole workspace (members, roles, new spaces).
-    if let (Scope::Workspace(_), Reach::Space(confined)) = (scope, caller.reach()) {
-        let in_space = Box::pin(load(connection, caller, Scope::Space(confined), lock))
-            .await?
-            .map_or(PermissionSet::EMPTY, |holding| holding.permissions);
-        permissions = permissions
-            .intersect(in_space)
-            .intersect(PermissionSet::all().without_all(PermissionSet::workspace_only()));
-    }
-    let delegated = caller.limits.is_some();
-    if let Some(limits) = &caller.limits {
-        let limit = match scope {
+    // within what it holds in that space.
+    let confined_to = match (scope, caller.reach()) {
+        (Scope::Workspace(_), Reach::Space(confined)) => Some(
+            Box::pin(load(connection, caller, Scope::Space(confined), lock))
+                .await?
+                .map_or(PermissionSet::EMPTY, |holding| holding.permissions),
+        ),
+        _ => None,
+    };
+    let limit = caller.limits.as_ref().map(|limits| {
+        match scope {
             Scope::Space(space) => limits.projects.get(&space),
             Scope::Workspace(workspace) => limits.organizations.get(&workspace),
         }
         .copied()
-        .unwrap_or(PermissionSet::EMPTY);
-        permissions = permissions.intersect(limit);
-    }
+        .unwrap_or(PermissionSet::EMPTY)
+    });
     // K1 §3.5 step 7: a role held to its requester acts, on someone's
     // request, only within what that account holds here too.
+    let mut requester_holds = None;
     if row.act_within_requester
         && let Some(requester) = caller.requested_by
         && requester != caller.account_id
     {
         let as_requester = Caller::person(requester, caller.kind);
-        let theirs = Box::pin(load_with(connection, &as_requester, scope, lock, archived))
-            .await?
-            .map_or(PermissionSet::EMPTY, |holding| holding.permissions);
-        permissions = permissions.intersect(theirs);
+        requester_holds = Some(
+            Box::pin(load_with(connection, &as_requester, scope, lock, archived))
+                .await?
+                .map_or(PermissionSet::EMPTY, |holding| holding.permissions),
+        );
     }
+    // The one rule for putting these together is the kernel's, where it is
+    // proved that nothing after the role and the groups adds a permission.
+    let permissions = permissions(Sources {
+        role: grant,
+        for_run_here: caller.for_run && matches!(scope, Scope::Space(_)),
+        groups,
+        confined_to,
+        limit,
+        requester: requester_holds,
+    });
+    let delegated = caller.limits.is_some();
     let modules = match scope {
         Scope::Space(space) => {
             crate::modules::state::for_project(connection, space, caller.account_id).await?

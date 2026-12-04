@@ -1,6 +1,6 @@
 ---
 name: request-receipts
-description: Use when changing how a retried call is answered in Agent Workspace's server, such as apps/server/src/idempotency.rs, the request-id steps in apps/server/src/ops/dispatch.rs, an operation's IDEMPOTENCY or OWN_TRANSACTION, or a command that commits and then does more work.
+description: Use when changing how a retried call is answered in Agent Workspace's server, such as apps/server/src/idempotency.rs, crates/kernel/src/receipts.rs, the request-id steps in apps/server/src/ops/dispatch.rs, an operation's IDEMPOTENCY or OWN_TRANSACTION, or a command that commits and then does more work.
 ---
 
 # Check a change to request ids against every order of steps
@@ -10,24 +10,24 @@ however it is retried, its write is made once. A break means a second page,
 a second message or a second charge, and it only shows when a server stops
 or an answer is lost at the wrong moment, which tests rarely reach.
 
-`apps/server/src/idempotency/model.rs` checks that promise in every order
+`crates/kernel/src/receipts/model.rs` checks that promise in every order
 of steps: three calls with the same id, a server that may stop between any
 two steps, and time passing. It is not a test of cases someone thought of.
 
 ## Run it
 
 ```bash
-cargo test -p agent-workspace-server --lib idempotency::model
+cargo test -p agent-workspace-kernel receipts::
 ```
 
-A few seconds once the crate is built. No database. CI runs it with the
+A few seconds: the kernel crate builds without the server. No database. CI runs it with the
 other Rust tests.
 
 ## What it covers
 
 | In the model | In the code |
 | --- | --- |
-| The decision when a call arrives | `idempotency::standing`, the real function, called by `reserve` and `finished` |
+| The decision when a call arrives | `receipts::standing` in the kernel crate, the real function, called by `idempotency::reserve` and `finished` (and proved for every row in `crates/kernel/src/proofs.rs`) |
 | "reserves the id and commits" | `idempotency::reserve_apart`, then the commit, in `ops/dispatch.rs::dispatch` (`apart`) |
 | "reserves, writes and keeps its answer in one transaction" | `idempotency::reserve` on `call.tx()`, `O::run`, `idempotency::complete`, one commit |
 | "the command commits its write" | `O::run` of an `OWN_TRANSACTION` operation (every `tool_op!`) |
