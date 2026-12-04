@@ -52,10 +52,7 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::{net::TcpListener, time::timeout};
-use tokio_tungstenite::{
-    connect_async,
-    tungstenite::{Message as ClientMessage, client::IntoClientRequest, http::HeaderValue},
-};
+use tokio_tungstenite::{connect_async, tungstenite::Message as ClientMessage};
 use tower::ServiceExt;
 
 use super::{
@@ -259,11 +256,6 @@ const HTTP_EXCLUSIONS: &[(&str, &str)] = &[
         "/api/v1/host/commands/{command_id}",
         "one of a host's own commands (A1.12), by the host's key; another host's command \
          is not found; covered in a1_host_protocol",
-    ),
-    (
-        "/api/v1/realtime",
-        "WebSocket upgrade; covered by the realtime part of the fixture test, which \
-         subscribes as A and checks no B event arrives",
     ),
     (
         "/api/v1/shared/{token}",
@@ -4013,21 +4005,29 @@ async fn check_realtime(
             .expect("serve");
     });
 
-    let mut request = format!("ws://{address}/api/v1/realtime?v=2")
-        .into_client_request()
-        .expect("WebSocket request");
-    request
-        .headers_mut()
-        .insert("origin", HeaderValue::from_static(ORIGIN));
-    request.headers_mut().insert(
-        "cookie",
-        HeaderValue::from_str(&a.browser.cookie).expect("cookie header"),
-    );
-    let (mut socket, _) = connect_async(request).await.expect("A's WebSocket");
-    // Protocol 2: `hello`, then everything after `ready` is live.
+    // A's browser asks `api` for a ticket and opens the live connection
+    // with it.
+    let issued: Value = agent_workspace_tls::http_client_builder()
+        .build()
+        .expect("http client")
+        .get(format!("http://{address}/api/v2/live/ticket"))
+        .header("cookie", &a.browser.cookie)
+        .send()
+        .await
+        .expect("A's ticket")
+        .json()
+        .await
+        .expect("ticket answer");
+    let (mut socket, _) = connect_async(format!("ws://{address}/live/v1/socket"))
+        .await
+        .expect("A's WebSocket");
     futures_util::SinkExt::send(
         &mut socket,
-        ClientMessage::Text(r#"{"type":"hello"}"#.into()),
+        ClientMessage::Text(
+            json!({"type": "hello", "ticket": issued["ticket"]})
+                .to_string()
+                .into(),
+        ),
     )
     .await
     .expect("hello");

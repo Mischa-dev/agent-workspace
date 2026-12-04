@@ -5,10 +5,10 @@
 //! `from` and is heard everywhere once it commits, the sender included.
 //!
 //! Nothing correct depends on a frame arriving: a lost delta is refetched
-//! with its message, a lost revocation still closes the socket at the next
-//! revalidation (15 s), a lost invalidation lets a cache run out (10 s).
-//! With LISTEN off frames reach only this instance's sockets until the live
-//! contract carries them (K5.19).
+//! with its message, a lost revocation still closes the connection when its
+//! ticket runs out (the next is refused), a lost invalidation lets a cache
+//! run out (10 s). With an outside live service the frames are published
+//! to it as well (`contract::publish::send_ephemeral`).
 
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -38,7 +38,7 @@ pub enum CacheName {
 #[serde(rename_all = "camelCase", tag = "frame")]
 pub enum EphemeralFrame {
     /// Streamed agent text (`message.delta`), for the conversation's
-    /// sockets. `payload` is the frame's payload as protocol 1 sends it.
+    /// sockets. `payload` is the delta as the run's host sent it.
     StreamDelta {
         space: Uuid,
         conversation: Option<Uuid>,
@@ -141,6 +141,14 @@ pub async fn revoke_session(state: &AppState, session: Uuid) {
 
 /// Streams agent text to the conversation's sockets on every instance.
 pub async fn stream_delta(state: &AppState, event: RealtimeEvent) {
+    if !super::hub::ephemeral_event_is_valid(&event) {
+        tracing::warn!(
+            event_id = %event.event_id,
+            event_kind = event.kind,
+            "dropped invalid ephemeral realtime event"
+        );
+        return;
+    }
     let route = match delta_route(state, &event).await {
         Ok(route) => route,
         Err(error) => {
@@ -235,31 +243,15 @@ pub fn receive(hub: &RealtimeHub, payload: &str) {
 fn route(hub: &RealtimeHub, frame: &EphemeralFrame) {
     hub.contract()
         .publish_local(super::contract::publish::of_ephemeral(frame));
-    match frame {
-        EphemeralFrame::StreamDelta {
-            space,
-            conversation,
-            payload,
-            ..
-        } => hub.publish(RealtimeEvent {
-            event_id: Uuid::now_v7(),
-            kind: "message.delta",
-            project_id: *space,
-            conversation_id: *conversation,
-            payload: payload.clone(),
-        }),
-        EphemeralFrame::SessionRevoked { session } => hub.revoke_session(*session),
-        EphemeralFrame::Invalidate {
-            cache: CacheName::Modules,
-            workspace,
-        } => match workspace {
+    if let EphemeralFrame::Invalidate {
+        cache: CacheName::Modules,
+        workspace,
+    } = frame
+    {
+        match workspace {
             Some(workspace) => crate::modules::gate::forget(*workspace),
             None => crate::modules::gate::forget_all(),
-        },
-        EphemeralFrame::Presence { .. }
-        | EphemeralFrame::Typing { .. }
-        | EphemeralFrame::Awareness { .. }
-        | EphemeralFrame::DocumentUpdate { .. } => hub.live(frame.clone()),
+        }
     }
 }
 
@@ -387,19 +379,25 @@ mod tests {
     #[test]
     fn a_hub_skips_its_own_frames() {
         let hub = RealtimeHub::new(8);
-        let mut revoked = hub.subscribe_session_revocations();
+        let mut heard = hub.contract().watch();
         let session = Uuid::now_v7();
         let own = packed(
             Some(hub.origin()),
             vec![EphemeralFrame::SessionRevoked { session }],
         );
         receive(&hub, &own[0]);
-        assert!(revoked.try_recv().is_err());
+        assert!(heard().is_none());
         let other = packed(
             Some(Uuid::now_v7()),
             vec![EphemeralFrame::SessionRevoked { session }],
         );
         receive(&hub, &other[0]);
-        assert_eq!(revoked.try_recv().ok(), Some(session));
+        assert_eq!(
+            heard(),
+            Some(crate::realtime::contract::Publish::Revoke {
+                session,
+                position: None
+            })
+        );
     }
 }

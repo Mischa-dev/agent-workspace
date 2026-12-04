@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import { parseRealtimeEnvelope } from '../realtimeModel'
-import { after, hello, parseServerFrame } from './protocol'
+import { after, awarenessFrame, hello, parseServerFrame, ticketFrame, type DocumentRef } from './protocol'
 
-// The server's example of every protocol 2 frame (K5.9), which its own tests
-// parse too: a frame the server sends that the web can't read fails here.
+// The server's example of every frame on the live connection, which its own
+// tests parse too: a frame the server sends that the web can't read fails here.
 const fixtures = import.meta.glob<{ client: Array<Record<string, unknown>>; server: unknown[] }>(
   '../../../../server/tests/fixtures/realtime_wire_v2.json',
   { eager: true, import: 'default' },
@@ -22,12 +22,16 @@ describe('protocol 2 frames', () => {
     }
   })
 
-  it('sends hello as the server reads it', () => {
-    expect(JSON.parse(hello('18342'))).toEqual(wire.client.find((frame) => frame.type === 'hello'))
-    expect(JSON.parse(hello(null))).toEqual({ type: 'hello', protocol: 2, client: 'web' })
+  it('sends what the server reads', () => {
+    const example = (type: string) => wire.client.find((frame) => frame.type === type) as Record<string, unknown>
+    expect(JSON.parse(hello(example('hello').ticket as string))).toEqual(example('hello'))
+    expect(JSON.parse(ticketFrame(example('ticket').ticket as string))).toEqual(example('ticket'))
+    const cursor = example('awareness')
+    expect(JSON.parse(awarenessFrame(cursor.document as DocumentRef, cursor.state))).toEqual(cursor)
+    expect(wire.client.map((frame) => frame.type).sort()).toEqual(['awareness', 'hello', 'ticket'])
   })
 
-  it('leaves protocol 1 envelopes to the old reader', () => {
+  it('reads nothing that is not a frame', () => {
     expect(parseServerFrame({ type: 'message.created', event_id: 'x' })).toBeNull()
     expect(parseServerFrame({ type: 'event', position: 'not a number', event: {} })).toBeNull()
   })

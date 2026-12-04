@@ -37,6 +37,11 @@ pub enum MutationAction {
     /// the server's own live key; they reach only the audiences the
     /// database side named, and no session or workspace sends them.
     LivePublishSignature,
+    /// A signed-in account's own live signals (the live contract's `api`
+    /// side): that it is typing in a conversation it can see, checked by
+    /// the one gate, or that its page closed. Nothing is stored but its
+    /// own presence row.
+    LiveSignal,
     /// The tick (K5.18): an outside timer with the operator's token runs
     /// one round of the server's own due work.
     OperatorWorkToken,
@@ -698,6 +703,8 @@ pub const MUTATING_ENTRY_POINTS: &[MutatingEntryPoint] = &[
         "/api/v1/incoming-hooks/{hook_id}",
         IncomingHookSignature
     ),
+    boundary_route!("api", Post, "/api/v2/live/leave", LiveSignal),
+    boundary_route!("api", Post, "/api/v2/live/typing", LiveSignal),
     boundary_route!(
         "realtime/contract/live",
         Post,

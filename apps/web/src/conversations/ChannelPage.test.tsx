@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { App } from '../app/App'
+import { answerLive } from '../realtime/live/liveStub'
 
 const projectId = '019fb600-0000-7000-8000-000000000001'
 const channelId = '019fb600-0000-7000-8000-000000000002'
@@ -408,6 +409,8 @@ describe('M2 Channel workspace', () => {
       'fetch',
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input)
+        const live = answerLive(input, init)
+        if (live) return live
         if (path.endsWith('/api/v1/auth/session')) {
           return response({
             authenticated: true,
@@ -485,6 +488,7 @@ describe('M2 Channel workspace', () => {
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: 'General' })).toBeVisible()
+    await waitFor(() => expect(WebSocketStub.instances).toHaveLength(1))
     WebSocketStub.instances[0].message({
       event_id: '019fb600-0000-7000-8000-000000000008',
       event_cursor: 8,

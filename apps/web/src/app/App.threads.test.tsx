@@ -83,7 +83,8 @@ describe('App Thread access and capabilities', () => {
     fetchMock.mockImplementation((input, init) => {
       if (
         expired &&
-        String(input).includes(`/conversations/${threadId}/timeline`)
+        (String(input).includes(`/conversations/${threadId}/timeline`) ||
+          String(input).includes('/api/v2/live/'))
       ) {
         return jsonResponse(
           {
@@ -105,9 +106,17 @@ describe('App Thread access and capabilities', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'M0 walking skeleton' }),
     ).toBeVisible()
-    expect(WebSocketStub.instances).toHaveLength(1)
+    await waitFor(() => expect(WebSocketStub.instances).toHaveLength(1))
     expired = true
-    WebSocketStub.instances[0].dispatchEvent(new Event('close'))
+    // The session ended elsewhere: the live side closes the connection
+    // over its ticket, and asking for the next one is refused.
+    const socket = WebSocketStub.instances[0]
+    socket.dispatchEvent(
+      new MessageEvent('message', {
+        data: JSON.stringify({ type: 'ready', contract: 'live.1', position: '1', connection: null }),
+      }),
+    )
+    socket.dispatchEvent(new CloseEvent('close', { code: 4401 }))
 
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible()
     expect(
@@ -172,7 +181,7 @@ describe('App Thread access and capabilities', () => {
     expect(screen.queryByRole('radio', { name: 'Run an agent' })).not.toBeInTheDocument()
     // Realtime is authenticated at the browser-session boundary, not scoped
     // to a resource that a mismatched response could cause us to subscribe to.
-    expect(WebSocketStub.instances).toHaveLength(1)
+    await waitFor(() => expect(WebSocketStub.instances).toHaveLength(1))
     expect(
       fetchMock.mock.calls.some(
         ([path]) =>
@@ -271,6 +280,7 @@ describe('App Thread access and capabilities', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'M0 walking skeleton' }),
     ).toBeVisible()
+    await waitFor(() => expect(WebSocketStub.instances).toHaveLength(1))
     WebSocketStub.instances[0].dispatchEvent(
       new MessageEvent('message', {
         data: JSON.stringify({

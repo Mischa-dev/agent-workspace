@@ -6,7 +6,7 @@ Over plain HTTP it serves `localhost` only: any other address must be
 
 1. Point a name at the machine and put a TLS proxy in front of port 3100:
    Caddy, nginx, Traefik, a tunnel, or your load balancer. The proxy must
-   pass WebSocket upgrades through (live updates use `/api/v1/realtime`)
+   pass WebSocket upgrades through (live updates use `/live/v1/socket`)
    and allow request bodies as large as your biggest upload.
 2. Set `AW_PUBLIC_ORIGIN=https://<your name>` in `deploy/container/.env`
    (it becomes `AGENT_WORKSPACE_PUBLIC_ORIGIN`), and restart:

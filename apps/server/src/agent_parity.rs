@@ -523,6 +523,16 @@ mod tests {
         ),
         (
             Post,
+            "/api/v2/live/leave",
+            Plumbing("an open page saying it closed, for presence"),
+        ),
+        (
+            Post,
+            "/api/v2/live/typing",
+            Plumbing("an open page saying its person is typing"),
+        ),
+        (
+            Post,
             "/live/v1/publish",
             Plumbing("the server's own signed publishes to a separate live service"),
         ),

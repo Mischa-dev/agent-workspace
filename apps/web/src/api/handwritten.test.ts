@@ -11,8 +11,11 @@ import { describe, expect, it } from 'vitest'
 
 const SRC = join(process.cwd(), 'src')
 const LIST = join(SRC, 'api/legacy-allowlist.json')
-// The request function itself and the generated client are the plumbing.
-const PLUMBING = new Set(['api/client.ts', 'api/generated/client.ts'])
+// The request function itself and the generated client are the plumbing;
+// so are the live connection's own calls (a ticket every few minutes, what
+// it missed, typing, leaving: docs/contracts/live.md), which are the
+// connection and not operations.
+const PLUMBING = new Set(['api/client.ts', 'api/generated/client.ts', 'realtime/live/api.ts'])
 const CALL = /\brequestJson\s*(?:<|\()/g
 
 function files(folder: string): string[] {

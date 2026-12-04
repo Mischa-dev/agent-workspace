@@ -31,7 +31,6 @@ pub fn router() -> Router<AppState> {
             post(http::start_agent_run),
         )
         .route("/api/v1/agent-runs/{id}/retry", post(http::retry_agent_run))
-        .route("/api/v1/realtime", get(crate::realtime::websocket))
         // The live contract (K5.19): tickets and resume on `api`, the
         // connection and publishes on `live`.
         .route(
@@ -45,6 +44,14 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/v2/live/key",
             get(crate::realtime::contract::http::key),
+        )
+        .route(
+            "/api/v2/live/leave",
+            post(crate::realtime::contract::http::leave),
+        )
+        .route(
+            "/api/v2/live/typing",
+            post(crate::realtime::contract::http::typing),
         )
         .merge(crate::realtime::contract::live::router())
 }

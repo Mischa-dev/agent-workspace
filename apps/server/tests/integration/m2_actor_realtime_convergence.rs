@@ -6,7 +6,7 @@ use agent_workspace_server::{
 };
 use futures_util::StreamExt;
 use http::{
-    HeaderValue, StatusCode,
+    StatusCode,
     header::{COOKIE, ORIGIN},
 };
 use serde_json::{Value, json};
@@ -19,7 +19,7 @@ use tokio::{
 };
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async,
-    tungstenite::{Error as WebSocketError, Message, client::IntoClientRequest},
+    tungstenite::{Error as WebSocketError, Message},
 };
 use uuid::Uuid;
 
@@ -87,14 +87,17 @@ async fn two_actors_converge_privately_across_http_realtime_and_revocation() {
             .expect("serve loopback application");
     });
     let (stop_log, log) = crate::support::live::follow_log(&pool, &realtime, None).await;
+    // What setting the fixture up staged (each membership says its account's
+    // access changed) is in the log before any ticket is cut, so no
+    // connection starts with a ticket already stale.
+    logged(&pool).await;
 
     let base_url = format!("http://{address}");
-    let websocket_url = format!("ws://{address}/api/v1/realtime?v=2");
     let client = agent_workspace_tls::http_client_builder()
         .build()
         .expect("http client");
-    let mut actor_a_socket = connect(&websocket_url, &fixture.actor_a).await;
-    let mut actor_b_socket = connect(&websocket_url, &fixture.actor_b).await;
+    let mut actor_a_socket = connect(&client, &base_url, &fixture.actor_a).await;
+    let mut actor_b_socket = connect(&client, &base_url, &fixture.actor_b).await;
 
     let actor_a_seen = mark_seen(
         &client,
@@ -239,7 +242,7 @@ async fn two_actors_converge_privately_across_http_realtime_and_revocation() {
     );
     wait_until_published(&pool, missed_event_id).await;
 
-    let mut reconnected_actor_a = connect(&websocket_url, &fixture.actor_a).await;
+    let mut reconnected_actor_a = connect(&client, &base_url, &fixture.actor_a).await;
     assert_no_delivery(
         &mut reconnected_actor_a,
         "an already-published event after reconnect",
@@ -336,6 +339,7 @@ async fn two_actors_converge_privately_across_http_realtime_and_revocation() {
     .execute(&pool)
     .await
     .expect("disable Actor B membership");
+    renew(&client, &base_url, &fixture.actor_b, &mut actor_b_socket).await;
     let (_, post_revocation_event_id) = append_message_with_notice(
         &pool,
         fixture.shared_project_id,
@@ -349,7 +353,7 @@ async fn two_actors_converge_privately_across_http_realtime_and_revocation() {
         actor_a_after_revocation["event_id"],
         post_revocation_event_id.to_string()
     );
-    assert_closed_or_suppressed(&mut actor_b_socket, "disabled membership").await;
+    assert_no_delivery(&mut actor_b_socket, "disabled membership").await;
     let revoked_timeline = client
         .get(format!(
             "{base_url}/api/v1/conversations/{}/timeline",
@@ -370,7 +374,8 @@ async fn two_actors_converge_privately_across_http_realtime_and_revocation() {
     .execute(&pool)
     .await
     .expect("re-enable Actor B membership");
-    let mut resumed_actor_b = connect(&websocket_url, &fixture.actor_b).await;
+    logged(&pool).await;
+    let mut resumed_actor_b = connect(&client, &base_url, &fixture.actor_b).await;
     let resumed_timeline = timeline(
         &client,
         &base_url,
@@ -422,6 +427,7 @@ async fn two_actors_converge_privately_across_http_realtime_and_revocation() {
     .execute(&pool)
     .await
     .expect("disable Actor B Organization membership");
+    renew(&client, &base_url, &fixture.actor_b, &mut resumed_actor_b).await;
     let (_, organization_revoked_event_id) = append_message_with_notice(
         &pool,
         fixture.shared_project_id,
@@ -596,40 +602,83 @@ fn sidebar_thread(sidebar: &Value, conversation_id: Uuid) -> &Value {
         .expect("Thread in selected Channel sidebar")
 }
 
-async fn connect(websocket_url: &str, actor: &ActorSession) -> TestSocket {
-    use futures_util::SinkExt;
-    let mut request = websocket_url
-        .into_client_request()
-        .expect("construct WebSocket request");
-    request
-        .headers_mut()
-        .insert(ORIGIN, HeaderValue::from_static(ALLOWED_ORIGIN));
-    request.headers_mut().insert(
-        COOKIE,
-        HeaderValue::from_str(&actor.cookie_header()).expect("valid synthetic Cookie"),
-    );
-    let (mut socket, response) = connect_async(request)
+/// A ticket for the live side, as the actor's browser asks for one.
+async fn ticket(client: &reqwest::Client, base_url: &str, actor: &ActorSession) -> String {
+    let response = client
+        .get(format!("{base_url}/api/v2/live/ticket"))
+        .header(COOKIE, actor.cookie_header())
+        .send()
         .await
-        .expect("authenticated WebSocket upgrade");
+        .expect("ask for a live ticket");
+    let status = response.status();
+    let body: Value = serde_json::from_slice(&response.bytes().await.expect("ticket body"))
+        .expect("ticket JSON response");
+    assert_eq!(status, StatusCode::OK, "ticket response: {body}");
+    body["ticket"].as_str().expect("a ticket").to_owned()
+}
+
+/// Opens a live connection the way a browser does: a ticket from `api`,
+/// then `hello` with it on the live socket, which answers `ready`.
+async fn connect(client: &reqwest::Client, base_url: &str, actor: &ActorSession) -> TestSocket {
+    use futures_util::SinkExt;
+    let ticket = ticket(client, base_url, actor).await;
+    let url = format!(
+        "{}/live/v1/socket",
+        base_url.replacen("http://", "ws://", 1)
+    );
+    let (mut socket, response) = connect_async(url).await.expect("live socket upgrade");
     assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
-    // Protocol 2 starts with `hello`; the server answers `ready`.
     socket
-        .send(Message::Text(r#"{"type":"hello"}"#.into()))
+        .send(Message::Text(
+            json!({"type": "hello", "ticket": ticket})
+                .to_string()
+                .into(),
+        ))
         .await
         .expect("hello");
+    heard(&mut socket, "ready").await;
+    socket
+}
+
+/// Waits for a frame of this type, passing everything else by.
+async fn heard(socket: &mut TestSocket, kind: &str) -> Value {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        let frame = timeout(Duration::from_secs(3), socket.next())
+        let frame = tokio::time::timeout_at(deadline, socket.next())
             .await
-            .expect("ready deadline")
+            .unwrap_or_else(|_| panic!("no {kind} frame in time"))
             .expect("open WebSocket stream")
             .expect("valid WebSocket message");
         if let Message::Text(text) = frame {
             let frame: Value = serde_json::from_str(text.as_str()).expect("frame");
-            if frame["type"] == "ready" {
-                return socket;
+            if frame["type"] == kind {
+                return frame;
             }
         }
     }
+}
+
+/// What a browser does when its access changed: it is told its ticket is
+/// stale, asks `api` for a new one (cut from what it may see now) and
+/// sends it on the open connection.
+async fn renew(
+    client: &reqwest::Client,
+    base_url: &str,
+    actor: &ActorSession,
+    socket: &mut TestSocket,
+) {
+    use futures_util::SinkExt;
+    heard(socket, "ticket.stale").await;
+    let ticket = ticket(client, base_url, actor).await;
+    socket
+        .send(Message::Text(
+            json!({"type": "ticket", "ticket": ticket})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .expect("send the new ticket");
+    heard(socket, "ticket.accepted").await;
 }
 
 /// What a socket said next, passing presence, typing and access frames by.
@@ -674,16 +723,6 @@ async fn assert_no_delivery(socket: &mut TestSocket, description: &str) {
     }
 }
 
-async fn assert_closed_or_suppressed(socket: &mut TestSocket, description: &str) {
-    match next(socket, Duration::from_millis(500)).await {
-        Next::Quiet | Next::Other(None | Some(Ok(Message::Close(_)))) => {}
-        Next::Other(Some(Err(
-            WebSocketError::ConnectionClosed | WebSocketError::AlreadyClosed,
-        ))) => {}
-        other => panic!("revoked {description} still received realtime data: {other:?}"),
-    }
-}
-
 async fn assert_socket_closed(socket: &mut TestSocket, description: &str) {
     match next(socket, Duration::from_secs(2)).await {
         Next::Other(None | Some(Ok(Message::Close(_)))) => {}
@@ -692,6 +731,21 @@ async fn assert_socket_closed(socket: &mut TestSocket, description: &str) {
         ))) => {}
         other => panic!("{description} did not close the WebSocket: {other:?}"),
     }
+}
+
+/// Waits until everything staged is in the log.
+async fn logged(pool: &PgPool) {
+    timeout(Duration::from_secs(5), async {
+        while sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM event_staging)")
+            .fetch_one(pool)
+            .await
+            .expect("read staging")
+        {
+            sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("staged events reach the log");
 }
 
 async fn wait_until_published(pool: &PgPool, event_id: Uuid) {

@@ -34,7 +34,7 @@ describe('service worker', () => {
 
   it('never answers API, sign-in, OAuth or other server requests', () => {
     expect(handles(`${origin}/api/v1/direct/overview`)).toBe(false)
-    expect(handles(`${origin}/api/v1/realtime`)).toBe(false)
+    expect(handles(`${origin}/api/v2/live/ticket`)).toBe(false)
     expect(handles(`${origin}/api/v1/auth/login`, { method: 'POST' })).toBe(false)
     expect(handles(`${origin}/api/v1/auth/workos/start`, { mode: 'navigate' })).toBe(false)
     expect(handles(`${origin}/auth/workos/callback?code=abc`, { mode: 'navigate' })).toBe(false)

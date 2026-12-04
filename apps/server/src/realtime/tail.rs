@@ -41,8 +41,9 @@ pub const JUMP_AFTER: i64 = 10_000;
 #[derive(Clone, Debug)]
 pub enum Tailed {
     Event(Arc<LoggedEvent>),
-    /// The tail skipped ahead: refetch rather than wait for a replay.
-    Resync,
+    /// The tail skipped ahead to this position: what lies between is read
+    /// from the log, never from here.
+    Resync(i64),
 }
 
 /// When the tail last reached the head, for readiness (K5.7). It starts at
@@ -133,9 +134,9 @@ pub async fn run(
     }
 }
 
-/// Hands what the tail reads to this instance's sockets until shutdown. A
-/// skip ahead, or falling behind the tail's own channel, closes every
-/// socket to refetch, as a lagging socket does.
+/// Hands what the tail reads to this instance's connections until
+/// shutdown. After a skip ahead, or falling behind the tail's own channel,
+/// every connection here resumes through `api`, as a lagging one does.
 pub async fn feed(
     hub: super::RealtimeHub,
     mut events: broadcast::Receiver<Tailed>,
@@ -145,10 +146,10 @@ pub async fn feed(
         tokio::select! {
             received = events.recv() => match received {
                 Ok(Tailed::Event(event)) => hub.deliver_logged(&event),
-                Ok(Tailed::Resync) => hub.resync(),
+                Ok(Tailed::Resync(position)) => hub.resync(Some(position)),
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "socket feed fell behind the tail; resync");
-                    hub.resync();
+                    hub.resync(None);
                 }
                 Err(broadcast::error::RecvError::Closed) => return,
             },
@@ -176,7 +177,7 @@ async fn step(
             behind = head - position,
             "event tail fell behind; jumping to the head"
         );
-        let _ = sender.send(Tailed::Resync);
+        let _ = sender.send(Tailed::Resync(head));
         *after = head;
         progress.caught_up();
         crate::metrics::tail_moved(head, 0, 0);

@@ -2,27 +2,11 @@
   "client": [
     {
       "type": "hello",
-      "protocol": 2,
-      "resumeFrom": "18342",
-      "client": "web"
+      "ticket": "eyJ2IjoyfQ.c2lnbmF0dXJl.c2lnbmF0dXJl"
     },
     {
-      "type": "watch",
-      "document": {
-        "kind": "page",
-        "id": "0193a1f0-0000-7000-8000-000000000007"
-      }
-    },
-    {
-      "type": "unwatch",
-      "document": {
-        "kind": "page",
-        "id": "0193a1f0-0000-7000-8000-000000000007"
-      }
-    },
-    {
-      "type": "typing",
-      "conversationId": "0193a0aa-0000-7000-8000-000000000003"
+      "type": "ticket",
+      "ticket": "eyJ2IjoyfQ.c2lnbmF0dXJl.c2lnbmF0dXJl"
     },
     {
       "type": "awareness",
@@ -41,10 +25,9 @@
   "server": [
     {
       "type": "ready",
-      "protocol": 2,
+      "contract": "live.1",
       "position": "18350",
-      "resumed": true,
-      "replayed": 8
+      "connection": "0193a1f0-0000-7000-8000-00000000000c"
     },
     {
       "type": "event",
@@ -63,23 +46,6 @@
           "sequence": 41,
           "authorActorId": "0192a0aa-0000-7000-8000-000000000005"
         }
-      }
-    },
-    {
-      "type": "access",
-      "added": {
-        "workspaces": [],
-        "spaces": [
-          "0192a0aa-0000-7000-8000-000000000002"
-        ],
-        "conversations": []
-      },
-      "removed": {
-        "workspaces": [],
-        "spaces": [],
-        "conversations": [
-          "0193a0aa-0000-7000-8000-000000000006"
-        ]
       }
     },
     {
@@ -138,6 +104,20 @@
       "generation": "0193a0aa-0000-7000-8000-00000000000b",
       "version": 42,
       "update": "AQLy"
+    },
+    {
+      "type": "ticket.stale"
+    },
+    {
+      "type": "ticket.accepted",
+      "position": "18350"
+    },
+    {
+      "type": "ticket.expired"
+    },
+    {
+      "type": "error",
+      "reason": "ticket"
     }
   ]
 }

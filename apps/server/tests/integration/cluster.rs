@@ -521,7 +521,7 @@ async fn tail_until(
                 seen.push((event.position, event.id));
             }
             Ok(Ok(Tailed::Event(_))) => {}
-            Ok(Ok(Tailed::Resync)) => panic!("the tail jumped"),
+            Ok(Ok(Tailed::Resync(_))) => panic!("the tail jumped"),
             Ok(Err(error)) => panic!("tail: {error}"),
             Err(_) => panic!(
                 "the tail saw {} of {} events within {within:?}",
@@ -1066,6 +1066,24 @@ async fn streamed_text_crosses_instances() {
     let (project, channel) = work_channel(&cluster, &browser).await;
     let mut on_b = cluster.instance(1).socket(&browser).await;
     let message = Uuid::now_v7();
+    // Streamed text goes to whoever may see the conversation the run's own
+    // account works in, so the run is on record.
+    let run = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO runs (id, workspace_id, space_id, account_id, title, cause_kind, \
+                           conversation_id, state) \
+         SELECT $1, project.organization_id, project.id, member.actor_id, 'Run', 'thread', $3, \
+                'working' \
+         FROM projects project \
+         JOIN project_memberships member ON member.project_id = project.id \
+         WHERE project.id = $2 LIMIT 1",
+    )
+    .bind(run)
+    .bind(project)
+    .bind(channel)
+    .execute(&cluster.pool)
+    .await
+    .expect("the run");
     agent_workspace_server::realtime::ephemeral::stream_delta(
         cluster.instance(0).state(),
         agent_workspace_server::realtime::RealtimeEvent {
@@ -1073,7 +1091,7 @@ async fn streamed_text_crosses_instances() {
             kind: "message.delta",
             project_id: project,
             conversation_id: Some(channel),
-            payload: json!({"message_id": message, "agent_run_id": Uuid::now_v7(), "delta": "Hel"}),
+            payload: json!({"message_id": message, "agent_run_id": run, "delta": "Hel"}),
         },
     )
     .await;
@@ -1386,7 +1404,7 @@ async fn work_only_instance_serves_no_app_routes() {
     assert_eq!(status, StatusCode::OK, "{ready}");
     assert_eq!(ready["roles"], json!(["work"]));
     let browser = cluster.instance(0).login("owner").await;
-    for path in ["/api/v1/auth/session", "/api/v1/realtime", "/api/v1/mcp"] {
+    for path in ["/api/v1/auth/session", "/api/v2/live/ticket", "/api/v1/mcp"] {
         let (status, _) = work
             .send(browser.request("GET", path, None, Value::Null))
             .await;
@@ -1566,9 +1584,10 @@ async fn heard_until(socket: &mut crate::cluster_support::Socket, last: Uuid) ->
     }
 }
 
-/// K5.8: access is decided at subscribe time and again when it changes. A
-/// member taken out of a project through one instance hears nothing more
-/// from it on the other, and still hears the projects they are in.
+/// K5.8: access is decided when a ticket is cut and again when it changes. A
+/// member taken out of a project through one instance is told on the other
+/// that their ticket is stale; the next one leaves the project out, so they
+/// hear nothing more from it, and still hear the projects they are in.
 #[tokio::test]
 async fn removed_member_stops_hearing_at_once() {
     let Some(cluster) = cluster("k5_8_removed", 2).await else {
@@ -1578,7 +1597,10 @@ async fn removed_member_stops_hearing_at_once() {
     let (project, channel) = work_channel(&cluster, &owner).await;
     let (mara, mara_browser) = add_person(&cluster, project, "mara").await;
     let (_, side) = side_channel(&cluster, &owner, &[mara]).await;
-    let mut on_b = cluster.instance(1).socket(&mara_browser).await;
+    let (mut on_b, _, ready) = cluster
+        .instance(1)
+        .socket_with(&mara_browser, "ticket")
+        .await;
     let version = sqlx::query_scalar::<_, i64>(
         "SELECT version FROM project_memberships WHERE project_id = $1 AND actor_id = $2",
     )
@@ -1597,6 +1619,22 @@ async fn removed_member_stops_hearing_at_once() {
         ))
         .await;
     assert!(status.is_success(), "{status} {body}");
+    frame_of(&mut on_b, "ticket.stale", Duration::from_secs(5))
+        .await
+        .expect("Mara's connection is told its ticket is stale");
+    let resumed = cluster
+        .instance(1)
+        .renew(
+            &mara_browser,
+            &mut on_b,
+            ready["position"].as_str().expect("position"),
+        )
+        .await;
+    let spaces = resumed["hears"]["spaces"].as_array().expect("spaces");
+    assert!(
+        !spaces.contains(&json!(project)),
+        "the new ticket leaves the project out: {resumed}"
+    );
     say(cluster.instance(0), &owner, channel, "k5-8-after").await;
     say(cluster.instance(0), &owner, side, "k5-8-side").await;
     let heard = heard_until(&mut on_b, side).await;
@@ -1609,8 +1647,9 @@ async fn removed_member_stops_hearing_at_once() {
     cluster.finish().await;
 }
 
-/// K5.8: a private group made after a socket opened is heard by its
-/// members at once, and by nobody else.
+/// K5.8: a private group made after a connection opened is heard by its
+/// members once their next ticket names it (they are told the one they
+/// hold is stale), and by nobody else.
 #[tokio::test]
 async fn added_to_private_conversation_starts_hearing() {
     let Some(cluster) = cluster("k5_8_added", 2).await else {
@@ -1627,7 +1666,10 @@ async fn added_to_private_conversation_starts_hearing() {
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
     }
-    let mut mara_on_b = cluster.instance(1).socket(&mara_browser).await;
+    let (mut mara_on_b, _, ready) = cluster
+        .instance(1)
+        .socket_with(&mara_browser, "ticket")
+        .await;
     let mut rook_on_b = cluster.instance(1).socket(&rook).await;
     let (status, group) = cluster
         .instance(0)
@@ -1644,6 +1686,24 @@ async fn added_to_private_conversation_starts_hearing() {
         .expect("group")
         .parse()
         .expect("id");
+    frame_of(&mut mara_on_b, "ticket.stale", Duration::from_secs(5))
+        .await
+        .expect("Mara's connection is told its ticket is stale");
+    let resumed = cluster
+        .instance(1)
+        .renew(
+            &mara_browser,
+            &mut mara_on_b,
+            ready["position"].as_str().expect("position"),
+        )
+        .await;
+    let conversations = resumed["hears"]["conversations"]
+        .as_array()
+        .expect("conversations");
+    assert!(
+        conversations.contains(&json!(group)),
+        "the new ticket names the group: {resumed}"
+    );
     say(cluster.instance(0), &owner, group, "k5-8-in-group").await;
     say(cluster.instance(0), &owner, channel, "k5-8-in-channel").await;
     let heard = heard_until(&mut mara_on_b, channel).await;
@@ -1664,21 +1724,9 @@ async fn added_to_private_conversation_starts_hearing() {
     cluster.finish().await;
 }
 
-/// The `ready` frame a protocol 2 socket gets, skipping what comes first.
-async fn ready_of(socket: &mut crate::cluster_support::Socket) -> (Vec<Value>, Value) {
-    let mut before = Vec::new();
-    loop {
-        match next_frame(socket, Duration::from_secs(3)).await {
-            Frame::Json(frame) if frame["type"] == "ready" => return (before, frame),
-            Frame::Json(frame) => before.push(frame),
-            other => panic!("{other:?} before ready; got {before:?}"),
-        }
-    }
-}
-
-/// K5.9: a protocol 2 socket that comes back with where it stopped is sent
-/// exactly what it missed and may see, in order, then `ready` with
-/// `resumed`, on whichever instance it reaches.
+/// K5.9: a browser that comes back with where it stopped is answered
+/// exactly what it missed and may see, in order, with a ticket that goes
+/// on from there, on whichever instance it reaches.
 #[tokio::test]
 async fn resume_replays_what_was_missed() {
     let Some(cluster) = cluster("k5_9_resume", 2).await else {
@@ -1695,9 +1743,7 @@ async fn resume_replays_what_was_missed() {
             .await;
         assert_eq!(status, StatusCode::OK, "{body}");
     }
-    let mut first = cluster.instance(1).socket_v2(&rook, None).await;
-    let (_, ready) = ready_of(&mut first).await;
-    assert_eq!(ready["resumed"], false, "{ready}");
+    let (first, _, ready) = cluster.instance(1).socket_with(&rook, "ticket").await;
     let stopped: i64 = ready["position"]
         .as_str()
         .expect("positions are strings")
@@ -1738,19 +1784,13 @@ async fn resume_replays_what_was_missed() {
 
     // Missed means in the log: a message still being sequenced comes live.
     cluster.sequenced().await;
-    let mut back = cluster.instance(0).socket_v2(&rook, Some(stopped)).await;
-    let (replayed, ready) = ready_of(&mut back).await;
-    assert_eq!(ready["resumed"], true, "{ready}");
-    assert_eq!(
-        ready["replayed"].as_u64(),
-        Some(
-            replayed
-                .iter()
-                .filter(|frame| frame["type"] == "event")
-                .count() as u64
-        ),
-        "{ready}"
-    );
+    let (mut back, resumed, _) = cluster
+        .instance(0)
+        .socket_with(&rook, &format!("resume?after={stopped}"))
+        .await;
+    assert_eq!(resumed["resync"], false, "{resumed}");
+    assert_eq!(resumed["more"], false, "{resumed}");
+    let replayed = resumed["events"].as_array().expect("events").clone();
     let messages = replayed
         .iter()
         .filter(|frame| frame["event"]["type"] == "message.created")
@@ -1799,16 +1839,13 @@ async fn resume_replays_what_was_missed() {
 
     // A position the server can't resume from (ahead of the log) asks the
     // client to refetch.
-    let ahead = ready["position"]
-        .as_str()
-        .expect("p")
-        .parse::<i64>()
-        .expect("n")
-        + 1_000;
-    let mut lost = cluster.instance(1).socket_v2(&rook, Some(ahead)).await;
-    let (replayed, ready) = ready_of(&mut lost).await;
-    assert_eq!(ready["resumed"], false, "{ready}");
-    assert!(replayed.is_empty(), "{replayed:?}");
+    let ahead = stopped + 1_000_000;
+    let lost = cluster
+        .instance(1)
+        .live(&rook, &format!("resume?after={ahead}"))
+        .await;
+    assert_eq!(lost["resync"], true, "{lost}");
+    assert_eq!(lost["events"], json!([]), "{lost}");
     cluster.finish().await;
 }
 
@@ -1828,16 +1865,6 @@ async fn ephemeral_of(
             Frame::Closed | Frame::Nothing => return None,
         }
     }
-}
-
-async fn send_frame(socket: &mut crate::cluster_support::Socket, frame: Value) {
-    use futures_util::SinkExt;
-    socket
-        .send(tokio_tungstenite::tungstenite::Message::Text(
-            frame.to_string().into(),
-        ))
-        .await
-        .expect("client frame");
 }
 
 /// K5.10: typing on one instance shows on the other, only to those who can
@@ -1876,30 +1903,66 @@ async fn typing_on_one_instance_shows_on_the_other() {
         .as_str()
         .expect("group")
         .to_owned();
-    let mut typist = cluster.instance(0).socket_v2(&owner, None).await;
-    ready_of(&mut typist).await;
-    let mut mara_on_b = cluster.instance(1).socket_v2(&mara_browser, None).await;
-    ready_of(&mut mara_on_b).await;
-    let mut rook_on_b = cluster.instance(1).socket_v2(&rook, None).await;
-    ready_of(&mut rook_on_b).await;
+    let owner_id =
+        sqlx::query_scalar::<_, Uuid>("SELECT actor_id FROM users WHERE login_name = 'owner'")
+            .fetch_one(&cluster.pool)
+            .await
+            .expect("owner");
+    let mut mara_on_b = cluster.instance(1).socket(&mara_browser).await;
+    let mut rook_on_b = cluster.instance(1).socket(&rook).await;
+    let typing = async |browser: &crate::agent_interface::Browser, conversation: &str| {
+        let (status, body) = cluster
+            .instance(0)
+            .send(browser.request(
+                "POST",
+                "/api/v2/live/typing",
+                None,
+                json!({"conversationId": conversation}),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    };
 
-    send_frame(
-        &mut typist,
-        json!({"type": "typing", "conversationId": group}),
-    )
-    .await;
-    let typing = ephemeral_of(&mut mara_on_b, "typing", Duration::from_secs(3))
+    // A post without the session's request token is refused, as any write
+    // of a session's is.
+    for path in ["/api/v2/live/typing", "/api/v2/live/leave"] {
+        let (status, body) = cluster
+            .instance(0)
+            .send(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header("origin", "http://127.0.0.1:3100")
+                    .header("cookie", &owner.cookie)
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(
+                        json!({"conversationId": group, "connection": Uuid::now_v7()}).to_string(),
+                    ))
+                    .expect("request"),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
+    }
+
+    // Rook can't see the group: saying he types there tells nobody.
+    typing(&rook, &group).await;
+    typing(&owner, &group).await;
+    let seen_by_mara = ephemeral_of(&mut mara_on_b, "typing", Duration::from_secs(3))
         .await
         .expect("Mara saw the owner typing in their group");
-    assert_eq!(typing["conversationId"], group.as_str(), "{typing}");
-    assert!(typing["until"].is_string(), "{typing}");
-    // Rook sees typing in the channel (after the rate limit), never the group.
-    tokio::time::sleep(Duration::from_millis(3_100)).await;
-    send_frame(
-        &mut typist,
-        json!({"type": "typing", "conversationId": channel.to_string()}),
-    )
-    .await;
+    assert_eq!(
+        seen_by_mara["conversationId"],
+        group.as_str(),
+        "{seen_by_mara}"
+    );
+    assert_eq!(
+        seen_by_mara["accountId"],
+        owner_id.to_string(),
+        "{seen_by_mara}"
+    );
+    assert!(seen_by_mara["until"].is_string(), "{seen_by_mara}");
+    // Rook sees typing in the channel, never the group.
+    typing(&owner, &channel.to_string()).await;
     let seen = ephemeral_of(&mut rook_on_b, "typing", Duration::from_secs(3))
         .await
         .expect("Rook saw typing in the channel");
@@ -1911,10 +1974,10 @@ async fn typing_on_one_instance_shows_on_the_other() {
     cluster.finish().await;
 }
 
-/// K5.10: someone is online while any instance holds one of their
-/// connections, and their workspace hears when that changes; a connection
-/// left behind by a stopped instance stops counting once its heartbeat
-/// lapses.
+/// K5.10: someone is online while one of their pages holds a ticket that
+/// works, whichever instance cut it, and their workspace hears when that
+/// changes; a page that vanished stops counting when its ticket runs out,
+/// and the sweep says so.
 #[tokio::test]
 async fn presence_follows_connections_across_instances() {
     if crate::cluster_support::pooler_run() {
@@ -1944,11 +2007,20 @@ async fn presence_follows_connections_across_instances() {
             .expect("online")
         }
     };
-    let mut watcher = cluster.instance(1).socket_v2(&mara_browser, None).await;
-    ready_of(&mut watcher).await;
-    let mut on_a = cluster.instance(0).socket_v2(&owner, None).await;
-    ready_of(&mut on_a).await;
-    // Who was online already comes first, when the socket opens (C2.16).
+    let mut watcher = cluster.instance(1).socket(&mara_browser).await;
+    // The owner's page asks for its first ticket: from then it counts.
+    let owners = cluster.instance(0).live(&owner, "ticket").await;
+    let connection = owners["connection"]
+        .as_str()
+        .expect("connection")
+        .to_owned();
+    assert!(
+        owners["online"]
+            .as_array()
+            .expect("online")
+            .contains(&json!(mara.to_string())),
+        "who is online already comes with the ticket: {owners}"
+    );
     let came = loop {
         let frame = ephemeral_of(&mut watcher, "presence", Duration::from_secs(3))
             .await
@@ -1957,14 +2029,43 @@ async fn presence_follows_connections_across_instances() {
             break frame;
         }
     };
-    assert_eq!(came["accountId"], owner_id.to_string(), "{came}");
     assert_eq!(came["online"], true, "{came}");
     assert!(online(1).await.contains(&owner_id), "counted on B too");
     assert!(online(0).await.contains(&mara));
+    // Its next ticket renews the same connection, and announces nothing.
+    let again = cluster
+        .instance(1)
+        .live(&owner, &format!("ticket?connection={connection}"))
+        .await;
+    assert_eq!(again["connection"], connection.as_str(), "{again}");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM realtime_connections WHERE account_id = $1"
+        )
+        .bind(owner_id)
+        .fetch_one(&cluster.pool)
+        .await
+        .expect("rows"),
+        1
+    );
 
-    drop(on_a);
-    // The owner may be announced online again first (the snapshot and the
-    // live frame can both arrive); what matters is that offline follows.
+    // Someone else can't say the owner's page closed.
+    let leave = async |browser: &crate::agent_interface::Browser| {
+        let (status, body) = cluster
+            .instance(1)
+            .send(browser.request(
+                "POST",
+                "/api/v2/live/leave",
+                None,
+                json!({"connection": connection}),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    };
+    leave(&mara_browser).await;
+    assert!(online(0).await.contains(&owner_id));
+    // The page closes: offline, on any instance.
+    leave(&owner).await;
     let went = loop {
         let frame = ephemeral_of(&mut watcher, "presence", Duration::from_secs(3))
             .await
@@ -1976,21 +2077,38 @@ async fn presence_follows_connections_across_instances() {
     assert_eq!(went["online"], false, "{went}");
     assert!(!online(1).await.contains(&owner_id));
 
-    // A row an aborted instance never closed, its heartbeat lapsed.
+    // A page that vanished without saying so: its last ticket ran out, so
+    // it no longer counts, and the sweep says it went offline.
+    cluster.instance(0).live(&owner, "ticket").await;
+    assert!(online(1).await.contains(&owner_id));
     sqlx::query(
-        "INSERT INTO realtime_connections (id, account_id, instance_id, opened_at, seen_at) \
-         VALUES ($1, $2, $3, now() - interval '5 minutes', now() - interval '2 minutes')",
+        "UPDATE realtime_connections SET seen_at = now() - interval '10 minutes' \
+         WHERE account_id = $1",
     )
-    .bind(Uuid::now_v7())
     .bind(owner_id)
-    .bind(Uuid::now_v7())
     .execute(&cluster.pool)
     .await
-    .expect("stale row");
+    .expect("lapsed");
     assert!(
         !online(0).await.contains(&owner_id),
-        "a lapsed heartbeat isn't online"
+        "a ticket that ran out isn't online"
     );
+    let gone = crate::support::as_job(
+        cluster.organization_id,
+        agent_workspace_server::realtime::presence::sweep(cluster.instance(1).state()),
+    )
+    .await
+    .expect("sweep");
+    assert_eq!(gone, 1);
+    let swept = loop {
+        let frame = ephemeral_of(&mut watcher, "presence", Duration::from_secs(3))
+            .await
+            .expect("Mara heard the sweep");
+        if frame["accountId"] == owner_id.to_string() && frame["online"] == false {
+            break frame;
+        }
+    };
+    assert_eq!(swept["online"], false, "{swept}");
     cluster.finish().await;
 }
 
@@ -2032,17 +2150,17 @@ async fn document_update_reaches_watchers_only() {
         );
     }
     let (plan, side_plan) = (pages[0], pages[1]);
-    let watch = |id: Uuid| json!({"type": "watch", "document": {"kind": "page", "id": id}});
-    let mut watcher = cluster.instance(1).socket_v2(&mara, None).await;
-    ready_of(&mut watcher).await;
-    send_frame(&mut watcher, watch(plan)).await;
-    let mut idle = cluster.instance(1).socket_v2(&rook, None).await;
-    ready_of(&mut idle).await;
-    // Rook isn't in SIDE: watching its page is refused.
-    let mut prying = cluster.instance(0).socket_v2(&rook, None).await;
-    ready_of(&mut prying).await;
-    send_frame(&mut prying, watch(side_plan)).await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (mut watcher, _, _) = cluster
+        .instance(1)
+        .socket_with(&mara, &format!("ticket?documents=page.{plan}"))
+        .await;
+    let mut idle = cluster.instance(1).socket(&rook).await;
+    // Rook isn't in SIDE: his ticket doesn't name its page's room.
+    let (mut prying, asked, _) = cluster
+        .instance(0)
+        .socket_with(&rook, &format!("ticket?documents=page.{side_plan}"))
+        .await;
+    assert_eq!(asked["documents"], json!([]), "{asked}");
 
     use agent_workspace_server::realtime::{
         documents::{DocumentKind, DocumentRef},
@@ -2095,9 +2213,9 @@ async fn document_update_reaches_watchers_only() {
         ))
         .await;
     assert!(status.is_success(), "{status} {body}");
-    frame_of(&mut watcher, "access", Duration::from_secs(5))
+    frame_of(&mut watcher, "ticket.stale", Duration::from_secs(5))
         .await
-        .expect("Mara's access changed");
+        .expect("Mara's ticket went stale");
     publish(
         cluster.instance(0).state(),
         EphemeralFrame::DocumentUpdate {
@@ -2120,252 +2238,27 @@ async fn document_update_reaches_watchers_only() {
     cluster.finish().await;
 }
 
-/// K5.9 `follow`: an account's stream catches up from a position and goes
-/// on live with no gap and no repeat while writers keep writing on both
-/// instances; it carries only what the account may hear; a start too far
-/// back asks for a resync.
+/// K3.24: the log refuses a direct-scope event a workspace or a space
+/// would hear, so DMs and groups never reach a workspace's listeners.
 #[tokio::test]
-async fn follow_catches_up_then_goes_live_without_gaps() {
-    use agent_workspace_server::realtime::follow::{FollowItem, FollowSpec, follow};
-    use futures_util::StreamExt;
-
-    let Some(cluster) = cluster("k5_9_follow", 2).await else {
-        return;
-    };
-    let project = log_project(&cluster).await;
-    let owner = sqlx::query_scalar::<_, Uuid>(
-        "SELECT actor_id FROM project_memberships WHERE project_id = $1",
-    )
-    .bind(project)
-    .fetch_one(&cluster.pool)
-    .await
-    .expect("owner");
-    // A project the owner has left: its events never reach the stream.
-    let a = cluster.instance(0);
-    let browser = a.login("owner").await;
-    let (status, other) = a
-        .send(browser.request(
-            "POST",
-            &format!("/api/v2/w/{}/ops/space_create", cluster.organization_id),
-            Some("cluster-else"),
-            json!({"key": "ELSE", "name": "Elsewhere"}),
-        ))
-        .await;
-    assert_eq!(status, StatusCode::OK, "{other}");
-    let other = other["value"].clone();
-    let elsewhere: Uuid = other["id"].as_str().expect("project").parse().expect("id");
-    sqlx::query("UPDATE project_memberships SET enabled = false WHERE project_id = $1")
-        .bind(elsewhere)
-        .execute(&cluster.pool)
-        .await
-        .expect("leave");
-    let write = |instance: usize, project: Uuid, count: usize| {
-        let pool = cluster.instance(instance).state().pool.clone();
-        async move {
-            let mut ids = Vec::new();
-            for _ in 0..count {
-                let mut transaction = pool.begin().await.expect("begin");
-                ids.push(stage(&mut transaction, project).await);
-                transaction.commit().await.expect("commit");
-            }
-            ids
-        }
-    };
-    // Some before the stream starts, after the position it starts from.
-    let start = {
-        let mut connection = cluster.pool.acquire().await.expect("connection");
-        events::head(&mut connection).await.expect("head")
-    };
-    let mut written = write(0, project, 50).await;
-    let task_updates = std::sync::Arc::new(|event: &events::LoggedEvent| {
-        event.event_type == catalog::TASK_UPDATED.name
-    });
-    let mut stream = Box::pin(follow(
-        cluster.instance(1).state().clone(),
-        FollowSpec::everything(owner, "human", task_updates.clone()),
-        start,
-    ));
-    // The rest while it catches up, on both instances, with others' events
-    // mixed in.
-    let writers = join_all([
-        write(0, project, 100),
-        write(1, project, 100),
-        write(0, elsewhere, 50),
-    ]);
-    let reader = async {
-        let mut seen = Vec::new();
-        while seen.len() < 250 {
-            match tokio::time::timeout(Duration::from_secs(30), stream.next()).await {
-                Ok(Some(Ok(FollowItem::Event(event)))) => {
-                    assert_eq!(event.space_id, Some(project), "only its own project");
-                    seen.push((event.position, event.id));
-                }
-                Ok(Some(Ok(FollowItem::Heartbeat | FollowItem::Live(_)))) => {}
-                other => panic!("the stream stopped: {other:?} after {}", seen.len()),
-            }
-        }
-        seen
-    };
-    let (more, seen) = tokio::join!(writers, reader);
-    written.extend(more.into_iter().take(2).flatten());
-    let ids = seen.iter().map(|(_, id)| *id).collect::<HashSet<_>>();
-    assert_eq!(ids.len(), 250, "no repeats");
-    assert_eq!(ids, written.into_iter().collect::<HashSet<_>>(), "no gaps");
-    assert!(
-        seen.windows(2).all(|pair| pair[0].0 < pair[1].0),
-        "in log order"
-    );
-
-    // Too far back: refetch, then follow from the head.
-    let mut stale = Box::pin(follow(
-        cluster.instance(0).state().clone(),
-        FollowSpec::everything(owner, "human", task_updates),
-        -1,
-    ));
-    match stale.next().await {
-        Some(Ok(FollowItem::Resync { position })) => assert!(position > start),
-        other => panic!("expected a resync: {other:?}"),
-    }
-    assert!(stale.next().await.is_none(), "the stream ends after it");
-    cluster.finish().await;
-}
-
-/// K3.24: one cursor walks every workspace a stream asks for, in the log's
-/// one order, each event naming its workspace; the direct scope's events
-/// come only to a stream that asks for DMs and groups; and the log refuses
-/// a direct-scope event a workspace or a space would hear.
-#[tokio::test]
-async fn one_stream_walks_several_workspaces_and_the_direct_scope() {
-    use agent_workspace_server::{
-        events::{Audience, DIRECT_SCOPE_ID},
-        realtime::follow::{FollowItem, FollowSpec, follow},
-        workspace::lifecycle::{self, NewWorkspace},
-    };
-    use futures_util::StreamExt;
+async fn the_log_refuses_a_direct_scope_event_for_a_workspace_or_space() {
+    use agent_workspace_server::events::{Audience, DIRECT_SCOPE_ID};
 
     let Some(cluster) = cluster("k3_24_streams", 1).await else {
         return;
     };
     let project = log_project(&cluster).await;
-    let first = cluster.organization_id;
-    let owner = sqlx::query_scalar::<_, Uuid>(
-        "SELECT actor_id FROM project_memberships WHERE project_id = $1",
-    )
-    .bind(project)
-    .fetch_one(&cluster.pool)
-    .await
-    .expect("owner");
-    let (second, third) = {
-        let mut transaction = cluster.pool.begin().await.expect("begin");
-        let mut made = Vec::new();
-        for name in ["Second", "Third"] {
-            let workspace = NewWorkspace {
-                name: name.into(),
-                slug: None,
-                id: None,
-            };
-            made.push(
-                lifecycle::create(&mut transaction, owner, workspace)
-                    .await
-                    .expect("workspace"),
-            );
-        }
-        let (second, third) = (made[0], made[1]);
-        transaction.commit().await.expect("commit");
-        (second, third)
-    };
-    let start = {
-        let mut connection = cluster.pool.acquire().await.expect("connection");
-        events::head(&mut connection).await.expect("head")
-    };
-    let to = |workspace: Uuid, audience: Audience| NewEvent {
-        workspace_id: Some(workspace),
+    let to = |audience: Audience| NewEvent {
+        workspace_id: Some(DIRECT_SCOPE_ID),
         space_id: None,
         audience,
         ..NewEvent::thing(&catalog::TASK_UPDATED, project, "task", Uuid::now_v7())
     };
-    // One of each, in one order: the first workspace's space, the second
-    // and third workspaces, the owner's direct scope, then the first again.
-    let mut transaction = cluster.pool.begin().await.expect("begin");
-    let in_first = stage(&mut transaction, project).await;
-    transaction.commit().await.expect("commit");
-    let mut written = vec![in_first];
     for event in [
-        to(second, Audience::Workspace),
-        to(third, Audience::Workspace),
-        to(DIRECT_SCOPE_ID, Audience::Account(owner)),
-    ] {
-        let mut transaction = cluster.pool.begin().await.expect("begin");
-        written.push(events::emit(&mut transaction, event).await.expect("emit"));
-        transaction.commit().await.expect("commit");
-    }
-    let mut transaction = cluster.pool.begin().await.expect("begin");
-    written.push(stage(&mut transaction, project).await);
-    transaction.commit().await.expect("commit");
-    let last = written[4];
-
-    let task_updates = std::sync::Arc::new(|event: &events::LoggedEvent| {
-        event.event_type == catalog::TASK_UPDATED.name
-    });
-    let heard = |spec: FollowSpec| {
-        let state = cluster.instance(0).state().clone();
-        async move {
-            let mut stream = Box::pin(follow(state, spec, start));
-            let mut seen = Vec::new();
-            loop {
-                match tokio::time::timeout(Duration::from_secs(30), stream.next()).await {
-                    Ok(Some(Ok(FollowItem::Event(event)))) => {
-                        seen.push((event.position, event.id, event.workspace_id));
-                        if event.id == last {
-                            return seen;
-                        }
-                    }
-                    Ok(Some(Ok(FollowItem::Heartbeat | FollowItem::Live(_)))) => {}
-                    other => panic!("the stream stopped: {other:?} after {seen:?}"),
-                }
-            }
-        }
-    };
-    let ids = |seen: &[(i64, Uuid, Uuid)]| seen.iter().map(|(_, id, _)| *id).collect::<Vec<_>>();
-    let in_order = |seen: &[(i64, Uuid, Uuid)]| seen.windows(2).all(|pair| pair[0].0 < pair[1].0);
-
-    // Two workspaces, no DMs: the first and second only, in log order.
-    let two = heard(FollowSpec {
-        workspaces: Some(HashSet::from([first, second])),
-        direct: false,
-        ..FollowSpec::everything(owner, "human", task_updates.clone())
-    })
-    .await;
-    assert_eq!(ids(&two), vec![written[0], written[1], written[4]]);
-    assert!(in_order(&two), "in log order");
-    assert_eq!(
-        two.iter()
-            .map(|(_, _, workspace)| *workspace)
-            .collect::<Vec<_>>(),
-        vec![first, second, first],
-        "each names its workspace"
-    );
-
-    // Everything: all three workspaces and the direct scope, one order.
-    let all = heard(FollowSpec::everything(owner, "human", task_updates.clone())).await;
-    assert_eq!(ids(&all), written);
-    assert!(in_order(&all), "in log order");
-    assert_eq!(all[3].2, DIRECT_SCOPE_ID, "the direct scope names itself");
-
-    // DMs and the first workspace only.
-    let direct = heard(FollowSpec {
-        workspaces: Some(HashSet::from([first])),
-        ..FollowSpec::everything(owner, "human", task_updates)
-    })
-    .await;
-    assert_eq!(ids(&direct), vec![written[0], written[3], written[4]]);
-
-    // Nobody's workspace or space hears the direct scope.
-    for event in [
-        to(DIRECT_SCOPE_ID, Audience::Workspace),
+        to(Audience::Workspace),
         NewEvent {
             space_id: Some(project),
-            ..to(DIRECT_SCOPE_ID, Audience::Space)
+            ..to(Audience::Space)
         },
     ] {
         let mut transaction = cluster.pool.begin().await.expect("begin");

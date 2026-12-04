@@ -189,7 +189,6 @@
     "/api/v1/push-receipts",
     "/api/v1/organizations/{organization_id}*",
     "/api/v1/push/*",
-    "/api/v1/realtime",
     "/api/v1/search",
     "/api/v1/settings/*",
     "/api/v1/setup*",

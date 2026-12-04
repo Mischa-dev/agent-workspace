@@ -1,9 +1,9 @@
-// Protocol 2 (W1.6, the server's K5.9): the live connection's frames on
-// `/api/v1/realtime?v=2`. Every frame is an object with a `type`; a durable
+// Protocol 2 (W1.6, the server's K5.9) as the live contract carries it
+// (docs/contracts/live.md): the frames on the live connection,
+// `/live/v1/socket`. Every frame is an object with a `type`; a durable
 // event carries its log position (a string, since positions can pass
-// JavaScript's safe integers) around protocol 1's envelope, which the same
-// handlers read. A server without protocol 2 sends bare envelopes, whose
-// types all have a dot, so the two never collide.
+// JavaScript's safe integers) around the event's envelope, which the
+// handlers read.
 //
 // `apps/server/tests/fixtures/realtime_wire_v2.json` holds an example of every
 // frame; `protocol.test.ts` parses it.
@@ -16,9 +16,15 @@ export type DocumentRef = { kind: 'page' | 'sheet' | 'whiteboard'; id: string }
 export type AccessSets = { workspaces: string[]; spaces: string[]; conversations: string[] }
 
 export type ServerFrame =
-  | { type: 'ready'; position: string; resumed: boolean; replayed: number }
+  /** The connection is in; `connection` is what its own cursors are named. */
+  | { type: 'ready'; position: string; connection: string | null }
   | { type: 'event'; position: string; event: unknown }
-  | { type: 'access'; added: AccessSets; removed: AccessSets }
+  /** What this connection may hear changed: send a new ticket soon. */
+  | { type: 'ticket.stale' }
+  | { type: 'ticket.accepted'; position: string | null }
+  /** The ticket ran out, or was refused; the server closes the connection. */
+  | { type: 'ticket.expired' }
+  | { type: 'error'; reason: string }
   | { type: 'resync'; reason: string; position: string | null }
   | { type: 'reconnect'; afterMs: number; reason: string }
   | { type: 'stream.delta'; conversationId: string; messageId: string; runId: string | null; delta: string }
@@ -33,7 +39,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const POSITION = /^\d{1,20}$/
 const DOCUMENT_KINDS = new Set(['page', 'sheet', 'whiteboard'])
 /** Frame types of protocol 2 and of the live contract (docs/contracts/live.md). */
-const FRAME_TYPES = new Set(['ready', 'event', 'access', 'resync', 'reconnect', 'ephemeral', 'error', 'ticket.stale', 'ticket.expired', 'ticket.accepted'])
+const FRAME_TYPES = new Set(['ready', 'event', 'resync', 'reconnect', 'ephemeral', 'error', 'ticket.stale', 'ticket.expired', 'ticket.accepted'])
 const MAX_DELTA = 64_000
 const MAX_RECONNECT_WAIT_MS = 60_000
 
@@ -43,11 +49,6 @@ const uuid = (value: unknown) => (typeof value === 'string' && UUID.test(value) 
 const position = (value: unknown) => {
   const text = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value
   return typeof text === 'string' && POSITION.test(text) ? text : null
-}
-const ids = (value: unknown) => (Array.isArray(value) ? value.map(uuid).filter((id): id is string => id !== null) : [])
-const sets = (value: unknown): AccessSets => {
-  const fields = record(value) ?? {}
-  return { workspaces: ids(fields.workspaces), spaces: ids(fields.spaces), conversations: ids(fields.conversations) }
 }
 
 function documentRef(value: unknown): DocumentRef | null {
@@ -64,7 +65,7 @@ export function after(left: string, right: string | null | undefined) {
 
 /**
  * A protocol 2 frame, read and checked; null for anything that isn't one
- * (a protocol 1 envelope, or a malformed frame).
+ * (a bare envelope, or a malformed frame).
  */
 export function parseServerFrame(wire: unknown): ServerFrame | null {
   const frame = record(wire)
@@ -74,14 +75,19 @@ export function parseServerFrame(wire: unknown): ServerFrame | null {
     case 'ready': {
       const at = position(frame.position)
       if (!at) return null
-      return { type, position: at, resumed: frame.resumed === true, replayed: typeof frame.replayed === 'number' ? frame.replayed : 0 }
+      return { type, position: at, connection: uuid(frame.connection) }
     }
     case 'event': {
       const at = position(frame.position)
       return at && record(frame.event) ? { type, position: at, event: frame.event } : null
     }
-    case 'access':
-      return { type, added: sets(frame.added), removed: sets(frame.removed) }
+    case 'ticket.stale':
+    case 'ticket.expired':
+      return { type }
+    case 'ticket.accepted':
+      return { type, position: position(frame.position) }
+    case 'error':
+      return { type, reason: typeof frame.reason === 'string' ? frame.reason : 'error' }
     case 'resync':
       return { type, reason: typeof frame.reason === 'string' ? frame.reason : 'resync', position: position(frame.position) }
     case 'reconnect': {
@@ -136,11 +142,11 @@ function ephemeral(frame: Record<string, unknown>): ServerFrame | null {
 
 // --- What the client sends ---------------------------------------------------
 
-export const hello = (resumeFrom: string | null) =>
-  JSON.stringify(resumeFrom ? { type: 'hello', protocol: 2, resumeFrom, client: 'web' } : { type: 'hello', protocol: 2, client: 'web' })
-export const watchFrame = (document: DocumentRef) => JSON.stringify({ type: 'watch', document })
-export const unwatchFrame = (document: DocumentRef) => JSON.stringify({ type: 'unwatch', document })
-export const typingFrame = (conversationId: string) => JSON.stringify({ type: 'typing', conversationId })
+/** The first frame: the ticket `api` cut for this connection. */
+export const hello = (ticket: string) => JSON.stringify({ type: 'hello', ticket })
+/** A new ticket for the open connection, before the last runs out or once it went stale. */
+export const ticketFrame = (ticket: string) => JSON.stringify({ type: 'ticket', ticket })
+/** This connection's cursor in a document its ticket names. */
 export const awarenessFrame = (document: DocumentRef, state: unknown) => JSON.stringify({ type: 'awareness', document, state })
 
 export const documentKey = (document: DocumentRef) => `${document.kind}.${document.id}`
