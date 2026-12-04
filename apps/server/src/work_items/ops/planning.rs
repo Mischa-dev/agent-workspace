@@ -47,6 +47,7 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<TemplateList>()
         .add::<TemplateCreate>()
         .add::<TemplateUpdate>()
+        .add::<TaskFromTemplate>()
         .add::<RecurringCreate>()
         .add::<RecurringUpdate>()
         .add::<TaskImport>()
@@ -226,6 +227,7 @@ in_space!(
     field_tools::FieldWriteArguments,
     views_data::TemplateListArguments,
     views_data::TemplateWriteArguments,
+    views_data::TaskFromTemplateArguments,
     views_data::RecurringWriteArguments,
     views_data::TaskImportArguments,
     planning::MilestoneListArguments,
@@ -853,6 +855,31 @@ tool_op!(TemplateUpdate {
     run: |call, input| {
         names_existing(input.template.is_some(), false, "template")?;
         tool!(call, None, views_data::template_write, input)
+    }
+});
+
+tool_op!(TaskFromTemplate {
+    name: "task_from_template",
+    kind: Create,
+    permission: Some(Perm::TasksCreate),
+    idempotency: Command,
+    title: "Task from template",
+    description: "Create a task, with its subtasks, labels and acceptance criteria, from a task \
+        template (by name or ID). You can give it its own title, assignee, milestone and dates.",
+    emits: ["task.created"],
+    input: views_data::TaskFromTemplateArguments,
+    output: views_data::TaskFromTemplateValue,
+    run: |call, input| {
+        // The command keeps the retry key with the task it makes.
+        let mut input = input;
+        input.client_request_id = Some(command_request_id(call.ctx));
+        if call.ctx.request_id.is_some() {
+            call.key_honoured();
+        }
+        let mut made = tool!(call, None, views_data::task_from_template, input)?;
+        call.mark_replayed(std::mem::take(&mut made.idempotent_replay));
+        call.audited_by_command();
+        Ok(made)
     }
 });
 

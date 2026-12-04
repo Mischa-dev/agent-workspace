@@ -6,7 +6,7 @@
 use uuid::Uuid;
 
 use crate::{
-    mcp::{briefing, memory_tools, search_answer, task_commands::tool_answer},
+    mcp::{briefing, memory_tools, module_tools, search_answer, task_commands::tool_answer},
     ops::{
         Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
         refs::parse_id,
@@ -19,6 +19,7 @@ pub fn register_ops(registry: &mut Registry) {
     registry
         .add::<BriefingGet>()
         .add::<WorkspaceSearch>()
+        .add::<ThingGet>()
         .add::<SearchAnswer>();
 }
 
@@ -168,4 +169,27 @@ read_op!(SpaceOverviewGet {
     input: briefing::ProjectOpenArguments,
     output: briefing::ProjectOverview,
     run: briefing::project_open
+});
+
+impl Targeted for module_tools::ThingOpenArguments {
+    fn target(&self) -> Target {
+        // Any kind of thing, found by the registry and shown by its own
+        // kind's rule: the read keeps to what the caller may see.
+        Target::Workspace(None)
+    }
+}
+
+read_op!(ThingGet {
+    name: "thing_get",
+    kind: Describe,
+    module: "workspace",
+    title: "Open a thing",
+    description: "Open any thing (a task, page, decision, whiteboard, sheet, thread, channel, \
+        conversation, project, collection or record) by its ID alone, with its title, status, \
+        owner, version and link, and its links read both ways: part of, blocks and blocked by, \
+        about and referenced in, related to, duplicates. Only things you can see, from modules \
+        that are on.",
+    input: module_tools::ThingOpenArguments,
+    output: module_tools::ThingOpenValue,
+    run: module_tools::thing_get
 });

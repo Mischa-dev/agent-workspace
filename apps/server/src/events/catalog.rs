@@ -611,6 +611,12 @@ pub static WHITEBOARD_PROPOSALS_CHANGED: EventType = fact(
     Some("whiteboard"),
     "A change to a whiteboard was proposed, or a proposal on it decided",
 );
+pub static WHITEBOARD_PURGED: EventType = fact(
+    "whiteboard.purged",
+    "whiteboards",
+    Some("whiteboard"),
+    "A whiteboard in the trash was deleted for good",
+);
 
 // --- collections -----------------------------------------------------------
 pub static COLLECTION_UPDATED: EventType = fact(
@@ -1097,6 +1103,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &WHITEBOARD_UPDATED,
         &WHITEBOARD_VERSION_RESTORED,
         &WHITEBOARD_PROPOSALS_CHANGED,
+        &WHITEBOARD_PURGED,
         &COLLECTION_UPDATED,
         &RECORD_CREATED,
         &RECORD_UPDATED,

@@ -96,6 +96,10 @@ pub struct OpContext {
     /// DM or group, which is in none, where the caller's own things (such
     /// as sidebar sections) are.
     pub requested_workspace: Option<Uuid>,
+    /// The workspace the request itself named (its address or `workspace`
+    /// argument), before a caller who named none was placed in the one
+    /// they reach or their credential was made in.
+    pub named_workspace: Option<Uuid>,
     pub target: Target,
     /// Set for every write.
     pub request_id: Option<String>,
@@ -138,6 +142,18 @@ pub struct OpCall<'a> {
     pub(super) audited: bool,
     /// What runs once the write commits (`after_commit`).
     pub(super) after_commit: Vec<AfterCommit>,
+    /// Pictures the answer shows beside its value (`show`).
+    pub(super) pictures: Vec<Picture>,
+}
+
+/// A picture an answer shows beside its value: a file that is an image, a
+/// board drawn as one. An edge that can show pictures does (an agent's
+/// tool result carries each as an image); the others answer the value
+/// alone, which says where the picture can be downloaded.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Picture {
+    pub bytes: Vec<u8>,
+    pub content_type: String,
 }
 
 /// Work a write leaves for after it commits: something that is its own
@@ -175,6 +191,14 @@ impl OpCall<'_> {
     /// queue now rather than at its next pass.
     pub fn start_queued_runs(&mut self) {
         self.start_queued_runs = true;
+    }
+
+    /// Shows a picture beside the answer's value ([`Picture`]).
+    pub fn show(&mut self, bytes: Vec<u8>, content_type: impl Into<String>) {
+        self.pictures.push(Picture {
+            bytes,
+            content_type: content_type.into(),
+        });
     }
 
     /// Runs `work` once the write commits, and only then: a step that is a

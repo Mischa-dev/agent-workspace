@@ -574,7 +574,7 @@ pub(super) fn search(tools: &[Tool], arguments: Option<JsonObject>) -> CallToolR
 /// Why a named tool isn't among the caller's: there is one and they may
 /// not use it, or there is none (and the nearest names are given).
 fn not_found(name: &str) -> String {
-    if super::McpServer::tools().has_route(name) || crate::ops::mcp::is_operation(name) {
+    if crate::ops::mcp::is_operation(name) {
         format!(
             "`{name}` isn't yours to use: your roles don't allow it where you work, or its \
              module is off. permissions_get says what you may do."

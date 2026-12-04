@@ -10,10 +10,7 @@
 use std::collections::HashMap;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rmcp::{
-    model::{CallToolResult, ContentBlock},
-    schemars,
-};
+use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -300,28 +297,32 @@ pub(crate) struct FileReadValue {
     pub download_expires_at: Option<String>,
 }
 
+/// A file's answer and, for an image, the picture to show beside it (its
+/// bytes and content type).
+pub(crate) type Shown<T> = (ToolResult<T>, Option<(Vec<u8>, String)>);
+
 pub(crate) async fn file_get(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: FileReadArguments,
-) -> CallToolResult {
+) -> Shown<FileReadValue> {
     if !principal.can_read() {
-        return read_result(ToolResult::denied("This connection can't read."), None);
+        return (ToolResult::denied("This connection can't read."), None);
     }
     let Some(file_id) = parse_id(&arguments.file_id) else {
-        return read_result(
+        return (
             ToolResult::invalid("fileId", "Pass a file ID from file_list."),
             None,
         );
     };
     let row = match files::readable_file(&state.pool, reader(principal), file_id).await {
         Ok(row) => row,
-        Err(AppError::NotFound(_)) => return read_result(ToolResult::not_found("That file"), None),
-        Err(error) => return read_result(ToolResult::from_error(error, "file_get"), None),
+        Err(AppError::NotFound(_)) => return (ToolResult::not_found("That file"), None),
+        Err(error) => return (ToolResult::from_error(error, "file_get"), None),
     };
     let store = match FileStore::resolve(state, &row.store_id).await {
         Ok(store) => store,
-        Err(error) => return read_result(ToolResult::from_error(error, "file_get"), None),
+        Err(error) => return (ToolResult::from_error(error, "file_get"), None),
     };
     let mut value = FileReadValue {
         file: FileSummary::from(&row),
@@ -347,10 +348,10 @@ pub(crate) async fn file_get(
             _ => (row.storage_key.clone(), row.content_type.clone()),
         };
         return match store.read_all(&key, MCP_FILE_BYTES as u64).await {
-            Ok(bytes) => read_result(ToolResult::ok(value), Some((bytes, content_type))),
+            Ok(bytes) => (ToolResult::ok(value), Some((bytes, content_type))),
             Err(_) => {
                 value.note = Some("The image is too large to read here.".to_owned());
-                read_result(ToolResult::ok(value), None)
+                (ToolResult::ok(value), None)
             }
         };
     }
@@ -375,7 +376,7 @@ pub(crate) async fn file_get(
                 );
             }
         }
-        return read_result(ToolResult::ok(value), None);
+        return (ToolResult::ok(value), None);
     }
     match store
         .read_all(&row.storage_key, MCP_FILE_BYTES as u64)
@@ -390,9 +391,9 @@ pub(crate) async fn file_get(
             } else {
                 value.data_base64 = Some(STANDARD.encode(bytes));
             }
-            read_result(ToolResult::ok(value), None)
+            (ToolResult::ok(value), None)
         }
-        Err(error) => read_result(ToolResult::from_error(error, "file_get"), None),
+        Err(error) => (ToolResult::from_error(error, "file_get"), None),
     }
 }
 
@@ -411,21 +412,6 @@ fn is_text(content_type: &str) -> bool {
         )
         || content_type.ends_with("+json")
         || content_type.ends_with("+xml")
-}
-
-fn read_result(
-    result: ToolResult<FileReadValue>,
-    image: Option<(Vec<u8>, String)>,
-) -> CallToolResult {
-    let json = serde_json::to_value(&result).unwrap_or(Value::Null);
-    let mut content = Vec::new();
-    if let Some((bytes, content_type)) = image {
-        content.push(ContentBlock::image(STANDARD.encode(bytes), content_type));
-    }
-    content.push(ContentBlock::text(json.to_string()));
-    let mut call = CallToolResult::success(content);
-    call.structured_content = Some(json);
-    call
 }
 
 // ---------------------------------------------------------------------------

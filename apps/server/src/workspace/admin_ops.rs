@@ -16,7 +16,7 @@ use crate::{
     mcp::{
         admin, invitation_tools, layout_preset_tools,
         module_tools::{self, BuiltModuleSummary, ModuleDetail, ModuleListValue},
-        project_template_tools, workspace_template_tools,
+        project_template_tools, views_data, workspace_template_tools,
     },
     modules::{self, manifest, state},
     ops::{
@@ -37,6 +37,8 @@ pub fn register_ops(registry: &mut Registry) {
 /// The Projects module's.
 pub fn register_space_ops(registry: &mut Registry) {
     registry
+        .add::<SpaceMemberList>()
+        .add::<SpaceExport>()
         .add::<ProjectTemplateList>()
         .add::<ProjectTemplateCreate>()
         .add::<ProjectTemplateUpdate>()
@@ -82,7 +84,42 @@ in_space!(
     layout_preset_tools::LayoutPresetWriteArguments,
     admin::WorkflowArguments,
     admin::WorkflowUpdateArguments,
+    admin::MembersArguments,
+    views_data::ProjectExportArguments,
 );
+
+// ---------------------------------------------------------------------------
+// space_member_list, space_export
+
+tool_op!(SpaceMemberList {
+    name: "space_member_list",
+    module: "projects",
+    kind: Query,
+    permission: Some(Perm::MembersView),
+    idempotency: None,
+    title: "List members",
+    description: "List a project's members: people and agents, with their roles. Owners and \
+        admins only; anyone can find people to mention with people_search.",
+    emits: [],
+    input: admin::MembersArguments,
+    output: admin::MembersValue,
+    run: |call, input| { run_tool!(call, admin::space_member_list, input) }
+});
+
+tool_op!(SpaceExport {
+    name: "space_export",
+    module: "projects",
+    kind: Query,
+    permission: Some(Perm::TasksView),
+    idempotency: None,
+    title: "Export project",
+    description: "Export a project's workflow, labels, milestones and tasks as JSON (up to 500 \
+        tasks here), with links to download all of it as JSON or as CSV that imports back.",
+    emits: [],
+    input: views_data::ProjectExportArguments,
+    output: views_data::ProjectExportValue,
+    run: |call, input| { run_tool!(call, views_data::space_export, input) }
+});
 
 // ---------------------------------------------------------------------------
 // module_list

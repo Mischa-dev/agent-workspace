@@ -113,7 +113,7 @@ async fn task_in_project(
 // ---------------------------------------------------------------------------
 // ai_suggestions_list
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AiSuggestionsListArguments {
     pub project_id: String,
@@ -178,7 +178,7 @@ pub(crate) async fn ai_suggestions_list(
 // ---------------------------------------------------------------------------
 // ai_suggestion_decide
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AiSuggestionDecideArguments {
     pub project_id: String,
@@ -255,7 +255,7 @@ pub(crate) async fn ai_suggestion_decide(
 // ---------------------------------------------------------------------------
 // ai_analyze
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AiAnalyzeArguments {
     pub project_id: String,
@@ -628,7 +628,7 @@ async fn project_label(
 // ---------------------------------------------------------------------------
 // ai_summarize
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct AiSummarizeArguments {
     pub project_id: String,

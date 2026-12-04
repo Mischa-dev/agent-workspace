@@ -212,9 +212,30 @@ answer `"ok"`; `page_write`, `sheet_write` and `record_write` marked a
 replay with `idempotentReplay` in the value, where the envelope says
 `replayed`.
 
-Tools that haven't become operations yet keep their names, among them
-`conversation_get`, `thing_get`, `project_member_set`, `ai_summarize`
-and `ai_analyze`.
+## Every tool is an operation (AWD-244)
+
+The last hand-written tools became operations under the names they had:
+`conversation_list`, `conversation_get`, `conversation_start`, `inbox_list`,
+`agent_list`, `session_bind`, `thing_get`, `file_get`, `space_member_list`,
+`space_export`, `task_from_template`, the four `whiteboard_` reads and
+`whiteboard_trash_empty`, the four `ai_` tools and `run_request`. Their
+arguments are unchanged. What changes for a client:
+
+- Each answers with the envelope. `run_request` answered
+  `"outcome": "requested"` with `requestId` and `approvalId` beside it; it
+  now answers `"ok"` with them in `value` (and `status: "pending"`).
+- A refusal is the dispatcher's (`not_found`, `permission_denied`,
+  `invalid_request`, `conflict`), in the tool result. A call a credential
+  couldn't reach used to be an HTTP 403 before the tool ran.
+- `file_get` and `whiteboard_render` return their picture as an image block
+  ahead of the envelope's text, as before.
+- `whiteboard_trash_empty` acts in one workspace, like every write: the
+  one the call names (`workspaceId`, or a space), else the one the
+  credential was made in. Naming none used to empty the trash in every
+  workspace the caller reached. Each board deleted for good emits
+  `whiteboard.purged`.
+- Every write takes `clientRequestId`, guards, budgets and a pause the way
+  every other operation does: the server has no second path.
 
 ## MCP Phase 2 changes (October 1, 2026)
 

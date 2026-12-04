@@ -3,11 +3,7 @@
 //! connect, align, layout…) that the server turns into Excalidraw elements
 //! and merges like a browser's change, so open boards update live.
 
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use rmcp::{
-    model::{CallToolResult, ContentBlock},
-    schemars,
-};
+use rmcp::schemars;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -124,9 +120,9 @@ fn line(state: &AppState, whiteboard: BoardSummary) -> WhiteboardLine {
 // ---------------------------------------------------------------------------
 // whiteboard_list
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct WhiteboardListArguments {
+pub(crate) struct WhiteboardListArguments {
     /// Words in a board's title or on the board.
     pub query: Option<String>,
     /// Only boards in this project.
@@ -145,11 +141,11 @@ pub(super) struct WhiteboardListArguments {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct WhiteboardListValue {
+pub(crate) struct WhiteboardListValue {
     pub whiteboards: Vec<WhiteboardLine>,
 }
 
-pub(super) async fn whiteboard_list(
+pub(crate) async fn whiteboard_list(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: WhiteboardListArguments,
@@ -236,9 +232,9 @@ pub(super) async fn whiteboard_list(
 // ---------------------------------------------------------------------------
 // whiteboard_get
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct WhiteboardReadArguments {
+pub(crate) struct WhiteboardReadArguments {
     pub whiteboard_id: String,
     /// Only these elements.
     pub element_ids: Option<Vec<String>>,
@@ -249,7 +245,7 @@ pub(super) struct WhiteboardReadArguments {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct WhiteboardValue {
+pub(crate) struct WhiteboardValue {
     pub whiteboard: WhiteboardLine,
     pub can_edit: bool,
     /// Pass it to whiteboard_update_elements as expectedSceneSeq.
@@ -271,7 +267,7 @@ pub(super) struct WhiteboardValue {
     pub revisions: Vec<RevisionSummary>,
 }
 
-pub(super) async fn whiteboard_get(
+pub(crate) async fn whiteboard_get(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: WhiteboardReadArguments,
@@ -358,9 +354,9 @@ async fn read(
 // ---------------------------------------------------------------------------
 // whiteboard_render
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct WhiteboardRenderArguments {
+pub(crate) struct WhiteboardRenderArguments {
     pub whiteboard_id: String,
     /// Draw only these elements (and their labels), cropped to them.
     pub element_ids: Option<Vec<String>>,
@@ -377,7 +373,7 @@ pub(super) struct WhiteboardRenderArguments {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct RenderValue {
+pub(crate) struct RenderValue {
     pub format: String,
     /// The image's size in pixels (png) or board units (svg).
     pub width: f64,
@@ -390,28 +386,16 @@ pub(super) struct RenderValue {
     pub svg: Option<String>,
 }
 
-fn render_result(result: ToolResult<RenderValue>, png: Option<Vec<u8>>) -> CallToolResult {
-    let json = serde_json::to_value(&result).unwrap_or(Value::Null);
-    let mut content = Vec::new();
-    if let Some(png) = png {
-        content.push(ContentBlock::image(STANDARD.encode(png), "image/png"));
-    }
-    content.push(ContentBlock::text(json.to_string()));
-    let mut call = CallToolResult::success(content);
-    call.structured_content = Some(json);
-    call
-}
-
-pub(super) async fn whiteboard_render(
+pub(crate) async fn whiteboard_render(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: WhiteboardRenderArguments,
-) -> CallToolResult {
+) -> (ToolResult<RenderValue>, Option<Vec<u8>>) {
     if !principal.can_read() {
-        return render_result(ToolResult::denied("This connection can't read."), None);
+        return (ToolResult::denied("This connection can't read."), None);
     }
     let Some(id) = whiteboard_id(&arguments.whiteboard_id) else {
-        return render_result(
+        return (
             ToolResult::invalid("whiteboardId", "Pass a whiteboard ID or link."),
             None,
         );
@@ -423,11 +407,11 @@ pub(super) async fn whiteboard_render(
         .map(str::to_lowercase)
         .unwrap_or_else(|| "png".to_owned());
     if format != "png" && format != "svg" {
-        return render_result(ToolResult::invalid("format", "Use png or svg."), None);
+        return (ToolResult::invalid("format", "Use png or svg."), None);
     }
     let scale = arguments.scale.unwrap_or(1.0);
     if !scale.is_finite() || !(0.25..=3.0).contains(&scale) {
-        return render_result(
+        return (
             ToolResult::invalid("scale", "Use a scale from 0.25 to 3."),
             None,
         );
@@ -435,13 +419,13 @@ pub(super) async fn whiteboard_render(
     let caller = caller(principal);
     match board_module_off(state, &caller, id).await {
         Ok(true) => {
-            return render_result(
+            return (
                 ToolResult::module_off("whiteboard_render", "Whiteboards"),
                 None,
             );
         }
         Ok(false) => {}
-        Err(error) => return render_result(refused(error, "whiteboard_render"), None),
+        Err(error) => return (refused(error, "whiteboard_render"), None),
     }
     let drawn = async {
         let mut connection = crate::db::scoped_tx(&state.pool).await?;
@@ -462,7 +446,7 @@ pub(super) async fn whiteboard_render(
     .await;
     let (scene_seq, elements, files) = match drawn {
         Ok(drawn) => drawn,
-        Err(error) => return render_result(refused(error, "whiteboard_render"), None),
+        Err(error) => return (refused(error, "whiteboard_render"), None),
     };
     let options = render::Options {
         only: arguments.element_ids.clone(),
@@ -477,7 +461,7 @@ pub(super) async fn whiteboard_render(
     })
     .await;
     let Ok((rendered, png, format)) = rendered else {
-        return render_result(ToolResult::unavailable(), None);
+        return (ToolResult::unavailable(), None);
     };
     let area = [
         rendered.area.x,
@@ -486,7 +470,7 @@ pub(super) async fn whiteboard_render(
         rendered.area.height,
     ];
     match png {
-        Some(Ok((bytes, width, height))) => render_result(
+        Some(Ok((bytes, width, height))) => (
             ToolResult::ok(RenderValue {
                 format,
                 width: f64::from(width),
@@ -497,8 +481,8 @@ pub(super) async fn whiteboard_render(
             }),
             Some(bytes),
         ),
-        Some(Err(message)) => render_result(ToolResult::invalid("whiteboardId", message), None),
-        None => render_result(
+        Some(Err(message)) => (ToolResult::invalid("whiteboardId", message), None),
+        None => (
             ToolResult::ok(RenderValue {
                 format,
                 width: rendered.width,
@@ -970,9 +954,9 @@ pub(super) async fn whiteboard_update(
 // ---------------------------------------------------------------------------
 // whiteboard_trash_empty
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct WhiteboardTrashEmptyArguments {
+pub(crate) struct WhiteboardTrashEmptyArguments {
     /// Only the trash of this project.
     pub project_id: Option<String>,
     /// Only the trash of this workspace (organization ID).
@@ -981,7 +965,7 @@ pub(super) struct WhiteboardTrashEmptyArguments {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct WhiteboardTrashEmptyValue {
+pub(crate) struct WhiteboardTrashEmptyValue {
     /// How many boards were deleted for good. Up to 200 go at a time; call
     /// again while this is 200.
     pub deleted: usize,
@@ -990,7 +974,7 @@ pub(super) struct WhiteboardTrashEmptyValue {
 /// Empty the trash, as the web's "Empty trash" does: every trashed board the
 /// caller may change, in the scope asked for and where Whiteboards is on
 /// for them, goes for good.
-pub(super) async fn whiteboard_trash_empty(
+pub(crate) async fn whiteboard_trash_empty(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: WhiteboardTrashEmptyArguments,

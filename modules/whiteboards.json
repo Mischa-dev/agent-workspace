@@ -25,7 +25,7 @@
   },
   "routes": ["/api/v1/whiteboards*", "/api/v1/whiteboard-links", "/api/v1/whiteboard-trash/*"],
   "events": {
-    "emits": ["whiteboard.scene_changed", "whiteboard.updated", "whiteboard.version_restored", "whiteboard.proposals_changed"],
+    "emits": ["whiteboard.scene_changed", "whiteboard.updated", "whiteboard.version_restored", "whiteboard.proposals_changed", "whiteboard.purged"],
     "listens": []
   },
   "notifications": [],

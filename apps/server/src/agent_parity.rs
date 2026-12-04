@@ -888,8 +888,9 @@ mod tests {
 
     /// Hand-written web writes whose tool is already an operation: each is a
     /// second edge for something the generated route does (K2.22). No new
-    /// ones; moving the rest is not required.
-    const HAND_WRITTEN_OPERATION_ROUTES: usize = 22;
+    /// ones; moving the rest is not required. (37 since AWD-244 made the
+    /// last hand-written tools operations: the same routes, now all counted.)
+    const HAND_WRITTEN_OPERATION_ROUTES: usize = 37;
 
     #[test]
     fn hand_written_routes_for_operations_only_go_down() {

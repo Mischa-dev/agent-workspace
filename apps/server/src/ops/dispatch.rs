@@ -67,13 +67,22 @@ pub enum Unkeyed {
 pub struct Answer {
     pub status: StatusCode,
     pub body: Value,
+    /// Pictures shown beside the value (`OpCall::show`), for an edge that
+    /// can show them.
+    pub pictures: Vec<super::context::Picture>,
 }
 
 impl Answer {
     pub fn error(error: &OpError) -> Self {
+        Self::of(error.status(), error.to_json())
+    }
+
+    /// An answer with no pictures.
+    pub fn of(status: StatusCode, body: Value) -> Self {
         Self {
-            status: error.status(),
-            body: error.to_json(),
+            status,
+            body,
+            pictures: Vec::new(),
         }
     }
 
@@ -776,6 +785,7 @@ async fn pipeline(
         target => target,
     };
     let writes = op.kind.writes();
+    let named_workspace = request.workspace;
 
     let Admitted {
         located,
@@ -802,10 +812,7 @@ async fn pipeline(
         }
         .to_json();
         body["paused"] = true.into();
-        return Ok(Answer {
-            status: StatusCode::OK,
-            body,
-        });
+        return Ok(Answer::of(StatusCode::OK, body));
     }
     // H1.1: an agent's or app's call spends its workspace's shared budget.
     // After the connection goes back: the shared counter takes its own.
@@ -853,6 +860,7 @@ async fn pipeline(
         space_id: located.space_id,
         direct: located.direct,
         requested_workspace: request.workspace,
+        named_workspace,
         target: target.clone(),
         request_id: key
             .as_ref()
@@ -873,6 +881,7 @@ async fn pipeline(
         keyed: false,
         audited: false,
         after_commit: Vec::new(),
+        pictures: Vec::new(),
     };
     // A2.14: a call through the API or an agent tool spends its caller's
     // budgets (the app's own pages are bounded by people's hands). Before
@@ -914,10 +923,7 @@ async fn pipeline(
     let replay = |replay: idempotency::IdempotencyReplay| {
         let mut body = replay.response_body().clone();
         body["replayed"] = true.into();
-        Answer {
-            status: replay.status(),
-            body,
-        }
+        Answer::of(replay.status(), body)
     };
 
     // A2.27: the workspace's guards see every change before it runs: one
@@ -973,10 +979,7 @@ async fn pipeline(
                 }
                 .to_json();
                 body["pendingReview"] = true.into();
-                return Ok(Answer {
-                    status: StatusCode::OK,
-                    body,
-                });
+                return Ok(Answer::of(StatusCode::OK, body));
             }
         }
     }
@@ -1104,6 +1107,7 @@ async fn pipeline(
     let answer = Answer {
         status: StatusCode::OK,
         body: envelope,
+        pictures: std::mem::take(&mut call.pictures),
     };
 
     if request.preview {

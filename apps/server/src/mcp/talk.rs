@@ -45,9 +45,9 @@ pub(super) const MAX_TEXT_CHARACTERS: usize = 20_000;
 // ---------------------------------------------------------------------------
 // Arguments
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ConversationListArguments {
+pub(crate) struct ConversationListArguments {
     // Read by the MCP middleware, which scopes the call to this project.
     #[allow(dead_code)]
     /// Only this project. Leave it out to list everything you can see.
@@ -70,9 +70,9 @@ pub(super) struct ConversationListArguments {
     pub cursor: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ConversationGetArguments {
+pub(crate) struct ConversationGetArguments {
     /// The conversation: its ID, a link to it, or a channel by name
     /// (`#releases`, or `#releases` in `spaceId` when several spaces have one).
     pub conversation_id: String,
@@ -90,9 +90,9 @@ pub(super) struct ConversationGetArguments {
     pub mark_read: Option<bool>,
 }
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ConversationStartArguments {
+pub(crate) struct ConversationStartArguments {
     /// Who to talk with: actor IDs or @handles. One person makes a DM; more
     /// people (or a name) make a group.
     pub people: Vec<String>,
@@ -113,7 +113,7 @@ pub(super) struct ConversationStartArguments {
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct MessageSendArguments {
+pub(crate) struct MessageSendArguments {
     pub conversation_id: String,
     /// The message as plain text. @handles of people in the project become
     /// mentions.
@@ -137,7 +137,7 @@ pub(super) struct MessageSendArguments {
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct MessageForwardArguments {
+pub(crate) struct MessageForwardArguments {
     /// The message to forward (an ID or a link). You must be able to see it.
     pub message_id: String,
     /// Where it goes: a channel, thread, DM or group you can post in, other
@@ -152,7 +152,7 @@ pub(super) struct MessageForwardArguments {
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct MarkReadArguments {
+pub(crate) struct MarkReadArguments {
     pub conversation_id: String,
     /// Mark read up to this sequence number. Defaults to the newest message.
     pub up_to_sequence: Option<i64>,
@@ -266,7 +266,7 @@ pub(crate) struct LastMessage {
 }
 
 #[derive(Debug, FromRow)]
-pub(super) struct ConversationRow {
+pub(crate) struct ConversationRow {
     id: Uuid,
     kind: String,
     name: String,
@@ -295,7 +295,7 @@ pub(super) struct ConversationRow {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ConversationListValue {
+pub(crate) struct ConversationListValue {
     pub conversations: Vec<ConversationSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_cursor: Option<String>,
@@ -307,7 +307,7 @@ pub(super) const CONTENT: &str = "content";
 /// One message (or run event) in a conversation.
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct MessageItem {
+pub(crate) struct MessageItem {
     #[serde(rename = "id", skip_serializing_if = "Option::is_none")]
     pub message_id: Option<String>,
     /// Its place in the conversation: markRead and upToSequence take it.
@@ -364,7 +364,7 @@ pub(super) struct MessageItem {
 /// The message a reply answers (AWD-70).
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ReplyQuote {
+pub(crate) struct ReplyQuote {
     pub message_id: String,
     /// "Name", or nothing when you can't see it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -410,7 +410,7 @@ struct MessageRow {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ConversationDetail {
+pub(crate) struct ConversationDetail {
     pub id: String,
     pub kind: String,
     pub name: String,
@@ -428,7 +428,7 @@ pub(super) struct ConversationDetail {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ParentRef {
+pub(crate) struct ParentRef {
     pub id: String,
     pub kind: String,
     pub name: String,
@@ -445,7 +445,7 @@ pub(crate) struct PinItem {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ThreadItem {
+pub(crate) struct ThreadItem {
     pub id: String,
     pub name: String,
     pub status: String,
@@ -458,7 +458,7 @@ pub(super) struct ThreadItem {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ConversationGetValue {
+pub(crate) struct ConversationGetValue {
     pub conversation: ConversationDetail,
     /// Pages, decisions and messages pinned here: what's true for this
     /// conversation right now. On the first page only.
@@ -501,7 +501,7 @@ pub struct SentMessage {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct StartedConversation {
+pub(crate) struct StartedConversation {
     pub conversation: ConversationSummary,
     pub created: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -556,7 +556,7 @@ pub(crate) struct ThreadValue {
 // ---------------------------------------------------------------------------
 // conversation_list
 
-pub(super) async fn conversation_list(
+pub(crate) async fn conversation_list(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: ConversationListArguments,
@@ -654,7 +654,7 @@ pub(super) async fn conversation_list(
     result.unwrap_or_else(|error| ToolResult::from_error(error, "conversation_list"))
 }
 
-pub(super) struct ListFilter {
+pub(crate) struct ListFilter {
     pub kinds: Option<Vec<String>>,
     pub with_person: Option<Uuid>,
     pub unread_only: bool,
@@ -667,7 +667,7 @@ pub(super) struct ListFilter {
 /// Whether a list holds the comments on tasks and pages (a comment stream
 /// and the threads under it).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Comments {
+pub(crate) enum Comments {
     Listed,
     LeftOut,
     Only,
@@ -1005,7 +1005,7 @@ fn retype<T, U>(result: ToolResult<U>) -> ToolResult<T> {
     }
 }
 
-pub(super) async fn conversation_get(
+pub(crate) async fn conversation_get(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: ConversationGetArguments,
@@ -1998,7 +1998,7 @@ async fn send(
     }
 }
 
-pub(super) async fn conversation_start(
+pub(crate) async fn conversation_start(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: ConversationStartArguments,

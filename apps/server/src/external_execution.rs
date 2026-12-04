@@ -157,10 +157,9 @@ pub(crate) async fn request_sponsored_execution(
     principal: &McpPrincipal,
     mut arguments: ExternalExecutionRequestArguments,
 ) -> ExternalExecutionRequestResult {
-    if principal.external_agent_connection_id.is_none()
-        || !principal.can_write()
-        || !principal.has_scope("worker_request")
-    {
+    // Whether the credential may ask for runs (`worker_request`) is read
+    // from its own row below.
+    if principal.external_agent_connection_id.is_none() || !principal.can_write() {
         return ExternalExecutionRequestResult::denied();
     }
     let conversation_id = match arguments.conversation_id.parse::<Uuid>() {

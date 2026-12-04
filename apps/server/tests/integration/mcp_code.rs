@@ -1654,8 +1654,8 @@ async fn removing_a_sponsored_prompt_scrubs_the_execution_request_too() {
         "conversationId": work, "repositoryId": seed.repository_id, "sponsorActorId": seed.human_actor_id,
         "prompt": secret, "clientRequestId": "sponsor-secret"
     })).await;
-    assert_eq!(requested["outcome"], "requested", "{requested}");
-    let approval = requested["approvalId"].as_str().expect("approval");
+    assert_eq!(requested["outcome"], "ok", "{requested}");
+    let approval = requested["value"]["approvalId"].as_str().expect("approval");
     let (status, approved) = send(
         &setup.app,
         setup.browser.request(

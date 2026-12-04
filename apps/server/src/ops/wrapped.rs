@@ -7,7 +7,10 @@
 /// One operation over a tool's command: its constants and its `run`.
 /// `audited: true` says the command writes its own audit row (or that the
 /// write is someone's own state, which keeps none); `spans: true` lets a
-/// read naming no workspace list across all the caller reaches.
+/// read naming no workspace list across all the caller reaches;
+/// `held_space: true` keeps a call naming no space, through a credential
+/// held to one, in that space; `somewhere` names a permission the caller
+/// holds somewhere to be offered it (`Operation::NEEDS_SOMEWHERE`).
 macro_rules! tool_op {
     (
         $op:ident {
@@ -15,9 +18,11 @@ macro_rules! tool_op {
             module: $module:literal,
             kind: $kind:ident,
             permission: $perm:expr,
+            $(somewhere: $somewhere:expr,)?
             idempotency: $idem:ident,
             $(destructive: $destructive:literal,)?
             $(spans: $spans:literal,)?
+            $(held_space: $held_space:literal,)?
             $(home: $home:literal,)?
             $(resource: $resource:expr,)?
             $(audited: $audited:literal,)?
@@ -40,10 +45,12 @@ macro_rules! tool_op {
             const KIND: crate::ops::OpKind = crate::ops::OpKind::$kind;
             const MODULE: &'static str = $module;
             const PERMISSION: Option<crate::ops::Perm> = $perm;
+            $(const NEEDS_SOMEWHERE: Option<crate::ops::Perm> = Some($somewhere);)?
             const IDEMPOTENCY: crate::ops::Idempotency = crate::ops::Idempotency::$idem;
             const OWN_TRANSACTION: bool = true;
             $(const DESTRUCTIVE: bool = $destructive;)?
             $(const SPANS_WORKSPACES: bool = $spans;)?
+            $(const HELD_SPACE_BY_DEFAULT: bool = $held_space;)?
             $(const HOME_WORKSPACE_BY_DEFAULT: bool = $home;)?
             $(const RESOURCE: Option<crate::ops::ResourceAddress> = Some($resource);)?
             $(const SHOWN_ONCE: &'static [&'static str] = &[$($shown),*];)?

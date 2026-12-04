@@ -4,7 +4,7 @@
 //! (`mcp::replies`, over `replies.rs`), with its generation fence, lease and
 //! own audit row, as the caller the dispatcher checked. The web gets the
 //! same operations (claim and release included), so people can see and use
-//! them. The inbox is a read and stays a tool until K2.16.
+//! them. The inbox is a read over the same requests.
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,7 @@ use crate::{
 
 pub fn register_ops(registry: &mut Registry) {
     registry
+        .add::<InboxList>()
         .add::<ReplyClaim>()
         .add::<ReplySend>()
         .add::<ReplyProgressReport>()
@@ -325,5 +326,70 @@ impl Operation for ReplySend {
         call.key_honoured();
         call.audited_by_command();
         Ok(answer)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// inbox_list
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct InboxListInput {
+    /// Read your inbox as a member of this space: its id, link or key.
+    /// Without one, as a member of your connection's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    /// At most 50; default 20.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u16>,
+    /// nextCursor from the previous page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+}
+
+impl Targeted for InboxListInput {
+    fn target(&self) -> Target {
+        match self.project_id.as_deref().map(str::trim) {
+            Some(space) if !space.is_empty() => {
+                Target::Space(parse_id(space).unwrap_or_else(Uuid::nil))
+            }
+            _ => Target::Workspace(None),
+        }
+    }
+}
+
+/// An agent's waiting reply requests.
+pub(crate) struct InboxList;
+
+impl Operation for InboxList {
+    const NAME: &'static str = "inbox_list";
+    const KIND: OpKind = OpKind::Query;
+    const MODULE: &'static str = "messages";
+    const PERMISSION: Option<Perm> = None;
+    const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const HELD_SPACE_BY_DEFAULT: bool = true;
+    const SPANS_WORKSPACES: bool = true;
+    const OWN_TRANSACTION: bool = true;
+    const TITLE: &'static str = "Check inbox";
+    const DESCRIPTION: &'static str = "Agents: list reply requests waiting for you, from DMs, \
+        groups and @mentions. briefing_get includes these too.";
+
+    type Input = InboxListInput;
+    type Output = replies::InboxProjection;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: InboxListInput,
+    ) -> Result<replies::InboxProjection, OpError> {
+        let principal = crate::work_items::ops::reads::reader(call.state, call.ctx).await?;
+        let arguments = replies::InboxListArguments {
+            limit: input.limit,
+            cursor: input.cursor,
+        };
+        tool_answer(
+            replies::inbox_list(call.state, &principal, arguments)
+                .await
+                .into_tool(),
+        )
     }
 }

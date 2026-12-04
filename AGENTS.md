@@ -20,8 +20,8 @@ First-build documents are in `docs/history/`; don't follow them.
 Step-by-step guides for the jobs that keep coming up are in
 `.claude/skills/<name>/SKILL.md`; read the one that fits before you start:
 `add-operation` (anything new the app can do: a write, or a read agents
-and the web share), `add-mcp-tool` (changing a hand-written tool on the
-app's MCP server), `add-migration` (any
+and the web share), `add-mcp-tool` (changing a tool whose command
+lives in `apps/server/src/mcp/`), `add-migration` (any
 database change), `check-in-browser` (looking at a web change in a real
 browser) and `steward` (the checks before pushing, and driving a pull
 request to green). Claude Code loads them by itself.

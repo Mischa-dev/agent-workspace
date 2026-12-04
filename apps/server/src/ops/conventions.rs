@@ -8,7 +8,11 @@ use super::{Idempotency, OpKind, OpMeta, registry::secrets_in_answer};
 
 /// The verbs each kind may use: `<thing>_<verb>`.
 pub const VERBS: &[(OpKind, &[&str])] = &[
-    (OpKind::Describe, &["get"]),
+    (
+        OpKind::Describe,
+        // `render`: the thing drawn as a picture, to look at.
+        &["get", "render"],
+    ),
     (
         OpKind::Query,
         // `answer`: a written answer from what the caller can read (C2.27).
@@ -38,6 +42,11 @@ pub const VERBS: &[(OpKind, &[&str])] = &[
             "make",
             // Tasks made from a thing's parts (a board's notes, C1.32).
             "to_tasks",
+            // A thing made from a template of its kind.
+            "from_template",
+            // An agent asks for something a person approves before it
+            // happens (a run).
+            "request",
             // A change kept for someone who edits the thing to decide (C1.11).
             "propose",
             // A template made from what's there, such as a workspace (K2.17).
@@ -138,6 +147,8 @@ pub const VERBS: &[(OpKind, &[&str])] = &[
             "remove",
             "join",
             "leave",
+            // Everything in a trash goes for good.
+            "empty",
         ],
     ),
     (
@@ -203,7 +214,8 @@ pub fn check(meta: &OpMeta) -> Result<(), Vec<String>> {
     if !writes && meta.idempotency != Idempotency::None {
         problems.push(format!("{name}: a read keeps no request id"));
     }
-    if writes && meta.emits.is_empty() {
+    // A suggestion changes nothing, so it may have nothing to say.
+    if writes && meta.kind != OpKind::Suggest && meta.emits.is_empty() {
         problems.push(format!(
             "{name}: a write declares the events it emits (EMITS)"
         ));
