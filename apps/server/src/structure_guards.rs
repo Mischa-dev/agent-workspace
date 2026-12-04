@@ -100,6 +100,11 @@ pub(crate) const RULES: &[Rule] = &[
         count: direct_tool_calls,
     },
     Rule {
+        id: "wrapped_operations",
+        agents_rule: "rule 4, \"One edge per operation\"",
+        count: wrapped_operations,
+    },
+    Rule {
         id: "process_state",
         agents_rule: "rule 5, \"State lives in PostgreSQL, work runs on the job queue\"",
         count: process_state,
@@ -436,6 +441,13 @@ pub(crate) fn direct_tool_calls(source: &str) -> usize {
     in_code(source, |line| {
         line.matches("call_tool_direct(").count() - line.matches("fn call_tool_direct(").count()
     })
+}
+
+/// An operation declared as a wrapper over a tool's command in `mcp/`
+/// (`tool_op!`), instead of written in its module with `impl Operation`
+/// and run in the dispatcher's transaction.
+pub(crate) fn wrapped_operations(source: &str) -> usize {
+    in_code(source, |line| line.matches("tool_op!").count())
 }
 
 /// Shared state held in the process.
@@ -1314,6 +1326,9 @@ async fn notify(pool: &PgPool, client: &reqwest::Client) -> Result<(), Error> {
             direct_tool_calls("pub(crate) async fn call_tool_direct("),
             0
         );
+        assert_eq!(wrapped_operations("tool_op! {"), 1);
+        assert_eq!(wrapped_operations("macro_rules! tool_op {"), 0);
+        assert_eq!(wrapped_operations("pub(crate) use {keyed, tool_op};"), 0);
         assert_eq!(
             process_state("static CACHE: LazyLock<Mutex<HashMap<Uuid, u8>>> = x;"),
             1

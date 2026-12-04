@@ -18,8 +18,9 @@ Anything new is an operation written the usual way: follow `add-operation`
 work is still a command in `apps/server/src/mcp/` (`tasks.rs`, `talk.rs`,
 `memory_tools.rs` and so on), declared as an operation with `tool_op!`
 (`apps/server/src/ops/wrapped.rs`) in the owning module's `ops.rs` or
-`tool_ops.rs`. Don't add a new command there; when you rewrite one, move its
-body into its module.
+`tool_ops.rs`. Don't add a new command there, or a new `tool_op!` (a guard
+counts them, and the count only goes down); when you rewrite one, move its
+body into its module as a plain `impl Operation`.
 
 Before you start, read "Rules while the foundations are rebuilt" in
 `AGENTS.md`: a tool that creates something takes a `clientRequestId` (rule

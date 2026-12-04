@@ -131,5 +131,18 @@
     "mcp/oauth.rs": 1,
     "settings/mod.rs": 1
   },
-  "workspace_role_enum": {}
+  "workspace_role_enum": {},
+  "wrapped_operations": {
+    "ai/tool_ops.rs": 4,
+    "collections/tool_ops.rs": 7,
+    "conversations/thread_ops.rs": 3,
+    "files/tool_ops.rs": 4,
+    "memory/page_ops.rs": 13,
+    "notifications/ops.rs": 6,
+    "runs/tool_ops.rs": 21,
+    "sheets/tool_ops.rs": 4,
+    "whiteboards/ops.rs": 4,
+    "work_items/ops/planning.rs": 27,
+    "workspace/admin_ops.rs": 15
+  }
 }
