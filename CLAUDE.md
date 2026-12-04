@@ -19,3 +19,6 @@ agents can read them directly.
   or given up; it has a model too.
 - `cluster-leases`: changing how a server instance takes, renews, gives up
   or releases a cluster lease (or the startup lease); it has a model too.
+- `visibility-oracle`: changing who can see what in the database (an
+  access function, a row policy, the kernel's model of them), or reading
+  a failure of the oracle that compares the two.

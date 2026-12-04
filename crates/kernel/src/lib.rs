@@ -19,6 +19,10 @@
 //! - `receipts::model`, `leases::model` and `cluster::model` explore every
 //!   order of steps of a protocol with `model_check`, calling the functions
 //!   the server runs.
+//! - `visibility` is the one rule here the server doesn't run: who sees
+//!   which space, conversation and doc, which PostgreSQL decides. It is that
+//!   rule worked out a second way, and the server's visibility oracle
+//!   compares the two on thousands of generated worlds.
 //! - Mutation testing (`.cargo/mutants.toml`, weekly in CI) changes this
 //!   code one operator at a time and fails when no test or model notices.
 //!
@@ -38,3 +42,4 @@ mod proofs;
 pub mod receipts;
 pub mod roles;
 pub mod runs;
+pub mod visibility;
