@@ -339,12 +339,29 @@ pub(crate) async fn page_list(
             Action::McpRead,
         )
         .await?;
-        let pages = memory::list_pages(
+        let mut pages = memory::list_pages(
             &state.pool,
             principal.project_id,
             arguments.include_archived.unwrap_or(false),
         )
         .await?;
+        // An agent held to its requester (K1.25) lists only the pages they
+        // could open too.
+        let mut connection = crate::db::scoped_tx(&state.pool).await?;
+        if let Some(requester) =
+            crate::replies::asker::read_bound(&mut connection, principal.actor_id).await?
+        {
+            let ids = pages.iter().map(|page| page.id).collect::<Vec<_>>();
+            let theirs = sqlx::query_scalar::<_, Uuid>(
+                "SELECT id FROM unnest($1::uuid[]) AS id WHERE page_visible_to(id, $2)",
+            )
+            .bind(&ids)
+            .bind(requester)
+            .fetch_all(&mut *connection)
+            .await?;
+            pages.retain(|page| theirs.contains(&page.id));
+        }
+        connection.commit().await?;
         Ok::<_, AppError>(ToolResult::ok(PageListValue {
             pages: pages
                 .into_iter()
