@@ -271,7 +271,33 @@ impl Operation for TaskDraft {
         }
         // Read in a short transaction of their own: none is held while the
         // model thinks.
-        let facts = space_facts(&call.state.pool, space_id).await?;
+        let mut facts = space_facts(&call.state.pool, space_id).await?;
+        // Recent titles only for someone who may read the space's tasks:
+        // making tasks doesn't by itself let them see others'.
+        let reads_tasks = {
+            let mut connection = crate::db::scoped_tx(&call.state.pool)
+                .await
+                .map_err(|error| OpError::logged("task_draft", &error.into()))?;
+            let held = crate::access::holding(
+                &mut connection,
+                &call.ctx.caller,
+                crate::access::Scope::Space(space_id),
+            )
+            .await
+            .map_err(|error| OpError::logged("task_draft", &error))?;
+            connection
+                .commit()
+                .await
+                .map_err(|error| OpError::logged("task_draft", &error.into()))?;
+            held.is_some_and(|holding| {
+                holding
+                    .permissions
+                    .contains(crate::policy::Permission::TasksView)
+            })
+        };
+        if !reads_tasks {
+            facts.recent_titles.clear();
+        }
         let scope = Scope {
             organization_id: call.ctx.workspace_id,
             project_id: Some(space_id),
