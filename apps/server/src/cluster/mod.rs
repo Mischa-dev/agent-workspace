@@ -4,11 +4,20 @@
 //!
 //! Rules: every time is the database's clock; a lease is renewed with the
 //! heartbeat in one statement; another instance takes it only after it
-//! expires; an instance that hasn't renewed for two thirds of the time to
-//! live (on its own monotonic clock, from the start of its last good
-//! renewal) treats every lease as lost and stops the work under them before
-//! anyone else may take over. A write that must happen only under a lease
-//! calls `fence` in its own transaction.
+//! expires. An instance counts on a lease for two thirds of the time to
+//! live, on its own monotonic clock, from the moment it sent the statement
+//! that last set when that lease expires (the take, or a renewal that
+//! renewed it); then it treats the lease as lost and stops the work under
+//! it, a third of the time to live before anyone else may take over. A take
+//! answered too late to count on is let go, and every take gets a token
+//! nobody has held, so nothing still on its way for an earlier holding can
+//! touch a later one. A write that must happen only under a lease calls
+//! `fence` in its own transaction.
+//!
+//! The timings are the kernel crate's (`agent_workspace_kernel::cluster`),
+//! and its model checks these rules in every order of steps for one lease
+//! and two instances; `.claude/skills/cluster-leases/SKILL.md` says what it
+//! covers. Read it before changing this file.
 
 pub mod instance;
 pub mod leases;
@@ -18,6 +27,7 @@ use std::{
     time::Duration,
 };
 
+use agent_workspace_kernel::cluster::{renew_every, still_sure, sure_for};
 use sqlx::PgPool;
 use tokio::{sync::Notify, sync::watch, time::Instant};
 use tokio_util::sync::CancellationToken;
@@ -41,12 +51,56 @@ struct Inner {
     id: InstanceId,
     roles: Roles,
     ttl: Duration,
-    /// The leases this process holds. They are this process's own by
-    /// definition (the database has the shared truth); a short list.
-    held: Mutex<Vec<Lease>>,
+    /// The leases this process holds and the ones it is asking for. They
+    /// are this process's own by definition (the database has the shared
+    /// truth); two short lists.
+    leases: Mutex<Leases>,
     /// Wakes `while_held` loops here when a lease is released, here or (by
     /// the wake listener) on another instance.
     released: Arc<Notify>,
+    /// Wakes the heartbeat when a lease is taken, so it knows when to give
+    /// the new one up.
+    taken: Notify,
+}
+
+#[derive(Default)]
+struct Leases {
+    held: Vec<Holding>,
+    /// Names with a take under way: one at a time each, so every answer is
+    /// about a token no other call here has seen.
+    taking: Vec<LeaseName>,
+}
+
+/// A lease this instance holds, and the moment it sent the statement that
+/// last set when the lease expires: what it counts on the lease from.
+struct Holding {
+    lease: Lease,
+    sure_from: Instant,
+}
+
+impl Holding {
+    fn key(&self) -> (String, i64) {
+        (self.lease.name.to_string(), self.lease.token)
+    }
+
+    fn live(&self, name: &LeaseName) -> bool {
+        &self.lease.name == name && !self.lease.lost.is_cancelled()
+    }
+}
+
+/// A take of `name` under way; dropping it lets the next one start.
+struct Taking<'a> {
+    cluster: &'a Cluster,
+    name: LeaseName,
+}
+
+impl Drop for Taking<'_> {
+    fn drop(&mut self) {
+        let mut leases = self.cluster.leases();
+        if let Some(index) = leases.taking.iter().position(|name| name == &self.name) {
+            leases.taking.swap_remove(index);
+        }
+    }
 }
 
 impl Cluster {
@@ -76,8 +130,9 @@ impl Cluster {
                 id,
                 roles,
                 ttl,
-                held: Mutex::new(Vec::new()),
+                leases: Mutex::new(Leases::default()),
                 released: Arc::new(Notify::new()),
+                taken: Notify::new(),
             }),
         })
     }
@@ -100,42 +155,67 @@ impl Cluster {
 
     /// How often the heartbeat renews, and how often a standby tries.
     pub fn renew_every(&self) -> Duration {
-        self.inner.ttl / 3
+        renew_every(self.inner.ttl)
     }
 
-    /// How long without a good renewal before this instance fences itself.
-    pub fn fence_after(&self) -> Duration {
-        self.inner.ttl * 2 / 3
-    }
-
-    /// Take `name`, or None while another instance holds it. Taking a lease
-    /// this instance already holds returns the one it holds.
+    /// Take `name`, or None while another instance holds it (or another
+    /// call here is already taking it). Taking a lease this instance
+    /// already holds returns the one it holds.
     pub async fn try_acquire(&self, name: LeaseName) -> Result<Option<Lease>, AppError> {
+        let _taking = {
+            let mut leases = self.leases();
+            if let Some(holding) = leases.held.iter().find(|holding| holding.live(&name)) {
+                return Ok(Some(holding.lease.clone()));
+            }
+            if leases.taking.contains(&name) {
+                return Ok(None);
+            }
+            leases.taking.push(name.clone());
+            Taking {
+                cluster: self,
+                name: name.clone(),
+            }
+        };
         let key = name.to_string();
+        let sent = Instant::now();
         let Some(token) = leases::try_acquire(self, &key, self.inner.ttl).await? else {
             return Ok(None);
         };
-        let mut held = self.held();
-        if let Some(lease) = held
-            .iter()
-            .find(|lease| lease.name == name && lease.token == token && !lease.lost.is_cancelled())
-        {
-            return Ok(Some(lease.clone()));
-        }
-        // A lease of the same name held under an older token is gone.
-        held.retain(|lease| {
-            let stale = lease.name == name;
-            if stale {
-                lease.lost.cancel();
+        // The lease expires a time to live after the statement began, which
+        // was after `sent`. An answer this late leaves too little of it to
+        // count on: another instance may be about to take it, or has.
+        if !still_sure(sent.elapsed(), self.inner.ttl) {
+            tracing::warn!(lease = %name, "a lease was taken too slowly to count on; letting it go");
+            if let Err(error) = leases::release(self, &key, token).await {
+                tracing::warn!(
+                    lease = %name,
+                    error_category = error.log_category(),
+                    "lease not released; it runs out instead"
+                );
             }
-            !stale
-        });
+            return Ok(None);
+        }
         let lease = Lease {
             name,
             token,
             lost: CancellationToken::new(),
         };
-        held.push(lease.clone());
+        {
+            let mut leases = self.leases();
+            // A lease of the same name held under an older token is gone.
+            leases.held.retain(|holding| {
+                let stale = holding.lease.name == lease.name;
+                if stale {
+                    holding.lease.lost.cancel();
+                }
+                !stale
+            });
+            leases.held.push(Holding {
+                lease: lease.clone(),
+                sure_from: sent,
+            });
+        }
+        self.inner.taken.notify_one();
         Ok(Some(lease))
     }
 
@@ -143,8 +223,9 @@ impl Cluster {
     /// it without waiting for it to run out.
     pub async fn release(&self, lease: &Lease) -> Result<(), AppError> {
         lease.lost.cancel();
-        self.held()
-            .retain(|held| !(held.name == lease.name && held.token == lease.token));
+        self.leases().held.retain(|holding| {
+            !(holding.lease.name == lease.name && holding.lease.token == lease.token)
+        });
         let result = leases::release(self, &lease.name.to_string(), lease.token).await;
         self.inner.released.notify_waiters();
         result
@@ -166,16 +247,15 @@ impl Cluster {
 
     /// The lease of that name this instance holds now, if any.
     pub fn held_lease(&self, name: &LeaseName) -> Option<Lease> {
-        self.held()
+        self.leases()
+            .held
             .iter()
-            .find(|lease| &lease.name == name && !lease.lost.is_cancelled())
-            .cloned()
+            .find(|holding| holding.live(name))
+            .map(|holding| holding.lease.clone())
     }
 
     pub fn holds(&self, name: &LeaseName) -> bool {
-        self.held()
-            .iter()
-            .any(|lease| &lease.name == name && !lease.lost.is_cancelled())
+        self.held_lease(name).is_some()
     }
 
     /// Resolves when a lease is next released.
@@ -188,38 +268,40 @@ impl Cluster {
         Arc::clone(&self.inner.released)
     }
 
-    /// One heartbeat: renew what this instance holds; anything not renewed
-    /// is lost and its work cancelled.
+    /// One heartbeat: renew what this instance holds. A lease it renewed is
+    /// sure again from when this was sent; one it asked about that wasn't
+    /// renewed is lost and its work cancelled.
     pub async fn beat(&self) -> Result<(), AppError> {
+        let sent = Instant::now();
         let asked = self
-            .held()
+            .leases()
+            .held
             .iter()
-            .map(|lease| (lease.name.to_string(), lease.token))
+            .map(Holding::key)
             .collect::<Vec<_>>();
-        let names = asked
-            .iter()
-            .map(|(name, _)| name.clone())
-            .collect::<Vec<_>>();
-        let renewed = leases::renew(self, &names, self.inner.ttl).await?;
+        let renewed = leases::renew(self, &asked, self.inner.ttl).await?;
         let mut orphans = Vec::new();
         {
-            let mut held = self.held();
-            // Leases taken while the renewal ran weren't asked about.
-            held.retain(|lease| {
-                let key = (lease.name.to_string(), lease.token);
-                let kept = !asked.contains(&key) || renewed.contains(&key);
-                if !kept {
-                    lease.lost.cancel();
+            let mut leases = self.leases();
+            leases.held.retain_mut(|holding| {
+                let key = holding.key();
+                // A lease taken while the renewal ran wasn't asked about.
+                if !asked.contains(&key) {
+                    return true;
+                }
+                let kept = renewed.contains(&key);
+                if kept {
+                    holding.sure_from = holding.sure_from.max(sent);
+                } else {
+                    holding.lease.lost.cancel();
                 }
                 kept
             });
-            // Renewed but given up meanwhile (self-fencing): let them go.
-            for (name, token) in &renewed {
-                if !held
-                    .iter()
-                    .any(|lease| lease.name.to_string() == *name && lease.token == *token)
-                {
-                    orphans.push((name.clone(), *token));
+            // Renewed but given up meanwhile: let them go. A token is never
+            // held twice, so this can't reach a lease taken since.
+            for key in &renewed {
+                if !leases.held.iter().any(|holding| &holding.key() == key) {
+                    orphans.push(key.clone());
                 }
             }
         }
@@ -229,70 +311,94 @@ impl Cluster {
         Ok(())
     }
 
-    /// Treat every lease as lost: their work stops and they aren't renewed,
-    /// so they run out.
-    pub fn fence_all(&self) {
-        let lost = std::mem::take(&mut *self.held());
-        if !lost.is_empty() {
+    /// Give up every lease this instance can no longer count on: its work
+    /// stops and it isn't renewed, so it runs out.
+    fn give_up_unsure(&self) {
+        let ttl = self.inner.ttl;
+        let mut lost = 0_usize;
+        self.leases().held.retain(|holding| {
+            let sure = still_sure(holding.sure_from.elapsed(), ttl);
+            if !sure {
+                holding.lease.lost.cancel();
+                lost += 1;
+            }
+            sure
+        });
+        if lost > 0 {
             tracing::warn!(
-                leases = lost.len(),
-                "lease renewal is late; this instance gave up its leases"
+                leases = lost,
+                "lease renewal is late; this instance gave up leases it can't count on"
             );
-        }
-        for lease in lost {
-            lease.lost.cancel();
         }
     }
 
-    /// The heartbeat loop: renews every third of the time to live, fences
-    /// itself when renewal is late, and at shutdown releases what it holds
-    /// and marks the instance stopped. A database error is logged and
-    /// retried; it never stops the server.
+    /// When the next lease has to be given up, unless it is renewed first.
+    fn next_give_up(&self) -> Option<Instant> {
+        let sure_for = sure_for(self.inner.ttl);
+        self.leases()
+            .held
+            .iter()
+            .map(|holding| holding.sure_from + sure_for)
+            .min()
+    }
+
+    /// Waits until a lease has to be given up, or one is taken (which may
+    /// bring that moment forward); gives up what is due.
+    async fn watch_deadlines(&self) {
+        let due = self.next_give_up();
+        tokio::select! {
+            () = async {
+                match due {
+                    Some(due) => tokio::time::sleep_until(due).await,
+                    None => std::future::pending().await,
+                }
+            } => self.give_up_unsure(),
+            () = self.inner.taken.notified() => {}
+        }
+    }
+
+    /// The heartbeat loop: renews every third of the time to live, gives up
+    /// each lease the moment it can no longer be counted on (during a slow
+    /// renewal too), and at shutdown releases what it holds and marks the
+    /// instance stopped. A database error is logged and retried; it never
+    /// stops the server.
     pub async fn run_heartbeat(&self, mut shutdown: watch::Receiver<bool>) {
-        let mut last_good = Instant::now();
-        loop {
+        'beats: loop {
             if *shutdown.borrow() {
                 break;
             }
             let started = Instant::now();
-            let fence_at = last_good + self.fence_after();
             let renewal = self.beat();
             tokio::pin!(renewal);
-            let mut fenced = false;
             let result = loop {
                 tokio::select! {
                     result = &mut renewal => break result,
-                    () = tokio::time::sleep_until(fence_at), if !fenced => {
-                        self.fence_all();
-                        fenced = true;
-                    }
+                    () = self.watch_deadlines() => {}
                 }
             };
-            match result {
-                Ok(()) => last_good = started,
-                Err(error) => {
-                    tracing::warn!(
-                        error_category = error.log_category(),
-                        "instance heartbeat failed"
-                    );
-                    if Instant::now() >= last_good + self.fence_after() {
-                        self.fence_all();
+            if let Err(error) = result {
+                tracing::warn!(
+                    error_category = error.log_category(),
+                    "instance heartbeat failed"
+                );
+            }
+            let next = started + self.renew_every();
+            loop {
+                tokio::select! {
+                    () = tokio::time::sleep_until(next) => break,
+                    () = self.watch_deadlines() => {}
+                    changed = shutdown.changed() => {
+                        if changed.is_err() {
+                            break 'beats;
+                        }
+                        break;
                     }
                 }
             }
-            let next = started + self.renew_every();
-            let deadline = next.min(last_good + self.fence_after());
-            tokio::select! {
-                () = tokio::time::sleep_until(deadline) => {}
-                _ = shutdown.changed() => {}
-            }
-            if Instant::now() >= last_good + self.fence_after() {
-                self.fence_all();
-            }
         }
-        let held = std::mem::take(&mut *self.held());
-        for lease in held {
-            if let Err(error) = self.release(&lease).await {
+        let held = std::mem::take(&mut self.leases().held);
+        for holding in held {
+            if let Err(error) = self.release(&holding.lease).await {
                 tracing::warn!(
                     error_category = error.log_category(),
                     "lease not released at shutdown; it runs out instead"
@@ -330,9 +436,9 @@ impl Cluster {
         Ok(())
     }
 
-    fn held(&self) -> std::sync::MutexGuard<'_, Vec<Lease>> {
+    fn leases(&self) -> std::sync::MutexGuard<'_, Leases> {
         self.inner
-            .held
+            .leases
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
