@@ -1053,20 +1053,20 @@ async fn work_item_foundation_is_scoped_idempotent_ordered_and_actor_attributed(
     .await
     .expect("count M4 activity");
     assert_eq!(activity_count, 19);
-    let outbox_count = sqlx::query_scalar::<_, i64>(
+    let notice_count = sqlx::query_scalar::<_, i64>(
         &format!(
-"SELECT count(*) FROM {n} outbox WHERE project_id = $1 AND event_type = 'work_item.updated' AND conversation_id IS NULL",
+"SELECT count(*) FROM {n} notice WHERE project_id = $1 AND event_type LIKE 'task.%' AND conversation_id IS NULL",
  n = crate::support::NOTICES
 ),
     )
     .bind(seed.project_id)
     .fetch_one(&pool)
     .await
-    .expect("count M4 outbox events");
-    assert_eq!(outbox_count, 19);
+    .expect("count M4 events");
+    assert_eq!(notice_count, 19);
     let unplaced = sqlx::query_scalar::<_, i64>(
         &format!(
-"SELECT count(*) FROM {n} outbox WHERE project_id = $1 AND event_type = 'work_item.updated' AND NOT (payload -> 'placement' ? 'statusId')",
+"SELECT count(*) FROM {n} notice WHERE project_id = $1 AND event_type LIKE 'task.%' AND NOT (payload -> 'placement' ? 'statusId')",
  n = crate::support::NOTICES
 ),
     )

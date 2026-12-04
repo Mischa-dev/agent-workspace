@@ -1,4 +1,4 @@
-import type { RealtimeEnvelope } from './realtimeModel'
+import { isRunEvent, type RealtimeEnvelope } from './realtimeModel'
 
 /**
  * Runs that just finished, for whoever wants to say so (W1.24: the toast
@@ -17,7 +17,9 @@ export function onRunFinished(listener: Listener) {
 }
 
 export function announceRunFinished(envelope: RealtimeEnvelope) {
-  if (envelope.type !== 'run.changed' || envelope.payload.change !== 'finished') return
+  // A run's record says what happened to it (`change`); a finished run can
+  // still report its cost afterwards, which is not finishing again.
+  if (!isRunEvent(envelope.type) || envelope.payload.change !== 'finished') return
   const runId = envelope.payload.runId ?? envelope.payload.run_id
   if (typeof runId !== 'string' || !runId) return
   for (const listener of listeners) listener(runId)

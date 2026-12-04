@@ -533,7 +533,7 @@ export function useRealtimeConnection(): RealtimeContextValue {
         .catch(() => undefined)
       if (update?.removed) refreshMemoryCaches(queryClient)
       // Their message is in: they've stopped typing.
-      const author = envelope.type === 'conversation.message.created' ? envelope.payload.authorActorId : undefined
+      const author = envelope.type === 'message.created' ? envelope.payload.authorActorId : undefined
       if (envelope.conversationId && typeof author === 'string') typingStopped(envelope.conversationId, author)
     }
 

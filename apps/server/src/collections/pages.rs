@@ -44,7 +44,7 @@ pub async fn page_record_changed(
     let records = [page_id];
     super::computed::refresh_records(connection, project_id, collection_id, &records).await?;
     super::computed::mark_dependents(connection, project_id, collection_id, &records, 1).await?;
-    crate::outbox::enqueue_records_changed(connection, project_id, collection_id, &records, "page")
+    crate::events::notice::records_changed(connection, project_id, collection_id, &records, "page")
         .await?;
     Ok(())
 }

@@ -25,9 +25,9 @@ use super::{
 };
 use crate::{
     error::AppError,
+    events::notice::{self, Notice, PageDiscussionUpdatedPayload},
     memory::Writer,
     notifications::{self, NewNotification},
-    outbox::{OutboxEventPayload, PageDiscussionUpdatedPayload, enqueue_typed},
 };
 
 /// The most pending suggestions one agent may leave on one page.
@@ -363,10 +363,10 @@ pub async fn discussion_updated(
     project_id: Uuid,
     page_id: Uuid,
 ) -> Result<(), AppError> {
-    enqueue_typed(
+    notice::send(
         transaction,
         project_id,
-        OutboxEventPayload::PageDiscussionUpdated(PageDiscussionUpdatedPayload { page_id }),
+        Notice::PageDiscussionUpdated(PageDiscussionUpdatedPayload { page_id }),
     )
     .await?;
     Ok(())

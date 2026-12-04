@@ -221,7 +221,7 @@ async fn a_workspace_is_suspended_kept_and_deleted_without_touching_another() {
     // Open screens hear of it.
     let announced = sqlx::query_scalar::<_, String>(&format!(
         "SELECT notice.payload->>'lifecycle' FROM {NOTICES} notice \
-         WHERE notice.event_type = 'workspace.lifecycle.changed' \
+         WHERE notice.event_type = 'workspace.lifecycle_changed' \
            AND notice.payload->>'workspaceId' = $1 \
          ORDER BY notice.created_at DESC, notice.event_id DESC LIMIT 1"
     ))

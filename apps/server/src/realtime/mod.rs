@@ -7,6 +7,7 @@ pub mod contract;
 pub mod documents;
 pub mod ephemeral;
 pub mod follow;
+mod frame;
 mod hub;
 pub mod log_moved;
 pub mod presence;
@@ -15,4 +16,5 @@ pub mod tail;
 pub mod wake;
 mod wire;
 
+pub use frame::FRAME_VERSION;
 pub use hub::*;

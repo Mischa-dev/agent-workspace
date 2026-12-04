@@ -386,11 +386,11 @@ impl Operation for BudgetSet {
             }
         };
         let space = crate::spaces::workspace::ensure(tx, workspace).await?;
-        crate::outbox::enqueue_typed(
+        crate::events::notice::send(
             tx,
             space,
-            crate::outbox::OutboxEventPayload::BudgetsChanged(
-                crate::outbox::BudgetsChangedPayload {
+            crate::events::notice::Notice::BudgetsChanged(
+                crate::events::notice::BudgetsChangedPayload {
                     workspace_id: workspace,
                     project_id: space,
                 },

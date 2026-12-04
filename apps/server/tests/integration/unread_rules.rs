@@ -19,7 +19,7 @@ use super::{
     notifications::{drain, inbox},
     support::{
         app::{Browser, connect_app, initialize, send, tool},
-        callers::drain_outbox,
+        callers::drain_events,
         world::WorldBuilder,
     },
     w9_capacity_and_push::{call, device_keys, fixture, options, push_jobs},
@@ -186,7 +186,7 @@ async fn mark_all_read_reads_only_what_you_may_read() {
         words("Second"),
     )
     .await;
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     let unread = |browser: &Browser| {
         let request = browser.request("GET", "/api/v1/inbox", None, Value::Null);
         async move { send(app, request).await.1["unreadCount"].clone() }
@@ -538,7 +538,7 @@ async fn the_badge_counts_what_needs_you() {
         words("Hello"),
     )
     .await;
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     // A run finishing is for your information.
     sqlx::query(
         "INSERT INTO notifications (id, project_id, recipient_actor_id, kind, subject_kind, \

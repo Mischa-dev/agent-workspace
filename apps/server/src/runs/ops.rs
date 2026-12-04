@@ -20,7 +20,7 @@ use super::{
 };
 use crate::{
     error::AppError,
-    outbox::{self, OutboxEventPayload, RunChangedPayload},
+    events::notice::{self, Notice, RunChangedPayload},
     requests,
 };
 
@@ -211,7 +211,7 @@ fn https_url(value: &str, field: &'static str) -> Result<String, RunOpError> {
     }
 }
 
-/// The run's change as an event (the outbox until K3's log): realtime
+/// The run's change as an event (a typed notice in the log): realtime
 /// clients refresh it, and it is what A2 delivers to agents.
 pub async fn emit(
     transaction: &mut Transaction<'_, Postgres>,
@@ -221,10 +221,10 @@ pub async fn emit(
     let Some(space_id) = run.space_id else {
         return Ok(());
     };
-    outbox::enqueue_typed(
+    notice::send(
         transaction,
         space_id,
-        OutboxEventPayload::RunChanged(RunChangedPayload {
+        Notice::RunChanged(RunChangedPayload {
             run_id: run.id,
             conversation_id: run.conversation_id,
             change: change.to_owned(),

@@ -36,9 +36,9 @@ use crate::{
         suggested_thread_name, web_suggested_thread_name,
     },
     error::{ApiPath, AppError},
+    events::notice::{ConversationUpdatedPayload, MessageUpdatedPayload, Notice},
     idempotency::{self, RequestHash},
     message_content::MessageContent,
-    outbox::{ConversationUpdatedPayload, MessageUpdatedPayload, OutboxEventPayload},
     policy::Action,
     reactions,
     replies::{self, Withdraw},
@@ -599,7 +599,7 @@ pub(crate) async fn apply_edit(
     enqueue_event(
         transaction,
         locked.project_id,
-        OutboxEventPayload::MessageUpdated(MessageUpdatedPayload {
+        Notice::MessageUpdated(MessageUpdatedPayload {
             conversation_id: locked.conversation.id,
             message_id: locked.id,
             revision: next_revision,
@@ -722,7 +722,7 @@ pub(crate) async fn apply_removal(
         .fetch_all(&mut **transaction)
         .await?;
     for run_id in runs {
-        crate::outbox::enqueue_agent_run_updated(
+        crate::events::notice::agent_run_updated(
             transaction,
             locked.project_id,
             locked.conversation.id,
@@ -772,7 +772,7 @@ pub(crate) async fn apply_removal(
     enqueue_event(
         transaction,
         locked.project_id,
-        OutboxEventPayload::MessageUpdated(MessageUpdatedPayload {
+        Notice::MessageUpdated(MessageUpdatedPayload {
             conversation_id: locked.conversation.id,
             message_id: locked.id,
             revision: locked.revision,
@@ -933,7 +933,7 @@ async fn neutralize_thread_names(
         enqueue_event(
             transaction,
             locked.project_id,
-            OutboxEventPayload::ConversationUpdated(ConversationUpdatedPayload {
+            Notice::ConversationUpdated(ConversationUpdatedPayload {
                 conversation_id: thread_id,
                 version,
             }),

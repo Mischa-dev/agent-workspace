@@ -28,7 +28,7 @@ const DISCUSSION_DELAY_MS = 200
 export const COLLECTION_DELAY_MS = 300
 
 export function whiteboardChange(event: Pick<RealtimeEnvelope, 'type' | 'payload'>): WhiteboardChange | null {
-  if (event.type !== 'whiteboard.updated') return null
+  if (event.type !== 'whiteboard.scene_changed') return null
   const whiteboardId = uuid(field(event.payload, 'whiteboardId', 'whiteboard_id'))
   const sceneSeq = field(event.payload, 'sceneSeq', 'scene_seq')
   const version = event.payload.version
@@ -39,7 +39,7 @@ export function whiteboardChange(event: Pick<RealtimeEnvelope, 'type' | 'payload
 }
 
 export function pageChange(event: Pick<RealtimeEnvelope, 'type' | 'payload'>): PageChange | null {
-  if (event.type !== 'page.updated') return null
+  if (event.type !== 'page.content_saved') return null
   const pageId = uuid(field(event.payload, 'pageId', 'page_id'))
   const version = event.payload.version
   if (!pageId || !Number.isSafeInteger(version) || (version as number) < 1) return null
@@ -48,7 +48,7 @@ export function pageChange(event: Pick<RealtimeEnvelope, 'type' | 'payload'>): P
 
 /** A page's comments or suggestions changed (AWD-53). */
 export function discussionChange(event: Pick<RealtimeEnvelope, 'type' | 'payload'>): { pageId: string } | null {
-  if (event.type !== 'page.discussion.updated') return null
+  if (event.type !== 'page.discussion_changed') return null
   const pageId = uuid(field(event.payload, 'pageId', 'page_id'))
   return pageId ? { pageId } : null
 }
@@ -141,13 +141,13 @@ export function isCommentSummary(key: readonly unknown[], thingId?: string) {
 }
 
 /**
- * A whiteboard.updated, page.updated, page.discussion.updated or
- * dashboard.updated event: tells whoever has the board or page open, then
+ * A whiteboard.scene_changed, page.content_saved, page.discussion_changed
+ * or dashboard.updated event: tells whoever has the board or page open, then
  * refreshes the lists. An event a module registers (a collection's or a
  * sheet's, M1.5) goes to that module's handler.
  */
 /** A document was made, renamed, archived or put inside another: the Docs tree lists it. */
-const IN_DOCS: ReadonlySet<string> = new Set(['page.updated', 'sheet.updated', 'whiteboard.updated', 'collection.updated', 'dashboard.updated'])
+const IN_DOCS: ReadonlySet<string> = new Set(['page.content_saved', 'sheet.updated', 'whiteboard.scene_changed', 'collection.updated', 'dashboard.updated'])
 
 export function documentChanged(queryClient: QueryClient, event: RealtimeEnvelope) {
   if (IN_DOCS.has(event.type)) {

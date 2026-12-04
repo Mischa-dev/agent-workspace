@@ -35,7 +35,7 @@ async fn a_record_becoming_high_makes_one_task_and_a_maker_without_edit_rights_s
         for _ in 0..10 {
             let published = agent_workspace_server::events::catch_up(&state.pool)
                 .await
-                .expect("publish outbox");
+                .expect("sequence events");
             let before = sqlx::query_scalar::<_, i64>(
                 "SELECT count(*) FROM background_jobs WHERE state = 'succeeded'",
             )

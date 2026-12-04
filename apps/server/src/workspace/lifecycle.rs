@@ -509,18 +509,18 @@ async fn announce(
     else {
         return Ok(());
     };
-    let event = crate::outbox::NewOutboxEvent::new(
+    crate::events::notice::send_on(
+        connection,
         space,
-        crate::outbox::OutboxEventPayload::WorkspaceLifecycleChanged(
-            crate::outbox::WorkspaceLifecycleChangedPayload {
+        crate::events::notice::Notice::WorkspaceLifecycleChanged(
+            crate::events::notice::WorkspaceLifecycleChangedPayload {
                 workspace_id: workspace,
                 project_id: space,
                 lifecycle: lifecycle.key().to_owned(),
             },
         ),
     )
-    .map_err(|_| AppError::Internal("workspace lifecycle event"))?;
-    crate::outbox::enqueue_on(connection, &event).await?;
+    .await?;
     Ok(())
 }
 

@@ -29,11 +29,11 @@ use crate::{
     auth::{AuthenticatedActor, require_authenticated_write},
     conversations::parse_actor_kind,
     error::{ApiJson, ApiPath, ApiQuery, AppError},
+    events::notice,
     idempotency::{
         IdempotencyKey, IdempotencyOutcome, IdempotencyReservation, RequestHash, complete, reserve,
         resource_bound_scope,
     },
-    outbox,
     policy::Action,
     work_item_commands::{
         AuditAttribution, CommandActor, ProjectMembership, authorize_mutation, lock_membership,
@@ -632,8 +632,7 @@ async fn create_sheet(
         json!({ "revision": sheet.revision, "cells": 0 }),
     )
     .await?;
-    outbox::enqueue_sheet_updated(&mut write.transaction, project_id, sheet.id, sheet.revision)
-        .await?;
+    notice::sheet_updated(&mut write.transaction, project_id, sheet.id, sheet.revision).await?;
     let body = sheet_body(&mut write.transaction, &sheet, None, (true, false)).await?;
     write.finish(StatusCode::CREATED, &body).await
 }
@@ -700,13 +699,8 @@ async fn update_sheet(
                     json!({ "revision": sheet.revision, "cells": 0 }),
                 )
                 .await?;
-                outbox::enqueue_sheet_updated(
-                    &mut write.transaction,
-                    project_id,
-                    sheet.id,
-                    sheet.revision,
-                )
-                .await?;
+                notice::sheet_updated(&mut write.transaction, project_id, sheet.id, sheet.revision)
+                    .await?;
                 sheet
             }
             ChangeOutcome::NameTaken(taken) => {
@@ -1049,7 +1043,7 @@ async fn change_sheet(
             json!({ "revision": applied.revision, "cells": applied.inputs_changed }),
         )
         .await?;
-        outbox::enqueue_sheet_updated(
+        notice::sheet_updated(
             &mut write.transaction,
             project_id,
             sheet.id,
@@ -1284,7 +1278,7 @@ async fn import_sheet(
         }),
     )
     .await?;
-    outbox::enqueue_sheet_updated(
+    notice::sheet_updated(
         &mut write.transaction,
         project_id,
         sheet.id,

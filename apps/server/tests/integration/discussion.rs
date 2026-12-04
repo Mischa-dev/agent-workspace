@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::support::{
     app::{Browser, send, tool},
-    callers::{Agent, Call, Caller, drain_outbox},
+    callers::{Agent, Call, Caller, drain_events},
     world::WorldBuilder,
 };
 
@@ -369,7 +369,7 @@ async fn things_have_discussions_as_visible_as_they_are() {
     assert_eq!(refused["outcome"], "not_found", "{refused}");
 
     // The sheet's maker hears about comments; links open the sheet.
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     let (status, inbox) = send(
         app,
         lena.browser
@@ -413,7 +413,7 @@ async fn things_have_discussions_as_visible_as_they_are() {
     )
     .await;
     assert_eq!(muted["outcome"], "ok", "{muted}");
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     assert_eq!(thing_comments_for(pool, lena.actor).await, told_before);
 
     // Once the sheet is archived its comments take nothing new, even sent

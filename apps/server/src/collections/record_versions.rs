@@ -209,6 +209,6 @@ pub async fn restore(
             )));
         }
     };
-    crate::outbox::enqueue_collection_updated(transaction, space_id, collection.id, &[id]).await?;
+    crate::events::notice::collection_updated(transaction, space_id, collection.id, &[id]).await?;
     Ok(Restored::Done(record.version))
 }

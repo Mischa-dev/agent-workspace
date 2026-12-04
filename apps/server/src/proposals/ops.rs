@@ -258,7 +258,7 @@ impl Operation for ProposalDecide {
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &[
-        "page.discussion.updated",
+        "page.discussion_changed",
         "sheet.proposals_changed",
         "whiteboard.proposals_changed",
         "record.proposals_changed",

@@ -228,7 +228,7 @@ async fn tie(
             .fetch_optional(&mut **transaction)
             .await?
         {
-            crate::outbox::enqueue_work_item_updated(transaction, space_id, task_id, version)
+            crate::events::notice::work_item_updated(transaction, space_id, task_id, version)
                 .await?;
         }
     }

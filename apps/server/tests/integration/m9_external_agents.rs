@@ -800,7 +800,7 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
         .await
         .expect("finish sponsored run");
         // As the driver does after each move.
-        agent_workspace_server::outbox::enqueue_agent_run_updated(
+        agent_workspace_server::events::notice::agent_run_updated(
             &mut terminal_transaction,
             seed.project_id,
             seed.thread_id,

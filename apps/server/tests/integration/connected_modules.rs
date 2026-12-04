@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use super::support::{
     app::send,
-    callers::{Call, Caller, drain_outbox},
+    callers::{Call, Caller, drain_events},
     world::{Workspace, WorldBuilder},
 };
 
@@ -258,7 +258,7 @@ async fn exchange(world: &Workspace, code: &str) -> (StatusCode, Value) {
     .await
 }
 
-/// Publishes the outbox and runs due jobs until both are quiet.
+/// Sequences staged events and runs due jobs until both are quiet.
 async fn pump(world: &Workspace) {
     let registry = jobs::default_registry();
     let options = WorkerOptions {
@@ -268,7 +268,7 @@ async fn pump(world: &Workspace) {
         worker_id: "m112-test".to_owned(),
     };
     for _ in 0..10 {
-        drain_outbox(&world.state).await;
+        drain_events(&world.state).await;
         let handled = agent_workspace_server::events::catch_up(world.pool())
             .await
             .expect("catch up");

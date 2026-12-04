@@ -56,7 +56,6 @@ async fn emit(
             audience,
             payload,
             actor: None,
-            legacy_type: None,
         },
     )
     .await

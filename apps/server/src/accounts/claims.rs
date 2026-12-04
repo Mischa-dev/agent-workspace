@@ -87,7 +87,7 @@ impl Operation for PersonCreate {
     // The answer carries the claim token, which must not be stored for a
     // replay: the claim keeps the request id itself.
     const IDEMPOTENCY: Idempotency = Idempotency::Command;
-    const EMITS: &'static [&'static str] = &["project.membership.updated"];
+    const EMITS: &'static [&'static str] = &["space.member.changed"];
     const TITLE: &'static str = "Add a person who hasn't signed in yet";
     const DESCRIPTION: &'static str = "Add someone before they sign in, with a role within \
         yours; they can be mentioned and assigned at once. Returns a claim token, shown once, \

@@ -712,7 +712,7 @@ impl AppBuilder {
         self
     }
 
-    /// The state the router serves, for driving workers (the outbox, jobs).
+    /// The state the router serves, for driving workers (the sequencer, jobs).
     pub(crate) fn state(&self) -> AppState {
         let mut values =
             BTreeMap::from([("AGENT_WORKSPACE_DATABASE_URL".to_owned(), self.url.clone())]);

@@ -1327,7 +1327,6 @@ async fn stage_event(
         audience: Audience::Thing,
         payload: serde_json::json!({}),
         actor: Some(actor),
-        legacy_type: None,
     };
     crate::events::emit(transaction, event).await?;
     Ok(())

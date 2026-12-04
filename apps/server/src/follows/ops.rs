@@ -99,11 +99,11 @@ impl Operation for FollowSet {
         if changed {
             // The caller's other tabs read what they follow again.
             let space = crate::spaces::workspace::ensure(tx, workspace_id).await?;
-            crate::outbox::enqueue_typed(
+            crate::events::notice::send(
                 tx,
                 space,
-                crate::outbox::OutboxEventPayload::FollowsChanged(
-                    crate::outbox::FollowsChangedPayload { actor_id: account },
+                crate::events::notice::Notice::FollowsChanged(
+                    crate::events::notice::FollowsChangedPayload { actor_id: account },
                 ),
             )
             .await?;

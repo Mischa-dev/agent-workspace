@@ -68,11 +68,11 @@ pub(crate) async fn notify(
         dedupe_key: format!("{kind}:{subject_id}"),
     };
     if crate::notifications::deliver(&mut transaction, &notification).await? {
-        crate::outbox::enqueue_typed(
+        crate::events::notice::send(
             &mut transaction,
             project_id,
-            crate::outbox::OutboxEventPayload::NotificationsUpdated(
-                crate::outbox::NotificationsUpdatedPayload {
+            crate::events::notice::Notice::NotificationsUpdated(
+                crate::events::notice::NotificationsUpdatedPayload {
                     actor_id: recipient,
                 },
             ),

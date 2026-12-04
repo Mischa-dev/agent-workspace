@@ -93,11 +93,11 @@ pub async fn save(
     .bind(conversation_id)
     .fetch_one(&mut **transaction)
     .await?;
-    crate::outbox::enqueue_typed(
+    crate::events::notice::send(
         transaction,
         space_id,
-        crate::outbox::OutboxEventPayload::MessageDraftChanged(
-            crate::outbox::MessageDraftChangedPayload {
+        crate::events::notice::Notice::MessageDraftChanged(
+            crate::events::notice::MessageDraftChangedPayload {
                 actor_id: account_id,
             },
         ),

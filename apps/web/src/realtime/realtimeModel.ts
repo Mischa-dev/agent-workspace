@@ -116,11 +116,11 @@ export function parseRealtimeEnvelope(value: unknown): RealtimeEnvelope | null {
 export function durableMessageId(
   event: Pick<RealtimeEnvelope, 'type' | 'payload'>,
 ): string | null {
-  if (event.type !== 'conversation.message.created') return null
+  if (event.type !== 'message.created') return null
   return uuid(field(event.payload, 'messageId', 'message_id'))
 }
 
-/** A message that was edited or removed, from a conversation.message.updated event. */
+/** A message that was edited or removed, from a message.edited or message.removed event. */
 export type MessageUpdate = {
   conversationId: string
   messageId: string
@@ -131,7 +131,7 @@ export type MessageUpdate = {
 export function messageUpdate(
   event: Pick<RealtimeEnvelope, 'type' | 'payload' | 'conversationId'>,
 ): MessageUpdate | null {
-  if (event.type !== 'conversation.message.updated') return null
+  if (event.type !== 'message.edited' && event.type !== 'message.removed') return null
   const conversationId = event.conversationId
   const messageId = uuid(field(event.payload, 'messageId', 'message_id'))
   const revision = event.payload.revision
@@ -148,11 +148,11 @@ export function messageUpdate(
   return { conversationId, messageId, revision: revision as number, removed }
 }
 
-/** A message whose reactions changed, from a conversation.message.reactions.updated event. */
+/** A message whose reactions changed, from a message.reactions_changed event. */
 export function reactionChange(
   event: Pick<RealtimeEnvelope, 'type' | 'payload' | 'conversationId'>,
 ): { conversationId: string; messageId: string } | null {
-  if (event.type !== 'conversation.message.reactions.updated') return null
+  if (event.type !== 'message.reactions_changed') return null
   const conversationId = event.conversationId
   const messageId = uuid(field(event.payload, 'messageId', 'message_id'))
   const payloadConversationId = uuid(field(event.payload, 'conversationId', 'conversation_id'))
@@ -171,10 +171,19 @@ export function removedConversationId(
   return uuid(field(event.payload, 'conversationId', 'conversation_id'))
 }
 
+/** Whether the event is a run's: `run.updated` while it goes, `run.finished` once it has ended. */
+export function isRunEvent(type: string): boolean {
+  return type === 'run.updated' || type === 'run.finished'
+}
+
+/**
+ * The agent's reply run that just ended in a conversation, from a run event
+ * that names one (`agentRunId`).
+ */
 export function terminalAgentRunId(
   event: Pick<RealtimeEnvelope, 'type' | 'payload'>,
 ): string | null {
-  if (event.type !== 'conversation.agent_run.updated') return null
+  if (!isRunEvent(event.type)) return null
   const state = event.payload.state
   const terminal =
     state === 'completed' ||

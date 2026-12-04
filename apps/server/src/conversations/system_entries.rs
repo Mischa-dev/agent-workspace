@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    outbox::{ConversationUpdatedPayload, OutboxEventPayload, enqueue_typed},
+    events::notice::{self, ConversationUpdatedPayload, Notice},
 };
 
 /// What a system entry says.
@@ -68,10 +68,10 @@ pub(crate) async fn announce(
     .bind(conversation)
     .fetch_one(&mut **tx)
     .await?;
-    enqueue_typed(
+    notice::send(
         tx,
         project,
-        OutboxEventPayload::ConversationUpdated(ConversationUpdatedPayload {
+        Notice::ConversationUpdated(ConversationUpdatedPayload {
             conversation_id: conversation,
             version,
         }),

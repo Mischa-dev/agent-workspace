@@ -538,7 +538,7 @@ impl Operation for FormCreate {
             },
         )
         .await?;
-        crate::outbox::enqueue_collection_updated(tx, space, collection.id, &[]).await?;
+        crate::events::notice::collection_updated(tx, space, collection.id, &[]).await?;
         call.audit_target(
             "form",
             id,
@@ -678,7 +678,7 @@ impl Operation for FormUpdate {
                 .await
                 .map_err(AppError::from)?;
             }
-            crate::outbox::enqueue_collection_updated(tx, space, row.collection_id, &[]).await?;
+            crate::events::notice::collection_updated(tx, space, row.collection_id, &[]).await?;
         }
         call.audit_target("form", row.id, serde_json::json!({ "changed": changed }));
         let tx = call.tx().await?;
@@ -844,7 +844,7 @@ impl Operation for FormAnswerSend {
             .ok_or(OpError::Unavailable)?
             .record()
             .clone();
-        crate::outbox::enqueue_collection_updated(tx, space, collection.id, &[record.id]).await?;
+        crate::events::notice::collection_updated(tx, space, collection.id, &[record.id]).await?;
         call.audit_target("record", record.id, serde_json::json!({ "form": row.id }));
         Ok(FormAnswered {
             record_id: record.id,

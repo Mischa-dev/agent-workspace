@@ -12,8 +12,8 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
+    events::notice::{ConversationUpdatedPayload, Notice},
     ops::{Idempotency, OpCall, OpError, OpKind, Operation, Perm, Target, Targeted, refs::IdRef},
-    outbox::{ConversationUpdatedPayload, OutboxEventPayload},
 };
 
 /// Let an app hear a private conversation, or stop it.
@@ -154,10 +154,10 @@ impl Operation for AppConsentSet {
         };
         if changed {
             // Open copies of the conversation read who may hear it again.
-            crate::outbox::enqueue_typed(
+            crate::events::notice::send(
                 tx,
                 space_id.unwrap_or(crate::spaces::DIRECT),
-                OutboxEventPayload::ConversationUpdated(ConversationUpdatedPayload {
+                Notice::ConversationUpdated(ConversationUpdatedPayload {
                     conversation_id,
                     version,
                 }),

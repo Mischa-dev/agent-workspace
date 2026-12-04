@@ -1351,7 +1351,7 @@ pub(crate) async fn starter_contents(
         // Other tabs refresh the collection, including when only the switch
         // to acting like tasks changed it.
         if created || !applied.is_empty() || switched {
-            crate::outbox::enqueue_collection_updated(transaction, project_id, collection.id, &[])
+            crate::events::notice::collection_updated(transaction, project_id, collection.id, &[])
                 .await?;
         }
     }

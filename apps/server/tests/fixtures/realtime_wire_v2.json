@@ -55,7 +55,7 @@
         "version": 1,
         "project_id": "0192a0aa-0000-7000-8000-000000000002",
         "conversationId": "0193a0aa-0000-7000-8000-000000000003",
-        "type": "conversation.message.created",
+        "type": "message.created",
         "occurred_at": "2026-11-14T10:02:03.120000Z",
         "payload": {
           "conversationId": "0193a0aa-0000-7000-8000-000000000003",

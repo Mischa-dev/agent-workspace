@@ -46,7 +46,7 @@ async fn write(
 async fn collection_events(setup: &Setup, collection: &str) -> Vec<Value> {
     sqlx::query_scalar::<_, Value>(
         &format!(
-"SELECT payload FROM {n} outbox WHERE event_type = 'collection.updated' AND payload->>'collectionId' = $1 ORDER BY event_cursor",
+"SELECT payload FROM {n} notice WHERE event_type = 'collection.updated' AND payload->>'collectionId' = $1 ORDER BY event_cursor",
  n = crate::support::NOTICES
 ),
     )

@@ -1100,14 +1100,14 @@ async fn announce(
     // In the workspace's own space, so open tabs hear of it (the live
     // socket carries typed notices).
     let space = crate::spaces::workspace::ensure(transaction, workspace_id).await?;
-    crate::outbox::enqueue_typed(
+    crate::events::notice::send(
         transaction,
         space,
-        crate::outbox::OutboxEventPayload::ModuleChanged(crate::outbox::ModuleChangedPayload {
+        crate::events::notice::Notice::ModuleChanged(crate::events::notice::ModuleChangedPayload {
             workspace_id,
             project_id: space,
             module_id,
-            change: crate::outbox::ModuleChange::Connected,
+            change: crate::events::notice::ModuleChange::Connected,
             whole_workspace: true,
         }),
     )

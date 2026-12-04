@@ -35,7 +35,7 @@ describe('a space’s module switches from the realtime socket', () => {
     for (const key of keys) queryClient.setQueryData(key, { cached: true })
     const changed = modulesChanged(
       queryClient,
-      envelope('project.modules.updated', { workspaceId: WORKSPACE, projectId: SPACE, changed: { whiteboards: false } }),
+      envelope('space.modules_changed', { workspaceId: WORKSPACE, projectId: SPACE, changed: { whiteboards: false } }),
     )
     expect(changed).toBe(true)
     const stale = (key: readonly unknown[]) => queryClient.getQueryState(key)?.isInvalidated
@@ -49,7 +49,7 @@ describe('a space’s module switches from the realtime socket', () => {
   it('leaves other events alone', () => {
     const queryClient = new QueryClient()
     queryClient.setQueryData(layoutKeys.project(SPACE), { cached: true })
-    expect(modulesChanged(queryClient, envelope('page.updated', { pageId: OTHER, version: 1 }))).toBe(false)
+    expect(modulesChanged(queryClient, envelope('page.content_saved', { pageId: OTHER, version: 1 }))).toBe(false)
     expect(queryClient.getQueryState(layoutKeys.project(SPACE))?.isInvalidated).toBe(false)
   })
 })

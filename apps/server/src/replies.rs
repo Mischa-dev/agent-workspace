@@ -27,7 +27,7 @@ use crate::{
     AppState,
     conversations::{ActorView, enqueue_event, lock_seen_conversation_for},
     error::AppError,
-    outbox::{OutboxEventPayload, ReplyRequestsUpdatedPayload},
+    events::notice::{Notice, ReplyRequestsUpdatedPayload},
     policy::Action,
 };
 
@@ -776,7 +776,7 @@ pub(crate) async fn notify(
     enqueue_event(
         transaction,
         place,
-        OutboxEventPayload::ReplyRequestsUpdated(ReplyRequestsUpdatedPayload { conversation_id }),
+        Notice::ReplyRequestsUpdated(ReplyRequestsUpdatedPayload { conversation_id }),
     )
     .await
 }

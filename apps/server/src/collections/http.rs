@@ -35,6 +35,7 @@ use crate::{
     auth::{AuthenticatedActor, require_authenticated_write},
     conversations::parse_actor_kind,
     error::{ApiJson, ApiPath, ApiQuery, AppError},
+    events::notice,
     fields::{
         self, ChangeFieldOutcome, CreateFieldOutcome, FieldChange, FieldType, FieldView, NewField,
         OptionInput,
@@ -43,7 +44,6 @@ use crate::{
         IdempotencyKey, IdempotencyOutcome, IdempotencyReservation, RequestHash, complete, reserve,
         resource_bound_scope,
     },
-    outbox,
     policy::Action,
     views::filter::Filter,
     work_item_commands::{
@@ -623,8 +623,7 @@ async fn create_field(
     )
     .await?;
     super::touch(&mut write.transaction, project_id, collection_id).await?;
-    outbox::enqueue_collection_updated(&mut write.transaction, project_id, collection_id, &[])
-        .await?;
+    notice::collection_updated(&mut write.transaction, project_id, collection_id, &[]).await?;
     write
         .finish(StatusCode::CREATED, &FieldView::from(&field))
         .await
@@ -771,13 +770,8 @@ async fn update_field(
             )
             .await?;
             super::touch(&mut write.transaction, project_id, collection_id).await?;
-            outbox::enqueue_collection_updated(
-                &mut write.transaction,
-                project_id,
-                collection_id,
-                &[],
-            )
-            .await?;
+            notice::collection_updated(&mut write.transaction, project_id, collection_id, &[])
+                .await?;
             field
         }
         ChangeFieldOutcome::Unchanged(field) => field,
@@ -1212,7 +1206,7 @@ async fn write_record(
         return Err(AppError::Internal("record write returned nothing"));
     };
     if !matches!(written, Written::Unchanged(_)) {
-        outbox::enqueue_collection_updated(
+        notice::collection_updated(
             &mut write.transaction,
             project_id,
             collection_id,
@@ -1259,7 +1253,7 @@ async fn write_task_record(
         Ok(task_id) => task_id,
         Err(problem) => return record_problem(problem),
     };
-    outbox::enqueue_collection_updated(
+    notice::collection_updated(
         &mut write.transaction,
         project_id,
         collection_id,

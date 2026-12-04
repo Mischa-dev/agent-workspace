@@ -338,13 +338,15 @@ impl Operation for GuardWrite {
             }
         };
         let space = crate::spaces::workspace::ensure(tx, workspace_id).await?;
-        crate::outbox::enqueue_typed(
+        crate::events::notice::send(
             tx,
             space,
-            crate::outbox::OutboxEventPayload::GuardsChanged(crate::outbox::GuardsChangedPayload {
-                workspace_id,
-                project_id: space,
-            }),
+            crate::events::notice::Notice::GuardsChanged(
+                crate::events::notice::GuardsChangedPayload {
+                    workspace_id,
+                    project_id: space,
+                },
+            ),
         )
         .await?;
         let guard = match id {

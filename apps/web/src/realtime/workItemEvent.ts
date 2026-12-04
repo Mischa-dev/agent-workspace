@@ -1,9 +1,10 @@
 /**
- * Reading work_item.updated events. Kept apart from the patches themselves
+ * Reading a task's events (task.created, task.updated and
+ * task.placement_changed, one payload). Kept apart from the patches themselves
  * (workItemPatches.ts), which load only when such an event arrives.
  */
 
-/** Where a task's card sits on the board, from a work_item.updated event. */
+/** Where a task's card sits on the board, from one of its events. */
 export type WorkItemPlacement = {
   statusId: string
   archived: boolean
@@ -31,12 +32,15 @@ function optionalUuid(value: unknown): string | null | undefined {
   return uuid(value) ?? undefined
 }
 
-/** Reads a work_item.updated event. A malformed placement is dropped, not trusted. */
+/** A task was made, changed, or only moved on its board. */
+export const TASK_EVENTS: readonly string[] = ['task.created', 'task.updated', 'task.placement_changed']
+
+/** Reads a task's event. A malformed placement is dropped, not trusted. */
 export function workItemChange(event: {
   type: string
   payload: Record<string, unknown>
 }): WorkItemChange | null {
-  if (event.type !== 'work_item.updated') return null
+  if (!TASK_EVENTS.includes(event.type)) return null
   const workItemId = uuid(event.payload.workItemId)
   const version = event.payload.version
   if (!workItemId || !Number.isSafeInteger(version) || (version as number) < 1) return null

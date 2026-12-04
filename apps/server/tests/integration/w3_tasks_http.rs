@@ -1428,7 +1428,7 @@ async fn every_status_change_says_what_changed() {
         for _ in 0..10 {
             let published = agent_workspace_server::events::catch_up(pool)
                 .await
-                .expect("publish outbox");
+                .expect("sequence events");
             let ran = agent_workspace_server::jobs::run_due(&state, &registry, &options)
                 .await
                 .expect("run jobs");

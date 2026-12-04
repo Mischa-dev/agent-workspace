@@ -392,11 +392,10 @@ async fn heard(
                 },
             )]
         }
-        // The conversation's run (its own notice); A1's run record is
-        // heard through it until runs move to one record (lane E).
-        "run.updated" | "run.finished"
-            if logged.legacy_type.as_deref() == Some("conversation.agent_run.updated") =>
-        {
+        // The conversation's run (its own notice, which names `agentRunId`);
+        // A1's run record is heard through it until runs move to one record
+        // (lane E).
+        "run.updated" | "run.finished" if logged.payload.get("agentRunId").is_some() => {
             let Some(state) = text_in("state").and_then(|state| state.parse::<RunState>().ok())
             else {
                 return Ok(Vec::new());

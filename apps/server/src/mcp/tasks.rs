@@ -3747,7 +3747,7 @@ async fn record_visible<'e>(
 /// message, a page or a decision, or unlinks it. Returns the task's version
 /// afterwards (unchanged when it was already that way), or None when the
 /// change would apply but the task isn't at `expected_version`. A change is
-/// one version bump, activity, audit row and outbox event, like any other.
+/// one version bump, activity, audit row and event, like any other.
 async fn change_record_link(
     transaction: &mut Transaction<'_, Postgres>,
     actor: &CommandActor,

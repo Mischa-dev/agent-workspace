@@ -149,7 +149,7 @@ async fn bearer_call(
 
 /// Runs the log's consumers until they have caught up, so the events a
 /// write staged (notifications, webhooks) have had their effects.
-pub(crate) async fn drain_outbox(state: &AppState) {
+pub(crate) async fn drain_events(state: &AppState) {
     agent_workspace_server::events::catch_up(&state.pool)
         .await
         .expect("catch up with the log");

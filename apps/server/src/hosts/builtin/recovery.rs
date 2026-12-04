@@ -16,7 +16,7 @@ use crate::{
     cluster::{Cluster, Lease},
     domain::RunState,
     error::AppError,
-    outbox,
+    events::notice,
     provider::ProviderRecovery,
 };
 
@@ -143,7 +143,7 @@ impl RecoveryHost for Recovery<'_> {
         let mut transaction = fenced_tx(&self.state.pool, self.fence).await?;
         crate::hosts::builtin::transition(&mut transaction, run.id, RunState::Recovering, None)
             .await?;
-        outbox::enqueue_agent_run_updated(
+        notice::agent_run_updated(
             &mut transaction,
             run.project_id,
             run.conversation_id,
@@ -281,7 +281,7 @@ impl RecoveryHost for Recovery<'_> {
         if let Some(step) = step {
             crate::runs::steps::show_in_thread(&mut transaction, run.conversation_id, step).await?;
         }
-        outbox::enqueue_agent_run_updated(
+        notice::agent_run_updated(
             &mut transaction,
             run.project_id,
             run.conversation_id,

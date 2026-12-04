@@ -1600,7 +1600,7 @@ pub(crate) async fn sheet_write(
             sheet.revision = applied.revision;
         }
         if created || touched {
-            crate::outbox::enqueue_sheet_updated(
+            crate::events::notice::sheet_updated(
                 &mut transaction,
                 project_id,
                 sheet.id,

@@ -45,11 +45,11 @@ pub(crate) async fn announce(
     .fetch_all(&mut **transaction)
     .await?;
     for space in spaces {
-        crate::outbox::enqueue_typed(
+        crate::events::notice::send(
             transaction,
             space,
-            crate::outbox::OutboxEventPayload::CustomEmojiChanged(
-                crate::outbox::CustomEmojiChangedPayload {
+            crate::events::notice::Notice::CustomEmojiChanged(
+                crate::events::notice::CustomEmojiChangedPayload {
                     workspace_id,
                     project_id: space,
                     emoji_id,

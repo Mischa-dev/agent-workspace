@@ -24,7 +24,7 @@ const PASSWORD: &str = "correct horse battery staple";
 struct ThreadSideEffectCounts {
     conversations: i64,
     read_states: i64,
-    created_outbox_events: i64,
+    created_notice_events: i64,
     creation_audits: i64,
 }
 
@@ -267,7 +267,7 @@ async fn thread_side_effect_counts(
     project_id: Uuid,
     channel_id: Uuid,
 ) -> ThreadSideEffectCounts {
-    let (conversations, read_states, created_outbox_events, creation_audits) =
+    let (conversations, read_states, created_notice_events, creation_audits) =
         sqlx::query_as::<_, (i64, i64, i64, i64)>(&format!(
             r#"
             SELECT
@@ -290,7 +290,7 @@ async fn thread_side_effect_counts(
                 ),
                 (
                     SELECT count(*)
-                    FROM {n} outbox
+                    FROM {n} notice
                     WHERE project_id = $1
                       AND event_type = 'conversation.created'
                 ),
@@ -311,7 +311,7 @@ async fn thread_side_effect_counts(
     ThreadSideEffectCounts {
         conversations,
         read_states,
-        created_outbox_events,
+        created_notice_events,
         creation_audits,
     }
 }
@@ -332,9 +332,9 @@ fn assert_incremented_once(
         "{context} must insert exactly one read state"
     );
     assert_eq!(
-        after.created_outbox_events,
-        before.created_outbox_events + 1,
-        "{context} must insert exactly one creation outbox event"
+        after.created_notice_events,
+        before.created_notice_events + 1,
+        "{context} must insert exactly one creation event"
     );
     assert_eq!(
         after.creation_audits,
@@ -392,7 +392,7 @@ async fn assert_thread_result(
         sqlx::query_scalar::<_, i64>(&format!(
             r#"
             SELECT count(*)
-            FROM {n} outbox
+            FROM {n} notice
             WHERE project_id = $1
               AND conversation_id = $2
               AND resource_id = $2
@@ -404,7 +404,7 @@ async fn assert_thread_result(
         .bind(thread_id)
         .fetch_one(pool)
         .await
-        .expect("count canonical Thread outbox event"),
+        .expect("count canonical Thread event"),
         1
     );
     assert_eq!(

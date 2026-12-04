@@ -1985,8 +1985,8 @@ async fn a_space_narrows_its_own_modules_only() {
     assert!(status.is_success(), "{status}: {body}");
     // Other tabs and processes hear of it: ids and module ids only.
     let events = sqlx::query_scalar::<_, Value>(&format!(
-        "SELECT payload FROM {n} outbox \
-         WHERE event_type = 'project.modules.updated' \
+        "SELECT payload FROM {n} notice \
+         WHERE event_type = 'space.modules_changed' \
            AND resource_id = $1 AND project_id = $1",
         n = crate::support::NOTICES
     ))

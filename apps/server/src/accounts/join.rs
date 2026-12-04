@@ -191,7 +191,7 @@ impl Operation for AccountWorkspaceAdd {
     const MODULE: &'static str = "agents";
     const PERMISSION: Option<Perm> = Some(Perm::MembersInvite);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
-    const EMITS: &'static [&'static str] = &["project.membership.updated", "request.raised"];
+    const EMITS: &'static [&'static str] = &["space.member.changed", "request.raised"];
     const TITLE: &'static str = "Add an agent you have to this workspace";
     const DESCRIPTION: &'static str = "Add an agent or app you manage elsewhere to this \
         workspace, with a role within yours. `asked` means an admin here decides.";

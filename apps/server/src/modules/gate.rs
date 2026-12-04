@@ -30,7 +30,7 @@
 //! `forget_everywhere`, which reaches every server process once it commits
 //! (K5.5; without a listener only this one, and the others within
 //! `SWITCHES_TTL`). A space's switches also go out as
-//! `project.modules.updated` for screens to refetch.
+//! `space.modules_changed` for screens to refetch.
 
 use std::{
     collections::HashMap,

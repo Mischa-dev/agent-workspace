@@ -890,7 +890,7 @@ async fn task_reorder_places_tasks_beside_neighbours_and_rebalances() {
     // applying them in turn ends up the same.
     let placement = sqlx::query_scalar::<_, Value>(
         &format!(
-"SELECT payload -> 'placement' FROM {n} outbox WHERE event_type = 'work_item.updated' AND resource_id = $1 ORDER BY created_at DESC, event_id DESC LIMIT 1",
+"SELECT payload -> 'placement' FROM {n} notice WHERE event_type LIKE 'task.%' AND resource_id = $1 ORDER BY created_at DESC, event_id DESC LIMIT 1",
  n = crate::support::NOTICES
 ),
     )

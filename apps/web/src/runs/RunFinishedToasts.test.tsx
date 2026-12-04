@@ -19,7 +19,7 @@ const session: AuthenticatedSession = {
 }
 
 const finished = (runId: string) =>
-  ({ type: 'run.changed', payload: { runId, change: 'finished', state: 'done' } }) as unknown as RealtimeEnvelope
+  ({ type: 'run.finished', payload: { runId, change: 'finished', state: 'done' } }) as unknown as RealtimeEnvelope
 
 function renderAt(path: string) {
   return render(

@@ -287,11 +287,11 @@ impl Operation for ConversationAgentSettingsSet {
         .fetch_one(&mut **tx)
         .await
         .map_err(AppError::from)?;
-        crate::outbox::enqueue_typed(
+        crate::events::notice::send(
             tx,
             space_id,
-            crate::outbox::OutboxEventPayload::ConversationUpdated(
-                crate::outbox::ConversationUpdatedPayload {
+            crate::events::notice::Notice::ConversationUpdated(
+                crate::events::notice::ConversationUpdatedPayload {
                     conversation_id,
                     version,
                 },

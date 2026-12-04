@@ -313,7 +313,7 @@ pub async fn decide(
                         .bind(version)
                         .execute(&mut **transaction)
                         .await?;
-                        crate::outbox::enqueue_collection_updated(
+                        crate::events::notice::collection_updated(
                             transaction,
                             space_id,
                             collection.id,

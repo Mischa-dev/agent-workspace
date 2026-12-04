@@ -404,7 +404,7 @@ async fn an_agent_reports_its_own_run_and_nobody_else_can() {
     );
     assert!(stored.contains("dana"), "the rest is kept: {stored}");
     let events = sqlx::query_scalar::<_, i64>(&format!(
-        "SELECT count(*) FROM {n} outbox WHERE event_type = 'run.changed' AND resource_id = $1",
+        "SELECT count(*) FROM {n} notice WHERE event_type LIKE 'run.%' AND payload ? 'runId' AND resource_id = $1",
         n = crate::support::NOTICES
     ))
     .bind(run)

@@ -34,8 +34,8 @@ use crate::{
     auth::{AuthenticatedActor, require_authenticated_write},
     config::{GITHUB_API_VERSION, GitHubConfig},
     error::{ApiJson, ApiPath, AppError},
+    events::notice,
     hosts::builtin::repositories::{Publication, PublicationCheck},
-    outbox,
     policy::{Action, Permission, RoleGrant},
     work_item_commands::{self, AuditAttribution, CommandActor, record_audit_for},
 };
@@ -1740,7 +1740,7 @@ pub(crate) async fn queue_publish_in(
     .bind(&view.intended_commit)
     .execute(&mut **transaction)
     .await?;
-    outbox::enqueue_agent_run_updated(
+    notice::agent_run_updated(
         transaction,
         project_id,
         candidate.conversation_id,
@@ -1925,8 +1925,7 @@ pub(crate) async fn queue_pull_request_in(
     .bind(request_id)
     .execute(&mut **transaction)
     .await?;
-    outbox::enqueue_agent_run_updated(transaction, project_id, candidate.conversation_id, run_id)
-        .await?;
+    notice::agent_run_updated(transaction, project_id, candidate.conversation_id, run_id).await?;
     Ok(Queued { view, new: true })
 }
 
@@ -2738,7 +2737,7 @@ async fn complete_publish_job(state: &AppState, job: &ClaimedPublishJob) -> Resu
     .execute(&mut *transaction)
     .await?;
     insert_publish_job_audit(&mut transaction, job, "succeeded", None).await?;
-    outbox::enqueue_agent_run_updated(
+    notice::agent_run_updated(
         &mut transaction,
         job.project_id,
         job.conversation_id,
@@ -2793,7 +2792,7 @@ async fn fail_publish_job(
     .execute(&mut *transaction)
     .await?;
     insert_publish_job_audit(&mut transaction, job, "failed", Some(category)).await?;
-    outbox::enqueue_agent_run_updated(
+    notice::agent_run_updated(
         &mut transaction,
         job.project_id,
         job.conversation_id,
@@ -3180,7 +3179,7 @@ async fn complete_pull_request_job(
     .bind(pull_request_number)
     .execute(&mut *transaction)
     .await?;
-    outbox::enqueue_agent_run_updated(
+    notice::agent_run_updated(
         &mut transaction,
         job.project_id,
         job.conversation_id,
@@ -3248,7 +3247,7 @@ async fn fail_pull_request_job(
     .bind(category)
     .execute(&mut *transaction)
     .await?;
-    outbox::enqueue_agent_run_updated(
+    notice::agent_run_updated(
         &mut transaction,
         job.project_id,
         job.conversation_id,
@@ -4459,7 +4458,7 @@ async fn apply_pull_request_work_item_automation(
         }
         // The move goes through the task command, as a person's would: one
         // version bump, an activity with what changed, the assigned agent's
-        // event, watching agents' notes, one audit row and one outbox event.
+        // event, watching agents' notes, one audit row and one event.
         let actor = CommandActor {
             actor_id: job.integration_actor_id,
             actor_kind: crate::policy::ActorKind::Integration,
@@ -4642,8 +4641,7 @@ async fn enqueue_pull_request_invalidations(
     .fetch_all(&mut **transaction)
     .await?;
     for (run_id, conversation_id) in runs {
-        outbox::enqueue_agent_run_updated(transaction, job.project_id, conversation_id, run_id)
-            .await?;
+        notice::agent_run_updated(transaction, job.project_id, conversation_id, run_id).await?;
     }
     let work_items = sqlx::query_as::<_, (Uuid, i64)>(
         r#"
@@ -4659,8 +4657,7 @@ async fn enqueue_pull_request_invalidations(
     .fetch_all(&mut **transaction)
     .await?;
     for (work_item_id, version) in work_items {
-        outbox::enqueue_work_item_updated(transaction, job.project_id, work_item_id, version)
-            .await?;
+        notice::work_item_updated(transaction, job.project_id, work_item_id, version).await?;
     }
     Ok(())
 }

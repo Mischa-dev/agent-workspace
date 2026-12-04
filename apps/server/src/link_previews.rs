@@ -28,9 +28,9 @@ use crate::{
     AppState,
     auth::AuthenticatedActor,
     error::{ApiPath, AppError},
+    events::notice::{self, MessageUpdatedPayload, Notice},
     files::{FileStore, image},
     jobs::{JobContext, JobError, JobRegistry, NewJob},
-    outbox::{MessageUpdatedPayload, OutboxEventPayload, enqueue_typed},
     settings::{self, SettingsContext},
 };
 
@@ -423,10 +423,10 @@ async fn refresh_messages(state: &AppState, preview_id: Uuid) -> Result<(), AppE
     .fetch_all(&mut *transaction)
     .await?;
     for (project_id, conversation_id, message_id, revision) in messages {
-        enqueue_typed(
+        notice::send(
             &mut transaction,
             project_id,
-            OutboxEventPayload::MessageUpdated(MessageUpdatedPayload {
+            Notice::MessageUpdated(MessageUpdatedPayload {
                 conversation_id,
                 message_id,
                 revision,
@@ -599,10 +599,10 @@ pub(crate) async fn hide_in(
             return Err(AppError::NotFound("link_preview"));
         }
     } else {
-        enqueue_typed(
+        notice::send(
             transaction,
             locked.project_id,
-            OutboxEventPayload::MessageUpdated(MessageUpdatedPayload {
+            Notice::MessageUpdated(MessageUpdatedPayload {
                 conversation_id: locked.conversation.id,
                 message_id: locked.id,
                 revision: locked.revision,

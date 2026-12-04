@@ -43,8 +43,8 @@ use crate::{
         require_authenticated_write, respond_with_established_session,
     },
     error::{ApiJson, ApiPath, AppError},
+    events::notice::{self, Notice, ProjectMembershipUpdatedPayload},
     invitations::engine::{self, Family},
-    outbox::{OutboxEventPayload, ProjectMembershipUpdatedPayload, enqueue_typed},
     policy::{MembershipRole, Permission},
     roles::Standing,
 };
@@ -829,10 +829,10 @@ pub(crate) async fn remove_from_workspace(
     .execute(&mut **transaction)
     .await?;
     for (project_id, version) in changed {
-        enqueue_typed(
+        notice::send(
             transaction,
             project_id,
-            OutboxEventPayload::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
+            Notice::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
                 project_id,
                 actor_id,
                 version,

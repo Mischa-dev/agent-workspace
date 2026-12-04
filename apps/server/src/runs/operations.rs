@@ -512,7 +512,7 @@ impl Operation for RunUpdateOp {
         title, link, backend, failure reason or outcome. Any call counts as a report, so a quiet \
         run is back to ok. expectedVersion changes it only if nobody else has; clientRequestId \
         makes a retry apply once.";
-    const EMITS: &'static [&'static str] = &["run.changed"];
+    const EMITS: &'static [&'static str] = &["run.updated", "run.finished"];
 
     type Input = RunUpdateInput;
     type Output = RunRecordValue;
@@ -1238,7 +1238,7 @@ impl Operation for RunMarkNotStarted {
     const DESCRIPTION: &'static str = "Mark a run whose start is uncertain (start_uncertain: the \
         host may or may not have started it) as never started. It becomes failed, \"Marked as not \
         started\", so it can be launched again.";
-    const EMITS: &'static [&'static str] = &["run.changed"];
+    const EMITS: &'static [&'static str] = &["run.updated", "run.finished"];
 
     type Input = RunMarkNotStartedInput;
     type Output = RunRecordValue;

@@ -13,14 +13,14 @@ const projectId = '019fb600-0000-7000-8000-000000000002'
 const conversationId = '019fb600-0000-7000-8000-000000000003'
 
 describe('realtime wire validation', () => {
-  it('accepts the bounded version-one outbox envelope', () => {
+  it('accepts the bounded version-one event frame', () => {
     expect(
       parseRealtimeEnvelope({
         event_id: eventId,
         event_cursor: 17,
         version: 1,
         project_id: projectId,
-        type: 'conversation.message.created',
+        type: 'message.created',
         occurred_at: '2026-07-31T15:00:00.000000Z',
         payload: { conversationId, messageId: eventId },
       }),
@@ -40,7 +40,7 @@ describe('realtime wire validation', () => {
         version: 1,
         projectId,
         conversationId,
-        type: 'conversation.message.created',
+        type: 'message.created',
         occurredAt: '2026-07-31T15:00:00Z',
         payload: {
           conversationId: '019fb600-0000-7000-8000-000000000004',
@@ -52,19 +52,19 @@ describe('realtime wire validation', () => {
   it('correlates only durable Message events to an ephemeral stream', () => {
     expect(
       durableMessageId({
-        type: 'conversation.message.created',
+        type: 'message.created',
         payload: { messageId: eventId },
       }),
     ).toBe(eventId)
     expect(
       durableMessageId({
-        type: 'conversation.agent_run.updated',
+        type: 'run.updated',
         payload: { messageId: eventId },
       }),
     ).toBeNull()
     expect(
       durableMessageId({
-        type: 'conversation.message.created',
+        type: 'message.created',
         payload: { messageId: 'not-a-uuid' },
       }),
     ).toBeNull()
@@ -74,7 +74,7 @@ describe('realtime wire validation', () => {
     for (const state of ['completed', 'failed', 'canceled', 'interrupted']) {
       expect(
         terminalAgentRunId({
-          type: 'conversation.agent_run.updated',
+          type: 'run.finished',
           payload: { state, agentRunId: eventId },
         }),
       ).toBe(eventId)
@@ -89,14 +89,14 @@ describe('realtime wire validation', () => {
     ]) {
       expect(
         terminalAgentRunId({
-          type: 'conversation.agent_run.updated',
+          type: 'run.updated',
           payload: { state, agentRunId: eventId },
         }),
       ).toBeNull()
     }
     expect(
       terminalAgentRunId({
-        type: 'conversation.message.created',
+        type: 'message.created',
         payload: { state: 'failed', agentRunId: eventId },
       }),
     ).toBeNull()
@@ -125,7 +125,7 @@ describe('realtime wire validation', () => {
       eventCursor: 9,
       version: 1,
       projectId,
-      type: 'conversation.message.updated',
+      type: 'message.removed',
       occurredAt: '2026-10-01T10:00:00Z',
       payload: { conversationId, messageId: eventId, revision: 2, removed: true },
     })
@@ -136,7 +136,7 @@ describe('realtime wire validation', () => {
       removed: true,
     })
     const updated = (payload: Record<string, unknown>) => ({
-      type: 'conversation.message.updated',
+      type: 'message.edited',
       conversationId,
       payload,
     })
@@ -145,13 +145,13 @@ describe('realtime wire validation', () => {
     expect(messageUpdate(updated({ messageId: eventId, revision: 1 }))).toBeNull()
     expect(messageUpdate({ ...updated({ messageId: eventId, revision: 1, removed: false }), conversationId: null })).toBeNull()
     expect(
-      messageUpdate({ type: 'conversation.message.created', conversationId, payload: { messageId: eventId, revision: 1, removed: false } }),
+      messageUpdate({ type: 'message.created', conversationId, payload: { messageId: eventId, revision: 1, removed: false } }),
     ).toBeNull()
   })
 
   it('reads reaction changes, IDs only, scoped to one conversation', () => {
     const changed = (payload: Record<string, unknown>, id: string | null = conversationId) => ({
-      type: 'conversation.message.reactions.updated',
+      type: 'message.reactions_changed',
       conversationId: id,
       payload,
     })
@@ -160,7 +160,7 @@ describe('realtime wire validation', () => {
     expect(reactionChange(changed({ conversationId: projectId, messageId: eventId }))).toBeNull()
     expect(reactionChange(changed({ conversationId, messageId: eventId }, null))).toBeNull()
     expect(
-      reactionChange({ type: 'conversation.message.updated', conversationId, payload: { conversationId, messageId: eventId } }),
+      reactionChange({ type: 'message.edited', conversationId, payload: { conversationId, messageId: eventId } }),
     ).toBeNull()
   })
 })

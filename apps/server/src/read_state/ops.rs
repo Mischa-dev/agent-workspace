@@ -59,7 +59,7 @@ impl Operation for ConversationsMarkRead {
     const DESCRIPTION: &'static str = "Mark every conversation you can read as read (channels, \
         threads, DMs and groups), or only those in one space with spaceId. Their notifications \
         are read too. To read one conversation, use conversation_mark_read.";
-    const EMITS: &'static [&'static str] = &["conversation.read_state.updated"];
+    const EMITS: &'static [&'static str] = &["conversation.read"];
 
     type Input = ConversationsMarkReadInput;
     type Output = ConversationsMarkedRead;

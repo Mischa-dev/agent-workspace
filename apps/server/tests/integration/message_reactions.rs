@@ -119,7 +119,7 @@ async fn reaction_events(pool: &PgPool, message: &str) -> i64 {
     count(
         pool,
         &format!(
-"SELECT count(*) FROM {n} outbox WHERE event_type = 'conversation.message.reactions.updated' AND resource_id = $1",
+"SELECT count(*) FROM {n} notice WHERE event_type = 'message.reactions_changed' AND resource_id = $1",
  n = crate::support::NOTICES
 ),
         message,
@@ -213,7 +213,7 @@ async fn reactions_stay_inside_the_conversation() {
     assert_eq!(
         sqlx::query_scalar::<_, Option<Uuid>>(
             &format!(
-"SELECT conversation_id FROM {n} outbox WHERE event_type = 'conversation.message.reactions.updated' AND resource_id = $1",
+"SELECT conversation_id FROM {n} notice WHERE event_type = 'message.reactions_changed' AND resource_id = $1",
  n = crate::support::NOTICES
 ),
         )
@@ -226,7 +226,7 @@ async fn reactions_stay_inside_the_conversation() {
     assert_eq!(
         sqlx::query_scalar::<_, Value>(
             &format!(
-"SELECT payload FROM {n} outbox WHERE event_type = 'conversation.message.reactions.updated' AND resource_id = $1",
+"SELECT payload FROM {n} notice WHERE event_type = 'message.reactions_changed' AND resource_id = $1",
  n = crate::support::NOTICES
 ),
         )

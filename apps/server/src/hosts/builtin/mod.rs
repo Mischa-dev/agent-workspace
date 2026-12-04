@@ -53,9 +53,9 @@ use crate::{
     AppState,
     domain::RunState,
     error::AppError,
+    events::notice,
     harness::run_config::RunConfig,
     hosts::builtin::http::RunSetup,
-    outbox,
     runs::{ACTIVE_RUN_STATES, run_cap},
 };
 
@@ -252,8 +252,7 @@ pub(crate) async fn create(
     .bind(run_id)
     .fetch_one(&mut **transaction)
     .await?;
-    outbox::enqueue_agent_run_updated(transaction, new.project_id, new.conversation_id, run_id)
-        .await?;
+    notice::agent_run_updated(transaction, new.project_id, new.conversation_id, run_id).await?;
     Ok(Created {
         run_id,
         queue_position,
@@ -438,7 +437,7 @@ pub async fn move_detail(
     .fetch_optional(&mut **transaction)
     .await?;
     if let Some((space_id, conversation_id)) = place {
-        crate::outbox::enqueue_agent_run_updated(transaction, space_id, conversation_id, run_id)
+        crate::events::notice::agent_run_updated(transaction, space_id, conversation_id, run_id)
             .await?;
     }
     Ok(next)

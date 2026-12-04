@@ -262,8 +262,8 @@ done
             r#"
             SELECT EXISTS (
                 SELECT 1
-                FROM {n} outbox
-                WHERE event_type = 'conversation.agent_run.updated'
+                FROM {n} notice
+                WHERE event_type LIKE 'run.%' AND payload ? 'agentRunId'
                   AND conversation_id = $1
                   AND resource_id = $2
             )
@@ -274,7 +274,7 @@ done
         .bind(run_id)
         .fetch_one(&pool)
         .await
-        .expect("read failed-run outbox invalidation")
+        .expect("read failed-run notice")
     );
 
     let sidebar = application

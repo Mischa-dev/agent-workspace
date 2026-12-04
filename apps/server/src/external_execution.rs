@@ -9,12 +9,12 @@ use crate::{
     auth::AuthenticatedActor,
     domain::allocate_conversation_sequence,
     error::{ApiPath, AppError},
+    events::notice,
     harness::run_config::RunConfig,
     hosts::builtin::http::select_run_setup,
     idempotency::{self, IdempotencyKey, IdempotencyOutcome, RequestHash},
     mcp::McpPrincipal,
     message_content::MessageContent,
-    outbox,
     policy::{Action, MembershipRole, RoleGrant},
 };
 
@@ -792,7 +792,7 @@ async fn launch_sponsored_run(
         },
     )
     .await?;
-    outbox::enqueue_message_created(
+    notice::message_created(
         transaction,
         context.project_id(),
         context.conversation_id(),

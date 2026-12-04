@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::support::{
     app::{Browser, send, tool},
-    callers::drain_outbox,
+    callers::drain_events,
     world::WorldBuilder,
 };
 
@@ -230,7 +230,7 @@ async fn chat_only_workspace(name: &str, with_agent: bool) {
     .await;
     assert_eq!(status, StatusCode::OK, "{found}");
     assert!(found.to_string().contains(&message), "{found}");
-    drain_outbox(&world.state).await;
+    drain_events(&world.state).await;
     let (status, inbox) = send(
         &world.app,
         ben.browser

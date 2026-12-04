@@ -86,8 +86,8 @@ minimum-free-space watermark admit new growth.
 Retention cleanup uses policy version 1. It reports eligible row counts unless
 `--apply true` is present. Apply runs under a transaction-level advisory lock
 and emits the same category-only summary. It removes only expired operational
-reservations and sufficiently old OAuth token material, published outbox rows,
-and completed GitHub jobs. An active expired invitation is revoked in place so
+reservations, sufficiently old OAuth token material and completed GitHub
+jobs. An active expired invitation is revoked in place so
 its issuer, Actor attribution, and membership history remain intact. Durable
 audit events, Messages, Work Items, approvals, Agent Runs, and provider-session
 identity are never deleted by this command.

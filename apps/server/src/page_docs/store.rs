@@ -35,8 +35,8 @@ use super::{
 };
 use crate::{
     error::AppError,
+    events::notice::{self, Notice, PageUpdatedPayload},
     memory::{self, MAX_PAGE_BODY, Writer},
-    outbox::{OutboxEventPayload, PageUpdatedPayload, enqueue_typed},
     page_blocks::{self, BlockKind, PARSE_LIMIT, PageBlocks},
 };
 
@@ -826,10 +826,10 @@ pub async fn page_updated(
     page_id: Uuid,
     version: i64,
 ) -> Result<(), AppError> {
-    enqueue_typed(
+    notice::send(
         transaction,
         project_id,
-        OutboxEventPayload::PageUpdated(PageUpdatedPayload { page_id, version }),
+        Notice::PageUpdated(PageUpdatedPayload { page_id, version }),
     )
     .await?;
     Ok(())

@@ -244,12 +244,12 @@ async fn announce(call: &mut OpCall<'_>) -> Result<(), OpError> {
     let (workspace, account) = (sidebar_workspace(call).await?, call.account_id());
     let tx = call.tx().await?;
     let space = crate::spaces::workspace::ensure(tx, workspace).await?;
-    crate::outbox::enqueue_typed(
+    crate::events::notice::send(
         tx,
         space,
-        crate::outbox::OutboxEventPayload::SidebarChanged(crate::outbox::SidebarChangedPayload {
-            actor_id: account,
-        }),
+        crate::events::notice::Notice::SidebarChanged(
+            crate::events::notice::SidebarChangedPayload { actor_id: account },
+        ),
     )
     .await?;
     Ok(())

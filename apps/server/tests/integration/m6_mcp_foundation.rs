@@ -722,12 +722,12 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     assert_eq!(missing_pr.pointer("/outcome"), Some(&json!("not_found")));
 
     // M10 characterization: equivalent browser and MCP creates converge on
-    // canonical row state and exactly one activity, audit, and outbox event.
+    // canonical row state and exactly one activity, audit, and event.
     let parity_cookie = login(&application).await;
     let parity_csrf = csrf_from_cookie(&parity_cookie);
     let parity_effects_before = sqlx::query_as::<_, (i64, i64, i64)>(
         &format!(
-"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} outbox)",
+"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} notice)",
  n = crate::support::NOTICES
 ),
     )
@@ -764,7 +764,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     .expect("browser parity Work Item UUID");
     let after_browser = sqlx::query_as::<_, (i64, i64, i64)>(
         &format!(
-"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} outbox)",
+"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} notice)",
  n = crate::support::NOTICES
 ),
     )
@@ -803,7 +803,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     .expect("MCP parity Work Item UUID");
     let after_mcp = sqlx::query_as::<_, (i64, i64, i64)>(
         &format!(
-"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} outbox)",
+"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} notice)",
  n = crate::support::NOTICES
 ),
     )
@@ -863,7 +863,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     assert_eq!(browser_updated["version"], json!(2));
     let after_browser_update = sqlx::query_as::<_, (i64, i64, i64)>(
         &format!(
-"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} outbox)",
+"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} notice)",
  n = crate::support::NOTICES
 ),
     )
@@ -894,7 +894,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     assert_eq!(mcp_updated["value"]["version"], 2);
     let after_mcp_update = sqlx::query_as::<_, (i64, i64, i64)>(
         &format!(
-"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} outbox)",
+"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} notice)",
  n = crate::support::NOTICES
 ),
     )
@@ -941,7 +941,7 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
         "exact replay and conflicts create no success audit"
     );
     let viewer_denial_effects_before = sqlx::query_as::<_, (i64, i64)>(&format!(
-        "SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM {n} outbox)",
+        "SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM {n} notice)",
         n = crate::support::NOTICES
     ))
     .fetch_one(&pool)
@@ -1008,14 +1008,14 @@ async fn bearer_lifecycle_and_streamable_http_are_project_scoped() {
     );
     assert_eq!(
         sqlx::query_as::<_, (i64, i64)>(&format!(
-            "SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM {n} outbox)",
+            "SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM {n} notice)",
             n = crate::support::NOTICES
         ),)
         .fetch_one(&pool)
         .await
         .expect("count effects after Viewer denial"),
         viewer_denial_effects_before,
-        "denied Viewer writes create no domain activity or outbox event"
+        "denied Viewer writes create no domain activity or event"
     );
     let viewer_write_credential = mcp::issue_credential(
         &pool,

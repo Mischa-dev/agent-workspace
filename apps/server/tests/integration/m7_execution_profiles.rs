@@ -517,7 +517,7 @@ async fn effect_counts(pool: &PgPool) -> (i64, i64, i64, i64, i64, i64, i64) {
             (SELECT count(*) FROM provider_sessions),
             (SELECT count(*) FROM requests WHERE run_id IS NOT NULL),
             (SELECT count(*) FROM messages),
-            (SELECT count(*) FROM {n} outbox)
+            (SELECT count(*) FROM {n} notice)
         "#,
         n = crate::support::NOTICES
     ))
@@ -547,7 +547,7 @@ async fn conversation_effect_counts(
               WHERE run.conversation_id = $1),
             (SELECT count(*) FROM messages WHERE conversation_id = $1),
             (SELECT count(*) FROM conversation_entries WHERE conversation_id = $1),
-            (SELECT count(*) FROM {n} outbox WHERE conversation_id = $1)
+            (SELECT count(*) FROM {n} notice WHERE conversation_id = $1)
         "#,
         n = crate::support::NOTICES
     ))

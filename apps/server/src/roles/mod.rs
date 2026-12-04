@@ -46,9 +46,9 @@ use crate::{
     AppState,
     auth::AuthenticatedActor,
     error::{ApiPath, ApiQuery, AppError},
+    events::notice::{self, Notice, ProjectMembershipUpdatedPayload},
     layouts,
     mcp::McpPrincipal,
-    outbox::{OutboxEventPayload, ProjectMembershipUpdatedPayload, enqueue_typed},
     policy::{
         Action, AgentLimits, MembershipRole, MembershipScope, PERMISSIONS, Permission,
         PermissionSet, RoleGrant, current_agent_limit,
@@ -2050,10 +2050,10 @@ async fn apply_to_their_projects(
         .bind(custom)
         .fetch_one(&mut **transaction)
         .await?;
-        enqueue_typed(
+        notice::send(
             transaction,
             project_id,
-            OutboxEventPayload::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
+            Notice::ProjectMembershipUpdated(ProjectMembershipUpdatedPayload {
                 project_id,
                 actor_id,
                 version,

@@ -361,7 +361,7 @@ pub async fn after_pairs(
         super::computed::refresh_records(connection, project_id, collection_id, &records).await?;
         super::computed::mark_dependents(connection, project_id, collection_id, &records, 1)
             .await?;
-        crate::outbox::enqueue_records_changed(
+        crate::events::notice::records_changed(
             connection,
             project_id,
             collection_id,

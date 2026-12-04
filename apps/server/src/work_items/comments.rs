@@ -126,7 +126,7 @@ pub(crate) async fn post(
 }
 
 /// Tells open boards and task pages that the task's timeline changed, as
-/// any change to the task does (`work_item.updated`).
+/// any change to the task does (`task.updated`).
 async fn task_changed(
     transaction: &mut Transaction<'_, Postgres>,
     work_item_id: Uuid,

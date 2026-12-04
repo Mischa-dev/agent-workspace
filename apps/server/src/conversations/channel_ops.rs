@@ -16,11 +16,11 @@ use crate::{
     conversations::{enqueue_event, lock_conversation_for, read_conversation_access},
     direct::{GroupEditor, change_group_members},
     error::AppError,
+    events::notice::{ConversationUpdatedPayload, Notice},
     ops::{
         Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
         refs::IdRef,
     },
-    outbox::{ConversationUpdatedPayload, OutboxEventPayload},
     policy::Action,
 };
 
@@ -176,7 +176,7 @@ async fn announce_change(call: &mut OpCall<'_>, channel_id: Uuid) -> Result<(), 
     enqueue_event(
         tx,
         project_id,
-        OutboxEventPayload::ConversationUpdated(ConversationUpdatedPayload {
+        Notice::ConversationUpdated(ConversationUpdatedPayload {
             conversation_id: channel_id,
             version,
         }),

@@ -559,7 +559,7 @@ async fn people_read_archive_snooze_and_restore_their_own() {
     // The browser is told about each change.
     let announced = sqlx::query_scalar::<_, i64>(
         &format!(
-"SELECT count(*) FROM {n} outbox WHERE event_type = 'notifications.updated' AND resource_id = $1",
+"SELECT count(*) FROM {n} notice WHERE event_type = 'notification.changed' AND resource_id = $1",
  n = crate::support::NOTICES
 ),
     )
@@ -570,7 +570,7 @@ async fn people_read_archive_snooze_and_restore_their_own() {
     assert!(announced >= 3, "{announced}");
     // A change Mara makes names her and the call's request.
     let attributed = sqlx::query_scalar::<_, i64>(
-        "SELECT count(*) FROM events WHERE legacy_type = 'notifications.updated' \
+        "SELECT count(*) FROM events WHERE type = 'notification.changed' \
          AND actor_account_id = $1 AND request_id IS NOT NULL",
     )
     .bind(mara)
@@ -1098,7 +1098,7 @@ async fn dms_and_threads_reach_you() {
         )
         .await;
     }
-    super::support::callers::drain_outbox(&world.state).await;
+    super::support::callers::drain_events(&world.state).await;
     assert_eq!(
         rows(mara.actor, "direct_message").await,
         vec![2],
@@ -1153,7 +1153,7 @@ async fn dms_and_threads_reach_you() {
     assert_eq!(chosen["level"], "mentions", "{chosen}");
     post(&nina.browser, in_thread.clone(), "reach-2".into(), "Me too").await;
     post(&lena.browser, in_thread.clone(), "reach-3".into(), "Good").await;
-    super::support::callers::drain_outbox(&world.state).await;
+    super::support::callers::drain_events(&world.state).await;
     assert_eq!(rows(mara.actor, "thread_reply").await.len(), 1);
     assert!(
         rows(nina.actor, "thread_reply").await.is_empty(),

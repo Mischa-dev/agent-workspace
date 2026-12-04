@@ -59,7 +59,7 @@ test('records the live frames of a chat burst, task moves, page edits and a reco
   // A burst of messages in one channel.
   recorder.clear()
   for (const line of ['Build 14 is up', 'Smoke tests pass', 'Two flaky screenshots', 'Rerunning them', 'All green']) await say(line)
-  await received(recorder, 'conversation.message.created', 5)
+  await received(recorder, 'message.created', 5)
   expectReadable(recorder)
   recorder.save('chat-burst', { project: projectId, channel: channelId })
 
@@ -82,7 +82,7 @@ test('records the live frames of a chat burst, task moves, page edits and a reco
     })
     expect(moved.ok(), await moved.text()).toBe(true)
   }
-  await received(recorder, 'work_item.updated', 2)
+  await received(recorder, 'task.updated', 2)
   await page.waitForTimeout(500)
   expectReadable(recorder)
   recorder.save('task-board-moves', { project: projectId, taskA: tasks[0].id, taskB: tasks[1].id })
@@ -100,20 +100,20 @@ test('records the live frames of a chat burst, task moves, page edits and a reco
     const saved = await request.post('/api/v2/ops/page_update', { headers: headers(), data: { pageId, body, expectedVersion: current.version } })
     expect(saved.ok(), await saved.text()).toBe(true)
   }
-  await received(recorder, 'page.updated', 3)
+  await received(recorder, 'page.content_saved', 3)
   expectReadable(recorder)
   recorder.save('page-edits', { project: projectId, page: pageId })
 
   // The connection drops and comes back: one message on each side.
   recorder.clear()
   await say('Before the drop')
-  await received(recorder, 'conversation.message.created', 1)
+  await received(recorder, 'message.created', 1)
   await page.reload()
   await expect(page.getByRole('main')).toBeVisible()
   await expect.poll(() => recorder.frames().some((frame) => (frame as { $?: string }).$ === 'open'), { timeout: 15_000 }).toBe(true)
   await page.waitForTimeout(500)
   await say('After the drop')
-  await received(recorder, 'conversation.message.created', 2)
+  await received(recorder, 'message.created', 2)
   expectReadable(recorder)
   recorder.save('reconnect', { project: projectId, channel: channelId })
 })

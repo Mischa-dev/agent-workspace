@@ -254,10 +254,10 @@ async fn change_space_switches(
     if changed.is_empty() {
         return Ok(None);
     }
-    // Other tabs and server processes learn of it from the outbox (rule 6);
+    // Other tabs and server processes learn of it from the event (rule 6);
     // the gate's kept switches on other processes also expire on their own
     // (`gate::SWITCHES_TTL`).
-    crate::outbox::enqueue_project_modules_updated(
+    crate::events::notice::project_modules_updated(
         transaction,
         organization_id,
         space_id,

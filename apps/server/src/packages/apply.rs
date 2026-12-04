@@ -794,7 +794,7 @@ pub(crate) async fn install_keeping(
         if object.kind == "collection"
             && let Some(space) = space
         {
-            crate::outbox::enqueue_collection_updated(tx, space, object.id, &[]).await?;
+            crate::events::notice::collection_updated(tx, space, object.id, &[]).await?;
         }
     }
     let made = objects

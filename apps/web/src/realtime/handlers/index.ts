@@ -15,15 +15,15 @@ export type { Touch } from './touches'
  * (moduleSwitches.ts).
  */
 export const SELF_HANDLED: ReadonlySet<string> = new Set([
-  'whiteboard.updated',
-  'page.updated',
-  'page.discussion.updated',
+  'whiteboard.scene_changed',
+  'page.content_saved',
+  'page.discussion_changed',
   'collection.updated',
   'dashboard.updated',
   'sheet.updated',
   'sheet.ranges_changed',
   'sheet.charts_changed',
-  'project.modules.updated',
+  'space.modules_changed',
 ])
 
 /**

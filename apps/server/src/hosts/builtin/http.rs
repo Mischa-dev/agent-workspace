@@ -16,10 +16,10 @@ use crate::{
     auth::{AuthenticatedActor, require_authenticated_write},
     domain::{RunState, allocate_conversation_sequence},
     error::{ApiJson, ApiPath, AppError},
+    events::notice,
     harness::run_config::RunConfig,
     idempotency::{self, IdempotencyKey, IdempotencyOutcome, RequestHash},
     message_content::MessageContent,
-    outbox,
     policy::{Action, ActorKind, RoleGrant},
 };
 
@@ -309,7 +309,7 @@ pub(crate) async fn start_run_in(
     )
     .await?;
     let (run_id, queue_position) = (created.run_id, created.queue_position);
-    outbox::enqueue_message_created(
+    notice::message_created(
         &mut transaction,
         conversation.project_id,
         conversation_id,
@@ -917,8 +917,7 @@ async fn interrupt_run_unchecked(
     )
     .await?;
     crate::runs::steps::show_in_thread(transaction, run.conversation_id, event_id).await?;
-    outbox::enqueue_agent_run_updated(transaction, run.project_id, run.conversation_id, run_id)
-        .await?;
+    notice::agent_run_updated(transaction, run.project_id, run.conversation_id, run_id).await?;
     Ok(())
 }
 

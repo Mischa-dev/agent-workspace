@@ -58,7 +58,7 @@ async fn authenticated_interrupt_idles_only_an_unowned_provider_session() {
         "{response}"
     );
 
-    let (run_state, session_state, finished, interruption_entries, outbox_events) =
+    let (run_state, session_state, finished, interruption_entries, notice_events) =
         sqlx::query_as::<_, (String, String, bool, i64, i64)>(&format!(
             r#"
             SELECT
@@ -77,7 +77,7 @@ async fn authenticated_interrupt_idles_only_an_unowned_provider_session() {
                 (
                     SELECT count(*)
                     FROM {n} event
-                    WHERE event.event_type = 'conversation.agent_run.updated'
+                    WHERE event.event_type LIKE 'run.%' AND event.payload ? 'agentRunId'
                       AND event.conversation_id = run.conversation_id
                       AND event.resource_id = run.id
                 )
@@ -95,7 +95,7 @@ async fn authenticated_interrupt_idles_only_an_unowned_provider_session() {
     assert_eq!(session_state, "idle");
     assert!(finished);
     assert_eq!(interruption_entries, 1);
-    assert_eq!(outbox_events, 1);
+    assert_eq!(notice_events, 1);
 
     let successor_run_id = insert_working_run(&harness, provider_session_id).await;
     sqlx::query("UPDATE provider_sessions SET state = 'active' WHERE id = $1")
@@ -218,7 +218,7 @@ async fn provider_turn_failure_idles_its_linked_session_without_live_credentials
         "The agent's turn failed. The worktree was preserved."
     );
 
-    let (failure_entries, outbox_events) = sqlx::query_as::<_, (i64, i64)>(&format!(
+    let (failure_entries, notice_events) = sqlx::query_as::<_, (i64, i64)>(&format!(
         r#"
         SELECT
             (
@@ -232,7 +232,7 @@ async fn provider_turn_failure_idles_its_linked_session_without_live_credentials
             (
                 SELECT count(*)
                 FROM {n} event
-                WHERE event.event_type = 'conversation.agent_run.updated'
+                WHERE event.event_type LIKE 'run.%' AND event.payload ? 'agentRunId'
                   AND event.resource_id = $1
             )
         "#,
@@ -244,7 +244,7 @@ async fn provider_turn_failure_idles_its_linked_session_without_live_credentials
     .expect("read committed provider failure effects");
     assert_eq!(failure_entries, 1);
     assert!(
-        outbox_events >= 2,
+        notice_events >= 2,
         "start and failure both invalidate the run"
     );
     assert_ne!(provider_session_id, Uuid::nil());

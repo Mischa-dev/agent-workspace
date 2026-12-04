@@ -84,11 +84,11 @@ async fn parent(setup: &Setup, task: Uuid) -> Option<Uuid> {
     .expect("parent")
 }
 
-/// Activity, audit and outbox rows: one of each per change.
+/// Activity, audit rows and events: one of each per change.
 async fn side_effects(setup: &Setup) -> (i64, i64, i64) {
     sqlx::query_as::<_, (i64, i64, i64)>(
         &format!(
-"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} outbox)",
+"SELECT (SELECT count(*) FROM work_item_activity), (SELECT count(*) FROM audit_events), (SELECT count(*) FROM {n} notice)",
  n = crate::support::NOTICES
 ),
     )
@@ -170,7 +170,7 @@ async fn an_agent_lays_out_a_plan_and_reorganizes_the_board() {
     }
 
     // One call sets everything, as one change: version 1 and one activity,
-    // audit row and outbox event.
+    // audit row and event.
     let plan = json!({
         "spaceId": "WORK",
         "title": "Offline mode",

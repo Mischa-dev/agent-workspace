@@ -58,13 +58,12 @@ async fn a_message_stages_one_event_with_its_actor_and_app() {
             Option<Uuid>,
             Option<bool>,
             Uuid,
-            Option<String>,
             serde_json::Value,
         ),
     >(
         r#"
         SELECT type, actor_account_id, via_credential_id, audience, conversation_id,
-               conversation_restricted, workspace_id, legacy_type, payload
+               conversation_restricted, workspace_id, payload
         FROM event_staging WHERE thing_id = $1
         "#,
     )
@@ -73,7 +72,7 @@ async fn a_message_stages_one_event_with_its_actor_and_app() {
     .await
     .expect("staged events");
     assert_eq!(staged.len(), 1, "{staged:?}");
-    let (ty, actor, via, audience, conversation, restricted, workspace, legacy, payload) =
+    let (ty, actor, via, audience, conversation, restricted, workspace, payload) =
         staged.into_iter().next().expect("one");
     assert_eq!(ty, "message.created");
     assert_eq!(actor, Some(helper.person));
@@ -90,7 +89,6 @@ async fn a_message_stages_one_event_with_its_actor_and_app() {
     assert_eq!(conversation, Some(channel.parse().expect("channel")));
     assert_eq!(restricted, Some(false));
     assert_eq!(workspace, world.organization);
-    assert_eq!(legacy.as_deref(), Some("conversation.message.created"));
     assert!(
         !payload.to_string().contains("hello log"),
         "an event never carries message text: {payload}"

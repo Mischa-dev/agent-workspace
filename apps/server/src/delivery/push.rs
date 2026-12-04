@@ -829,7 +829,6 @@ async fn tell_account(
             audience: crate::events::Audience::Account(connection.account_id),
             payload: json!({ "connectionId": connection.id }),
             actor: None,
-            legacy_type: None,
         },
     )
     .await?;

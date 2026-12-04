@@ -448,9 +448,7 @@ fn retention_report_query() -> &'static str {
     ('oauth_authorization_codes', (SELECT count(*) FROM mcp_oauth_authorization_codes WHERE (used_at IS NOT NULL OR expires_at <= now()) AND created_at <= now() - interval '1 day'), 0::bigint), \
     ('oauth_access_tokens', (SELECT count(*) FROM mcp_oauth_access_tokens WHERE (revoked_at IS NOT NULL OR expires_at <= now()) AND created_at <= now() - interval '7 days'), 0::bigint), \
     ('oauth_refresh_tokens', (SELECT count(*) FROM mcp_oauth_refresh_tokens WHERE (used_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at <= now()) AND created_at <= now() - interval '30 days'), 0::bigint), \
-    ('published_outbox', (SELECT count(*) FROM outbox_events WHERE published_at <= now() - interval '30 days'), 0::bigint), \
-    ('completed_temporary_jobs', (SELECT count(*) FROM github_jobs WHERE state IN ('completed', 'exhausted') AND updated_at <= now() - interval '30 days'), 0::bigint), \
-    ('old_access_disagreements', (SELECT count(*) FROM access_disagreements WHERE last_seen_at <= now() - interval '30 days'), 0::bigint) \
+    ('completed_temporary_jobs', (SELECT count(*) FROM github_jobs WHERE state IN ('completed', 'exhausted') AND updated_at <= now() - interval '30 days'), 0::bigint) \
     ) AS summary(category, eligible_rows, affected_rows)"
 }
 
@@ -463,18 +461,14 @@ fn retention_apply_query() -> &'static str {
     refresh_eligible AS (SELECT id FROM mcp_oauth_refresh_tokens WHERE (used_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at <= now()) AND created_at <= now() - interval '30 days' FOR UPDATE), \
     refresh_links AS (UPDATE mcp_oauth_refresh_tokens SET rotated_to_token_id=NULL WHERE rotated_to_token_id IN (SELECT id FROM refresh_eligible) RETURNING 1), \
     oauth_refresh_tokens AS (DELETE FROM mcp_oauth_refresh_tokens WHERE id IN (SELECT id FROM refresh_eligible) RETURNING 1), \
-    published_outbox AS (DELETE FROM outbox_events WHERE published_at <= now() - interval '30 days' RETURNING 1), \
     completed_temporary_jobs AS (DELETE FROM github_jobs WHERE state IN ('completed', 'exhausted') AND updated_at <= now() - interval '30 days' RETURNING 1), \
-    old_access_disagreements AS (DELETE FROM access_disagreements WHERE last_seen_at <= now() - interval '30 days' RETURNING 1), \
     summary AS (SELECT * FROM (VALUES \
       ('expired_idempotency', (SELECT count(*) FROM expired_idempotency), (SELECT count(*) FROM expired_idempotency)), \
       ('expired_invitations', (SELECT count(*) FROM expired_invitations), (SELECT count(*) FROM expired_invitations)), \
       ('oauth_authorization_codes', (SELECT count(*) FROM oauth_authorization_codes), (SELECT count(*) FROM oauth_authorization_codes)), \
       ('oauth_access_tokens', (SELECT count(*) FROM oauth_access_tokens), (SELECT count(*) FROM oauth_access_tokens)), \
       ('oauth_refresh_tokens', (SELECT count(*) FROM oauth_refresh_tokens), (SELECT count(*) FROM oauth_refresh_tokens)), \
-      ('published_outbox', (SELECT count(*) FROM published_outbox), (SELECT count(*) FROM published_outbox)), \
-      ('completed_temporary_jobs', (SELECT count(*) FROM completed_temporary_jobs), (SELECT count(*) FROM completed_temporary_jobs)), \
-      ('old_access_disagreements', (SELECT count(*) FROM old_access_disagreements), (SELECT count(*) FROM old_access_disagreements)) \
+      ('completed_temporary_jobs', (SELECT count(*) FROM completed_temporary_jobs), (SELECT count(*) FROM completed_temporary_jobs)) \
     ) AS value(category, eligible_rows, affected_rows)) \
     SELECT json_agg(row_to_json(summary) ORDER BY summary.category)::text FROM summary; COMMIT;"
 }

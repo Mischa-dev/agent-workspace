@@ -36,8 +36,8 @@ use crate::{
     auth::AuthenticatedActor,
     domain::RunState,
     error::{ApiQuery, AppError},
+    events::notice::{self, Notice, NotificationsUpdatedPayload},
     jobs::{self, JobRegistry, NewJob},
-    outbox::{self, NotificationsUpdatedPayload, OutboxEventPayload},
 };
 
 pub const MAX_PAGE_SIZE: i64 = 100;
@@ -545,13 +545,10 @@ impl crate::events::Consumer for Notifier {
     ) -> Result<(), crate::events::ConsumerError> {
         for event in batch {
             // A DM's event is in the direct scope.
-            let (Some(notice), Some(project_id)) = (&event.legacy_type, event.place()) else {
+            let (Some(notice), Some(project_id)) = (Notice::of(event), event.place()) else {
                 continue;
             };
-            let Ok(payload) = OutboxEventPayload::from_json(notice, event.payload.clone()) else {
-                continue;
-            };
-            fan_out(transaction, event.id, project_id, &payload).await?;
+            fan_out(transaction, event.id, project_id, &notice).await?;
         }
         Ok(())
     }
@@ -563,10 +560,10 @@ pub async fn fan_out(
     transaction: &mut Transaction<'_, Postgres>,
     event_id: Uuid,
     project_id: Uuid,
-    payload: &OutboxEventPayload,
+    payload: &Notice,
 ) -> Result<usize, AppError> {
     let notifications = match payload {
-        OutboxEventPayload::MessageCreated(created) => {
+        Notice::MessageCreated(created) => {
             let mut found = message_mentions(transaction, created.message_id).await?;
             if is_note(transaction, created.message_id).await? {
                 // AWD-220: a working note tells only whom it addresses: the
@@ -595,15 +592,15 @@ pub async fn fan_out(
             }
             found
         }
-        OutboxEventPayload::MessageUpdated(updated) if updated.removed => {
+        Notice::MessageUpdated(updated) if updated.removed => {
             forget_message(transaction, updated.message_id).await?;
             Vec::new()
         }
         // An edit can add a mention; ones already delivered are skipped.
-        OutboxEventPayload::MessageUpdated(updated) => {
+        Notice::MessageUpdated(updated) => {
             message_mentions(transaction, updated.message_id).await?
         }
-        OutboxEventPayload::WorkItemUpdated(updated) => {
+        Notice::WorkItemUpdated(updated) => {
             let mut found =
                 work_item_changes(transaction, event_id, project_id, updated.work_item_id).await?;
             found.extend(
@@ -616,7 +613,7 @@ pub async fn fan_out(
             );
             found
         }
-        OutboxEventPayload::AgentRunUpdated(updated) => {
+        Notice::AgentRunUpdated(updated) => {
             let mut found = match updated.state {
                 Some(state) => run_notifications(transaction, updated.agent_run_id, state).await?,
                 None => Vec::new(),
@@ -723,10 +720,10 @@ pub(crate) async fn announce(
     project_id: Uuid,
     actor_id: Uuid,
 ) -> Result<(), AppError> {
-    outbox::enqueue_typed(
+    notice::send(
         transaction,
         project_id,
-        OutboxEventPayload::NotificationsUpdated(NotificationsUpdatedPayload { actor_id }),
+        Notice::NotificationsUpdated(NotificationsUpdatedPayload { actor_id }),
     )
     .await?;
     Ok(())
@@ -1487,7 +1484,7 @@ struct WatchedChangeRow {
     recipient_actor_id: Uuid,
 }
 
-/// What a task change means for people. `work_item.updated` carries only the
+/// What a task change means for people. A task's event carries only the
 /// task and its version, so this finds the activity rows written in the same
 /// transaction as the event: they share its `created_at` (PostgreSQL's
 /// `now()` is the transaction's start). Comments are messages (C1.4): their

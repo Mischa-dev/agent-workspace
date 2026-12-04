@@ -18,7 +18,7 @@ import {
   type Touch,
 } from './touches'
 
-// Chat's events (conversation.*). v1 events name the conversation but not
+// Chat's events (conversation.* and message.*). They name the conversation but not
 // its kind or parent, so where that matters the handler asks the cache: a
 // conversation nothing has cached may be anywhere, and gets both.
 
@@ -151,11 +151,12 @@ export const conversationHandlers: Record<string, Handler> = {
   'conversation.created': created,
   'conversation.updated': updated,
   'conversation.archived': archived,
-  'conversation.reply_requests.updated': replyRequests,
-  'conversation.message.created': messageCreated,
-  'conversation.message.updated': messageUpdated,
-  'conversation.message.reactions.updated': reactions,
-  'conversation.read_state.updated': readState,
+  'conversation.reply_requests_changed': replyRequests,
+  'message.created': messageCreated,
+  'message.edited': messageUpdated,
+  'message.removed': messageUpdated,
+  'message.reactions_changed': reactions,
+  'conversation.read': readState,
   'conversation.member.added': memberAdded,
   'conversation.member.removed': memberRemoved,
 }
