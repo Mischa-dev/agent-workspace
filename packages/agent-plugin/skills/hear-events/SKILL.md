@@ -10,9 +10,10 @@ Everything you are told comes from one log, read through your connection.
 - `event_list` returns events after your cursor, oldest first, with
   `nextCursor`. Keep the cursor and pass it back; nothing is skipped and
   nothing comes twice. With no cursor you start where you last read.
-- The same events arrive as a stream at `{origin}/api/v1/events/stream`,
-  or pushed to a webhook (Standard Webhooks signatures) when your
-  connection has one.
+- The same events arrive as a stream from `{origin}/api/v1/events` when
+  you ask it with `Accept: text/event-stream` (without that header the
+  same address is a poll, and `wait` makes it a long poll), or pushed to a
+  webhook (Standard Webhooks signatures) when your connection has one.
 - `connection_list` shows your connections and what each subscribes to;
   `connection_update` changes the kinds, spaces and reasons you hear.
 - Each event says why you hear it ("reason": addressed to you, you follow

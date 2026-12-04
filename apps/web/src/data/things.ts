@@ -1,7 +1,10 @@
-// The thing store (W1.5): one copy of each thing the app has read, by kind
-// and id, newest version wins. Pages read through it (`useThing`,
-// `useThingList`), so a thing changed in one place shows changed everywhere
-// without each page refetching.
+// The thing store (W1.5): one copy of each thing put into it, by kind and
+// id, newest version wins. A page that reads through it (`useThing`,
+// `useThingList`) shows a thing changed in one place changed everywhere
+// without refetching. No page does yet: pages read the query cache, so
+// answers are not copied in here as they arrive (that copy was a walk of
+// every answer and a map that only grew, for nobody). A page that moves
+// onto the store puts what it reads.
 //
 // - Versions: a thing arriving with an older version than the one held is
 //   ignored (a slow read can't undo a newer write).
@@ -67,11 +70,6 @@ export class ThingStore {
   /** What the server last said, at most `limit` things, the latest arrivals kept (W1.31 keeps them for reading offline). */
   snapshot(limit: number): Thing[] {
     return [...this.base.values()].slice(-limit)
-  }
-
-  /** Take every thing in an answer (an op's value, a page of a list). */
-  normalise(value: unknown): void {
-    walk(value, (thing) => this.put(thing))
   }
 
   /** Show `patch` over the thing until the write settles. */
@@ -206,20 +204,6 @@ export class ThingStore {
     if (key.startsWith('list:')) this.changes.set(key, (this.changes.get(key) ?? 0) + 1)
     for (const listener of this.listeners.get(key) ?? []) listener()
   }
-}
-
-/** Every thing in a value: objects with a string kind and id. */
-function walk(value: unknown, found: (thing: Thing) => void, depth = 0): void {
-  if (depth > 6 || value === null || typeof value !== 'object') return
-  if (Array.isArray(value)) {
-    for (const item of value) walk(item, found, depth + 1)
-    return
-  }
-  const record = value as Record<string, unknown>
-  if (typeof record.kind === 'string' && typeof record.id === 'string' && typeof record.version === 'number') {
-    found(record as Thing)
-  }
-  for (const nested of Object.values(record)) walk(nested, found, depth + 1)
 }
 
 /** The app's store. */

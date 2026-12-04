@@ -24,6 +24,10 @@ impl Environment {
     pub fn is_development(self) -> bool {
         matches!(self, Self::Development)
     }
+
+    pub fn is_production(self) -> bool {
+        matches!(self, Self::Production)
+    }
 }
 
 impl fmt::Display for Environment {

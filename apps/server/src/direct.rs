@@ -676,13 +676,6 @@ pub(crate) async fn change_group_members(
             "Removed from the group.",
         )
         .await?;
-        sqlx::query(
-            "DELETE FROM conversation_members WHERE conversation_id = $1 AND actor_id = ANY($2)",
-        )
-        .bind(conversation_id)
-        .bind(&to_remove)
-        .execute(&mut **transaction)
-        .await?;
         removed
     };
     let version = sqlx::query_scalar::<_, i64>(
@@ -691,6 +684,8 @@ pub(crate) async fn change_group_members(
     .bind(conversation_id)
     .fetch_one(&mut **transaction)
     .await?;
+    let mut members = group_member_views(transaction, conversation_id).await?;
+    members.retain(|member| !to_remove.contains(&member.id));
     // Everyone who can still see the group (including whoever was just
     // added) hears about the change; each removed actor is told on their own.
     enqueue_event(
@@ -726,12 +721,25 @@ pub(crate) async fn change_group_members(
         )
         .await?;
     }
+    // The seats go last, after the events that name the conversation. A
+    // DM's or group's rows are there only for whoever is in it (the
+    // participants' row rule), so once the editor's own seat is gone this
+    // transaction reads and writes nothing more of it.
+    if !to_remove.is_empty() {
+        sqlx::query(
+            "DELETE FROM conversation_members WHERE conversation_id = $1 AND actor_id = ANY($2)",
+        )
+        .bind(conversation_id)
+        .bind(&to_remove)
+        .execute(&mut **transaction)
+        .await?;
+    }
     Ok(GroupMembersChange {
         project_id,
         conversation_id,
         name: conversation.name,
         version,
-        members: group_member_views(transaction, conversation_id).await?,
+        members,
         added,
         removed,
     })
@@ -881,6 +889,12 @@ pub(crate) async fn open_dm_in(
         )
         .await?;
     }
+    let members = if alone {
+        vec![actor_id]
+    } else {
+        vec![actor_id, other_actor_id]
+    };
+    let scope = before_anyone_is_in(transaction).await?;
     let inserted = sqlx::query_scalar::<_, Uuid>(
         r#"
         INSERT INTO conversations (id, project_id, workspace_id, kind, name, visibility, dm_key, kept)
@@ -895,6 +909,10 @@ pub(crate) async fn open_dm_in(
     .bind(kept)
     .fetch_optional(&mut **transaction)
     .await?;
+    if let Some(conversation_id) = inserted {
+        insert_members(transaction, conversation_id, actor_id, &members).await?;
+    }
+    crate::tenancy::restore(transaction, &scope).await?;
     let Some(conversation_id) = inserted else {
         // Someone else made it just now.
         let id = pair_dm(transaction, kept, actor_id, &dm_key)
@@ -902,13 +920,20 @@ pub(crate) async fn open_dm_in(
             .ok_or(AppError::Conflict("conversation", "try again"))?;
         return Ok((id, false));
     };
-    let members = if alone {
-        vec![actor_id]
-    } else {
-        vec![actor_id, other_actor_id]
-    };
-    insert_members(transaction, conversation_id, actor_id, &members).await?;
     Ok((conversation_id, true))
+}
+
+/// The scope a new DM or group is made and first seated in. The row rule
+/// for the direct scope (`direct_participants`) shows a conversation only
+/// to an account already in it, and takes being in it to add a seat, so
+/// until its first members are seated no account's own scope reaches it.
+/// The caller has checked who may start it and with whom; the scope this
+/// returns goes back with [`crate::tenancy::restore`] once they are seated.
+async fn before_anyone_is_in(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> Result<String, AppError> {
+    let connection = &mut **transaction;
+    Ok(crate::tenancy::widen_to_system(&mut *connection, "direct.create").await?)
 }
 
 /// Create a group of the caller and others they may start a conversation
@@ -934,6 +959,9 @@ pub(crate) async fn create_group_in(
         None => default_group_name(&people),
     };
     let conversation_id = Uuid::now_v7();
+    let mut members = others.to_vec();
+    members.push(actor_id);
+    let scope = before_anyone_is_in(transaction).await?;
     sqlx::query(
         r#"
         INSERT INTO conversations (id, project_id, workspace_id, kind, name, visibility, kept)
@@ -945,9 +973,8 @@ pub(crate) async fn create_group_in(
     .bind(kept)
     .execute(&mut **transaction)
     .await?;
-    let mut members = others.to_vec();
-    members.push(actor_id);
     insert_members(transaction, conversation_id, actor_id, &members).await?;
+    crate::tenancy::restore(transaction, &scope).await?;
     Ok(conversation_id)
 }
 

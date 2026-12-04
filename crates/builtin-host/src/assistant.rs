@@ -48,9 +48,12 @@ pub const MAX_MODEL_CALLS: usize = 16;
 const MAX_TOOL_OUTPUT_CHARS: usize = 20_000;
 /// The most of the conversation the model is shown up front.
 const MAX_CONTEXT_CHARS: usize = 16_000;
-/// Every tool the account can use is listed here, not the short list: the
-/// working set above is picked from them by name.
-const MCP_PATH: &str = "/api/v1/mcp?tools=all";
+/// The server's MCP address, asking to be listed the working set alone
+/// (`?tools=<name>,<name>`): the server sends those of them the run's
+/// account can use, not every tool it has.
+fn mcp_path() -> String {
+    format!("/api/v1/mcp?tools={}", TOOLS.join(","))
+}
 const MCP_PROTOCOL: &str = "2025-06-18";
 
 /// What a start asks of the assistant.
@@ -104,16 +107,18 @@ pub enum Outcome {
 /// The workspace's tools, through MCP as the run's agent.
 struct Tools<'a> {
     reporter: &'a RunReporter,
+    path: String,
     session: String,
     next_id: u64,
 }
 
 impl<'a> Tools<'a> {
     async fn open(reporter: &'a RunReporter) -> Result<Self, ClientError> {
+        let path = mcp_path();
         let response = reporter
             .send_as_agent(
                 "POST",
-                MCP_PATH,
+                &path,
                 mcp_headers(None),
                 Some(body(&json!({
                     "jsonrpc": "2.0", "id": 0, "method": "initialize",
@@ -132,7 +137,7 @@ impl<'a> Tools<'a> {
         reporter
             .send_as_agent(
                 "POST",
-                MCP_PATH,
+                &path,
                 mcp_headers(Some(&session)),
                 Some(body(
                     &json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
@@ -141,6 +146,7 @@ impl<'a> Tools<'a> {
             .await?;
         Ok(Self {
             reporter,
+            path,
             session,
             next_id: 1,
         })
@@ -152,7 +158,7 @@ impl<'a> Tools<'a> {
             .reporter
             .send_as_agent(
                 "POST",
-                MCP_PATH,
+                &self.path,
                 mcp_headers(Some(&self.session)),
                 Some(body(&json!({"jsonrpc": "2.0", "id": self.next_id,
                                   "method": method, "params": params}))),

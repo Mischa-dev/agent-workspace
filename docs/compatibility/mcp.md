@@ -99,7 +99,8 @@ The full list, grouped by job, is in
 `tools/list` is always current. A connection is sent the core tools (about
 fifty: `mcp/tool_list.rs`) and two more, `tool_search` to find any other
 tool the caller can use and `tool_run` to run it by name; a connection
-whose address ends `?tools=all` is sent every tool. Every tool is callable
+whose address ends `?tools=all` is sent every tool, and one that names
+tools there (`?tools=task_list,page_get`) is sent those alone. Every tool is callable
 by its own name either way. Most tools are operations, named
 `<thing>_<verb>` (`task_get`, `page_create`, `label_update`); the same
 operation is the web's route, the v2 API and an automation action.

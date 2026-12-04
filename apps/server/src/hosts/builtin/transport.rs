@@ -104,5 +104,47 @@ pub fn client(state: &AppState) -> HostClient {
         .public_origin
         .clone()
         .unwrap_or_else(|| "http://builtin.invalid".to_owned());
-    HostClient::with_transport(origin, String::new(), Arc::new(InProcess::new(state)))
+    HostClient::with_transport(origin, String::new(), shared(state))
+}
+
+/// The one in-process transport for `state`'s server, built when nobody
+/// holds one. Building it builds the whole router, so clients share it.
+pub fn shared(state: &AppState) -> Arc<InProcess> {
+    state.supervisors.in_process(|| InProcess::new(state))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, collections::BTreeMap, sync::Arc};
+
+    use super::InProcess;
+
+    #[test]
+    fn clients_share_one_transport_while_anyone_holds_it() {
+        let config = crate::config::AppConfig::from_values(&BTreeMap::from([(
+            "AGENT_WORKSPACE_DATABASE_URL".to_owned(),
+            "postgres://example.invalid/db".to_owned(),
+        )]))
+        .expect("config");
+        let supervisors =
+            crate::hosts::builtin::SupervisorRegistry::new(&config).expect("supervisors");
+        let built = Cell::new(0);
+        let make = || {
+            built.set(built.get() + 1);
+            InProcess {
+                router: axum::Router::new(),
+            }
+        };
+        let first = supervisors.in_process(make);
+        let second = supervisors.in_process(make);
+        // Every clone of the state carries a clone of the registry.
+        let third = supervisors.clone().in_process(make);
+        assert!(Arc::ptr_eq(&first, &second) && Arc::ptr_eq(&first, &third));
+        assert_eq!(built.get(), 1, "the router was built once");
+
+        // Nobody holds it (no server is running): the next client builds one.
+        drop((first, second, third));
+        let _again = supervisors.in_process(make);
+        assert_eq!(built.get(), 2);
+    }
 }

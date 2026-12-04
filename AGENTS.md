@@ -146,8 +146,12 @@ Most rules have a guard test (`apps/server/src/structure_guards.rs`,
 `apps/web/src/structure.test.ts`) that counts today's offenders. A guard fails
 only when the tree as a whole grows one, so moving code between files needs no
 bookkeeping; when you remove offenders, lowering the allowance is welcome but
-not required. If a tidiness rule (3, 4, 5, 6, 8, 12, 13, 17) blocks real work,
-raise its number and say why in the pull request.
+not required. An allowance only comes down: every pull request is compared
+with the base branch's numbers (`tools/ci/guard_allowances.py`). If a tidiness
+rule (3, 4, 5, 6, 8, 12, 13, 17) blocks real work, raise its number and say
+why in a commit message on the branch, with a line
+`Guard-raise: <guard id>: <why>`; the check refuses the raise without it. The
+rules that protect data and hosting never go up.
 
 1. **Access is decided in one place.** Don't write a new role check by name:
    no SQL `role IN ('owner','admin')`, `role = 'admin'` or `role <> 'viewer'`,

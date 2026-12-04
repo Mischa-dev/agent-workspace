@@ -260,5 +260,9 @@ age -d -i data.key data.tar.gz.age | tar -xzf - -C /path/to/empty/data-root
 (umask 077; age -d -i secrets-key.key -o keyring secrets-key.age)   # then install at AGENT_WORKSPACE_SECRETS_KEY_PATH
 ```
 
+`--no-owner` leaves the restored tables owned by the administrator: run
+`agent-workspace-app-role` against the new database before the server
+connects to it (`docs/operations/database-role.md`).
+
 Restored files must be owned by `agent-workspace`. Provider profiles may still
 need a fresh login.

@@ -19,13 +19,16 @@ const sources = import.meta.glob<string>(
 );
 
 /**
- * The most a rule's allowances may add up to: the total when the guard
- * landed. Lower it as allowances come down; never raise it.
+ * A rule's allowances only come down: `tools/ci/guard_allowances.py` compares
+ * them with the base branch's on every pull request. It reads each rule's
+ * AGENTS.md rule number from here (`id` then `agentsRule`), so keep that
+ * order: a rule that keeps the code tidy may go up with its reason in a
+ * commit message, one that protects people's data never does.
  */
 type Rule = {
   id: keyof typeof allowances;
+  agentsRule: number;
   what: string;
-  ceiling: number;
   count: (source: string) => number;
   /** Files the rule doesn't look at (`src/`-relative). */
   skip?: (file: string) => boolean;
@@ -49,36 +52,33 @@ const kindNeedles = ["external_agent", "human"].flatMap((kind) => [
 ]);
 const vendorNeedles = ["Codex", "Claude"];
 
-/** W1.12c took every page off `<AppShell`; the shell itself is the only frame. */
-const CEILING_APP_SHELL = 0;
-
 const rules: Rule[] = [
   {
     id: "web_role_name_gates",
+    agentsRule: 1,
     what: "a check on a built-in role name; ask for a permission instead",
-    ceiling: 13,
     count: (source) => countAll(squeeze(source), roleNeedles),
   },
   {
     id: "web_account_kind_gates",
+    agentsRule: 2,
     what: "a check on the account kind; ask for a permission instead",
-    ceiling: 1,
     count: (source) => countAll(squeeze(source), kindNeedles),
   },
   {
     // W1.2 (guard 6.5): keys come from a feature's key factory (or the op
     // client once a module moves to it), never an array written where it's used.
     id: "web_inline_query_keys",
+    agentsRule: 17,
     what: "a query key written inline; add it to the feature's key factory",
-    ceiling: 0,
     count: (source) => squeeze(source).split("queryKey:[").length - 1,
   },
   {
     // W1.12 (guard 6.3): pages tell the persistent shell what they need with
     // useShellPage; they don't wrap themselves in AppShell. W1.12c ends it.
     id: "web_app_shell_in_pages",
+    agentsRule: 17,
     what: "a page wrapped in <AppShell>; call useShellPage and render only the page",
-    ceiling: CEILING_APP_SHELL,
     count: (source) => (source.match(/<AppShell[\s>]/g) ?? []).length,
     skip: (file) => file.startsWith("shell/"),
   },
@@ -88,8 +88,8 @@ const rules: Rule[] = [
     // never pasted together from `/projects/${id}` or `/w/${slug}`. API
     // paths (`/api/v1/projects/${id}`) aren't addresses and don't count.
     id: "web_pasted_addresses",
+    agentsRule: 13,
     what: "an address pasted together; build it with spaceHref, workspaceHref, here or thingHref",
-    ceiling: 0,
     count: (source) =>
       (source.match(/(?:^|[^\w/])\/(?:projects|w)\/\$\{|['"`]\/(?:projects|w)\/['"`]\s*\+/gm) ?? []).length,
     // The builders themselves, and the one reader that matches addresses
@@ -99,8 +99,8 @@ const rules: Rule[] = [
   },
   {
     id: "web_vendor_names",
+    agentsRule: 8,
     what: "a provider or harness name in the app; use the name its manifest gives",
-    ceiling: 15,
     count: (source) => countAll(source, vendorNeedles),
   },
 ];
@@ -150,17 +150,6 @@ describe("web structure guards", () => {
       expect(over).toEqual([]);
     });
   }
-
-  it("keeps every rule under its ceiling", () => {
-    for (const rule of rules) {
-      const total = Object.values(
-        allowances[rule.id] as Record<string, number>,
-      ).reduce((sum, n) => sum + n, 0);
-      expect(total, `${rule.id}: raise a ceiling only with a reason`).toBeLessThanOrEqual(
-        rule.ceiling,
-      );
-    }
-  });
 
   it("catches a new offender and passes a file below its allowance", () => {
     const [roles] = rules;

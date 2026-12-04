@@ -32,6 +32,16 @@ those checks pass.
    those paths a cap of 100 MiB, and a body timeout long enough for slow phone
    uploads.
 
+4. **Database role.** The server now refuses to start, and `preflight`
+   fails, when its database role is a superuser or has `BYPASSRLS`: row
+   security doesn't bind such a role, and the host's first setup connected
+   as the container's superuser. Once, before the first deploy that has
+   this check, move the server to the plain role `aw_app` with
+   `deploy/redhat/agent-workspace-app-role`, following
+   `docs/operations/database-role.md` step by step (it switches the current
+   release first, so the row rules binding live data is checked apart from
+   the new release).
+
 ## Deploy
 
 Transfer the exact commit (credential-free, as the guide says), then:

@@ -3,8 +3,13 @@
 //! per-file allowance for today's code in `structure_guards/allowances.json`.
 //!
 //! A rule fails when the whole tree has more offenders than its allowances
-//! add up to, or when they add up to more than its ceiling. Moving code
-//! between files needs no change here; fewer offenders print a hint.
+//! add up to. Moving code between files needs no change here; fewer
+//! offenders print a hint. The allowances themselves only come down:
+//! `tools/ci/guard_allowances.py` compares them with the base branch's on
+//! every pull request, and refuses a total that went up (a rule that keeps
+//! the code tidy may, with its reason in a commit message; one that
+//! protects people's data never does). The ceilings once kept here were a
+//! second number to raise in the same change, and had gone stale.
 //!
 //! Every guard id here is listed in `docs/plans/master/guards.md`.
 
@@ -14,12 +19,12 @@ use crate::test_support::source::{
     code_lines, contains_word, normalise, rust_files, server_src, string_literals, strip_tests,
 };
 
-/// One rule: its guard id, the `AGENTS.md` rule it enforces, the most its
-/// allowances may add up to, and how to count offences in one file.
+/// One rule: its guard id, the `AGENTS.md` rule it enforces and how to count
+/// offences in one file. `tools/ci/guard_allowances.py` reads each rule's
+/// number from here (`id` then `agents_rule: "rule N`), so keep that shape.
 pub(crate) struct Rule {
     pub(crate) id: &'static str,
     pub(crate) agents_rule: &'static str,
-    pub(crate) ceiling: usize,
     pub(crate) count: fn(&str) -> usize,
 }
 
@@ -27,210 +32,138 @@ pub(crate) const RULES: &[Rule] = &[
     Rule {
         id: "raw_role_checks",
         agents_rule: "rule 1, \"Access is decided in one place\"",
-        ceiling: RAW_ROLE_CHECKS_CEILING,
         count: raw_role_checks,
     },
     Rule {
         id: "custom_role_allows",
         agents_rule: "rule 1, \"Access is decided in one place\"",
-        ceiling: CUSTOM_ROLE_ALLOWS_CEILING,
         count: custom_role_allows,
     },
     Rule {
         id: "workspace_role_enum",
         agents_rule: "rule 1, \"Access is decided in one place\"",
-        ceiling: WORKSPACE_ROLE_ENUM_CEILING,
         count: workspace_role_enum,
     },
     Rule {
         id: "account_kind_checks",
         agents_rule: "rule 2, \"No permission depends on the kind of account\"",
-        ceiling: ACCOUNT_KIND_CHECKS_CEILING,
         count: account_kind_checks,
     },
     Rule {
         id: "rust_role_checks",
         agents_rule: "rule 1, \"Access is decided in one place\"",
-        ceiling: RUST_ROLE_CHECKS_CEILING,
         count: rust_role_checks,
     },
     Rule {
         id: "access_bypasses",
         agents_rule: "rule 1, \"Access is decided in one place\"",
-        ceiling: ACCESS_BYPASSES_CEILING,
         count: access_bypasses,
     },
     Rule {
         id: "account_kind_strings",
         agents_rule: "rule 2, \"No permission depends on the kind of account\"",
-        ceiling: ACCOUNT_KIND_STRINGS_CEILING,
         count: account_kind_strings,
     },
     Rule {
         id: "agent_runs_sql",
         agents_rule: "rule 3, \"Runs are read and written through runs.rs\"",
-        ceiling: AGENT_RUNS_SQL_CEILING,
         count: agent_runs_sql,
     },
     Rule {
         id: "active_run_states_literal",
         agents_rule: "rule 3, \"Runs are read and written through runs.rs\"",
-        ceiling: ACTIVE_RUN_STATES_LITERAL_CEILING,
         count: active_run_states_literal,
     },
     Rule {
         id: "conversation_inserts",
         agents_rule: "rule 4, \"One edge per operation\"",
-        ceiling: CONVERSATION_INSERTS_CEILING,
         count: conversation_inserts,
     },
     Rule {
         id: "message_inserts",
         agents_rule: "rule 4, \"One edge per operation\"",
-        ceiling: MESSAGE_INSERTS_CEILING,
         count: message_inserts,
     },
     Rule {
         id: "task_core_updates",
         agents_rule: "rule 4, \"One edge per operation\"",
-        ceiling: TASK_CORE_UPDATES_CEILING,
         count: task_core_updates,
     },
     Rule {
         id: "direct_tool_calls",
         agents_rule: "rule 4, \"One edge per operation\"",
-        ceiling: DIRECT_TOOL_CALLS_CEILING,
         count: direct_tool_calls,
     },
     Rule {
         id: "process_state",
         agents_rule: "rule 5, \"State lives in PostgreSQL, work runs on the job queue\"",
-        ceiling: PROCESS_STATE_CEILING,
         count: process_state,
     },
     Rule {
         id: "background_spawns",
         agents_rule: "rule 5, \"State lives in PostgreSQL, work runs on the job queue\"",
-        ceiling: BACKGROUND_SPAWNS_CEILING,
         count: background_spawns,
     },
     Rule {
         id: "conversation_listings",
         agents_rule: "rule 7, \"Every conversation read goes through conversation_visible_to\"",
-        ceiling: CONVERSATION_LISTINGS_CEILING,
         count: conversation_listings,
     },
     Rule {
         id: "notification_detail_text",
         agents_rule: "rule 10, \"Content stays in its record\"",
-        ceiling: NOTIFICATION_DETAIL_TEXT_CEILING,
         count: notification_detail_text,
     },
     Rule {
         id: "audit_inserts",
         agents_rule: "rule 6, \"Links and events are shared pieces\" (a change to a thing \
                       is a fact in the log; audit rows are for what isn't)",
-        ceiling: AUDIT_INSERTS_CEILING,
         count: audit_inserts,
     },
     Rule {
         id: "log_readers",
         agents_rule: "rule 6, \"Links and events are shared pieces\" (the log, links and \
                       the search index are read where the access filter is applied)",
-        ceiling: LOG_READERS_CEILING,
         count: log_readers,
     },
     Rule {
         id: "hand_built_links",
         agents_rule: "rule 13, \"Addresses are built in one place\"",
-        ceiling: HAND_BUILT_LINKS_CEILING,
         count: hand_built_links,
     },
     Rule {
         id: "vendor_names_core",
         agents_rule: "rule 8, \"Nobody's stack is hard-coded\"",
-        ceiling: VENDOR_NAMES_CORE_CEILING,
         count: vendor_names_core,
     },
     Rule {
         id: "session_advisory_locks",
         agents_rule: "rule 14, \"Built for cheap hosting\" (take a lease)",
-        ceiling: SESSION_ADVISORY_LOCKS_CEILING,
         count: session_advisory_locks,
     },
     Rule {
         id: "pooler_safe_sql",
         agents_rule: "rule 14, \"Built for cheap hosting\" (SET LOCAL only, no hand PREPARE)",
-        ceiling: POOLER_SAFE_SQL_CEILING,
         count: pooler_safe_sql,
     },
     Rule {
         id: "listen_outside_wake",
         agents_rule: "rule 14, \"Built for cheap hosting\" (LISTEN only in realtime/wake.rs)",
-        ceiling: LISTEN_OUTSIDE_WAKE_CEILING,
         count: listen_outside_wake,
     },
     Rule {
         id: "server_runs_agents",
         agents_rule: "A1 guard G10, \"The server does not run agents\" (the built-in host \
                       does, in `crates/builtin-host`, started from `hosts/builtin/`)",
-        ceiling: SERVER_RUNS_AGENTS_CEILING,
         count: server_runs_agents,
     },
     Rule {
         id: "transactions_across_calls",
         agents_rule: "rule 14, \"Built for cheap hosting\" (no transaction held across a \
                       network call)",
-        ceiling: TRANSACTIONS_ACROSS_CALLS_CEILING,
         count: transactions_across_calls,
     },
 ];
-
-// The most each rule's allowances may add up to: today's total, set when
-// P0.26 landed (and counted again over build 1O's operation layer, which
-// merged before these rules reached main). Lower one when its allowances go
-// down; never raise one.
-const RAW_ROLE_CHECKS_CEILING: usize = 37;
-const CUSTOM_ROLE_ALLOWS_CEILING: usize = 18;
-const WORKSPACE_ROLE_ENUM_CEILING: usize = 32;
-const ACCOUNT_KIND_CHECKS_CEILING: usize = 192;
-// K1.1: role names compared in Rust, the old access core called by hand,
-// and account kinds compared as stored strings. Set from today's counts.
-const RUST_ROLE_CHECKS_CEILING: usize = 36;
-const ACCESS_BYPASSES_CEILING: usize = 67;
-const ACCOUNT_KIND_STRINGS_CEILING: usize = 48;
-const AGENT_RUNS_SQL_CEILING: usize = 105;
-const ACTIVE_RUN_STATES_LITERAL_CEILING: usize = 5;
-const CONVERSATION_INSERTS_CEILING: usize = 6;
-const MESSAGE_INSERTS_CEILING: usize = 4;
-const TASK_CORE_UPDATES_CEILING: usize = 10;
-const DIRECT_TOOL_CALLS_CEILING: usize = 4;
-const PROCESS_STATE_CEILING: usize = 17;
-const BACKGROUND_SPAWNS_CEILING: usize = 16;
-const CONVERSATION_LISTINGS_CEILING: usize = 70;
-// P0.36. The four left are system text, not anyone's words: why a scheduled
-// message wasn't sent (scheduled_messages.rs), why an automation was turned
-// off and which automation posted (automations.rs), and a usage alert's
-// suggested batch (usage/alerts.rs).
-const NOTIFICATION_DETAIL_TEXT_CEILING: usize = 4;
-const VENDOR_NAMES_CORE_CEILING: usize = 10;
-// K3.21 (K3 guards 5 and 7), set from today's counts.
-const AUDIT_INSERTS_CEILING: usize = 54;
-const LOG_READERS_CEILING: usize = 10;
-// K4.18: links into the web app built by hand instead of by the address
-// module. The rest move when links switch to workspace addresses (K4.19).
-const HAND_BUILT_LINKS_CEILING: usize = 82;
-// K5.17 (ruling R24 rule 3): what a transaction-mode pooler can't carry.
-const SESSION_ADVISORY_LOCKS_CEILING: usize = 0;
-const POOLER_SAFE_SQL_CEILING: usize = 0;
-const LISTEN_OUTSIDE_WAKE_CEILING: usize = 0;
-// Binding a WorkOS agent identity holds the connection's grant locks
-// across the provider calls on purpose, so removal can't race attachment
-// (auth/workos/agents.rs); its owner is A2.
-const TRANSACTIONS_ACROSS_CALLS_CEILING: usize = 3;
-// A1.17 and A1.18 (G10): the harness layer and git are reached only from
-// the built-in host (`hosts/builtin/`), so nothing else may.
-const SERVER_RUNS_AGENTS_CEILING: usize = 0;
 
 /// The rules of `AGENTS.md` rules 1 and 2 (access and account kinds), which
 /// the access module itself may break.
@@ -1009,13 +942,6 @@ pub(crate) fn judge(
     let mut failures = Vec::new();
     let mut hints = Vec::new();
     let allowed_total: usize = allowed.values().sum();
-    if allowed_total > rule.ceiling {
-        failures.push(format!(
-            "{}: the allowances add up to {allowed_total}, above the ceiling of {}. Raise the \
-             ceiling only with a reason in the pull request (AGENTS.md, \"{AGENTS_HEADING}\", {})",
-            rule.id, rule.ceiling, rule.agents_rule
-        ));
-    }
     let found_total: usize = per_file.values().sum();
     if found_total > allowed_total {
         let over = per_file

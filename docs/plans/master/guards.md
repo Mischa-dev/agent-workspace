@@ -5,6 +5,12 @@ fails when it drops, so branches merge in either order). From the P0 plan,
 section 6.3; a slice that adds a guard adds its row here in the same pull
 request, and a slice that builds one marks it built.
 
+An allowance only comes down: `tools/ci/guard_allowances.py` compares every
+pull request's allowance files with the base branch's and refuses a total
+that went up. A guard for a tidiness rule may go up with a
+`Guard-raise: <guard id>: <why>` line in a commit message on the branch; one
+that protects people's data or the hosting model never does (`AGENTS.md`).
+
 Several plans proposed the same guard under different names. Each guard has one id, one
 file and one allowance format (3.8: a per-file count that never fails when it drops, so
 branches merge in either order). P0 builds the first version and owns the rule text; the

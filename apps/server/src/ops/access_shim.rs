@@ -1,15 +1,15 @@
-//! Today's access rules in the shape K1's access module will answer them
-//! (ruling R2): allow, suggest only, or deny. Built on the stored roles,
-//! `workspace_role_permissions`, `actor_can_access_project` (migration
-//! 0042) and a person's agent limits, exactly as the MCP tools and web
-//! handlers check them today. Deleted by K2.17 once K1.2, K1.10 and K1.12
-//! have merged; nothing outside `ops` calls it.
+//! The operation layer's own entry to the access rules (ruling R2): what a
+//! caller holds comes from the access core (`access::holding`), in a space
+//! and at workspace level alike; this file only shapes the answer for
+//! operations (not found before denied, read-only credentials, the reach
+//! of a confined credential). Deleted by K2.17, when its callers ask
+//! `access::check` themselves.
 
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{Caller, DenyReason, Located, OpError, Perm, Target};
-use crate::policy::{MembershipRole, PermissionSet, RoleGrant};
+use crate::policy::PermissionSet;
 
 /// How a write may be applied.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,12 +24,6 @@ pub enum WriteMode {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Grant {
     pub mode: WriteMode,
-}
-
-#[derive(sqlx::FromRow)]
-struct RoleRow {
-    role: String,
-    role_permissions: Option<Vec<String>>,
 }
 
 /// What the caller's role grants in a space, narrowed by their agent
@@ -47,50 +41,25 @@ async fn space_permissions(
     Ok(held.map(|holding| holding.permissions()))
 }
 
-/// What the caller's workspace role grants, narrowed by their agent limit.
+/// What the caller holds at workspace level. The access core answers this
+/// too, so the rules that bind a credential there bind it here: a limit
+/// that doesn't name the workspace holds nothing in it (not even for a call
+/// that needs no permission), a credential confined to one space acts only
+/// within what it holds in that space, and a role held to its requester
+/// (K1.25) never exceeds the account it acts for.
 async fn workspace_permissions(
     connection: &mut PgConnection,
     caller: &Caller,
     workspace_id: Uuid,
 ) -> Result<Option<PermissionSet>, OpError> {
-    let row = sqlx::query_as::<_, RoleRow>(
-        r#"
-        SELECT membership.role,
-               workspace_role_permissions(membership.role_id) AS role_permissions
-        FROM organization_memberships membership
-        JOIN actors actor ON actor.id = membership.actor_id AND actor.status = 'active'
-        WHERE membership.organization_id = $2 AND membership.actor_id = $1 AND membership.enabled
-        "#,
+    let held = crate::access::holding(
+        connection,
+        caller,
+        crate::access::Scope::Workspace(workspace_id),
     )
-    .bind(caller.account_id)
-    .bind(workspace_id)
-    .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| OpError::logged("access", &error.into()))?;
-    let Some(row) = row else {
-        return Ok(None);
-    };
-    let held = granted(&row)?;
-    Ok(Some(match &caller.limits {
-        Some(limits) => held.intersect(
-            limits
-                .organizations
-                .get(&workspace_id)
-                .copied()
-                .unwrap_or(PermissionSet::EMPTY),
-        ),
-        None => held,
-    }))
-}
-
-fn granted(row: &RoleRow) -> Result<PermissionSet, OpError> {
-    let grant = RoleGrant::stored(&row.role, row.role_permissions.as_deref())
-        .map_err(|_| OpError::Unavailable)?;
-    // Workers act only within what a run delegates, never on their own.
-    if grant.role() == MembershipRole::Worker {
-        return Ok(PermissionSet::EMPTY);
-    }
-    Ok(grant.permissions())
+    .map_err(|error| OpError::logged("access", &error))?;
+    Ok(held.map(|holding| holding.permissions()))
 }
 
 /// The workspaces a caller reaches: where they're an active member, or the

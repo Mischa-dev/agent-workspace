@@ -109,12 +109,7 @@ export function opPrefix(name: OpName, workspaceId?: string): QueryKey {
 export function opQuery<N extends OpName>(name: N, input: OpInput<N>, options: { workspaceId?: string } = {}) {
   return {
     queryKey: opKey(name, input, options.workspaceId),
-    queryFn: async ({ signal }: { signal?: AbortSignal }) => {
-      const value = await callOp(name, input, { workspaceId: options.workspaceId, signal, retries: 0 })
-      // Every thing in the answer goes to the store (W1.5).
-      things.normalise(value)
-      return value
-    },
+    queryFn: ({ signal }: { signal?: AbortSignal }) => callOp(name, input, { workspaceId: options.workspaceId, signal, retries: 0 }),
   }
 }
 
@@ -176,7 +171,6 @@ export function useOp<N extends OpName>(
       pending.current = null
     },
     onSuccess: async (value, _input, context) => {
-      things.normalise(value)
       context?.overlay?.settle()
       await invalidateOps(queryClient, options.invalidates ?? [], options.workspaceId)
       options.onSuccess?.(value)

@@ -154,6 +154,8 @@ pub struct RealtimeHub {
     draining: Arc<AtomicBool>,
     /// The live contract's connections here (K5.19).
     contract: super::contract::LiveRouter,
+    /// Wakes this instance's waiting reads when the log moves.
+    log_moved: super::log_moved::LogMoved,
 }
 
 impl RealtimeHub {
@@ -172,7 +174,13 @@ impl RealtimeHub {
             origin: Uuid::now_v7(),
             draining: Arc::new(AtomicBool::new(false)),
             contract: super::contract::LiveRouter::new(capacity.max(1_024), external),
+            log_moved: super::log_moved::LogMoved::default(),
         }
+    }
+
+    /// What tells this instance's waiting reads that the log moved.
+    pub fn log_moved(&self) -> &super::log_moved::LogMoved {
+        &self.log_moved
     }
 
     /// The live contract's connections on this instance.

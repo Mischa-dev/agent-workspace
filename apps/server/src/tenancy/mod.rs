@@ -67,6 +67,10 @@ pub const SYSTEM_REASONS: &[(&str, &[&str])] = &[
     // digest names says whose it is, and the lookup checks that account's
     // standing before the request takes the account's scope.
     ("auth.credential", &["mcp.rs", "mcp/oauth.rs"]),
+    // Making a DM or group and seating its first members: the row rule
+    // for the direct scope shows a conversation only to an account already
+    // in it, so until then no account's own scope reaches the new rows.
+    ("direct.create", &["direct.rs"]),
     // A sign-in revoking the session its cookie still names: the revoke
     // stages `session.revoked` in a workspace of that session's account,
     // which the anonymous sign-in can't see (`widen_to_system`, one

@@ -607,6 +607,89 @@ async fn open_team_space_is_readable_not_joined() {
             .expect("get")
             .is_none()
     );
+    drop(connection);
+
+    // A channel open to the space is never wider than the space: someone
+    // whose role doesn't hold `spaces.browse` can't open the team, and reads
+    // none of its channels either, until they are made a member of it.
+    let channel = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO conversations (id, project_id, kind, name, visibility) \
+         VALUES (gen_random_uuid(), $1, 'channel', 'open-talk', 'project') RETURNING id",
+    )
+    .bind(team)
+    .fetch_one(pool)
+    .await
+    .expect("a channel open to the team");
+    let no_browsing = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO workspace_roles (id, organization_id, key, name, base_role, permissions) \
+         VALUES ($1, $2, 'no-browsing', 'No browsing', 'member', \
+                 ARRAY['projects.view', 'conversations.see'])",
+    )
+    .bind(no_browsing)
+    .bind(workspace)
+    .execute(pool)
+    .await
+    .expect("a role without browsing");
+    let person = |role_id: Option<Uuid>| {
+        let pool = pool.clone();
+        async move {
+            let id = Uuid::now_v7();
+            sqlx::query("INSERT INTO actors (id, kind, status) VALUES ($1, 'human', 'active')")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .expect("actor");
+            sqlx::query(
+                "INSERT INTO organization_memberships (organization_id, actor_id, role, role_id) \
+                 VALUES ($1, $2, 'member', $3)",
+            )
+            .bind(workspace)
+            .bind(id)
+            .bind(role_id)
+            .execute(&pool)
+            .await
+            .expect("workspace membership");
+            id
+        }
+    };
+    let sees = |space: Uuid, account: Uuid| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_as::<_, (bool, bool)>(
+                "SELECT space_readable_by($1, $3), conversation_visible_to($2, $3)",
+            )
+            .bind(space)
+            .bind(channel)
+            .bind(account)
+            .fetch_one(&pool)
+            .await
+            .expect("the space and its channel")
+        }
+    };
+    let browser = person(None).await;
+    let kept_out = person(Some(no_browsing)).await;
+    assert_eq!(sees(team, browser).await, (true, true));
+    assert_eq!(
+        sees(team, kept_out).await,
+        (false, false),
+        "no browsing: neither the open team nor its channel"
+    );
+    sqlx::query(
+        "INSERT INTO project_memberships (id, project_id, actor_id, role, display_name, handle) \
+         VALUES ($1, $2, $3, 'member', 'Kept out', 'keptout')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(team)
+    .bind(kept_out)
+    .execute(pool)
+    .await
+    .expect("made a member of the team");
+    assert_eq!(
+        sees(team, kept_out).await,
+        (true, true),
+        "a member of the space reads it without browsing"
+    );
 }
 
 /// K4.18: an old address resolves to its workspace address only for someone

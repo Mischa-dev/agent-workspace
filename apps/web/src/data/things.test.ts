@@ -65,12 +65,4 @@ describe('the thing store', () => {
     expect(store.isStale('open')).toBe(true)
     expect(store.isStale('labels')).toBe(false)
   })
-
-  it('takes every versioned thing in an answer', () => {
-    const store = new ThingStore()
-    store.normalise({ items: [task('t1', 1), { nested: { thing: task('t2', 4) } }], note: { kind: 'x', id: 'no-version' } })
-    expect(store.get('task', 't2')?.version).toBe(4)
-    expect(store.get('task', 't1')).toBeDefined()
-    expect(store.get('x', 'no-version')).toBeUndefined()
-  })
 })

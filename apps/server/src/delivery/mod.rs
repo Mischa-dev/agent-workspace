@@ -33,8 +33,6 @@ use crate::{AppState, access::Caller, error::AppError};
 
 /// How long a long-poll may wait.
 pub const MAX_WAIT: Duration = Duration::from_secs(30);
-/// How often a waiting read looks at the log's head.
-const LOOK_EVERY: Duration = Duration::from_millis(500);
 
 /// One read for a caller.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -120,7 +118,9 @@ pub async fn poll(
     })
     .await?;
     let deadline = tokio::time::Instant::now() + wait;
-    let mut seen_head = None;
+    // Subscribed before the first read, so a position given out after a
+    // read found nothing still wakes this one.
+    let mut moved = state.realtime.log_moved().subscribe();
     loop {
         let found = crate::db::scoped_one(&state.pool, async |connection| {
             let scope = read::Scope {
@@ -173,22 +173,10 @@ pub async fn poll(
             });
         }
         // Nothing yet: wait for the log to move, holding no transaction.
-        seen_head.get_or_insert(head);
-        loop {
-            let left = deadline.saturating_duration_since(tokio::time::Instant::now());
-            if left.is_zero() {
-                break;
-            }
-            tokio::time::sleep(LOOK_EVERY.min(left)).await;
-            let moved = crate::db::scoped_one(&state.pool, async |connection| {
-                crate::events::head(connection).await
-            })
-            .await?;
-            if Some(moved) != seen_head {
-                seen_head = Some(moved);
-                break;
-            }
-        }
+        // The wake listener says when; without one (or if a wake is lost)
+        // the waiters on this instance share a look at the head.
+        let mut seen_head = head;
+        moved.wait(&state.pool, &mut seen_head, deadline).await?;
     }
 }
 

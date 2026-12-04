@@ -308,5 +308,110 @@ async fn a_token_carries_who_asked_and_holds_to_them() {
         drop(connection);
     })
     .await;
+
+    // The operation layer's workspace-level check gives the access core's
+    // answer too (it once read the role by itself, and so missed all three
+    // of these). Starting a DM needs a permission for the workspace as a
+    // whole, which rook's own role holds; Vic's is changed to one that
+    // doesn't (a workspace has no viewer role: a viewer in a project is a
+    // member of the workspace).
+    sqlx::query(
+        "UPDATE workspace_roles SET act_within_requester = true WHERE id = \
+         (SELECT role_id FROM organization_memberships \
+          WHERE organization_id = $1 AND actor_id = $2)",
+    )
+    .bind(world.organization)
+    .bind(rook.actor)
+    .execute(pool)
+    .await
+    .expect("rook's workspace role is held to its requester");
+    let no_dms = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO workspace_roles (id, organization_id, key, name, base_role, permissions) \
+         VALUES ($1, $2, 'no-dms', 'No DMs', 'member', ARRAY['projects.view', 'conversations.see'])",
+    )
+    .bind(no_dms)
+    .bind(world.organization)
+    .execute(pool)
+    .await
+    .expect("a role that can't start a DM");
+    let moved = sqlx::query(
+        "UPDATE organization_memberships SET role_id = $1 WHERE organization_id = $2 AND actor_id = $3",
+    )
+    .bind(no_dms)
+    .bind(world.organization)
+    .bind(vic)
+    .execute(pool)
+    .await
+    .expect("vic's workspace role");
+    assert_eq!(moved.rows_affected(), 1);
+    let own = agent_workspace_server::access::Caller::person(
+        rook.actor,
+        agent_workspace_server::policy::ActorKind::ExternalAgent,
+    );
+    super::support::as_member(rook.actor, async {
+        use agent_workspace_server::ops::{Located, OpError, Target, access_shim};
+        let mut connection = scoped_tx(pool).await.expect("begin");
+        let start = Permission::from_key("direct.start").expect("key");
+        let workspace_level = Located {
+            workspace_id: world.organization,
+            space_id: None,
+            direct: None,
+        };
+        let mut ask = async |caller: &agent_workspace_server::access::Caller,
+                             permission: Option<Permission>| {
+            access_shim::check(
+                &mut connection,
+                caller,
+                &Target::Workspace(None),
+                &workspace_level,
+                permission,
+                true,
+                "direct_start",
+            )
+            .await
+        };
+        assert!(ask(&own, Some(start)).await.is_ok(), "rook's own role");
+
+        // Held to its requester: never more than the account that asked.
+        let mut for_vic = own.clone();
+        for_vic.requested_by = Some(vic);
+        let answer = ask(&for_vic, Some(start)).await;
+        assert!(
+            matches!(answer, Err(OpError::Denied { .. })),
+            "asked for by someone who can't: {answer:?}"
+        );
+        let mut for_lena = own.clone();
+        for_lena.requested_by = Some(lena);
+        assert!(
+            ask(&for_lena, Some(start)).await.is_ok(),
+            "asked for by a member"
+        );
+
+        // A credential confined to one space never acts with a permission
+        // for the whole workspace.
+        let mut confined = own.clone();
+        confined.confined_space = Some(work);
+        assert!(
+            matches!(
+                ask(&confined, Some(start)).await,
+                Err(OpError::Denied { .. })
+            ),
+            "confined to one space"
+        );
+
+        // A limit that doesn't name the workspace holds nothing in it, not
+        // even for a call that needs no permission.
+        let mut elsewhere = own.clone();
+        elsewhere.limits = Some(agent_workspace_server::policy::AgentLimits {
+            actor_id: rook.actor,
+            ..Default::default()
+        });
+        assert!(
+            matches!(ask(&elsewhere, None).await, Err(OpError::NotFound { .. })),
+            "a limit for somewhere else"
+        );
+    })
+    .await;
     world.finish().await;
 }

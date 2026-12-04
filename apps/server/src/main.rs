@@ -67,6 +67,17 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
+    // Serving (no subcommand): never as a role PostgreSQL lets past the row
+    // rules. Checked before anything is served or migrated.
+    if std::env::args().nth(1).is_none() {
+        agent_workspace_server::tenancy::system(
+            "server.operator",
+            agent_workspace_server::db::require_row_rules_bind(&pool, config.environment),
+        )
+        .await
+        .context("check the database role")?;
+    }
+
     // Serving (no subcommand): take the address now, so a probe sees the
     // server starting (`/health/ready` 503 with the step) instead of nothing
     // while it migrates (H1.13).
