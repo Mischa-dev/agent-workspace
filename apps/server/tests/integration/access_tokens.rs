@@ -284,7 +284,7 @@ async fn a_token_carries_who_asked_and_holds_to_them() {
         .await
         .expect("holding")
         .expect("in the space");
-        assert!(own.permissions.contains(create));
+        assert!(own.permissions().contains(create));
         caller.requested_by = Some(vic);
         let for_vic = agent_workspace_server::access::holding(
             &mut connection,
@@ -294,7 +294,7 @@ async fn a_token_carries_who_asked_and_holds_to_them() {
         .await
         .expect("holding")
         .expect("in the space");
-        assert!(!for_vic.permissions.contains(create));
+        assert!(!for_vic.permissions().contains(create));
         caller.requested_by = Some(lena);
         let for_lena = agent_workspace_server::access::holding(
             &mut connection,
@@ -304,7 +304,7 @@ async fn a_token_carries_who_asked_and_holds_to_them() {
         .await
         .expect("holding")
         .expect("in the space");
-        assert!(for_lena.permissions.contains(create));
+        assert!(for_lena.permissions().contains(create));
         drop(connection);
     })
     .await;

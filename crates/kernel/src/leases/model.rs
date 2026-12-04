@@ -13,7 +13,8 @@
 //! between and a lease dated earlier is one the model tries anyway.) The
 //! decision to keep running after a
 //! failed renewal is the server's own `lease_still_held`. The steps around
-//! it are `claim`, `confirm_lease`, `renew_lease` and `extend_lease`.
+//! it are `claim`, `confirm_lease`, `renew_lease` and `extend_lease` in the
+//! server's `jobs.rs`.
 //!
 //! Assumed, as the code assumes: a worker's clock and the database's run at
 //! the same rate, a sleeping worker wakes on time, and dropping a handler

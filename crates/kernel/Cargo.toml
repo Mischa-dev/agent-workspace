@@ -1,0 +1,16 @@
+[package]
+name = "agent-workspace-kernel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "The server's decisions that touch no database: permissions and roles, the access decision, what a holding is narrowed to, request receipts, job leases and run states. Proved and model-checked here."
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

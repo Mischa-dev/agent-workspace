@@ -129,10 +129,14 @@ pub async fn may_grant(
     if !caller.can_write {
         return Ok(false);
     }
-    let Some(holding) = super::holding(connection, caller, scope).await? else {
-        return Ok(false);
-    };
-    Ok(grants.intersect(holding.permissions) == grants)
+    let held = super::holding(connection, caller, scope)
+        .await?
+        .map(|holding| holding.permissions);
+    Ok(agent_workspace_kernel::decide::may_grant(
+        held,
+        grants,
+        super::credential_of(caller),
+    ))
 }
 
 /// The accounts in `candidates` the caller may manage, for lists (the

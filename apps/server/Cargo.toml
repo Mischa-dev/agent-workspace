@@ -18,6 +18,7 @@ agent-workspace-redaction = { version = "0.0.1", path = "../../crates/redaction"
 agent-workspace-tls = { version = "0.0.1", path = "../../crates/tls" }
 agent-workspace-builtin-host = { version = "0.0.1", path = "../../crates/builtin-host" }
 agent-workspace-host-protocol = { version = "0.0.1", path = "../../crates/host-protocol" }
+agent-workspace-kernel = { version = "0.0.1", path = "../../crates/kernel" }
 chrono = "0.4.45"
 crc32fast = "1.5.2"
 dotenvy = "0.15.7"

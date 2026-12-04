@@ -291,7 +291,7 @@ impl Operation for TaskDraft {
                 .map_err(|error| OpError::logged("task_draft", &error.into()))?;
             held.is_some_and(|holding| {
                 holding
-                    .permissions
+                    .permissions()
                     .contains(crate::policy::Permission::TasksView)
             })
         };

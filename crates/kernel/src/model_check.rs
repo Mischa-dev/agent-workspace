@@ -6,7 +6,7 @@
 //! question about the reachable states: one that must hold in all of them
 //! (`breaks`), or one that some state must reach (`reaches`).
 //!
-//! A model that uses it (`idempotency/model.rs`, `jobs/model.rs`) calls the same
+//! A model that uses it (`receipts/model.rs`, `leases/model.rs`) calls the same
 //! pure decision functions the server runs, so a change to one of those is
 //! checked against every order of steps, not only the orders someone wrote a
 //! test for.
@@ -17,7 +17,7 @@ use std::{
     hash::Hash,
 };
 
-pub(crate) trait Model {
+pub trait Model {
     type State: Clone + Eq + Hash + Debug;
     type Step: Clone + Display;
 
@@ -30,15 +30,15 @@ pub(crate) trait Model {
 /// The state and step a state was first reached by; none for the start.
 type ReachedBy<M> = Option<(<M as Model>::State, <M as Model>::Step)>;
 
-pub(crate) struct Explored<M: Model> {
+pub struct Explored<M: Model> {
     reached: HashMap<M::State, ReachedBy<M>>,
     order: Vec<M::State>,
 }
 
 /// The steps that lead to a state, in the model's own words.
-pub(crate) struct Path<M: Model> {
-    pub(crate) steps: Vec<M::Step>,
-    pub(crate) end: M::State,
+pub struct Path<M: Model> {
+    pub steps: Vec<M::Step>,
+    pub end: M::State,
 }
 
 impl<M: Model> Display for Path<M> {
@@ -59,7 +59,7 @@ impl<M: Model> Debug for Path<M> {
 /// Visits every reachable state. A model whose states don't stop within
 /// `limit` is a mistake in the model, so it panics rather than reporting on
 /// part of it.
-pub(crate) fn explore<M: Model>(model: &M, limit: usize) -> Explored<M> {
+pub fn explore<M: Model>(model: &M, limit: usize) -> Explored<M> {
     let start = model.start();
     let mut reached = HashMap::from([(start.clone(), None)]);
     let mut order = vec![start.clone()];
@@ -84,24 +84,24 @@ pub(crate) fn explore<M: Model>(model: &M, limit: usize) -> Explored<M> {
 /// Fails a test with the steps that lead to a state that must not be
 /// reached, one to a line.
 #[track_caller]
-pub(crate) fn never<M: Model>(found: Option<Path<M>>) {
+pub fn never<M: Model>(found: Option<Path<M>>) {
     if let Some(path) = found {
         panic!("reached by:\n{path}");
     }
 }
 
 impl<M: Model> Explored<M> {
-    pub(crate) fn states(&self) -> usize {
+    pub fn states(&self) -> usize {
         self.order.len()
     }
 
     /// A shortest path to a state where `holds` is false, if there is one.
-    pub(crate) fn breaks(&self, holds: impl Fn(&M::State) -> bool) -> Option<Path<M>> {
+    pub fn breaks(&self, holds: impl Fn(&M::State) -> bool) -> Option<Path<M>> {
         self.reaches(|state| !holds(state))
     }
 
     /// A shortest path to a state where `wanted` is true, if there is one.
-    pub(crate) fn reaches(&self, wanted: impl Fn(&M::State) -> bool) -> Option<Path<M>> {
+    pub fn reaches(&self, wanted: impl Fn(&M::State) -> bool) -> Option<Path<M>> {
         let end = self.order.iter().find(|state| wanted(state))?;
         let mut steps = Vec::new();
         let mut at = end;

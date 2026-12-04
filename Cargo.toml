@@ -5,6 +5,7 @@ members = [
   "crates/delivery-contract",
   "crates/host-conformance",
   "crates/host-protocol",
+  "crates/kernel",
   "crates/redaction",
   "crates/tls",
   "crates/builtin-host",
@@ -21,6 +22,9 @@ version = "0.0.1"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+# `cfg(kani)` marks the proofs in crates/kernel, which only the Kani verifier
+# compiles (`cargo kani -p agent-workspace-kernel`).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [workspace.lints.clippy]
 dbg_macro = "deny"

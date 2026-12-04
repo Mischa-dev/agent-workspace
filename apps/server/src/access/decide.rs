@@ -1,23 +1,12 @@
-//! The pure core of a decision (K1 §3.5): a holding, a need and what the
-//! credential allows in; allow or deny out. No database, and no account
-//! kind: the same holding gives the same answer for a person, an agent or
-//! an app (guard 4).
+//! The pure core of a decision (K1 §3.5), which lives in the kernel crate
+//! (`crates/kernel/src/decide.rs`) where it is proved for every holding,
+//! need and credential. This is its name in the server: it hands the
+//! kernel what a `Holding` holds and nothing else, so no account kind, id
+//! or tier can reach the decision.
 
-use super::{Denied, DenyReason, Grant, Holding, Need, WriteMode};
+pub use agent_workspace_kernel::decide::Credential;
 
-/// What the credential a call came through allows, apart from the role.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Credential {
-    pub reads: bool,
-    pub writes: bool,
-}
-
-impl Credential {
-    pub const FULL: Self = Self {
-        reads: true,
-        writes: true,
-    };
-}
+use super::{Denied, Grant, Holding, Need};
 
 /// Decide one need against what the caller holds where it acts (`None`:
 /// not a member there, or the account or membership is disabled, which
@@ -27,42 +16,7 @@ pub fn decide(
     need: &Need,
     credential: Credential,
 ) -> Result<Grant, Denied> {
-    if need.writes && !credential.writes {
-        return Err(Denied::Permission {
-            permission: need.permission,
-            because: DenyReason::ReadOnlyCredential,
-        });
-    }
-    if !need.writes && !credential.reads {
-        return Err(Denied::Permission {
-            permission: need.permission,
-            because: DenyReason::CredentialCannotRead,
-        });
-    }
-    let Some(holding) = holding else {
-        return Err(Denied::NotFound);
-    };
-    if let (Some(module), Some(modules)) = (need.module, holding.modules)
-        && !modules.contains(module)
-    {
-        return Err(Denied::ModuleOff { module });
-    }
-    if let Some(permission) = need.permission
-        && !holding.permissions.contains(permission)
-    {
-        return Err(Denied::Permission {
-            permission: Some(permission),
-            because: if holding.delegated {
-                DenyReason::Delegation
-            } else {
-                DenyReason::Role
-            },
-        });
-    }
-    Ok(Grant {
-        permission: need.permission,
-        mode: WriteMode::Direct,
-    })
+    agent_workspace_kernel::decide::decide(holding.map(Holding::held), need, credential)
 }
 
 #[cfg(test)]
@@ -72,142 +26,29 @@ mod tests {
     use super::*;
     use crate::{
         access::{Scope, Tier},
-        policy::{MembershipRole, PERMISSIONS, Permission, PermissionSet, RoleGrant},
+        modules::ModuleSet,
+        policy::{MembershipRole, Permission, RoleGrant},
     };
 
-    fn holding(role: MembershipRole) -> Holding {
-        Holding {
+    /// The kernel asks the server's own module set which modules are on.
+    #[test]
+    fn the_holdings_modules_reach_the_decision() {
+        let mut held = Holding {
             scope: Scope::Space(Uuid::nil()),
             workspace_id: Uuid::nil(),
-            permissions: if role == MembershipRole::Worker {
-                PermissionSet::EMPTY
-            } else {
-                RoleGrant::built_in(role).permissions()
-            },
-            tier: Tier::from(role),
-            modules: None,
+            permissions: RoleGrant::built_in(MembershipRole::Owner).permissions(),
+            tier: Tier::Owner,
+            modules: Some(ModuleSet::always_on()),
             delegated: false,
-        }
-    }
-
-    /// The built-in roles decide every catalogue key exactly as their
-    /// defaults say, and a worker holds nothing of its own (the old core's
-    /// matrix, minus the account kind).
-    #[test]
-    fn built_in_roles_follow_the_catalogue() {
-        for (index, role) in [
-            MembershipRole::Owner,
-            MembershipRole::Admin,
-            MembershipRole::Member,
-            MembershipRole::Viewer,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            for info in PERMISSIONS {
-                let decided = decide(
-                    Some(&holding(role)),
-                    &Need::permission(info.permission),
-                    Credential::FULL,
-                );
-                assert_eq!(
-                    decided.is_ok(),
-                    info.built_in[index],
-                    "{role:?} {}",
-                    info.key
-                );
-            }
-        }
-        for info in PERMISSIONS {
-            assert!(
-                decide(
-                    Some(&holding(MembershipRole::Worker)),
-                    &Need::permission(info.permission),
-                    Credential::FULL
-                )
-                .is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn no_membership_is_not_found() {
-        assert!(matches!(
-            decide(
-                None,
-                &Need::permission(Permission::TasksView),
-                Credential::FULL
-            ),
-            Err(Denied::NotFound)
-        ));
-    }
-
-    #[test]
-    fn a_read_only_credential_cannot_write() {
-        let held = holding(MembershipRole::Owner);
-        let read_only = Credential {
-            reads: true,
-            writes: false,
         };
-        assert!(
-            decide(
-                Some(&held),
-                &Need::permission(Permission::TasksView),
-                read_only
-            )
-            .is_ok()
-        );
-        assert!(matches!(
-            decide(
-                Some(&held),
-                &Need::permission(Permission::TasksEdit).writes(),
-                read_only
-            ),
-            Err(Denied::Permission {
-                because: DenyReason::ReadOnlyCredential,
-                ..
-            })
-        ));
-    }
-
-    #[test]
-    fn a_delegation_limit_is_named() {
-        let mut held = holding(MembershipRole::Admin);
-        held.permissions = held.permissions.without(Permission::SettingsManage);
-        held.delegated = true;
-        assert!(matches!(
-            decide(
-                Some(&held),
-                &Need::permission(Permission::SettingsManage),
-                Credential::FULL
-            ),
-            Err(Denied::Permission {
-                because: DenyReason::Delegation,
-                ..
-            })
-        ));
-    }
-
-    #[test]
-    fn modules_off_refuse_before_the_role() {
-        let mut held = holding(MembershipRole::Owner);
-        held.modules = Some(crate::modules::ModuleSet::always_on());
-        assert!(matches!(
-            decide(
-                Some(&held),
-                &Need::permission(Permission::PagesEdit).in_module("pages"),
-                Credential::FULL
-            ),
+        let need = Need::permission(Permission::PagesEdit).in_module("pages");
+        assert_eq!(
+            decide(Some(&held), &need, Credential::FULL),
             Err(Denied::ModuleOff { module: "pages" })
-        ));
-        held.modules = Some(crate::modules::ModuleSet::all());
-        assert!(
-            decide(
-                Some(&held),
-                &Need::permission(Permission::PagesEdit).in_module("pages"),
-                Credential::FULL
-            )
-            .is_ok()
         );
+        held.modules = Some(ModuleSet::all());
+        assert!(decide(Some(&held), &need, Credential::FULL).is_ok());
+        held.modules = None;
+        assert!(decide(Some(&held), &need, Credential::FULL).is_ok());
     }
 }

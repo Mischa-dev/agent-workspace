@@ -44,7 +44,7 @@ async fn space_permissions(
     let held = crate::access::holding(connection, caller, crate::access::Scope::Space(space_id))
         .await
         .map_err(|error| OpError::logged("access", &error))?;
-    Ok(held.map(|holding| holding.permissions))
+    Ok(held.map(|holding| holding.permissions()))
 }
 
 /// What the caller's workspace role grants, narrowed by their agent limit.

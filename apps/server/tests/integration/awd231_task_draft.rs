@@ -56,7 +56,7 @@ async fn held(world: &Workspace, caller: &Caller, space: Uuid) -> PermissionSet 
         access::holding(&mut connection, caller, Scope::Space(space))
             .await
             .expect("holding")
-            .map(|holding| holding.permissions)
+            .map(|holding| holding.permissions())
             .unwrap_or(PermissionSet::EMPTY)
     })
     .await

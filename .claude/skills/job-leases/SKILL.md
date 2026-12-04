@@ -1,6 +1,6 @@
 ---
 name: job-leases
-description: Use when changing how a background job's lease is claimed, confirmed, renewed or given up in Agent Workspace's server (apps/server/src/jobs.rs: claim, confirm_lease, renew_lease, extend_lease, lease_still_held, the lease length or the renewal timing).
+description: Use when changing how a background job's lease is claimed, confirmed, renewed or given up in Agent Workspace's server (apps/server/src/jobs.rs: claim, confirm_lease, renew_lease, extend_lease, the lease length; crates/kernel/src/leases.rs: lease_still_held and the renewal timing).
 ---
 
 # Check a change to job leases against every order of steps
@@ -11,7 +11,7 @@ a webhook sent twice or two launches of one run, and it only shows when a
 claim arrives late or the database is unreachable for part of a lease,
 which tests rarely reach.
 
-`apps/server/src/jobs/model.rs` checks that promise in every order of
+`crates/kernel/src/leases/model.rs` checks that promise in every order of
 steps: one job, two workers, claims that arrive late, renewals that are
 quick or slow and extend the lease, are refused, fail, or extend it and
 lose their answer, and time passing for more than two leases.
@@ -19,18 +19,18 @@ lose their answer, and time passing for more than two leases.
 ## Run it
 
 ```bash
-cargo test -p agent-workspace-server --lib jobs::model
+cargo test -p agent-workspace-kernel leases::
 ```
 
-A few seconds once the crate is built. No database. CI runs it with the
+A few seconds: the kernel crate builds without the server. No database. CI runs it with the
 other Rust tests.
 
 ## What it covers
 
 | In the model | In the code (`apps/server/src/jobs.rs`) |
 | --- | --- |
-| Whether a worker keeps running after a failed renewal | `lease_still_held`, the real function |
-| How long a worker waits, and how long a renewal may take | `renewal_wait` and `renewal_patience`, the real functions |
+| Whether a worker keeps running after a failed renewal | `leases::lease_still_held` in the kernel crate, the real function |
+| How long a worker waits, and how long a renewal may take | `leases::renewal_wait` and `leases::renewal_patience` in the kernel crate, the real functions |
 | "claims the job" | `claim`: a queued job, or a running one whose `lease_expires_at < now()` |
 | "starts the handler" | `confirm_lease` in `execute`, which renews before any effect |
 | "sends a renewal (answered N sixths later)" | `extend_lease`, which answers within `renewal_patience` |
