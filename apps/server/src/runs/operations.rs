@@ -32,7 +32,7 @@ use crate::{
     idempotency::{IdempotencyKey, IdempotencyOutcome, RequestHash, complete, reserve},
     ops::{
         ConflictReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target,
-        Targeted, access_shim, refs::IdRef, target::Located,
+        Targeted, refs::IdRef,
     },
 };
 
@@ -717,21 +717,14 @@ impl Operation for RunActivityReport {
         own_run(call, run_id).await?;
         if raises {
             // Asking people something needs requests.raise where the run is.
-            let located = Located {
-                workspace_id: call.ctx.workspace_id,
-                space_id: call.ctx.space_id,
-                direct: None,
-            };
             let mut connection = crate::db::scoped_tx(&call.state.pool)
                 .await
                 .map_err(|error| OpError::logged(Self::NAME, &error.into()))?;
-            access_shim::check(
+            crate::ops::also_needs(
                 &mut connection,
                 &call.ctx.caller,
-                &call.ctx.target,
-                &located,
-                Some(Perm::RequestsRaise),
-                true,
+                call.ctx.lands(),
+                Perm::RequestsRaise,
                 "Raising a request",
             )
             .await?;

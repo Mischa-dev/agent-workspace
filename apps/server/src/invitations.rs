@@ -1261,13 +1261,13 @@ async fn require_issuer_still_grants(
     let invited = crate::roles::project_checked(
         crate::policy::RoleGrant::stored(&invitation.role, invited.as_deref())?.permissions(),
     );
-    let held = crate::roles::project_holding(
+    let held = crate::access::holding_of(
         &mut *connection,
         invitation.issued_by_actor_id,
-        invitation.project_id,
+        crate::access::Scope::Space(invitation.project_id),
     )
     .await?;
-    if !held.is_some_and(|held| invited.is_subset_of(held)) {
+    if !held.is_some_and(|held| invited.is_subset_of(held.permissions())) {
         return Err(AppError::NotFound("project_invitation"));
     }
     Ok(())

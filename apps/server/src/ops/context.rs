@@ -108,6 +108,19 @@ pub struct OpContext {
     pub preview: bool,
 }
 
+impl OpContext {
+    /// Where the call landed, as the access module is asked about it: the
+    /// caller's own things, the space, the DM or group, or the workspace.
+    pub fn lands(&self) -> crate::access::Target {
+        match (&self.target, self.space_id, self.direct) {
+            (Target::Account, _, _) => crate::access::Target::Account,
+            (_, Some(space), _) => crate::access::Target::Space(space),
+            (_, None, Some(conversation)) => crate::access::Target::Conversation(conversation),
+            (_, None, None) => crate::access::Target::Workspace(self.workspace_id),
+        }
+    }
+}
+
 /// One running call: the state, the context, and the transaction the
 /// dispatcher began for it.
 pub struct OpCall<'a> {

@@ -1629,10 +1629,15 @@ async fn managed_agent(
     // And within the manager's role in the agent's project, where it works,
     // as giving an agent its role or credentials is
     // (external_agents::require_grantable).
-    let held = crate::roles::project_holding(&mut connection, manager_actor_id, project_id).await?;
-    if !held
-        .is_some_and(|held| crate::roles::project_checked(grant.permissions()).is_subset_of(held))
-    {
+    let held = crate::access::holding_of(
+        &mut connection,
+        manager_actor_id,
+        crate::access::Scope::Space(project_id),
+    )
+    .await?;
+    if !held.is_some_and(|held| {
+        crate::roles::project_checked(grant.permissions()).is_subset_of(held.permissions())
+    }) {
         return Ok(None);
     }
     Ok(Some((project_id, agent_actor_id)))

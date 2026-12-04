@@ -19,7 +19,7 @@ use crate::{
     events::{Audience, NewEvent, catalog},
     ops::{
         ConflictReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target,
-        Targeted, refs::IdRef, target::Located,
+        Targeted, refs::IdRef,
     },
 };
 
@@ -84,11 +84,6 @@ async fn destination(
         } => Perm::TasksComment,
         Place::Task { .. } => Perm::TasksEdit,
     };
-    let located = Located {
-        workspace_id: call.ctx.workspace_id,
-        space_id: call.ctx.space_id,
-        direct: call.ctx.direct,
-    };
     let mut transaction = crate::db::scoped_tx(&call.state.pool)
         .await
         .map_err(AppError::from)?;
@@ -105,13 +100,11 @@ async fn destination(
             .map_err(|_| OpError::not_found("That conversation"))?;
         }
         None => {
-            crate::ops::access_shim::check(
+            crate::ops::also_needs(
                 &mut transaction,
                 &call.ctx.caller,
-                &call.ctx.target,
-                &located,
-                Some(permission),
-                true,
+                call.ctx.lands(),
+                permission,
                 call.ctx.op,
             )
             .await?;

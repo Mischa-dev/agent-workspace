@@ -10,7 +10,6 @@ use serde_json::json;
 
 use crate::ops::{
     Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted, refs::IdRef,
-    target::Located,
 };
 
 pub fn register_ops(registry: &mut Registry) {
@@ -95,21 +94,14 @@ async fn check(
             "Links made by hand start at a task, page, decision, whiteboard, record, collection or sheet.",
         ));
     };
-    let located = Located {
-        workspace_id: call.ctx.workspace_id,
-        space_id: call.ctx.space_id,
-        direct: call.ctx.direct,
-    };
     let mut connection = crate::db::scoped_tx(&call.state.pool)
         .await
         .map_err(crate::error::AppError::from)?;
-    crate::ops::access_shim::check(
+    crate::ops::also_needs(
         &mut connection,
         &call.ctx.caller,
-        &call.ctx.target,
-        &located,
-        Some(permission),
-        true,
+        call.ctx.lands(),
+        permission,
         title,
     )
     .await?;

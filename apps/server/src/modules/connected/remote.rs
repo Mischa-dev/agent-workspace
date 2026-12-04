@@ -150,9 +150,7 @@ pub async fn tools_for(
         .map_err(|_| AppError::Internal("connected module tools: caller"))?;
     let workspaces = {
         let mut connection = crate::db::scoped_tx(&state.pool).await?;
-        crate::ops::access_shim::reach(&mut connection, &caller)
-            .await
-            .map_err(|_| AppError::Internal("connected module tools: reach"))?
+        crate::access::workspaces(&mut connection, &caller).await?
     };
     let mut tools: Vec<Tool> = Vec::new();
     for workspace in workspaces {

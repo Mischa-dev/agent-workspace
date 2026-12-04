@@ -1288,9 +1288,14 @@ async fn require_grantable(
     if !grant.permissions().is_subset_of(caller.permissions) {
         return Err(AppError::Forbidden);
     }
-    let held = crate::roles::project_holding(transaction, caller_actor_id, project_id)
-        .await?
-        .ok_or(AppError::Forbidden)?;
+    let held = crate::access::holding_of(
+        transaction,
+        caller_actor_id,
+        crate::access::Scope::Space(project_id),
+    )
+    .await?
+    .ok_or(AppError::Forbidden)?
+    .permissions();
     if !crate::roles::project_checked(grant.permissions()).is_subset_of(held) {
         return Err(AppError::Forbidden);
     }

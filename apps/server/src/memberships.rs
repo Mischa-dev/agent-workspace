@@ -219,9 +219,13 @@ async fn grantable_roles(
     let standing = crate::roles::standing(&mut transaction, *organization_id, caller_actor_id)
         .await?
         .permissions;
-    let Some(held) =
-        crate::roles::project_holding(&mut transaction, caller_actor_id, project_id).await?
-    else {
+    let Some(held) = crate::access::holding_of(
+        &mut transaction,
+        caller_actor_id,
+        crate::access::Scope::Space(project_id),
+    )
+    .await?
+    .map(|holding| holding.permissions()) else {
         return Ok(Vec::new());
     };
     transaction.commit().await?;
@@ -544,9 +548,14 @@ pub(crate) async fn require_grantable(
     if !grant.permissions().is_subset_of(caller.permissions) {
         return Err(AppError::Forbidden);
     }
-    let held = crate::roles::project_holding(transaction, caller_actor_id, project_id)
-        .await?
-        .ok_or(AppError::Forbidden)?;
+    let held = crate::access::holding_of(
+        transaction,
+        caller_actor_id,
+        crate::access::Scope::Space(project_id),
+    )
+    .await?
+    .ok_or(AppError::Forbidden)?
+    .permissions();
     if !crate::roles::project_checked(grant.permissions()).is_subset_of(held) {
         return Err(AppError::Forbidden);
     }

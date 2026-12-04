@@ -12,7 +12,7 @@ use crate::{
     modules::{state, things as module_things},
     ops::{
         Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
-        error::ConflictReason, refs::IdRef, target::Located,
+        error::ConflictReason, refs::IdRef,
     },
 };
 
@@ -329,21 +329,14 @@ impl Operation for HistoryRestore {
             _ => Perm::WhiteboardsEdit,
         };
         {
-            let located = Located {
-                workspace_id: call.ctx.workspace_id,
-                space_id: call.ctx.space_id,
-                direct: None,
-            };
             let mut connection = crate::db::scoped_tx(&call.state.pool)
                 .await
                 .map_err(crate::error::AppError::from)?;
-            crate::ops::access_shim::check(
+            crate::ops::also_needs(
                 &mut connection,
                 &call.ctx.caller,
-                &call.ctx.target,
-                &located,
-                Some(permission),
-                true,
+                call.ctx.lands(),
+                permission,
                 Self::TITLE,
             )
             .await?;
