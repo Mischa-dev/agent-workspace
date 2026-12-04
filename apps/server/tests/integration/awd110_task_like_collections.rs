@@ -411,6 +411,53 @@ async fn a_collection_that_acts_like_a_task_holds_tasks() {
         .await;
         assert_eq!(said["outcome"], "not_found", "{said}");
     }
+    // A put-away task keeps its estimate, so it still holds the space's
+    // estimate unit: the number comes back when the switch does, and must
+    // mean what it meant.
+    sqlx::query("UPDATE work_items SET estimate = NULL WHERE project_id = $1::uuid")
+        .bind(&work)
+        .execute(pool)
+        .await
+        .expect("no estimates");
+    sqlx::query("UPDATE work_items SET estimate = 8 WHERE id = $1")
+        .bind(crash)
+        .execute(pool)
+        .await
+        .expect("the hidden task's estimate");
+    let workflow = call("workflow_get", json!({"spaceId": "WORK"})).await;
+    assert_eq!(workflow["outcome"], "ok", "{workflow}");
+    let unit = workflow["value"]["estimateUnit"].as_str().expect("unit");
+    let other = if unit == "points" { "hours" } else { "points" };
+    let listed = |field: &str, keys: &[&str]| {
+        workflow["value"][field]
+            .as_array()
+            .expect("list")
+            .iter()
+            .map(|row| {
+                keys.iter()
+                    .map(|key| ((*key).to_owned(), row[*key].clone()))
+                    .collect::<serde_json::Map<_, _>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let changed = call(
+        "workflow_update",
+        json!({
+            "spaceId": "WORK", "expectedVersion": workflow["value"]["version"],
+            "statuses": listed("statuses", &["id", "name", "category", "isDefault"]),
+            "types": listed("types", &["id", "name", "isDefault"]),
+            "estimateUnit": other,
+        }),
+    )
+    .await;
+    assert_eq!(changed["outcome"], "invalid_request", "{changed}");
+    assert!(changed.to_string().contains("estimateUnit"), "{changed}");
+    sqlx::query("UPDATE work_items SET estimate = NULL WHERE id = $1")
+        .bind(crash)
+        .execute(pool)
+        .await
+        .expect("clear the estimate");
+
     let version =
         sqlx::query_scalar::<_, i64>("SELECT version FROM collection_records WHERE id = $1")
             .bind(crash)

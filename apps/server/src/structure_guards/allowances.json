@@ -113,6 +113,7 @@
   "task_core_reads": {
     "collections/tasks.rs": 2,
     "work_item_commands.rs": 1,
+    "work_item_workflow.rs": 1,
     "work_items/triage.rs": 1
   },
   "task_core_updates": {

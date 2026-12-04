@@ -378,9 +378,12 @@ pub async fn replace_workflow(
     };
     // A number means points or hours by this setting, so changing it while
     // tasks carry estimates would silently change what those estimates say.
+    // Every task counts, read from the task's own row: one whose collection
+    // is switched off keeps its estimate and shows it again when switched
+    // on.
     if estimate_unit != current_unit {
         let estimated = sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM task_rows WHERE project_id = $1 AND estimate IS NOT NULL",
+            "SELECT count(*) FROM work_items WHERE project_id = $1 AND estimate IS NOT NULL",
         )
         .bind(project_id)
         .fetch_one(&mut **transaction)

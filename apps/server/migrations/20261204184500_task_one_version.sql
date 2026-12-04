@@ -84,3 +84,11 @@ CREATE TRIGGER things_sync_task
           OR OLD.version IS DISTINCT FROM NEW.version
           OR OLD.archived_at IS DISTINCT FROM NEW.archived_at)
     EXECUTE FUNCTION things_sync('thing_source_work_items', '{task}');
+
+-- A task whose record was ahead of it (a record edited before its
+-- collection held tasks) has the task's old number in the registry: the
+-- source now says the record's.
+UPDATE things thing
+SET version = source.version
+FROM thing_source_work_items source
+WHERE thing.id = source.id AND thing.kind = 'task' AND thing.version <> source.version;

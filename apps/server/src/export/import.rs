@@ -1897,6 +1897,7 @@ async fn write_batch(
     }
     let rows = prepare(connection, context, step, &lines, blobs_missing).await?;
     keep_authors(connection, info, &rows).await?;
+    let own_versions = task_versions(step, &lines);
     let (rows, kept, dangling) =
         drop_dangling(connection, step.table, info, context.carried, rows, lines).await?;
     let (written, skipped) = insert_rows(
@@ -1909,7 +1910,41 @@ async fn write_batch(
         rows,
     )
     .await?;
+    if !own_versions.is_empty() {
+        let (ids, versions): (Vec<Uuid>, Vec<i64>) = own_versions.into_iter().unzip();
+        sqlx::query(
+            "UPDATE collection_records record SET version = own.version \
+             FROM unnest($2::uuid[], $3::bigint[]) AS own(id, version) \
+             LEFT JOIN workspace_import_ids map \
+               ON map.transfer_id = $1 AND map.source_id = own.id \
+             WHERE record.id = COALESCE(map.target_id, own.id) \
+               AND record.workspace_id = $4 AND own.version > record.version",
+        )
+        .bind(context.transfer)
+        .bind(ids)
+        .bind(versions)
+        .bind(context.workspace)
+        .execute(&mut *connection)
+        .await?;
+    }
     Ok((written, skipped + dangling))
+}
+
+/// The version each task line carries of its own. An archive made before a
+/// task's version was its record's (AWD-244) has one, and the task's
+/// record, which went in just before it, takes the larger of the two, as
+/// the records already here did.
+fn task_versions(step: &Step, lines: &[Line]) -> Vec<(Uuid, i64)> {
+    if step.table != "work_items" {
+        return Vec::new();
+    }
+    lines
+        .iter()
+        .filter_map(|line| {
+            let id = line.data.get("id")?.as_str()?.parse().ok()?;
+            Some((id, line.data.get("version")?.as_i64()?))
+        })
+        .collect()
 }
 
 /// Where each line of a kind's file starts, by its id.
