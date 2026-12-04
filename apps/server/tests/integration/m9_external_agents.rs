@@ -693,13 +693,14 @@ async fn external_agent_onboarding_rotation_disable_and_removal_fail_closed() {
         }),
     )
     .await;
-    assert_eq!(sponsored["outcome"], "requested");
-    let sponsored_request_id = sponsored["requestId"]
+    assert_eq!(sponsored["outcome"], "ok", "{sponsored}");
+    assert_eq!(sponsored["value"]["status"], "pending");
+    let sponsored_request_id = sponsored["value"]["requestId"]
         .as_str()
         .expect("sponsored request id")
         .parse::<Uuid>()
         .expect("sponsored request UUID");
-    let sponsored_approval_id = sponsored["approvalId"]
+    let sponsored_approval_id = sponsored["value"]["approvalId"]
         .as_str()
         .expect("sponsored approval id")
         .parse::<Uuid>()
@@ -1161,8 +1162,8 @@ async fn sponsored_run_cancelled_when_a_party_loses_start_runs(party: SponsoredP
         }),
     )
     .await;
-    assert_eq!(requested["outcome"], "requested", "{requested}");
-    let approval_id = requested["approvalId"]
+    assert_eq!(requested["outcome"], "ok", "{requested}");
+    let approval_id = requested["value"]["approvalId"]
         .as_str()
         .expect("approval id")
         .parse::<Uuid>()
@@ -1765,8 +1766,16 @@ async fn existing_agent_joins_another_project_without_another_identity_or_token(
     sqlx::query("INSERT INTO project_memberships(id,project_id,actor_id,role,display_name,handle) SELECT $1,$2,actor_id,role,display_name,handle FROM project_memberships WHERE project_id=$3 AND actor_id=$4")
         .bind(Uuid::now_v7()).bind(second).bind(seed.project_id).bind(seed.human_actor_id).execute(&pool).await.expect("account fixture operation");
     let session = initialize_mcp(&application, token).await;
-    let denied = mcp_request(&application,token,Some(&session),json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"conversation_list","arguments":{"spaceId":second}}})).await;
-    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    // A space its connection doesn't reach is no space to it.
+    let denied = call_mcp_tool(
+        &application,
+        token,
+        &session,
+        "conversation_list",
+        json!({"spaceId": second}),
+    )
+    .await;
+    assert_eq!(denied["outcome"], "not_found", "{denied}");
     let candidates = response_json(
         application
             .clone()
@@ -1968,8 +1977,16 @@ async fn existing_agent_joins_another_project_without_another_identity_or_token(
         .await
         .expect("account fixture operation");
     assert_eq!(removed.status(), StatusCode::OK);
-    let denied = mcp_request(&application,token,Some(&session),json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"conversation_list","arguments":{"spaceId":second}}})).await;
-    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    // Removed from the space, it is no space to the agent again.
+    let denied = call_mcp_tool(
+        &application,
+        token,
+        &session,
+        "conversation_list",
+        json!({"spaceId": second}),
+    )
+    .await;
+    assert_eq!(denied["outcome"], "not_found", "{denied}");
     let home = call_mcp_tool(
         &application,
         token,
@@ -2482,8 +2499,8 @@ async fn a_sponsored_run_gets_the_projects_run_settings() {
         }),
     )
     .await;
-    assert_eq!(requested["outcome"], "requested", "{requested}");
-    let approval_id = requested["approvalId"]
+    assert_eq!(requested["outcome"], "ok", "{requested}");
+    let approval_id = requested["value"]["approvalId"]
         .as_str()
         .expect("approval id")
         .parse::<Uuid>()

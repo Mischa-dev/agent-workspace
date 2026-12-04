@@ -35,9 +35,9 @@ const DEFAULT_AGENTS: i64 = 50;
 const MAX_AGENTS: i64 = 100;
 const MAX_CLAIMS: usize = 10;
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct AgentListArguments {
+pub(crate) struct AgentListArguments {
     // Read by the MCP middleware, which scopes the call to this project.
     #[allow(dead_code)]
     /// Only agents in this project (ID, link or key such as "AWD").
@@ -54,7 +54,7 @@ pub(super) struct AgentListArguments {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct AgentListValue {
+pub(crate) struct AgentListValue {
     pub agents: Vec<AgentLine>,
     /// Pass it as cursor for the rest; missing when this is the end.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -63,7 +63,7 @@ pub(super) struct AgentListValue {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct AgentLine {
+pub(crate) struct AgentLine {
     pub actor_id: String,
     pub name: String,
     pub handle: String,
@@ -86,7 +86,7 @@ pub(super) struct AgentLine {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct AgentProject {
+pub(crate) struct AgentProject {
     pub id: String,
     pub key: String,
     pub name: String,
@@ -97,7 +97,7 @@ pub(super) struct AgentProject {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct AgentClaim {
+pub(crate) struct AgentClaim {
     pub task_id: String,
     pub key: String,
     pub title: String,
@@ -111,7 +111,7 @@ pub(super) struct AgentClaim {
 
 #[derive(Clone, Debug, Default, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct ReplyLoad {
+pub(crate) struct ReplyLoad {
     /// Not yet picked up.
     pub waiting: i64,
     /// Being answered now.
@@ -120,7 +120,7 @@ pub(super) struct ReplyLoad {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct AgentConnection {
+pub(crate) struct AgentConnection {
     /// What it says it runs on, such as "hermes". Informational.
     pub runtime: String,
     /// "token", "app: <client name>" or "WorkOS"; never the values.
@@ -189,7 +189,7 @@ fn bounded_text(value: &str, limit: usize) -> String {
         .collect()
 }
 
-pub(super) async fn agent_list(
+pub(crate) async fn agent_list(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: AgentListArguments,

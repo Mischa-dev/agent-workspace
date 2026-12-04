@@ -3,8 +3,9 @@
 //! operation's own transaction over `access` and `edit::apply`, so the web's
 //! operations route and the agent tool write the same audit row. Creating,
 //! changing, copying and linking a board run the commands the hand-written
-//! tools ran (`mcp::whiteboard_commands`). Finding, reading and drawing a
-//! board as an image stay tools until K2.22.
+//! tools ran (`mcp::whiteboard_commands`), and so do finding, reading and
+//! emptying the trash (`mcp::whiteboard_tools`). A board drawn as an image
+//! is shown beside the answer (`OpCall::show`).
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -18,12 +19,18 @@ use super::{
 };
 use crate::{
     access::WriteMode,
-    mcp::whiteboard_commands::{
-        self, BoardUpdate, LinkArgument, NewBoard, WhiteboardChangeValue, WhiteboardLinkValue,
+    mcp::{
+        task_commands::tool_answer,
+        whiteboard_commands::{
+            self, BoardUpdate, LinkArgument, NewBoard, WhiteboardChangeValue, WhiteboardLinkValue,
+        },
+        whiteboard_tools,
     },
     ops::{
         ConflictReason, DenyReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm,
-        Registry, Target, Targeted, refs::IdRef,
+        Registry, Target, Targeted,
+        refs::{IdRef, parse_id},
+        wrapped::{run_tool, tool_op},
     },
 };
 
@@ -36,6 +43,10 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<WhiteboardDuplicate>()
         .add::<WhiteboardLink>()
         .add::<WhiteboardTemplateList>()
+        .add::<WhiteboardList>()
+        .add::<WhiteboardGet>()
+        .add::<WhiteboardRender>()
+        .add::<WhiteboardTrashEmpty>()
         .add::<super::to_tasks::WhiteboardToTasks>()
         .add::<super::ask::WhiteboardAsk>();
 }
@@ -769,3 +780,141 @@ impl Operation for WhiteboardTemplateList {
         Ok(WhiteboardTemplateListOutput { templates })
     }
 }
+
+// ---------------------------------------------------------------------------
+// whiteboard_list, whiteboard_get, whiteboard_render, whiteboard_trash_empty
+
+/// A board named by its id or a link to it.
+fn board(id: &str) -> Target {
+    Target::thing(
+        "whiteboard",
+        parse_id(id.trim()).unwrap_or_else(uuid::Uuid::nil),
+    )
+}
+
+/// The space or workspace a call narrows itself to, else the workspace it
+/// is made in. One that isn't an id is left for the command to refuse.
+fn boards_of(project_id: Option<&str>, workspace_id: Option<&str>) -> Target {
+    match (
+        project_id.and_then(parse_id),
+        workspace_id.and_then(parse_id),
+    ) {
+        (Some(space), _) => Target::Space(space),
+        (None, workspace) => Target::Workspace(workspace),
+    }
+}
+
+impl Targeted for whiteboard_tools::WhiteboardListArguments {
+    fn target(&self) -> Target {
+        boards_of(self.project_id.as_deref(), self.workspace_id.as_deref())
+    }
+}
+
+tool_op!(WhiteboardList {
+    name: "whiteboard_list",
+    module: "whiteboards",
+    kind: Query,
+    permission: None,
+    idempotency: None,
+    spans: true,
+    title: "List whiteboards",
+    description: "List whiteboards you can see: Excalidraw boards for the whole workspace or \
+        one project. Search by title or the words on them, or list the boards linked to a task, \
+        project or page.",
+    emits: [],
+    input: whiteboard_tools::WhiteboardListArguments,
+    output: whiteboard_tools::WhiteboardListValue,
+    run: |call, input| { run_tool!(call, as_tool, whiteboard_tools::whiteboard_list, input) }
+});
+
+impl Targeted for whiteboard_tools::WhiteboardReadArguments {
+    fn target(&self) -> Target {
+        board(&self.whiteboard_id)
+    }
+}
+
+tool_op!(WhiteboardGet {
+    name: "whiteboard_get",
+    module: "whiteboards",
+    kind: Describe,
+    permission: None,
+    idempotency: None,
+    title: "Read whiteboard",
+    description: "Read a whiteboard: every element (id, type, position, size, text, what \
+        arrows connect), its links, who's editing it now, and saved revisions. Pass raw: true \
+        for the full Excalidraw elements.",
+    emits: [],
+    input: whiteboard_tools::WhiteboardReadArguments,
+    output: whiteboard_tools::WhiteboardValue,
+    run: |call, input| { run_tool!(call, as_tool, whiteboard_tools::whiteboard_get, input) }
+});
+
+impl Targeted for whiteboard_tools::WhiteboardRenderArguments {
+    fn target(&self) -> Target {
+        board(&self.whiteboard_id)
+    }
+}
+
+tool_op!(WhiteboardRender {
+    name: "whiteboard_render",
+    module: "whiteboards",
+    kind: Describe,
+    permission: None,
+    idempotency: None,
+    title: "Render whiteboard",
+    description: "Look at a whiteboard: returns a PNG image of the board (or of some \
+        elements), or SVG. Use it to check a drawing after editing it.",
+    emits: [],
+    input: whiteboard_tools::WhiteboardRenderArguments,
+    output: whiteboard_tools::RenderValue,
+    run: |call, input| {
+        let principal = crate::work_items::ops::reads::reader(call.state, call.ctx).await?;
+        let (drawn, png) = whiteboard_tools::whiteboard_render(call.state, &principal, input).await;
+        let drawn = tool_answer(drawn)?;
+        if let Some(png) = png {
+            call.show(png, "image/png");
+        }
+        Ok(drawn)
+    }
+});
+
+impl Targeted for whiteboard_tools::WhiteboardTrashEmptyArguments {
+    fn target(&self) -> Target {
+        boards_of(self.project_id.as_deref(), self.workspace_id.as_deref())
+    }
+}
+
+tool_op!(WhiteboardTrashEmpty {
+    name: "whiteboard_trash_empty",
+    module: "whiteboards",
+    kind: Change,
+    // Whether a board may go is its space's to say: the command asks for
+    // each space whose trash it empties.
+    permission: None,
+    somewhere: Perm::WhiteboardsEdit,
+    idempotency: Dispatcher,
+    destructive: true,
+    home: true,
+    title: "Empty whiteboard trash",
+    description: "Empty the whiteboard trash, as the web's Empty trash does: every trashed \
+        board you may change goes for good, with its drawing, images and links. Narrow it to \
+        one project; otherwise it empties the trash of the workspace the call is made in. This \
+        can't be undone. Up to 200 go per call.",
+    emits: ["whiteboard.purged"],
+    input: whiteboard_tools::WhiteboardTrashEmptyArguments,
+    output: whiteboard_tools::WhiteboardTrashEmptyValue,
+    run: |call, input| {
+        // The trash emptied is the one the call was admitted to: the
+        // space it named, or the workspace it acts in.
+        let mut input = input;
+        if input.project_id.is_none() && input.workspace_id.is_none() {
+            input.workspace_id = Some(call.ctx.workspace_id.to_string());
+        }
+        run_tool!(
+            call,
+            as_tool,
+            whiteboard_tools::whiteboard_trash_empty,
+            input
+        )
+    }
+});

@@ -30,6 +30,7 @@ pub mod ready;
 pub mod schema;
 pub mod suggestions;
 pub mod summaries;
+pub mod tool_ops;
 
 /// The AI jobs, for `jobs::default_registry`.
 pub fn register_jobs(registry: &mut crate::jobs::JobRegistry) {

@@ -9,9 +9,11 @@
 //! `conversation_visible_to` on everything it reads. Each command writes its
 //! own audit row.
 //!
-//! Starting a DM or group (`conversation_start`) stays a hand-written tool
-//! until DMs have their own scope (K4.24): it acts in the caller's Messages
-//! space, which no workspace names.
+//! Listing and reading conversations, and starting a DM or group, run the
+//! commands their hand-written tools ran too (`ops::wrapped`). A DM or
+//! group is started in the workspace the call names; one that names none
+//! is a personal one, in no workspace, unless the caller's credential is a
+//! connection made in one (K4.6).
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -33,6 +35,7 @@ use crate::{
     ops::{
         Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
         refs::parse_id,
+        wrapped::{run_tool, tool_op},
     },
 };
 
@@ -47,6 +50,9 @@ pub fn register_channel_ops(registry: &mut Registry) {
 /// The Messages module's conversation operations.
 pub fn register_conversation_ops(registry: &mut Registry) {
     registry
+        .add::<ConversationList>()
+        .add::<ConversationGet>()
+        .add::<ConversationStart>()
         .add::<ConversationUpdate>()
         .add::<PinSet>()
         .add::<ConversationMembersUpdate>()
@@ -369,3 +375,102 @@ impl Operation for ConversationContinue {
         Ok(value)
     }
 }
+
+// ---------------------------------------------------------------------------
+// conversation_list, conversation_get, conversation_start
+
+impl Targeted for talk::ConversationListArguments {
+    fn target(&self) -> Target {
+        match self.project_id.as_deref().map(str::trim) {
+            Some(space) if !space.is_empty() => {
+                Target::Space(parse_id(space).unwrap_or_else(Uuid::nil))
+            }
+            _ => Target::Workspace(None),
+        }
+    }
+}
+
+tool_op!(ConversationList {
+    name: "conversation_list",
+    module: "messages",
+    kind: Query,
+    permission: None,
+    idempotency: None,
+    spans: true,
+    held_space: true,
+    title: "List conversations",
+    description: "List conversations you can see: channels, threads, DMs and groups, most \
+        recent first. Filter by project, kind, a person, unread, thread status, or name.",
+    emits: [],
+    input: talk::ConversationListArguments,
+    output: talk::ConversationListValue,
+    run: |call, input| { run_tool!(call, as_tool, talk::conversation_list, input) }
+});
+
+impl Targeted for talk::ConversationGetArguments {
+    fn target(&self) -> Target {
+        // A name that found no channel (the edge turns `#name` into the
+        // id) goes on to the command, which says what to pass instead.
+        parse_id(&self.conversation_id).map_or(Target::Workspace(None), |id| {
+            Target::thing("conversation", id)
+        })
+    }
+}
+
+tool_op!(ConversationGet {
+    name: "conversation_get",
+    module: "messages",
+    kind: Describe,
+    permission: None,
+    idempotency: None,
+    spans: true,
+    title: "Read conversation",
+    description: "Read a conversation (by ID, link, or a channel's #name): what's pinned there, \
+        its latest messages (50 by default), how many you haven't read, and for channels, DMs \
+        and groups the open and recently settled threads. nextCursor reads older messages; \
+        aroundMessageId reads the messages around one.",
+    emits: [],
+    input: talk::ConversationGetArguments,
+    output: talk::ConversationGetValue,
+    run: |call, input| { run_tool!(call, talk::conversation_get, input) }
+});
+
+impl Targeted for talk::ConversationStartArguments {
+    fn target(&self) -> Target {
+        Target::Workspace(None)
+    }
+}
+
+tool_op!(ConversationStart {
+    name: "conversation_start",
+    module: "messages",
+    kind: Create,
+    // Starting one needs `direct.start` in a workspace shared with each
+    // person, which the command checks as the conversation is made.
+    permission: None,
+    somewhere: Perm::ChannelsCreate,
+    idempotency: Dispatcher,
+    home: true,
+    left_out: ["workspace"],
+    title: "Start conversation",
+    description: "Start a DM with one person or agent, or a group with several (optionally \
+        named), and optionally send the first message. Opening a DM that already exists returns \
+        it. Name the workspace to start it in one that keeps its members' DMs; without one, an \
+        agent starts it in its own workspace and an app acting for a person starts a personal DM.",
+    emits: ["conversation.created"],
+    input: talk::ConversationStartArguments,
+    output: talk::StartedConversation,
+    run: |call, input| {
+        let principal = crate::work_items::ops::reads::reader(call.state, call.ctx).await?;
+        // Started in the workspace the call named. A connection made in a
+        // workspace (an agent's) that names none starts it there; any other
+        // caller that names none starts a personal one (K4.6: never the
+        // last workspace used).
+        let mut input = input;
+        let inside = call.ctx.named_workspace.is_some() || call.ctx.caller.connection_id.is_some();
+        input.workspace = inside.then(|| call.ctx.workspace_id.to_string());
+        let started = tool_answer(talk::conversation_start(call.state, &principal, input).await)?;
+        call.audited_by_command();
+        Ok(started)
+    }
+});

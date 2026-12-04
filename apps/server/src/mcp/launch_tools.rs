@@ -177,9 +177,9 @@ pub(crate) struct EnvironmentListValue {
     pub default_environment_id: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct SessionBindArguments {
+pub(crate) struct SessionBindArguments {
     /// The thread or conversation you were asked to reply in.
     pub conversation_id: String,
     /// Your runner's own reference for the session, such as its session or
@@ -199,7 +199,7 @@ pub(super) struct SessionBindArguments {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct SessionBindValue {
+pub(crate) struct SessionBindValue {
     pub session_id: String,
     pub conversation_id: String,
     pub external_ref: String,
@@ -448,7 +448,7 @@ pub(crate) async fn environment_list(
     }
 }
 
-pub(super) async fn session_bind(
+pub(crate) async fn session_bind(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: SessionBindArguments,

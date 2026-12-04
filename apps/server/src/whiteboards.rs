@@ -683,6 +683,19 @@ pub async fn purge(
         whiteboard_id,
     )
     .await?;
+    // The board's last fact, for rules and webhooks; nothing shows a
+    // trashed board live.
+    crate::events::emit(
+        transaction,
+        crate::events::NewEvent::thing(
+            &crate::events::catalog::WHITEBOARD_PURGED,
+            board.project_id,
+            "whiteboard",
+            whiteboard_id,
+        )
+        .actor(caller.actor_id),
+    )
+    .await?;
     store::remove_files(transaction, whiteboard_id, caller.actor_id).await?;
     sqlx::query("DELETE FROM whiteboards WHERE id = $1")
         .bind(whiteboard_id)

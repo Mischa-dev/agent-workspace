@@ -134,6 +134,12 @@ pub trait Operation: Send + Sync + 'static {
     /// The permission it needs where it acts; `None` means anyone who can
     /// see the target.
     const PERMISSION: Option<Perm>;
+    /// A permission the caller holds somewhere if the operation is theirs
+    /// to use at all, for one whose command says where it is needed (it
+    /// acts across the caller's spaces, or in none). A caller who holds it
+    /// nowhere isn't offered the operation; the command checks where it
+    /// acts.
+    const NEEDS_SOMEWHERE: Option<Perm> = None;
     /// May arrive as a proposal (C1) when access says "suggest only".
     const PROPOSABLE: bool = false;
     const IDEMPOTENCY: Idempotency;

@@ -8,13 +8,19 @@
 
 use uuid::Uuid;
 
+use rmcp::schemars::{self, JsonSchema};
+use serde::{Deserialize, Serialize};
+
 use crate::{
+    external_execution::{self, ExternalExecutionRequestResult},
     mcp::{
-        agent_profile_tools, batch_tools, launch_tools, model_catalog_tools, publish_tools,
-        run_pages, runs, task_commands::command_request_id, usage_tools,
+        agent_profile_tools, agents, batch_tools, launch_tools, model_catalog_tools, publish_tools,
+        run_pages, runs,
+        task_commands::{command_request_id, principal_for},
+        usage_tools,
     },
     ops::{
-        Perm, Registry, Target, Targeted,
+        ConflictReason, DenyReason, OpError, Perm, Registry, Target, Targeted,
         refs::parse_id,
         wrapped::{run_tool, tool_op},
     },
@@ -27,6 +33,7 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<UsageBatchPreview>()
         .add::<UsageBatchLaunch>()
         .add::<RunStart>()
+        .add::<RunRequest>()
         .add::<TaskLaunch>()
         .add::<RunGet>()
         .add::<RunStop>()
@@ -43,7 +50,11 @@ pub fn register_ops(registry: &mut Registry) {
 
 /// The Agents module's.
 pub fn register_agent_ops(registry: &mut Registry) {
-    registry.add::<AgentProfileList>().add::<AgentProfileSet>();
+    registry
+        .add::<AgentList>()
+        .add::<SessionBind>()
+        .add::<AgentProfileList>()
+        .add::<AgentProfileSet>();
 }
 
 /// The thing an id names. One that doesn't parse goes on to the command,
@@ -482,5 +493,173 @@ tool_op!(ModelCatalogSet {
     run: |call, input| {
         let principal = crate::mcp::task_commands::principal_for(call.ctx, None);
         model_catalog_tools::model_catalog_set(call.state, &principal, input).await
+    }
+});
+
+// ---------------------------------------------------------------------------
+// agent_list, session_bind
+
+impl Targeted for agents::AgentListArguments {
+    fn target(&self) -> Target {
+        space_or_workspace(self.project_id.as_deref())
+    }
+}
+
+tool_op!(AgentList {
+    name: "agent_list",
+    module: "agents",
+    kind: Query,
+    permission: None,
+    idempotency: None,
+    spans: true,
+    held_space: true,
+    title: "List agents",
+    description: "List the agents you share a project with: handle, status, when they last checked in, the projects you share, what they're working on (claimed tasks, and reply requests in conversations you can see). People who manage an agent also see how it connects, whether it gets wakeups, its access, whether it can ask for runs, and its last error. Never shows tokens or other secrets; agents are added and changed in the web app.",
+    emits: [],
+    input: agents::AgentListArguments,
+    output: agents::AgentListValue,
+    run: |call, input| { run_tool!(call, as_tool, agents::agent_list, input) }
+});
+
+impl Targeted for launch_tools::SessionBindArguments {
+    fn target(&self) -> Target {
+        named("conversation", &self.conversation_id)
+    }
+}
+
+tool_op!(SessionBind {
+    name: "session_bind",
+    module: "agents",
+    kind: Change,
+    permission: None,
+    idempotency: Dispatcher,
+    title: "Bind agent session",
+    description: "Agents: record your runner's own session (its session or thread id) in a conversation you were asked to reply in, so the thread links to it and later wakeups and reply_claim name it (sessionRef) for you to resume. Bind again to move it, or with state idle when you stop.",
+    emits: ["conversation.reply_requests_changed"],
+    input: launch_tools::SessionBindArguments,
+    output: launch_tools::SessionBindValue,
+    run: |call, input| { run_tool!(call, launch_tools::session_bind, input) }
+});
+
+// ---------------------------------------------------------------------------
+// run_request
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RunRequestInput {
+    /// The thread to run in: its id.
+    pub conversation_id: String,
+    /// The repository to work in: its id, or owner/name.
+    pub repository_id: String,
+    /// The person the run is done for, by actor id.
+    pub sponsor_actor_id: String,
+    /// What to do, in words.
+    pub prompt: String,
+}
+
+impl Targeted for RunRequestInput {
+    fn target(&self) -> Target {
+        named("conversation", &self.conversation_id)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RunRequested {
+    pub request_id: String,
+    /// What the person approves.
+    pub approval_id: String,
+    pub status: String,
+    pub version: i64,
+    /// Where the request reads in the app.
+    pub canonical_path: String,
+}
+
+tool_op!(RunRequest {
+    name: "run_request",
+    module: "runs",
+    kind: Create,
+    // Whether the agent may ask there is its connection's to say, which
+    // the command reads with the credential the call came through.
+    permission: None,
+    somewhere: Perm::RunsLaunch,
+    idempotency: Command,
+    title: "Request a run",
+    description: "Agents: ask for a run in an existing thread. A person approves it before \
+        anything runs.",
+    emits: ["message.created"],
+    input: RunRequestInput,
+    output: RunRequested,
+    run: |call, input| {
+        if call.ctx.request_id.is_some() {
+            call.key_honoured();
+        }
+        let principal = principal_for(call.ctx, None);
+        let arguments = external_execution::ExternalExecutionRequestArguments {
+            conversation_id: input.conversation_id,
+            repository_id: input.repository_id,
+            sponsor_actor_id: input.sponsor_actor_id,
+            prompt: input.prompt,
+            client_request_id: command_request_id(call.ctx),
+        };
+        let asked =
+            external_execution::request_sponsored_execution(call.state, &principal, arguments)
+                .await;
+        match asked {
+            ExternalExecutionRequestResult::Requested {
+                request_id,
+                approval_id,
+                status,
+                version,
+                idempotent_replay,
+                canonical_path,
+            } => {
+                call.mark_replayed(idempotent_replay);
+                call.audited_by_command();
+                Ok(RunRequested {
+                    request_id,
+                    approval_id,
+                    status,
+                    version,
+                    canonical_path,
+                })
+            }
+            ExternalExecutionRequestResult::NotFound { .. } => {
+                Err(OpError::not_found("That thread, repository or person"))
+            }
+            ExternalExecutionRequestResult::PermissionDenied { .. } => Err(OpError::Denied {
+                reason: DenyReason::Rule,
+                message: "Only an agent whose connection may ask for runs can ask for one here."
+                    .into(),
+            }),
+            ExternalExecutionRequestResult::Conflict { retry_category } => {
+                let unset = retry_category == "ask_sponsor_to_configure_execution";
+                Err(OpError::Conflict {
+                    reason: ConflictReason::State {
+                        code: if unset {
+                            "execution_not_set_up"
+                        } else {
+                            "changed"
+                        },
+                    },
+                    message: if unset {
+                        "The person it is for hasn't set up how runs start here (a repository \
+                         and a signed-in provider account). Ask them to."
+                    } else {
+                        "Something this needs changed, or this request id was used for \
+                         another request. Read it again before retrying."
+                    }
+                    .into(),
+                    current: None,
+                })
+            }
+            ExternalExecutionRequestResult::InvalidRequest { field, .. } => Err(OpError::Invalid {
+                message: format!("{field} isn't something this can use.").into(),
+                field: field.into(),
+            }),
+            ExternalExecutionRequestResult::TemporarilyUnavailable { .. } => {
+                Err(OpError::Unavailable)
+            }
+        }
     }
 });

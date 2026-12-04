@@ -298,10 +298,7 @@ pub(super) async fn start(
     if let Some(request_id) = request_id {
         body["requestId"] = request_id.into();
     }
-    Ok(Answer {
-        status: StatusCode::ACCEPTED,
-        body,
-    })
+    Ok(Answer::of(StatusCode::ACCEPTED, body))
 }
 
 // ---------------------------------------------------------------------------

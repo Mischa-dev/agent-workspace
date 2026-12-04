@@ -27,11 +27,10 @@
 //!   path exactly as written in `.route("...")`, to [`WRITE_ROUTES`] and a
 //!   case to `http_cases`. Routes that can't be called this way (sign-in
 //!   plumbing, capability tokens) go in [`WRITE_EXCLUSIONS`] with the reason.
-//! - a new hand-written MCP tool that isn't read-only: add it to
-//!   [`MCP_WRITE_TOOLS`] and a case to `mcp_cases`, or to
-//!   [`MCP_WRITE_EXCLUSIONS`] with the reason. An operation needn't: the
+//! - an MCP tool that writes needs no case: it is an operation, the
 //!   dispatcher locates its target and row security binds its rows to that
-//!   workspace. Add a case when an operation reaches past its target.
+//!   workspace. Add one to [`MCP_WRITE_TOOLS`] and `mcp_cases` when it
+//!   reaches past its target.
 //! - a new kind of data a write acts on: make B's (and A's) in
 //!   `more_targets`, or a spare of A's in `spares` when A's own request uses
 //!   it up, if the shared fixture doesn't have one.
@@ -786,24 +785,13 @@ fn every_write_route_and_write_tool_has_an_isolation_case() {
         "write-isolation routes that no longer exist: {stale:#?}"
     );
 
-    let mcp_source = sources
-        .iter()
-        .find(|(path, _)| path == "mcp.rs")
-        .map(|(_, source)| source.as_str())
-        .expect("src/mcp.rs");
-    // Hand-written tools by their annotation, and operations by their kind.
-    let hand_written = write_tools(mcp_source);
-    let write_tools = hand_written
-        .iter()
-        .cloned()
-        .chain(
-            agent_workspace_server::ops::registry()
-                .entries()
-                .filter(|entry| entry.meta.kind.writes())
-                .map(|entry| entry.meta.name.to_owned())
-                // ops_kernel's test operations, registered by other tests.
-                .filter(|name| !name.starts_with("echo_")),
-        )
+    // Every tool is an operation: the writes are the ones whose kind writes.
+    let write_tools = agent_workspace_server::ops::registry()
+        .entries()
+        .filter(|entry| entry.meta.kind.writes())
+        .map(|entry| entry.meta.name.to_owned())
+        // ops_kernel's test operations, registered by other tests.
+        .filter(|name| !name.starts_with("echo_"))
         .collect::<BTreeSet<_>>();
     assert!(
         write_tools.len() > 10,
@@ -823,18 +811,7 @@ fn every_write_route_and_write_tool_has_an_isolation_case() {
         cased.intersection(&excluded).collect::<Vec<_>>()
     );
     // Operations are located and checked by the dispatcher and bound by
-    // row security, so a case for each is welcome but not required; a
-    // hand-written tool checks for itself and needs one.
-    let missing = hand_written
-        .iter()
-        .filter(|name| !cased.contains(*name) && !excluded.contains(*name))
-        .collect::<Vec<_>>();
-    assert!(
-        missing.is_empty(),
-        "MCP tools that write without a write-isolation case (add them to MCP_WRITE_TOOLS \
-         and mcp_cases in tests/integration/write_isolation.rs, or to MCP_WRITE_EXCLUSIONS \
-         with a reason): {missing:#?}"
-    );
+    // row security, so a case for each is welcome but not required.
     let stale = cased
         .union(&excluded)
         .filter(|name| !write_tools.contains(*name))
@@ -843,33 +820,6 @@ fn every_write_route_and_write_tool_has_an_isolation_case() {
         stale.is_empty(),
         "write-isolation cases for tools that aren't write tools: {stale:#?}"
     );
-}
-
-/// Names of `#[tool(...)]` methods not annotated `read_only_hint = true`.
-fn write_tools(source: &str) -> BTreeSet<String> {
-    let mut tools = BTreeSet::new();
-    for (index, _) in source.match_indices("#[tool(") {
-        let rest = &source[index..];
-        let Some(function) = rest.find("async fn ") else {
-            continue;
-        };
-        let attribute = rest[..function].split_whitespace().collect::<String>();
-        if attribute.contains("read_only_hint=true") {
-            continue;
-        }
-        let name_start = function + "async fn ".len();
-        let name = rest[name_start..]
-            .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
-            .next()
-            .expect("tool name");
-        // An explicit `name = "..."` first in the attribute wins over the
-        // method name.
-        let explicit = attribute
-            .strip_prefix("#[tool(name=\"")
-            .and_then(|rest| rest.split('"').next());
-        tools.insert(explicit.unwrap_or(name).to_owned());
-    }
-    tools
 }
 
 // ---------------------------------------------------------------------------

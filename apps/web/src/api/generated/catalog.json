@@ -137,6 +137,20 @@
     "title": "Make an agent in this workspace"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "agents",
+    "name": "agent_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List agents"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -381,6 +395,64 @@
     "preview": false,
     "proposable": false,
     "title": "List usage by agent"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [],
+    "idempotent": true,
+    "kind": "suggest",
+    "long": false,
+    "module": "suggestions",
+    "name": "ai_analyze",
+    "permission": "tasks.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Run AI analysis"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "task.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "suggestions",
+    "name": "ai_suggestion_decide",
+    "permission": "tasks.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Decide on an AI suggestion"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "suggestions",
+    "name": "ai_suggestions_list",
+    "permission": "tasks.view",
+    "preview": false,
+    "proposable": false,
+    "title": "List AI suggestions"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [],
+    "idempotent": true,
+    "kind": "suggest",
+    "long": false,
+    "module": "suggestions",
+    "name": "ai_summarize",
+    "permission": "tasks.view",
+    "preview": false,
+    "proposable": false,
+    "title": "Summarize"
   },
   {
     "automation": true,
@@ -1181,6 +1253,34 @@
   {
     "automation": false,
     "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "messages",
+    "name": "conversation_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Read conversation"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "messages",
+    "name": "conversation_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List conversations"
+  },
+  {
+    "automation": false,
+    "destructive": false,
     "emits": [
       "conversation.read"
     ],
@@ -1223,6 +1323,22 @@
     "preview": false,
     "proposable": false,
     "title": "Change members"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "conversation.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "messages",
+    "name": "conversation_start",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Start conversation"
   },
   {
     "automation": false,
@@ -2090,6 +2206,20 @@
     "kind": "describe",
     "long": false,
     "module": "workspace",
+    "name": "file_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Read file"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "workspace",
     "name": "file_link_get",
     "permission": null,
     "preview": false,
@@ -2606,6 +2736,20 @@
     "preview": false,
     "proposable": false,
     "title": "Unlink a host"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "messages",
+    "name": "inbox_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Check inbox"
   },
   {
     "automation": false,
@@ -4916,6 +5060,22 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "message.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "runs",
+    "name": "run_request",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Request a run"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "run.result_added"
     ],
     "idempotent": true,
@@ -5141,6 +5301,22 @@
     "preview": false,
     "proposable": false,
     "title": "Answer from search"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "conversation.reply_requests_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "session_bind",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Bind agent session"
   },
   {
     "automation": false,
@@ -5481,6 +5657,20 @@
     "destructive": false,
     "emits": [],
     "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "projects",
+    "name": "space_export",
+    "permission": "tasks.view",
+    "preview": false,
+    "proposable": false,
+    "title": "Export project"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
     "kind": "describe",
     "long": false,
     "module": "workspace",
@@ -5583,6 +5773,20 @@
     "preview": false,
     "proposable": false,
     "title": "Add someone to a space"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "projects",
+    "name": "space_member_list",
+    "permission": "members.view",
+    "preview": false,
+    "proposable": false,
+    "title": "List members"
   },
   {
     "automation": true,
@@ -6007,6 +6211,22 @@
     "title": "Finish task"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "task.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "tasks",
+    "name": "task_from_template",
+    "permission": "tasks.create",
+    "preview": false,
+    "proposable": false,
+    "title": "Task from template"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],
@@ -6348,6 +6568,20 @@
     "preview": false,
     "proposable": false,
     "title": "Change theme"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "workspace",
+    "name": "thing_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Open a thing"
   },
   {
     "automation": true,
@@ -6758,6 +6992,20 @@
     "title": "Copy whiteboard"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Read whiteboard"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -6774,6 +7022,20 @@
     "title": "Link whiteboard"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List whiteboards"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -6788,6 +7050,20 @@
     "preview": false,
     "proposable": false,
     "title": "Propose a whiteboard change"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_render",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Render whiteboard"
   },
   {
     "automation": false,
@@ -6818,6 +7094,22 @@
     "preview": false,
     "proposable": false,
     "title": "Make tasks from a board's notes"
+  },
+  {
+    "automation": true,
+    "destructive": true,
+    "emits": [
+      "whiteboard.purged"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_trash_empty",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Empty whiteboard trash"
   },
   {
     "automation": true,

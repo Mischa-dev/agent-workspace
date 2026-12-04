@@ -119,6 +119,5 @@ in the module's `ops.rs`.
   `workspace_isolation.rs`: the dispatcher locates its target and row
   security binds it to that workspace. Add one only when it reaches past its
   target (another space's or workspace's ids in its input).
-- If it replaces a hand-written tool, delete the tool from the `mcp.rs`
-  router, its `tool_permissions.rs` line and its function; an operation and a
-  tool may not share a name (`an_operation_never_shadows_a_hand_written_tool`).
+- Every MCP tool is an operation: there is no tool router to add to, and no
+  permission table beside the operation's own `PERMISSION`.

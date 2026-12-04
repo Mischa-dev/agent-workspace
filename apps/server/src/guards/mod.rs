@@ -635,7 +635,8 @@ pub async fn use_hold(
 }
 
 /// A review used by a call that then made no change is pending again
-/// (a hand-written tool spends it before it runs, `mcp::call_tool`).
+/// (a command that keeps its own transaction spends it before it runs,
+/// `ops::dispatch`).
 ///
 /// The same call made again while this one ran found no open review and
 /// asked a new one. While nobody has answered that one, it is withdrawn
@@ -693,8 +694,7 @@ mod tests {
     /// the combined call would slip past the guard it was listed for.
     #[test]
     fn combined_operations_name_operations_that_exist() {
-        let exists =
-            |name: &str| crate::ops::registry().get(name).is_some() || crate::mcp::has_tool(name);
+        let exists = |name: &str| crate::ops::registry().get(name).is_some();
         let archive = json!({"archived": true});
         let restore = json!({"archived": false});
         let plain = json!({});

@@ -39,8 +39,7 @@ fn event_id<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<
 
 const SHAPE: &str = "context names one of replyRequestId, runId or eventId, by id.";
 
-/// `context` as a tool lists it. Every tool takes it, hand-written ones
-/// and operations alike.
+/// `context` as a tool lists it. Every tool takes it.
 pub fn schema() -> Value {
     serde_json::json!({
         "type": "object",
@@ -65,20 +64,6 @@ pub fn schema() -> Value {
         "minProperties": 1,
         "maxProperties": 1,
     })
-}
-
-/// `tool` with `context` among its arguments, unless it already lists one.
-pub fn listed_with_context(mut tool: rmcp::model::Tool) -> rmcp::model::Tool {
-    let mut input = std::sync::Arc::unwrap_or_clone(tool.input_schema);
-    if let Some(properties) = input
-        .entry("properties")
-        .or_insert_with(|| serde_json::json!({}))
-        .as_object_mut()
-    {
-        properties.entry("context").or_insert_with(schema);
-    }
-    tool.input_schema = std::sync::Arc::new(input);
-    tool
 }
 
 /// The asker `context` names for `caller`, or a refusal naming `context`.

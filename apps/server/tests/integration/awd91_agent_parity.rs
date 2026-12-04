@@ -447,7 +447,7 @@ async fn an_agent_takes_an_empty_project_from_goal_to_finished_run_through_mcp_a
             }),
         )
         .await;
-    let sponsorship = string(&requested, "/approvalId");
+    let sponsorship = string(&requested, "/value/approvalId");
     f.web(
         "POST",
         "/api/v2/ops/request_respond",
@@ -598,7 +598,7 @@ async fn an_agent_stops_its_run_and_restarts_only_on_its_own_account() {
             }),
         )
         .await;
-    let sponsorship = string(&requested, "/approvalId");
+    let sponsorship = string(&requested, "/value/approvalId");
     f.web(
         "POST",
         "/api/v2/ops/request_respond",

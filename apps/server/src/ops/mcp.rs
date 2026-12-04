@@ -1,6 +1,5 @@
 //! The MCP edge: every operation in the registry is a tool of the same
-//! name, listed and called next to the older hand-written tools until those
-//! become operations (K2.7 onwards).
+//! name, and the server has no other tools.
 //!
 //! A tool's input is the operation's input plus three arguments the edge
 //! reads itself: `workspace` (an id or slug, needed by a credential that
@@ -30,7 +29,7 @@ use crate::{
 pub struct AliasWorkspace(pub Uuid);
 
 /// The caller behind an MCP or public API credential: a person's app is held
-/// to their agent limits, as the older tools are.
+/// to their agent limits.
 pub async fn caller_of(state: &AppState, principal: &McpPrincipal) -> Result<Caller, OpError> {
     let limits = limits_of(state, principal).await?;
     let acting = crate::mcp::acting_of(state, principal)
@@ -66,7 +65,14 @@ fn needs(meta: &OpMeta) -> String {
             meta.description,
             permission.info().label
         ),
-        None => meta.description.to_owned(),
+        None => match meta.needs_somewhere {
+            Some(permission) => format!(
+                "{} Needs \"{}\" somewhere you belong.",
+                meta.description,
+                permission.info().label
+            ),
+            None => meta.description.to_owned(),
+        },
     };
     if meta.long {
         text.push_str(
@@ -157,6 +163,7 @@ pub fn listed(
     }
     if meta
         .permission
+        .or(meta.needs_somewhere)
         .is_some_and(|permission| !reach.contains(permission))
     {
         return false;
@@ -194,11 +201,34 @@ pub async fn call(
     if let Some(old) = super::retired::find(name) {
         return CallToolResult::structured(old.refusal());
     }
-    let envelope = match request(state, principal, alias, edge, trace_id, arguments).await {
-        Ok((request, input)) => dispatch(state, request, name, input).await.body,
-        Err(error) => error.to_json(),
+    let answer = match request(state, principal, alias, edge, trace_id, arguments).await {
+        Ok((request, input)) => dispatch(state, request, name, input).await,
+        Err(error) => super::dispatch::Answer::error(&error),
     };
-    CallToolResult::structured(envelope)
+    shown(answer)
+}
+
+/// An answer as a tool result: the envelope, after any pictures it shows
+/// (`OpCall::show`), each as an image an agent can look at.
+fn shown(answer: super::dispatch::Answer) -> CallToolResult {
+    use base64::Engine as _;
+    if answer.pictures.is_empty() {
+        return CallToolResult::structured(answer.body);
+    }
+    let mut content = answer
+        .pictures
+        .into_iter()
+        .map(|picture| {
+            rmcp::model::ContentBlock::image(
+                base64::engine::general_purpose::STANDARD.encode(picture.bytes),
+                picture.content_type,
+            )
+        })
+        .collect::<Vec<_>>();
+    content.push(rmcp::model::ContentBlock::text(answer.body.to_string()));
+    let mut result = CallToolResult::success(content);
+    result.structured_content = Some(answer.body);
+    result
 }
 
 /// The MCP task handle for a long call answered `started` (K2.21): its id
@@ -298,13 +328,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_operation_never_shadows_a_hand_written_tool() {
+    fn every_operations_tool_says_what_it_answers() {
         for entry in registry().entries() {
-            assert!(
-                !crate::mcp::has_legacy_tool(entry.meta.name),
-                "{} is both an operation and a hand-written tool: remove the tool from the router",
-                entry.meta.name
-            );
             let tool = tool_of(&entry.meta);
             assert!(tool.output_schema.is_some(), "{}", entry.meta.name);
         }

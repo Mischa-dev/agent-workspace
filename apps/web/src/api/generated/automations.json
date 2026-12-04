@@ -84,6 +84,18 @@
     "title": "Resume agent"
   },
   {
+    "kind": "suggest",
+    "module": "suggestions",
+    "name": "ai_analyze",
+    "title": "Run AI analysis"
+  },
+  {
+    "kind": "change",
+    "module": "suggestions",
+    "name": "ai_suggestion_decide",
+    "title": "Decide on an AI suggestion"
+  },
+  {
     "kind": "change",
     "module": "agents",
     "name": "app_consent_set",
@@ -202,6 +214,12 @@
     "module": "messages",
     "name": "conversation_members_update",
     "title": "Change members"
+  },
+  {
+    "kind": "create",
+    "module": "messages",
+    "name": "conversation_start",
+    "title": "Start conversation"
   },
   {
     "kind": "change",
@@ -1004,6 +1022,12 @@
   {
     "kind": "create",
     "module": "runs",
+    "name": "run_request",
+    "title": "Request a run"
+  },
+  {
+    "kind": "create",
+    "module": "runs",
     "name": "run_result_report",
     "title": "Report run results"
   },
@@ -1054,6 +1078,12 @@
     "module": "messages",
     "name": "scheduled_message_update",
     "title": "Change scheduled message"
+  },
+  {
+    "kind": "change",
+    "module": "agents",
+    "name": "session_bind",
+    "title": "Bind agent session"
   },
   {
     "kind": "change",
@@ -1262,6 +1292,12 @@
   {
     "kind": "create",
     "module": "tasks",
+    "name": "task_from_template",
+    "title": "Task from template"
+  },
+  {
+    "kind": "create",
+    "module": "tasks",
     "name": "task_import",
     "title": "Import tasks"
   },
@@ -1462,6 +1498,12 @@
     "module": "tasks",
     "name": "whiteboard_to_tasks",
     "title": "Make tasks from a board's notes"
+  },
+  {
+    "kind": "change",
+    "module": "whiteboards",
+    "name": "whiteboard_trash_empty",
+    "title": "Empty whiteboard trash"
   },
   {
     "kind": "change",

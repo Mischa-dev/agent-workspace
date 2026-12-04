@@ -30,9 +30,9 @@ const MAX_INBOX_LIMIT: i64 = 50;
 const CONTEXT_MESSAGES: i64 = 30;
 const MAX_REPLY_CHARACTERS: usize = 20_000;
 
-#[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct InboxListArguments {
+pub(crate) struct InboxListArguments {
     /// At most 50; default 20.
     pub limit: Option<u16>,
     /// nextCursor from the previous page.
@@ -239,7 +239,7 @@ pub(crate) struct InboxItem {
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct InboxProjection {
+pub(crate) struct InboxProjection {
     pub(super) requests: Vec<InboxItem>,
     /// Pass it as cursor for the rest; missing when this is the end.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -390,7 +390,7 @@ fn agent_identity(principal: &McpPrincipal) -> Option<Uuid> {
         .flatten()
 }
 
-pub(super) async fn inbox_list(
+pub(crate) async fn inbox_list(
     state: &AppState,
     principal: &McpPrincipal,
     arguments: InboxListArguments,

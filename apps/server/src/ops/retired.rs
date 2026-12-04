@@ -204,15 +204,14 @@ mod tests {
             for instead in old.use_instead {
                 assert_ne!(*instead, old.name, "{} renames to itself", old.name);
                 assert!(
-                    super::super::registry().contains(instead)
-                        || crate::mcp::has_legacy_tool(instead),
+                    super::super::registry().contains(instead),
                     "{} points at {instead}, which isn't a tool",
                     old.name
                 );
             }
             assert!(
-                !crate::mcp::has_legacy_tool(old.name),
-                "{} is retired and still a hand-written tool",
+                !super::super::registry().contains(old.name),
+                "{} is retired and still an operation",
                 old.name
             );
         }

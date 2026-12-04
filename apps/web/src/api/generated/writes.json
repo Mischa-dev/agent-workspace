@@ -75,6 +75,21 @@
     "title": "Resume agent"
   },
   {
+    "kind": "suggest",
+    "name": "ai_analyze",
+    "title": "Run AI analysis"
+  },
+  {
+    "kind": "change",
+    "name": "ai_suggestion_decide",
+    "title": "Decide on an AI suggestion"
+  },
+  {
+    "kind": "suggest",
+    "name": "ai_summarize",
+    "title": "Summarize"
+  },
+  {
     "kind": "change",
     "name": "app_consent_set",
     "title": "Let an app hear a conversation"
@@ -248,6 +263,11 @@
     "kind": "change",
     "name": "conversation_members_update",
     "title": "Change members"
+  },
+  {
+    "kind": "create",
+    "name": "conversation_start",
+    "title": "Start conversation"
   },
   {
     "kind": "change",
@@ -1016,6 +1036,11 @@
   },
   {
     "kind": "create",
+    "name": "run_request",
+    "title": "Request a run"
+  },
+  {
+    "kind": "create",
     "name": "run_result_report",
     "title": "Report run results"
   },
@@ -1063,6 +1088,11 @@
     "kind": "change",
     "name": "scheduled_message_update",
     "title": "Change scheduled message"
+  },
+  {
+    "kind": "change",
+    "name": "session_bind",
+    "title": "Bind agent session"
   },
   {
     "kind": "change",
@@ -1261,6 +1291,11 @@
   },
   {
     "kind": "create",
+    "name": "task_from_template",
+    "title": "Task from template"
+  },
+  {
+    "kind": "create",
     "name": "task_import",
     "title": "Import tasks"
   },
@@ -1453,6 +1488,11 @@
     "kind": "create",
     "name": "whiteboard_to_tasks",
     "title": "Make tasks from a board's notes"
+  },
+  {
+    "kind": "change",
+    "name": "whiteboard_trash_empty",
+    "title": "Empty whiteboard trash"
   },
   {
     "kind": "change",

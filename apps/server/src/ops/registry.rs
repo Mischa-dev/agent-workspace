@@ -27,6 +27,8 @@ pub struct OpMeta {
     pub kind: OpKind,
     pub module: &'static str,
     pub permission: Option<Perm>,
+    /// `Operation::NEEDS_SOMEWHERE`.
+    pub needs_somewhere: Option<Perm>,
     pub proposable: bool,
     pub idempotency: Idempotency,
     pub long: bool,
@@ -245,6 +247,7 @@ pub fn entry<O: Operation>() -> OpEntry {
             kind: O::KIND,
             module: O::MODULE,
             permission: O::PERMISSION,
+            needs_somewhere: O::NEEDS_SOMEWHERE,
             proposable: O::PROPOSABLE,
             idempotency: O::IDEMPOTENCY,
             long: O::LONG,

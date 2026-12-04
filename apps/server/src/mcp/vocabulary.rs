@@ -128,10 +128,8 @@ fn inside_name(agents: &str) -> Option<&'static str> {
 fn inside_properties() -> &'static HashMap<String, HashSet<String>> {
     static NAMES: OnceLock<HashMap<String, HashSet<String>>> = OnceLock::new();
     NAMES.get_or_init(|| {
-        super::McpServer::tools()
-            .list_all()
+        crate::ops::mcp::tools()
             .into_iter()
-            .chain(crate::ops::mcp::tools())
             .map(|tool| {
                 let mut names = HashSet::new();
                 collect_properties(&Value::Object((*tool.input_schema).clone()), &mut names);
@@ -466,12 +464,7 @@ mod described {
     #[test]
     fn every_argument_says_what_it_is() {
         let mut bare = Vec::new();
-        for tool in super::super::McpServer::tools()
-            .list_all()
-            .into_iter()
-            .chain(crate::ops::mcp::tools())
-            .map(super::tool)
-        {
+        for tool in crate::ops::mcp::tools().into_iter().map(super::tool) {
             let Some(properties) = tool
                 .input_schema
                 .get("properties")
