@@ -1444,6 +1444,14 @@ pub(super) async fn pinned_items(
     conversation_id: Uuid,
     viewer: Uuid,
 ) -> Result<Vec<PinItem>, AppError> {
+    // An agent held to its requester (K1.25) shows only the pins they
+    // could open too.
+    let asker = {
+        let mut connection = crate::db::scoped_tx(&state.pool).await?;
+        let asker = crate::replies::asker::read_bound(&mut connection, viewer).await?;
+        connection.commit().await?;
+        asker
+    };
     let rows = sqlx::query_as::<_, PinRow>(
         r#"
         SELECT pin.target_kind AS kind, pin.target_id AS id,
@@ -1457,15 +1465,19 @@ pub(super) async fn pinned_items(
           ON pin.target_kind = 'page' AND page.id = pin.target_id AND page.archived_at IS NULL
          AND page.project_id = (SELECT pinned_in.project_id FROM conversations pinned_in
                                 WHERE pinned_in.id = pin.conversation_id)
+         AND ($3::uuid IS NULL OR page_visible_to(page.id, $3))
         LEFT JOIN project_decisions decision
           ON pin.target_kind = 'decision' AND decision.id = pin.target_id
          AND decision.status = 'active'
          AND (decision.source_conversation_id IS NULL
-              OR conversation_visible_to(decision.source_conversation_id, $2))
+              OR (conversation_visible_to(decision.source_conversation_id, $2)
+                  AND ($3::uuid IS NULL
+                       OR conversation_visible_to(decision.source_conversation_id, $3))))
         LEFT JOIN messages message
           ON pin.target_kind = 'message' AND message.id = pin.target_id
          AND message.removed_at IS NULL
          AND conversation_visible_to(message.conversation_id, $2)
+         AND ($3::uuid IS NULL OR conversation_visible_to(message.conversation_id, $3))
         LEFT JOIN project_memberships author
           ON author.project_id = message.project_id AND author.actor_id = message.author_actor_id
         WHERE pin.conversation_id = $1
@@ -1476,6 +1488,7 @@ pub(super) async fn pinned_items(
     )
     .bind(conversation_id)
     .bind(viewer)
+    .bind(asker)
     .fetch_all(crate::db::scoped(&state.pool))
     .await?;
     Ok(rows
