@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use agent_workspace_kernel::{
+    cluster::{renew_every, still_sure, sure_for},
     decide::{Credential, Denied, DenyReason, Held, Need, Switches, WriteMode, decide, may_grant},
     holding::{RUN_DELEGATION, Sources, narrowed, permissions},
     leases::{lease_still_held, renewal_patience, renewal_wait},
@@ -447,5 +448,37 @@ proptest! {
             + renewal_wait(lease).as_nanos()
             + renewal_patience(lease).as_nanos();
         prop_assert_eq!(lease_still_held(since_renewed, lease), needed < lease.as_nanos());
+    }
+    /// A cluster lease is counted on for two thirds of its life, worked out
+    /// here in whole nanoseconds: never past that, and up to it but for
+    /// the few nanoseconds dividing by three rounds away.
+    #[test]
+    fn a_cluster_lease_is_sure_for_two_thirds_of_its_life(
+        since_sent in any::<u64>(),
+        lease in any::<u64>(),
+        whole_seconds in any::<bool>(),
+        near_the_edge in proptest::option::of(-12_i128..12),
+    ) {
+        let unit = if whole_seconds { Duration::from_secs } else { Duration::from_nanos };
+        let lease = unit(lease);
+        let since_sent = match near_the_edge {
+            // Within a few nanoseconds of two thirds, where it matters.
+            Some(off) => {
+                let edge = lease.as_nanos().cast_signed() * 2 / 3 + off;
+                Duration::from_nanos_u128(edge.max(0).cast_unsigned())
+            }
+            None => unit(since_sent),
+        };
+        let (thirds_gone, two_thirds) = (since_sent.as_nanos() * 3, lease.as_nanos() * 2);
+        if still_sure(since_sent, lease) {
+            prop_assert!(thirds_gone < two_thirds);
+            // A third of its life is left for the work to stop in.
+            prop_assert!(since_sent + renew_every(lease) < lease);
+        }
+        if thirds_gone + 6 < two_thirds {
+            prop_assert!(still_sure(since_sent, lease));
+        }
+        prop_assert_eq!(still_sure(since_sent, lease), since_sent < sure_for(lease));
+        prop_assert!(sure_for(lease) + renew_every(lease) <= lease);
     }
 }

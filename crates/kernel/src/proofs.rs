@@ -543,6 +543,54 @@ mod leases {
     }
 }
 
+mod cluster {
+    use std::time::Duration;
+
+    use crate::cluster::{renew_every, still_sure, sure_for};
+
+    /// Whole seconds up to a little over a century, as for the job leases.
+    fn any_span() -> Duration {
+        let seconds: u32 = kani::any();
+        Duration::from_secs(u64::from(seconds))
+    }
+
+    #[kani::proof]
+    fn a_lease_still_sure_has_a_third_of_its_life_left() {
+        let since_sent = any_span();
+        let lease = any_span();
+        if still_sure(since_sent, lease) {
+            assert!(since_sent + renew_every(lease) < lease);
+        }
+    }
+
+    #[kani::proof]
+    fn a_lease_is_surer_the_more_recently_its_life_was_set() {
+        let earlier = any_span();
+        let later = any_span();
+        let lease = any_span();
+        kani::assume(earlier <= later);
+        if still_sure(later, lease) {
+            assert!(still_sure(earlier, lease));
+        }
+    }
+
+    #[kani::proof]
+    fn a_holder_is_sure_for_two_renewals_and_never_the_whole_lease() {
+        let lease = any_span();
+        assert!(sure_for(lease) == renew_every(lease) + renew_every(lease));
+        assert!(sure_for(lease) + renew_every(lease) <= lease);
+        assert!(!still_sure(lease, lease));
+    }
+
+    #[kani::proof]
+    fn any_two_spans_can_be_asked_about() {
+        let since_sent = Duration::new(kani::any(), 0);
+        let lease = Duration::new(kani::any(), 0);
+        // No overflow, whatever the spans.
+        let _ = still_sure(since_sent, lease);
+    }
+}
+
 mod runs {
     use crate::runs::{Liveness, RunEvent, RunState, reduce};
 

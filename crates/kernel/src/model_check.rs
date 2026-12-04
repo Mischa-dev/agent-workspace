@@ -6,7 +6,8 @@
 //! question about the reachable states: one that must hold in all of them
 //! (`breaks`), or one that some state must reach (`reaches`).
 //!
-//! A model that uses it (`receipts/model.rs`, `leases/model.rs`) calls the same
+//! A model that uses it (`receipts/model.rs`, `leases/model.rs`,
+//! `cluster/model.rs`) calls the same
 //! pure decision functions the server runs, so a change to one of those is
 //! checked against every order of steps, not only the orders someone wrote a
 //! test for.
@@ -60,25 +61,58 @@ impl<M: Model> Debug for Path<M> {
 /// `limit` is a mistake in the model, so it panics rather than reporting on
 /// part of it.
 pub fn explore<M: Model>(model: &M, limit: usize) -> Explored<M> {
+    search(model, limit, |_| false).0
+}
+
+/// A shortest path to a state where `wanted` is true, the same one
+/// `explore` followed by `reaches` gives, without visiting the states after
+/// it: for a model too big to explore whole that is expected to go wrong
+/// early.
+pub fn find<M: Model>(
+    model: &M,
+    limit: usize,
+    wanted: impl Fn(&M::State) -> bool,
+) -> Option<Path<M>> {
+    let (explored, end) = search(model, limit, wanted);
+    end.map(|end| explored.path_to(&end))
+}
+
+/// Breadth first from the start, until a state where `stop` is true is
+/// reached or there are no more states.
+fn search<M: Model>(
+    model: &M,
+    limit: usize,
+    stop: impl Fn(&M::State) -> bool,
+) -> (Explored<M>, Option<M::State>) {
     let start = model.start();
-    let mut reached = HashMap::from([(start.clone(), None)]);
-    let mut order = vec![start.clone()];
+    let mut explored = Explored {
+        reached: HashMap::from([(start.clone(), None)]),
+        order: vec![start.clone()],
+    };
+    if stop(&start) {
+        return (explored, Some(start));
+    }
     let mut queue = VecDeque::from([start]);
     while let Some(state) = queue.pop_front() {
         for (step, next) in model.steps(&state) {
-            if reached.contains_key(&next) {
+            if explored.reached.contains_key(&next) {
                 continue;
             }
             assert!(
-                reached.len() < limit,
+                explored.reached.len() < limit,
                 "the model has more than {limit} states: bound it"
             );
-            reached.insert(next.clone(), Some((state.clone(), step)));
-            order.push(next.clone());
+            explored
+                .reached
+                .insert(next.clone(), Some((state.clone(), step)));
+            explored.order.push(next.clone());
+            if stop(&next) {
+                return (explored, Some(next));
+            }
             queue.push_back(next);
         }
     }
-    Explored { reached, order }
+    (explored, None)
 }
 
 /// Fails a test with the steps that lead to a state that must not be
@@ -103,6 +137,11 @@ impl<M: Model> Explored<M> {
     /// A shortest path to a state where `wanted` is true, if there is one.
     pub fn reaches(&self, wanted: impl Fn(&M::State) -> bool) -> Option<Path<M>> {
         let end = self.order.iter().find(|state| wanted(state))?;
+        Some(self.path_to(end))
+    }
+
+    /// The steps `end` was first reached by.
+    fn path_to(&self, end: &M::State) -> Path<M> {
         let mut steps = Vec::new();
         let mut at = end;
         while let Some(Some((before, step))) = self.reached.get(at) {
@@ -110,10 +149,10 @@ impl<M: Model> Explored<M> {
             at = before;
         }
         steps.reverse();
-        Some(Path {
+        Path {
             steps,
             end: end.clone(),
-        })
+        }
     }
 }
 
@@ -204,6 +243,33 @@ mod tests {
     fn a_state_that_must_not_be_reached_fails_with_its_path() {
         let explored = explore(&Counters { cap: 2 }, 100);
         never(explored.reaches(|&state| state == (1, 0)));
+    }
+
+    #[test]
+    fn find_gives_the_path_exploring_would_and_stops_there() {
+        let wanted = |&(left, right): &(u8, u8)| left == 1 && right == 2;
+        let small = Counters { cap: 3 };
+        let found = find(&small, 100, wanted).expect("a reachable state");
+        let explored = explore(&small, 100)
+            .reaches(wanted)
+            .expect("a reachable state");
+        assert_eq!(found.steps, explored.steps);
+        assert_eq!(found.end, (1, 2));
+        // A model far over the limit, searched only as far as the state.
+        let found = find(&Counters { cap: u8::MAX }, 100, wanted).expect("found early");
+        assert_eq!(found.steps, explored.steps);
+        // The start itself, and a state that is never reached.
+        let at_start = find(&small, 100, |&state| state == (0, 0)).expect("the start");
+        assert!(at_start.steps.is_empty());
+        assert!(find(&small, 100, |&state| state == (4, 0)).is_none());
+    }
+
+    #[test]
+    #[should_panic(expected = "bound it")]
+    fn a_search_that_never_finds_its_state_is_refused() {
+        let _ = find(&Counters { cap: u8::MAX }, 100, |&(left, _)| {
+            left == u8::MAX
+        });
     }
 
     #[test]

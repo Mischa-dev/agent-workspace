@@ -6,28 +6,43 @@
 //! left to do. A process that waits longer than its limit exits non-zero,
 //! so the orchestrator starts it again.
 //!
-//! The lease lives in the `leases` table (K5.2). A database without that
+//! The lease lives in the `leases` table (K5.2), and its holder counts on
+//! it by the cluster leases' rule (`agent_workspace_kernel::cluster`): for
+//! two thirds of its life from the moment it sent the take or renewal that
+//! last set when it expires, never from when the answer came back. A
+//! database without that
 //! table yet (a first install, or one from before K5) has nothing to share
 //! the work with but another first start; the migrator's own lock covers
 //! that once, and the next start takes the lease.
 
 use std::{future::Future, time::Duration};
 
+use agent_workspace_kernel::cluster::{still_sure, sure_for};
 use sqlx::PgPool;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 /// The lease's name; the same as `LeaseName::StartupMaintenance`.
 pub const LEASE: &str = "server.startup";
 /// How long the lease lives between renewals.
 const TTL: Duration = Duration::from_secs(60);
-/// How often a holder renews it, and a waiter looks again.
+/// How often a holder renews it, and a waiter looks again. Much more often
+/// than the rule asks, so a few failed renewals cost nothing.
 const RENEW: Duration = Duration::from_secs(5);
+
+/// The lease as one statement left it: its token, and when the statement
+/// was sent, which is what the holder counts on it from.
+#[derive(Debug, PartialEq, Eq)]
+struct Taken {
+    token: i64,
+    sent: Instant,
+}
 
 /// What a waiting process saw.
 #[derive(Debug, PartialEq, Eq)]
-pub enum Waited {
+enum Waited {
     /// It took the lease.
-    Took(i64),
+    Took(Taken),
     /// No `leases` table yet: nothing to take.
     NoTable,
 }
@@ -38,9 +53,10 @@ async fn leases_exist(pool: &PgPool) -> Result<bool, sqlx::Error> {
         .await
 }
 
-/// Takes the lease for `holder`, or renews it; the token when held.
-async fn take(pool: &PgPool, holder: Uuid) -> Result<Option<i64>, sqlx::Error> {
-    sqlx::query_scalar::<_, i64>(
+/// Takes the lease for `holder`, or renews it; the lease when held.
+async fn take(pool: &PgPool, holder: Uuid) -> Result<Option<Taken>, sqlx::Error> {
+    let sent = Instant::now();
+    let token = sqlx::query_scalar::<_, i64>(
         r#"
         INSERT INTO leases AS l (name, holder_instance_id, token, acquired_at, expires_at)
         VALUES ($1, $2, 1, now(), now() + make_interval(secs => $3))
@@ -61,7 +77,8 @@ async fn take(pool: &PgPool, holder: Uuid) -> Result<Option<i64>, sqlx::Error> {
     .bind(holder)
     .bind(TTL.as_secs_f64())
     .fetch_optional(crate::db::scoped(pool))
-    .await
+    .await?;
+    Ok(token.map(|token| Taken { token, sent }))
 }
 
 async fn release(pool: &PgPool, holder: Uuid, token: i64) -> Result<(), sqlx::Error> {
@@ -77,21 +94,21 @@ async fn release(pool: &PgPool, holder: Uuid, token: i64) -> Result<(), sqlx::Er
     Ok(())
 }
 
-/// Whether a holder last renewed `since` ago must stop: one more round
-/// (a tick and a renewal's timeout) could take it past the lease's life.
-fn lapsing(since: Duration) -> bool {
-    since + RENEW * 3 >= TTL
-}
-
 /// Waits until `holder` takes the lease, for at most `limit`.
-pub async fn wait_for(pool: &PgPool, holder: Uuid, limit: Duration) -> anyhow::Result<Waited> {
-    let started = tokio::time::Instant::now();
+async fn wait_for(pool: &PgPool, holder: Uuid, limit: Duration) -> anyhow::Result<Waited> {
+    let started = Instant::now();
     loop {
         if !leases_exist(pool).await? {
             return Ok(Waited::NoTable);
         }
-        if let Some(token) = take(pool, holder).await? {
-            return Ok(Waited::Took(token));
+        match take(pool, holder).await? {
+            Some(taken) if still_sure(taken.sent.elapsed(), TTL) => {
+                return Ok(Waited::Took(taken));
+            }
+            // Answered too late to count on: it may have run out on the
+            // way, and be someone else's by now. Ask again.
+            Some(_) => continue,
+            None => {}
         }
         if started.elapsed() >= limit {
             anyhow::bail!(
@@ -122,9 +139,10 @@ pub async fn under_lease<T>(
             wait_for(pool, holder, limit).await?
         }
     };
-    let Waited::Took(token) = token else {
+    let Waited::Took(taken) = token else {
         return work.await;
     };
+    let token = taken.token;
     // The work lives in this block, so when the lease can't be kept it is
     // dropped (an open migration's transaction with it) before anything
     // below runs.
@@ -132,16 +150,32 @@ pub async fn under_lease<T>(
         tokio::pin!(work);
         let mut renew = tokio::time::interval(RENEW);
         renew.tick().await;
-        let mut renewed_at = tokio::time::Instant::now();
+        let mut sure_from = taken.sent;
         loop {
+            // Fenced: the work stops while a third of the lease is left, so
+            // it can't lapse and another process take it while this one
+            // still writes.
+            let give_up_at = sure_from + sure_for(TTL);
             tokio::select! {
                 result = &mut work => break (result, true),
+                () = tokio::time::sleep_until(give_up_at) => {
+                    break (
+                        Err(anyhow::anyhow!(
+                            "{LEASE} not renewed for {}s; stopping before it can lapse",
+                            sure_from.elapsed().as_secs()
+                        )),
+                        false,
+                    );
+                }
                 _ = renew.tick() => {
-                    // A renewal that hangs counts as failed, so the fence below
-                    // is reached in time.
-                    match tokio::time::timeout(RENEW, take(pool, holder)).await {
-                        Ok(Ok(Some(_))) => renewed_at = tokio::time::Instant::now(),
-                        Ok(Ok(None)) => {
+                    // A renewal that hangs counts as failed, and never
+                    // outlasts the moment to stop.
+                    let patience = give_up_at.min(Instant::now() + RENEW);
+                    match tokio::time::timeout_at(patience, take(pool, holder)).await {
+                        Ok(Ok(Some(renewed))) if renewed.token == token => {
+                            sure_from = sure_from.max(renewed.sent);
+                        }
+                        Ok(Ok(_)) => {
                             break (
                                 Err(anyhow::anyhow!(
                                     "{LEASE} was taken over while starting; exiting"
@@ -153,17 +187,6 @@ pub async fn under_lease<T>(
                             tracing::warn!(%error, "{LEASE} not renewed; trying again");
                         }
                         Err(_) => tracing::warn!("{LEASE} renewal timed out; trying again"),
-                    }
-                    // Fenced: the work stops before the lease can lapse and
-                    // another process take it while this one still writes.
-                    if lapsing(renewed_at.elapsed()) {
-                        break (
-                            Err(anyhow::anyhow!(
-                                "{LEASE} not renewed for {}s; stopping before it can lapse",
-                                renewed_at.elapsed().as_secs()
-                            )),
-                            false,
-                        );
                     }
                 }
             }
@@ -187,12 +210,12 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn a_holder_stops_a_full_round_before_its_lease_lapses() {
-        assert!(!super::lapsing(Duration::ZERO));
-        assert!(!super::lapsing(Duration::from_secs(40)));
-        assert!(super::lapsing(Duration::from_secs(45)));
-        // Whatever the round costs, the check fires while the lease lives.
-        assert!(super::lapsing(super::TTL - super::RENEW * 2));
+    fn a_holder_has_several_renewals_before_it_must_stop() {
+        // The rule gives two thirds of the lease; a renewal and its wait
+        // take two rounds at most.
+        let sure_for = agent_workspace_kernel::cluster::sure_for(super::TTL);
+        assert_eq!(sure_for, Duration::from_secs(40));
+        assert!(super::RENEW * 2 * 4 <= sure_for);
     }
 
     #[test]

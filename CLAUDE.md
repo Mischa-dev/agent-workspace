@@ -17,3 +17,5 @@ agents can read them directly.
   ids); it has a model that checks every order of steps.
 - `job-leases`: changing how a background job's lease is claimed, renewed
   or given up; it has a model too.
+- `cluster-leases`: changing how a server instance takes, renews, gives up
+  or releases a cluster lease (or the startup lease); it has a model too.

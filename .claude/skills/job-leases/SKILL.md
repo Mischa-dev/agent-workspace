@@ -49,7 +49,8 @@ timings). It assumes what the code assumes: a worker's clock and the
 database's run at the same rate, a sleeping worker wakes on time, and
 dropping a handler stops it at once. It does not cover what a handler does,
 `finish` (which only counts while the lease token is still the job's), or
-the cluster leases in `cluster/leases.rs`.
+the cluster leases in `cluster/leases.rs` (the `cluster-leases` skill has
+their model).
 
 ## What it found
 
