@@ -33,6 +33,11 @@ lease is claimed, renewed and given up) and `cluster-leases` (how a server
 instance takes, renews, gives up and releases a cluster lease). Read it
 before changing that code.
 
+Who can see what has a model as well, and an oracle that compares it with
+PostgreSQL's own answers on generated worlds: read `visibility-oracle`
+before changing an access function, a row policy or
+`crates/kernel/src/visibility.rs`.
+
 ## The kernel crate
 
 `crates/kernel` holds the rules a mistake in would be silent and costly, as
@@ -40,8 +45,9 @@ pure functions, and checks them four ways. Its `lib.rs` says what belongs
 there. After changing anything in it:
 
 - `cargo test -p agent-workspace-kernel`: its tests, the property tests
-  (`tests/properties.rs`, each rule against a second way of working it out)
-  and the protocol models. A few seconds; it builds without the server.
+  (`tests/properties.rs`, each rule against a second way of working it out;
+  `tests/visibility.rs` for who sees what) and the protocol models. A few
+  seconds; it builds without the server.
 - `tools/ci/proofs.sh`: the proofs in `src/proofs.rs`, checked by the Kani
   verifier for every input. CI runs them as the `proofs` job. A new rule a
   caller relies on gets a proof or a property, not only an example.
@@ -210,7 +216,10 @@ rules that protect data and hosting never go up.
    including the hidden direct project or the direct scope, doesn't make its
    DMs and groups yours. No role, admin or staff path reads a DM. A by-id
    lookup after an access check says so in a `-- visibility: <why>` SQL
-   comment.
+   comment. Each function the rule runs through is on file as the
+   migrations leave it (`apps/server/access-rules/`), and the visibility
+   oracle holds them to the kernel's model: a migration that changes one
+   changes its file and the model with it (the `visibility-oracle` skill).
 8. **Nobody's stack is hard-coded.** No provider, model, harness, code host,
    machine, path or person by name in core code, tool descriptions or copy,
    outside `provider/`, `ai/providers/`, the built-in host's adapters

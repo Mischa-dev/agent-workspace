@@ -14,6 +14,7 @@ pub(crate) mod requests;
 pub(crate) mod tasks;
 pub(crate) mod test_host;
 pub(crate) mod two_workspaces;
+pub(crate) mod visibility_worlds;
 pub(crate) mod world;
 
 /// Moves every agent holding a role with `pages.edit` to a "suggests" copy

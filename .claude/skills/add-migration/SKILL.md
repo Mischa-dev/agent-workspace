@@ -49,6 +49,15 @@ last `CREATE OR REPLACE`. It isn't checked in, so run it again after a merge.
 - Adding a column to a table a query selects with `SELECT ... FROM`: update
   each `FromRow` struct that reads it (`grep -rn "FROM table_name"`).
 
+## When it changes who can see what
+
+A migration that replaces an access function (`conversation_visible_to`
+or a helper, `space_readable_by`, `subject_visible_to`, `doc_open_to`,
+anything a row policy calls) changes that function's file in
+`apps/server/access-rules/` and the kernel's model with it. The
+`visibility-oracle` skill has the steps; `access_rules_on_file` and the
+oracle fail until both are done.
+
 ## Check it
 
 - `cargo test -p agent-workspace-server --test integration -- migrations_guard
