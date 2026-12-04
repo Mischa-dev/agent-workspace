@@ -294,7 +294,7 @@ export function CreateWorkItemDialog({
       {before ? (
         <Banner
           action={
-            <Button icon="undo" onClick={undoWriteUp} size="sm">
+            <Button disabled={writeUp.isPending} icon="undo" onClick={undoWriteUp} size="sm">
               Undo
             </Button>
           }
