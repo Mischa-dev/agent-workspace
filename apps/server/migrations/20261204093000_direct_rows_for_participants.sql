@@ -195,14 +195,17 @@ SELECT tenancy_protect_direct('files', 'organization_id', 'conversation_id', tru
 -- A seat's own row says which workspace it is in. The signal that tells an
 -- account its access changed looked the conversation up instead, which
 -- someone who has just left a DM or group can no longer see, so they were
--- never told.
+-- never told. A workspace that is itself going (its deletion takes its
+-- seats in the same statement) gets no signal, as before: nothing may name
+-- it afterwards.
 CREATE OR REPLACE FUNCTION access_changed_conversation_member() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     row_ conversation_members%ROWTYPE;
 BEGIN
     IF TG_OP = 'DELETE' THEN row_ := OLD; ELSE row_ := NEW; END IF;
     PERFORM stage_access_changed(
-        row_.workspace_id,
+        CASE WHEN EXISTS (SELECT 1 FROM organizations WHERE id = row_.workspace_id)
+             THEN row_.workspace_id END,
         CASE WHEN EXISTS (SELECT 1 FROM projects WHERE id = row_.project_id)
              THEN row_.project_id END,
         row_.actor_id);
