@@ -1910,8 +1910,8 @@ async fn typing_on_one_instance_shows_on_the_other() {
             .expect("owner");
     let mut mara_on_b = cluster.instance(1).socket(&mara_browser).await;
     let mut rook_on_b = cluster.instance(1).socket(&rook).await;
-    let typing = async |browser: &crate::agent_interface::Browser, conversation: &str| {
-        let (status, body) = cluster
+    let says_typing = async |browser: &crate::agent_interface::Browser, conversation: &str| {
+        cluster
             .instance(0)
             .send(browser.request(
                 "POST",
@@ -1919,7 +1919,10 @@ async fn typing_on_one_instance_shows_on_the_other() {
                 None,
                 json!({"conversationId": conversation}),
             ))
-            .await;
+            .await
+    };
+    let typing = async |browser: &crate::agent_interface::Browser, conversation: &str| {
+        let (status, body) = says_typing(browser, conversation).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     };
 
@@ -1944,8 +1947,16 @@ async fn typing_on_one_instance_shows_on_the_other() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{path}: {body}");
     }
 
-    // Rook can't see the group: saying he types there tells nobody.
-    typing(&rook, &group).await;
+    // Rook can't see the group: saying he types there tells nobody, and
+    // is answered as a conversation that doesn't exist is.
+    let (status, body) = says_typing(&rook, &group).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, nowhere) = says_typing(&rook, &Uuid::now_v7().to_string()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{nowhere}");
+    assert_eq!(
+        body["code"], nowhere["code"],
+        "the two answers read the same"
+    );
     typing(&owner, &group).await;
     let seen_by_mara = ephemeral_of(&mut mara_on_b, "typing", Duration::from_secs(3))
         .await

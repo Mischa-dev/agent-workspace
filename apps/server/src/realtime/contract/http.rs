@@ -36,8 +36,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::ticket::{
-    Audience, ConnectionKind, Signer, TICKET_LIFETIME_SECONDS, Ticket, VERSION, document_name,
-    parse_document,
+    Audience, ConnectionKind, MAX_TICKET_BYTES, Signer, TICKET_LIFETIME_SECONDS, Ticket, VERSION,
+    document_name, parse_document,
 };
 use crate::{
     AppState,
@@ -252,6 +252,15 @@ async fn issue(
         expires,
         head,
     });
+    if ticket.len() > MAX_TICKET_BYTES {
+        // The live side would refuse it, and the client would ask for
+        // another just like it for ever.
+        tracing::error!(
+            bytes = ticket.len(),
+            "a live ticket came out larger than a live service accepts"
+        );
+        return Err(AppError::Internal("live ticket too large"));
+    }
     let (connection, online) = present(state, principal.actor_id, connection, set).await;
     Ok(TicketResponse {
         connection,
@@ -338,9 +347,13 @@ pub async fn resume(
                 }
             }
             Replay::Done { head, resumed } => {
-                if !resumed {
-                    position = head;
-                }
+                // Read through to the head either way. What lies between
+                // the last event this account may hear and the head is
+                // other audiences': left behind it, a quiet workspace's
+                // position would fall out of the live side's window while
+                // others are busy, and every reconnect would be sent back
+                // here to be given the same position again.
+                position = if resumed { position.max(head) } else { head };
                 break (!resumed, false);
             }
         }
@@ -428,7 +441,7 @@ pub async fn typing(
     .fetch_optional(crate::db::scoped(&state.pool))
     .await?
     else {
-        return Ok(StatusCode::NO_CONTENT);
+        return Err(AppError::NotFound("conversation"));
     };
     let until = (chrono::Utc::now() + TYPING_SHOWS_FOR)
         .format("%Y-%m-%dT%H:%M:%SZ")

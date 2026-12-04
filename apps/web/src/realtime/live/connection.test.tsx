@@ -148,6 +148,43 @@ describe('the live connection', () => {
     expect(asked('resume')[1].query.get('after')).toBe('9')
   })
 
+  it('drops a resume’s answer once the page that asked is gone', async () => {
+    const queryClient = await start('7')
+    const timeline = ['project', '0192a0aa-0000-7000-8000-000000000002', 'conversation', CONVERSATION, 'timeline', false]
+    queryClient.setQueryData(timeline, { entries: [] })
+    api.next.push({
+      position: '9',
+      events: [
+        {
+          type: 'event',
+          position: '9',
+          event: {
+            event_id: '0193a0aa-0000-7000-8000-0000000000f1',
+            event_cursor: 9,
+            version: 1,
+            project_id: '0192a0aa-0000-7000-8000-000000000002',
+            conversationId: CONVERSATION,
+            type: 'conversation.member.removed',
+            occurred_at: '2026-11-19T10:02:03Z',
+            payload: { conversationId: CONVERSATION, actorId: ACCOUNT },
+          },
+        },
+      ],
+    })
+    // The connection drops and asks to resume; before the answer is read
+    // the person signs out (the provider unmounts). The cache may be the
+    // next account's by the time it arrives, so its events change nothing.
+    act(() => {
+      latest().close()
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(asked('resume')).toHaveLength(1)
+    cleanup()
+    await settle(20)
+    expect(queryClient.getQueryData(timeline)).toEqual({ entries: [] })
+    expect(StubSocket.all).toHaveLength(1)
+  })
+
   it('reads everything again when a resume is too far back', async () => {
     const queryClient = await start('7')
     const key = ['project', SPACE, 'work-items', 'detail', 'task-1']

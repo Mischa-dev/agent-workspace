@@ -535,6 +535,24 @@ async fn conformance(name: &str, target: Target) {
         }
     }
     assert!(accepted, "the new ticket is in use");
+    // The ticket this connection opened with was cut before the group and
+    // is still in date. Sent again it is refused: an older ticket never
+    // undoes what a newer one changed (here it would lose the group; for
+    // someone removed, it would bring back what they lost).
+    socket
+        .send(Message::Text(
+            json!({"type": "ticket", "ticket": resumed["ticket"]})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .expect("the older ticket");
+    let answer = until(&mut socket, WAIT, |frame| {
+        frame["type"] == "ticket.accepted" || frame["type"] == "ticket.stale"
+    })
+    .await
+    .expect("an answer to the older ticket");
+    assert_eq!(answer["type"], "ticket.stale", "{answer}");
     say(&world, &owner, group, "live-group-0").await;
     say(&world, &owner, general, "live-general-after-group").await;
     until(&mut socket, WAIT, |frame| message_in(frame, group))

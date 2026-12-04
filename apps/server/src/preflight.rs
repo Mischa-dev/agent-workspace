@@ -68,10 +68,15 @@ pub async fn run(config: &AppConfig, pool: &PgPool) -> anyhow::Result<Report> {
             Level::Ok,
             "development build: keyring is created on first use",
         ),
+        // The keyring also signs the tickets a browser's live connection
+        // opens with (docs/contracts/live.md), so without one no page
+        // updates live: a release must not go out to that.
         None => report.push(
-            Level::Warn,
-            "no secrets keyring (AGENT_WORKSPACE_SECRETS_KEY_PATH): two-factor, AI provider keys, \
-             push and webhook secrets won't work; see docs/operations/secret-rotation.md",
+            Level::Fail,
+            "no secrets keyring (AGENT_WORKSPACE_SECRETS_KEY_PATH): pages won't update live, and \
+             two-factor, AI provider keys, push and webhook secrets won't work. Make one with \
+             `secret-key-init --path <path>` and set the variable; see \
+             docs/operations/secret-rotation.md",
         ),
     }
 

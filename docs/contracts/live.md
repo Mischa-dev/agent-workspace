@@ -93,7 +93,9 @@ the ML-DSA-87 half 4,627; anything else is refused. The payload is JSON:
   ML-DSA-87 key, each base64url.
 
 A live service must refuse a ticket that fails either half of its signature,
-names an unknown key, has expired, is not version 2, or is over 48 KiB.
+names an unknown key, has expired, is not version 2, or is over 1 MiB (a
+ticket names every private conversation its account is in; `api` issues none
+larger).
 Version 1 (Ed25519 alone) is no longer issued or accepted. Why the signature
 is hybrid: [cryptography.md](../operations/cryptography.md).
 
@@ -129,6 +131,13 @@ After `ready`, the connection hears:
 - `{"type": "ticket.stale"}` when what it may hear may have changed. The
   client resumes through `api` with its position, then sends the new ticket.
   A connection that hasn't sent one 15 seconds later is closed with 4401.
+  Until the new ticket is in, the connection is sent no frame that carries
+  content (streamed text, a document's changes, cursors), only durable
+  frames, which carry ids. The live side learns of a change when it reaches
+  the log, so someone removed from a conversation may be sent a reply's
+  streamed text for that long after the removal: well under a second (the
+  sequencer and the live side's reader are woken at once, and each looks
+  every 250 ms regardless).
 - `{"type": "ticket.expired"}`, then a close with 4401, when the ticket runs
   out.
 - `{"type": "reconnect", "afterMs": 1000, "reason": "server_draining"}`, then
@@ -145,8 +154,10 @@ The client sends a new ticket on the open connection with
 and session, or the connection closes with 4401. Its audiences replace the
 old ones from the next frame on, and the live side answers
 `{"type": "ticket.accepted", "position": "…"}`. A ticket cut before the
-latest change to what the connection may hear is refused with
-`{"type": "ticket.stale"}` again, and the client fetches another.
+latest change to what the connection may hear, or before the ticket in
+force (its `head` is lower), is refused with `{"type": "ticket.stale"}`
+again, and the client fetches another: an older ticket never brings back
+what a newer one took away.
 
 ## Document rooms
 
@@ -200,6 +211,11 @@ starts where that ends (with every field a ticket's answer has):
 }
 ```
 
+`position` is the log's head once nothing is left to read (`more` false),
+even when the last events before it weren't the caller's to hear: a client
+whose own spaces were quiet still moves on, and stays inside the live
+side's window.
+
 A client resumes whenever it has a position: when its connection dropped,
 when the live side said `resync` or `ticket.stale`, and before its ticket
 runs out. An event that also came over the connection meanwhile is the
@@ -234,7 +250,7 @@ sweep (every two minutes) tells its workspaces it went offline.
 **Typing.** `POST /api/v2/live/typing` with `{"conversationId": "<id>"}`
 says the caller is typing. Everyone else who may see the conversation gets
 a `typing` frame that holds for six seconds. A conversation the caller
-can't see is answered the same (204) and tells nobody.
+can't see is `404 not_found`, as one that doesn't exist is, and tells nobody.
 
 ## Publishing
 

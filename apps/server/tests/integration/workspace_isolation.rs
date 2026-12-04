@@ -3977,6 +3977,25 @@ pub(super) async fn list_tools(app: &axum::Router, token: &str, session: &str) -
 // Realtime
 // ---------------------------------------------------------------------------
 
+/// The log's head once nothing is waiting to be given a position.
+async fn log_head(pool: &PgPool) -> i64 {
+    timeout(Duration::from_secs(5), async {
+        while sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM event_staging)")
+            .fetch_one(pool)
+            .await
+            .expect("read staging")
+        {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .expect("staged events reach the log");
+    sqlx::query_scalar::<_, i64>("SELECT next_position - 1 FROM event_position_counter")
+        .fetch_one(pool)
+        .await
+        .expect("the log's head")
+}
+
 /// A subscribes over the real WebSocket, then the log's tail starts: the whole fixture's backlog (both workspaces) is
 /// delivered from the start of the log, B changes a
 /// few more things, and A posts a sentinel message. A must see its sentinel
@@ -4043,6 +4062,9 @@ async fn check_realtime(
     }
 
     let (stop_log, log) = crate::support::live::follow_log(pool, realtime, Some(0)).await;
+    // Where the log is once everything staged so far (A's own setup too)
+    // has reached it.
+    let began = log_head(pool).await;
 
     // More changes in B while A listens.
     let b_setup = Setup {
@@ -4092,6 +4114,31 @@ async fn check_realtime(
     )
     .await;
     assert!(succeeded(&structured(&drawn)["outcome"]), "{drawn}");
+
+    // A resume by A brings none of B's events and still ends at the log's
+    // head. Left where A's last event was, A's position would fall out of
+    // the live side's window while B is busy, and each reconnect would be
+    // sent back to resume and be given the same position again.
+    let head = log_head(pool).await;
+    let resumed: Value = agent_workspace_tls::http_client_builder()
+        .build()
+        .expect("http client")
+        .get(format!("http://{address}/api/v2/live/resume?after={began}"))
+        .header("cookie", &a.browser.cookie)
+        .send()
+        .await
+        .expect("A's resume")
+        .json()
+        .await
+        .expect("resume answer");
+    assert_eq!(
+        resumed["events"],
+        json!([]),
+        "A resumed B's events: {resumed}"
+    );
+    assert!(head > began, "B's changes are logged");
+    assert_eq!(resumed["position"], head.to_string(), "{resumed}");
+    assert_eq!(resumed["resync"], false, "{resumed}");
 
     // Then A's sentinel.
     let a_setup = Setup {

@@ -28,8 +28,12 @@ pub const TICKET_LIFETIME_SECONDS: i64 = 5 * 60;
 const PURPOSE: &str = "live-ticket/v2";
 /// Version 2: the hybrid signature. Version 1 (Ed25519 alone) is refused.
 pub const VERSION: u8 = 2;
-/// The largest ticket a live service need accept.
-pub const MAX_TICKET_BYTES: usize = 48 * 1024;
+/// The largest ticket `api` issues and a live service need accept. A
+/// ticket names every private conversation its account is in (about 50
+/// bytes each), so this is room for some twenty thousand of them; `api`
+/// refuses to issue a larger one rather than hand out one that can't
+/// connect.
+pub const MAX_TICKET_BYTES: usize = 1024 * 1024;
 
 /// Who hears a frame: a ticket names the audiences its connection is in,
 /// a published frame the audiences it is for. Written `<kind>:<id>`.
@@ -356,6 +360,33 @@ mod tests {
         assert!(verify(&format!("{payload_only}.{classical}"), &keys, 999).is_none());
         assert!(verify(&format!("{payload_only}.{post_quantum}"), &keys, 999).is_none());
         assert!(token.len() < MAX_TICKET_BYTES / 4, "{} bytes", token.len());
+    }
+
+    /// Someone in thousands of private conversations still connects: the
+    /// ticket names each of them, and one the issuer makes must be one a
+    /// live service takes.
+    #[test]
+    fn a_ticket_for_thousands_of_private_conversations_fits() {
+        let signer = make_signer(5);
+        let keys = Fixed(signer.public_key());
+        let ticket = Ticket {
+            v: VERSION,
+            kid: String::new(),
+            account: Uuid::now_v7(),
+            session: Uuid::now_v7(),
+            kind: ConnectionKind::Web,
+            audiences: (0..10_000)
+                .map(|_| Audience::Conversation(Uuid::now_v7()))
+                .collect(),
+            from: 1,
+            expires: 1_000,
+            head: 1,
+        };
+        let token = signer.sign(&ticket);
+        assert!(token.len() > 48 * 1024, "{} bytes", token.len());
+        assert!(token.len() < MAX_TICKET_BYTES, "{} bytes", token.len());
+        let opened = verify(&token, &keys, 999).expect("opens");
+        assert_eq!(opened.audiences.len(), 10_000);
     }
 
     #[test]

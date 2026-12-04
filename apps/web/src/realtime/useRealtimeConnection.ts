@@ -380,14 +380,19 @@ export function useRealtimeConnection(): RealtimeContextValue {
      * Asks `api` for a ticket. With a position heard before, the answer
      * brings what was missed after it (through the same handlers as live
      * events), or says it was too far back and everything shown refetches.
+     * `wanted` says whether the caller still wants the answer.
      */
-    const ask = async (): Promise<LiveTicket> => {
+    const ask = async (wanted: () => boolean): Promise<LiveTicket> => {
       const documents = watched()
       const query = { documents, connection: connectionId }
       ticketDocuments = documents.join(',')
       if (position === null) return askTicket(query)
       for (;;) {
         const answer = await askResume(position, query)
+        // An answer nobody is waiting for any more (signed out, another
+        // account, a newer attempt) changes nothing: the cache its events
+        // would touch may be someone else's by now.
+        if (!wanted()) throw new Error('obsolete')
         for (const wire of answer.events) {
           const frame = parseServerFrame(wire)
           if (frame?.type === 'event') heard(frame)
@@ -434,7 +439,7 @@ export function useRealtimeConnection(): RealtimeContextValue {
         if (ticketTimer !== undefined) window.clearTimeout(ticketTimer)
         ticketTimer = window.setTimeout(renew, TICKET_RETRY_MS)
       }
-      ask()
+      ask(() => !disposed && mine === attempt && socket === current)
         .then((ticket) => {
           if (disposed || mine !== attempt || socket !== current) return
           took(ticket)
@@ -497,7 +502,7 @@ export function useRealtimeConnection(): RealtimeContextValue {
       // A first connection starts at the log's head, so everything shown is
       // read again once it is in; one that resumes heard what it missed.
       const fresh = position === null
-      ask()
+      ask(() => !disposed && mine === attempt)
         .then((ticket) => {
           if (disposed || mine !== attempt) return
           took(ticket)

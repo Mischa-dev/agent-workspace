@@ -51,8 +51,9 @@ const HELLO_WAIT: Duration = Duration::from_secs(5);
 pub const STALE_GRACE: Duration = Duration::from_secs(15);
 /// A connection's cursors closer together than this are dropped.
 const CURSOR_EVERY: Duration = Duration::from_millis(50);
-/// The largest frame a client sends (a `hello` or `ticket` carries one).
-const MAX_CLIENT_FRAME_BYTES: usize = 64 * 1024;
+/// The largest frame a client sends: a `hello` or `ticket` carries a
+/// ticket, with a little JSON around it.
+const MAX_CLIENT_FRAME_BYTES: usize = super::ticket::MAX_TICKET_BYTES + 1024;
 /// A publish older than this is refused (replays).
 const PUBLISH_MAX_AGE_SECONDS: i64 = 60;
 /// The header a publish's signature comes in.
@@ -539,10 +540,14 @@ async fn serve(
                         // one cut between two changes) still verifies but
                         // may name what this account can no longer see. The
                         // client is told it is still stale, to ask again.
+                        // The same goes, stale or not, for a ticket cut
+                        // before the one in force: taking it back would
+                        // undo what the newer one took away.
                         Some(fresh)
                             if fresh.account == ticket.account
                                 && fresh.session == ticket.session
-                                && stale_at.is_some_and(|at| fresh.head < at) =>
+                                && (fresh.head < ticket.head
+                                    || stale_at.is_some_and(|at| fresh.head < at)) =>
                         {
                             if !send(&mut socket, json!({"type": "ticket.stale"}).to_string()).await {
                                 return;
