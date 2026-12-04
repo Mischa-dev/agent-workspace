@@ -4,13 +4,16 @@
 //! An edge builds a `DispatchRequest` and sends the answer back in its own
 //! framing; nothing here knows HTTP or JSON-RPC beyond the status.
 
+use std::any::Any;
+
 use axum::http::StatusCode;
+use futures_util::future::BoxFuture;
 use serde_json::Value;
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{
-    Caller, Edge, Envelope, Idempotency, OpCall, OpContext, OpError, Operation,
+    Caller, Edge, Envelope, Idempotency, OpCall, OpContext, OpError, OpKind, Operation, Perm,
     access_shim::{self},
     error::DenyReason,
     registry,
@@ -367,13 +370,143 @@ async fn task_keys_to_ids(
     Ok(input)
 }
 
-/// The pipeline for one operation; `registry::entry` erases it.
-pub(super) async fn run<O: Operation>(
+/// What the pipeline knows about one operation: its constants, and the four
+/// steps that need its types (resolve references, decode, whether this call
+/// runs long, run), each behind a plain function. The pipeline itself is
+/// compiled once and reads a `Shape`; only these four are compiled for each
+/// operation. With hundreds of operations that is most of what the server
+/// crate asked the compiler to generate.
+pub(super) struct Shape {
+    name: &'static str,
+    title: &'static str,
+    kind: OpKind,
+    module: &'static str,
+    permission: Option<Perm>,
+    idempotency: Idempotency,
+    shown_once: &'static [&'static str],
+    long: bool,
+    preview: bool,
+    held_space_by_default: bool,
+    spans_workspaces: bool,
+    home_workspace_by_default: bool,
+    across_workspaces: bool,
+    own_transaction: bool,
+    guard_kind: Option<&'static str>,
+    left_out: &'static [&'static str],
+    resolve_refs: ResolveRefs,
+    decode: fn(Value) -> Result<Decoded, OpError>,
+    runs_long: fn(&AnyInput) -> bool,
+    run: Run,
+}
+
+/// An operation's decoded input, its type known only to that operation's
+/// own steps.
+type AnyInput = dyn Any + Send;
+
+type ResolveRefs = for<'a> fn(
+    &'a AppState,
+    &'a Caller,
+    Option<Uuid>,
+    &'a mut Value,
+) -> BoxFuture<'a, Result<(), OpError>>;
+
+/// Runs the operation and answers with its output as JSON.
+type Run =
+    for<'a, 'b> fn(&'a mut OpCall<'b>, Box<AnyInput>) -> BoxFuture<'a, Result<Value, OpError>>;
+
+/// A call's input once its operation has read it.
+struct Decoded {
+    input: Box<AnyInput>,
+    /// The input as the operation reads it: what the request id is held to.
+    canonical: Value,
+    target: Target,
+}
+
+impl Shape {
+    pub(super) const fn of<O: Operation>() -> Self {
+        Self {
+            name: O::NAME,
+            title: O::TITLE,
+            kind: O::KIND,
+            module: O::MODULE,
+            permission: O::PERMISSION,
+            idempotency: O::IDEMPOTENCY,
+            shown_once: O::SHOWN_ONCE,
+            long: O::LONG,
+            preview: O::PREVIEW,
+            held_space_by_default: O::HELD_SPACE_BY_DEFAULT,
+            spans_workspaces: O::SPANS_WORKSPACES,
+            home_workspace_by_default: O::HOME_WORKSPACE_BY_DEFAULT,
+            across_workspaces: O::ACROSS_WORKSPACES,
+            own_transaction: O::OWN_TRANSACTION,
+            guard_kind: O::GUARD_KIND,
+            left_out: O::LEFT_OUT,
+            resolve_refs: resolve_refs_of::<O>,
+            decode: decode_of::<O>,
+            runs_long: runs_long_of::<O>,
+            run: run_of::<O>,
+        }
+    }
+}
+
+/// The one `Shape` of each operation, for the registry's entry to point at.
+pub(super) trait Shaped {
+    const SHAPE: &'static Shape;
+}
+
+impl<O: Operation> Shaped for O {
+    const SHAPE: &'static Shape = &Shape::of::<O>();
+}
+
+fn resolve_refs_of<'a, O: Operation>(
+    state: &'a AppState,
+    caller: &'a Caller,
+    workspace: Option<Uuid>,
+    input: &'a mut Value,
+) -> BoxFuture<'a, Result<(), OpError>> {
+    Box::pin(O::resolve_refs(state, caller, workspace, input))
+}
+
+fn decode_of<O: Operation>(input: Value) -> Result<Decoded, OpError> {
+    let decoded = serde_path_to_error::deserialize::<_, O::Input>(input)
+        .map_err(|error| decode_error(&error))?;
+    let canonical = serde_json::to_value(&decoded).map_err(|_| OpError::Unavailable)?;
+    let target = decoded.target();
+    Ok(Decoded {
+        input: Box::new(decoded),
+        canonical,
+        target,
+    })
+}
+
+fn runs_long_of<O: Operation>(input: &AnyInput) -> bool {
+    input.downcast_ref::<O::Input>().is_some_and(O::runs_long)
+}
+
+fn run_of<'a, O: Operation>(
+    call: &'a mut OpCall<'_>,
+    input: Box<AnyInput>,
+) -> BoxFuture<'a, Result<Value, OpError>> {
+    Box::pin(async move {
+        // The input is the one `decode_of::<O>` made, so this never misses.
+        let input = *input
+            .downcast::<O::Input>()
+            .map_err(|_| OpError::Unavailable)?;
+        let output = O::run(call, input).await?;
+        // As the envelope always wrote it: an output that can't be written
+        // as JSON answers null.
+        Ok(serde_json::to_value(&output).unwrap_or(Value::Null))
+    })
+}
+
+/// The pipeline for one operation, by its shape.
+pub(super) async fn run(
+    op: &'static Shape,
     state: &AppState,
     request: DispatchRequest,
     input: Value,
 ) -> Answer {
-    match pipeline::<O>(state, request, input).await {
+    match pipeline(op, state, request, input).await {
         Ok(answer) => answer,
         Err(error) => Answer::error(&error),
     }
@@ -381,10 +514,11 @@ pub(super) async fn run<O: Operation>(
 
 /// The request id a write is held to: the caller's, checked. A write
 /// without one is refused or runs once, as its edge says (R52).
-fn request_id_for<O: Operation>(
+fn request_id_for(
+    op: &Shape,
     request: &DispatchRequest,
 ) -> Result<Option<IdempotencyKey>, OpError> {
-    if O::IDEMPOTENCY == Idempotency::None || !O::KIND.writes() {
+    if op.idempotency == Idempotency::None || !op.kind.writes() {
         return Ok(None);
     }
     if let Some(given) = request.request_id.as_deref() {
@@ -422,22 +556,23 @@ fn decode_error(error: &serde_path_to_error::Error<serde_json::Error>) -> OpErro
 }
 
 /// Where a call acts, located, once the module gate and access let the
-/// caller run `O` there. A call that can't name its workspace gets the one
+/// caller run `op` there. A call that can't name its workspace gets the one
 /// the caller reaches, when there is one; a spanning read that names none
 /// lists across every one (`spans`); any other call from a caller who reaches
 /// several acts in the one they have on screen (`on_screen`), when they
 /// reach it.
-async fn admit<O: Operation>(
+async fn admit(
+    op: &'static Shape,
     state: &AppState,
     caller: &Caller,
     workspace: &mut Option<Uuid>,
     on_screen: Option<&str>,
     target: &Target,
 ) -> Result<Admitted, OpError> {
-    let writes = O::KIND.writes();
+    let writes = op.kind.writes();
     let mut connection = crate::db::scoped_tx(&state.pool)
         .await
-        .map_err(|error| OpError::logged(O::NAME, &error.into()))?;
+        .map_err(|error| OpError::logged(op.name, &error.into()))?;
     // A call that can't name its workspace needs none named when the
     // caller reaches only one.
     let mut spans = false;
@@ -446,11 +581,11 @@ async fn admit<O: Operation>(
         match reach.as_slice() {
             [only] => *workspace = Some(*only),
             [] => {}
-            _ if O::SPANS_WORKSPACES && !writes => spans = true,
+            _ if op.spans_workspaces && !writes => spans = true,
             several => {
                 // A credential's own workspace first: the hint only settles
                 // what would otherwise be asked.
-                let home = home_workspace::<O>(&mut connection, caller, several).await?;
+                let home = home_workspace(op, &mut connection, caller, several).await?;
                 let here = match (home, on_screen) {
                     (Some(home), _) => Some(home),
                     (None, Some(named)) => target::workspace_named(&mut connection, named)
@@ -481,8 +616,8 @@ async fn admit<O: Operation>(
             crate::access::Target::Account,
         )
         .await
-        .map_err(|error| OpError::logged(O::NAME, &error))?
-        .map_err(|denied| denied_error::<O>(denied, caller, &located))?;
+        .map_err(|error| OpError::logged(op.name, &error))?
+        .map_err(|denied| denied_error(op, denied, caller, &located))?;
         return Ok(Admitted {
             located,
             paused: false,
@@ -495,14 +630,14 @@ async fn admit<O: Operation>(
         match target::locate(&mut connection, target, caller.account_id, *workspace).await {
             Ok(located) => (located, false),
             Err(error) => (
-                by_share::<O>(&mut connection, caller, target, *workspace)
+                by_share(op, &mut connection, caller, target, *workspace)
                     .await?
                     .ok_or(error)?,
                 true,
             ),
         };
-    let module = module_here::<O>(&mut connection, caller, &located).await?;
-    let need = crate::access::Need::maybe(O::PERMISSION)
+    let module = module_here(op, &mut connection, caller, &located).await?;
+    let need = crate::access::Need::maybe(op.permission)
         .writing(writes)
         .in_module(module);
     let checked = if shared {
@@ -515,12 +650,12 @@ async fn admit<O: Operation>(
             access_target(target, &located),
         )
         .await
-        .map_err(|error| OpError::logged(O::NAME, &error))?
+        .map_err(|error| OpError::logged(op.name, &error))?
         .map(|_| ())
     };
     let checked = match checked {
         Err(_)
-            if by_share::<O>(&mut connection, caller, target, *workspace)
+            if by_share(op, &mut connection, caller, target, *workspace)
                 .await?
                 .is_some() =>
         {
@@ -535,23 +670,23 @@ async fn admit<O: Operation>(
             && let Some(refused) =
                 crate::direct_rules::why_direct_closed(&mut connection, direct, caller.account_id)
                     .await
-                    .map_err(|error| OpError::logged(O::NAME, &error))?
+                    .map_err(|error| OpError::logged(op.name, &error))?
         {
             return Err(refused.into());
         }
-        return Err(denied_error::<O>(denied, caller, &located));
+        return Err(denied_error(op, denied, caller, &located));
     }
     // H1.24: a suspended workspace, or one being deleted, refuses every
     // call but the ones that still work then (keeping it).
-    crate::workspace::lifecycle::ensure_open(&mut connection, located.workspace_id, O::NAME)
+    crate::workspace::lifecycle::ensure_open(&mut connection, located.workspace_id, op.name)
         .await?;
     // A2.10: a paused account's changes do nothing (the caller answers ok,
     // saying so).
     let paused = writes
-        && !runs_while_paused(O::NAME)
+        && !runs_while_paused(op.name)
         && crate::statuses::is_paused(&mut connection, caller.account_id, located.workspace_id)
             .await
-            .map_err(|error| OpError::logged(O::NAME, &error))?;
+            .map_err(|error| OpError::logged(op.name, &error))?;
     drop(connection);
     Ok(Admitted {
         located,
@@ -568,16 +703,17 @@ struct Admitted {
     spans: bool,
 }
 
-/// Whether `caller` may run `O` on `target`, by the checks a call makes,
+/// Whether `caller` may run `op` on `target`, by the checks a call makes,
 /// without running it: for a control shown unavailable with the reason.
-pub(super) async fn check<O: Operation>(
+pub(super) async fn check(
+    op: &'static Shape,
     state: &AppState,
     caller: &Caller,
     workspace: Option<Uuid>,
     target: &Target,
 ) -> Result<(), OpError> {
     let mut workspace = workspace;
-    admit::<O>(state, caller, &mut workspace, None, target)
+    admit(op, state, caller, &mut workspace, None, target)
         .await
         .map(|_| ())
 }
@@ -597,46 +733,50 @@ pub async fn may_run(
     check(state, caller, workspace, target).await
 }
 
-async fn pipeline<O: Operation>(
+async fn pipeline(
+    op: &'static Shape,
     state: &AppState,
     mut request: DispatchRequest,
     input: Value,
 ) -> Result<Answer, OpError> {
-    if request.preview && !O::PREVIEW {
+    if request.preview && !op.preview {
         return Err(OpError::Invalid {
             field: "preview".into(),
-            message: format!("{} has no preview.", O::NAME).into(),
+            message: format!("{} has no preview.", op.name).into(),
         });
     }
-    if let Some(sent) = O::LEFT_OUT
+    if let Some(sent) = op
+        .left_out
         .iter()
         .find(|name| input.get(**name).is_some_and(|value| !value.is_null()))
     {
         return Err(OpError::Invalid {
             field: (*sent).into(),
-            message: format!("{} doesn't take `{sent}`.", O::NAME).into(),
+            message: format!("{} doesn't take `{sent}`.", op.name).into(),
         });
     }
     let mut input = space_keys_to_ids(state, &request, input).await?;
-    O::resolve_refs(state, &request.caller, request.workspace, &mut input).await?;
-    let decoded = serde_path_to_error::deserialize::<_, O::Input>(input)
-        .map_err(|error| decode_error(&error))?;
-    // The input as the operation reads it: what the request id is held to.
-    let canonical = serde_json::to_value(&decoded).map_err(|_| OpError::Unavailable)?;
-    let target = match decoded.target() {
-        Target::Workspace(None) if O::HELD_SPACE_BY_DEFAULT => request
+    (op.resolve_refs)(state, &request.caller, request.workspace, &mut input).await?;
+    let Decoded {
+        input: decoded,
+        canonical,
+        target,
+    } = (op.decode)(input)?;
+    let target = match target {
+        Target::Workspace(None) if op.held_space_by_default => request
             .caller
             .confined_space
             .map_or(Target::Workspace(None), Target::Space),
         target => target,
     };
-    let writes = O::KIND.writes();
+    let writes = op.kind.writes();
 
     let Admitted {
         located,
         paused,
         spans,
-    } = admit::<O>(
+    } = admit(
+        op,
         state,
         &request.caller,
         &mut request.workspace,
@@ -670,21 +810,21 @@ async fn pipeline<O: Operation>(
             .await?;
     }
 
-    let key = request_id_for::<O>(&request)?;
+    let key = request_id_for(op, &request)?;
     // K2.21: checked, then kept and run by a job; the job dispatches it
     // again (checked again) as the same caller.
-    if request.defer_long && O::LONG && !request.preview && !spans && O::runs_long(&decoded) {
+    if request.defer_long && op.long && !request.preview && !spans && (op.runs_long)(&*decoded) {
         // What the call would be refused for (a thing in another
         // workspace, a bad field) is answered now, not by the job: an
         // operation that previews is previewed first, and only a clean
         // preview is kept to run.
-        if O::PREVIEW {
+        if op.preview {
             let checked = DispatchRequest {
                 preview: true,
                 defer_long: false,
                 ..request.clone()
             };
-            let preview = Box::pin(pipeline::<O>(state, checked, canonical.clone())).await?;
+            let preview = Box::pin(pipeline(op, state, checked, canonical.clone())).await?;
             if preview.outcome() != "ok" {
                 return Ok(preview);
             }
@@ -692,7 +832,7 @@ async fn pipeline<O: Operation>(
         return super::long::start(
             state,
             &request,
-            O::NAME,
+            op.name,
             &located,
             &canonical,
             key.as_ref().map(IdempotencyKey::as_str),
@@ -712,8 +852,8 @@ async fn pipeline<O: Operation>(
             .as_ref()
             .map(|key| key.as_str().to_owned())
             .or(request.request_id),
-        op: O::NAME,
-        across_workspaces: O::ACROSS_WORKSPACES,
+        op: op.name,
+        across_workspaces: op.across_workspaces,
         preview: request.preview,
     };
 
@@ -757,9 +897,9 @@ async fn pipeline<O: Operation>(
     }
     let keyed = key
         .as_ref()
-        .filter(|_| O::IDEMPOTENCY == Idempotency::Dispatcher)
+        .filter(|_| op.idempotency == Idempotency::Dispatcher)
         .map(|key| {
-            let scope = format!("op.{}.{}", O::NAME, target.scope_id(&located).simple());
+            let scope = format!("op.{}.{}", op.name, target.scope_id(&located).simple());
             RequestHash::for_value(&canonical)
                 .map(|hash| (key, scope, hash))
                 .map_err(|_| OpError::Unavailable)
@@ -797,10 +937,10 @@ async fn pipeline<O: Operation>(
             state,
             &ctx.caller,
             &located,
-            O::NAME,
+            op.name,
             {
                 let (kind, id) = target.audit(&located);
-                (O::GUARD_KIND.unwrap_or(kind), id)
+                (op.guard_kind.unwrap_or(kind), id)
             },
             &canonical,
             ctx.request_id.as_deref(),
@@ -845,7 +985,7 @@ async fn pipeline<O: Operation>(
     // network call the command makes. A call that stops between the
     // command's commit and its answer leaves the id unanswered: retries wait,
     // then are refused, and never run the command a second time.
-    let apart = O::OWN_TRANSACTION && !request.preview;
+    let apart = op.own_transaction && !request.preview;
     // The reviewer's hold a command apart used, to give back if it fails.
     let mut used_hold = None;
     if let Some((key, scope, hash)) = keyed.as_ref() {
@@ -859,7 +999,7 @@ async fn pipeline<O: Operation>(
                 IdempotencyOutcome::Replay(replayed) => {
                     tx.commit()
                         .await
-                        .map_err(|error| OpError::logged(O::NAME, &error.into()))?;
+                        .map_err(|error| OpError::logged(op.name, &error.into()))?;
                     return Ok(replay(replayed));
                 }
             }
@@ -869,7 +1009,7 @@ async fn pipeline<O: Operation>(
             }
             tx.commit()
                 .await
-                .map_err(|error| OpError::logged(O::NAME, &error.into()))?;
+                .map_err(|error| OpError::logged(op.name, &error.into()))?;
         } else {
             let tx = call.tx().await?;
             match idempotency::reserve(tx, ctx.caller.account_id, scope, key, hash).await? {
@@ -878,7 +1018,7 @@ async fn pipeline<O: Operation>(
                     if let Some(tx) = call.tx.take() {
                         tx.commit()
                             .await
-                            .map_err(|error| OpError::logged(O::NAME, &error.into()))?;
+                            .map_err(|error| OpError::logged(op.name, &error.into()))?;
                     }
                     return Ok(replay(replayed));
                 }
@@ -893,7 +1033,7 @@ async fn pipeline<O: Operation>(
             used_hold = Some(hold);
             tx.commit()
                 .await
-                .map_err(|error| OpError::logged(O::NAME, &error.into()))?;
+                .map_err(|error| OpError::logged(op.name, &error.into()))?;
         } else {
             let tx = call.tx().await?;
             crate::guards::use_hold(tx, hold, ctx.request_id.as_deref()).await?;
@@ -901,7 +1041,7 @@ async fn pipeline<O: Operation>(
     }
     let output = match crate::policy::within_agent_limits(
         ctx.caller.limits.clone(),
-        O::run(&mut call, decoded),
+        (op.run)(&mut call, decoded),
     )
     .await
     {
@@ -922,7 +1062,7 @@ async fn pipeline<O: Operation>(
                     if let Some(hold) = used_hold {
                         crate::guards::give_back_hold(&mut tx, hold)
                             .await
-                            .map_err(|given| OpError::logged(O::NAME, &given))?;
+                            .map_err(|given| OpError::logged(op.name, &given))?;
                     }
                 } else if let Some(reservation) = reservation.as_ref() {
                     // A command that failed may have committed first, so its
@@ -935,7 +1075,7 @@ async fn pipeline<O: Operation>(
                 }
                 tx.commit()
                     .await
-                    .map_err(|released| OpError::logged(O::NAME, &released.into()))?;
+                    .map_err(|released| OpError::logged(op.name, &released.into()))?;
             }
             return Err(error);
         }
@@ -948,7 +1088,7 @@ async fn pipeline<O: Operation>(
         // A write without a request id ran once; a retry would run again.
         // A command that keeps its own idempotency is retry-safe only when
         // it says it deduplicated this call.
-        replay_safe: writes.then_some(match O::IDEMPOTENCY {
+        replay_safe: writes.then_some(match op.idempotency {
             Idempotency::Dispatcher => ctx.request_id.is_some(),
             Idempotency::Command | Idempotency::None => call.keyed,
         }),
@@ -979,10 +1119,10 @@ async fn pipeline<O: Operation>(
             audit_row(tx, &ctx, kind, id, metadata).await?;
         }
         if let Some(reservation) = reservation.as_ref() {
-            let (stored, unlisted) = kept_for_a_retry(&answer.body, O::SHOWN_ONCE);
+            let (stored, unlisted) = kept_for_a_retry(&answer.body, op.shown_once);
             for field in unlisted {
                 tracing::error!(
-                    operation = O::NAME,
+                    operation = op.name,
                     field,
                     "an answer held a field that reads as a secret and SHOWN_ONCE doesn't list; \
                      it was kept out of the stored answer"
@@ -994,7 +1134,7 @@ async fn pipeline<O: Operation>(
     if let Some(tx) = call.tx.take() {
         tx.commit()
             .await
-            .map_err(|error| OpError::logged(O::NAME, &error.into()))?;
+            .map_err(|error| OpError::logged(op.name, &error.into()))?;
     }
     if call.start_queued_runs {
         crate::scheduler::kick(state.clone());
@@ -1054,14 +1194,15 @@ fn runs_while_paused(name: &str) -> bool {
 
 /// The workspace the caller's credential was made in, among `reach`, for
 /// an operation that defaults to it.
-async fn home_workspace<O: Operation>(
+async fn home_workspace(
+    op: &Shape,
     connection: &mut sqlx::PgConnection,
     caller: &Caller,
     reach: &[Uuid],
 ) -> Result<Option<Uuid>, OpError> {
     let Some(credential) = caller
         .credential_id
-        .filter(|_| O::HOME_WORKSPACE_BY_DEFAULT)
+        .filter(|_| op.home_workspace_by_default)
     else {
         return Ok(None);
     };
@@ -1075,7 +1216,7 @@ async fn home_workspace<O: Operation>(
     .bind(reach)
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| OpError::logged(O::NAME, &error.into()))
+    .map_err(|error| OpError::logged(op.name, &error.into()))
 }
 
 /// A caller reaching several workspaces, calling an operation whose target
@@ -1104,7 +1245,8 @@ async fn name_the_workspace(connection: &mut sqlx::PgConnection, reach: &[Uuid])
 /// project), as the older tools decide, and that an operation another
 /// module also serves (`ModuleFilter::AlsoServes`, such as forms' links
 /// under Collections) is held to that module where its own is off.
-async fn module_here<O: Operation>(
+async fn module_here(
+    op: &Shape,
     connection: &mut sqlx::PgConnection,
     caller: &Caller,
     located: &target::Located,
@@ -1114,19 +1256,19 @@ async fn module_here<O: Operation>(
     // home module while its own module is on for the workspace.
     if located.direct.is_none()
         && let Some(space) = located.space_id
-        && let Some(home) = registry.home_of(O::NAME)
+        && let Some(home) = registry.home_of(op.name)
         && crate::spaces::workspace::find(connection, located.workspace_id)
             .await
-            .map_err(|error| OpError::logged(O::NAME, &error))?
+            .map_err(|error| OpError::logged(op.name, &error))?
             == Some(space)
         && crate::modules::state::for_member(connection, located.workspace_id, caller.account_id)
             .await
-            .map_err(|error| OpError::logged(O::NAME, &error))?
-            .contains(O::MODULE)
+            .map_err(|error| OpError::logged(op.name, &error))?
+            .contains(op.module)
     {
         return Ok(home);
     }
-    if located.direct.is_none() && registry.also_serving(O::NAME).next().is_some() {
+    if located.direct.is_none() && registry.also_serving(op.name).next().is_some() {
         let modules = match located.space_id {
             Some(space) => {
                 crate::modules::state::for_project(connection, space, caller.account_id).await
@@ -1139,25 +1281,25 @@ async fn module_here<O: Operation>(
             .await
             .map(Some),
         }
-        .map_err(|error| OpError::logged(O::NAME, &error))?;
+        .map_err(|error| OpError::logged(op.name, &error))?;
         if let Some(modules) = modules
-            && !modules.contains(O::MODULE)
+            && !modules.contains(op.module)
             && let Some(also) = registry
-                .also_serving(O::NAME)
+                .also_serving(op.name)
                 .find(|also| modules.contains(also))
         {
             return Ok(also);
         }
     }
     if located.space_id.is_none() && located.direct.is_none() {
-        return Ok(O::MODULE);
+        return Ok(op.module);
     }
-    if !registry.governs_conversations(O::MODULE) {
-        return Ok(O::MODULE);
+    if !registry.governs_conversations(op.module) {
+        return Ok(op.module);
     }
     Ok(registry
         .conversation_module(located.direct.is_some())
-        .unwrap_or(O::MODULE))
+        .unwrap_or(op.module))
 }
 
 /// What `access` is asked about for a located target.
@@ -1172,8 +1314,9 @@ fn access_target(target: &Target, located: &target::Located) -> crate::access::T
 
 /// `access`'s refusal in the words the operation layer uses.
 /// Where a page shared with the caller on its own is, when its share lets
-/// them run `O` and their credential allows it; `None` otherwise.
-async fn by_share<O: Operation>(
+/// them run `op` and their credential allows it; `None` otherwise.
+async fn by_share(
+    op: &Shape,
     connection: &mut sqlx::PgConnection,
     caller: &Caller,
     target: &Target,
@@ -1187,8 +1330,8 @@ async fn by_share<O: Operation>(
     }
     let level = crate::access::sharing::level_for(connection, caller.account_id, kind, *id)
         .await
-        .map_err(|error| OpError::logged(O::NAME, &error))?;
-    if !level.is_some_and(|level| level.admits(O::NAME)) {
+        .map_err(|error| OpError::logged(op.name, &error))?;
+    if !level.is_some_and(|level| level.admits(op.name)) {
         return Ok(None);
     }
     // An agent held to its requester (K1.25) opens a shared page for them
@@ -1196,19 +1339,19 @@ async fn by_share<O: Operation>(
     // that admits it, or, for a read, a page they can see anyway.
     if let Some(requester) = crate::replies::asker::read_bound(connection, caller.account_id)
         .await
-        .map_err(|error| OpError::logged(O::NAME, &error))?
+        .map_err(|error| OpError::logged(op.name, &error))?
     {
         let theirs = crate::access::sharing::level_for(connection, requester, kind, *id)
             .await
-            .map_err(|error| OpError::logged(O::NAME, &error))?;
+            .map_err(|error| OpError::logged(op.name, &error))?;
         let sees = sqlx::query_scalar::<_, bool>("SELECT page_visible_to($1, $2)")
             .bind(id)
             .bind(requester)
             .fetch_one(&mut *connection)
             .await
-            .map_err(|error| OpError::logged(O::NAME, &error.into()))?;
-        let read_they_could = sees && !O::KIND.writes();
-        if !read_they_could && !theirs.is_some_and(|level| level.admits(O::NAME)) {
+            .map_err(|error| OpError::logged(op.name, &error.into()))?;
+        let read_they_could = sees && !op.kind.writes();
+        if !read_they_could && !theirs.is_some_and(|level| level.admits(op.name)) {
             return Ok(None);
         }
     }
@@ -1216,11 +1359,11 @@ async fn by_share<O: Operation>(
     let credential = crate::access::check(
         connection,
         caller,
-        crate::access::Need::SEE.writing(O::KIND.writes()),
+        crate::access::Need::SEE.writing(op.kind.writes()),
         crate::access::Target::Account,
     )
     .await
-    .map_err(|error| OpError::logged(O::NAME, &error))?;
+    .map_err(|error| OpError::logged(op.name, &error))?;
     if credential.is_err() {
         return Ok(None);
     }
@@ -1228,7 +1371,7 @@ async fn by_share<O: Operation>(
     // one space, an app's limits, a run's own space).
     if !crate::access::sharing::credential_reaches(connection, caller, *id)
         .await
-        .map_err(|error| OpError::logged(O::NAME, &error))?
+        .map_err(|error| OpError::logged(op.name, &error))?
     {
         return Ok(None);
     }
@@ -1242,7 +1385,7 @@ async fn by_share<O: Operation>(
     .bind(id)
     .fetch_optional(&mut *connection)
     .await
-    .map_err(|error| OpError::logged(O::NAME, &error.into()))?;
+    .map_err(|error| OpError::logged(op.name, &error.into()))?;
     Ok(place
         .filter(|(workspace, _)| named.is_none_or(|named| named == *workspace))
         .map(|(workspace_id, space_id)| target::Located {
@@ -1252,7 +1395,8 @@ async fn by_share<O: Operation>(
         }))
 }
 
-fn denied_error<O: Operation>(
+fn denied_error(
+    op: &Shape,
     denied: crate::access::Denied,
     caller: &Caller,
     located: &target::Located,
@@ -1294,7 +1438,7 @@ fn denied_error<O: Operation>(
                 reason: DenyReason::Role { permission },
                 message: format!(
                     "{} needs \"{}\" here, which your role doesn't give you{}. Ask a workspace owner or admin.",
-                    O::TITLE,
+                    op.title,
                     permission.info().label,
                     if caller.limits.is_some() {
                         " through this app"
