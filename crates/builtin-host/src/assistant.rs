@@ -19,12 +19,11 @@ use uuid::Uuid;
 /// The MCP tools the assistant works with. It is shared by everyone who
 /// can ask it, so it reads conversations only as far as the one asking
 /// could (the server bounds them), and leaves out reads that reach past
-/// that: search across messages, decisions from any conversation, its own
+/// that: search across messages, decisions from any conversation, space
+/// overviews and lists (guide pages, spaces the asker isn't in), its own
 /// queue and runs (other people's requests) and files.
 pub const TOOLS: &[&str] = &[
     "people_search",
-    "space_list",
-    "space_overview_get",
     "conversation_list",
     "conversation_get",
     "task_list",
