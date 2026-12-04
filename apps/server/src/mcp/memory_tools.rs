@@ -1321,11 +1321,25 @@ async fn readable_page(
         .bind(requester)
         .fetch_all(&mut *connection)
         .await?;
+        connection.commit().await?;
         if !theirs.contains(&page.id) {
-            return Ok(None);
+            // Shared with them on its own: the page as it is now and
+            // nothing from around it, as for anyone it's shared with.
+            let Some(level) =
+                crate::access::sharing::page_level(&state.pool, requester, page_id).await?
+            else {
+                return Ok(None);
+            };
+            page.revisions.clear();
+            page.ancestors.clear();
+            page.children.clear();
+            page.updated_by = None;
+            page.shared_level = Some(page.shared_level.map_or(level, |own| own.min(level)));
+            return Ok(Some(page));
         }
         page.ancestors.retain(|crumb| theirs.contains(&crumb.id));
         page.children.retain(|crumb| theirs.contains(&crumb.id));
+        return Ok(Some(page));
     }
     connection.commit().await?;
     Ok(Some(page))

@@ -521,7 +521,14 @@ async fn thing(
             .fetch_optional(&mut *connection)
             .await
             .map_err(|error| OpError::logged("locate", &error.into()))?;
-        if theirs.is_none() {
+        // Or it is shared with them on its own; what they may do with it
+        // is still bounded by their own standing.
+        let shared = theirs.is_none()
+            && crate::access::sharing::level_for(&mut *connection, requester, kind, id)
+                .await
+                .map_err(|error| OpError::logged("locate", &error))?
+                .is_some();
+        if theirs.is_none() && !shared {
             return Err(OpError::not_found(what_of(kind)));
         }
     }
