@@ -377,7 +377,7 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{access}");
-    let read = |asker: Uuid, page: String| {
+    let call = |asker: Uuid, name: &'static str, input: Value| {
         let state = world.state.clone();
         let mut caller = caller.clone();
         caller.requested_by = Some(asker);
@@ -401,17 +401,13 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
             };
             super::support::as_member(
                 account,
-                agent_workspace_server::ops::dispatch(
-                    &state,
-                    request,
-                    "page_get",
-                    json!({"pageId": page}),
-                ),
+                agent_workspace_server::ops::dispatch(&state, request, name, input),
             )
             .await
             .body
         }
     };
+    let read = |asker: Uuid, page: String| call(asker, "page_get", json!({"pageId": page}));
     let inside = |answer: &Value| {
         answer["value"]["pagesInside"]
             .as_array()
@@ -456,5 +452,21 @@ async fn a_task_is_drafted_from_words_on_the_workspace_model_and_nothing_is_made
         !through_share.to_string().contains("Handbook"),
         "{through_share}"
     );
+
+    // Nor does a task list reach into a space the viewer has left.
+    let (status, task) = op(
+        app,
+        &world,
+        owner,
+        "task_create",
+        json!({"projectId": work, "title": "Quarterly numbers"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{task}");
+    let listed = |answer: &Value| answer.to_string().contains("Quarterly numbers");
+    let for_owner = call(owner.actor, "task_list", json!({"projectId": work})).await;
+    assert!(listed(&for_owner), "{for_owner}");
+    let for_vera = call(vera.actor, "task_list", json!({"projectId": work})).await;
+    assert!(!listed(&for_vera), "{for_vera}");
     world.finish().await;
 }
