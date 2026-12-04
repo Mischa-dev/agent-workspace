@@ -66,12 +66,12 @@ pub(crate) const RULES: &[Rule] = &[
     },
     Rule {
         id: "agent_runs_sql",
-        agents_rule: "rule 3, \"Runs are read and written through runs.rs\"",
+        agents_rule: "rule 3, \"Runs are read and written through the run service\"",
         count: agent_runs_sql,
     },
     Rule {
         id: "active_run_states_literal",
-        agents_rule: "rule 3, \"Runs are read and written through runs.rs\"",
+        agents_rule: "rule 3, \"Runs are read and written through the run service\"",
         count: active_run_states_literal,
     },
     Rule {

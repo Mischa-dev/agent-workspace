@@ -138,6 +138,30 @@ pub fn builtin_run_and_worker_join(run_id: &str) -> String {
     )
 }
 
+/// The built-in host's rows for its runs, to select from under `alias`.
+/// A query elsewhere reads of one: `id`, `project_id`, `conversation_id`,
+/// `repository_id`, `repository_workspace_id`, `state`, `created_at`, and
+/// who asked for it (`requesting_actor_id`) or sponsored it
+/// (`sponsoring_actor_id`).
+pub fn builtin_runs(alias: &str) -> String {
+    format!("agent_runs {alias}")
+}
+
+/// Brings the built-in row of the run `run` (a column or a parameter) in
+/// the space `project` beside the caller's rows, under `alias`.
+pub fn builtin_run_join(alias: &str, project: &str, run: &str) -> String {
+    format!("JOIN agent_runs {alias} ON {alias}.project_id = {project} AND {alias}.id = {run}")
+}
+
+/// Brings each built-in run done in the repository workspace `workspace`
+/// (a column) of the space `project`, under `alias`.
+pub fn builtin_runs_in_workspace_join(alias: &str, project: &str, workspace: &str) -> String {
+    format!(
+        "JOIN agent_runs {alias} ON {alias}.project_id = {project} \
+         AND {alias}.repository_workspace_id = {workspace}"
+    )
+}
+
 /// A thread's run card: the newest built-in run in conversation `$1` that
 /// is active (`active`) or finished, with its branch and pull request, as
 /// `conversations::RunRow` reads it.

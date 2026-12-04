@@ -119,9 +119,13 @@ pub(crate) async fn builtin_run_started(pool: &sqlx::PgPool, run_id: uuid::Uuid)
         let mut transaction = agent_workspace_server::db::scoped_tx(pool)
             .await
             .expect("transaction");
-        agent_workspace_server::scheduler::issue_start(&mut transaction, run_id, "test")
-            .await
-            .expect("start");
+        agent_workspace_server::hosts::builtin::admission::issue_start(
+            &mut transaction,
+            run_id,
+            "test",
+        )
+        .await
+        .expect("start");
         transaction.commit().await.expect("commit");
     })
     .await;

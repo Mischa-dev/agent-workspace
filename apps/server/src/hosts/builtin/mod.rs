@@ -16,6 +16,7 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 pub mod accounts;
+pub mod admission;
 pub mod assistant;
 pub mod capacity;
 pub mod custom;
@@ -30,6 +31,7 @@ pub mod report;
 pub mod repositories;
 pub mod requests;
 pub mod transport;
+pub mod turns;
 pub mod worktrees;
 
 /// The registry of harness processes the embedded built-in host runs. The
@@ -71,7 +73,7 @@ pub(crate) struct NewRun<'a> {
     pub prompt_message_id: Option<Uuid>,
     pub authorization: Value,
     pub config: &'a RunConfig,
-    /// A person's app or script is in the call (`scheduler::requester_refusal`).
+    /// A person's app or script is in the call (`admission::requester_refusal`).
     pub made_through_app: bool,
 }
 

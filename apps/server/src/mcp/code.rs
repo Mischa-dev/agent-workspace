@@ -397,7 +397,7 @@ pub(crate) async fn repository_list(
                 "You can't see this project's repositories.",
             ));
         }
-        let rows = sqlx::query_as::<_, RepositoryRow>(
+        let rows = sqlx::query_as::<_, RepositoryRow>(&format!(
             r#"
             SELECT repository.id, repository.project_id, project.project_key,
                    project.name AS project,
@@ -416,7 +416,7 @@ pub(crate) async fn repository_list(
                       AND pr.repository_id = repository.id
                       AND pr.state = 'open'
                       AND pull_request_visible_to(pr.id, $2)) AS open_pull_requests,
-                   (SELECT count(*) FROM agent_runs run
+                   (SELECT count(*) FROM {run}
                     WHERE run.project_id = repository.project_id
                       AND run.repository_id = repository.id
                       AND run.state = ANY($4)
@@ -442,7 +442,8 @@ pub(crate) async fn repository_list(
                      lower(repository.owner), lower(repository.name), repository.id
             LIMIT $5
             "#,
-        )
+            run = crate::runs::sql::builtin_runs("run"),
+        ))
         .bind(&allowed)
         .bind(principal.actor_id)
         .bind(arguments.include_archived.unwrap_or(false))
@@ -569,25 +570,35 @@ struct PullRequestRow {
     total: i64,
 }
 
+/// The built-in runs done in the workspace a pull request's `link` row
+/// names, as `run`.
+fn workspace_runs_join() -> String {
+    crate::runs::sql::builtin_runs_in_workspace_join(
+        "run",
+        "link.project_id",
+        "link.repository_workspace_id",
+    )
+}
+
 /// $1 projects, $2 caller, $3 caller's GitHub login, $4 state ('all' for
 /// any), $5 checks state, $6 review state, $7 repository, $8 pull requests
 /// (for a task), $9 needsMe, $10 limit, $11 offset.
 fn pull_requests_sql() -> String {
+    let workspace_runs = workspace_runs_join();
+    let request_run =
+        crate::runs::sql::builtin_run_join("run", "request.project_id", "request.agent_run_id");
     format!(
         r#"
         WITH mine AS (
             SELECT link.github_pull_request_id AS id
             FROM github_pull_request_workspace_links link
-            JOIN agent_runs run
-              ON run.project_id = link.project_id
-             AND run.repository_workspace_id = link.repository_workspace_id
+            {workspace_runs}
             WHERE link.project_id = ANY($1)
               AND $2 IN (run.requesting_actor_id, run.sponsoring_actor_id)
             UNION
             SELECT request.github_pull_request_id
             FROM github_pull_request_requests request
-            JOIN agent_runs run
-              ON run.project_id = request.project_id AND run.id = request.agent_run_id
+            {request_run}
             WHERE request.project_id = ANY($1) AND request.github_pull_request_id IS NOT NULL
               AND $2 IN (request.requesting_actor_id, run.requesting_actor_id,
                          run.sponsoring_actor_id)
@@ -686,7 +697,7 @@ async fn task_pull_requests(
     task_id: Uuid,
     reach: &[Uuid],
 ) -> Result<Vec<Uuid>, AppError> {
-    Ok(sqlx::query_scalar::<_, Uuid>(
+    Ok(sqlx::query_scalar::<_, Uuid>(&format!(
         r#"
         WITH RECURSIVE tasks(id) AS (
             SELECT $1::uuid
@@ -704,14 +715,18 @@ async fn task_pull_requests(
         UNION
         SELECT link.github_pull_request_id
         FROM work_item_worker_invocations invocation
-        JOIN agent_runs run
-          ON run.project_id = invocation.project_id AND run.id = invocation.agent_run_id
+        {run_join}
         JOIN github_pull_request_workspace_links link
           ON link.project_id = run.project_id
          AND link.repository_workspace_id = run.repository_workspace_id
         WHERE invocation.work_item_id IN (SELECT id FROM reachable)
         "#,
-    )
+        run_join = crate::runs::sql::builtin_run_join(
+            "run",
+            "invocation.project_id",
+            "invocation.agent_run_id"
+        ),
+    ))
     .bind(task_id)
     .bind(reach)
     .fetch_all(crate::db::scoped(&state.pool))
@@ -1015,7 +1030,7 @@ async fn page_details(
         return Ok(PageDetails::default());
     }
     let checks = check_summaries(state, ids).await?;
-    let task_rows = sqlx::query_as::<_, TaskLinkRow>(
+    let task_rows = sqlx::query_as::<_, TaskLinkRow>(&format!(
         r#"
         SELECT DISTINCT ON (linked.pull_request_id, item.id)
                linked.pull_request_id, item.id, item.project_id,
@@ -1028,9 +1043,7 @@ async fn page_details(
             UNION
             SELECT link.github_pull_request_id, invocation.work_item_id
             FROM github_pull_request_workspace_links link
-            JOIN agent_runs run
-              ON run.project_id = link.project_id
-             AND run.repository_workspace_id = link.repository_workspace_id
+            {workspace_runs}
             JOIN work_item_worker_invocations invocation
               ON invocation.project_id = run.project_id AND invocation.agent_run_id = run.id
             WHERE link.github_pull_request_id = ANY($1)
@@ -1042,7 +1055,8 @@ async fn page_details(
         WHERE item.archived_at IS NULL
         ORDER BY linked.pull_request_id, item.id
         "#,
-    )
+        workspace_runs = workspace_runs_join(),
+    ))
     .bind(ids)
     .fetch_all(crate::db::scoped(&state.pool))
     .await?;
@@ -1106,19 +1120,18 @@ async fn page_details(
             )
         })
         .collect();
-    let run_rows = sqlx::query_as::<_, RunLinkRow>(
+    let run_rows = sqlx::query_as::<_, RunLinkRow>(&format!(
         r#"
         SELECT DISTINCT ON (link.github_pull_request_id)
                link.github_pull_request_id AS pull_request_id, run.id AS run_id
         FROM github_pull_request_workspace_links link
-        JOIN agent_runs run
-          ON run.project_id = link.project_id
-         AND run.repository_workspace_id = link.repository_workspace_id
+        {workspace_runs}
         WHERE link.github_pull_request_id = ANY($1)
           AND conversation_visible_to(run.conversation_id, $2)
         ORDER BY link.github_pull_request_id, run.created_at DESC, run.id DESC
         "#,
-    )
+        workspace_runs = workspace_runs_join(),
+    ))
     .bind(ids)
     .bind(principal.actor_id)
     .fetch_all(crate::db::scoped(&state.pool))

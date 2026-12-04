@@ -73,6 +73,27 @@ pub async fn account_runs_between(
     .await?)
 }
 
+/// Whether any run on the account has a usage record, so its cost is known
+/// run by run.
+pub async fn account_cost_tracked(
+    executor: impl PgExecutor<'_>,
+    account_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM run_usage usage
+              JOIN agent_runs run ON run.id = usage.run_id
+              JOIN execution_profiles profile ON profile.id = run.execution_profile_id
+             WHERE profile.provider_account_id = $1
+        )
+        "#,
+    )
+    .bind(account_id)
+    .fetch_one(executor)
+    .await
+}
+
 /// What the account ran per project over the last `days` days: the project
 /// (named only where `viewer` can open it), runs, cost and currency, most
 /// runs first.

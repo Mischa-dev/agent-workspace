@@ -1571,14 +1571,14 @@ async fn publish_candidate(
     project_id: Uuid,
     run_id: Uuid,
 ) -> Result<PublishCandidate, AppError> {
-    sqlx::query_as::<_, PublishCandidate>(
+    sqlx::query_as::<_, PublishCandidate>(&format!(
         r#"
         SELECT run.id AS agent_run_id, run.conversation_id,
                run.repository_id, workspace.id AS repository_workspace_id,
                run.state AS run_state,
                worktree.path AS worktree_path, workspace.branch_name,
                workspace.base_commit
-        FROM agent_runs run
+        FROM {run}
         JOIN repositories repository
           ON repository.project_id = run.project_id
          AND repository.id = run.repository_id
@@ -1599,7 +1599,8 @@ async fn publish_candidate(
           AND workspace.state IN ('active', 'retained')
         FOR SHARE OF run, repository, workspace, worktree
         "#,
-    )
+        run = crate::runs::sql::builtin_runs("run"),
+    ))
     .bind(project_id)
     .bind(run_id)
     .bind(actor_id)
@@ -1636,15 +1637,10 @@ pub(crate) async fn queue_publish_in(
     ) {
         return Err(AppError::Conflict("agent_run", "not_terminal"));
     }
-    let workspace_active = sqlx::query_scalar::<_, bool>(
-        r#"
-        SELECT EXISTS (
-            SELECT 1 FROM agent_runs active
-            WHERE active.repository_workspace_id = $1
-              AND active.state IN ('created', 'queued', 'starting', 'working', 'blocked', 'recovering')
-        )
-        "#,
-    )
+    let workspace_active = sqlx::query_scalar::<_, bool>(&format!(
+        "SELECT {}",
+        crate::runs::sql::workspace_has_active_run("$1")
+    ))
     .bind(candidate.repository_workspace_id)
     .fetch_one(&mut **transaction)
     .await?;
@@ -1802,14 +1798,14 @@ pub(crate) async fn queue_pull_request_in(
             return Err(AppError::NotFound("work_item"));
         }
     }
-    let candidate = sqlx::query_as::<_, PullRequestCandidate>(
+    let candidate = sqlx::query_as::<_, PullRequestCandidate>(&format!(
         r#"
         SELECT run.conversation_id, repository.id AS repository_id,
                workspace.id AS repository_workspace_id,
                workspace.branch_name, workspace.published_commit,
                repository.default_branch,
                installation.id AS github_installation_id
-        FROM agent_runs run
+        FROM {run}
         JOIN repositories repository
           ON repository.project_id = run.project_id
          AND repository.id = run.repository_id
@@ -1836,14 +1832,12 @@ pub(crate) async fn queue_pull_request_in(
           AND run.id = $2
           AND conversation_visible_to(run.conversation_id, $3)
           AND run.state IN ('completed', 'failed', 'canceled', 'interrupted')
-          AND NOT EXISTS (
-              SELECT 1 FROM agent_runs active
-              WHERE active.repository_workspace_id = workspace.id
-                AND active.state IN ('created', 'queued', 'starting', 'working', 'blocked', 'recovering')
-          )
+          AND NOT {workspace_busy}
         FOR SHARE OF run, repository, workspace, access, installation
         "#,
-    )
+        run = crate::runs::sql::builtin_runs("run"),
+        workspace_busy = crate::runs::sql::workspace_has_active_run("workspace.id"),
+    ))
     .bind(project_id)
     .bind(run_id)
     .bind(actor_id)
@@ -2230,7 +2224,7 @@ async fn claim_publish_job(state: &AppState) -> Result<Option<ClaimedPublishJob>
     .execute(&mut *transaction)
     .await?;
     let claim_id = Uuid::now_v7();
-    let job = sqlx::query_as::<_, ClaimedPublishJob>(
+    let job = sqlx::query_as::<_, ClaimedPublishJob>(&format!(
         r#"
         SELECT job.id AS job_id, project.organization_id AS workspace_id, job.project_id,
                job.repository_workspace_id, job.agent_run_id,
@@ -2274,24 +2268,20 @@ async fn claim_publish_job(state: &AppState) -> Result<Option<ClaimedPublishJob>
          AND workspace.repository_id = job.repository_id
         JOIN git_worktrees worktree
           ON worktree.repository_workspace_id = workspace.id
-        JOIN agent_runs run
-          ON run.project_id = job.project_id
-         AND run.id = job.agent_run_id
+        {run_join}
          AND run.repository_workspace_id = workspace.id
         WHERE job.kind = 'workspace_publish'
           AND job.state IN ('queued', 'failed')
           AND job.next_attempt_at <= now()
           AND job.attempts < job.max_attempts
-          AND NOT EXISTS (
-              SELECT 1 FROM agent_runs active
-              WHERE active.repository_workspace_id = workspace.id
-                AND active.state IN ('created', 'queued', 'starting', 'working', 'blocked', 'recovering')
-          )
+          AND NOT {workspace_busy}
         ORDER BY job.next_attempt_at, job.created_at, job.id
         FOR UPDATE OF job SKIP LOCKED
         LIMIT 1
         "#,
-    )
+        run_join = crate::runs::sql::builtin_run_join("run", "job.project_id", "job.agent_run_id"),
+        workspace_busy = crate::runs::sql::workspace_has_active_run("workspace.id"),
+    ))
     .bind(claim_id)
     .fetch_optional(&mut *transaction)
     .await?;
@@ -2341,7 +2331,7 @@ async fn claim_pull_request_job(
     .execute(&mut *transaction)
     .await?;
     let claim_id = Uuid::now_v7();
-    let job = sqlx::query_as::<_, ClaimedPullRequestJob>(
+    let job = sqlx::query_as::<_, ClaimedPullRequestJob>(&format!(
         r#"
         SELECT job.id AS job_id, request.id AS request_id,
                job.project_id, job.repository_id,
@@ -2379,9 +2369,7 @@ async fn claim_pull_request_job(
         JOIN repositories repository
           ON repository.project_id = job.project_id
          AND repository.id = job.repository_id
-        JOIN agent_runs run
-          ON run.project_id = job.project_id
-         AND run.id = job.agent_run_id
+        {run_join}
         WHERE job.kind = 'pull_request_create'
           AND job.state IN ('queued', 'failed')
           AND job.next_attempt_at <= now()
@@ -2390,7 +2378,8 @@ async fn claim_pull_request_job(
         FOR UPDATE OF job, request SKIP LOCKED
         LIMIT 1
         "#,
-    )
+        run_join = crate::runs::sql::builtin_run_join("run", "job.project_id", "job.agent_run_id"),
+    ))
     .bind(claim_id)
     .fetch_optional(&mut *transaction)
     .await?;
@@ -4638,15 +4627,16 @@ async fn enqueue_pull_request_invalidations(
     transaction: &mut Transaction<'_, Postgres>,
     job: &ClaimedPullRequestSyncJob,
 ) -> Result<(), AppError> {
-    let runs = sqlx::query_as::<_, (Uuid, Uuid)>(
+    let runs = sqlx::query_as::<_, (Uuid, Uuid)>(&format!(
         r#"
         SELECT DISTINCT run.id, run.conversation_id
         FROM github_pull_request_workspace_links link
-        JOIN agent_runs run
-          ON run.project_id = link.project_id AND run.id = link.agent_run_id
+        {run_join}
         WHERE link.project_id = $1 AND link.github_pull_request_id = $2
         "#,
-    )
+        run_join =
+            crate::runs::sql::builtin_run_join("run", "link.project_id", "link.agent_run_id"),
+    ))
     .bind(job.project_id)
     .bind(job.pull_request_id)
     .fetch_all(&mut **transaction)

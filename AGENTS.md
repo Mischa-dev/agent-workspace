@@ -175,11 +175,13 @@ rules that protect data and hosting never go up.
    `policy.rs`, where roles and `my_permissions` can see it. A kind check that
    is purely mechanical (signing in, how a wake-up is sent, a display label)
    carries `// kind-check: mechanical (<why>)` on its line.
-3. **Runs are read and written through `runs.rs`.** No new SQL naming
-   `agent_runs`, `agent_run_events`, `agent_run_usage` or `agent_approvals`
-   outside the files that have it today; add a function to `runs.rs` and call
-   it. Use `runs::ACTIVE_RUN_STATES`, never the literal list. (A1 turns
-   `runs.rs` into the run service.)
+3. **Runs are read and written through the run service.** SQL naming a run
+   table (`runs`, `run_activities`, `run_usage`, `usage_reports`, and the
+   built-in host's `agent_runs`) lives in `src/runs/`, and in
+   `src/hosts/builtin/` for the host's own rows. A query elsewhere that
+   needs a run beside its own rows takes the piece from `runs::sql`, or
+   calls a function there. Use `runs::ACTIVE_RUN_STATES`, never the literal
+   list.
 4. **One edge per operation.** A write that both the web and agents can do is
    one domain function, called by the HTTP handler and the MCP tool, which
    only parse and render (`append_message_command_with`,

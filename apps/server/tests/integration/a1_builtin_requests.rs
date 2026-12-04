@@ -97,7 +97,7 @@ fn app_state(pool: &PgPool) -> AppState {
 /// Give the run its start, and let the host take it.
 async fn started(state: &AppState, run_id: Uuid) {
     crate::support::builtin_run_started(&state.pool, run_id).await;
-    agent_workspace_server::scheduler::drain_now(state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(state)
         .await
         .expect("the host takes the start");
 }
@@ -200,7 +200,7 @@ async fn a_denied_approval_stops_the_run_and_its_other_requests() {
     .await;
     assert_eq!(status, StatusCode::OK, "{denied}");
     // The host hears the answer and stops the run, with no turn waiting.
-    agent_workspace_server::scheduler::drain_now(&state)
+    agent_workspace_server::hosts::builtin::admission::drain_now(&state)
         .await
         .expect("the host hears the answer");
     assert_eq!(

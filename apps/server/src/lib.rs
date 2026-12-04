@@ -128,7 +128,6 @@ pub mod roles;
 pub mod run_log;
 pub mod runs;
 pub mod scheduled_messages;
-pub mod scheduler;
 pub mod schedules;
 pub mod search;
 pub mod secrets;

@@ -303,7 +303,7 @@ pub(crate) async fn start_run_in(
             config: &config,
             // A person's app or script is in this call when its agent limit
             // is set: if the run waits in the queue, it starts only within
-            // that limit as it is then (`scheduler::requester_refusal`).
+            // that limit as it is then (`admission::requester_refusal`).
             made_through_app: made_through_app(principal, conversation.project_id),
         },
     )
@@ -336,7 +336,7 @@ pub(crate) async fn start_run_in(
     .await?;
     transaction.commit().await?;
 
-    crate::scheduler::kick(state.clone());
+    crate::hosts::builtin::admission::kick(state.clone());
     Ok((StatusCode::ACCEPTED, response))
 }
 
@@ -535,7 +535,7 @@ pub(crate) async fn retry_run_in(
     )
     .await?;
     transaction.commit().await?;
-    crate::scheduler::kick(state.clone());
+    crate::hosts::builtin::admission::kick(state.clone());
     Ok((StatusCode::ACCEPTED, response))
 }
 
@@ -907,7 +907,7 @@ async fn interrupt_run_unchecked(
     crate::hosts::builtin::transition(transaction, run_id, RunState::Interrupted, Some(reason))
         .await?;
     retain_run_workspace(transaction, run_id).await?;
-    crate::provider::idle_provider_session_for_terminal_run(transaction, run_id).await?;
+    super::turns::idle_provider_session_for_terminal_run(transaction, run_id).await?;
     let event_id = crate::runs::steps::record_new(
         transaction,
         run_id,
@@ -1159,7 +1159,7 @@ pub(crate) fn authorize_project_action(
 
 /// Whoever starts or changes a run: a browser session or an MCP caller.
 /// Whether a person's app or script is in this call: through MCP, or under
-/// an agent limit set for this request (`scheduler::requester_refusal`).
+/// an agent limit set for this request (`admission::requester_refusal`).
 fn made_through_app(principal: &impl RunActor, project_id: Uuid) -> bool {
     matches!(principal.actor_kind(), Ok(ActorKind::Human))
         && (principal.made_through_app()
