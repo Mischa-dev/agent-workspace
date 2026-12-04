@@ -243,6 +243,13 @@
       "default": true
     },
     {
+      "id": "task.drafting",
+      "group": "task",
+      "label": "Write it up",
+      "description": "In a new task, turn rough words into a title, description and criteria with the workspace's model, to change before you create it.",
+      "default": true
+    },
+    {
       "id": "task.pull_requests",
       "group": "task",
       "label": "Pull requests",
@@ -446,6 +453,13 @@
       "default": true
     },
     {
+      "id": "workspace.assistant",
+      "group": "workspace",
+      "label": "Assistant",
+      "description": "The workspace's assistant in the Home sidebar and the command menu, once the workspace's model is set up.",
+      "default": true
+    },
+    {
       "id": "tech.task_keys",
       "group": "technical",
       "label": "Task keys",
@@ -639,6 +653,8 @@
         "sheet.validation",
         "page.references",
         "search.answers",
+        "workspace.assistant",
+        "task.drafting",
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
@@ -694,6 +710,8 @@
         "sheet.validation",
         "page.references",
         "search.answers",
+        "workspace.assistant",
+        "task.drafting",
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
@@ -802,6 +820,8 @@
         "sheet.validation",
         "page.references",
         "search.answers",
+        "workspace.assistant",
+        "task.drafting",
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
@@ -862,6 +882,8 @@
         "sheet.validation",
         "page.references",
         "search.answers",
+        "workspace.assistant",
+        "task.drafting",
         "home.working_now",
         "workspace.my_work",
         "workspace.threads",
@@ -917,6 +939,8 @@
         "sheet.validation",
         "page.references",
         "search.answers",
+        "workspace.assistant",
+        "task.drafting",
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
@@ -978,6 +1002,8 @@
         "sheet.validation",
         "page.references",
         "search.answers",
+        "workspace.assistant",
+        "task.drafting",
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
@@ -1031,6 +1057,8 @@
         "sheet.validation",
         "page.references",
         "search.answers",
+        "workspace.assistant",
+        "task.drafting",
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
@@ -1092,6 +1120,8 @@
         "sheet.validation",
         "page.references",
         "search.answers",
+        "workspace.assistant",
+        "task.drafting",
         "tech.task_keys",
         "workspace.my_work",
         "workspace.threads",
@@ -1160,6 +1190,8 @@
         "sheet.validation",
         "page.references",
         "search.answers",
+        "workspace.assistant",
+        "task.drafting",
         "tech.task_keys",
         "workspace.my_work"
       ]
@@ -1205,6 +1237,8 @@
         "sheet.validation",
         "page.references",
         "search.answers",
+        "workspace.assistant",
+        "task.drafting",
         "workspace.my_work"
       ]
     },

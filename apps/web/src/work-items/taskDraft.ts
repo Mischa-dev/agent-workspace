@@ -10,6 +10,8 @@ export type TaskDraft = {
   idempotencyKey: string
   /** What it started from, when that was something shared. */
   source?: string
+  /** The person's own words before Write it up replaced them, for Undo after a reload. */
+  writtenFrom?: { title: string; description: string }
 }
 
 function blank(): TaskDraft {
@@ -26,6 +28,10 @@ export function readTaskDraft(projectId: string): TaskDraft | null {
         description: typeof stored.description === 'string' ? stored.description : '',
         idempotencyKey: stored.idempotencyKey,
         source: typeof stored.source === 'string' ? stored.source : undefined,
+        writtenFrom:
+          stored.writtenFrom && typeof stored.writtenFrom.title === 'string' && typeof stored.writtenFrom.description === 'string'
+            ? { title: stored.writtenFrom.title, description: stored.writtenFrom.description }
+            : undefined,
       }
     : null
 }
@@ -47,7 +53,7 @@ export function useTaskDraft(projectId: string, start?: { title: string; descrip
   const current = state.projectId === projectId ? state.draft : initial()
   if (state.projectId !== projectId) setState({ projectId, draft: current })
 
-  const update = (patch: Partial<Pick<TaskDraft, 'title' | 'description'>>) => {
+  const update = (patch: Partial<Pick<TaskDraft, 'title' | 'description' | 'writtenFrom'>>) => {
     setState((previous) => {
       const draft = { ...(previous.projectId === projectId ? previous.draft : current), ...patch }
       if (projectId) writeLocal(storageKey(projectId), draft.title.trim() || draft.description.trim() ? draft : null)

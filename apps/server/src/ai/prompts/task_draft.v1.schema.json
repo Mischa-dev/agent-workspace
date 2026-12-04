@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "description", "criteria", "type", "priority", "labels"],
+  "properties": {
+    "title": {"type": "string", "minLength": 1, "maxLength": 200},
+    "description": {"type": "string", "maxLength": 4000},
+    "criteria": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {"type": "string", "minLength": 1, "maxLength": 300}
+    },
+    "type": {"type": ["string", "null"], "maxLength": 80},
+    "priority": {"type": "string", "enum": ["no_priority", "low", "medium", "high", "urgent"]},
+    "labels": {"type": "array", "maxItems": 3, "items": {"type": "string", "maxLength": 80}}
+  }
+}

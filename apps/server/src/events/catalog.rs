@@ -1008,6 +1008,17 @@ pub static DOC_TREE_CHANGED: EventType = signal(
     None,
     "A folder changed, a document moved, or who may see one changed",
 );
+// --- suggestions: drafts and analyses from the workspace's model ----------
+
+/// Someone had a task written up from their words (AWD-231): nothing was
+/// made, so only they hear it, and it carries no words.
+pub static TASK_DRAFTED: EventType = signal(
+    "task.drafted",
+    "suggestions",
+    Some("space"),
+    "A task was written up from someone's words",
+);
+
 /// Every event type, in module order.
 pub fn catalog() -> &'static [&'static EventType] {
     static CATALOG: &[&EventType] = &[
@@ -1145,6 +1156,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &ACCOUNT_REF_CHANGED,
         &THING_SHARE_CHANGED,
         &DOC_TREE_CHANGED,
+        &TASK_DRAFTED,
         &GROUP_CHANGED,
     ];
     CATALOG

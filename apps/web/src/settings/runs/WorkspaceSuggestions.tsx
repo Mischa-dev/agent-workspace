@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { AssistantSetting } from '../../agents/AssistantSetting'
 import { aiKeys, getWorkspaceAi, providerKeyName, testWorkspaceAi, type ProviderManifest, type WorkspaceAi } from '../../ai/api'
 import { aiErrorMessage } from '../../ai/links'
 import { describeError } from '../../app/mutations'
@@ -11,14 +12,17 @@ import { putWorkspaceSecret, workspaceKeys } from '../workspace/api'
 import { SUGGESTION_KEYS, SUGGESTION_UNSET_LABELS, here } from './options'
 import './runs.css'
 import '../../styles/pages.css'
+import '../../ai/ai.css'
 import '../../styles/work.css'
 
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(micros >= 10_000_000 ? 0 : 2)}`
 
 /**
- * The workspace's suggestions and summaries: whether they're ready, the
- * providers and their keys, the settings, and this month's spend. Only owners
- * and admins see the keys and the spend.
+ * The workspace's model (AWD-57): whether it's ready, the providers and
+ * their keys, the settings, the assistant that thinks with it, and this
+ * month's spend. One model serves the assistant, Write it up on new tasks,
+ * suggestions and summaries. Only owners and admins see the keys and the
+ * spend.
  */
 export function WorkspaceSuggestions({ manager, organizationId }: { manager: boolean; organizationId: string }) {
   const target: SettingsTarget = { scope: 'workspace', organizationId }
@@ -59,16 +63,16 @@ export function WorkspaceSuggestions({ manager, organizationId }: { manager: boo
   )
   return (
     <Section
-      description="The provider and models behind dependency detection, triage, plan import and summaries. Projects can choose their own."
+      description="One provider and its models, for the assistant, Write it up on new tasks, suggestions, triage, plan import and summaries. Projects can choose their own."
       id="suggestions"
-      title="Suggestions and summaries"
+      title="Workspace model"
     >
       {!manager ? (
         settings
       ) : status.isPending ? (
-        <SettingsSkeleton label="Loading suggestions and summaries" sections={2} />
+        <SettingsSkeleton label="Loading the workspace model" sections={2} />
       ) : status.isError ? (
-        <ErrorState action={<Button onClick={() => void status.refetch()}>Try again</Button>} title="Suggestions and summaries didn’t load">
+        <ErrorState action={<Button onClick={() => void status.refetch()}>Try again</Button>} title="The workspace model didn’t load">
           Check your connection and try again.
         </ErrorState>
       ) : (
@@ -76,6 +80,7 @@ export function WorkspaceSuggestions({ manager, organizationId }: { manager: boo
           <ReadyBanner organizationId={organizationId} status={status.data} />
           <Providers organizationId={organizationId} status={status.data} />
           {settings}
+          {status.data.configured ? <AssistantSetting /> : null}
           <Spend status={status.data} />
         </>
       )}
@@ -200,7 +205,7 @@ function Spend({ status }: { status: WorkspaceAi }) {
           <p>
             <strong>{dollars(status.spentMicros)}</strong> spent
             {budgetMicros > 0 ? ` of the ${dollars(budgetMicros)} monthly budget` : ' (no budget limit)'}.
-            {budgetMicros > 0 && share >= 1 ? ' Suggestions and summaries are paused until next month or a higher budget.' : ''}
+            {budgetMicros > 0 && share >= 1 ? ' The assistant, drafting, suggestions and summaries are paused until next month or a higher budget.' : ''}
           </p>
           {budgetMicros > 0 ? <progress aria-label="Budget used" className="aw-progress__bar" max={1} value={share} /> : null}
         </div>
@@ -272,7 +277,7 @@ function ProviderKeyDialog({
   }
   const save = useMutation({
     mutationFn: () =>
-      putWorkspaceSecret(organizationId, providerKeyName(provider?.id ?? ''), value, `${provider?.displayName ?? ''} API key for suggestions and summaries`),
+      putWorkspaceSecret(organizationId, providerKeyName(provider?.id ?? ''), value, `${provider?.displayName ?? ''} API key for the workspace model`),
     onSuccess: () => {
       setValue('')
       showToast({ tone: 'success', title: `${provider?.displayName} key saved` })

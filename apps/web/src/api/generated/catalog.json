@@ -415,6 +415,20 @@
     "title": "Set app limit"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "agents",
+    "name": "assistant_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "The workspace's assistant"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -5958,6 +5972,22 @@
     "preview": false,
     "proposable": false,
     "title": "Task acceptance criteria"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "task.drafted"
+    ],
+    "idempotent": true,
+    "kind": "suggest",
+    "long": false,
+    "module": "suggestions",
+    "name": "task_draft",
+    "permission": "tasks.create",
+    "preview": false,
+    "proposable": false,
+    "title": "Draft a task"
   },
   {
     "automation": true,

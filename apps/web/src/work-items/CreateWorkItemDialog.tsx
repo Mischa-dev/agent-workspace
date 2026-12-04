@@ -1,5 +1,8 @@
 import { useRef, useState, type ClipboardEvent, type FormEvent, type RefObject } from 'react'
+import { useMutation } from '@tanstack/react-query'
 
+import { useProjectAi } from '../ai/hooks'
+import { MAX_WRITE_UP_CHARS, wordsForWriteUp, writeUpTask, type WrittenTask } from '../ai/writeUp'
 import { isConnectionError } from '../app/localDrafts'
 import { useRetryWhenOnline } from '../app/useRetryWhenOnline'
 import { useProjectExperience } from '../experience/layout'
@@ -11,8 +14,17 @@ import { Banner, Button, Dialog, Icon, IconButton, SelectField, TextArea, TextFi
 import { workItemPriorities } from './constants'
 import { useCreateWorkItem } from './hooks'
 import { useTaskDraft } from './taskDraft'
-import type { WorkItemPriority, WorkItemWorkflow } from './types'
+import type { WorkItemLabel, WorkItemPriority, WorkItemWorkflow } from './types'
 import { PriorityIcon } from './WorkItemIcons'
+import './createWorkItem.css'
+
+/** What the form held before Write it up, for Undo. */
+/** What Undo goes back to: the words, and the fields this visit's write-up replaced (none after a reopen). */
+type BeforeWriteUp = {
+  title: string
+  description: string
+  fields?: { typeId: string; priority: WorkItemPriority; criteria: string[]; labels: WorkItemLabel[] }
+}
 
 export function CreateWorkItemDialog({
   onClose,
@@ -32,12 +44,56 @@ export function CreateWorkItemDialog({
   const experience = useProjectExperience(projectId)
   const showType = experience.shows('task.type')
   const showPriority = experience.shows('task.priority')
+  const showCriteria = experience.shows('task.criteria')
+  const fileArea = experience.shows('area.files')
+  const showLabels = experience.shows('task.labels')
+  // Write it up shows once the workspace's model is set up for this project.
+  const drafting = experience.shows('task.drafting') && experience.moduleOn('suggestions')
+  const model = useProjectAi(drafting ? projectId : '')
+  const canWriteUp = drafting && model.data?.configured === true
   // The title and description are kept in this browser until the task is made.
   const { draft, update, clear } = useTaskDraft(projectId)
   const { title, description } = draft
   const [offline, setOffline] = useState(false)
   const [typeId, setTypeId] = useState(workflow.types.find((item) => item.isDefault)?.id ?? workflow.types[0]?.id ?? '')
   const [priority, setPriority] = useState<WorkItemPriority>('no_priority')
+  const [criteria, setCriteria] = useState<string[]>([])
+  const [labels, setLabels] = useState<WorkItemLabel[]>([])
+  // A write-up left open in an earlier visit still offers Undo, back to the saved words.
+  const [before, setBefore] = useState<BeforeWriteUp | null>(() => (draft.writtenFrom ? { ...draft.writtenFrom } : null))
+  const words = wordsForWriteUp(title, description)
+  // Counted as the server counts: by character, so an emoji is one.
+  const tooLongToWriteUp = Array.from(words).length > MAX_WRITE_UP_CHARS
+  const writeUp = useMutation({
+    mutationFn: () => writeUpTask(projectId, words),
+    onSuccess: (written: WrittenTask) => {
+      // Undo goes back to the person's own words, however many times it's written up.
+      setBefore((kept) => ({
+        title: kept?.title ?? title,
+        description: kept?.description ?? description,
+        fields: kept?.fields ?? { typeId, priority, criteria, labels },
+      }))
+      update({ title: written.title, description: written.description, writtenFrom: draft.writtenFrom ?? { title, description } })
+      if (showType && written.type && workflow.types.some((type) => type.id === written.type?.id)) setTypeId(written.type.id)
+      if (showPriority) setPriority(written.priority as WorkItemPriority)
+      setCriteria(showCriteria ? written.criteria : [])
+      setLabels(showLabels ? written.labels : [])
+    },
+  })
+  const undoWriteUp = () => {
+    if (!before) return
+    update({ title: before.title, description: before.description, writtenFrom: undefined })
+    // Fields go back only where this visit's write-up set them; choices made since a reopen stay.
+    if (before.fields) {
+      setTypeId(before.fields.typeId)
+      setPriority(before.fields.priority)
+      setCriteria(before.fields.criteria)
+      setLabels(before.fields.labels)
+    }
+    setBefore(null)
+    writeUp.reset()
+  }
+  const keptCriteria = criteria.map((criterion) => criterion.trim()).filter(Boolean)
   // Files picked, pasted or dropped here upload to the task once it's made.
   const [files, setFiles] = useState<File[]>([])
   const [attaching, setAttaching] = useState(false)
@@ -77,6 +133,8 @@ export function CreateWorkItemDialog({
         description,
         typeId: typeId || undefined,
         priority,
+        labelIds: labels.length ? labels.map((label) => label.id) : undefined,
+        acceptanceCriteria: keptCriteria.length ? keptCriteria : undefined,
         idempotencyKey: draft.idempotencyKey,
       },
       {
@@ -109,13 +167,13 @@ export function CreateWorkItemDialog({
           <Button onClick={onClose} variant="secondary">
             Cancel
           </Button>
-          <Button busy={mutation.isPending || attaching} disabled={!title.trim()} type="submit" variant="primary">
+          <Button busy={mutation.isPending || attaching} disabled={!title.trim() || writeUp.isPending} type="submit" variant="primary">
             Create {experience.word('task')}
           </Button>
         </>
       }
       // The words stay in this browser either way; a stray click outside shouldn't close on them.
-      dirty={Boolean(title.trim() || description.trim() || files.length)}
+      dirty={Boolean(title.trim() || description.trim() || files.length || criteria.length)}
       onClose={onClose}
       onSubmit={submit}
       open
@@ -129,7 +187,8 @@ export function CreateWorkItemDialog({
         label="Title"
         maxLength={240}
         onChange={(event) => update({ title: event.target.value })}
-        placeholder="What needs doing?"
+        placeholder={canWriteUp ? 'What needs doing? Rough words are fine.' : 'What needs doing?'}
+        readOnly={writeUp.isPending}
         required
         value={title}
       />
@@ -138,26 +197,27 @@ export function CreateWorkItemDialog({
         label="Description"
         maxLength={100000}
         onChange={(event) => update({ description: event.target.value })}
-        onPaste={experience.shows('area.files') ? onPaste : undefined}
+        onPaste={fileArea ? onPaste : undefined}
         placeholder="Add the outcome you want, any limits, and useful links."
+        readOnly={writeUp.isPending}
         rows={5}
         value={description}
       />
-      {experience.shows('area.files') ? (
+      {fileArea || canWriteUp ? (
         <div
           className="aw-newtask-files"
           onDragOver={(event) => {
-            if (![...event.dataTransfer.types].includes('Files')) return
+            if (!fileArea || ![...event.dataTransfer.types].includes('Files')) return
             event.preventDefault()
             event.dataTransfer.dropEffect = 'copy'
           }}
           onDrop={(event) => {
-            if (event.dataTransfer.files.length === 0) return
+            if (!fileArea || event.dataTransfer.files.length === 0) return
             event.preventDefault()
             addFiles(event.dataTransfer.files)
           }}
         >
-          {files.length ? (
+          {fileArea && files.length ? (
             <ul aria-label="Files to attach" className="aw-uploads">
               {files.map((file, index) => (
                 <li className="aw-upload is-done" key={`${file.name}-${index}`}>
@@ -180,27 +240,124 @@ export function CreateWorkItemDialog({
               ))}
             </ul>
           ) : null}
-          <Button
-            disabled={files.length >= MAX_ATTACHMENTS}
-            icon={Paperclip}
-            onClick={() => fileInput.current?.click()}
-            size="sm"
-            variant="ghost"
-          >
-            Attach files
-          </Button>
-          <input
-            aria-label="Choose files to attach"
-            className="visually-hidden"
-            multiple
-            onChange={(event) => {
-              if (event.target.files) addFiles(event.target.files)
-              event.target.value = ''
-            }}
-            ref={fileInput}
-            tabIndex={-1}
-            type="file"
-          />
+          <div className="aw-newtask-tools">
+            {canWriteUp ? (
+              <Button
+                aria-describedby="new-work-item-writeup-hint"
+                busy={writeUp.isPending}
+                disabled={!words || tooLongToWriteUp || mutation.isPending}
+                icon="pencil"
+                onClick={() => writeUp.mutate()}
+                size="sm"
+                variant="ghost"
+              >
+                {writeUp.isPending ? 'Writing it up…' : before ? 'Write it up again' : 'Write it up'}
+              </Button>
+            ) : null}
+            {fileArea ? (
+              <>
+                <Button
+                  disabled={files.length >= MAX_ATTACHMENTS}
+                  icon={Paperclip}
+                  onClick={() => fileInput.current?.click()}
+                  size="sm"
+                  variant="ghost"
+                >
+                  Attach files
+                </Button>
+                <input
+                  aria-label="Choose files to attach"
+                  className="visually-hidden"
+                  multiple
+                  onChange={(event) => {
+                    if (event.target.files) addFiles(event.target.files)
+                    event.target.value = ''
+                  }}
+                  ref={fileInput}
+                  tabIndex={-1}
+                  type="file"
+                />
+              </>
+            ) : null}
+          </div>
+          {canWriteUp && (tooLongToWriteUp || !before) && !writeUp.isPending && !writeUp.isError ? (
+            <p className="aw-newtask-hint" id="new-work-item-writeup-hint">
+              {tooLongToWriteUp
+                ? `That’s too long to write up. Shorten the title and description to ${MAX_WRITE_UP_CHARS.toLocaleString()} characters or fewer.`
+                : words
+                  ? `Turns your words into a full ${experience.word('task')}: title, description${showCriteria ? ', criteria' : ''} and the fields that fit.`
+                  : `Type a few rough words above, then let them be written up as a ${experience.word('task')}.`}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {before ? (
+        <Banner
+          action={
+            <Button disabled={writeUp.isPending} icon="undo" onClick={undoWriteUp} size="sm">
+              Undo
+            </Button>
+          }
+          icon="pencil"
+        >
+          Written from your words. Change anything before you create it.
+        </Banner>
+      ) : null}
+      {writeUp.isError ? (
+        <Banner onRetry={() => writeUp.mutate()} tone="danger">
+          {describeError(writeUp.error).message}
+        </Banner>
+      ) : null}
+      {criteria.length ? (
+        <fieldset className="aw-newtask-criteria">
+          <legend className="aw-field__label">Acceptance criteria</legend>
+          <ol>
+            {criteria.map((criterion, index) => (
+              <li key={index}>
+                <TextField
+                  aria-label={`Criterion ${index + 1}`}
+                  compact
+                  maxLength={1000}
+                  onChange={(event) => setCriteria((current) => current.map((text, at) => (at === index ? event.target.value : text)))}
+                  value={criterion}
+                />
+                <IconButton
+                  icon="x"
+                  label={`Remove criterion ${index + 1}`}
+                  onClick={() => setCriteria((current) => current.filter((_, at) => at !== index))}
+                  size="sm"
+                  tooltip={false}
+                />
+              </li>
+            ))}
+          </ol>
+          {criteria.length < 10 ? (
+            <Button icon="plus" onClick={() => setCriteria((current) => [...current, ''])} size="sm" variant="ghost">
+              Add criterion
+            </Button>
+          ) : null}
+        </fieldset>
+      ) : null}
+      {labels.length ? (
+        <div className="aw-newtask-labels">
+          <span className="aw-field__label" id="new-work-item-labels">
+            Labels
+          </span>
+          <ul aria-labelledby="new-work-item-labels" className="aw-labels">
+            {labels.map((label) => (
+              <li className="aw-label aw-newtask-label" key={label.id}>
+                <span aria-hidden className="aw-label__dot" style={{ backgroundColor: label.color }} />
+                <span className="aw-label__name">{label.name}</span>
+                <IconButton
+                  icon="x"
+                  label={`Remove label ${label.name}`}
+                  onClick={() => setLabels((current) => current.filter((other) => other.id !== label.id))}
+                  size="sm"
+                  tooltip={false}
+                />
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
       {showType || showPriority ? (

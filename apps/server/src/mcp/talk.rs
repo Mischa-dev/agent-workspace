@@ -682,6 +682,13 @@ pub(super) async fn list_rows(
     limit: i64,
 ) -> Result<Vec<ConversationRow>, AppError> {
     let filter_unread_only = filter.unread_only;
+    // An agent held to its requester lists only what they could read too.
+    let bound = {
+        let mut connection = crate::db::scoped_tx(&state.pool).await?;
+        let bound = crate::replies::asker::read_bound(&mut connection, viewer).await?;
+        connection.commit().await?;
+        bound
+    };
     let rows = sqlx::query_as::<_, ConversationRow>(
         r#"
         SELECT conversation.id, conversation.kind, conversation.name,
@@ -747,6 +754,7 @@ pub(super) async fn list_rows(
           AND ($8::uuid IS NULL OR conversation.id = $8)
           AND ($11::boolean IS NULL
                OR (COALESCE(parent.kind, conversation.kind) = 'comments') = $11)
+          AND ($12::uuid IS NULL OR conversation_visible_to(conversation.id, $12))
         ORDER BY COALESCE(last_entry.created_at, conversation.created_at) DESC, conversation.id
         OFFSET $9
         LIMIT $10
@@ -773,6 +781,7 @@ pub(super) async fn list_rows(
         Comments::LeftOut => Some(false),
         Comments::Only => Some(true),
     })
+    .bind(bound)
     .fetch_all(crate::db::scoped(&state.pool))
     .await?;
     // A DM or group is in no space, so a credential's limit can't narrow
@@ -936,6 +945,17 @@ async fn readable_conversation(
     let mut connection = crate::db::scoped_tx(&state.pool).await?;
     if crate::conversations::task_discussion_hidden(&mut connection, principal.actor_id, row.id)
         .await?
+    {
+        return Ok(Err(ToolResult::not_found("That conversation")));
+    }
+    // An agent held to its requester reads only what they could read too.
+    if let Some(requester) =
+        crate::replies::asker::read_bound(&mut connection, principal.actor_id).await?
+        && !sqlx::query_scalar::<_, bool>("SELECT conversation_visible_to($1, $2)")
+            .bind(row.id)
+            .bind(requester)
+            .fetch_one(&mut *connection)
+            .await?
     {
         return Ok(Err(ToolResult::not_found("That conversation")));
     }
@@ -1424,6 +1444,14 @@ pub(super) async fn pinned_items(
     conversation_id: Uuid,
     viewer: Uuid,
 ) -> Result<Vec<PinItem>, AppError> {
+    // An agent held to its requester (K1.25) shows only the pins they
+    // could open too.
+    let asker = {
+        let mut connection = crate::db::scoped_tx(&state.pool).await?;
+        let asker = crate::replies::asker::read_bound(&mut connection, viewer).await?;
+        connection.commit().await?;
+        asker
+    };
     let rows = sqlx::query_as::<_, PinRow>(
         r#"
         SELECT pin.target_kind AS kind, pin.target_id AS id,
@@ -1437,15 +1465,19 @@ pub(super) async fn pinned_items(
           ON pin.target_kind = 'page' AND page.id = pin.target_id AND page.archived_at IS NULL
          AND page.project_id = (SELECT pinned_in.project_id FROM conversations pinned_in
                                 WHERE pinned_in.id = pin.conversation_id)
+         AND ($3::uuid IS NULL OR page_visible_to(page.id, $3))
         LEFT JOIN project_decisions decision
           ON pin.target_kind = 'decision' AND decision.id = pin.target_id
          AND decision.status = 'active'
          AND (decision.source_conversation_id IS NULL
-              OR conversation_visible_to(decision.source_conversation_id, $2))
+              OR (conversation_visible_to(decision.source_conversation_id, $2)
+                  AND ($3::uuid IS NULL
+                       OR conversation_visible_to(decision.source_conversation_id, $3))))
         LEFT JOIN messages message
           ON pin.target_kind = 'message' AND message.id = pin.target_id
          AND message.removed_at IS NULL
          AND conversation_visible_to(message.conversation_id, $2)
+         AND ($3::uuid IS NULL OR conversation_visible_to(message.conversation_id, $3))
         LEFT JOIN project_memberships author
           ON author.project_id = message.project_id AND author.actor_id = message.author_actor_id
         WHERE pin.conversation_id = $1
@@ -1456,6 +1488,7 @@ pub(super) async fn pinned_items(
     )
     .bind(conversation_id)
     .bind(viewer)
+    .bind(asker)
     .fetch_all(crate::db::scoped(&state.pool))
     .await?;
     Ok(rows
@@ -2024,6 +2057,17 @@ pub(super) async fn conversation_start(
             return Ok(ToolResult::invalid(
                 "people",
                 "Name someone other than yourself.",
+            ));
+        }
+        // An agent held to its requester (K1.25) starts only conversations
+        // they are in: one they can't read would be out of its reach too.
+        if let Some(requester) =
+            crate::replies::asker::read_bound(&mut transaction, principal.actor_id).await?
+            && !people.contains(&requester)
+        {
+            return Ok(ToolResult::invalid(
+                "people",
+                "Include the person who asked: a conversation started for them has them in it.",
             ));
         }
         // Started in the workspace named, else the connection's own; an app

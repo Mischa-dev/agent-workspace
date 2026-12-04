@@ -14,11 +14,13 @@
 //!   dependency graph (V7).
 //! - [`plans`]: plan to tasks, resumable in batches (AI3).
 //! - [`summaries`]: catch me up on a thread or a task (AI6).
+//! - [`draft`]: a task drafted from someone's own words (AWD-231).
 //!
 //! The server never puts prompt or reply text in logs or usage rows, and
 //! suggestions store a one-line reason, not the model's reply.
 
 pub mod detect;
+pub mod draft;
 pub mod gateway;
 pub mod http;
 pub mod plans;

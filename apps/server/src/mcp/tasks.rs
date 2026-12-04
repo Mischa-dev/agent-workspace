@@ -2022,6 +2022,15 @@ pub(crate) async fn task_open(
         .bind(task_id)
         .fetch_all(crate::db::scoped(&state.pool))
         .await?;
+        // An agent held to its requester (K1.25) shows only the linked
+        // things they could open too.
+        let asker = {
+            let mut connection = crate::db::scoped_tx(&state.pool).await?;
+            let asker =
+                crate::replies::asker::read_bound(&mut connection, principal.actor_id).await?;
+            connection.commit().await?;
+            asker
+        };
         let conversations = sqlx::query_as::<_, LinkedItem>(
             r#"
             SELECT 'conversation' AS kind, conversation.id::text AS id,
@@ -2036,12 +2045,14 @@ pub(crate) async fn task_open(
             WHERE conversation.archived_at IS NULL
               AND conversation.project_id = $3
               AND conversation_visible_to(conversation.id, $2)
+              AND ($4::uuid IS NULL OR conversation_visible_to(conversation.id, $4))
             ORDER BY conversation.created_at
             "#,
         )
         .bind(task_id)
         .bind(principal.actor_id)
         .bind(project_id)
+        .bind(asker)
         .fetch_all(crate::db::scoped(&state.pool))
         .await?;
         let links = sqlx::query_as::<_, LinkedItem>(
@@ -2057,15 +2068,19 @@ pub(crate) async fn task_open(
             LEFT JOIN project_pages page
               ON link.target_kind = 'page' AND page.id = link.target_id AND page.archived_at IS NULL
              AND page.project_id = link.project_id
+             AND ($3::uuid IS NULL OR page_visible_to(page.id, $3))
             LEFT JOIN project_decisions decision
               ON link.target_kind = 'decision' AND decision.id = link.target_id
              AND decision.project_id = link.project_id
              AND (decision.source_conversation_id IS NULL
-                  OR conversation_visible_to(decision.source_conversation_id, $2))
+                  OR (conversation_visible_to(decision.source_conversation_id, $2)
+                      AND ($3::uuid IS NULL
+                           OR conversation_visible_to(decision.source_conversation_id, $3))))
             LEFT JOIN messages message
               ON link.target_kind = 'message' AND message.id = link.target_id
              AND message.project_id = link.project_id
              AND conversation_visible_to(message.conversation_id, $2)
+             AND ($3::uuid IS NULL OR conversation_visible_to(message.conversation_id, $3))
             LEFT JOIN project_memberships author
               ON author.project_id = message.project_id AND author.actor_id = message.author_actor_id
             WHERE link.work_item_id = $1 AND link.target_kind <> 'conversation'
@@ -2075,6 +2090,7 @@ pub(crate) async fn task_open(
         )
         .bind(task_id)
         .bind(principal.actor_id)
+        .bind(asker)
         .fetch_all(crate::db::scoped(&state.pool))
         .await?;
         let mut comments = sqlx::query_as::<_, CommentItem>(

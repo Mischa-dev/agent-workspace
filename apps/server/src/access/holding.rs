@@ -31,6 +31,14 @@ struct RoleRow {
 const WITHIN_REQUESTER: &str = "COALESCE((SELECT held.act_within_requester FROM workspace_roles held \
      WHERE held.id = membership.role_id), false) AS act_within_requester";
 
+/// In a space: its membership's role is held to its requester, or the
+/// workspace role is, which holds in every space of the workspace too (so
+/// adding such an account to a space with a plain role doesn't free it).
+const WITHIN_REQUESTER_IN_SPACE: &str = "(COALESCE((SELECT held.act_within_requester FROM workspace_roles held \
+     WHERE held.id = membership.role_id), false) \
+     OR COALESCE((SELECT held.act_within_requester FROM workspace_roles held \
+     WHERE held.id = workspace_membership.role_id), false)) AS act_within_requester";
+
 /// The caller's holding in `scope`, or `None` when they can't act there at
 /// all (no enabled membership, an inactive account, an archived space, or
 /// a space their credential doesn't reach). `lock` takes the membership rows
@@ -202,7 +210,7 @@ async fn load_with(
                 r#"
                 SELECT project.organization_id AS workspace_id, membership.role,
                        workspace_role_permissions(membership.role_id) AS role_permissions,
-                       {WITHIN_REQUESTER}
+                       {WITHIN_REQUESTER_IN_SPACE}
                 FROM project_memberships membership
                 JOIN projects project ON project.id = membership.project_id
                 {workspace_membership}

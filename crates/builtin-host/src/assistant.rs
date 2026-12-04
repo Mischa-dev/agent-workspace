@@ -16,16 +16,15 @@ use agent_workspace_host_protocol::{
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-/// The MCP tools the assistant works with.
+/// The MCP tools the assistant works with. It is shared by everyone who
+/// can ask it, so it reads conversations only as far as the one asking
+/// could (the server bounds them), and leaves out reads that reach past
+/// that: search across messages, decisions from any conversation, space
+/// overviews and lists (guide pages, spaces the asker isn't in), its own
+/// queue and runs (other people's requests) and files.
 pub const TOOLS: &[&str] = &[
-    "briefing_get",
-    "my_work_get",
-    "workspace_search",
     "people_search",
-    "space_list",
-    "space_overview_get",
     "conversation_list",
-    "conversation_get",
     "conversation_get",
     "task_list",
     "task_get",
@@ -37,14 +36,9 @@ pub const TOOLS: &[&str] = &[
     "page_get",
     "page_create",
     "page_update",
-    "decision_list",
     "decision_record",
     "label_list",
     "milestone_list",
-    "file_list",
-    "file_get",
-    "run_list",
-    "run_get",
 ];
 
 /// The most model calls in one run: past it, the assistant says where it

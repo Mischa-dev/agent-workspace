@@ -166,6 +166,41 @@ async fn of_event(
         .map(|actor| actor.filter(|actor| *actor != caller)))
 }
 
+/// Whose sight also bounds what `caller` reads in the current call: the
+/// account it acts for, when one of `caller`'s roles is held to its
+/// requester (K1.25). Such an agent (the workspace's assistant) is shared
+/// by everyone who can ask it, so what it was told in one conversation
+/// mustn't reach someone who couldn't read that conversation. `None` reads
+/// as the caller alone.
+pub async fn read_bound(
+    connection: &mut PgConnection,
+    caller: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    let Some(requester) = crate::access::acting::current().requested_by else {
+        return Ok(None);
+    };
+    if requester == caller {
+        return Ok(None);
+    }
+    let held = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM organization_memberships membership
+            JOIN workspace_roles role ON role.id = membership.role_id
+            WHERE membership.actor_id = $1 AND membership.enabled AND role.act_within_requester
+        ) OR EXISTS (
+            SELECT 1 FROM project_memberships membership
+            JOIN workspace_roles role ON role.id = membership.role_id
+            WHERE membership.actor_id = $1 AND membership.enabled AND role.act_within_requester
+        )
+        "#,
+    )
+    .bind(caller)
+    .fetch_one(&mut *connection)
+    .await?;
+    Ok(held.then_some(requester))
+}
+
 /// What answering reply request `request_id` acts as: the current call,
 /// made for the request's asker when it is addressed to `caller`. Only
 /// recording hangs on it, so a failed lookup leaves the call as it was.

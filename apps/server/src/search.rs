@@ -972,7 +972,15 @@ pub async fn projects_allowing(
     projects: &[Uuid],
     permission: crate::policy::Permission,
 ) -> Result<Vec<Uuid>, AppError> {
-    projects_allowing_on(crate::db::scoped(pool), viewer, projects, permission).await
+    let mut connection = crate::db::scoped_tx(pool).await?;
+    let mut allowed = projects_allowing_on(&mut *connection, viewer, projects, permission).await?;
+    // An agent held to its requester (K1.25) keeps only the projects where
+    // they hold it too.
+    if let Some(requester) = crate::replies::asker::read_bound(&mut connection, viewer).await? {
+        allowed = projects_allowing_on(&mut *connection, requester, &allowed, permission).await?;
+    }
+    connection.commit().await?;
+    Ok(allowed)
 }
 
 /// [`projects_allowing`] on a connection the caller already holds (inside

@@ -1191,6 +1191,27 @@ async fn by_share<O: Operation>(
     if !level.is_some_and(|level| level.admits(O::NAME)) {
         return Ok(None);
     }
+    // An agent held to its requester (K1.25) opens a shared page for them
+    // only when they could run it themselves: shared with them at a level
+    // that admits it, or, for a read, a page they can see anyway.
+    if let Some(requester) = crate::replies::asker::read_bound(connection, caller.account_id)
+        .await
+        .map_err(|error| OpError::logged(O::NAME, &error))?
+    {
+        let theirs = crate::access::sharing::level_for(connection, requester, kind, *id)
+            .await
+            .map_err(|error| OpError::logged(O::NAME, &error))?;
+        let sees = sqlx::query_scalar::<_, bool>("SELECT page_visible_to($1, $2)")
+            .bind(id)
+            .bind(requester)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(|error| OpError::logged(O::NAME, &error.into()))?;
+        let read_they_could = sees && !O::KIND.writes();
+        if !read_they_could && !theirs.is_some_and(|level| level.admits(O::NAME)) {
+            return Ok(None);
+        }
+    }
     // The credential still decides whether it may read or write at all.
     let credential = crate::access::check(
         connection,

@@ -78,6 +78,8 @@ export type PaletteEntry = {
   rank: number
   shortcut?: string
   keywords?: string[]
+  /** Listed only where the layout shows this part, like the page it opens. */
+  part?: PartId
 }
 
 /**

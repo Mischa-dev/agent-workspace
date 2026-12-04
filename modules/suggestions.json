@@ -13,7 +13,8 @@
     "ai_suggestions_list": "query",
     "ai_suggestion_decide": "change",
     "ai_analyze": "suggest",
-    "ai_summarize": "suggest"
+    "ai_summarize": "suggest",
+    "task_draft": "suggest"
   },
   "routes": [
     "/api/v1/organizations/{organization_id}/ai*",
@@ -24,7 +25,7 @@
     "/api/v1/projects/{project_id}/work-items/{work_item_id}/ai/*",
     "/api/v1/conversations/{id}/ai/*"
   ],
-  "events": { "emits": [], "listens": ["task.created", "task.updated", "message.created"] },
+  "events": { "emits": ["task.drafted"], "listens": ["task.created", "task.updated", "message.created"] },
   "notifications": ["ai_suggestions"],
   "search": [],
   "automations": { "triggers": [], "actions": [] },
@@ -34,7 +35,7 @@
   "web": { "folder": "ai" },
   "slots": {
     "pages": ["/projects/:projectId/suggestions"],
-    "parts": ["task.suggestions"],
+    "parts": ["task.suggestions", "task.drafting"],
     "sidebar": [],
     "home": [],
     "settings": [],

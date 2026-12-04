@@ -1269,6 +1269,96 @@ pub(crate) fn may_grant_app(
     Ok(base)
 }
 
+/// The key of the role the workspace's assistant joins with (A1.25).
+const ASSISTANT_ROLE_KEY: &str = "assistant";
+
+/// The role the workspace's assistant joins with unless someone picks
+/// another (A1.25): what Member holds, acting on someone's request only
+/// within what they could do themselves (K1.25), so asking it is never a
+/// way past your own role. Made the first time it's needed; an admin can
+/// change it like any role.
+pub(crate) async fn assistant_role(
+    transaction: &mut Transaction<'_, Postgres>,
+    organization_id: Uuid,
+    actor_id: Uuid,
+) -> Result<Uuid, AppError> {
+    lock_roles(transaction, organization_id).await?;
+    let member = MembershipRole::Member;
+    let permissions = sqlx::query_scalar::<_, Vec<String>>(
+        "SELECT workspace_role_permissions(id) FROM workspace_roles \
+         WHERE organization_id = $1 AND built_in AND key = $2",
+    )
+    .bind(organization_id)
+    .bind(member.key())
+    .fetch_optional(&mut **transaction)
+    .await?
+    .map(|keys| PermissionSet::from_keys(&keys))
+    .unwrap_or(PermissionSet::EMPTY)
+    .union(PermissionSet::required())
+    .implied();
+    // Reuse only a role this would make anyway: member-based, held to the
+    // requester and holding exactly these permissions. A custom role that
+    // happens to be called Assistant (an admin-based one, say, that the
+    // person turning this on couldn't grant) is left alone.
+    let earlier = sqlx::query_as::<_, (Uuid, Vec<String>)>(
+        "SELECT id, workspace_role_permissions(id) FROM workspace_roles \
+         WHERE organization_id = $1 AND NOT built_in AND act_within_requester \
+           AND base_role = $2 AND (key = $3 OR key ~ ('^' || $3 || '-[0-9]+$')) \
+         ORDER BY created_at, id",
+    )
+    .bind(organization_id)
+    .bind(member.key())
+    .bind(ASSISTANT_ROLE_KEY)
+    .fetch_all(&mut **transaction)
+    .await?;
+    if let Some((id, _)) = earlier
+        .into_iter()
+        .find(|(_, keys)| PermissionSet::from_keys(keys).implied() == permissions)
+    {
+        return Ok(id);
+    }
+    let taken = sqlx::query_as::<_, (String, String)>(
+        "SELECT key, lower(name) FROM workspace_roles WHERE organization_id = $1",
+    )
+    .bind(organization_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let name = std::iter::once("Assistant".to_owned())
+        .chain((2..100).map(|n| format!("Assistant {n}")))
+        .find(|candidate| {
+            !taken
+                .iter()
+                .any(|(_, used)| *used == candidate.to_lowercase())
+        })
+        .unwrap_or_else(|| format!("Assistant {}", Uuid::now_v7().simple()));
+    let key = std::iter::once(ASSISTANT_ROLE_KEY.to_owned())
+        .chain((2..).map(|n| format!("{ASSISTANT_ROLE_KEY}-{n}")))
+        .find(|candidate| !taken.iter().any(|(used, _)| used == candidate))
+        .unwrap_or_else(|| format!("role-{}", Uuid::now_v7().simple()));
+    let id = Uuid::now_v7();
+    sqlx::query(
+        r#"
+        INSERT INTO workspace_roles (
+            id, organization_id, key, built_in, base_role, name, description, permissions,
+            created_by_actor_id, updated_by_actor_id, act_within_requester
+        ) VALUES ($1, $2, $3, false, $4, $5, $6, $7, $8, $8, true)
+        "#,
+    )
+    .bind(id)
+    .bind(organization_id)
+    .bind(&key)
+    .bind(member.key())
+    .bind(&name)
+    .bind("The workspace's assistant: what a member can do, and on someone's request only what they could do.")
+    .bind(permissions.keys())
+    .bind(actor_id)
+    .execute(&mut **transaction)
+    .await
+    .map_err(name_taken)?;
+    crate::modules::gate::forget_everywhere(transaction, organization_id).await?;
+    Ok(id)
+}
+
 /// Makes the role a connected module's app account holds (M1.12): exactly
 /// `permissions` (with the ones every role holds), named after the app. It
 /// counts against no limit on custom roles and is changed only through

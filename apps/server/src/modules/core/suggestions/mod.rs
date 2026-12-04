@@ -14,5 +14,6 @@ impl CoreModule for Module {
 
     fn register(&self, module: &mut Registrar<'_>) {
         module.routes(crate::ai::http::router);
+        module.operations(crate::ai::draft::register_ops);
     }
 }

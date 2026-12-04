@@ -17,6 +17,8 @@ export type CommandItem = {
   shortcut?: string
   /** Already matched by the server (a search result): listed without local filtering. */
   matched?: boolean
+  /** Does something with whatever was typed (ask the assistant): always listed while there's text, after every match. */
+  fallback?: boolean
   /** AWD-75: where it leads, when that isn't the open project or Home: the project, and the module of the page (otherwise its id's). */
   project?: string
   module?: string
@@ -53,7 +55,9 @@ export function filterCommands(items: CommandItem[], query: string): CommandItem
   if (!query.trim()) return items
   return items
     .map((item, order) => {
-      const score = item.matched
+      const score = item.fallback
+        ? 1
+        : item.matched
         ? 50
         : Math.max(
             matchScore(item.label, query),
