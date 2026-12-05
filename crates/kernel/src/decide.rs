@@ -263,6 +263,30 @@ pub fn may_grant(
     credential.writes && held.is_some_and(|held| grants.is_subset_of(held))
 }
 
+/// The scope a credential needs to change anything.
+pub const WRITE_SCOPE: &str = "write";
+
+/// The scopes that change nothing: what is left of a connection's scopes
+/// through a sign-in that can't write.
+pub const UNCHANGING_SCOPES: [&str; 2] = ["read", "events"];
+
+/// The scopes of a call that acts as an account through a sign-in that is
+/// not the account's own (an app someone connected as an agent they
+/// manage, or one that names an agent it may also act as): `own`, the
+/// scopes of the account's own connection, held to `through`, what that
+/// sign-in was given. Through a sign-in that can't write, only the scopes
+/// that change nothing are left; through one that can, all of them. Nothing
+/// is added either way, and the order is kept.
+pub fn scopes_through<S: AsRef<str>, T: AsRef<str>>(
+    own: impl IntoIterator<Item = S>,
+    through: &[T],
+) -> Vec<S> {
+    let writes = through.iter().any(|scope| scope.as_ref() == WRITE_SCOPE);
+    own.into_iter()
+        .filter(|scope| writes || UNCHANGING_SCOPES.contains(&scope.as_ref()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

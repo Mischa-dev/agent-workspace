@@ -127,7 +127,9 @@ An app a person connected acts as that person. The person can also let it
 act as agents they manage: Settings › Account › Connected apps, "Can also
 act as" (or `connected_app_agent_list`, `connected_app_agent_add` and
 `connected_app_agent_remove`; adding is done signed in to the web only, so
-an app can't widen itself). From then on:
+an app can't widen itself). Only an app connected for the person's whole
+account can: one connected for a single project stays in that project, and
+an agent's reach would step outside it. From then on:
 
 - Every `tools/call`, `events/subscribe` and `events/unsubscribe` through
   that app carries `actAs`: `"me"` for the person, or an agent's handle
@@ -140,6 +142,9 @@ an app can't widen itself). From then on:
   roles, checked on every call, in the conversations it belongs to and none
   of the person's. It is narrowed by the app's own access: an app connected
   read-only stays read-only as the agent.
+- A long call as an agent is always answered `started` with a job id, also
+  to a client that follows MCP Tasks: a task's own methods name no account.
+  Read it with `job_get` and the same `actAs`.
 - What it writes is the agent's, labeled "via" the app where the app's label
   is on. The audit row names the agent, the app's grant and the agent's
   connection, with the sign-in class `mcp_oauth_claimed`: the app named the
@@ -147,7 +152,9 @@ an app can't widen itself). From then on:
 - It ends at the next call when the agent is removed from the app, the
   person stops managing the agent, the agent is switched off or its token
   is rotated (add it again after a rotation), or the app is disconnected.
-  Event subscriptions made as the agent stop with it.
+  Event subscriptions made as the agent stop with it. Once the agent is
+  added again, the same `events/subscribe` call renews the subscription
+  under the same id, from then on: what happened in between isn't sent.
 
 This tells accounts apart for access and attribution. It is not isolation:
 whatever holds the app's sign-in can name any of its accounts, the person

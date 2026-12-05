@@ -145,7 +145,8 @@ export function ConnectedAppsSection() {
                       label={`Label what it writes “via ${app.clientName}”`}
                       onChange={(showVia) => toggle.mutate({ id: app.id, showVia })}
                     />
-                    <ConnectedAppAgents appId={app.id} appName={app.clientName} />
+                    {/* One connected for a single project stays in it, so it acts as nobody else. */}
+                    {app.accountWide ? <ConnectedAppAgents appId={app.id} appName={app.clientName} /> : null}
                   </>
                 ) : null}
               </Row>

@@ -81,15 +81,18 @@ const LIVE: &str = r#"
     WHERE bound.grant_id = $1
 "#;
 
-/// A grant that agents can be bound to: a person's own, not revoked. The
-/// person, when it is one.
+/// A grant that agents can be bound to: a person's own, for their whole
+/// account, not revoked. The person, when it is one. An app the person
+/// connected for one project stays in that project, so it acts as nobody
+/// whose reach is wider.
 pub async fn person_of(
     connection: &mut PgConnection,
     grant: Uuid,
 ) -> Result<Option<Uuid>, AppError> {
     Ok(sqlx::query_scalar::<_, Uuid>(
         "SELECT actor_id FROM mcp_oauth_grants \
-         WHERE id = $1 AND revoked_at IS NULL AND external_agent_connection_id IS NULL",
+         WHERE id = $1 AND revoked_at IS NULL AND external_agent_connection_id IS NULL \
+           AND account_wide",
     )
     .bind(grant)
     .fetch_optional(&mut *connection)
@@ -163,7 +166,6 @@ pub async fn stands_for(
 /// it writes says which app). What marks it as named by the app, with no
 /// sign-in of the agent's own, is [`CLAIMED_CLASS`].
 pub fn principal(through: &McpPrincipal, bound: &Bound) -> McpPrincipal {
-    let writes = through.can_write();
     McpPrincipal {
         credential_id: bound.credential_id,
         mcp_credential_id: Some(bound.credential_id),
@@ -173,12 +175,12 @@ pub fn principal(through: &McpPrincipal, bound: &Bound) -> McpPrincipal {
         project_id: bound.space_id,
         external_agent_connection_id: Some(bound.connection_id),
         client_name: through.client_name.clone(),
-        scopes: bound
-            .scopes
-            .iter()
-            .filter(|scope| writes || matches!(scope.as_str(), "read" | "events"))
-            .cloned()
-            .collect(),
+        // The one rule for acting as an account through a sign-in that
+        // isn't its own; the kernel holds it.
+        scopes: agent_workspace_kernel::decide::scopes_through(
+            bound.scopes.iter().cloned(),
+            &through.scopes,
+        ),
         authentication_class: CLAIMED_CLASS,
         account_wide: false,
         project_explicit: false,
@@ -187,10 +189,13 @@ pub fn principal(through: &McpPrincipal, bound: &Bound) -> McpPrincipal {
 }
 
 /// Whether agents can be bound to what `principal` signed in with: a
-/// person's own app, signed in with its grant.
+/// person's own app, connected for their whole account and signed in with
+/// its grant. One connected for a single project is held to that project,
+/// which an agent's own reach would step outside.
 pub fn can_bind(principal: &McpPrincipal) -> bool {
     principal.oauth_grant_id.is_some()
         && principal.external_agent_connection_id.is_none()
+        && principal.account_wide
         && principal.authentication_class == "mcp_oauth"
 }
 
@@ -354,15 +359,6 @@ pub async fn add(
     {
         return Ok(Err("handle_taken"));
     }
-    let held = sqlx::query_scalar::<_, i64>(
-        "SELECT count(*) FROM connected_app_agents WHERE grant_id = $1",
-    )
-    .bind(grant)
-    .fetch_one(&mut *connection)
-    .await?;
-    if held >= MAX_AGENTS {
-        return Ok(Err("too_many"));
-    }
     // A row left by an agent that has since gone quiet (off, its token
     // rotated, or left its space) gives way to the agent's connection as it
     // is now.
@@ -377,6 +373,23 @@ pub async fn add(
     .fetch_all(&mut *connection)
     .await?;
     retire(connection, &stale).await?;
+    // What counts toward the most one app may act as: the agents it can
+    // act as now, and any that could come back as they are (an agent
+    // switched off for a while). One whose token was rotated never does,
+    // so it holds no place.
+    let held = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM connected_app_agents bound \
+         JOIN account_credentials backing \
+           ON backing.id = bound.backing_credential_id AND backing.status = 'active' \
+          AND backing.revoked_at IS NULL AND backing.expires_at > now() \
+         WHERE bound.grant_id = $1",
+    )
+    .bind(grant)
+    .fetch_one(&mut *connection)
+    .await?;
+    if held >= MAX_AGENTS {
+        return Ok(Err("too_many"));
+    }
     let scopes = sqlx::query_scalar::<_, Vec<String>>(
         "SELECT scopes FROM external_agent_connections \
          WHERE id = $1 AND status = 'active' FOR SHARE",

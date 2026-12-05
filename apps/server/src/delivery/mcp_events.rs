@@ -697,16 +697,27 @@ pub async fn subscribe(
     if made.is_none() {
         // A renewal: a new end, and pushes that had stopped start again
         // (the callback has just been heard from, or was within the day).
+        // It stands on the sign-in that renews it. R59: an app that acts
+        // as an agent again after the agent's token was rotated comes with
+        // another credential for it; the subscription then starts from now,
+        // since what happened while it could not act as the agent was not
+        // its to hear.
         subscription = sqlx::query_as::<_, Connection>(&format!(
             r#"
-            UPDATE agent_connections
+            UPDATE agent_connections connection
             SET expires_at = now() + make_interval(secs => $2), name = $3,
                 made_through_app = made_through_app OR $4,
                 callback_verified_at = GREATEST(callback_verified_at, COALESCE($5, now())),
                 state = 'active', disabled_reason = NULL, consecutive_failures = 0,
                 first_failure_at = NULL, last_error = NULL,
+                via_grant_id = $6, via_credential_id = $7,
+                push_cursor = CASE WHEN connection.via_credential_id IS DISTINCT FROM $7
+                                   THEN counter.next_position - 1 ELSE push_cursor END,
+                read_cursor = CASE WHEN connection.via_credential_id IS DISTINCT FROM $7
+                                   THEN counter.next_position - 1 ELSE read_cursor END,
                 version = version + 1, updated_at = now()
-            WHERE id = $1
+            FROM event_position_counter counter
+            WHERE connection.id = $1
             RETURNING {}
             "#,
             connections::COLUMNS
@@ -716,6 +727,8 @@ pub async fn subscribe(
         .bind(&name)
         .bind(who.caller.limits.is_some())
         .bind(verified_at)
+        .bind(who.grant_id)
+        .bind(who.credential_id)
         .fetch_one(&mut *transaction)
         .await?;
     }

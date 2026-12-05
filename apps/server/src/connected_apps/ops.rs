@@ -171,6 +171,9 @@ impl Operation for ConnectedAppAgentList {
     const KIND: OpKind = OpKind::Query;
     const MODULE: &'static str = "agents";
     const PERMISSION: Option<Perm> = None;
+    // The app and the agent may each live in another workspace of the
+    // person's than the one the call came in.
+    const ACROSS_WORKSPACES: bool = true;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List the agents an app acts as";
     const DESCRIPTION: &'static str = "For an app you connected as yourself: the agents it \
@@ -198,8 +201,13 @@ impl Operation for ConnectedAppAgentAdd {
     const KIND: OpKind = OpKind::Change;
     const MODULE: &'static str = "agents";
     const PERMISSION: Option<Perm> = None;
+    // The app and the agent may each live in another workspace of the
+    // person's than the one the call came in.
+    const ACROSS_WORKSPACES: bool = true;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["connected_app.agents_changed"];
+    // Only a signed-in person does this, so an automation isn't offered it.
+    const AUTOMATION: bool = false;
     const TITLE: &'static str = "Let an app act as an agent";
     const DESCRIPTION: &'static str = "Let an app you connected as yourself also act as an \
         agent you manage. Its calls then say who they act as (actAs: \"me\" or the agent's \
@@ -264,6 +272,9 @@ impl Operation for ConnectedAppAgentRemove {
     const KIND: OpKind = OpKind::Change;
     const MODULE: &'static str = "agents";
     const PERMISSION: Option<Perm> = None;
+    // The app and the agent may each live in another workspace of the
+    // person's than the one the call came in.
+    const ACROSS_WORKSPACES: bool = true;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["connected_app.agents_changed"];
     const TITLE: &'static str = "Stop an app acting as an agent";

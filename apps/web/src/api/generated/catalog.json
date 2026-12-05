@@ -957,7 +957,7 @@
     "title": "Resolve comment thread"
   },
   {
-    "automation": true,
+    "automation": false,
     "destructive": false,
     "emits": [
       "connected_app.agents_changed"

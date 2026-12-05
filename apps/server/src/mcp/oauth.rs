@@ -1552,11 +1552,7 @@ pub async fn resolve_access_token(
 /// person consented to: a read-only grant drops every scope that changes
 /// anything.
 fn agent_grant_scopes(connection_scopes: Vec<String>, grant_scopes: &[String]) -> Vec<String> {
-    let grant_writes = grant_scopes.iter().any(|scope| scope == "write");
-    connection_scopes
-        .into_iter()
-        .filter(|scope| grant_writes || matches!(scope.as_str(), "read" | "events"))
-        .collect()
+    agent_workspace_kernel::decide::scopes_through(connection_scopes, grant_scopes)
 }
 
 #[derive(FromRow)]

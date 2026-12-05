@@ -912,9 +912,14 @@ async fn run_tool(
         .map(str::to_owned);
     // K2.21: a client that declared the Tasks extension gets a long
     // call's task handle; any other reads `started` and asks job_get.
+    // R59: a task's own methods (get, cancel) name no account, so they run
+    // as the app's person, who doesn't own a job an agent started. A call
+    // as an agent is answered `started` whatever the client follows, and
+    // `job_get` with the same `actAs` reads it.
     let follows_tasks = context
         .client_capabilities()
-        .is_some_and(|capabilities| capabilities.supports_tasks());
+        .is_some_and(|capabilities| capabilities.supports_tasks())
+        && principal.authentication_class != connected_app_agents::CLAIMED_CLASS;
     let result = crate::ops::mcp::call(
         &server.state,
         &principal,

@@ -1647,6 +1647,37 @@ async fn an_app_subscribes_as_the_account_it_names() {
             .await
             .expect("state");
     assert_eq!(state, "push_disabled");
+
+    // Bound again, the app subscribes again. It is the same subscription,
+    // now standing on the binding's new credential: it hears what comes
+    // from here on, and not what came while it could not act as the agent.
+    let (status, rebound) = bind("connected_app_agent_add").await;
+    assert_eq!(status, StatusCode::OK, "{rebound}");
+    let again = id_of(&subscribe(json!({ "actAs": "rook" }), "/other", 3).await);
+    assert_eq!(again, rooks, "the same subscription, renewed");
+    post(
+        &world,
+        &grace.browser,
+        &general,
+        "acting-mention-rook-back",
+        mention("welcome back ", rook.actor),
+    )
+    .await;
+    push(&world, rooks_connection).await;
+    let events = receiver.events();
+    assert_eq!(
+        events.len(),
+        4,
+        "one push, for the mention after it was bound again"
+    );
+    assert!(signed_with(&events[3].0, &events[3].2, &secret(3)));
+    let state =
+        sqlx::query_scalar::<_, String>("SELECT state FROM agent_connections WHERE id = $1")
+            .bind(rooks_connection)
+            .fetch_one(world.pool())
+            .await
+            .expect("state");
+    assert_eq!(state, "active");
 }
 
 async fn grant_of(world: &Workspace, connection: Uuid) -> Uuid {

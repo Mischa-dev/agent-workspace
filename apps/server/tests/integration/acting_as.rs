@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::support::{
     app::{connect_app, initialize, mcp, next_request_id, send, tool_exact},
     callers::ConnectedApp,
+    two_workspaces::two_workspaces,
     world::{Workspace, WorldBuilder},
 };
 
@@ -552,6 +553,41 @@ async fn a_call_as_an_agent_has_the_agents_access_not_the_persons() {
     .expect("count");
     assert_eq!(live, 1, "one live credential for the one binding");
 
+    // An app connected for one project is held to that project, so it
+    // acts as nobody else: with the same binding on file, a call can't name
+    // the agent, and the owner can't list or add agents for it.
+    sqlx::query("UPDATE mcp_oauth_grants SET account_wide = false WHERE id = $1")
+        .bind(grant)
+        .execute(world.pool())
+        .await
+        .expect("one project only");
+    let held = call(
+        &world,
+        laptop,
+        "conversation_get",
+        json!({ "conversationId": general, "actAs": "rook" }),
+    )
+    .await;
+    assert_eq!(held["outcome"], "invalid_request", "{held}");
+    assert_eq!(held["field"], "actAs", "{held}");
+    let tools = listed(&world, &laptop.token, &laptop.session).await;
+    assert!(
+        tools
+            .iter()
+            .all(|tool| tool["inputSchema"]["properties"]["actAs"].is_null()),
+        "a one-project app has no choice of account"
+    );
+    for (operation, input) in [
+        ("connected_app_agent_list", json!({ "appId": grant })),
+        (
+            "connected_app_agent_add",
+            json!({ "appId": grant, "agentConnectionId": world.agents["pike"].connection }),
+        ),
+    ] {
+        let (_, refused) = as_owner(&world, operation, input).await;
+        assert_eq!(refused["outcome"], "not_found", "{operation}: {refused}");
+    }
+
     // Disconnecting the app takes its agents with it.
     let (status, gone) = send(
         &world.app,
@@ -572,4 +608,133 @@ async fn a_call_as_an_agent_has_the_agents_access_not_the_persons() {
     .await
     .expect("count");
     assert_eq!(left, 0);
+}
+
+/// The app and the agent it acts as may live in different workspaces of
+/// the person's. Under row rules a call sees only the workspaces it is
+/// scoped to, so binding from one workspace an agent in another, and then
+/// acting as it, has to reach both.
+#[tokio::test]
+async fn an_app_acts_as_an_agent_in_another_workspace_of_its_persons() {
+    let Some(worlds) = two_workspaces("acting_as_across").await else {
+        return;
+    };
+    let (a, b) = (&worlds.a, &worlds.b);
+    let owner =
+        sqlx::query_scalar::<_, Uuid>("SELECT actor_id FROM users WHERE login_name = 'owner'")
+            .fetch_one(&worlds.pool)
+            .await
+            .expect("A's owner");
+    // A's owner is an owner of B too, and in the space B's agent lives in.
+    sqlx::query(
+        "INSERT INTO organization_memberships (organization_id, actor_id, role, enabled) \
+         VALUES ($1, $2, 'owner', true)",
+    )
+    .bind(b.organization)
+    .bind(owner)
+    .execute(&worlds.pool)
+    .await
+    .expect("membership of B");
+    sqlx::query(
+        "INSERT INTO organization_actor_profiles (organization_id, actor_id, display_name, handle) \
+         VALUES ($1, $2, 'Owner of both', 'both') ON CONFLICT (organization_id, actor_id) DO NOTHING",
+    )
+    .bind(b.organization)
+    .bind(owner)
+    .execute(&worlds.pool)
+    .await
+    .expect("profile in B");
+    sqlx::query(
+        "INSERT INTO project_memberships (id, project_id, actor_id, role, display_name, handle) \
+         SELECT $1, connection.project_id, $2, 'member', 'Owner of both', 'both' \
+         FROM external_agent_connections connection WHERE connection.id = $3 \
+         ON CONFLICT (project_id, actor_id) DO NOTHING",
+    )
+    .bind(Uuid::now_v7())
+    .bind(owner)
+    .bind(b.agent_connection)
+    .execute(&worlds.pool)
+    .await
+    .expect("membership of the agent's space");
+
+    let token = connect_app(&worlds.app, &a.browser, "across", "full").await;
+    let session = initialize(&worlds.app, &token).await.expect("session");
+    let grant = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM mcp_oauth_grants WHERE actor_id = $1 AND revoked_at IS NULL \
+         ORDER BY created_at DESC, id DESC LIMIT 1",
+    )
+    .bind(owner)
+    .fetch_one(&worlds.pool)
+    .await
+    .expect("the app's grant");
+
+    // Signed in, in workspace A, the owner binds B's agent, and sees it.
+    let bind = json!({ "appId": grant, "agentConnectionId": b.agent_connection });
+    let (status, bound) = a
+        .browser
+        .op_in(
+            &worlds.app,
+            a.organization,
+            "connected_app_agent_add",
+            bind.clone(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{bound}");
+    assert_eq!(bound["agents"][0]["accountId"], json!(b.agent), "{bound}");
+    let (status, seen) = a
+        .browser
+        .op_in(
+            &worlds.app,
+            a.organization,
+            "connected_app_agent_list",
+            json!({ "appId": grant }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert_eq!(seen["agents"][0]["accountId"], json!(b.agent), "{seen}");
+
+    // The app, connected in A, writes in B as B's agent.
+    let said = tool_exact(
+        &worlds.app,
+        &token,
+        &session,
+        "message_send",
+        json!({ "conversationId": b.channel, "text": "from the other workspace",
+                "actAs": b.agent.to_string() }),
+    )
+    .await;
+    assert_eq!(said["outcome"], "ok", "{said}");
+    let author =
+        sqlx::query_scalar::<_, Uuid>("SELECT author_actor_id FROM messages WHERE id = $1")
+            .bind(
+                Uuid::parse_str(said["value"]["messageId"].as_str().expect("message")).expect("id"),
+            )
+            .fetch_one(&worlds.pool)
+            .await
+            .expect("message");
+    assert_eq!(author, b.agent);
+    // And never as it where it isn't: A's channel is not B's agent's.
+    let stray = tool_exact(
+        &worlds.app,
+        &token,
+        &session,
+        "message_send",
+        json!({ "conversationId": a.channel, "text": "not here", "actAs": b.agent.to_string() }),
+    )
+    .await;
+    assert_eq!(stray["outcome"], "not_found", "{stray}");
+
+    // Unbound from A again.
+    let (status, after) = a
+        .browser
+        .op_in(
+            &worlds.app,
+            a.organization,
+            "connected_app_agent_remove",
+            bind,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    assert_eq!(after["agents"], json!([]));
+    worlds.finish().await;
 }
