@@ -129,10 +129,11 @@ act as" (or `connected_app_agent_list`, `connected_app_agent_add` and
 `connected_app_agent_remove`; adding is done signed in to the web only, so
 an app can't widen itself). Only an app connected for the person's whole
 account can: one connected for a single project stays in that project, and
-an agent's reach would step outside it. And only an agent whose role is
-within what the person holds themselves, in the workspace and in the
-agent's project, as for connecting an app as the agent: nobody gains a
-permission by acting as an agent they manage. From then on:
+an agent's reach would step outside it. And only an agent whose role in
+its own project is within what the person holds themselves, in the
+workspace and in that project: the same bound as issuing the agent's token
+or connecting an app as the agent. An agent that was also given roles in
+other spaces holds those too, as its own token does. From then on:
 
 - Every `tools/call`, `events/subscribe` and `events/unsubscribe` through
   that app carries `actAs`: `"me"` for the person, or an agent's handle
@@ -154,8 +155,9 @@ permission by acting as an agent they manage. From then on:
   connection, with the sign-in class `mcp_oauth_claimed`: the app named the
   agent; no sign-in of the agent's own proved it.
 - It ends at the next call when the agent is removed from the app, the
-  person stops managing the agent or holds less than it does, the agent is
-  switched off or its token
+  person stops managing the agent or holds less than it does (the list
+  then shows it `paused`, and it serves again when that changes unless it
+  is removed), the agent is switched off or its token
   is rotated (add it again after a rotation), or the app is disconnected.
   Event subscriptions made as the agent stop with it. Once the agent is
   added again, the same `events/subscribe` call renews the subscription

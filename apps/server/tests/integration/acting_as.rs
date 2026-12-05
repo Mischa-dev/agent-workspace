@@ -612,8 +612,8 @@ async fn a_call_as_an_agent_has_the_agents_access_not_the_persons() {
 }
 
 /// Managing an agent is not holding its role. A manager's app acts as an
-/// agent only while what the agent holds is within what the manager holds,
-/// so nobody gains a permission by acting as an agent they manage.
+/// agent only while the agent's role where it works is within what the
+/// manager holds there, as issuing the agent's token requires.
 #[tokio::test]
 async fn an_app_acts_only_as_an_agent_that_holds_no_more_than_its_person() {
     let Some(world) = world("acting_as_within").await else {
@@ -711,20 +711,35 @@ async fn an_app_acts_only_as_an_agent_that_holds_no_more_than_its_person() {
     assert_eq!(refused["field"], "actAs", "{refused}");
     let (status, listed) = as_grace("connected_app_agent_list", json!({ "appId": grant })).await;
     assert_eq!(status, StatusCode::OK, "{listed}");
-    assert_eq!(listed["agents"], json!([]), "{listed}");
+    // Still listed, as paused, so she can take it off.
+    assert_eq!(
+        listed["agents"][0]["accountId"],
+        json!(pike.actor),
+        "{listed}"
+    );
+    assert_eq!(listed["agents"][0]["paused"], json!(true), "{listed}");
     assert!(
         !listed["available"]
             .to_string()
             .contains(&pike.actor.to_string()),
         "{listed}"
     );
-    let (_, again) = as_grace("connected_app_agent_add", bind).await;
+    let (_, again) = as_grace("connected_app_agent_add", bind.clone()).await;
     assert_eq!(again["outcome"], "not_found", "{again}");
 
     // With her role back, the same binding serves again.
     graces_role(None).await;
     let back = look().await;
     assert_eq!(back["outcome"], "ok", "{back}");
+
+    // Taken off while paused, it doesn't come back with her role.
+    graces_role(Some(keepers)).await;
+    let (status, removed) = as_grace("connected_app_agent_remove", bind).await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    assert_eq!(removed["agents"], json!([]), "{removed}");
+    graces_role(None).await;
+    let gone = look().await;
+    assert_eq!(gone["outcome"], "invalid_request", "{gone}");
 }
 
 /// The app and the agent it acts as may live in different workspaces of

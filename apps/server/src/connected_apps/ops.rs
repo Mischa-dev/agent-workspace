@@ -73,6 +73,10 @@ pub struct AppAgent {
     /// What a call names it by: `actAs` takes this. The handle, or the
     /// account id when another agent the app acts as has the same handle.
     pub act_as: String,
+    /// true while the app can't act as it: you no longer manage it, or
+    /// its role holds more than yours. It serves again when that changes,
+    /// unless you remove it.
+    pub paused: bool,
 }
 
 /// Who an app may act as besides you.
@@ -81,7 +85,7 @@ pub struct AppAgent {
 pub struct ConnectedAppAgents {
     #[schemars(with = "String")]
     pub app_id: Uuid,
-    /// The agents it may act as now.
+    /// The agents added to it. It acts as those that aren't paused.
     pub agents: Vec<AppAgent>,
     /// Agents you manage that it doesn't act as yet.
     pub available: Vec<AppAgent>,
@@ -104,19 +108,20 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
     let tx = call.tx().await?;
     let mut bound = Vec::new();
     let listed = agents::list(tx, grant).await?;
+    // One the app can't act as now stays listed, so the person can still
+    // take it off: left alone, it serves again once they may act as it.
     for agent in &listed {
-        if crate::external_agents::may_act_as(tx, person, agent.connection_id)
+        let paused = crate::external_agents::may_act_as(tx, person, agent.connection_id)
             .await?
-            .is_some()
-        {
-            bound.push(AppAgent {
-                agent_connection_id: agent.connection_id,
-                account_id: agent.account_id,
-                name: agent.display_name.clone(),
-                handle: agent.handle.clone(),
-                act_as: agents::name_among(agent, &listed),
-            });
-        }
+            .is_none();
+        bound.push(AppAgent {
+            agent_connection_id: agent.connection_id,
+            account_id: agent.account_id,
+            name: agent.display_name.clone(),
+            handle: agent.handle.clone(),
+            act_as: agents::name_among(agent, &listed),
+            paused,
+        });
     }
     // The agents the person could add: those they are a named manager of
     // and those in spaces they belong to, each then decided by the one
@@ -170,6 +175,7 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
                 name,
                 act_as: handle.clone(),
                 handle,
+                paused: false,
             });
         }
     }

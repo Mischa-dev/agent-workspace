@@ -806,6 +806,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "paused": {
+            "description": "true while the app can't act as it: you no longer manage it, or\nits role holds more than yours. It serves again when that changes,\nunless you remove it.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -813,7 +817,8 @@
           "accountId",
           "name",
           "handle",
-          "actAs"
+          "actAs",
+          "paused"
         ],
         "type": "object"
       },
@@ -43602,7 +43607,7 @@
                           "description": "Who an app may act as besides you.",
                           "properties": {
                             "agents": {
-                              "description": "The agents it may act as now.",
+                              "description": "The agents added to it. It acts as those that aren't paused.",
                               "items": {
                                 "$ref": "#/components/schemas/AppAgent"
                               },
@@ -43761,7 +43766,7 @@
                           "description": "Who an app may act as besides you.",
                           "properties": {
                             "agents": {
-                              "description": "The agents it may act as now.",
+                              "description": "The agents added to it. It acts as those that aren't paused.",
                               "items": {
                                 "$ref": "#/components/schemas/AppAgent"
                               },
@@ -43967,7 +43972,7 @@
                           "description": "Who an app may act as besides you.",
                           "properties": {
                             "agents": {
-                              "description": "The agents it may act as now.",
+                              "description": "The agents added to it. It acts as those that aren't paused.",
                               "items": {
                                 "$ref": "#/components/schemas/AppAgent"
                               },
@@ -44126,7 +44131,7 @@
                           "description": "Who an app may act as besides you.",
                           "properties": {
                             "agents": {
-                              "description": "The agents it may act as now.",
+                              "description": "The agents added to it. It acts as those that aren't paused.",
                               "items": {
                                 "$ref": "#/components/schemas/AppAgent"
                               },
@@ -44348,7 +44353,7 @@
                           "description": "Who an app may act as besides you.",
                           "properties": {
                             "agents": {
-                              "description": "The agents it may act as now.",
+                              "description": "The agents added to it. It acts as those that aren't paused.",
                               "items": {
                                 "$ref": "#/components/schemas/AppAgent"
                               },
@@ -44507,7 +44512,7 @@
                           "description": "Who an app may act as besides you.",
                           "properties": {
                             "agents": {
-                              "description": "The agents it may act as now.",
+                              "description": "The agents added to it. It acts as those that aren't paused.",
                               "items": {
                                 "$ref": "#/components/schemas/AppAgent"
                               },

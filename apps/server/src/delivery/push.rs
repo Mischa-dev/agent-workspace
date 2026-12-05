@@ -359,6 +359,10 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
         return Ok(None);
     };
     if delivery.state != "active" || delivery.webhook_url.is_none() || delivery.lapsed() {
+        // Let go of the row now: a transaction that is only dropped keeps
+        // its lock until the pool rolls it back, and the sweep that ends a
+        // lapsed subscription passes over a row someone holds.
+        transaction.commit().await?;
         return Ok(None);
     }
     if !still_stands(&mut transaction, &delivery).await? {

@@ -19,9 +19,8 @@
 //!
 //! Every call reads the binding afresh, and that the person may still act
 //! as the agent (`external_agents::may_act_as`: they manage it, and its
-//! role is within what they hold themselves, so nobody gains a permission
-//! by acting as an agent they manage), so removing either stops the next
-//! call.
+//! role where it works is within what they hold there themselves, the
+//! bound on issuing its token), so removing either stops the next call.
 
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;

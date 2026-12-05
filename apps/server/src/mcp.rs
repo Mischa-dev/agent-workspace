@@ -1446,9 +1446,31 @@ async fn authenticate_mcp(
                         .as_str()
                         .unwrap_or_default()
                         .to_owned();
-                    match keys_to_ids(&state, &principal, &tool, &mut body["params"]["arguments"])
-                        .await
-                    {
+                    // Looked up in the scope the call runs in: this
+                    // request's is its sign-in's, which isn't the account's
+                    // when the call acts as an agent (R59).
+                    let looked_up =
+                        if principal.authentication_class == connected_app_agents::CLAIMED_CLASS {
+                            match principal_scope(&state, &principal).await {
+                                Ok(scope) => {
+                                    crate::tenancy::scoped(
+                                        scope,
+                                        keys_to_ids(
+                                            &state,
+                                            &principal,
+                                            &tool,
+                                            &mut body["params"]["arguments"],
+                                        ),
+                                    )
+                                    .await
+                                }
+                                Err(error) => Err(error),
+                            }
+                        } else {
+                            keys_to_ids(&state, &principal, &tool, &mut body["params"]["arguments"])
+                                .await
+                        };
+                    match looked_up {
                         Ok(rewrote) if rewrote || unwrapped => match serde_json::to_vec(&body) {
                             Ok(rewritten) => bytes = rewritten.into(),
                             Err(_) => return StatusCode::BAD_REQUEST.into_response(),
@@ -1602,7 +1624,6 @@ async fn act_as(
         Ok(connected_app_agents::Chosen::Own) => Ok(None),
         Ok(connected_app_agents::Chosen::Agent(bound)) => {
             *principal = connected_app_agents::principal(principal, &bound);
-            crate::tenancy::signed_in_as(principal_scope(state, principal).await?);
             Ok(None)
         }
         Err(refused) => Ok(Some(refused)),

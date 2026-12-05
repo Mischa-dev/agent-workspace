@@ -1402,10 +1402,11 @@ pub(crate) struct ManagedAgent {
 /// rule for acting as the agent, whether by connecting an app as it or by
 /// letting one's own app act as it (R59). Managing an agent is not holding
 /// its role: a named manager with less than the agent holds would take the
-/// difference by acting as it, so what the agent holds must be within the
-/// manager's standing in the workspace and their role in the agent's
-/// project, as giving an agent its role or credentials is
-/// (`require_grantable`).
+/// difference by acting as it, so the agent's role in its own project must
+/// be within the manager's standing in the workspace and their role in
+/// that project, as giving an agent its role or credentials is
+/// (`require_grantable`). Like that rule, it looks at the agent's own
+/// project: roles the agent was given in other spaces come with it.
 pub(crate) async fn may_act_as(
     connection: &mut sqlx::PgConnection,
     manager: Uuid,
