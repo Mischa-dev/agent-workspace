@@ -1918,7 +1918,11 @@ pub(super) fn message_actor(principal: &McpPrincipal) -> Result<MessageCommandAc
                     credential_id: principal.credential_id,
                     connection_id,
                 }),
-                via_grant_id: None,
+                // An agent a person's app acts as (R59): the message says
+                // which app named it, as a person's own does.
+                via_grant_id: principal.oauth_grant_id.filter(|_| {
+                    principal.authentication_class == crate::connected_apps::agents::CLAIMED_CLASS
+                }),
                 run_id: None,
             })
         }

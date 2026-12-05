@@ -996,8 +996,9 @@ async fn tell_account(
 /// the secret it used is still good). Once it doesn't, pushes stop, as they
 /// do for any connection a disconnected app set up. One whose grant is gone
 /// altogether (its row removed with a workspace, which leaves the
-/// subscription naming nothing) stands on nothing. Any other connection
-/// stands.
+/// subscription naming nothing) stands on nothing, and one an app set up
+/// for an agent it may also act as stands only while that agent is bound
+/// to it. Any other connection stands.
 async fn still_stands(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     connection: &Connection,
@@ -1020,6 +1021,16 @@ async fn still_stands(
     .bind(connection.via_credential_id)
     .fetch_one(&mut **transaction)
     .await?;
+    // R59: one an app set up for an agent it may also act as stands while
+    // that agent is still bound to it.
+    let stands = stands
+        && match connection.via_grant_id {
+            Some(grant) => {
+                crate::connected_apps::agents::stands_for(transaction, grant, connection.account_id)
+                    .await?
+            }
+            None => true,
+        };
     if !stands {
         stop_for_disconnected_app(transaction, connection).await?;
     }

@@ -1288,6 +1288,68 @@
   grid-column: 1 / -1;
 }
 
+/* Connected apps: a row that holds settings keeps its action at the top */
+.aw-row--app {
+  align-items: flex-start;
+}
+
+/* Connected apps: the agents an app may also act as */
+.aw-app-agents {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+}
+
+.aw-app-agents__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 28px;
+}
+
+.aw-app-agents__label {
+  color: var(--content-fg);
+  font: var(--t-ui-strong);
+}
+
+.aw-app-agents__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-app-agents__agent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-width: 0;
+  padding: var(--space-half) var(--space-half) var(--space-half) var(--space-1);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+  font: var(--t-small);
+}
+
+.aw-app-agents__name {
+  overflow: hidden;
+  color: var(--content-fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-app-agents__handle {
+  color: var(--content-fg-muted);
+}
+
+.aw-app-agents__note {
+  margin: 0;
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
 @media (max-width: 640px) {
   .aw-copyline {
     grid-template-columns: minmax(0, 1fr) auto;

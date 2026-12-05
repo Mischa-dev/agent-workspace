@@ -186,6 +186,16 @@
   },
   {
     "kind": "change",
+    "name": "connected_app_agent_add",
+    "title": "Let an app act as an agent"
+  },
+  {
+    "kind": "change",
+    "name": "connected_app_agent_remove",
+    "title": "Stop an app acting as an agent"
+  },
+  {
+    "kind": "change",
     "name": "connected_module_approve",
     "title": "Approve a connected module's scopes"
   },

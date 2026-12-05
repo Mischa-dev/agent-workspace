@@ -50,6 +50,8 @@ export type Align = "left" | "center" | "right"
 
 export type AnswerEntry = { columns: string[]; durationMs?: number | null; error?: string | null; parameters: unknown; ranAt?: string | null; reviewed: boolean; rowCount: number; rows: unknown[]; running: boolean; truncated: boolean }
 
+export type AppAgent = { accountId: string; agentConnectionId: string; handle: string; name: string }
+
 export type ArchiveParts = "archive" | "keep"
 
 export type AssigneeProjection = { actorId: string; displayName: string; handle: string }
@@ -1195,6 +1197,18 @@ export type CommentListOutput = { acceptsComments: boolean; conversationId?: str
 export type CommentThreadUpdateInput = { outcome?: string | null; status: string; threadId: string }
 
 export type CommentThreadUpdateOutput = { outcome?: string | null; status: string; threadId: string }
+
+export type ConnectedAppAgentAddInput = { agentConnectionId: string; appId: string }
+
+export type ConnectedAppAgentAddOutput = { agents: AppAgent[]; appId: string; available: AppAgent[] }
+
+export type ConnectedAppAgentListInput = { appId: string }
+
+export type ConnectedAppAgentListOutput = { agents: AppAgent[]; appId: string; available: AppAgent[] }
+
+export type ConnectedAppAgentRemoveInput = { agentConnectionId: string; appId: string }
+
+export type ConnectedAppAgentRemoveOutput = { agents: AppAgent[]; appId: string; available: AppAgent[] }
 
 export type ConnectedModuleApproveInput = { digest?: string | null; moduleId: string; scopes?: string[] | null }
 
@@ -2936,6 +2950,9 @@ export type Operations = {
   comment_create: { input: CommentCreateInput; output: CommentCreateOutput }
   comment_list: { input: CommentListInput; output: CommentListOutput }
   comment_thread_update: { input: CommentThreadUpdateInput; output: CommentThreadUpdateOutput }
+  connected_app_agent_add: { input: ConnectedAppAgentAddInput; output: ConnectedAppAgentAddOutput }
+  connected_app_agent_list: { input: ConnectedAppAgentListInput; output: ConnectedAppAgentListOutput }
+  connected_app_agent_remove: { input: ConnectedAppAgentRemoveInput; output: ConnectedAppAgentRemoveOutput }
   connected_module_approve: { input: ConnectedModuleApproveInput; output: ConnectedModuleApproveOutput }
   connected_module_install: { input: ConnectedModuleInstallInput; output: ConnectedModuleInstallOutput }
   connected_module_list: { input: ConnectedModuleListInput; output: ConnectedModuleListOutput }

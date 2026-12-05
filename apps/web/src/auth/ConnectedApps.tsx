@@ -21,6 +21,7 @@ import {
   formatShortDate,
   showToast,
 } from '../ui'
+import { ConnectedAppAgents } from './ConnectedAppAgents'
 import '../styles/pages.css'
 
 type ConnectedApp = {
@@ -117,6 +118,7 @@ export function ConnectedAppsSection() {
                     Revoke
                   </Button>
                 }
+                className="aw-row--app"
                 key={app.id}
                 meta={
                   <>
@@ -135,13 +137,16 @@ export function ConnectedAppsSection() {
                 title={app.clientName}
               >
                 {app.actingAs === 'you' ? (
-                  <Switch
-                    checked={app.showVia}
-                    description="Messages and edits it makes show “via” the app next to your name."
-                    disabled={toggle.isPending && toggle.variables?.id === app.id}
-                    label={`Label what it writes “via ${app.clientName}”`}
-                    onChange={(showVia) => toggle.mutate({ id: app.id, showVia })}
-                  />
+                  <>
+                    <Switch
+                      checked={app.showVia}
+                      description="Messages and edits it makes show “via” the app next to the name of whoever it acted as."
+                      disabled={toggle.isPending && toggle.variables?.id === app.id}
+                      label={`Label what it writes “via ${app.clientName}”`}
+                      onChange={(showVia) => toggle.mutate({ id: app.id, showVia })}
+                    />
+                    <ConnectedAppAgents appId={app.id} appName={app.clientName} />
+                  </>
                 ) : null}
               </Row>
             ))}

@@ -21,6 +21,9 @@ use crate::{
     mcp::MCP_PATH,
 };
 
+pub mod agents;
+pub mod ops;
+
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/account/connected-apps", get(list))
@@ -232,6 +235,8 @@ async fn revoke(
     .bind(grant_id)
     .execute(&mut *transaction)
     .await?;
+    // The agents it could also act as go with it.
+    agents::release(&mut transaction, grant_id).await?;
     sqlx::query(
         "UPDATE mcp_oauth_access_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE grant_id = $1",
     )

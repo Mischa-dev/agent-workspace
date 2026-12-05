@@ -18,6 +18,7 @@ mod a1_run_reporting;
 mod a1_runs_record;
 mod access_tokens;
 mod accounts;
+mod acting_as;
 mod activity_log;
 mod agent_interface;
 mod agent_join;

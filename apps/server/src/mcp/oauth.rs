@@ -923,6 +923,28 @@ async fn create_backing_credential(
     .await
     .map_err(AppError::from)?
     .ok_or_else(|| OAuthError::invalid_grant("the agent connection is no longer active"))?;
+    Ok(backing_credential(
+        transaction,
+        row.project_id,
+        row.actor_id,
+        connection_id,
+        &scopes,
+    )
+    .await?)
+}
+
+/// Writes an agent credential whose secret is never issued, for something
+/// that signs in another way and acts as the agent behind `connection_id`:
+/// an app connected as the agent, or a person's app the agent is bound to
+/// (`connected_apps::agents`). It is revoked with the agent's other
+/// credentials when the connection is disabled, rotated or removed.
+pub(crate) async fn backing_credential(
+    connection: &mut sqlx::PgConnection,
+    space_id: Uuid,
+    account_id: Uuid,
+    connection_id: Uuid,
+    scopes: &[String],
+) -> Result<Uuid, AppError> {
     let (_unused_secret, prefix, digest) = generate_secret("aw_ext_");
     let credential_id = Uuid::now_v7();
     sqlx::query(
@@ -934,15 +956,14 @@ async fn create_backing_credential(
         "#,
     )
     .bind(credential_id)
-    .bind(row.project_id)
-    .bind(row.actor_id)
+    .bind(space_id)
+    .bind(account_id)
     .bind(prefix)
     .bind(digest.to_vec())
-    .bind(&scopes)
+    .bind(scopes)
     .bind(connection_id)
-    .execute(&mut **transaction)
-    .await
-    .map_err(AppError::from)?;
+    .execute(&mut *connection)
+    .await?;
     Ok(credential_id)
 }
 

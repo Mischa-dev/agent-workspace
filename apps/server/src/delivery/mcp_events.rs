@@ -312,8 +312,11 @@ fn offered(name: &str) -> Option<&'static Offered> {
 }
 
 /// The one filter every offered event takes.
-fn input_schema() -> Value {
-    json!({
+/// `accounts` is the schema of `actAs`, where the subscriber's sign-in can
+/// act as more than one account: the subscription is then for the one it
+/// names, and must name one.
+fn input_schema(accounts: Option<&Value>) -> Value {
+    let mut schema = json!({
         "type": "object",
         "properties": {
             "spaceId": {
@@ -324,7 +327,12 @@ fn input_schema() -> Value {
             },
         },
         "additionalProperties": false,
-    })
+    });
+    if let Some(accounts) = accounts {
+        schema["properties"]["actAs"] = accounts.clone();
+        schema["required"] = json!(["actAs"]);
+    }
+    schema
 }
 
 /// What the `data` of one event holds (`envelope::occurrence`): its own
@@ -408,7 +416,7 @@ fn payload_schema(event: &Offered) -> Value {
 /// `events/list`: what an app can subscribe to. The same for every caller:
 /// each kind is addressed to the caller's own account, and what is posted
 /// is decided per event.
-pub fn list(params: Option<&Value>) -> Result<Value, Refusal> {
+pub fn list(params: Option<&Value>, accounts: Option<Value>) -> Result<Value, Refusal> {
     // One page, so no cursor is ever given out.
     if params
         .and_then(|params| params.get("cursor"))
@@ -423,7 +431,7 @@ pub fn list(params: Option<&Value>) -> Result<Value, Refusal> {
                 "name": event.name,
                 "description": event.description,
                 "delivery": ["webhook"],
-                "inputSchema": input_schema(),
+                "inputSchema": input_schema(accounts.as_ref()),
                 "payloadSchema": payload_schema(event),
             })
         })
@@ -1005,7 +1013,7 @@ mod tests {
     /// three facts every event carries.
     #[test]
     fn every_event_publishes_its_schemas() {
-        let listed = list(None).expect("list");
+        let listed = list(None, None).expect("list");
         let events = listed["events"].as_array().expect("events");
         assert_eq!(events.len(), OFFERED.len());
         for event in events {
@@ -1026,6 +1034,6 @@ mod tests {
                 );
             }
         }
-        assert!(list(Some(&json!({ "cursor": "x" }))).is_err());
+        assert!(list(Some(&json!({ "cursor": "x" })), None).is_err());
     }
 }

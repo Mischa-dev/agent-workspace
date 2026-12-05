@@ -960,6 +960,52 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "connected_app.agents_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "connected_app_agent_add",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Let an app act as an agent"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "agents",
+    "name": "connected_app_agent_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List the agents an app acts as"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "connected_app.agents_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "connected_app_agent_remove",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Stop an app acting as an agent"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "module.connected"
     ],
     "idempotent": true,
