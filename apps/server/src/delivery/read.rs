@@ -264,13 +264,27 @@ async fn module_on(
 /// Whether an app held to `limits` may read what `event` is about: the
 /// permission to see its space (and, for a task or a pull request, to see
 /// those), in the space where the app's person holds it or else their
-/// workspace, as a policy check under the same limit would find it.
+/// workspace, as a policy check under the same limit would find it. A
+/// personal DM or group is in no workspace (its event names the direct
+/// scope): there the limit is what it allows in any workspace, as it is
+/// when the app opens that conversation (`access::holding`).
 pub(crate) fn within_limits(limits: &AgentLimits, event: &LoggedEvent) -> bool {
+    let personal = event.space_id.is_none() && event.workspace_id == crate::spaces::DIRECT;
     let allowed = event
         .space_id
         .and_then(|space| limits.projects.get(&space))
         .or_else(|| limits.organizations.get(&event.workspace_id))
         .copied()
+        .or_else(|| {
+            personal.then(|| {
+                limits
+                    .organizations
+                    .values()
+                    .fold(crate::policy::PermissionSet::EMPTY, |all, limit| {
+                        all.union(*limit)
+                    })
+            })
+        })
         .unwrap_or(crate::policy::PermissionSet::EMPTY);
     let family = catalogue::get(&event.event_type).map(|entry| entry.family);
     let needed: &[Permission] = match family {

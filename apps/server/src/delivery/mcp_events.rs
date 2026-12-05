@@ -605,29 +605,10 @@ pub async fn subscribe(
     let home = home_workspace(&mut transaction, who.caller.account_id)
         .await?
         .ok_or_else(|| Refusal::forbidden("This account is in no workspace."))?;
-    let exists = find(&mut transaction, &key, false).await?.is_some();
-    if !exists {
-        let held = sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM agent_connections \
-             WHERE account_id = $1 AND subscription_key IS NOT NULL AND state <> 'removed' \
-               AND via_grant_id IS NOT DISTINCT FROM $2 \
-               AND via_credential_id IS NOT DISTINCT FROM $3",
-        )
-        .bind(who.caller.account_id)
-        .bind(who.grant_id)
-        .bind(who.credential_id)
-        .fetch_one(&mut *transaction)
-        .await?;
-        if held >= MAX_SUBSCRIPTIONS {
-            return Err(Refusal {
-                code: code::RESOURCE_EXHAUSTED,
-                message: format!(
-                    "This app already holds {MAX_SUBSCRIPTIONS} event subscriptions. \
-                     Unsubscribe from one first."
-                ),
-                data: Some(json!({ "limit": "subscriptions", "max": MAX_SUBSCRIPTIONS })),
-            });
-        }
+    // Refused here before the callback is troubled; held to again, under
+    // the subscriber's lock, where the subscription is written.
+    if find(&mut transaction, &key, false).await?.is_none() {
+        room_for_one_more(&mut transaction, who).await?;
     }
     let verified_at = sqlx::query_scalar::<_, Option<DateTime<Utc>>>(
         "SELECT max(callback_verified_at) FROM agent_connections \
@@ -655,6 +636,19 @@ pub async fn subscribe(
     };
 
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+    // One subscriber's new subscriptions are written one at a time, so two
+    // calls that both saw room can't both take the last place.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "mcp-events.subscriber:{}:{}",
+            who.caller.account_id,
+            who.through()?
+        ))
+        .execute(&mut *transaction)
+        .await?;
+    if find(&mut transaction, &key, false).await?.is_none() {
+        room_for_one_more(&mut transaction, who).await?;
+    }
     let name = format!("{}: {}", who.client_name.trim(), asked.event.name)
         .trim_start_matches(": ")
         .chars()
@@ -791,6 +785,36 @@ pub async fn unsubscribe(
     }
     transaction.commit().await?;
     Ok(json!({}))
+}
+
+/// Refuses when this subscriber already holds as many live subscriptions
+/// as one may.
+async fn room_for_one_more(
+    connection: &mut sqlx::PgConnection,
+    who: &Subscriber,
+) -> Result<(), Refusal> {
+    let held = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM agent_connections \
+         WHERE account_id = $1 AND subscription_key IS NOT NULL AND state <> 'removed' \
+           AND via_grant_id IS NOT DISTINCT FROM $2 \
+           AND via_credential_id IS NOT DISTINCT FROM $3",
+    )
+    .bind(who.caller.account_id)
+    .bind(who.grant_id)
+    .bind(who.credential_id)
+    .fetch_one(&mut *connection)
+    .await?;
+    if held >= MAX_SUBSCRIPTIONS {
+        return Err(Refusal {
+            code: code::RESOURCE_EXHAUSTED,
+            message: format!(
+                "This app already holds {MAX_SUBSCRIPTIONS} event subscriptions. \
+                 Unsubscribe from one first."
+            ),
+            data: Some(json!({ "limit": "subscriptions", "max": MAX_SUBSCRIPTIONS })),
+        });
+    }
+    Ok(())
 }
 
 /// The live subscription with this id, if there is one.

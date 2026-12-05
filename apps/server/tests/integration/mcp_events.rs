@@ -1272,6 +1272,209 @@ async fn each_subscription_is_its_accounts_and_ends_with_its_credential() {
     world.finish().await;
 }
 
+/// One subscriber holds a set number at most, and two calls that arrive
+/// together can't both take the last place.
+#[tokio::test]
+async fn a_subscriber_holds_no_more_than_the_most() {
+    let receiver = Receiver::start().await;
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .config(TRUSTED, receiver.origin.clone())
+        .build("mcp_events_most")
+        .await
+    else {
+        return;
+    };
+    let most = agent_workspace_server::delivery::mcp_events::MAX_SUBSCRIPTIONS;
+    let rook = &world.agents["rook"];
+    let hook = receiver.url("/hook");
+    let word = secret(6);
+    let ask = |event: &str| subscription(event, json!({}), &hook, &word);
+    let subscribe = |event: &'static str| {
+        rpc(
+            &world,
+            &rook.token,
+            &rook.session,
+            "events/subscribe",
+            ask(event),
+        )
+    };
+
+    let first = subscribe("message.mentioned").await;
+    let first_id = first["result"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{first}"))
+        .to_owned();
+    let connection = connection_of(&world, &first_id).await.expect("the first");
+    // The same subscriber's others, written as the first was, up to one
+    // short of the most.
+    sqlx::query(
+        "INSERT INTO agent_connections ( \
+             id, home_workspace_id, account_id, reaches_all, name, webhook_url, \
+             push_cursor, read_cursor, created_by_account_id, made_through_app, \
+             via_grant_id, via_credential_id, subscription_key, expires_at, \
+             callback_verified_at) \
+         SELECT gen_random_uuid(), home_workspace_id, account_id, reaches_all, \
+                name || ' ' || n, webhook_url || '?n=' || n, push_cursor, read_cursor, \
+                created_by_account_id, made_through_app, via_grant_id, via_credential_id, \
+                'sub_' || md5(n::text), expires_at, callback_verified_at \
+         FROM agent_connections, generate_series(1, $2) AS n WHERE id = $1",
+    )
+    .bind(connection)
+    .bind(most - 2)
+    .execute(world.pool())
+    .await
+    .expect("the others");
+    let held = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM agent_connections \
+             WHERE subscription_key IS NOT NULL AND state <> 'removed'",
+        )
+        .fetch_one(world.pool())
+        .await
+        .expect("count")
+    };
+    assert_eq!(held().await, most - 1);
+
+    // The callback is already proved, so neither call waits on it: they
+    // reach the last place together, and one of them gets it.
+    let (one, other) = tokio::join!(subscribe("task.assigned"), subscribe("reply.requested"));
+    let made = [&one, &other]
+        .iter()
+        .filter(|answer| answer["result"]["id"].is_string())
+        .count();
+    let refused = [&one, &other]
+        .iter()
+        .filter(|answer| answer["error"]["code"] == json!(-32013))
+        .count();
+    assert_eq!((made, refused), (1, 1), "{one}\n{other}");
+    assert_eq!(held().await, most);
+    let full = subscribe("task.delegated").await;
+    assert_eq!(full["error"]["code"], json!(-32013), "{full}");
+    assert_eq!(
+        full["error"]["data"],
+        json!({ "limit": "subscriptions", "max": most })
+    );
+    assert_eq!(held().await, most);
+
+    // One it already holds is renewed all the same, and ending one makes
+    // room.
+    let again = subscribe("message.mentioned").await;
+    assert_eq!(again["result"]["id"], json!(first_id), "{again}");
+    let ended = rpc(
+        &world,
+        &rook.token,
+        &rook.session,
+        "events/unsubscribe",
+        ask("message.mentioned"),
+    )
+    .await;
+    assert_eq!(ended["result"], json!({}), "{ended}");
+    let room = subscribe("task.delegated").await;
+    assert!(room["result"]["id"].is_string(), "{room}");
+    assert_eq!(held().await, most);
+    assert_eq!(receiver.challenges().len(), 1);
+}
+
+/// A person's app is woken for a mention in the person's own DM, which is
+/// in no workspace: the app's limit there is what it allows anywhere. And a
+/// subscription whose grant is gone altogether is posted nothing more.
+#[tokio::test]
+async fn a_persons_app_hears_their_dms_until_its_grant_is_gone() {
+    let receiver = Receiver::start().await;
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("grace", "member")
+        .connected_app("laptop")
+        .config(TRUSTED, receiver.origin.clone())
+        .build("mcp_events_dms")
+        .await
+    else {
+        return;
+    };
+    // The app is the owner's; grace opens a DM with them.
+    let laptop = &world.apps["laptop"];
+    let grace = &world.people["grace"];
+    let (status, opened) = send(
+        &world.app,
+        grace.browser.request(
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": laptop.person }),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{opened}");
+    let dm = opened["conversation"]["id"]
+        .as_str()
+        .expect("DM")
+        .to_owned();
+    let hook = receiver.url("/hook");
+    let made = rpc(
+        &world,
+        &laptop.token,
+        &laptop.session,
+        "events/subscribe",
+        subscription("message.mentioned", json!({}), &hook, &secret(7)),
+    )
+    .await;
+    let id = made["result"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{made}"))
+        .to_owned();
+    let connection = connection_of(&world, &id).await.expect("the app's");
+
+    post(
+        &world,
+        &grace.browser,
+        &dm,
+        "dm-mention-1",
+        mention(&format!("{SECRET_WORD} "), laptop.person),
+    )
+    .await;
+    push(&world, connection).await;
+    let events = receiver.events();
+    assert_eq!(events.len(), 1, "the DM's mention reaches the person's app");
+    let (_, body, raw) = &events[0];
+    assert_eq!(body["name"], json!("message.mentioned"));
+    assert_eq!(body["data"]["conversationId"], json!(dm));
+    assert!(!raw.contains(SECRET_WORD), "ids only");
+
+    // The grant's row goes, as when a workspace is deleted: the
+    // subscription now names nothing it was set up through.
+    let grant = grant_of(&world, connection).await;
+    for removal in [
+        "DELETE FROM mcp_oauth_access_tokens WHERE grant_id = $1",
+        "DELETE FROM mcp_oauth_refresh_tokens WHERE grant_id = $1",
+        "DELETE FROM mcp_oauth_grants WHERE id = $1",
+    ] {
+        sqlx::query(removal)
+            .bind(grant)
+            .execute(world.pool())
+            .await
+            .expect("the grant's rows");
+    }
+    post(
+        &world,
+        &grace.browser,
+        &dm,
+        "dm-mention-2",
+        mention("again ", laptop.person),
+    )
+    .await;
+    push(&world, connection).await;
+    assert_eq!(receiver.events().len(), 1, "nothing more is posted");
+    let state =
+        sqlx::query_scalar::<_, String>("SELECT state FROM agent_connections WHERE id = $1")
+            .bind(connection)
+            .fetch_one(world.pool())
+            .await
+            .expect("state");
+    assert_eq!(state, "push_disabled");
+}
+
 async fn grant_of(world: &Workspace, connection: Uuid) -> Uuid {
     sqlx::query_scalar::<_, Option<Uuid>>(
         "SELECT via_grant_id FROM agent_connections WHERE id = $1",

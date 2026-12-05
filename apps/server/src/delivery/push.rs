@@ -994,7 +994,9 @@ async fn tell_account(
 /// For a subscription an app set up through the events protocol: whether
 /// what it was set up through still stands (the app's grant is not revoked,
 /// the secret it used is still good). Once it doesn't, pushes stop, as they
-/// do for any connection a disconnected app set up. Any other connection
+/// do for any connection a disconnected app set up. One whose grant is gone
+/// altogether (its row removed with a workspace, which leaves the
+/// subscription naming nothing) stands on nothing. Any other connection
 /// stands.
 async fn still_stands(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -1005,7 +1007,8 @@ async fn still_stands(
     }
     let stands = sqlx::query_scalar::<_, bool>(
         r#"
-        SELECT ($1::uuid IS NULL OR EXISTS (
+        SELECT ($1::uuid IS NOT NULL OR $2::uuid IS NOT NULL)
+           AND ($1::uuid IS NULL OR EXISTS (
                    SELECT 1 FROM mcp_oauth_grants WHERE id = $1 AND revoked_at IS NULL))
            AND ($2::uuid IS NULL OR EXISTS (
                    SELECT 1 FROM account_credentials
