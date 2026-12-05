@@ -699,9 +699,14 @@ pub async fn subscribe(
         // (the callback has just been heard from, or was within the day).
         // It stands on the sign-in that renews it. R59: an app that acts
         // as an agent again after the agent's token was rotated comes with
-        // another credential for it; the subscription then starts from now,
-        // since what happened while it could not act as the agent was not
-        // its to hear.
+        // another credential for it; the subscription then starts again
+        // from here instead of catching up: what was queued for the old
+        // credential is given up, and the cursor moves to now. (A tidy
+        // restart, not a boundary: the app can read the agent's inbox for
+        // that time once it acts as it again.)
+        if subscription.via_credential_id != who.credential_id {
+            connections::skip_pending(&mut transaction, subscription.id).await?;
+        }
         subscription = sqlx::query_as::<_, Connection>(&format!(
             r#"
             UPDATE agent_connections connection
@@ -809,7 +814,10 @@ pub async fn unsubscribe(
 }
 
 /// Refuses when this subscriber already holds as many live subscriptions
-/// as one may.
+/// as one may. Counted as a subscription is keyed (`key_of`): by the app
+/// it came through when there is one, whichever credential that app
+/// carried for the account at the time, so one renewed onto a newer
+/// credential was already counted.
 async fn room_for_one_more(
     connection: &mut sqlx::PgConnection,
     who: &Subscriber,
@@ -818,7 +826,7 @@ async fn room_for_one_more(
         "SELECT count(*) FROM agent_connections \
          WHERE account_id = $1 AND subscription_key IS NOT NULL AND state <> 'removed' \
            AND via_grant_id IS NOT DISTINCT FROM $2 \
-           AND via_credential_id IS NOT DISTINCT FROM $3",
+           AND ($2::uuid IS NOT NULL OR via_credential_id IS NOT DISTINCT FROM $3)",
     )
     .bind(who.caller.account_id)
     .bind(who.grant_id)

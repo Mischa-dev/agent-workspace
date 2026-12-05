@@ -444,13 +444,23 @@ pub(crate) async fn end_subscription(
     .execute(&mut **transaction)
     .await?;
     clear_signing_secrets(transaction, delivery.id, None).await?;
+    skip_pending(transaction, delivery.id).await?;
+    changed(transaction, delivery).await
+}
+
+/// Gives up what is still waiting to be pushed to a connection: nothing
+/// queued before now is sent to it.
+pub(crate) async fn skip_pending(
+    connection: &mut sqlx::PgConnection,
+    id: Uuid,
+) -> Result<(), AppError> {
     sqlx::query(
         "UPDATE deliveries SET state = 'skipped' WHERE connection_id = $1 AND state = 'pending'",
     )
-    .bind(delivery.id)
-    .execute(&mut **transaction)
+    .bind(id)
+    .execute(&mut *connection)
     .await?;
-    changed(transaction, delivery).await
+    Ok(())
 }
 
 /// A workspace is being deleted: each connection at home there that reaches

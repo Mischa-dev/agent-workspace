@@ -1651,6 +1651,16 @@ async fn an_app_subscribes_as_the_account_it_names() {
     // Bound again, the app subscribes again. It is the same subscription,
     // now standing on the binding's new credential: it hears what comes
     // from here on, and not what came while it could not act as the agent.
+    // Something was still waiting to be pushed when it stopped.
+    let waiting = sqlx::query(
+        "UPDATE deliveries SET state = 'pending', next_attempt_at = now(), lease_until = NULL \
+         WHERE connection_id = $1",
+    )
+    .bind(rooks_connection)
+    .execute(world.pool())
+    .await
+    .expect("a delivery left waiting");
+    assert!(waiting.rows_affected() > 0);
     let (status, rebound) = bind("connected_app_agent_add").await;
     assert_eq!(status, StatusCode::OK, "{rebound}");
     let again = id_of(&subscribe(json!({ "actAs": "rook" }), "/other", 3).await);
@@ -1678,6 +1688,17 @@ async fn an_app_subscribes_as_the_account_it_names() {
             .await
             .expect("state");
     assert_eq!(state, "active");
+    let waiting = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM deliveries WHERE connection_id = $1 AND state = 'pending'",
+    )
+    .bind(rooks_connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("count");
+    assert_eq!(
+        waiting, 0,
+        "what waited for the old credential was given up"
+    );
 }
 
 async fn grant_of(world: &Workspace, connection: Uuid) -> Uuid {

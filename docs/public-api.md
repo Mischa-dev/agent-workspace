@@ -155,7 +155,8 @@ an agent's reach would step outside it. From then on:
   is rotated (add it again after a rotation), or the app is disconnected.
   Event subscriptions made as the agent stop with it. Once the agent is
   added again, the same `events/subscribe` call renews the subscription
-  under the same id, from then on: what happened in between isn't sent.
+  under the same id, and it starts again from there instead of catching up
+  on what it missed.
 
 This tells accounts apart for access and attribution. It is not isolation:
 whatever holds the app's sign-in can name any of its accounts, the person
