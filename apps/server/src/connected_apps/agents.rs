@@ -17,8 +17,11 @@
 //! app's credential can name any of them, or the person. It tells accounts
 //! apart for access and attribution; it is not isolation between them.
 //!
-//! Every call reads the binding afresh, and that the person still manages
-//! the agent, so removing either stops the next call.
+//! Every call reads the binding afresh, and that the person may still act
+//! as the agent (`external_agents::may_act_as`: they manage it, and its
+//! role is within what they hold themselves, so nobody gains a permission
+//! by acting as an agent they manage), so removing either stops the next
+//! call.
 
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -131,7 +134,7 @@ pub async fn resolve(
     let (Some(found), None) = (matching.next(), matching.next()) else {
         return Ok(None);
     };
-    let managed = crate::external_agents::may_manage(connection, person, found.connection_id)
+    let managed = crate::external_agents::may_act_as(connection, person, found.connection_id)
         .await?
         .is_some();
     Ok(managed.then_some(found))
@@ -311,7 +314,7 @@ pub async fn choices(
     let bound = list(connection, grant).await?;
     let mut names = Vec::new();
     for agent in &bound {
-        if crate::external_agents::may_manage(connection, principal.actor_id, agent.connection_id)
+        if crate::external_agents::may_act_as(connection, principal.actor_id, agent.connection_id)
             .await?
             .is_some()
         {
@@ -354,7 +357,7 @@ pub async fn add(
         .execute(&mut *connection)
         .await?;
     let Some(managed) =
-        crate::external_agents::may_manage(connection, person, agent_connection).await?
+        crate::external_agents::may_act_as(connection, person, agent_connection).await?
     else {
         return Ok(Err("not_found"));
     };

@@ -454,8 +454,14 @@ pub(crate) async fn skip_pending(
     connection: &mut sqlx::PgConnection,
     id: Uuid,
 ) -> Result<(), AppError> {
+    // One whose post is being recorded this moment is left to that: its
+    // recorder holds the row and next wants the connection's, which the
+    // caller here holds, so waiting for it would be waiting for each other.
     sqlx::query(
-        "UPDATE deliveries SET state = 'skipped' WHERE connection_id = $1 AND state = 'pending'",
+        "UPDATE deliveries SET state = 'skipped' \
+         WHERE connection_id = $1 AND state = 'pending' AND event_position IN ( \
+             SELECT event_position FROM deliveries \
+             WHERE connection_id = $1 AND state = 'pending' FOR UPDATE SKIP LOCKED)",
     )
     .bind(id)
     .execute(&mut *connection)

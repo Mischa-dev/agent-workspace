@@ -105,7 +105,7 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
     let mut bound = Vec::new();
     let listed = agents::list(tx, grant).await?;
     for agent in &listed {
-        if crate::external_agents::may_manage(tx, person, agent.connection_id)
+        if crate::external_agents::may_act_as(tx, person, agent.connection_id)
             .await?
             .is_some()
         {
@@ -119,7 +119,7 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
         }
     }
     // The agents the person could add: those in spaces they belong to that
-    // they manage (`external_agents::may_manage`, the one rule).
+    // they manage (`external_agents::may_act_as`, the one rule).
     let candidates = sqlx::query_as::<_, (Uuid, Uuid, String, String)>(
         r#"
         SELECT connection.id, connection.actor_id, membership.display_name, membership.handle
@@ -149,7 +149,7 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
         {
             continue;
         }
-        if crate::external_agents::may_manage(tx, person, connection_id)
+        if crate::external_agents::may_act_as(tx, person, connection_id)
             .await?
             .is_some()
         {

@@ -611,6 +611,122 @@ async fn a_call_as_an_agent_has_the_agents_access_not_the_persons() {
     assert_eq!(left, 0);
 }
 
+/// Managing an agent is not holding its role. A manager's app acts as an
+/// agent only while what the agent holds is within what the manager holds,
+/// so nobody gains a permission by acting as an agent they manage.
+#[tokio::test]
+async fn an_app_acts_only_as_an_agent_that_holds_no_more_than_its_person() {
+    let Some(world) = world("acting_as_within").await else {
+        return;
+    };
+    let grace = &world.people["grace"];
+    let pike = &world.agents["pike"];
+    // Grace is a workspace admin, and an admin in the project, so holds
+    // "manage agents" in both; she is named a manager of pike, a member.
+    sqlx::query(
+        "UPDATE organization_memberships SET role = 'admin' \
+         WHERE organization_id = $1 AND actor_id = $2",
+    )
+    .bind(world.organization)
+    .bind(grace.actor)
+    .execute(world.pool())
+    .await
+    .expect("make grace a workspace admin");
+    let graces_role = |role_id: Option<Uuid>| {
+        let pool = world.pool().clone();
+        let (pike, grace) = (pike.connection, grace.actor);
+        async move {
+            let changed = sqlx::query(
+                "UPDATE project_memberships SET role = 'admin', role_id = $3 \
+                 WHERE actor_id = $2 AND project_id = \
+                   (SELECT project_id FROM external_agent_connections WHERE id = $1)",
+            )
+            .bind(pike)
+            .bind(grace)
+            .bind(role_id)
+            .execute(&pool)
+            .await
+            .expect("grace's role in pike's project");
+            assert_eq!(changed.rows_affected(), 1, "grace is in pike's project");
+        }
+    };
+    graces_role(None).await;
+    let (status, named) = as_owner(
+        &world,
+        "agent_managers_set",
+        json!({ "agent": pike.actor, "add": [grace.actor] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{named}");
+    let token = connect_app(&world.app, &grace.browser, "graces", "full").await;
+    let session = initialize(&world.app, &token).await.expect("session");
+    let graces = ConnectedApp {
+        person: grace.actor,
+        token,
+        session,
+    };
+    let grant = grant_of(&world, grace.actor).await;
+    let bind = json!({ "appId": grant, "agentConnectionId": pike.connection });
+    let as_grace = |operation: &'static str, input: Value| {
+        grace
+            .browser
+            .op_in(&world.app, world.organization, operation, input)
+    };
+    let (status, bound) = as_grace("connected_app_agent_add", bind.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{bound}");
+    let general = channel(&world).await;
+    let look = || {
+        call(
+            &world,
+            &graces,
+            "conversation_get",
+            json!({ "conversationId": general, "actAs": "pike" }),
+        )
+    };
+    let seen = look().await;
+    assert_eq!(seen["outcome"], "ok", "{seen}");
+
+    // Grace's role in the project is narrowed to one that still manages
+    // agents but can't write there, as pike can. Her app can't act as pike
+    // from the next call on, the list no longer offers it, and it can't be
+    // added again.
+    let (status, keepers) = as_owner(
+        &world,
+        "role_create",
+        json!({
+            "name": "Agent keepers",
+            "baseRole": "admin",
+            "permissions": ["agents.manage", "tasks.view"],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{keepers}");
+    let keepers = keepers["id"]
+        .as_str()
+        .and_then(|id| id.parse::<Uuid>().ok())
+        .expect("the role's id");
+    graces_role(Some(keepers)).await;
+    let refused = look().await;
+    assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+    assert_eq!(refused["field"], "actAs", "{refused}");
+    let (status, listed) = as_grace("connected_app_agent_list", json!({ "appId": grant })).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["agents"], json!([]), "{listed}");
+    assert!(
+        !listed["available"]
+            .to_string()
+            .contains(&pike.actor.to_string()),
+        "{listed}"
+    );
+    let (_, again) = as_grace("connected_app_agent_add", bind).await;
+    assert_eq!(again["outcome"], "not_found", "{again}");
+
+    // With her role back, the same binding serves again.
+    graces_role(None).await;
+    let back = look().await;
+    assert_eq!(back["outcome"], "ok", "{back}");
+}
+
 /// The app and the agent it acts as may live in different workspaces of
 /// the person's. Under row rules a call sees only the workspaces it is
 /// scoped to, so binding from one workspace an agent in another, and then

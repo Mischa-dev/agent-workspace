@@ -1611,53 +1611,13 @@ async fn managed_agent(
     let mut connection = crate::db::scoped_tx(&state.pool)
         .await
         .map_err(AppError::from)?;
-    let Some(managed) =
-        crate::external_agents::may_manage(&mut connection, manager_actor_id, connection_id)
-            .await?
-    else {
-        return Ok(None);
-    };
-    let (project_id, agent_actor_id, organization_id) = (
-        managed.project_id,
-        managed.agent_actor_id,
-        managed.organization_id,
-    );
-    let (role, role_permissions) = sqlx::query_as::<_, (String, Option<Vec<String>>)>(
-        r#"
-        SELECT role, workspace_role_permissions(role_id)
-        FROM project_memberships
-        WHERE project_id = $1 AND actor_id = $2
-        "#,
-    )
-    .bind(project_id)
-    .bind(agent_actor_id)
-    .fetch_one(&mut *connection)
-    .await
-    .map_err(AppError::from)?;
     // Connecting as the agent hands its role to the app: only within what the
-    // manager holds, as creating or re-enabling the agent requires.
-    let grant = crate::policy::RoleGrant::stored(&role, role_permissions.as_deref())
-        .map_err(AppError::from)?;
-    let manager =
-        crate::roles::standing(&mut connection, organization_id, manager_actor_id).await?;
-    if !grant.permissions().is_subset_of(manager.permissions) {
-        return Ok(None);
-    }
-    // And within the manager's role in the agent's project, where it works,
-    // as giving an agent its role or credentials is
-    // (external_agents::require_grantable).
-    let held = crate::access::holding_of(
-        &mut connection,
-        manager_actor_id,
-        crate::access::Scope::Space(project_id),
+    // manager holds (`external_agents::may_act_as`).
+    Ok(
+        crate::external_agents::may_act_as(&mut connection, manager_actor_id, connection_id)
+            .await?
+            .map(|managed| (managed.project_id, managed.agent_actor_id)),
     )
-    .await?;
-    if !held.is_some_and(|held| {
-        crate::roles::project_checked(grant.permissions()).is_subset_of(held.permissions())
-    }) {
-        return Ok(None);
-    }
-    Ok(Some((project_id, agent_actor_id)))
 }
 
 fn parse_scopes(scope: Option<&str>) -> Result<Vec<String>, OAuthError> {
