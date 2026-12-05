@@ -63,6 +63,62 @@ A webhook is a connection with an address: the same delivery agents get
   `AGENT_WORKSPACE_WEBHOOK_TRUSTED_ORIGINS`, and the checked address is the
   one connected to.
 
+## Event subscriptions over MCP
+
+An MCP client that speaks MCP Events can ask for the same push without a
+person filling in the Webhooks page. The MCP endpoint (`/api/v1/mcp`)
+answers `initialize` and `server/discover` with `capabilities.events`, and
+then:
+
+- `events/list`: the events offered, each with the JSON Schema of its
+  arguments and of its payload. Today these are the ones addressed to the
+  subscriber: `reply.requested`, `reply.followup`, `reply.cancelled`,
+  `message.mentioned`, `task.assigned` and `task.delegated`. The only
+  argument is an optional `spaceId`.
+- `events/subscribe` with `{name, arguments, delivery: {mode: "webhook",
+  url, secret}}`. The secret is the client's own, `whsec_` and the base64
+  of 24 to 64 random bytes. Before anything is kept the address must answer
+  a signed `{"type": "verification", "challenge"}` POST with the challenge
+  in a 2xx JSON body; an address that has answered is not asked again for a
+  day. The answer is `{id, refreshBefore, cursor: null, truncated}`: there
+  is no replay, so a client catches up with `briefing_get` or `event_list`
+  after a gap. Asking again for the same event, arguments and address
+  renews the same subscription, and a new secret replaces the old one, which
+  stays valid for ten minutes.
+- `events/unsubscribe` with the same `name`, `arguments` and
+  `delivery.url`. It answers `{}` whether or not there was one.
+
+A subscription lasts a day unless `ttlMs` asks for less (15 minutes at
+least) or more (7 days at most), and ends by itself unless renewed before
+`refreshBefore`. Each delivery is `{eventId, name, timestamp, data,
+cursor}`, signed as above with `webhook-id` equal to `eventId`, and carries
+`X-MCP-Subscription-Id`. `data` holds ids and kinds, never text. A receiver
+that answers 410 or 413 to one event is not sent it again.
+
+Who it is for is decided by the credential that subscribed, never by
+anything in the request:
+
+- Signing in is the app's grant or the agent's long-lived secret. A
+  subscription belongs to it and stops when it is revoked or the app is
+  disconnected. A short-lived token can't hold one.
+- The account it acts as is the one that credential names. Only what that
+  account is addressed in and may see is sent, within the app's limit when
+  a person connected it, and within the one space of a confined credential.
+- Who did something is the event's `actor`, set by the server.
+
+Several outside agents that share one credential are one account here: they
+share its subscriptions, and each can see and end the others'. Give each
+agent its own account when they must be told apart.
+
+Refusals use JSON-RPC errors: `-32011` no such event, `-32012` not allowed
+(the space, or the kind of credential), `-32013` too many subscriptions
+(100 for one credential), `-32014` a delivery mode other than `webhook`,
+`-32015` the address failed the check, with `data.reason` one of
+`challenge_failed`, `timeout`, `connection_refused`, `http_4xx` and
+`http_5xx`, and `-32602` for malformed arguments. They appear on Settings ›
+Account › Webhooks as "Kept by an app", where the owner can delete them;
+the address and secret stay the app's to change.
+
 ## Automation rules
 
 Settings › Project › Automation rules, or the `automation_list`,

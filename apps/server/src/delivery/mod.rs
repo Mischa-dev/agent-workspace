@@ -8,7 +8,9 @@
 //! push (`push`). One cursor (`cursor`) works for all of them and for every
 //! workspace the connection reaches. What can be heard is the catalogue
 //! (`catalogue`), and every event says why the account hears it
-//! (`reason`). Envelopes carry ids, never content (`envelope`).
+//! (`reason`). Envelopes carry ids, never content (`envelope`). An app
+//! that speaks the MCP events extension sets up its own webhook
+//! subscriptions over the MCP endpoint (`mcp_events`).
 
 pub mod catalogue;
 pub mod connections;
@@ -16,6 +18,7 @@ pub mod consent;
 pub mod cursor;
 pub mod envelope;
 pub mod http;
+pub mod mcp_events;
 pub mod ops;
 pub mod push;
 pub mod read;

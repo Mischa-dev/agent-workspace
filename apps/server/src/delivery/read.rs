@@ -324,8 +324,10 @@ fn wants(subscription: &Subscription, row: &Row, reason: Reason) -> bool {
         if !subscription.echoes {
             return false;
         }
-    } else if reason.level() == Level::Addressed {
-        // What is addressed to the account is always heard.
+    } else if reason.level() == Level::Addressed && !subscription.exact {
+        // What is addressed to the account is always heard, except by a
+        // subscription that names exactly what it wants (an app's event
+        // subscription): that one hears a kind only where it asked for it.
         return true;
     }
     if subscription
