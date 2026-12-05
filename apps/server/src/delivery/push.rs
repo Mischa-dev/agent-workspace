@@ -18,6 +18,13 @@
 //!
 //! Every push posts the envelope with Standard Webhooks headers
 //! (`webhook-id`, `webhook-timestamp`, `webhook-signature`).
+//!
+//! A subscription an app set up through the events protocol
+//! (`mcp_events`) is pushed the same way, with three differences: its body
+//! is the protocol's (`envelope::occurrence`) and names the subscription in
+//! `X-MCP-Subscription-Id`; it is pushed only while its time has not run
+//! out and what it was set up through still stands; and a receiver that
+//! answers 410 or 413 is not sent that event again.
 
 use std::time::Duration;
 
@@ -143,6 +150,7 @@ impl crate::events::Consumer for Pusher {
             FROM agent_connections c
             JOIN unnest($1::uuid[], $2::uuid[]) AS e (workspace_id, audience) ON true
             WHERE c.state = 'active' AND c.webhook_url IS NOT NULL
+              AND (c.expires_at IS NULL OR c.expires_at > now())
               AND (e.audience = c.account_id
                    OR (e.audience IS NULL
                        AND (c.reaches_all OR c.home_workspace_id = e.workspace_id)
@@ -167,10 +175,22 @@ impl crate::events::Consumer for Pusher {
     }
 }
 
-/// Queue what a running job may have missed and the retries now due, and
-/// retire signing secrets whose day of overlap is over.
+/// Queue what a running job may have missed and the retries now due,
+/// retire signing secrets whose overlap is over, and end the subscriptions
+/// apps set up and did not renew in time.
 pub async fn sweep(pool: &sqlx::PgPool) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(pool).await?;
+    let lapsed = sqlx::query_as::<_, Connection>(&format!(
+        "SELECT {} FROM agent_connections \
+         WHERE subscription_key IS NOT NULL AND state <> 'removed' AND expires_at <= now() \
+         ORDER BY expires_at, id LIMIT 500 FOR UPDATE SKIP LOCKED",
+        connections::COLUMNS
+    ))
+    .fetch_all(&mut *transaction)
+    .await?;
+    for delivery in &lapsed {
+        connections::end_subscription(&mut transaction, delivery).await?;
+    }
     let due = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
         r#"
         SELECT c.id, c.account_id, c.home_workspace_id
@@ -182,6 +202,7 @@ pub async fn sweep(pool: &sqlx::PgPool) -> Result<(), AppError> {
                   AND d.next_attempt_at <= now()) AS retry_due
         ) due
         WHERE c.state = 'active' AND c.webhook_url IS NOT NULL
+          AND (c.expires_at IS NULL OR c.expires_at > now())
           AND (due.retry_due
                OR c.push_cursor < (SELECT next_position - 1 FROM event_position_counter))
         -- Retries first, then the connections furthest behind.
@@ -309,7 +330,7 @@ pub async fn push(state: &AppState, connection_id: Uuid) -> Result<(), AppError>
             claimed
                 .posts
                 .iter()
-                .map(|post| send(post, &claimed.url, &claimed.secrets, trusted)),
+                .map(|post| send(post, claimed.target(), trusted)),
         )
         .await;
         record(state, &claimed, results).await?;
@@ -337,7 +358,11 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
     else {
         return Ok(None);
     };
-    if delivery.state != "active" || delivery.webhook_url.is_none() {
+    if delivery.state != "active" || delivery.webhook_url.is_none() || delivery.lapsed() {
+        return Ok(None);
+    }
+    if !still_stands(&mut transaction, &delivery).await? {
+        transaction.commit().await?;
         return Ok(None);
     }
     // Pushed for the account itself, unless a person's app set it up.
@@ -417,6 +442,26 @@ struct Claimed {
     posts: Vec<Post>,
 }
 
+impl Claimed {
+    fn target(&self) -> Target<'_> {
+        Target {
+            url: &self.url,
+            secrets: &self.secrets,
+            subscription: self.connection.subscription_key.as_deref(),
+        }
+    }
+}
+
+/// Where a post goes and how it is signed.
+#[derive(Clone, Copy)]
+struct Target<'a> {
+    url: &'a str,
+    /// Active first, then any retiring one.
+    secrets: &'a [String],
+    /// The id of the subscription an app set up, named on every post to it.
+    subscription: Option<&'a str>,
+}
+
 #[derive(FromRow)]
 struct DueRow {
     #[sqlx(flatten)]
@@ -462,6 +507,12 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
     } else {
         None
     };
+    // A subscription that ended, ran out or lost what it was set up through
+    // since these were queued is sent nothing more.
+    let ended = !due.is_empty()
+        && (delivery.state == "removed"
+            || delivery.lapsed()
+            || !still_stands(&mut transaction, &delivery).await?);
     let mut posts = Vec::new();
     let mut items = Vec::new();
     for mut row in due {
@@ -471,6 +522,7 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
                     .as_ref()
                     .is_some_and(|limits| read::within_limits(limits, &row.event));
         }
+        row.deliverable = row.deliverable && !ended;
         let skip = !row.deliverable;
         let next = if skip { None } else { Some(CLAIM_SECONDS) };
         sqlx::query(
@@ -511,7 +563,11 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
                     position: item.event.position,
                     attempts,
                     message_id: envelope::event_id(item.event.id),
-                    body: envelope::envelope(&item, &delivery, &lookups, None).to_string(),
+                    body: match &delivery.subscription_key {
+                        Some(_) => envelope::occurrence(&item, &delivery, &lookups),
+                        None => envelope::envelope(&item, &delivery, &lookups, None),
+                    }
+                    .to_string(),
                 },
             ));
         }
@@ -603,57 +659,135 @@ struct Sent {
     elapsed_ms: i32,
 }
 
-async fn send(post: &Post, url: &str, secrets: &[String], trusted: &[String]) -> Sent {
+async fn send(post: &Post, target: Target<'_>, trusted: &[String]) -> Sent {
     let started = std::time::Instant::now();
-    let outcome = async {
-        let Some(active) = secrets.first() else {
-            return Err((None, "the webhook's signing secret couldn't be read"));
-        };
-        let (url, client) = crate::outbound::webhook_client(url, trusted)
-            .await
-            .map_err(|error| (None, error))?;
-        let timestamp = sign::unix_timestamp();
-        sign::standard(active, &post.message_id, &timestamp, &post.body)
-            .ok_or((None, "could not sign the webhook"))?;
-        let signatures = secrets
-            .iter()
-            .filter_map(|secret| sign::standard(secret, &post.message_id, &timestamp, &post.body))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let response = client
-            .post(url)
-            .header("content-type", "application/json")
-            .header("webhook-id", &post.message_id)
-            .header("webhook-timestamp", &timestamp)
-            .header("webhook-signature", signatures)
-            .body(post.body.clone())
-            .send()
-            .await
-            .map_err(|_| (None, "the webhook did not respond"))?;
-        let status = response.status();
-        if status.is_success() {
-            Ok(status.as_u16())
-        } else {
-            Err((
-                Some(status.as_u16()),
-                "the webhook returned an error status",
-            ))
-        }
-    }
+    let outcome = post_signed(
+        target,
+        &post.message_id,
+        &post.body,
+        trusted,
+        // The receiver's answer to an event is its status alone.
+        0,
+    )
     .await;
     let elapsed_ms = i32::try_from(started.elapsed().as_millis()).unwrap_or(i32::MAX);
     match outcome {
-        Ok(status) => Sent {
-            status: Some(status),
+        Ok(answer) if (200..300).contains(&answer.status) => Sent {
+            status: Some(answer.status),
             error: None,
             elapsed_ms,
         },
-        Err((status, error)) => Sent {
-            status,
+        Ok(answer) => Sent {
+            status: Some(answer.status),
+            error: Some("the webhook returned an error status"),
+            elapsed_ms,
+        },
+        Err(error) => Sent {
+            status: None,
             error: Some(error),
             elapsed_ms,
         },
     }
+}
+
+/// What a receiver answered to one signed post.
+pub(crate) struct Answer {
+    pub status: u16,
+    /// The start of its body, when the caller asked to read it.
+    pub body: Vec<u8>,
+}
+
+/// One signed post (Standard Webhooks headers), following no redirect, to
+/// an address resolved, checked and pinned by `outbound`. `keep` is how
+/// much of the answer's body to read. An error is why nothing answered.
+async fn post_signed(
+    target: Target<'_>,
+    message_id: &str,
+    body: &str,
+    trusted: &[String],
+    keep: usize,
+) -> Result<Answer, &'static str> {
+    let Some(active) = target.secrets.first() else {
+        return Err("the webhook's signing secret couldn't be read");
+    };
+    let (url, client) = crate::outbound::webhook_client(target.url, trusted).await?;
+    let timestamp = sign::unix_timestamp();
+    sign::standard(active, message_id, &timestamp, body).ok_or("could not sign the webhook")?;
+    let signatures = target
+        .secrets
+        .iter()
+        .filter_map(|secret| sign::standard(secret, message_id, &timestamp, body))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut request = client
+        .post(url)
+        .header("content-type", "application/json")
+        .header("webhook-id", message_id)
+        .header("webhook-timestamp", &timestamp)
+        .header("webhook-signature", signatures);
+    if let Some(subscription) = target.subscription {
+        request = request.header(SUBSCRIPTION_HEADER, subscription);
+    }
+    let mut response = request
+        .body(body.to_owned())
+        .send()
+        .await
+        .map_err(|error| why_unanswered(&error))?;
+    let status = response.status().as_u16();
+    let mut kept = Vec::new();
+    while kept.len() < keep {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                let room = keep - kept.len();
+                kept.extend_from_slice(&chunk[..chunk.len().min(room)]);
+            }
+            Ok(None) | Err(_) => break,
+        }
+    }
+    Ok(Answer { status, body: kept })
+}
+
+/// The header that names an app's subscription on every post to it.
+pub const SUBSCRIPTION_HEADER: &str = "X-MCP-Subscription-Id";
+pub(crate) const NO_ANSWER: &str = "the webhook did not respond";
+pub(crate) const TIMED_OUT: &str = "the webhook took too long to answer";
+pub(crate) const REFUSED: &str = "the webhook refused the connection";
+
+/// Why a post got no answer, as far as the client can tell.
+fn why_unanswered(error: &reqwest::Error) -> &'static str {
+    if error.is_timeout() {
+        TIMED_OUT
+    } else if error.is_connect() {
+        REFUSED
+    } else {
+        NO_ANSWER
+    }
+}
+
+/// Posts a signed body to a callback an app named, before any subscription
+/// to it exists, and returns what it answered (the first `keep` bytes).
+pub(crate) async fn post_to_callback(
+    url: &str,
+    secret: &str,
+    subscription: &str,
+    message_id: &str,
+    body: &str,
+    trusted: &[String],
+    keep: usize,
+) -> Result<Answer, &'static str> {
+    let secrets = [secret.to_owned()];
+    post_signed(
+        Target {
+            url,
+            secrets: &secrets,
+            subscription: Some(subscription),
+        },
+        message_id,
+        body,
+        trusted,
+        keep,
+    )
+    .await
 }
 
 /// What a receiver answered to a test ping.
@@ -697,7 +831,16 @@ pub async fn send_test(
         message_id,
         body,
     };
-    let sent = send(&post, url, secrets, trusted).await;
+    let sent = send(
+        &post,
+        Target {
+            url,
+            secrets,
+            subscription: connection.subscription_key.as_deref(),
+        },
+        trusted,
+    )
+    .await;
     let elapsed_ms = u64::try_from(sent.elapsed_ms).unwrap_or_default();
     let error = sent.error.map(|error| match sent.status {
         Some(401 | 403) => {
@@ -730,12 +873,17 @@ async fn record(state: &AppState, claimed: &Claimed, results: Vec<Sent>) -> Resu
             .and_then(|index| RETRY_AFTER.get(index))
             .copied()
             .unwrap_or(36_000);
+        // An app's receiver that answers 410 or 413 has taken the post and
+        // refused this one event: it is not sent again, and the answer says
+        // nothing against the receiver's health.
+        let declined =
+            claimed.connection.subscription_key.is_some() && matches!(sent.status, Some(410 | 413));
         sqlx::query(
             r#"
             UPDATE deliveries
             SET attempts = $3,
                 state = CASE WHEN $5::text IS NULL THEN 'delivered'
-                             WHEN $3 >= $7 THEN 'failed' ELSE 'pending' END,
+                             WHEN $3 >= $7 OR $9 THEN 'failed' ELSE 'pending' END,
                 delivered_at = CASE WHEN $5::text IS NULL THEN now() END,
                 next_attempt_at = now() + make_interval(secs => $6),
                 last_status = $4, last_error = $5, elapsed_ms = $8
@@ -746,12 +894,20 @@ async fn record(state: &AppState, claimed: &Claimed, results: Vec<Sent>) -> Resu
         .bind(post.position)
         .bind(attempts)
         .bind(sent.status.map(i32::from))
-        .bind(sent.error)
+        .bind(if declined {
+            Some("the receiver declined this event")
+        } else {
+            sent.error
+        })
         .bind(retry_after as f64)
         .bind(MAX_ATTEMPTS)
         .bind(sent.elapsed_ms)
+        .bind(declined)
         .execute(&mut *transaction)
         .await?;
+        if declined {
+            continue;
+        }
         sqlx::query(
             r#"
             UPDATE agent_connections
@@ -835,6 +991,61 @@ async fn tell_account(
     Ok(())
 }
 
+/// For a subscription an app set up through the events protocol: whether
+/// what it was set up through still stands (the app's grant is not revoked,
+/// the secret it used is still good). Once it doesn't, pushes stop, as they
+/// do for any connection a disconnected app set up. One whose grant is gone
+/// altogether (its row removed with a workspace, which leaves the
+/// subscription naming nothing) stands on nothing. Any other connection
+/// stands.
+async fn still_stands(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    connection: &Connection,
+) -> Result<bool, AppError> {
+    if connection.subscription_key.is_none() {
+        return Ok(true);
+    }
+    let stands = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT ($1::uuid IS NOT NULL OR $2::uuid IS NOT NULL)
+           AND ($1::uuid IS NULL OR EXISTS (
+                   SELECT 1 FROM mcp_oauth_grants WHERE id = $1 AND revoked_at IS NULL))
+           AND ($2::uuid IS NULL OR EXISTS (
+                   SELECT 1 FROM account_credentials
+                   WHERE id = $2 AND status = 'active' AND revoked_at IS NULL
+                     AND expires_at > now()))
+        "#,
+    )
+    .bind(connection.via_grant_id)
+    .bind(connection.via_credential_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if !stands {
+        stop_for_disconnected_app(transaction, connection).await?;
+    }
+    Ok(stands)
+}
+
+/// Turns a connection's pushes off because the app that set it up was
+/// disconnected, and tells its account once.
+async fn stop_for_disconnected_app(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    connection: &Connection,
+) -> Result<(), AppError> {
+    let stopped = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE agent_connections SET state = 'push_disabled', version = version + 1, \
+         updated_at = now(), disabled_reason = 'The app that set it up was disconnected.' \
+         WHERE id = $1 AND state = 'active' RETURNING id",
+    )
+    .bind(connection.id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    if stopped.is_some() {
+        pushes_stopped(transaction, connection).await?;
+    }
+    Ok(())
+}
+
 /// For a connection a person's app set up: the app's delegation limit as it
 /// is now, or `None` when the app was disconnected (its pushes stop then).
 async fn app_limit(
@@ -851,17 +1062,7 @@ async fn app_limit(
         None => true,
     };
     if !connected {
-        let stopped = sqlx::query_scalar::<_, Uuid>(
-            "UPDATE agent_connections SET state = 'push_disabled', version = version + 1, \
-             updated_at = now(), disabled_reason = 'The app that set it up was disconnected.' \
-             WHERE id = $1 AND state = 'active' RETURNING id",
-        )
-        .bind(connection.id)
-        .fetch_optional(&mut **transaction)
-        .await?;
-        if stopped.is_some() {
-            pushes_stopped(transaction, connection).await?;
-        }
+        stop_for_disconnected_app(transaction, connection).await?;
         return Ok(None);
     }
     Ok(Some(

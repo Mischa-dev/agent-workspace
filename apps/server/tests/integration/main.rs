@@ -134,6 +134,7 @@ mod m9_external_agents;
 mod maintenance_lease;
 mod mcp_admin;
 mod mcp_code;
+mod mcp_events;
 mod mcp_groundwork;
 mod mcp_groups;
 mod mcp_labels;
