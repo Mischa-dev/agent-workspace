@@ -118,8 +118,10 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
             });
         }
     }
-    // The agents the person could add: those in spaces they belong to that
-    // they manage (`external_agents::may_act_as`, the one rule).
+    // The agents the person could add: those they are a named manager of
+    // and those in spaces they belong to, each then decided by the one
+    // rule (`external_agents::may_act_as`). Named ones come first, so the
+    // cap on a long list drops the least likely.
     let candidates = sqlx::query_as::<_, (Uuid, Uuid, String, String)>(
         r#"
         SELECT connection.id, connection.actor_id, membership.display_name, membership.handle
@@ -128,10 +130,19 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
         JOIN project_memberships membership
           ON membership.project_id = connection.project_id
          AND membership.actor_id = connection.actor_id AND membership.enabled
-        JOIN project_memberships mine
-          ON mine.project_id = connection.project_id AND mine.actor_id = $1 AND mine.enabled
+        CROSS JOIN LATERAL (
+            SELECT EXISTS (
+                SELECT 1 FROM account_managers manager
+                WHERE manager.account_id = connection.actor_id
+                  AND manager.manager_account_id = $1
+            ) AS named
+        ) mine
         WHERE connection.status = 'active'
-        ORDER BY lower(membership.display_name), connection.id
+          AND (mine.named OR EXISTS (
+                SELECT 1 FROM project_memberships seat
+                WHERE seat.project_id = connection.project_id
+                  AND seat.actor_id = $1 AND seat.enabled))
+        ORDER BY mine.named DESC, lower(membership.display_name), connection.id
         LIMIT 200
         "#,
     )
@@ -162,6 +173,7 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
             });
         }
     }
+    available.sort_by_cached_key(|agent| (agent.name.to_lowercase(), agent.agent_connection_id));
     Ok(ConnectedAppAgents {
         app_id: grant,
         agents: bound,

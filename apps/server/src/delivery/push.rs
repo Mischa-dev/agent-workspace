@@ -361,7 +361,7 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
     if delivery.state != "active" || delivery.webhook_url.is_none() || delivery.lapsed() {
         return Ok(None);
     }
-    if !still_stands(state, &mut transaction, &delivery).await? {
+    if !still_stands(&mut transaction, &delivery).await? {
         transaction.commit().await?;
         return Ok(None);
     }
@@ -512,7 +512,7 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
     let ended = !due.is_empty()
         && (delivery.state == "removed"
             || delivery.lapsed()
-            || !still_stands(state, &mut transaction, &delivery).await?);
+            || !still_stands(&mut transaction, &delivery).await?);
     let mut posts = Vec::new();
     let mut items = Vec::new();
     for mut row in due {
@@ -1000,7 +1000,6 @@ async fn tell_account(
 /// for an agent it may also act as stands only while that agent is bound
 /// to it. Any other connection stands.
 async fn still_stands(
-    state: &AppState,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     connection: &Connection,
 ) -> Result<bool, AppError> {
@@ -1011,7 +1010,7 @@ async fn still_stands(
     // person's workspace, which an agent it acts as (R59) need not belong
     // to, so this job's own scope (the subscriber's) may not see it.
     let stands = crate::mcp::sign_in_stands(
-        &state.pool,
+        transaction,
         connection.via_grant_id,
         connection.via_credential_id,
         connection.account_id,

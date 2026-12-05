@@ -1514,9 +1514,11 @@ async fn acting_choices(
 ///
 /// Read server-wide, as a credential is when it is presented: an app's
 /// grant is kept in its person's workspace, which an agent it acts as need
-/// not belong to.
+/// not belong to. It reads in the transaction in hand, widened for these
+/// reads only (a second connection could wait on a pool the caller's
+/// transaction already holds one of).
 pub(crate) async fn sign_in_stands(
-    pool: &sqlx::PgPool,
+    connection: &mut sqlx::PgConnection,
     grant: Option<Uuid>,
     credential: Option<Uuid>,
     account: Uuid,
@@ -1524,31 +1526,40 @@ pub(crate) async fn sign_in_stands(
     if grant.is_none() && credential.is_none() {
         return Ok(false);
     }
-    crate::tenancy::system("auth.credential", async {
-        let mut connection = crate::db::scoped_tx(pool).await?;
-        let good = sqlx::query_scalar::<_, bool>(
-            r#"
-            SELECT ($1::uuid IS NULL OR EXISTS (
-                       SELECT 1 FROM mcp_oauth_grants WHERE id = $1 AND revoked_at IS NULL))
-               AND ($2::uuid IS NULL OR EXISTS (
-                       SELECT 1 FROM account_credentials
-                       WHERE id = $2 AND status = 'active' AND revoked_at IS NULL
-                         AND expires_at > now()))
-            "#,
-        )
-        .bind(grant)
-        .bind(credential)
-        .fetch_one(&mut *connection)
-        .await?;
-        Ok(good
-            && match grant {
-                Some(grant) => {
-                    connected_app_agents::stands_for(&mut connection, grant, account).await?
-                }
-                None => true,
-            })
-    })
-    .await
+    let own_scope = crate::tenancy::widen_to_system(&mut *connection, "auth.credential").await?;
+    let stands = stands_server_wide(connection, grant, credential, account).await;
+    // A failed read has ended the transaction, and its scope with it.
+    if stands.is_ok() {
+        crate::tenancy::restore(&mut *connection, &own_scope).await?;
+    }
+    stands
+}
+
+async fn stands_server_wide(
+    connection: &mut sqlx::PgConnection,
+    grant: Option<Uuid>,
+    credential: Option<Uuid>,
+    account: Uuid,
+) -> Result<bool, AppError> {
+    let good = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT ($1::uuid IS NULL OR EXISTS (
+                   SELECT 1 FROM mcp_oauth_grants WHERE id = $1 AND revoked_at IS NULL))
+           AND ($2::uuid IS NULL OR EXISTS (
+                   SELECT 1 FROM account_credentials
+                   WHERE id = $2 AND status = 'active' AND revoked_at IS NULL
+                     AND expires_at > now()))
+        "#,
+    )
+    .bind(grant)
+    .bind(credential)
+    .fetch_one(&mut *connection)
+    .await?;
+    Ok(good
+        && match grant {
+            Some(grant) => connected_app_agents::stands_for(connection, grant, account).await?,
+            None => true,
+        })
 }
 
 /// Takes `actAs` out of a call's arguments, so the tool never sees it.
