@@ -1557,6 +1557,38 @@ pub(crate) async fn sign_in_stands(
     stands
 }
 
+/// Whether what a kept call was made through still stands when a job
+/// comes to run it: its account active, its credential not revoked and its
+/// app not disconnected. Read server-wide in the transaction in hand, as
+/// [`sign_in_stands`] is, and for the same reason.
+pub(crate) async fn kept_sign_in_stands(
+    connection: &mut sqlx::PgConnection,
+    account: Uuid,
+    credential: Option<Uuid>,
+    grant: Option<Uuid>,
+) -> Result<bool, AppError> {
+    let own_scope = crate::tenancy::widen_to_system(&mut *connection, "auth.credential").await?;
+    let standing = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (SELECT 1 FROM actors WHERE id = $1 AND status = 'active')
+           AND ($2::uuid IS NULL OR EXISTS (
+               SELECT 1 FROM account_credentials credential
+               WHERE credential.id = $2 AND credential.status = 'active'
+                 AND credential.revoked_at IS NULL))
+           AND ($3::uuid IS NULL OR EXISTS (
+               SELECT 1 FROM mcp_oauth_grants grant_row
+               WHERE grant_row.id = $3 AND grant_row.revoked_at IS NULL))
+        "#,
+    )
+    .bind(account)
+    .bind(credential)
+    .bind(grant)
+    .fetch_one(&mut *connection)
+    .await?;
+    crate::tenancy::restore(&mut *connection, &own_scope).await?;
+    Ok(standing)
+}
+
 async fn stands_server_wide(
     connection: &mut sqlx::PgConnection,
     grant: Option<Uuid>,

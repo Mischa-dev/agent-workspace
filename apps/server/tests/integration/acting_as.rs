@@ -845,6 +845,26 @@ async fn an_app_acts_as_an_agent_in_another_workspace_of_its_persons() {
             .await
             .expect("message");
     assert_eq!(author, b.agent);
+    // A long call as the agent is finished by a job in B, which checks
+    // again what the call was made through: the app's grant, kept in A.
+    let started = tool_exact(
+        &worlds.app,
+        &token,
+        &session,
+        "task_create_many",
+        json!({
+            "spaceId": b.project,
+            "clientRequestId": "across-long",
+            "actAs": b.agent.to_string(),
+            "tasks": (0..26)
+                .map(|index| json!({ "title": format!("Across {index}") }))
+                .collect::<Vec<_>>(),
+        }),
+    )
+    .await;
+    assert_eq!(started["outcome"], "started", "{started}");
+    let done = super::support::long::finished(&worlds.pool, started).await;
+    assert_eq!(done["outcome"], "ok", "{done}");
     // And never as it where it isn't: A's channel is not B's agent's.
     let stray = tool_exact(
         &worlds.app,
