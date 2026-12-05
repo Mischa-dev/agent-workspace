@@ -28,6 +28,17 @@ fn key_bytes(secret: &str) -> Vec<u8> {
         .unwrap_or_else(|| encoded.as_bytes().to_vec())
 }
 
+/// How many key bytes a secret an app brought holds: `whsec_` and standard
+/// base64, as Standard Webhooks has it. `None` for anything else. The same
+/// bytes `standard` signs with.
+pub fn standard_key_length(secret: &str) -> Option<usize> {
+    let encoded = secret.strip_prefix("whsec_")?;
+    [&STANDARD, &STANDARD_NO_PAD]
+        .iter()
+        .find_map(|engine| engine.decode(encoded).ok())
+        .map(|bytes| bytes.len())
+}
+
 /// One `v1,<signature>` for the Standard Webhooks header.
 pub fn standard(secret: &str, message_id: &str, timestamp: &str, body: &str) -> Option<String> {
     let mut mac = Hmac::<Sha256>::new_from_slice(&key_bytes(secret)).ok()?;

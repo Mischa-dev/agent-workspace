@@ -142,3 +142,53 @@ fn data(item: &Delivered) -> Value {
     }
     Value::Object(data)
 }
+
+/// What an app's event subscription is posted for one event: the events
+/// protocol's body (`mcp_events`), whose `data` holds everything the
+/// workspace says. It is the envelope's `data` with what the envelope
+/// carries beside it (which workspace, who it is for and why, who acted),
+/// so both bodies say the same thing; like the envelope it carries ids,
+/// never text. `cursor` is null: these events are not replayed, and what
+/// was missed is read with the account's own access.
+pub fn occurrence(item: &Delivered, delivery: &Connection, lookups: &Lookups) -> Value {
+    let event = &item.event;
+    let account = |id: Uuid| {
+        json!({
+            "accountId": id,
+            // For display and routing only, never a permission.
+            "kind": lookups.accounts.get(&id).map_or("person", String::as_str),
+        })
+    };
+    let mut about = match data(item) {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    // A field the event leaves empty is left out, so every field present
+    // has the type the event's schema names.
+    about.retain(|_, value| !value.is_null());
+    about.insert(
+        "workspace".to_owned(),
+        json!({
+            "id": event.workspace_id,
+            "slug": lookups.workspaces.get(&event.workspace_id),
+        }),
+    );
+    about.insert(
+        "recipient".to_owned(),
+        json!({ "accountId": delivery.account_id }),
+    );
+    about.insert("reason".to_owned(), json!(item.reason.key()));
+    if let Some(actor) = event.actor_account_id {
+        about.insert("actor".to_owned(), account(actor));
+    }
+    if let Some(requester) = event.requested_by_account_id {
+        about.insert("requestedBy".to_owned(), account(requester));
+    }
+    json!({
+        "eventId": event_id(event.id),
+        "name": event.event_type,
+        "timestamp": event.created_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        "data": about,
+        "cursor": null,
+    })
+}

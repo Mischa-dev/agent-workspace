@@ -60,6 +60,7 @@ mod criteria;
 #[cfg(test)]
 mod description_words;
 pub(crate) mod environment_tools;
+mod events;
 pub(crate) mod field_tools;
 pub(crate) mod file_tools;
 pub(crate) mod github_tools;
@@ -566,6 +567,16 @@ impl ServerHandler for McpServer {
             "This task asks for no input.",
             None,
         ))
+    }
+
+    /// The events extension: an app lists what it can be told, subscribes
+    /// a webhook of its own and unsubscribes (`events`).
+    async fn on_custom_request(
+        &self,
+        request: rmcp::model::CustomRequest,
+        context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::CustomResult, ErrorData> {
+        events::answer(&self.state, request, context).await
     }
 
     async fn list_prompts(
@@ -1257,6 +1268,7 @@ async fn authenticate_mcp(
     match resolved {
         Ok(Some(principal)) => {
             let mut handshake = None;
+            let mut carries_capabilities = false;
             if let Err(error) = state
                 .rate_limits
                 .check_mcp_request(principal.credential_id)
@@ -1304,6 +1316,11 @@ async fn authenticate_mcp(
                 handshake = body.as_ref().and_then(|body| {
                     HandshakeStep::of(body, &principal, request_session(&parts.headers))
                 });
+                carries_capabilities = body
+                    .as_ref()
+                    .and_then(|body| body.get("method"))
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(events::carries_capabilities);
                 if let Some(body) = body.as_mut()
                     && body.get("method").and_then(serde_json::Value::as_str) == Some("tools/call")
                 {
@@ -1356,6 +1373,12 @@ async fn authenticate_mcp(
                 .and_then(|value| value.to_str().ok())
                 .and_then(resumable_revision);
             let response = RESUMED_REVISION.scope(revision, next.run(request)).await;
+            // The events extension is advertised with the capabilities.
+            let response = if carries_capabilities {
+                events::advertise(response)
+            } else {
+                response
+            };
             match handshake {
                 Some(step) => step.watch(response, started),
                 None => response,

@@ -2953,6 +2953,17 @@
               "null"
             ]
           },
+          "eventSubscription": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EventSubscription"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set when an app subscribed to an event over the MCP endpoint\n(events/subscribe): the app keeps the address and the secret and\nrenews it. It can be removed here, not changed."
+          },
           "forCredential": {
             "description": "Made for an older project credential.",
             "type": "boolean"
@@ -4819,6 +4830,26 @@
           "setupNotes",
           "isDefault",
           "version"
+        ],
+        "type": "object"
+      },
+      "EventSubscription": {
+        "description": "An app's event subscription.",
+        "properties": {
+          "expiresAt": {
+            "description": "When it lapses unless the app renews it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The id the app knows it by, sent with every push\n(X-MCP-Subscription-Id).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
         ],
         "type": "object"
       },
@@ -16104,6 +16135,10 @@
           "echoes": {
             "type": "boolean"
           },
+          "exact": {
+            "description": "Hears only the kinds it names, where it names them, even of what is\naddressed to the account (which any other subscription always\nhears). An app's event subscription is one.",
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -16143,7 +16178,8 @@
           "kinds",
           "includesDms",
           "echoes",
-          "minReason"
+          "minReason",
+          "exact"
         ],
         "type": "object"
       },
@@ -48427,6 +48463,17 @@
                                 "null"
                               ]
                             },
+                            "eventSubscription": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/EventSubscription"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Set when an app subscribed to an event over the MCP endpoint\n(events/subscribe): the app keeps the address and the secret and\nrenews it. It can be removed here, not changed."
+                            },
                             "forCredential": {
                               "description": "Made for an older project credential.",
                               "type": "boolean"
@@ -48664,6 +48711,17 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "eventSubscription": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/EventSubscription"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "Set when an app subscribed to an event over the MCP endpoint\n(events/subscribe): the app keeps the address and the secret and\nrenews it. It can be removed here, not changed."
                             },
                             "forCredential": {
                               "description": "Made for an older project credential.",
