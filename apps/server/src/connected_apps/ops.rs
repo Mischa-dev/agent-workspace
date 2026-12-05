@@ -68,8 +68,11 @@ pub struct AppAgent {
     #[schemars(with = "String")]
     pub account_id: Uuid,
     pub name: String,
-    /// What a call names it by: `actAs` takes this.
+    /// Its handle where it lives.
     pub handle: String,
+    /// What a call names it by: `actAs` takes this. The handle, or the
+    /// account id when another agent the app acts as has the same handle.
+    pub act_as: String,
 }
 
 /// Who an app may act as besides you.
@@ -100,7 +103,8 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
     let person = call.account_id();
     let tx = call.tx().await?;
     let mut bound = Vec::new();
-    for agent in agents::list(tx, grant).await? {
+    let listed = agents::list(tx, grant).await?;
+    for agent in &listed {
         if crate::external_agents::may_manage(tx, person, agent.connection_id)
             .await?
             .is_some()
@@ -108,8 +112,9 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
             bound.push(AppAgent {
                 agent_connection_id: agent.connection_id,
                 account_id: agent.account_id,
-                name: agent.display_name,
-                handle: agent.handle,
+                name: agent.display_name.clone(),
+                handle: agent.handle.clone(),
+                act_as: agents::name_among(agent, &listed),
             });
         }
     }
@@ -152,6 +157,7 @@ async fn shown(call: &mut OpCall<'_>, grant: Uuid) -> Result<ConnectedAppAgents,
                 agent_connection_id: connection_id,
                 account_id,
                 name,
+                act_as: handle.clone(),
                 handle,
             });
         }

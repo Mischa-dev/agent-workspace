@@ -793,11 +793,15 @@
           "accountId": {
             "type": "string"
           },
+          "actAs": {
+            "description": "What a call names it by: `actAs` takes this. The handle, or the\naccount id when another agent the app acts as has the same handle.",
+            "type": "string"
+          },
           "agentConnectionId": {
             "type": "string"
           },
           "handle": {
-            "description": "What a call names it by: `actAs` takes this.",
+            "description": "Its handle where it lives.",
             "type": "string"
           },
           "name": {
@@ -808,7 +812,8 @@
           "agentConnectionId",
           "accountId",
           "name",
-          "handle"
+          "handle",
+          "actAs"
         ],
         "type": "object"
       },

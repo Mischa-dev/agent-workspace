@@ -1507,6 +1507,50 @@ async fn acting_choices(
     .await
 }
 
+/// Whether what an event subscription was made through still stands: its
+/// app not disconnected, its credential still good, and (R59) the app
+/// still bound to `account` when that is an agent it also acts as. One
+/// made through neither stands on nothing.
+///
+/// Read server-wide, as a credential is when it is presented: an app's
+/// grant is kept in its person's workspace, which an agent it acts as need
+/// not belong to.
+pub(crate) async fn sign_in_stands(
+    pool: &sqlx::PgPool,
+    grant: Option<Uuid>,
+    credential: Option<Uuid>,
+    account: Uuid,
+) -> Result<bool, AppError> {
+    if grant.is_none() && credential.is_none() {
+        return Ok(false);
+    }
+    crate::tenancy::system("auth.credential", async {
+        let mut connection = crate::db::scoped_tx(pool).await?;
+        let good = sqlx::query_scalar::<_, bool>(
+            r#"
+            SELECT ($1::uuid IS NULL OR EXISTS (
+                       SELECT 1 FROM mcp_oauth_grants WHERE id = $1 AND revoked_at IS NULL))
+               AND ($2::uuid IS NULL OR EXISTS (
+                       SELECT 1 FROM account_credentials
+                       WHERE id = $2 AND status = 'active' AND revoked_at IS NULL
+                         AND expires_at > now()))
+            "#,
+        )
+        .bind(grant)
+        .bind(credential)
+        .fetch_one(&mut *connection)
+        .await?;
+        Ok(good
+            && match grant {
+                Some(grant) => {
+                    connected_app_agents::stands_for(&mut connection, grant, account).await?
+                }
+                None => true,
+            })
+    })
+    .await
+}
+
 /// Takes `actAs` out of a call's arguments, so the tool never sees it.
 /// Anything but text is left for the tool to refuse as an argument it
 /// doesn't have.

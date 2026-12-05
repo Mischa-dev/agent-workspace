@@ -323,7 +323,7 @@ pub async fn choices(
 
 /// What a call names `agent` by, among the agents bound beside it: its
 /// handle, or its account id when another of them has the same handle.
-fn name_among(agent: &Bound, all: &[Bound]) -> String {
+pub fn name_among(agent: &Bound, all: &[Bound]) -> String {
     let shared = all
         .iter()
         .filter(|other| other.handle.eq_ignore_ascii_case(&agent.handle))

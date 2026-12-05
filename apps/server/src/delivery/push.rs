@@ -361,7 +361,7 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
     if delivery.state != "active" || delivery.webhook_url.is_none() || delivery.lapsed() {
         return Ok(None);
     }
-    if !still_stands(&mut transaction, &delivery).await? {
+    if !still_stands(state, &mut transaction, &delivery).await? {
         transaction.commit().await?;
         return Ok(None);
     }
@@ -512,7 +512,7 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
     let ended = !due.is_empty()
         && (delivery.state == "removed"
             || delivery.lapsed()
-            || !still_stands(&mut transaction, &delivery).await?);
+            || !still_stands(state, &mut transaction, &delivery).await?);
     let mut posts = Vec::new();
     let mut items = Vec::new();
     for mut row in due {
@@ -1000,37 +1000,23 @@ async fn tell_account(
 /// for an agent it may also act as stands only while that agent is bound
 /// to it. Any other connection stands.
 async fn still_stands(
+    state: &AppState,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     connection: &Connection,
 ) -> Result<bool, AppError> {
     if connection.subscription_key.is_none() {
         return Ok(true);
     }
-    let stands = sqlx::query_scalar::<_, bool>(
-        r#"
-        SELECT ($1::uuid IS NOT NULL OR $2::uuid IS NOT NULL)
-           AND ($1::uuid IS NULL OR EXISTS (
-                   SELECT 1 FROM mcp_oauth_grants WHERE id = $1 AND revoked_at IS NULL))
-           AND ($2::uuid IS NULL OR EXISTS (
-                   SELECT 1 FROM account_credentials
-                   WHERE id = $2 AND status = 'active' AND revoked_at IS NULL
-                     AND expires_at > now()))
-        "#,
+    // Read as a credential is, server-wide: an app's grant is kept in its
+    // person's workspace, which an agent it acts as (R59) need not belong
+    // to, so this job's own scope (the subscriber's) may not see it.
+    let stands = crate::mcp::sign_in_stands(
+        &state.pool,
+        connection.via_grant_id,
+        connection.via_credential_id,
+        connection.account_id,
     )
-    .bind(connection.via_grant_id)
-    .bind(connection.via_credential_id)
-    .fetch_one(&mut **transaction)
     .await?;
-    // R59: one an app set up for an agent it may also act as stands while
-    // that agent is still bound to it.
-    let stands = stands
-        && match connection.via_grant_id {
-            Some(grant) => {
-                crate::connected_apps::agents::stands_for(transaction, grant, connection.account_id)
-                    .await?
-            }
-            None => true,
-        };
     if !stands {
         stop_for_disconnected_app(transaction, connection).await?;
     }

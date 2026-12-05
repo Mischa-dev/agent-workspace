@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::support::{
     app::{connect_app, initialize, mcp, next_request_id, send, tool_exact},
+    as_member,
     callers::ConnectedApp,
     two_workspaces::two_workspaces,
     world::{Workspace, WorldBuilder},
@@ -724,6 +725,68 @@ async fn an_app_acts_as_an_agent_in_another_workspace_of_its_persons() {
     .await;
     assert_eq!(stray["outcome"], "not_found", "{stray}");
 
+    // A subscription the app made as B's agent is pushed in the agent's
+    // own scope, which can't see workspace A, where the app's grant is
+    // kept. It stands all the same, and stops once the agent is unbound.
+    let subscription = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO agent_connections ( \
+             id, home_workspace_id, account_id, reaches_all, name, webhook_url, push_cursor, \
+             read_cursor, created_by_account_id, made_through_app, via_grant_id, \
+             via_credential_id, subscription_key, expires_at, callback_verified_at) \
+         SELECT $1, $2, $3, true, 'across', 'https://example.invalid/hook', \
+                counter.next_position - 1, counter.next_position - 1, $3, false, $4, \
+                bound.backing_credential_id, 'sub_0123456789abcdef0123456789abcdef', now() + interval '1 day', now() \
+         FROM event_position_counter counter, connected_app_agents bound \
+         WHERE bound.grant_id = $4 AND bound.account_id = $3",
+    )
+    .bind(subscription)
+    .bind(b.organization)
+    .bind(b.agent)
+    .bind(grant)
+    .execute(&worlds.pool)
+    .await
+    .expect("a subscription as B's agent");
+    let pushed_state = || async {
+        as_member(
+            b.agent,
+            agent_workspace_server::delivery::push::push(&worlds.state, subscription),
+        )
+        .await
+        .expect("push");
+        sqlx::query_scalar::<_, String>("SELECT state FROM agent_connections WHERE id = $1")
+            .bind(subscription)
+            .fetch_one(&worlds.pool)
+            .await
+            .expect("state")
+    };
+    assert_eq!(
+        pushed_state().await,
+        "active",
+        "the grant in A still counts"
+    );
+    let (status, _) = a
+        .browser
+        .op_in(
+            &worlds.app,
+            a.organization,
+            "connected_app_agent_remove",
+            bind.clone(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(pushed_state().await, "push_disabled", "unbound, it stops");
+    let (status, _) = a
+        .browser
+        .op_in(
+            &worlds.app,
+            a.organization,
+            "connected_app_agent_add",
+            bind.clone(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+
     // Two agents with one handle. A's agent has the same handle as B's, so
     // it can't be added beside it; but with B's switched off for a while it
     // can, and once B's is back the handle names neither: the tool list
@@ -787,6 +850,24 @@ async fn an_app_acts_as_an_agent_in_another_workspace_of_its_persons() {
     .await;
     assert_eq!(by_handle["outcome"], "invalid_request", "{by_handle}");
     assert_eq!(by_handle["field"], "actAs", "{by_handle}");
+    // The owner's list says what a call names each by, too.
+    let (_, listed) = a
+        .browser
+        .op_in(
+            &worlds.app,
+            a.organization,
+            "connected_app_agent_list",
+            json!({ "appId": grant }),
+        )
+        .await;
+    let mut named = listed["agents"]
+        .as_array()
+        .expect("agents")
+        .iter()
+        .map(|agent| agent["actAs"].as_str().expect("actAs").to_owned())
+        .collect::<Vec<_>>();
+    named.sort();
+    assert_eq!(named, ids, "{listed}");
     let by_id = tool_exact(
         &worlds.app,
         &token,

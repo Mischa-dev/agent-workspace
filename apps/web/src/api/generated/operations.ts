@@ -50,7 +50,7 @@ export type Align = "left" | "center" | "right"
 
 export type AnswerEntry = { columns: string[]; durationMs?: number | null; error?: string | null; parameters: unknown; ranAt?: string | null; reviewed: boolean; rowCount: number; rows: unknown[]; running: boolean; truncated: boolean }
 
-export type AppAgent = { accountId: string; agentConnectionId: string; handle: string; name: string }
+export type AppAgent = { accountId: string; actAs: string; agentConnectionId: string; handle: string; name: string }
 
 export type ArchiveParts = "archive" | "keep"
 
