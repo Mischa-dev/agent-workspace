@@ -119,13 +119,16 @@ pub async fn resolve(
 ) -> Result<Option<Bound>, AppError> {
     let named = named.trim().trim_start_matches('@');
     let account = Uuid::parse_str(named).ok();
-    let found = list(connection, grant).await?.into_iter().find(|bound| {
+    let mut matching = list(connection, grant).await?.into_iter().filter(|bound| {
         account.map_or_else(
             || bound.handle.eq_ignore_ascii_case(named),
             |account| bound.account_id == account,
         )
     });
-    let Some(found) = found else {
+    // A handle two of its agents share (one switched off while the other
+    // was added, or one renamed since) names neither: the call says which
+    // by account id, as `choices` lists them.
+    let (Some(found), None) = (matching.next(), matching.next()) else {
         return Ok(None);
     };
     let managed = crate::external_agents::may_manage(connection, person, found.connection_id)
@@ -296,7 +299,8 @@ pub async fn choose(
 }
 
 /// The names a sign-in can act as besides its own: the handles of the
-/// agents bound to it that its person still manages.
+/// agents bound to it that its person still manages (the account id of
+/// one whose handle another shares).
 pub async fn choices(
     connection: &mut PgConnection,
     principal: &McpPrincipal,
@@ -304,16 +308,32 @@ pub async fn choices(
     let Some(grant) = principal.oauth_grant_id.filter(|_| can_bind(principal)) else {
         return Ok(Choices::default());
     };
+    let bound = list(connection, grant).await?;
     let mut names = Vec::new();
-    for bound in list(connection, grant).await? {
-        if crate::external_agents::may_manage(connection, principal.actor_id, bound.connection_id)
+    for agent in &bound {
+        if crate::external_agents::may_manage(connection, principal.actor_id, agent.connection_id)
             .await?
             .is_some()
         {
-            names.push(bound.handle);
+            names.push(name_among(agent, &bound));
         }
     }
     Ok(Choices(names))
+}
+
+/// What a call names `agent` by, among the agents bound beside it: its
+/// handle, or its account id when another of them has the same handle.
+fn name_among(agent: &Bound, all: &[Bound]) -> String {
+    let shared = all
+        .iter()
+        .filter(|other| other.handle.eq_ignore_ascii_case(&agent.handle))
+        .count()
+        > 1;
+    if shared {
+        agent.account_id.to_string()
+    } else {
+        agent.handle.clone()
+    }
 }
 
 /// Binds the agent behind `agent_connection` to `grant`, for `person`, who
@@ -516,6 +536,33 @@ mod tests {
     }
 
     #[test]
+    fn agents_sharing_a_handle_are_named_by_account() {
+        let agent = |account: u128, handle: &str| Bound {
+            connection_id: Uuid::from_u128(account + 100),
+            account_id: Uuid::from_u128(account),
+            space_id: Uuid::from_u128(6),
+            workspace_id: Uuid::from_u128(7),
+            handle: handle.into(),
+            display_name: handle.into(),
+            scopes: Vec::new(),
+            credential_id: Uuid::from_u128(account + 200),
+        };
+        let all = [agent(1, "rook"), agent(2, "Rook"), agent(3, "pike")];
+        let names = all
+            .iter()
+            .map(|one| name_among(one, &all))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            names,
+            [
+                Uuid::from_u128(1).to_string(),
+                Uuid::from_u128(2).to_string(),
+                "pike".to_owned()
+            ]
+        );
+    }
+
+    #[test]
     fn a_call_as_an_agent_keeps_the_app_and_drops_the_persons_reach() {
         let person = McpPrincipal {
             credential_id: Uuid::from_u128(1),
@@ -543,6 +590,13 @@ mod tests {
             credential_id: Uuid::from_u128(8),
         };
         assert!(can_bind(&person));
+        assert!(
+            !can_bind(&McpPrincipal {
+                account_wide: false,
+                ..person.clone()
+            }),
+            "an app for one project acts as nobody else"
+        );
         let acting = principal(&person, &bound);
         assert_eq!(acting.actor_id, bound.account_id);
         assert_eq!(acting.oauth_grant_id, person.oauth_grant_id);

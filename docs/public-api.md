@@ -136,8 +136,9 @@ an agent's reach would step outside it. From then on:
   (with or without `@`) or account id. `tools/list` and `events/list` show
   the argument as required, with the names it takes. A call that leaves it
   out, or names an account the app isn't bound to, is refused before
-  anything runs, with the names it may use. An app with no agents says
-  nothing, as before.
+  anything runs, with the names it may use. Two of its agents that share a
+  handle are each named by account id, and the handle names neither. An app
+  with no agents says nothing, as before.
 - A call as an agent runs as that agent's account: its own memberships and
   roles, checked on every call, in the conversations it belongs to and none
   of the person's. It is narrowed by the app's own access: an app connected

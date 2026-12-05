@@ -724,6 +724,79 @@ async fn an_app_acts_as_an_agent_in_another_workspace_of_its_persons() {
     .await;
     assert_eq!(stray["outcome"], "not_found", "{stray}");
 
+    // Two agents with one handle. A's agent has the same handle as B's, so
+    // it can't be added beside it; but with B's switched off for a while it
+    // can, and once B's is back the handle names neither: the tool list
+    // gives both by account id, and a call says which that way.
+    let (_, twin) = a
+        .browser
+        .op_in(
+            &worlds.app,
+            a.organization,
+            "connected_app_agent_add",
+            json!({ "appId": grant, "agentConnectionId": a.agent_connection }),
+        )
+        .await;
+    assert_eq!(twin["outcome"], "invalid_request", "{twin}");
+    let switch = |enabled: bool| {
+        sqlx::query(
+            "UPDATE project_memberships membership SET enabled = $2 \
+             FROM external_agent_connections connection \
+             WHERE connection.id = $1 AND membership.project_id = connection.project_id \
+               AND membership.actor_id = connection.actor_id",
+        )
+        .bind(b.agent_connection)
+        .bind(enabled)
+        .execute(&worlds.pool)
+    };
+    switch(false).await.expect("B's agent off");
+    let (status, both) = a
+        .browser
+        .op_in(
+            &worlds.app,
+            a.organization,
+            "connected_app_agent_add",
+            json!({ "appId": grant, "agentConnectionId": a.agent_connection }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{both}");
+    switch(true).await.expect("B's agent back");
+    let tools = mcp(
+        &worlds.app,
+        &token,
+        Some(&session),
+        json!({ "jsonrpc": "2.0", "id": next_request_id(), "method": "tools/list" }),
+    )
+    .await;
+    let bytes = axum::body::to_bytes(tools.into_body(), 8_000_000)
+        .await
+        .expect("body");
+    let text = String::from_utf8(bytes.to_vec()).expect("utf-8");
+    let mut ids = vec![a.agent.to_string(), b.agent.to_string()];
+    ids.sort();
+    for id in &ids {
+        assert!(text.contains(&format!("\"{id}\"")), "listed by account id");
+    }
+    let by_handle = tool_exact(
+        &worlds.app,
+        &token,
+        &session,
+        "message_send",
+        json!({ "conversationId": a.channel, "text": "which mara?", "actAs": "mara" }),
+    )
+    .await;
+    assert_eq!(by_handle["outcome"], "invalid_request", "{by_handle}");
+    assert_eq!(by_handle["field"], "actAs", "{by_handle}");
+    let by_id = tool_exact(
+        &worlds.app,
+        &token,
+        &session,
+        "message_send",
+        json!({ "conversationId": a.channel, "text": "A's mara", "actAs": a.agent.to_string() }),
+    )
+    .await;
+    assert_eq!(by_id["outcome"], "ok", "{by_id}");
+
     // Unbound from A again.
     let (status, after) = a
         .browser
@@ -735,6 +808,6 @@ async fn an_app_acts_as_an_agent_in_another_workspace_of_its_persons() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{after}");
-    assert_eq!(after["agents"], json!([]));
+    assert_eq!(after["agents"].as_array().map(Vec::len), Some(1), "{after}");
     worlds.finish().await;
 }
