@@ -28,7 +28,9 @@ use super::{MCP_PATH, McpPrincipal};
 const TOKEN_BYTES: usize = 32;
 const MAX_CLIENT_NAME: usize = 80;
 const MAX_REDIRECT_URI: usize = 512;
-const MAX_STATE: usize = 512;
+// Some clients encode signed context in state. Bound the bytes we carry
+// through the consent form and callback while allowing longer opaque values.
+const MAX_STATE: usize = 2 * 1024;
 const MAX_TOKEN: usize = 128;
 const MAX_OAUTH_BODY_BYTES: usize = 64 * 1024;
 
@@ -1996,6 +1998,20 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
+
+    #[test]
+    fn oauth_state_accepts_long_opaque_values() {
+        for bytes in [516, 1200, MAX_STATE] {
+            assert!(validate_state(&"a".repeat(bytes)).is_ok(), "{bytes} bytes");
+        }
+    }
+
+    #[test]
+    fn oauth_state_rejects_empty_oversized_and_control_values() {
+        assert!(validate_state("").is_err());
+        assert!(validate_state(&"a".repeat(MAX_STATE + 1)).is_err());
+        assert!(validate_state("state\nvalue").is_err());
+    }
 
     #[test]
     fn production_consent_uses_secure_csrf_cookie_when_both_names_are_present() {
