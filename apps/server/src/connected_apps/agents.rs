@@ -121,11 +121,10 @@ pub async fn resolve(
 ) -> Result<Option<Bound>, AppError> {
     let named = named.trim().trim_start_matches('@');
     let account = Uuid::parse_str(named).ok();
+    // A handle may itself read as an id, so a name that parses as one
+    // still names the agent whose handle it is.
     let mut matching = list(connection, grant).await?.into_iter().filter(|bound| {
-        account.map_or_else(
-            || bound.handle.eq_ignore_ascii_case(named),
-            |account| bound.account_id == account,
-        )
+        account == Some(bound.account_id) || bound.handle.eq_ignore_ascii_case(named)
     });
     // A handle two of its agents share (one switched off while the other
     // was added, or one renamed since) names neither: the call says which
@@ -161,6 +160,31 @@ pub async fn stands_for(
     Ok(resolve(connection, grant, holder, &account.to_string())
         .await?
         .is_some())
+}
+
+/// Whether a call kept for later, made through `grant` with `credential`
+/// as `account`, may still run: one made as a bound agent (its credential
+/// is the binding's own) runs only while the app may still act as that
+/// agent, as a fresh call would be asked. Any other call isn't this
+/// module's to judge.
+pub async fn kept_call_stands(
+    connection: &mut PgConnection,
+    grant: Uuid,
+    credential: Uuid,
+    account: Uuid,
+) -> Result<bool, AppError> {
+    let claimed = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM connected_app_agents \
+         WHERE grant_id = $1 AND backing_credential_id = $2)",
+    )
+    .bind(grant)
+    .bind(credential)
+    .fetch_one(&mut *connection)
+    .await?;
+    if !claimed {
+        return Ok(true);
+    }
+    stands_for(connection, grant, account).await
 }
 
 /// The caller of a call that acts as `bound` through `through`, the

@@ -732,8 +732,34 @@ async fn an_app_acts_only_as_an_agent_that_holds_no_more_than_its_person() {
     let back = look().await;
     assert_eq!(back["outcome"], "ok", "{back}");
 
-    // Taken off while paused, it doesn't come back with her role.
+    // A long call made while she could, and run once she can't, doesn't
+    // run: the job asks again, as a fresh call would be asked.
+    let batch = |request: &'static str| {
+        call(
+            &world,
+            &graces,
+            "task_create_many",
+            json!({
+                "spaceId": world.project("WORK"),
+                "clientRequestId": request,
+                "actAs": "pike",
+                "tasks": (0..26)
+                    .map(|index| json!({ "title": format!("Kept {index}") }))
+                    .collect::<Vec<_>>(),
+            }),
+        )
+    };
+    let started = batch("kept-while-she-could").await;
+    assert_eq!(started["outcome"], "started", "{started}");
+    let done = super::support::long::finished(world.pool(), started).await;
+    assert_eq!(done["outcome"], "ok", "{done}");
+    let started = batch("kept-then-narrowed").await;
+    assert_eq!(started["outcome"], "started", "{started}");
     graces_role(Some(keepers)).await;
+    let refused = super::support::long::finished(world.pool(), started).await;
+    assert_eq!(refused["outcome"], "unauthenticated", "{refused}");
+
+    // Taken off while paused, it doesn't come back with her role.
     let (status, removed) = as_grace("connected_app_agent_remove", bind).await;
     assert_eq!(status, StatusCode::OK, "{removed}");
     assert_eq!(removed["agents"], json!([]), "{removed}");

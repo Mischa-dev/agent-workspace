@@ -1558,8 +1558,9 @@ pub(crate) async fn sign_in_stands(
 }
 
 /// Whether what a kept call was made through still stands when a job
-/// comes to run it: its account active, its credential not revoked and its
-/// app not disconnected. Read server-wide in the transaction in hand, as
+/// comes to run it: its account active, its credential not revoked, its
+/// app not disconnected, and for a call as an agent the app acts as, that
+/// it still may. Read server-wide in the transaction in hand, as
 /// [`sign_in_stands`] is, and for the same reason.
 pub(crate) async fn kept_sign_in_stands(
     connection: &mut sqlx::PgConnection,
@@ -1585,6 +1586,14 @@ pub(crate) async fn kept_sign_in_stands(
     .bind(grant)
     .fetch_one(&mut *connection)
     .await?;
+    // A call made as an agent the app acts as (R59) is asked again what a
+    // fresh one would be: that its person may still act as that agent.
+    let standing = match (standing, grant, credential) {
+        (true, Some(grant), Some(credential)) => {
+            connected_app_agents::kept_call_stands(connection, grant, credential, account).await?
+        }
+        (standing, _, _) => standing,
+    };
     crate::tenancy::restore(&mut *connection, &own_scope).await?;
     Ok(standing)
 }
