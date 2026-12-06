@@ -10,7 +10,10 @@ use std::time::Duration;
 
 use agent_workspace_kernel::{
     cluster::{renew_every, still_sure, sure_for},
-    decide::{Credential, Denied, DenyReason, Held, Need, Switches, WriteMode, decide, may_grant},
+    decide::{
+        Credential, Denied, DenyReason, Held, Need, Switches, WriteMode, decide, may_grant,
+        scopes_through,
+    },
     holding::{RUN_DELEGATION, Sources, narrowed, permissions},
     leases::{lease_still_held, renewal_patience, renewal_wait},
     permissions::{Level, PERMISSIONS, Permission, PermissionScope, PermissionSet},
@@ -95,6 +98,16 @@ impl Switches for On {
     fn on(&self, module: &str) -> bool {
         self.0.contains(&module)
     }
+}
+
+/// A scope name: the ones connections hold, and now and then one nobody
+/// has heard of.
+fn scope() -> impl Strategy<Value = String> {
+    prop_oneof![
+        8 => proptest::sample::select(vec!["read", "write", "events", "worker_request"])
+            .prop_map(str::to_owned),
+        1 => "[a-z_]{1,12}",
+    ]
 }
 
 fn need() -> impl Strategy<Value = Need> {
@@ -338,6 +351,34 @@ proptest! {
             prop_assert_eq!(grant.mode, WriteMode::Direct);
         }
         prop_assert_eq!(decided.map(|_| ()), expected);
+    }
+
+    /// `scopes_through` against its rule worked out one scope at a time:
+    /// through a sign-in that can write a connection keeps its scopes, and
+    /// through one that can't it keeps `read` and `events` and no other,
+    /// whatever else either list holds. It never adds one.
+    #[test]
+    fn a_call_through_another_sign_in_holds_no_scope_that_sign_in_cant_use(
+        own in proptest::collection::vec(scope(), 0..8),
+        through in proptest::collection::vec(scope(), 0..8),
+    ) {
+        let kept = scopes_through(own.clone(), &through);
+        let writes = through.iter().any(|scope| scope == "write");
+        let mut expected = Vec::new();
+        for scope in &own {
+            if writes || scope == "read" || scope == "events" {
+                expected.push(scope.clone());
+            }
+        }
+        prop_assert_eq!(&kept, &expected);
+        // In the words callers rely on: nothing added, and no writing
+        // through a sign-in that can't write.
+        prop_assert!(kept.iter().all(|scope| own.contains(scope)));
+        if !writes {
+            prop_assert!(!kept.iter().any(|scope| scope == "write" || scope == "worker_request"));
+        }
+        // Narrowing twice is narrowing once.
+        prop_assert_eq!(scopes_through(kept.clone(), &through), kept);
     }
 
     #[test]

@@ -1398,6 +1398,53 @@ pub(crate) struct ManagedAgent {
     pub(crate) organization_id: Uuid,
 }
 
+/// [`may_manage`], and the agent's role is within what `manager` holds: the
+/// rule for acting as the agent, whether by connecting an app as it or by
+/// letting one's own app act as it (R59). Managing an agent is not holding
+/// its role: a named manager with less than the agent holds would take the
+/// difference by acting as it, so the agent's role in its own project must
+/// be within the manager's standing in the workspace and their role in
+/// that project, as giving an agent its role or credentials is
+/// (`require_grantable`). Like that rule, it looks at the agent's own
+/// project: roles the agent was given in other spaces come with it.
+pub(crate) async fn may_act_as(
+    connection: &mut sqlx::PgConnection,
+    manager: Uuid,
+    connection_id: Uuid,
+) -> Result<Option<ManagedAgent>, AppError> {
+    let Some(managed) = may_manage(connection, manager, connection_id).await? else {
+        return Ok(None);
+    };
+    let (role, role_permissions) = sqlx::query_as::<_, (String, Option<Vec<String>>)>(
+        r#"
+        SELECT role, workspace_role_permissions(role_id)
+        FROM project_memberships
+        WHERE project_id = $1 AND actor_id = $2
+        "#,
+    )
+    .bind(managed.project_id)
+    .bind(managed.agent_actor_id)
+    .fetch_one(&mut *connection)
+    .await?;
+    let grant = RoleGrant::stored(&role, role_permissions.as_deref())?;
+    let standing = crate::roles::standing(connection, managed.organization_id, manager).await?;
+    if !grant.permissions().is_subset_of(standing.permissions) {
+        return Ok(None);
+    }
+    let held = crate::access::holding_of(
+        connection,
+        manager,
+        crate::access::Scope::Space(managed.project_id),
+    )
+    .await?;
+    if !held.is_some_and(|held| {
+        crate::roles::project_checked(grant.permissions()).is_subset_of(held.permissions())
+    }) {
+        return Ok(None);
+    }
+    Ok(Some(managed))
+}
+
 /// The active agent connection `connection_id` and its home project, when
 /// `manager` may manage its agent (`access::may_manage_account`, K1.4). The
 /// consent screen, the connected-apps list and revocation, and the web all

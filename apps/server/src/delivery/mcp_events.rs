@@ -312,8 +312,11 @@ fn offered(name: &str) -> Option<&'static Offered> {
 }
 
 /// The one filter every offered event takes.
-fn input_schema() -> Value {
-    json!({
+/// `accounts` is the schema of `actAs`, where the subscriber's sign-in can
+/// act as more than one account: the subscription is then for the one it
+/// names, and must name one.
+fn input_schema(accounts: Option<&Value>) -> Value {
+    let mut schema = json!({
         "type": "object",
         "properties": {
             "spaceId": {
@@ -324,7 +327,12 @@ fn input_schema() -> Value {
             },
         },
         "additionalProperties": false,
-    })
+    });
+    if let Some(accounts) = accounts {
+        schema["properties"]["actAs"] = accounts.clone();
+        schema["required"] = json!(["actAs"]);
+    }
+    schema
 }
 
 /// What the `data` of one event holds (`envelope::occurrence`): its own
@@ -408,7 +416,7 @@ fn payload_schema(event: &Offered) -> Value {
 /// `events/list`: what an app can subscribe to. The same for every caller:
 /// each kind is addressed to the caller's own account, and what is posted
 /// is decided per event.
-pub fn list(params: Option<&Value>) -> Result<Value, Refusal> {
+pub fn list(params: Option<&Value>, accounts: Option<Value>) -> Result<Value, Refusal> {
     // One page, so no cursor is ever given out.
     if params
         .and_then(|params| params.get("cursor"))
@@ -423,7 +431,7 @@ pub fn list(params: Option<&Value>) -> Result<Value, Refusal> {
                 "name": event.name,
                 "description": event.description,
                 "delivery": ["webhook"],
-                "inputSchema": input_schema(),
+                "inputSchema": input_schema(accounts.as_ref()),
                 "payloadSchema": payload_schema(event),
             })
         })
@@ -689,16 +697,32 @@ pub async fn subscribe(
     if made.is_none() {
         // A renewal: a new end, and pushes that had stopped start again
         // (the callback has just been heard from, or was within the day).
+        // It stands on the sign-in that renews it. R59: an app that acts
+        // as an agent again after the agent's token was rotated comes with
+        // another credential for it; the subscription then starts again
+        // from here instead of catching up: what was queued for the old
+        // credential is given up, and the cursor moves to now. (A tidy
+        // restart, not a boundary: the app can read the agent's inbox for
+        // that time once it acts as it again.)
+        if subscription.via_credential_id != who.credential_id {
+            connections::skip_pending(&mut transaction, subscription.id).await?;
+        }
         subscription = sqlx::query_as::<_, Connection>(&format!(
             r#"
-            UPDATE agent_connections
+            UPDATE agent_connections connection
             SET expires_at = now() + make_interval(secs => $2), name = $3,
                 made_through_app = made_through_app OR $4,
                 callback_verified_at = GREATEST(callback_verified_at, COALESCE($5, now())),
                 state = 'active', disabled_reason = NULL, consecutive_failures = 0,
                 first_failure_at = NULL, last_error = NULL,
+                via_grant_id = $6, via_credential_id = $7,
+                push_cursor = CASE WHEN connection.via_credential_id IS DISTINCT FROM $7
+                                   THEN counter.next_position - 1 ELSE push_cursor END,
+                read_cursor = CASE WHEN connection.via_credential_id IS DISTINCT FROM $7
+                                   THEN counter.next_position - 1 ELSE read_cursor END,
                 version = version + 1, updated_at = now()
-            WHERE id = $1
+            FROM event_position_counter counter
+            WHERE connection.id = $1
             RETURNING {}
             "#,
             connections::COLUMNS
@@ -708,6 +732,8 @@ pub async fn subscribe(
         .bind(&name)
         .bind(who.caller.limits.is_some())
         .bind(verified_at)
+        .bind(who.grant_id)
+        .bind(who.credential_id)
         .fetch_one(&mut *transaction)
         .await?;
     }
@@ -788,7 +814,10 @@ pub async fn unsubscribe(
 }
 
 /// Refuses when this subscriber already holds as many live subscriptions
-/// as one may.
+/// as one may. Counted as a subscription is keyed (`key_of`): by the app
+/// it came through when there is one, whichever credential that app
+/// carried for the account at the time, so one renewed onto a newer
+/// credential was already counted.
 async fn room_for_one_more(
     connection: &mut sqlx::PgConnection,
     who: &Subscriber,
@@ -797,7 +826,7 @@ async fn room_for_one_more(
         "SELECT count(*) FROM agent_connections \
          WHERE account_id = $1 AND subscription_key IS NOT NULL AND state <> 'removed' \
            AND via_grant_id IS NOT DISTINCT FROM $2 \
-           AND via_credential_id IS NOT DISTINCT FROM $3",
+           AND ($2::uuid IS NOT NULL OR via_credential_id IS NOT DISTINCT FROM $3)",
     )
     .bind(who.caller.account_id)
     .bind(who.grant_id)
@@ -1005,7 +1034,7 @@ mod tests {
     /// three facts every event carries.
     #[test]
     fn every_event_publishes_its_schemas() {
-        let listed = list(None).expect("list");
+        let listed = list(None, None).expect("list");
         let events = listed["events"].as_array().expect("events");
         assert_eq!(events.len(), OFFERED.len());
         for event in events {
@@ -1026,6 +1055,6 @@ mod tests {
                 );
             }
         }
-        assert!(list(Some(&json!({ "cursor": "x" }))).is_err());
+        assert!(list(Some(&json!({ "cursor": "x" })), None).is_err());
     }
 }

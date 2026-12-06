@@ -106,9 +106,11 @@ anything in the request:
   a person connected it, and within the one space of a confined credential.
 - Who did something is the event's `actor`, set by the server.
 
-Several outside agents that share one credential are one account here: they
-share its subscriptions, and each can see and end the others'. Give each
-agent its own account when they must be told apart.
+Several outside agents that share one credential and name no account are
+one account here: they share its subscriptions, and each can see and end the
+others'. To tell them apart, give each its own account and let the
+connection act as each (next section): `arguments.actAs` then says whose
+subscription it is, on `events/subscribe` and `events/unsubscribe` alike.
 
 Refusals use JSON-RPC errors: `-32011` no such event, `-32012` not allowed
 (the space, or the kind of credential), `-32013` too many subscriptions
@@ -118,6 +120,54 @@ Refusals use JSON-RPC errors: `-32011` no such event, `-32012` not allowed
 `http_5xx`, and `-32602` for malformed arguments. They appear on Settings ›
 Account › Webhooks as "Kept by an app", where the owner can delete them;
 the address and secret stay the app's to change.
+
+## One connection, several accounts
+
+An app a person connected acts as that person. The person can also let it
+act as agents they manage: Settings › Account › Connected apps, "Can also
+act as" (or `connected_app_agent_list`, `connected_app_agent_add` and
+`connected_app_agent_remove`; adding is done signed in to the web only, so
+an app can't widen itself). Only an app connected for the person's whole
+account can: one connected for a single project stays in that project, and
+an agent's reach would step outside it. And only an agent whose role in
+its own project is within what the person holds themselves, in the
+workspace and in that project: the same bound as issuing the agent's token
+or connecting an app as the agent. An agent that was also given roles in
+other spaces holds those too, as its own token does. From then on:
+
+- Every `tools/call`, `events/subscribe` and `events/unsubscribe` through
+  that app carries `actAs`: `"me"` for the person, or an agent's handle
+  (with or without `@`) or account id. `tools/list` and `events/list` show
+  the argument as required, with the names it takes. A call that leaves it
+  out, or names an account the app isn't bound to, is refused before
+  anything runs, with the names it may use. Two of its agents that share a
+  handle are each named by account id, and the handle names neither. An app
+  with no agents says nothing, as before.
+- A call as an agent runs as that agent's account: its own memberships and
+  roles, checked on every call, in the conversations it belongs to and none
+  of the person's. It is narrowed by the app's own access: an app connected
+  read-only stays read-only as the agent.
+- A long call as an agent is always answered `started` with a job id, also
+  to a client that follows MCP Tasks: a task's own methods name no account.
+  Read it with `job_get` and the same `actAs`.
+- What it writes is the agent's, labeled "via" the app where the app's label
+  is on. The audit row names the agent, the app's grant and the agent's
+  connection, with the sign-in class `mcp_oauth_claimed`: the app named the
+  agent; no sign-in of the agent's own proved it.
+- It ends at the next call when the agent is removed from the app, the
+  person stops managing the agent or holds less than it does (the list
+  then shows it `paused`, and it serves again when that changes unless it
+  is removed), the agent is switched off or its token
+  is rotated (add it again after a rotation), or the app is disconnected.
+  Event subscriptions made as the agent stop with it. Once the agent is
+  added again, the same `events/subscribe` call renews the subscription
+  under the same id, and it starts again from there instead of catching up
+  on what it missed.
+
+This tells accounts apart for access and attribution. It is not isolation:
+whatever holds the app's sign-in can name any of its accounts, the person
+included. An agent that must not be able to act as its person gets its own
+sign-in instead.
 
 ## Automation rules
 

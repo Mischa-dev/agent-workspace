@@ -533,6 +533,8 @@ async fn connection_methods(
           AND credential.expires_at > now()
           AND NOT EXISTS (SELECT 1 FROM mcp_oauth_grants grant_row
                           WHERE grant_row.backing_credential_id = credential.id)
+          AND NOT EXISTS (SELECT 1 FROM connected_app_agents bound
+                          WHERE bound.backing_credential_id = credential.id)
           AND NOT EXISTS (SELECT 1 FROM workos_agent_bindings binding
                           WHERE binding.credential_id = credential.id)
         "#,
@@ -552,6 +554,16 @@ async fn connection_methods(
         FROM mcp_oauth_grants grant_row
         JOIN mcp_oauth_clients client ON client.id = grant_row.client_id
         WHERE grant_row.external_agent_connection_id = ANY($1)
+          AND grant_row.revoked_at IS NULL AND client.status = 'active'
+        UNION
+        -- A person's app that may also act as the agent.
+        SELECT bound.agent_connection_id, client.client_name
+        FROM connected_app_agents bound
+        JOIN mcp_oauth_grants grant_row ON grant_row.id = bound.grant_id
+        JOIN mcp_oauth_clients client ON client.id = grant_row.client_id
+        JOIN account_credentials backing
+          ON backing.id = bound.backing_credential_id AND backing.status = 'active'
+        WHERE bound.agent_connection_id = ANY($1)
           AND grant_row.revoked_at IS NULL AND client.status = 'active'
         ORDER BY 1, 2
         "#,

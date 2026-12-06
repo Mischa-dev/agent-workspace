@@ -62,6 +62,7 @@ pub const TENANT_TABLES: &[(&str, &str)] = &[
     ("forms", WORKSPACE_ID),
     ("record_templates", WORKSPACE_ID),
     ("recurring_records", WORKSPACE_ID),
+    ("connected_app_agents", WORKSPACE_ID),
     ("conversation_agent_settings", WORKSPACE_ID),
     ("conversation_app_consents", WORKSPACE_ID),
     ("conversation_entries", WORKSPACE_ID),

@@ -220,6 +220,24 @@ impl AgentLimits {
         .copied()
         .unwrap_or(PermissionSet::EMPTY)
     }
+
+    /// What the limit allows in a DM or group, which is in no space: a kept
+    /// one follows its workspace's limit, and a personal one (in the direct
+    /// scope, no workspace's) what the limit allows in any workspace. `None`
+    /// for a kept one in a workspace the limit doesn't reach. The one rule
+    /// for opening such a conversation (`access::holding`) and for hearing
+    /// its events (`delivery::read`).
+    pub fn in_direct(&self, workspace_id: Uuid) -> Option<PermissionSet> {
+        match self.organizations.get(&workspace_id) {
+            Some(limit) => Some(*limit),
+            None if workspace_id == crate::spaces::DIRECT => Some(
+                self.organizations
+                    .values()
+                    .fold(PermissionSet::EMPTY, |all, limit| all.union(*limit)),
+            ),
+            None => None,
+        }
+    }
 }
 
 /// Run `call` with `limits` applied to every check of that person's

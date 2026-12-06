@@ -923,6 +923,28 @@ async fn create_backing_credential(
     .await
     .map_err(AppError::from)?
     .ok_or_else(|| OAuthError::invalid_grant("the agent connection is no longer active"))?;
+    Ok(backing_credential(
+        transaction,
+        row.project_id,
+        row.actor_id,
+        connection_id,
+        &scopes,
+    )
+    .await?)
+}
+
+/// Writes an agent credential whose secret is never issued, for something
+/// that signs in another way and acts as the agent behind `connection_id`:
+/// an app connected as the agent, or a person's app the agent is bound to
+/// (`connected_apps::agents`). It is revoked with the agent's other
+/// credentials when the connection is disabled, rotated or removed.
+pub(crate) async fn backing_credential(
+    connection: &mut sqlx::PgConnection,
+    space_id: Uuid,
+    account_id: Uuid,
+    connection_id: Uuid,
+    scopes: &[String],
+) -> Result<Uuid, AppError> {
     let (_unused_secret, prefix, digest) = generate_secret("aw_ext_");
     let credential_id = Uuid::now_v7();
     sqlx::query(
@@ -934,15 +956,14 @@ async fn create_backing_credential(
         "#,
     )
     .bind(credential_id)
-    .bind(row.project_id)
-    .bind(row.actor_id)
+    .bind(space_id)
+    .bind(account_id)
     .bind(prefix)
     .bind(digest.to_vec())
-    .bind(&scopes)
+    .bind(scopes)
     .bind(connection_id)
-    .execute(&mut **transaction)
-    .await
-    .map_err(AppError::from)?;
+    .execute(&mut *connection)
+    .await?;
     Ok(credential_id)
 }
 
@@ -1531,11 +1552,7 @@ pub async fn resolve_access_token(
 /// person consented to: a read-only grant drops every scope that changes
 /// anything.
 fn agent_grant_scopes(connection_scopes: Vec<String>, grant_scopes: &[String]) -> Vec<String> {
-    let grant_writes = grant_scopes.iter().any(|scope| scope == "write");
-    connection_scopes
-        .into_iter()
-        .filter(|scope| grant_writes || matches!(scope.as_str(), "read" | "events"))
-        .collect()
+    agent_workspace_kernel::decide::scopes_through(connection_scopes, grant_scopes)
 }
 
 #[derive(FromRow)]
@@ -1594,53 +1611,13 @@ async fn managed_agent(
     let mut connection = crate::db::scoped_tx(&state.pool)
         .await
         .map_err(AppError::from)?;
-    let Some(managed) =
-        crate::external_agents::may_manage(&mut connection, manager_actor_id, connection_id)
-            .await?
-    else {
-        return Ok(None);
-    };
-    let (project_id, agent_actor_id, organization_id) = (
-        managed.project_id,
-        managed.agent_actor_id,
-        managed.organization_id,
-    );
-    let (role, role_permissions) = sqlx::query_as::<_, (String, Option<Vec<String>>)>(
-        r#"
-        SELECT role, workspace_role_permissions(role_id)
-        FROM project_memberships
-        WHERE project_id = $1 AND actor_id = $2
-        "#,
-    )
-    .bind(project_id)
-    .bind(agent_actor_id)
-    .fetch_one(&mut *connection)
-    .await
-    .map_err(AppError::from)?;
     // Connecting as the agent hands its role to the app: only within what the
-    // manager holds, as creating or re-enabling the agent requires.
-    let grant = crate::policy::RoleGrant::stored(&role, role_permissions.as_deref())
-        .map_err(AppError::from)?;
-    let manager =
-        crate::roles::standing(&mut connection, organization_id, manager_actor_id).await?;
-    if !grant.permissions().is_subset_of(manager.permissions) {
-        return Ok(None);
-    }
-    // And within the manager's role in the agent's project, where it works,
-    // as giving an agent its role or credentials is
-    // (external_agents::require_grantable).
-    let held = crate::access::holding_of(
-        &mut connection,
-        manager_actor_id,
-        crate::access::Scope::Space(project_id),
+    // manager holds (`external_agents::may_act_as`).
+    Ok(
+        crate::external_agents::may_act_as(&mut connection, manager_actor_id, connection_id)
+            .await?
+            .map(|managed| (managed.project_id, managed.agent_actor_id)),
     )
-    .await?;
-    if !held.is_some_and(|held| {
-        crate::roles::project_checked(grant.permissions()).is_subset_of(held.permissions())
-    }) {
-        return Ok(None);
-    }
-    Ok(Some((project_id, agent_actor_id)))
 }
 
 fn parse_scopes(scope: Option<&str>) -> Result<Vec<String>, OAuthError> {

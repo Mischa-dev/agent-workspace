@@ -269,23 +269,16 @@ async fn module_on(
 /// scope): there the limit is what it allows in any workspace, as it is
 /// when the app opens that conversation (`access::holding`).
 pub(crate) fn within_limits(limits: &AgentLimits, event: &LoggedEvent) -> bool {
-    let personal = event.space_id.is_none() && event.workspace_id == crate::spaces::DIRECT;
-    let allowed = event
-        .space_id
-        .and_then(|space| limits.projects.get(&space))
-        .or_else(|| limits.organizations.get(&event.workspace_id))
-        .copied()
-        .or_else(|| {
-            personal.then(|| {
-                limits
-                    .organizations
-                    .values()
-                    .fold(crate::policy::PermissionSet::EMPTY, |all, limit| {
-                        all.union(*limit)
-                    })
-            })
-        })
-        .unwrap_or(crate::policy::PermissionSet::EMPTY);
+    let allowed = match event.space_id {
+        Some(space) => limits
+            .projects
+            .get(&space)
+            .or_else(|| limits.organizations.get(&event.workspace_id))
+            .copied(),
+        // In no space: a workspace's own event, or a DM's or group's.
+        None => limits.in_direct(event.workspace_id),
+    }
+    .unwrap_or(crate::policy::PermissionSet::EMPTY);
     let family = catalogue::get(&event.event_type).map(|entry| entry.family);
     let needed: &[Permission] = match family {
         Some("task") => &[Permission::ProjectsView, Permission::TasksView],

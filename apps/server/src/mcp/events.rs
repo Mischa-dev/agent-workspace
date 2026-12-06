@@ -7,7 +7,9 @@
 //! secret the app made for itself, which no model should be handed, so
 //! none of this is in the tool list. Like a tool call, each runs as the
 //! account the request's credential signed in, in that account's own
-//! scope.
+//! scope. Where its sign-in can act as more than one account (ruling R59),
+//! a subscribe or unsubscribe says which with `actAs` among its arguments,
+//! as a tool call does; the edge reads it before this does.
 
 use axum::{
     body::{Body, Bytes},
@@ -50,12 +52,24 @@ pub(super) async fn answer(
             None,
         )
     })?;
+    // R59: a subscription is one account's. The call named one its sign-in
+    // can't act as, or none where it must.
+    if method != LIST
+        && let Some(refused) = super::context_refused(&context)
+    {
+        return Err(ErrorData::new(
+            ErrorCode(mcp_events::code::INVALID_PARAMS),
+            refused.0,
+            None,
+        ));
+    }
+    let accounts = super::context_choices(&context).schema();
     let scope = super::tool_scope(state, &context).await?;
     let answered = crate::tenancy::scoped(
         scope,
         Box::pin(async {
             if method == LIST {
-                return mcp_events::list(params.as_ref());
+                return mcp_events::list(params.as_ref(), accounts);
             }
             let caller = crate::ops::mcp::caller_of(state, &principal)
                 .await

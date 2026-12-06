@@ -1475,6 +1475,232 @@ async fn a_persons_app_hears_their_dms_until_its_grant_is_gone() {
     assert_eq!(state, "push_disabled");
 }
 
+/// R59: an app that may also act as an agent subscribes as the account it
+/// names, each subscription hears its own account's events only, and the
+/// agent's stops when the agent is unbound.
+#[tokio::test]
+async fn an_app_subscribes_as_the_account_it_names() {
+    let receiver = Receiver::start().await;
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("grace", "member")
+        .agent("rook", "member")
+        .connected_app("laptop")
+        .config(TRUSTED, receiver.origin.clone())
+        .build("mcp_events_acting")
+        .await
+    else {
+        return;
+    };
+    let laptop = &world.apps["laptop"];
+    let rook = &world.agents["rook"];
+    let grace = &world.people["grace"];
+    let grant = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM mcp_oauth_grants WHERE actor_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(laptop.person)
+    .fetch_one(world.pool())
+    .await
+    .expect("the app's grant");
+    let bind = |operation: &'static str| {
+        world.owner.browser.op_in(
+            &world.app,
+            world.organization,
+            operation,
+            json!({ "appId": grant, "agentConnectionId": rook.connection }),
+        )
+    };
+    let (status, bound) = bind("connected_app_agent_add").await;
+    assert_eq!(status, StatusCode::OK, "{bound}");
+
+    // The list says the account is to be named, and a subscription that
+    // names none is refused before anything is asked of the callback.
+    let listed = rpc(
+        &world,
+        &laptop.token,
+        &laptop.session,
+        "events/list",
+        json!({}),
+    )
+    .await;
+    let offered = listed["result"]["events"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{listed}"));
+    assert!(!offered.is_empty());
+    for event in offered {
+        assert_eq!(
+            event["inputSchema"]["properties"]["actAs"]["enum"],
+            json!(["me", "rook"]),
+            "{event}"
+        );
+        assert!(
+            event["inputSchema"]["required"]
+                .as_array()
+                .is_some_and(|required| required.contains(&json!("actAs"))),
+            "{event}"
+        );
+    }
+    let subscribe = |arguments: Value, path: &'static str, byte: u8| {
+        rpc(
+            &world,
+            &laptop.token,
+            &laptop.session,
+            "events/subscribe",
+            subscription(
+                "message.mentioned",
+                arguments,
+                &receiver.url(path),
+                &secret(byte),
+            ),
+        )
+    };
+    let unsaid = subscribe(json!({}), "/hook", 1).await;
+    assert_eq!(unsaid["error"]["code"], json!(-32602), "{unsaid}");
+    let stranger = subscribe(json!({ "actAs": "nobody" }), "/hook", 1).await;
+    assert_eq!(stranger["error"]["code"], json!(-32602), "{stranger}");
+    assert!(receiver.all().is_empty(), "no callback was asked anything");
+
+    let id_of = |made: &Value| {
+        made["result"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made}"))
+            .to_owned()
+    };
+    let mine = id_of(&subscribe(json!({ "actAs": "me" }), "/hook", 2).await);
+    let rooks = id_of(&subscribe(json!({ "actAs": "rook" }), "/other", 3).await);
+    assert_ne!(mine, rooks, "two accounts, two subscriptions");
+    let my_connection = connection_of(&world, &mine).await.expect("the person's");
+    let rooks_connection = connection_of(&world, &rooks).await.expect("the agent's");
+    let accounts = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+        "SELECT account_id, via_grant_id FROM agent_connections WHERE id = ANY($1) ORDER BY id",
+    )
+    .bind(vec![my_connection, rooks_connection])
+    .fetch_all(world.pool())
+    .await
+    .expect("subscriptions");
+    assert_eq!(
+        accounts,
+        [(laptop.person, Some(grant)), (rook.actor, Some(grant))]
+    );
+
+    // A mention of the agent reaches the agent's subscription only, and one
+    // of the person the person's only.
+    let general = channel(&world, "WORK", "acting").await;
+    post(
+        &world,
+        &grace.browser,
+        &general,
+        "acting-mention-rook",
+        mention(&format!("{SECRET_WORD} "), rook.actor),
+    )
+    .await;
+    push(&world, my_connection).await;
+    push(&world, rooks_connection).await;
+    let events = receiver.events();
+    assert_eq!(events.len(), 1, "only the agent was mentioned");
+    assert!(signed_with(&events[0].0, &events[0].2, &secret(3)));
+    assert!(!events[0].2.contains(SECRET_WORD), "ids only");
+
+    post(
+        &world,
+        &grace.browser,
+        &general,
+        "acting-mention-owner",
+        mention("and you ", laptop.person),
+    )
+    .await;
+    push(&world, my_connection).await;
+    push(&world, rooks_connection).await;
+    let events = receiver.events();
+    assert_eq!(events.len(), 2, "only the person was mentioned");
+    assert!(signed_with(&events[1].0, &events[1].2, &secret(2)));
+
+    // The agent is unbound: its subscription stops at the next push, and
+    // the person's goes on.
+    let (status, unbound) = bind("connected_app_agent_remove").await;
+    assert_eq!(status, StatusCode::OK, "{unbound}");
+    post(
+        &world,
+        &grace.browser,
+        &general,
+        "acting-mention-rook-again",
+        mention("still there? ", rook.actor),
+    )
+    .await;
+    post(
+        &world,
+        &grace.browser,
+        &general,
+        "acting-mention-owner-again",
+        mention("and you again ", laptop.person),
+    )
+    .await;
+    push(&world, rooks_connection).await;
+    push(&world, my_connection).await;
+    let events = receiver.events();
+    assert_eq!(events.len(), 3, "nothing more for the agent");
+    assert!(signed_with(&events[2].0, &events[2].2, &secret(2)));
+    let state =
+        sqlx::query_scalar::<_, String>("SELECT state FROM agent_connections WHERE id = $1")
+            .bind(rooks_connection)
+            .fetch_one(world.pool())
+            .await
+            .expect("state");
+    assert_eq!(state, "push_disabled");
+
+    // Bound again, the app subscribes again. It is the same subscription,
+    // now standing on the binding's new credential: it hears what comes
+    // from here on, and not what came while it could not act as the agent.
+    // Something was still waiting to be pushed when it stopped.
+    let waiting = sqlx::query(
+        "UPDATE deliveries SET state = 'pending', next_attempt_at = now(), lease_until = NULL \
+         WHERE connection_id = $1",
+    )
+    .bind(rooks_connection)
+    .execute(world.pool())
+    .await
+    .expect("a delivery left waiting");
+    assert!(waiting.rows_affected() > 0);
+    let (status, rebound) = bind("connected_app_agent_add").await;
+    assert_eq!(status, StatusCode::OK, "{rebound}");
+    let again = id_of(&subscribe(json!({ "actAs": "rook" }), "/other", 3).await);
+    assert_eq!(again, rooks, "the same subscription, renewed");
+    post(
+        &world,
+        &grace.browser,
+        &general,
+        "acting-mention-rook-back",
+        mention("welcome back ", rook.actor),
+    )
+    .await;
+    push(&world, rooks_connection).await;
+    let events = receiver.events();
+    assert_eq!(
+        events.len(),
+        4,
+        "one push, for the mention after it was bound again"
+    );
+    assert!(signed_with(&events[3].0, &events[3].2, &secret(3)));
+    let state =
+        sqlx::query_scalar::<_, String>("SELECT state FROM agent_connections WHERE id = $1")
+            .bind(rooks_connection)
+            .fetch_one(world.pool())
+            .await
+            .expect("state");
+    assert_eq!(state, "active");
+    let waiting = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM deliveries WHERE connection_id = $1 AND state = 'pending'",
+    )
+    .bind(rooks_connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("count");
+    assert_eq!(
+        waiting, 0,
+        "what waited for the old credential was given up"
+    );
+}
+
 async fn grant_of(world: &Workspace, connection: Uuid) -> Uuid {
     sqlx::query_scalar::<_, Option<Uuid>>(
         "SELECT via_grant_id FROM agent_connections WHERE id = $1",

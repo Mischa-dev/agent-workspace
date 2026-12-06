@@ -359,6 +359,10 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
         return Ok(None);
     };
     if delivery.state != "active" || delivery.webhook_url.is_none() || delivery.lapsed() {
+        // Let go of the row now: a transaction that is only dropped keeps
+        // its lock until the pool rolls it back, and the sweep that ends a
+        // lapsed subscription passes over a row someone holds.
+        transaction.commit().await?;
         return Ok(None);
     }
     if !still_stands(&mut transaction, &delivery).await? {
@@ -996,8 +1000,9 @@ async fn tell_account(
 /// the secret it used is still good). Once it doesn't, pushes stop, as they
 /// do for any connection a disconnected app set up. One whose grant is gone
 /// altogether (its row removed with a workspace, which leaves the
-/// subscription naming nothing) stands on nothing. Any other connection
-/// stands.
+/// subscription naming nothing) stands on nothing, and one an app set up
+/// for an agent it may also act as stands only while that agent is bound
+/// to it. Any other connection stands.
 async fn still_stands(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     connection: &Connection,
@@ -1005,20 +1010,15 @@ async fn still_stands(
     if connection.subscription_key.is_none() {
         return Ok(true);
     }
-    let stands = sqlx::query_scalar::<_, bool>(
-        r#"
-        SELECT ($1::uuid IS NOT NULL OR $2::uuid IS NOT NULL)
-           AND ($1::uuid IS NULL OR EXISTS (
-                   SELECT 1 FROM mcp_oauth_grants WHERE id = $1 AND revoked_at IS NULL))
-           AND ($2::uuid IS NULL OR EXISTS (
-                   SELECT 1 FROM account_credentials
-                   WHERE id = $2 AND status = 'active' AND revoked_at IS NULL
-                     AND expires_at > now()))
-        "#,
+    // Read as a credential is, server-wide: an app's grant is kept in its
+    // person's workspace, which an agent it acts as (R59) need not belong
+    // to, so this job's own scope (the subscriber's) may not see it.
+    let stands = crate::mcp::sign_in_stands(
+        transaction,
+        connection.via_grant_id,
+        connection.via_credential_id,
+        connection.account_id,
     )
-    .bind(connection.via_grant_id)
-    .bind(connection.via_credential_id)
-    .fetch_one(&mut **transaction)
     .await?;
     if !stands {
         stop_for_disconnected_app(transaction, connection).await?;
