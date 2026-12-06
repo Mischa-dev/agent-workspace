@@ -2019,9 +2019,11 @@ async fn v2_image_operations_deliver_bytes_without_changing_mcp() {
             .await
             .expect("MCP body");
         let body = std::str::from_utf8(&body).expect("UTF-8");
+        // Streamable HTTP may send an empty priming event before the result.
         let data = body
             .lines()
-            .find_map(|line| line.strip_prefix("data: "))
+            .filter_map(|line| line.strip_prefix("data: "))
+            .find(|line| !line.trim().is_empty())
             .unwrap_or(body);
         let result: Value = serde_json::from_str(data).expect("MCP JSON");
         let result = &result["result"];
