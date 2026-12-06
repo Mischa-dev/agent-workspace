@@ -1914,3 +1914,212 @@ async fn handles_tokens_and_pins_hold_across_workspaces() {
 
     world.finish().await;
 }
+
+/// Lane A follow-up: one boundary for a token held to a workspace, checked
+/// in SQL before `LIMIT` (`credential_reaches`). A token for the first
+/// workspace opens no file sent in a channel of the second, though the
+/// account belongs to both; and the second workspace's kept DMs, more
+/// recent than a personal one, don't crowd it out of a short list.
+#[tokio::test]
+async fn a_token_reaches_nothing_placed_in_another_workspace() {
+    use super::support::{
+        app::{initialize, send, tool},
+        world::WorldBuilder,
+    };
+
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("ana", "member")
+        .person("ben", "member")
+        .build("token_reach_across_workspaces")
+        .await
+    else {
+        return;
+    };
+    let pool = world.pool();
+    let (ana, ben) = (&world.people["ana"], &world.people["ben"]);
+    let second = Uuid::now_v7();
+    sqlx::query("INSERT INTO organizations (id, name, slug) VALUES ($1, 'Harbour', $2)")
+        .bind(second)
+        .bind(format!("harbour-{}", second.simple()))
+        .execute(pool)
+        .await
+        .expect("second workspace");
+    for actor in [ana.actor, ben.actor] {
+        sqlx::query(
+            "INSERT INTO organization_memberships (organization_id, actor_id, role) VALUES ($1, $2, 'member')",
+        )
+        .bind(second)
+        .bind(actor)
+        .execute(pool)
+        .await
+        .expect("joins the second workspace");
+    }
+    sqlx::query(
+        "INSERT INTO settings (id, organization_id, scope, key, value) VALUES ($1, $2, 'workspace', 'messages.direct_messages', '\"kept\"')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(second)
+    .execute(pool)
+    .await
+    .expect("keep DMs");
+    let far = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO projects (id, organization_id, project_key, name) VALUES ($1, $2, 'FAR', 'Far')",
+    )
+    .bind(far)
+    .bind(second)
+    .execute(pool)
+    .await
+    .expect("a space in the second workspace");
+    sqlx::query(
+        "INSERT INTO project_memberships (id, project_id, actor_id, role, display_name, handle) \
+         VALUES ($1, $2, $3, 'owner', 'Ana', 'ana')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(far)
+    .bind(ana.actor)
+    .execute(pool)
+    .await
+    .expect("ana owns the far space");
+
+    // A personal DM first, then a newer one kept in the second workspace.
+    let open = async |body: Value| {
+        let (status, dm) = send(
+            &world.app,
+            ana.browser
+                .request("POST", "/api/v1/direct/dms", None, body),
+        )
+        .await;
+        assert!(status.is_success(), "{status} {dm}");
+        dm["conversation"]["id"].as_str().expect("id").to_owned()
+    };
+    let say = async |dm: &str, word: &str| {
+        let (status, sent) = send(
+            &world.app,
+            ana.browser.request(
+                "POST",
+                &format!("/api/v1/conversations/{dm}/messages"),
+                Some(word),
+                json!({ "content": text_content(word) }),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{sent}");
+    };
+    let personal = open(json!({"actorId": ben.actor})).await;
+    say(&personal, "personal").await;
+    let kept = open(json!({"actorId": ben.actor, "workspaceId": second})).await;
+    assert_ne!(personal, kept);
+    say(&kept, "kept").await;
+
+    // Ana's account-wide secret, exchanged for a token in each workspace.
+    let (status, made) = send(
+        &world.app,
+        ana.browser.request(
+            "POST",
+            &format!("/api/v2/w/{}/ops/credential_create", world.organization),
+            Some("ana-account-reach"),
+            json!({"name": "account", "space": world.project("WORK"), "reach": "account"}),
+        ),
+    )
+    .await;
+    assert_eq!(made["outcome"], "ok", "{status} {made}");
+    let secret = made["value"]["secret"].as_str().expect("secret");
+    let exchange = async |workspace: Option<Uuid>| {
+        let mut form = vec![
+            ("grant_type", "client_credentials".to_owned()),
+            ("client_secret", secret.to_owned()),
+        ];
+        if let Some(workspace) = workspace {
+            form.push(("workspace", workspace.to_string()));
+        }
+        let (status, exchanged) = send(
+            &world.app,
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/token")
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(
+                    serde_urlencoded::to_string(&form).expect("form"),
+                ))
+                .expect("token request"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{exchanged}");
+        let token = exchanged["access_token"]
+            .as_str()
+            .expect("token")
+            .to_owned();
+        let session = initialize(&world.app, &token).await.expect("session");
+        (token, session)
+    };
+    let (home_token, home_session) = exchange(None).await;
+    let (far_token, far_session) = exchange(Some(second)).await;
+    let home = async |name: &str, arguments: Value| {
+        tool(&world.app, &home_token, &home_session, name, arguments).await
+    };
+    let there = async |name: &str, arguments: Value| {
+        tool(&world.app, &far_token, &far_session, name, arguments).await
+    };
+
+    // The second workspace's token sends a file in a channel there.
+    let channel = there(
+        "channel_create",
+        json!({"projectId": far.to_string(), "name": "far"}),
+    )
+    .await;
+    assert_eq!(channel["outcome"], "ok", "{channel}");
+    let channel_id = channel["value"]["id"].as_str().expect("channel").to_owned();
+    let upload = there(
+        "file_upload",
+        json!({"conversationId": channel_id, "name": "far.txt", "text": "far file"}),
+    )
+    .await;
+    assert_eq!(upload["outcome"], "ok", "{upload}");
+    let far_file = upload["value"]["fileId"].as_str().expect("file").to_owned();
+    let posted = there(
+        "message_send",
+        json!({"conversationId": channel_id, "text": "a file", "clientRequestId": "far-file",
+               "attachmentIds": [far_file]}),
+    )
+    .await;
+    assert!(
+        matches!(posted["outcome"].as_str(), Some("ok" | "applied")),
+        "{posted}"
+    );
+    let read_there = there("file_get", json!({"fileId": far_file})).await;
+    assert_eq!(read_there["outcome"], "ok", "{read_there}");
+
+    // The first workspace's token opens it neither by id nor by listing.
+    let read_home = home("file_get", json!({"fileId": far_file})).await;
+    assert_ne!(
+        read_home["outcome"], "ok",
+        "a token read another workspace's channel file: {read_home}"
+    );
+    assert!(!read_home.to_string().contains("far file"), "{read_home}");
+    let far_message = posted["value"]["messageId"]
+        .as_str()
+        .expect("message")
+        .to_owned();
+    let listed_home = home("file_list", json!({"messageId": far_message})).await;
+    assert!(
+        !listed_home.to_string().contains(&far_file),
+        "a token listed another workspace's channel file: {listed_home}"
+    );
+
+    // A list of one DM shows the personal one: the newer kept DM, out of
+    // reach, is left out before the limit, not after it.
+    let listed = home("conversation_list", json!({"kind": "dm", "limit": 1})).await;
+    let listed_ids = listed["value"]["conversations"]
+        .as_array()
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row["id"].as_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    assert_eq!(listed_ids, vec![personal.clone()], "{listed}");
+
+    world.finish().await;
+}

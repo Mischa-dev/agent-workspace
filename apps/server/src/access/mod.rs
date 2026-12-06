@@ -6,6 +6,8 @@
 //! - `acting`: who a call acts for, for its writes (K1.25).
 //! - `caller`: who is calling, resolved at the edge (`Caller`, `Via`,
 //!   `Reach`).
+//! - `bounds`: how far the caller's credential reaches, for lists and
+//!   by-id reads (`credential_reaches` in SQL).
 //! - `decide`: the pure core, with no database and no account kind.
 //! - `holding`: what a caller holds in one scope.
 //! - `sharing`: one thing shared with an account or by link (K1.32).
@@ -24,6 +26,7 @@
 //! Everything else calls these.
 
 pub mod acting;
+pub mod bounds;
 pub mod caller;
 pub mod catalogue;
 pub mod credentials;
@@ -37,6 +40,7 @@ pub mod tokens;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
+pub use bounds::Bounds;
 pub use caller::{Caller, Reach, Via};
 pub use decide::{Credential, decide};
 pub use manage::{Running, may_grant, may_manage_account, may_run_agent};

@@ -116,7 +116,6 @@ struct SavedRow {
     conversation_kind: Option<String>,
     conversation_name: Option<String>,
     parent_conversation_id: Option<Uuid>,
-    conversation_workspace_id: Option<Uuid>,
     author_name: Option<String>,
     message_preview: Option<String>,
     message_removed: Option<bool>,
@@ -146,7 +145,6 @@ fn select_sql(extra: &str) -> String {
                message.id AS message_id, message.conversation_id,
                conversation.kind AS conversation_kind, conversation.name AS conversation_name,
                conversation.parent_channel_id AS parent_conversation_id,
-               conversation.workspace_id AS conversation_workspace_id,
                author.display_name AS author_name,
                CASE WHEN message.removed_at IS NULL
                     THEN left(message.plain_text, {PREVIEW_CHARACTERS}) END AS message_preview,
@@ -315,12 +313,12 @@ pub async fn list(
     let extra = match view_ {
         ListView::Open => {
             "AND item.done_at IS NULL AND ($2::uuid[] IS NULL OR COALESCE(item.project_id, direct_scope_id()) = ANY($2))
-             AND ($4::uuid[] IS NULL OR item.project_id IS NOT NULL OR conversation.workspace_id = ANY($4))
+             AND credential_reaches(item.project_id, message.conversation_id, $4::uuid[], $5::uuid[])
              ORDER BY item.remind_at ASC NULLS LAST, item.created_at DESC, item.id DESC LIMIT $3"
         }
         ListView::Done => {
             "AND item.done_at IS NOT NULL AND ($2::uuid[] IS NULL OR COALESCE(item.project_id, direct_scope_id()) = ANY($2))
-             AND ($4::uuid[] IS NULL OR item.project_id IS NOT NULL OR conversation.workspace_id = ANY($4))
+             AND credential_reaches(item.project_id, message.conversation_id, $4::uuid[], $5::uuid[])
              ORDER BY item.done_at DESC, item.id DESC LIMIT $3"
         }
     };
@@ -328,8 +326,10 @@ pub async fn list(
         .bind(viewer)
         .bind(within)
         .bind(LIST_LIMIT)
-        // Before the limit, so DMs kept elsewhere don't crowd out the rest.
-        .bind(crate::access::limited_direct_workspaces(viewer))
+        // The credential's reach, before the limit, so what it doesn't
+        // reach doesn't crowd out the rest (`access::Bounds`).
+        .bind(crate::access::Bounds::current(viewer, None).spaces)
+        .bind(crate::access::Bounds::current(viewer, None).direct)
         .fetch_all(crate::db::scoped(pool))
         .await?;
     let open_count = open_count(pool, viewer, within).await?;
@@ -344,14 +344,11 @@ pub async fn list(
 }
 
 /// A saved task an app acting for `viewer` may not see: its agent limit
-/// leaves out "see tasks" there.
-/// A saved DM message is hidden when the DM is kept in a workspace the
-/// credential isn't held to.
+/// leaves out "see tasks" there. (What the credential doesn't reach at all
+/// is left out in SQL, by `credential_reaches`.)
 fn hidden_by_limit(viewer: Uuid, row: &SavedRow) -> bool {
-    (row.work_item_id.is_some()
-        && crate::access::limit_hides(viewer, row.project_id, crate::policy::Permission::TasksView))
-        || (row.direct_space
-            && crate::access::limit_hides_direct(viewer, row.conversation_workspace_id))
+    row.work_item_id.is_some()
+        && crate::access::limit_hides(viewer, row.project_id, crate::policy::Permission::TasksView)
 }
 
 pub async fn open_count(
@@ -374,11 +371,8 @@ pub async fn open_count(
           AND (item.message_id IS NULL OR conversation_visible_to(message.conversation_id, $1))
           AND (item.work_item_id IS NULL OR ({sees_task}
                AND ($3::uuid[] IS NULL OR COALESCE(item.project_id, direct_scope_id()) = ANY($3))))
-          -- $4: while a credential held to some workspaces acts for them,
-          -- a saved DM message only from a DM kept in one of those.
-          AND ($4::uuid[] IS NULL OR item.project_id IS NOT NULL
-               OR (SELECT kept.workspace_id FROM conversations kept
-                   WHERE kept.id = message.conversation_id) = ANY($4))
+          -- $4, $5: the credential's reach (`access::Bounds`).
+          AND credential_reaches(item.project_id, message.conversation_id, $4::uuid[], $5::uuid[])
         "#
     ))
     .bind(viewer)
@@ -387,7 +381,8 @@ pub async fn open_count(
         viewer,
         crate::policy::Permission::TasksView,
     ))
-    .bind(crate::access::limited_direct_workspaces(viewer))
+    .bind(crate::access::Bounds::current(viewer, None).spaces)
+    .bind(crate::access::Bounds::current(viewer, None).direct)
     .fetch_one(crate::db::scoped(pool))
     .await?)
 }
@@ -399,14 +394,19 @@ pub async fn get_item(
     viewer: Uuid,
     id: Uuid,
 ) -> Result<SavedItemView, AppError> {
-    sqlx::query_as::<_, SavedRow>(&select_sql("AND item.id = $2"))
-        .bind(viewer)
-        .bind(id)
-        .fetch_optional(crate::db::scoped(pool))
-        .await?
-        .filter(|row| !hidden_by_limit(viewer, row))
-        .map(|row| view(addresses, row))
-        .ok_or(AppError::NotFound("saved_item"))
+    sqlx::query_as::<_, SavedRow>(&select_sql(
+        "AND item.id = $2 \
+         AND credential_reaches(item.project_id, message.conversation_id, $3::uuid[], $4::uuid[])",
+    ))
+    .bind(viewer)
+    .bind(id)
+    .bind(crate::access::Bounds::current(viewer, None).spaces)
+    .bind(crate::access::Bounds::current(viewer, None).direct)
+    .fetch_optional(crate::db::scoped(pool))
+    .await?
+    .filter(|row| !hidden_by_limit(viewer, row))
+    .map(|row| view(addresses, row))
+    .ok_or(AppError::NotFound("saved_item"))
 }
 
 /// Mark which of these entries' messages `viewer` has saved and not done,
@@ -552,12 +552,15 @@ pub async fn save(
                        OR actor_can_access_project($1, $4, message.project_id))
                   AND conversation_visible_to(message.conversation_id, $1)
                   AND ($3::uuid IS NULL OR COALESCE(message.project_id, direct_scope_id()) = $3)
+                  AND credential_reaches(message.project_id, message.conversation_id, $5::uuid[], $6::uuid[])
                 "#,
             )
             .bind(saver.actor_id)
             .bind(message_id)
             .bind(saver.within)
             .bind(saver.connection_id)
+            .bind(crate::access::Bounds::current(saver.actor_id, None).spaces)
+            .bind(crate::access::Bounds::current(saver.actor_id, None).direct)
             .fetch_optional(&mut *transaction)
             .await?
             .ok_or(AppError::NotFound("message"))?;
