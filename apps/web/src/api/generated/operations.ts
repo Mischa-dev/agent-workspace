@@ -50,6 +50,8 @@ export type Align = "left" | "center" | "right"
 
 export type AnswerEntry = { columns: string[]; durationMs?: number | null; error?: string | null; parameters: unknown; ranAt?: string | null; reviewed: boolean; rowCount: number; rows: unknown[]; running: boolean; truncated: boolean }
 
+export type AppAgent = { accountId: string; actAs: string; agentConnectionId: string; handle: string; name: string; paused: boolean }
+
 export type ArchiveParts = "archive" | "keep"
 
 export type AssigneeProjection = { actorId: string; displayName: string; handle: string }
@@ -152,7 +154,7 @@ export type ConnectedModuleView = { accountId: string; accountName: string; appr
 
 export type ConnectionEntry = { address: string; id: string; kind: string; name: string; queries: number; updatedAt: string; version: number }
 
-export type ConnectionView = { accountId: string; consecutiveFailures: number; disabledReason?: string | null; forCredential: boolean; homeWorkspaceId: string; id: string; isDefault: boolean; lastDeliveredAt?: string | null; lastError?: string | null; lastSeenAt?: string | null; lastTest?: LastTest | null; madeThroughApp: boolean; name: string; reachesAll: boolean; state: string; subscriptions: Subscription[]; version: number; webhookUrl?: string | null }
+export type ConnectionView = { accountId: string; consecutiveFailures: number; disabledReason?: string | null; eventSubscription?: EventSubscription | null; forCredential: boolean; homeWorkspaceId: string; id: string; isDefault: boolean; lastDeliveredAt?: string | null; lastError?: string | null; lastSeenAt?: string | null; lastTest?: LastTest | null; madeThroughApp: boolean; name: string; reachesAll: boolean; state: string; subscriptions: Subscription[]; version: number; webhookUrl?: string | null }
 
 export type Content = { body?: Record<string, unknown> | null; key: string; kind: ContentKind; path?: string | null }
 
@@ -243,6 +245,8 @@ export type Entry = { addressed: boolean; family: string; kind: string; summary:
 export type EntryView = { description: string; entry: string; error?: string | null; id: string; kind: string; name: string; parts: number; shape: boolean; source: string; sourceId?: string | null; target?: string | null; version: string }
 
 export type EnvironmentValue = { branch?: string | null; harness: string; harnessName: string; id: string; isDefault: boolean; lastCheckMessage?: string | null; lastCheckOk?: boolean | null; name: string; providerEnvironmentId?: string | null; repositoryId?: string | null; runsOn?: string | null; setupNotes: string; version: number }
+
+export type EventSubscription = { expiresAt?: string | null; id: string }
 
 export type FailedLine = { project: string; reason: string; tasks: number }
 
@@ -810,7 +814,7 @@ export type StoredKind = SpaceKind
 
 export type SubjectKind = "page" | "sheet" | "whiteboard" | "record" | "task"
 
-export type Subscription = { conversationIds?: string[] | null; echoes: boolean; id: string; includesDms: boolean; kinds: string[]; minReason: string; spaceIds?: string[] | null; workspaceIds?: string[] | null }
+export type Subscription = { conversationIds?: string[] | null; echoes: boolean; exact: boolean; id: string; includesDms: boolean; kinds: string[]; minReason: string; spaceIds?: string[] | null; workspaceIds?: string[] | null }
 
 export type SubscriptionInput = { conversationIds?: string[] | null; echoes?: boolean | null; includesDms?: boolean | null; kinds?: string[] | null; minReason?: string | null; spaceIds?: string[] | null; workspaceIds?: string[] | null }
 
@@ -1194,6 +1198,18 @@ export type CommentThreadUpdateInput = { outcome?: string | null; status: string
 
 export type CommentThreadUpdateOutput = { outcome?: string | null; status: string; threadId: string }
 
+export type ConnectedAppAgentAddInput = { agentConnectionId: string; appId: string }
+
+export type ConnectedAppAgentAddOutput = { agents: AppAgent[]; appId: string; available: AppAgent[] }
+
+export type ConnectedAppAgentListInput = { appId: string }
+
+export type ConnectedAppAgentListOutput = { agents: AppAgent[]; appId: string; available: AppAgent[] }
+
+export type ConnectedAppAgentRemoveInput = { agentConnectionId: string; appId: string }
+
+export type ConnectedAppAgentRemoveOutput = { agents: AppAgent[]; appId: string; available: AppAgent[] }
+
 export type ConnectedModuleApproveInput = { digest?: string | null; moduleId: string; scopes?: string[] | null }
 
 export type ConnectedModuleApproveOutput = { accountId: string; accountName: string; approvedAt: string; approvedBy: string; baseUrl: string; description: string; digest: string; events: string[]; fileCheck?: Record<string, unknown> | null; fileSource?: boolean; frameOrigins: string[]; installSentAt?: string | null; key: string; kinds: string[]; manifestUrl: string; moduleId: string; name: string; operations: OperationSummary[]; panels: PanelSummary[]; pending?: ManifestSummary | null; publisher?: string | null; revokedAt?: string | null; scopes: ScopeView[]; state: string; version: string }
@@ -1240,7 +1256,7 @@ export type ConnectionRedeliverOutput = { attempts: number; createdAt: string; d
 
 export type ConnectionRemoveInput = { connectionId: string }
 
-export type ConnectionRemoveOutput = { accountId: string; consecutiveFailures: number; disabledReason?: string | null; forCredential: boolean; homeWorkspaceId: string; id: string; isDefault: boolean; lastDeliveredAt?: string | null; lastError?: string | null; lastSeenAt?: string | null; lastTest?: LastTest | null; madeThroughApp: boolean; name: string; reachesAll: boolean; state: string; subscriptions: Subscription[]; version: number; webhookUrl?: string | null }
+export type ConnectionRemoveOutput = { accountId: string; consecutiveFailures: number; disabledReason?: string | null; eventSubscription?: EventSubscription | null; forCredential: boolean; homeWorkspaceId: string; id: string; isDefault: boolean; lastDeliveredAt?: string | null; lastError?: string | null; lastSeenAt?: string | null; lastTest?: LastTest | null; madeThroughApp: boolean; name: string; reachesAll: boolean; state: string; subscriptions: Subscription[]; version: number; webhookUrl?: string | null }
 
 export type ConnectionSecretRotateInput = { connectionId: string }
 
@@ -2934,6 +2950,9 @@ export type Operations = {
   comment_create: { input: CommentCreateInput; output: CommentCreateOutput }
   comment_list: { input: CommentListInput; output: CommentListOutput }
   comment_thread_update: { input: CommentThreadUpdateInput; output: CommentThreadUpdateOutput }
+  connected_app_agent_add: { input: ConnectedAppAgentAddInput; output: ConnectedAppAgentAddOutput }
+  connected_app_agent_list: { input: ConnectedAppAgentListInput; output: ConnectedAppAgentListOutput }
+  connected_app_agent_remove: { input: ConnectedAppAgentRemoveInput; output: ConnectedAppAgentRemoveOutput }
   connected_module_approve: { input: ConnectedModuleApproveInput; output: ConnectedModuleApproveOutput }
   connected_module_install: { input: ConnectedModuleInstallInput; output: ConnectedModuleInstallOutput }
   connected_module_list: { input: ConnectedModuleListInput; output: ConnectedModuleListOutput }

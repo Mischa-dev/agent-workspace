@@ -180,7 +180,23 @@ pub struct ConnectionView {
     pub made_through_app: bool,
     /// What the webhook answered to the last test ping (connection_test).
     pub last_test: Option<LastTest>,
+    /// Set when an app subscribed to an event over the MCP endpoint
+    /// (events/subscribe): the app keeps the address and the secret and
+    /// renews it. It can be removed here, not changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_subscription: Option<EventSubscription>,
     pub version: i64,
+}
+
+/// An app's event subscription.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct EventSubscription {
+    /// The id the app knows it by, sent with every push
+    /// (X-MCP-Subscription-Id).
+    pub id: String,
+    /// When it lapses unless the app renews it.
+    pub expires_at: Option<String>,
 }
 
 /// The last test ping's answer.
@@ -200,7 +216,8 @@ async fn view(
 ) -> Result<ConnectionView, AppError> {
     let subscriptions = sqlx::query_as::<_, Subscription>(
         "SELECT id, kinds, workspace_ids, space_ids, conversation_ids, includes_dms, echoes, \
-         min_reason FROM event_subscriptions WHERE connection_id = $1 ORDER BY created_at, id",
+         min_reason, exact FROM event_subscriptions WHERE connection_id = $1 \
+         ORDER BY created_at, id",
     )
     .bind(delivery.id)
     .fetch_all(&mut *connection)
@@ -228,6 +245,10 @@ async fn view(
             ok: delivery.last_test_error.is_none(),
             status: delivery.last_test_status,
             error: delivery.last_test_error.clone(),
+        }),
+        event_subscription: delivery.subscription_key.map(|id| EventSubscription {
+            id,
+            expires_at: time(delivery.expires_at),
         }),
         version: delivery.version,
     })
@@ -268,6 +289,20 @@ async fn managed_connection(call: &mut OpCall<'_>, id: Uuid) -> Result<Connectio
         // Someone who can't manage it doesn't learn it exists.
         Err(_) => Err(OpError::not_found("That connection")),
     }
+}
+
+/// An app's event subscription keeps the address and secret the app gave
+/// it, and lapses or renews on the app's say: it is removed here, never
+/// changed.
+fn not_an_apps_subscription(delivery: &Connection) -> Result<(), OpError> {
+    if delivery.subscription_key.is_some() {
+        return Err(OpError::invalid(
+            "connectionId",
+            "An app set this up as an event subscription and keeps its address and secret. \
+             Remove it here, or change it from the app.",
+        ));
+    }
+    Ok(())
 }
 
 /// List the connections of an account.
@@ -557,6 +592,7 @@ async fn write(
                 }
                 .into());
             }
+            not_an_apps_subscription(&found)?;
             if found.source_connection_id.is_some() && input.reaches_all == Some(true) {
                 return Err(OpError::invalid(
                     "reachesAll",
@@ -700,24 +736,7 @@ async fn changed(
     tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
     delivery: &Connection,
 ) -> Result<(), OpError> {
-    crate::events::emit(
-        tx,
-        crate::events::NewEvent {
-            id: Uuid::now_v7(),
-            ty: &crate::events::catalog::CONNECTION_CHANGED,
-            workspace_id: Some(delivery.home_workspace_id),
-            space_id: None,
-            thing: Some((delivery.id, "connection")),
-            access_thing: None,
-            version: None,
-            changes: &[],
-            audience: crate::events::Audience::Account(delivery.account_id),
-            payload: json!({ "connectionId": delivery.id }),
-            actor: None,
-        },
-    )
-    .await?;
-    Ok(())
+    Ok(connections::changed(tx, delivery).await?)
 }
 
 /// Subscriptions as stored, checked.
@@ -768,6 +787,7 @@ fn check_subscriptions(inputs: &[SubscriptionInput]) -> Result<Vec<Subscription>
                 includes_dms: input.includes_dms.unwrap_or(true),
                 echoes: input.echoes.unwrap_or(false),
                 min_reason,
+                exact: false,
             })
         })
         .collect()
@@ -809,6 +829,7 @@ impl Operation for ConnectionSecretRotate {
         input: ConnectionRef,
     ) -> Result<ConnectionWritten, OpError> {
         let delivery = managed_connection(call, input.connection_id.id()).await?;
+        not_an_apps_subscription(&delivery)?;
         if delivery.webhook_url.is_none() {
             return Err(OpError::invalid(
                 "connectionId",
@@ -1100,6 +1121,7 @@ impl Operation for ConnectionTest {
 
     async fn run(call: &mut OpCall<'_>, input: ConnectionRef) -> Result<TestQueued, OpError> {
         let delivery = managed_connection(call, input.connection_id.id()).await?;
+        not_an_apps_subscription(&delivery)?;
         if delivery.webhook_url.is_none() {
             return Err(OpError::invalid(
                 "connectionId",

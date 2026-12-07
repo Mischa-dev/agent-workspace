@@ -927,6 +927,12 @@ pub static CONNECTION_CHANGED: EventType = signal(
     Some("connection"),
     "A connection of yours was added, changed or removed",
 );
+pub static CONNECTED_APP_AGENTS_CHANGED: EventType = signal(
+    "connected_app.agents_changed",
+    "agents",
+    None,
+    "Which agents one of your connected apps may also act as changed",
+);
 pub static ACCOUNT_MANAGERS_CHANGED: EventType = signal(
     "account.managers_changed",
     "agents",
@@ -1121,6 +1127,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &SCHEDULE_CHANGED,
         &CONNECTION_PUSH_DISABLED,
         &CONNECTION_CHANGED,
+        &CONNECTED_APP_AGENTS_CHANGED,
         &ACCOUNT_MANAGERS_CHANGED,
         &ACCOUNT_ACCESS_CHANGED,
         &SESSION_REVOKED,

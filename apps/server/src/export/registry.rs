@@ -416,6 +416,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "long calls in flight and their answers for a week (K2.21); a call on this server, not the workspace's content",
             ),
             (
+                "connected_app_agents",
+                "which agents a connected app may also act as; it goes with the app's grant and is never exported (connections are listed in needs/connections.jsonl)",
+            ),
+            (
                 "mcp_oauth_access_tokens",
                 "a credential or one-time link; never exported (connections are listed in needs/connections.jsonl)",
             ),

@@ -63,6 +63,112 @@ A webhook is a connection with an address: the same delivery agents get
   `AGENT_WORKSPACE_WEBHOOK_TRUSTED_ORIGINS`, and the checked address is the
   one connected to.
 
+## Event subscriptions over MCP
+
+An MCP client that speaks MCP Events can ask for the same push without a
+person filling in the Webhooks page. The MCP endpoint (`/api/v1/mcp`)
+answers `initialize` and `server/discover` with `capabilities.events`, and
+then:
+
+- `events/list`: the events offered, each with the JSON Schema of its
+  arguments and of its payload. Today these are the ones addressed to the
+  subscriber: `reply.requested`, `reply.followup`, `reply.cancelled`,
+  `message.mentioned`, `task.assigned` and `task.delegated`. The only
+  argument is an optional `spaceId`.
+- `events/subscribe` with `{name, arguments, delivery: {mode: "webhook",
+  url, secret}}`. The secret is the client's own, `whsec_` and the base64
+  of 24 to 64 random bytes. Before anything is kept the address must answer
+  a signed `{"type": "verification", "challenge"}` POST with the challenge
+  in a 2xx JSON body; an address that has answered is not asked again for a
+  day. The answer is `{id, refreshBefore, cursor: null, truncated}`: there
+  is no replay, so a client catches up with `briefing_get` or `event_list`
+  after a gap. Asking again for the same event, arguments and address
+  renews the same subscription, and a new secret replaces the old one, which
+  stays valid for ten minutes.
+- `events/unsubscribe` with the same `name`, `arguments` and
+  `delivery.url`. It answers `{}` whether or not there was one.
+
+A subscription lasts a day unless `ttlMs` asks for less (15 minutes at
+least) or more (7 days at most), and ends by itself unless renewed before
+`refreshBefore`. Each delivery is `{eventId, name, timestamp, data,
+cursor}`, signed as above with `webhook-id` equal to `eventId`, and carries
+`X-MCP-Subscription-Id`. `data` holds ids and kinds, never text. A receiver
+that answers 410 or 413 to one event is not sent it again.
+
+Who it is for is decided by the credential that subscribed, never by
+anything in the request:
+
+- Signing in is the app's grant or the agent's long-lived secret. A
+  subscription belongs to it and stops when it is revoked or the app is
+  disconnected. A short-lived token can't hold one.
+- The account it acts as is the one that credential names. Only what that
+  account is addressed in and may see is sent, within the app's limit when
+  a person connected it, and within the one space of a confined credential.
+- Who did something is the event's `actor`, set by the server.
+
+Several outside agents that share one credential and name no account are
+one account here: they share its subscriptions, and each can see and end the
+others'. To tell them apart, give each its own account and let the
+connection act as each (next section): `arguments.actAs` then says whose
+subscription it is, on `events/subscribe` and `events/unsubscribe` alike.
+
+Refusals use JSON-RPC errors: `-32011` no such event, `-32012` not allowed
+(the space, or the kind of credential), `-32013` too many subscriptions
+(100 for one credential), `-32014` a delivery mode other than `webhook`,
+`-32015` the address failed the check, with `data.reason` one of
+`challenge_failed`, `timeout`, `connection_refused`, `http_4xx` and
+`http_5xx`, and `-32602` for malformed arguments. They appear on Settings ›
+Account › Webhooks as "Kept by an app", where the owner can delete them;
+the address and secret stay the app's to change.
+
+## One connection, several accounts
+
+An app a person connected acts as that person. The person can also let it
+act as agents they manage: Settings › Account › Connected apps, "Can also
+act as" (or `connected_app_agent_list`, `connected_app_agent_add` and
+`connected_app_agent_remove`; adding is done signed in to the web only, so
+an app can't widen itself). Only an app connected for the person's whole
+account can: one connected for a single project stays in that project, and
+an agent's reach would step outside it. And only an agent whose role in
+its own project is within what the person holds themselves, in the
+workspace and in that project: the same bound as issuing the agent's token
+or connecting an app as the agent. An agent that was also given roles in
+other spaces holds those too, as its own token does. From then on:
+
+- Every `tools/call`, `events/subscribe` and `events/unsubscribe` through
+  that app carries `actAs`: `"me"` for the person, or an agent's handle
+  (with or without `@`) or account id. `tools/list` and `events/list` show
+  the argument as required, with the names it takes. A call that leaves it
+  out, or names an account the app isn't bound to, is refused before
+  anything runs, with the names it may use. Two of its agents that share a
+  handle are each named by account id, and the handle names neither. An app
+  with no agents says nothing, as before.
+- A call as an agent runs as that agent's account: its own memberships and
+  roles, checked on every call, in the conversations it belongs to and none
+  of the person's. It is narrowed by the app's own access: an app connected
+  read-only stays read-only as the agent.
+- A long call as an agent is always answered `started` with a job id, also
+  to a client that follows MCP Tasks: a task's own methods name no account.
+  Read it with `job_get` and the same `actAs`.
+- What it writes is the agent's, labeled "via" the app where the app's label
+  is on. The audit row names the agent, the app's grant and the agent's
+  connection, with the sign-in class `mcp_oauth_claimed`: the app named the
+  agent; no sign-in of the agent's own proved it.
+- It ends at the next call when the agent is removed from the app, the
+  person stops managing the agent or holds less than it does (the list
+  then shows it `paused`, and it serves again when that changes unless it
+  is removed), the agent is switched off or its token
+  is rotated (add it again after a rotation), or the app is disconnected.
+  Event subscriptions made as the agent stop with it. Once the agent is
+  added again, the same `events/subscribe` call renews the subscription
+  under the same id, and it starts again from there instead of catching up
+  on what it missed.
+
+This tells accounts apart for access and attribution. It is not isolation:
+whatever holds the app's sign-in can name any of its accounts, the person
+included. An agent that must not be able to act as its person gets its own
+sign-in instead.
+
 ## Automation rules
 
 Settings › Project › Automation rules, or the `automation_list`,

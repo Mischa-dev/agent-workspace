@@ -38,6 +38,7 @@ use uuid::Uuid;
 
 use crate::{
     AppState,
+    connected_apps::agents as connected_app_agents,
     error::AppError,
     policy::{Action, ActorKind, AgentLimits, PermissionSet, RoleGrant},
 };
@@ -60,6 +61,7 @@ mod criteria;
 #[cfg(test)]
 mod description_words;
 pub(crate) mod environment_tools;
+mod events;
 pub(crate) mod field_tools;
 pub(crate) mod file_tools;
 pub(crate) mod github_tools;
@@ -78,6 +80,7 @@ pub(crate) mod model_catalog_tools;
 pub(crate) mod module_tools;
 pub(crate) mod notifications;
 mod oauth;
+pub(crate) use oauth::backing_credential as agent_backing_credential;
 pub(crate) mod page_discussion;
 pub(crate) mod planning;
 pub(crate) mod project_template_tools;
@@ -346,7 +349,11 @@ impl McpServer {
                 .get::<http::request::Parts>()
                 .and_then(|parts| parts.uri.query()),
         );
-        let tools = tool_list::list_for(tools, &asked);
+        let choices = context_choices(&context);
+        let tools = tool_list::list_for(tools, &asked)
+            .into_iter()
+            .map(|tool| with_act_as(tool, &choices))
+            .collect::<Vec<_>>();
         Ok(ListToolsResult::with_all_items(tools)
             .with_ttl_ms(LIST_TTL_MS)
             .with_cache_scope(CacheScope::Private))
@@ -566,6 +573,16 @@ impl ServerHandler for McpServer {
             "This task asks for no input.",
             None,
         ))
+    }
+
+    /// The events extension: an app lists what it can be told, subscribes
+    /// a webhook of its own and unsubscribes (`events`).
+    async fn on_custom_request(
+        &self,
+        request: rmcp::model::CustomRequest,
+        context: RequestContext<RoleServer>,
+    ) -> Result<rmcp::model::CustomResult, ErrorData> {
+        events::answer(&self.state, request, context).await
     }
 
     async fn list_prompts(
@@ -801,8 +818,27 @@ async fn run_tool(
     // AWD-227: the list's own two tools. `tool_search` reads the caller's
     // tool list; a `tool_run` that reaches here named no tool to become
     // (`authenticate_mcp` rewrites the rest into the call they name).
+    // R59: the call named an account its sign-in can't act as, or none
+    // where it must.
+    if let Some(refused) = context_refused(&context) {
+        return Ok(rmcp::model::CallToolResponse::Complete(
+            rmcp::model::CallToolResult::structured(
+                crate::ops::OpError::Invalid {
+                    field: connected_app_agents::ARGUMENT.into(),
+                    message: refused.0.into(),
+                }
+                .to_json(),
+            ),
+        ));
+    }
     if request.name == tool_list::FIND {
-        let tools = server.tools_of_caller(&context).await;
+        let choices = context_choices(&context);
+        let tools = server
+            .tools_of_caller(&context)
+            .await
+            .into_iter()
+            .map(|tool| with_act_as(tool, &choices))
+            .collect::<Vec<_>>();
         return Ok(rmcp::model::CallToolResponse::Complete(tool_list::search(
             &tools,
             request.arguments,
@@ -876,9 +912,14 @@ async fn run_tool(
         .map(str::to_owned);
     // K2.21: a client that declared the Tasks extension gets a long
     // call's task handle; any other reads `started` and asks job_get.
+    // R59: a task's own methods (get, cancel) name no account, so they run
+    // as the app's person, who doesn't own a job an agent started. A call
+    // as an agent is answered `started` whatever the client follows, and
+    // `job_get` with the same `actAs` reads it.
     let follows_tasks = context
         .client_capabilities()
-        .is_some_and(|capabilities| capabilities.supports_tasks());
+        .is_some_and(|capabilities| capabilities.supports_tasks())
+        && principal.authentication_class != connected_app_agents::CLAIMED_CLASS;
     let result = crate::ops::mcp::call(
         &server.state,
         &principal,
@@ -1255,8 +1296,9 @@ async fn authenticate_mcp(
         Err(_) => {}
     }
     match resolved {
-        Ok(Some(principal)) => {
+        Ok(Some(mut principal)) => {
             let mut handshake = None;
+            let mut carries_capabilities = false;
             if let Err(error) = state
                 .rate_limits
                 .check_mcp_request(principal.credential_id)
@@ -1264,6 +1306,14 @@ async fn authenticate_mcp(
             {
                 return error.into_response();
             }
+            // R59: the accounts this sign-in can act as besides its own.
+            let choices = match acting_choices(&state, &principal).await {
+                Ok(choices) => choices,
+                Err(error) => {
+                    tracing::error!(error = %error, "MCP acting accounts lookup failed");
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+            };
             // The alias path names a workspace the credential must reach.
             if let Some(named) = request
                 .uri()
@@ -1304,12 +1354,74 @@ async fn authenticate_mcp(
                 handshake = body.as_ref().and_then(|body| {
                     HandshakeStep::of(body, &principal, request_session(&parts.headers))
                 });
+                carries_capabilities = body
+                    .as_ref()
+                    .and_then(|body| body.get("method"))
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(events::carries_capabilities);
+                // R59: where there is a choice of account, each request says
+                // its own, so several in one body are not read.
+                if !choices.0.is_empty() && body.as_ref().is_some_and(serde_json::Value::is_array) {
+                    return (
+                        StatusCode::BAD_REQUEST,
+                        "This connection acts as more than one account: send one request at a time.",
+                    )
+                        .into_response();
+                }
+                // R59: a call says which account it acts as. Decided here,
+                // before anything reads the caller, so the tool, the access
+                // gate and what is written all see the one account.
+                if let Some(body) = body.as_mut()
+                    && matches!(
+                        body.get("method").and_then(serde_json::Value::as_str),
+                        Some("events/subscribe" | "events/unsubscribe")
+                    )
+                {
+                    let named = take_act_as(body);
+                    if named.is_some() {
+                        match serde_json::to_vec(&body) {
+                            Ok(rewritten) => bytes = rewritten.into(),
+                            Err(_) => return StatusCode::BAD_REQUEST.into_response(),
+                        }
+                    }
+                    match act_as(&state, &mut principal, &choices, named).await {
+                        Ok(None) => {}
+                        Ok(Some(refused)) => {
+                            parts.extensions.insert(refused);
+                        }
+                        Err(error) => return error.into_response(),
+                    }
+                }
                 if let Some(body) = body.as_mut()
                     && body.get("method").and_then(serde_json::Value::as_str) == Some("tools/call")
                 {
+                    // Said beside `tool_run`'s own arguments, or among the
+                    // arguments of the tool it runs.
+                    let outside = take_act_as(body);
                     // AWD-227: `tool_run` becomes the call it names, here, so
                     // everything after treats it as that call.
                     let mut unwrapped = tool_list::unwrap_run(body);
+                    let inside = take_act_as(body);
+                    unwrapped |= outside.is_some() || inside.is_some();
+                    let said = match (outside, inside) {
+                        (Some(outside), Some(inside)) if outside != inside => {
+                            Err(connected_app_agents::Refused(
+                                "actAs is given twice with different accounts. Say it once."
+                                    .to_owned(),
+                            ))
+                        }
+                        (outside, inside) => Ok(outside.or(inside)),
+                    };
+                    let refused = match said {
+                        Ok(named) => match act_as(&state, &mut principal, &choices, named).await {
+                            Ok(refused) => refused,
+                            Err(error) => return error.into_response(),
+                        },
+                        Err(refused) => Some(refused),
+                    };
+                    if let Some(refused) = refused {
+                        parts.extensions.insert(refused);
+                    }
                     if unwrapped {
                         // AWD-233: on the stateless revision the client also
                         // names the tool in `Mcp-Name`, which the transport
@@ -1334,9 +1446,31 @@ async fn authenticate_mcp(
                         .as_str()
                         .unwrap_or_default()
                         .to_owned();
-                    match keys_to_ids(&state, &principal, &tool, &mut body["params"]["arguments"])
-                        .await
-                    {
+                    // Looked up in the scope the call runs in: this
+                    // request's is its sign-in's, which isn't the account's
+                    // when the call acts as an agent (R59).
+                    let looked_up =
+                        if principal.authentication_class == connected_app_agents::CLAIMED_CLASS {
+                            match principal_scope(&state, &principal).await {
+                                Ok(scope) => {
+                                    crate::tenancy::scoped(
+                                        scope,
+                                        keys_to_ids(
+                                            &state,
+                                            &principal,
+                                            &tool,
+                                            &mut body["params"]["arguments"],
+                                        ),
+                                    )
+                                    .await
+                                }
+                                Err(error) => Err(error),
+                            }
+                        } else {
+                            keys_to_ids(&state, &principal, &tool, &mut body["params"]["arguments"])
+                                .await
+                        };
+                    match looked_up {
                         Ok(rewrote) if rewrote || unwrapped => match serde_json::to_vec(&body) {
                             Ok(rewritten) => bytes = rewritten.into(),
                             Err(_) => return StatusCode::BAD_REQUEST.into_response(),
@@ -1347,6 +1481,7 @@ async fn authenticate_mcp(
                 }
                 request = Request::from_parts(parts, Body::from(bytes));
             }
+            request.extensions_mut().insert(choices);
             request.extensions_mut().insert(principal);
             // K2.20: a session the server no longer holds resumes on the
             // revision this request names.
@@ -1356,6 +1491,12 @@ async fn authenticate_mcp(
                 .and_then(|value| value.to_str().ok())
                 .and_then(resumable_revision);
             let response = RESUMED_REVISION.scope(revision, next.run(request)).await;
+            // The events extension is advertised with the capabilities.
+            let response = if carries_capabilities {
+                events::advertise(response)
+            } else {
+                response
+            };
             match handshake {
                 Some(step) => step.watch(response, started),
                 None => response,
@@ -1370,6 +1511,215 @@ async fn authenticate_mcp(
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
     }
+}
+
+/// The accounts `principal`'s sign-in can act as besides its own (R59):
+/// none unless it is a person's own app with agents bound to it.
+async fn acting_choices(
+    state: &AppState,
+    principal: &McpPrincipal,
+) -> Result<connected_app_agents::Choices, AppError> {
+    if !connected_app_agents::can_bind(principal) {
+        return Ok(connected_app_agents::Choices::default());
+    }
+    crate::tenancy::system("auth.credential", async {
+        let mut connection = crate::db::scoped_tx(&state.pool).await?;
+        connected_app_agents::choices(&mut connection, principal).await
+    })
+    .await
+}
+
+/// Whether what an event subscription was made through still stands: its
+/// app not disconnected, its credential still good, and (R59) the app
+/// still bound to `account` when that is an agent it also acts as. One
+/// made through neither stands on nothing.
+///
+/// Read server-wide, as a credential is when it is presented: an app's
+/// grant is kept in its person's workspace, which an agent it acts as need
+/// not belong to. It reads in the transaction in hand, widened for these
+/// reads only (a second connection could wait on a pool the caller's
+/// transaction already holds one of).
+pub(crate) async fn sign_in_stands(
+    connection: &mut sqlx::PgConnection,
+    grant: Option<Uuid>,
+    credential: Option<Uuid>,
+    account: Uuid,
+) -> Result<bool, AppError> {
+    if grant.is_none() && credential.is_none() {
+        return Ok(false);
+    }
+    let own_scope = crate::tenancy::widen_to_system(&mut *connection, "auth.credential").await?;
+    let stands = stands_server_wide(connection, grant, credential, account).await;
+    // A failed read has ended the transaction, and its scope with it.
+    if stands.is_ok() {
+        crate::tenancy::restore(&mut *connection, &own_scope).await?;
+    }
+    stands
+}
+
+/// Whether what a kept call was made through still stands when a job
+/// comes to run it: its account active, its credential not revoked, its
+/// app not disconnected, and for a call as an agent the app acts as, that
+/// it still may. Read server-wide in the transaction in hand, as
+/// [`sign_in_stands`] is, and for the same reason.
+pub(crate) async fn kept_sign_in_stands(
+    connection: &mut sqlx::PgConnection,
+    account: Uuid,
+    credential: Option<Uuid>,
+    grant: Option<Uuid>,
+) -> Result<bool, AppError> {
+    let own_scope = crate::tenancy::widen_to_system(&mut *connection, "auth.credential").await?;
+    let standing = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT EXISTS (SELECT 1 FROM actors WHERE id = $1 AND status = 'active')
+           AND ($2::uuid IS NULL OR EXISTS (
+               SELECT 1 FROM account_credentials credential
+               WHERE credential.id = $2 AND credential.status = 'active'
+                 AND credential.revoked_at IS NULL))
+           AND ($3::uuid IS NULL OR EXISTS (
+               SELECT 1 FROM mcp_oauth_grants grant_row
+               WHERE grant_row.id = $3 AND grant_row.revoked_at IS NULL))
+        "#,
+    )
+    .bind(account)
+    .bind(credential)
+    .bind(grant)
+    .fetch_one(&mut *connection)
+    .await?;
+    // A call made as an agent the app acts as (R59) is asked again what a
+    // fresh one would be: that its person may still act as that agent.
+    let standing = match (standing, grant, credential) {
+        (true, Some(grant), Some(credential)) => {
+            connected_app_agents::kept_call_stands(connection, grant, credential, account).await?
+        }
+        (standing, _, _) => standing,
+    };
+    crate::tenancy::restore(&mut *connection, &own_scope).await?;
+    Ok(standing)
+}
+
+async fn stands_server_wide(
+    connection: &mut sqlx::PgConnection,
+    grant: Option<Uuid>,
+    credential: Option<Uuid>,
+    account: Uuid,
+) -> Result<bool, AppError> {
+    let good = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT ($1::uuid IS NULL OR EXISTS (
+                   SELECT 1 FROM mcp_oauth_grants WHERE id = $1 AND revoked_at IS NULL))
+           AND ($2::uuid IS NULL OR EXISTS (
+                   SELECT 1 FROM account_credentials
+                   WHERE id = $2 AND status = 'active' AND revoked_at IS NULL
+                     AND expires_at > now()))
+        "#,
+    )
+    .bind(grant)
+    .bind(credential)
+    .fetch_one(&mut *connection)
+    .await?;
+    Ok(good
+        && match grant {
+            Some(grant) => connected_app_agents::stands_for(connection, grant, account).await?,
+            None => true,
+        })
+}
+
+/// Takes `actAs` out of a call's arguments, so the tool never sees it.
+/// Anything but text is left for the tool to refuse as an argument it
+/// doesn't have.
+fn take_act_as(body: &mut serde_json::Value) -> Option<String> {
+    let arguments = body.pointer_mut("/params/arguments")?.as_object_mut()?;
+    match arguments.get(connected_app_agents::ARGUMENT) {
+        Some(serde_json::Value::String(_)) => {}
+        Some(serde_json::Value::Null) => {
+            arguments.remove(connected_app_agents::ARGUMENT);
+            return None;
+        }
+        _ => return None,
+    }
+    match arguments.remove(connected_app_agents::ARGUMENT) {
+        Some(serde_json::Value::String(named)) => Some(named),
+        _ => None,
+    }
+}
+
+/// Makes `principal` the account a call named, where it named a bound
+/// agent, and the request's scope that account's. Says why when what it
+/// named (or left out) is refused; the call is then answered with that.
+async fn act_as(
+    state: &AppState,
+    principal: &mut McpPrincipal,
+    choices: &connected_app_agents::Choices,
+    named: Option<String>,
+) -> Result<Option<connected_app_agents::Refused>, AppError> {
+    if named.is_none() && choices.0.is_empty() {
+        return Ok(None);
+    }
+    let chosen = crate::tenancy::system("auth.credential", async {
+        let mut connection = crate::db::scoped_tx(&state.pool).await?;
+        connected_app_agents::choose(&mut connection, principal, choices, named.as_deref()).await
+    })
+    .await?;
+    match chosen {
+        Ok(connected_app_agents::Chosen::Own) => Ok(None),
+        Ok(connected_app_agents::Chosen::Agent(bound)) => {
+            *principal = connected_app_agents::principal(principal, &bound);
+            Ok(None)
+        }
+        Err(refused) => Ok(Some(refused)),
+    }
+}
+
+/// The accounts a request's sign-in can act as, as `authenticate_mcp` left
+/// them on it.
+fn context_choices(context: &RequestContext<RoleServer>) -> connected_app_agents::Choices {
+    context
+        .extensions
+        .get::<http::request::Parts>()
+        .and_then(|parts| parts.extensions.get::<connected_app_agents::Choices>())
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Why this call's `actAs` was refused, if it was.
+fn context_refused(context: &RequestContext<RoleServer>) -> Option<connected_app_agents::Refused> {
+    context
+        .extensions
+        .get::<http::request::Parts>()
+        .and_then(|parts| parts.extensions.get::<connected_app_agents::Refused>())
+        .cloned()
+}
+
+/// A tool as a sign-in that can act as more than one account sees it
+/// (R59): it takes `actAs`, and requires it.
+fn with_act_as(
+    mut tool: rmcp::model::Tool,
+    choices: &connected_app_agents::Choices,
+) -> rmcp::model::Tool {
+    let Some(schema) = choices.schema() else {
+        return tool;
+    };
+    let mut input = (*tool.input_schema).clone();
+    if let Some(properties) = input
+        .entry("properties")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+    {
+        properties.insert(connected_app_agents::ARGUMENT.into(), schema);
+    }
+    let required = input
+        .entry("required")
+        .or_insert_with(|| serde_json::json!([]));
+    if let Some(required) = required.as_array_mut()
+        && !required
+            .iter()
+            .any(|name| name == connected_app_agents::ARGUMENT)
+    {
+        required.push(connected_app_agents::ARGUMENT.into());
+    }
+    tool.input_schema = std::sync::Arc::new(input);
+    tool
 }
 
 /// The workspace an alias path names, if the credential reaches it; one it

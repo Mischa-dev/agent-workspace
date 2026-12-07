@@ -138,17 +138,11 @@ pub async fn load_direct(
         return Ok(None);
     };
     let limit = match &caller.limits {
-        // A kept DM follows its workspace's limit; a personal one what the
-        // limit allows in any workspace.
         // A kept DM in a workspace the limit doesn't reach isn't reached.
-        Some(limits) => Some(match limits.organizations.get(&workspace_id) {
-            Some(limit) => *limit,
-            None if workspace_id == crate::spaces::DIRECT => limits
-                .organizations
-                .values()
-                .fold(PermissionSet::EMPTY, |all, limit| all.union(*limit)),
+        Some(limits) => match limits.in_direct(workspace_id) {
+            Some(limit) => Some(limit),
             None => return Ok(None),
-        }),
+        },
         None => None,
     };
     let mut requester_holds = None;

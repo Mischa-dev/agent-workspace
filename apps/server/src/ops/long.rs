@@ -149,22 +149,16 @@ impl KeptCaller {
         if self.for_run {
             return Ok(None);
         }
-        let standing = sqlx::query_scalar::<_, bool>(
-            r#"
-            SELECT EXISTS (SELECT 1 FROM actors WHERE id = $1 AND status = 'active')
-               AND ($2::uuid IS NULL OR EXISTS (
-                   SELECT 1 FROM account_credentials credential
-                   WHERE credential.id = $2 AND credential.status = 'active'
-                     AND credential.revoked_at IS NULL))
-               AND ($3::uuid IS NULL OR EXISTS (
-                   SELECT 1 FROM mcp_oauth_grants grant_row
-                   WHERE grant_row.id = $3 AND grant_row.revoked_at IS NULL))
-            "#,
+        // Read as a credential is when it is presented, server-wide: the
+        // job runs in the call's workspace, and an app's grant is kept in
+        // its person's, which need not be the one an agent it acts as
+        // works in (R59).
+        let standing = crate::mcp::kept_sign_in_stands(
+            &mut connection,
+            self.account_id,
+            self.credential_id,
+            self.oauth_grant_id,
         )
-        .bind(self.account_id)
-        .bind(self.credential_id)
-        .bind(self.oauth_grant_id)
-        .fetch_one(&mut *connection)
         .await?;
         if !standing {
             return Ok(None);

@@ -47,13 +47,32 @@ pub struct Connection {
     pub last_test_at: Option<DateTime<Utc>>,
     pub last_test_status: Option<i32>,
     pub last_test_error: Option<String>,
+    /// An app set it up through the events protocol (`mcp_events`): the id
+    /// the app knows it by. It is posted the protocol's body, hears only
+    /// what it names, and keeps the address and secret the app gave.
+    pub subscription_key: Option<String>,
+    /// When it lapses unless the app renews it.
+    pub expires_at: Option<DateTime<Utc>>,
+    /// The secret it was set up through, when that was not an app's grant.
+    pub via_credential_id: Option<Uuid>,
+    /// When its callback last echoed a challenge.
+    pub callback_verified_at: Option<DateTime<Utc>>,
+}
+
+impl Connection {
+    /// Whether its time has run out (only a subscription an app set up has
+    /// one).
+    pub fn lapsed(&self) -> bool {
+        self.expires_at.is_some_and(|at| at <= Utc::now())
+    }
 }
 
 pub(crate) const COLUMNS: &str = "id, home_workspace_id, account_id, reaches_all, \
     source_connection_id, is_default, name, webhook_url, cursor_key, \
     push_cursor, read_cursor, state, disabled_reason, consecutive_failures, first_failure_at, \
     last_seen_at, last_delivered_at, last_error, version, created_at, updated_at, \
-    made_through_app, via_grant_id, last_test_at, last_test_status, last_test_error";
+    made_through_app, via_grant_id, last_test_at, last_test_status, last_test_error, \
+    subscription_key, expires_at, via_credential_id, callback_verified_at";
 
 /// What a subscription asks for.
 #[derive(Clone, Debug, FromRow, Serialize, JsonSchema)]
@@ -71,6 +90,10 @@ pub struct Subscription {
     pub includes_dms: bool,
     pub echoes: bool,
     pub min_reason: String,
+    /// Hears only the kinds it names, where it names them, even of what is
+    /// addressed to the account (which any other subscription always
+    /// hears). An app's event subscription is one.
+    pub exact: bool,
 }
 
 impl Subscription {
@@ -86,6 +109,7 @@ impl Subscription {
             includes_dms: true,
             echoes: false,
             min_reason: "following".to_owned(),
+            exact: false,
         }
     }
 }
@@ -267,7 +291,7 @@ pub async fn subscriptions(
     let found = sqlx::query_as::<_, Subscription>(
         r#"
         SELECT id, kinds, workspace_ids, space_ids, conversation_ids, includes_dms, echoes,
-               min_reason
+               min_reason, exact
         FROM event_subscriptions WHERE connection_id = $1 ORDER BY created_at, id
         "#,
     )
@@ -299,6 +323,10 @@ pub async fn mark_read(
     Ok(())
 }
 
+/// How long the secret a rotation replaces keeps signing beside the new
+/// one.
+const ROTATION_OVERLAP_SECONDS: f64 = 86_400.0;
+
 /// Make a new signing secret the connection's active one and return it
 /// (shown once). With `overlap`, the one it replaces keeps signing beside
 /// it for a day (a rotation); otherwise it goes now.
@@ -309,6 +337,27 @@ pub async fn new_signing_secret(
     overlap: bool,
 ) -> Result<String, AppError> {
     let secret = super::sign::new_secret();
+    keep_signing_secret(
+        connection,
+        config,
+        delivery,
+        &secret,
+        overlap.then_some(ROTATION_OVERLAP_SECONDS),
+    )
+    .await?;
+    Ok(secret)
+}
+
+/// Make `secret` the connection's active signing secret. With `overlap`,
+/// the one it replaces keeps signing beside it for that many seconds;
+/// otherwise it goes now.
+pub(crate) async fn keep_signing_secret(
+    connection: &mut PgConnection,
+    config: &crate::config::AppConfig,
+    delivery: &Connection,
+    secret: &str,
+    overlap: Option<f64>,
+) -> Result<(), AppError> {
     let keys = crate::secrets::keyring(config)?;
     let stored = crate::secrets::put(
         connection,
@@ -320,25 +369,27 @@ pub async fn new_signing_secret(
             },
             name: &format!("webhook:{}:{}", delivery.id, Uuid::now_v7().simple()),
             description: Some("Signs what is pushed to this connection's webhook."),
-            value: &crate::secrets::SecretValue::new(secret.clone()),
+            value: &crate::secrets::SecretValue::new(secret.to_owned()),
             actor_id: None,
             system_managed: true,
         },
     )
     .await?;
-    if overlap {
-        // A secret already retiring goes now: two sign at most.
-        clear_signing_secrets(connection, delivery.id, Some("retiring")).await?;
-        sqlx::query(
-            "UPDATE connection_signing_secrets \
-             SET state = 'retiring', retire_at = now() + interval '1 day' \
-             WHERE connection_id = $1 AND state = 'active'",
-        )
-        .bind(delivery.id)
-        .execute(&mut *connection)
-        .await?;
-    } else {
-        clear_signing_secrets(connection, delivery.id, None).await?;
+    match overlap {
+        Some(seconds) => {
+            // A secret already retiring goes now: two sign at most.
+            clear_signing_secrets(connection, delivery.id, Some("retiring")).await?;
+            sqlx::query(
+                "UPDATE connection_signing_secrets \
+                 SET state = 'retiring', retire_at = now() + make_interval(secs => $2) \
+                 WHERE connection_id = $1 AND state = 'active'",
+            )
+            .bind(delivery.id)
+            .bind(seconds)
+            .execute(&mut *connection)
+            .await?;
+        }
+        None => clear_signing_secrets(connection, delivery.id, None).await?,
     }
     sqlx::query(
         "INSERT INTO connection_signing_secrets (id, connection_id, secret_id, state) \
@@ -349,7 +400,73 @@ pub async fn new_signing_secret(
     .bind(stored.id)
     .execute(&mut *connection)
     .await?;
-    Ok(secret)
+    Ok(())
+}
+
+/// Tells the account's other tabs and sessions a connection of its changed.
+pub(crate) async fn changed(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    delivery: &Connection,
+) -> Result<(), AppError> {
+    crate::events::emit(
+        transaction,
+        crate::events::NewEvent {
+            id: Uuid::now_v7(),
+            ty: &crate::events::catalog::CONNECTION_CHANGED,
+            workspace_id: Some(delivery.home_workspace_id),
+            space_id: None,
+            thing: Some((delivery.id, "connection")),
+            access_thing: None,
+            version: None,
+            changes: &[],
+            audience: crate::events::Audience::Account(delivery.account_id),
+            payload: serde_json::json!({ "connectionId": delivery.id }),
+            actor: None,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+/// Ends a subscription an app set up (it unsubscribed, or its time ran
+/// out): the connection is removed, its secrets go, and what was still
+/// waiting to be posted is skipped. Its address stays on the row, so the
+/// callback it proved isn't challenged again within the day.
+pub(crate) async fn end_subscription(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    delivery: &Connection,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE agent_connections SET state = 'removed', version = version + 1, \
+         updated_at = now() WHERE id = $1 AND state <> 'removed'",
+    )
+    .bind(delivery.id)
+    .execute(&mut **transaction)
+    .await?;
+    clear_signing_secrets(transaction, delivery.id, None).await?;
+    skip_pending(transaction, delivery.id).await?;
+    changed(transaction, delivery).await
+}
+
+/// Gives up what is still waiting to be pushed to a connection: nothing
+/// queued before now is sent to it.
+pub(crate) async fn skip_pending(
+    connection: &mut sqlx::PgConnection,
+    id: Uuid,
+) -> Result<(), AppError> {
+    // One whose post is being recorded this moment is left to that: its
+    // recorder holds the row and next wants the connection's, which the
+    // caller here holds, so waiting for it would be waiting for each other.
+    sqlx::query(
+        "UPDATE deliveries SET state = 'skipped' \
+         WHERE connection_id = $1 AND state = 'pending' AND event_position IN ( \
+             SELECT event_position FROM deliveries \
+             WHERE connection_id = $1 AND state = 'pending' FOR UPDATE SKIP LOCKED)",
+    )
+    .bind(id)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
 }
 
 /// A workspace is being deleted: each connection at home there that reaches

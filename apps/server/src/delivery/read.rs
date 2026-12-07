@@ -264,14 +264,21 @@ async fn module_on(
 /// Whether an app held to `limits` may read what `event` is about: the
 /// permission to see its space (and, for a task or a pull request, to see
 /// those), in the space where the app's person holds it or else their
-/// workspace, as a policy check under the same limit would find it.
+/// workspace, as a policy check under the same limit would find it. A
+/// personal DM or group is in no workspace (its event names the direct
+/// scope): there the limit is what it allows in any workspace, as it is
+/// when the app opens that conversation (`access::holding`).
 pub(crate) fn within_limits(limits: &AgentLimits, event: &LoggedEvent) -> bool {
-    let allowed = event
-        .space_id
-        .and_then(|space| limits.projects.get(&space))
-        .or_else(|| limits.organizations.get(&event.workspace_id))
-        .copied()
-        .unwrap_or(crate::policy::PermissionSet::EMPTY);
+    let allowed = match event.space_id {
+        Some(space) => limits
+            .projects
+            .get(&space)
+            .or_else(|| limits.organizations.get(&event.workspace_id))
+            .copied(),
+        // In no space: a workspace's own event, or a DM's or group's.
+        None => limits.in_direct(event.workspace_id),
+    }
+    .unwrap_or(crate::policy::PermissionSet::EMPTY);
     let family = catalogue::get(&event.event_type).map(|entry| entry.family);
     let needed: &[Permission] = match family {
         Some("task") => &[Permission::ProjectsView, Permission::TasksView],
@@ -324,8 +331,10 @@ fn wants(subscription: &Subscription, row: &Row, reason: Reason) -> bool {
         if !subscription.echoes {
             return false;
         }
-    } else if reason.level() == Level::Addressed {
-        // What is addressed to the account is always heard.
+    } else if reason.level() == Level::Addressed && !subscription.exact {
+        // What is addressed to the account is always heard, except by a
+        // subscription that names exactly what it wants (an app's event
+        // subscription): that one hears a kind only where it asked for it.
         return true;
     }
     if subscription

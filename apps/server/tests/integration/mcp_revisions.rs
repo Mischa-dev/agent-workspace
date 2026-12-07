@@ -20,12 +20,12 @@ use axum::{
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-const LEGACY: [&str; 2] = ["2025-06-18", "2025-11-25"];
-const STATELESS: &str = "2026-07-28";
+pub(crate) const LEGACY: [&str; 2] = ["2025-06-18", "2025-11-25"];
+pub(crate) const STATELESS: &str = "2026-07-28";
 
 /// One MCP POST; returns the status, the session header and the JSON-RPC
 /// message (from a JSON body or the first SSE data line).
-async fn post(
+pub(crate) async fn post(
     app: &axum::Router,
     token: &str,
     revision: &str,
@@ -103,7 +103,7 @@ fn stateless_meta() -> Value {
     })
 }
 
-fn request(id: u64, method: &str, mut params: Value, revision: &str) -> Value {
+pub(crate) fn request(id: u64, method: &str, mut params: Value, revision: &str) -> Value {
     if revision == STATELESS {
         params["_meta"] = stateless_meta();
     }

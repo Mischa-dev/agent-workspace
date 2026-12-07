@@ -51,6 +51,9 @@
     "connection_test": "change",
     "connection_delivery_list": "query",
     "connection_redeliver": "change",
+    "connected_app_agent_list": "query",
+    "connected_app_agent_add": "change",
+    "connected_app_agent_remove": "change",
     "schedule_list": "query",
     "schedule_create": "create",
     "schedule_update": "change",
@@ -67,7 +70,7 @@
     "/api/v1/host/*",
     "/api/v1/events*"
   ],
-  "events": { "emits": ["agent.paused", "agent.resumed", "account.managers_changed", "account.ref_changed", "reply.requested", "reply.followup", "reply.cancelled", "schedule.due", "connection.push_disabled", "connection.changed", "schedule.changed", "guards.changed"], "listens": ["message.created", "task.updated", "run.finished"] },
+  "events": { "emits": ["agent.paused", "agent.resumed", "account.managers_changed", "account.ref_changed", "reply.requested", "reply.followup", "reply.cancelled", "schedule.due", "connection.push_disabled", "connection.changed", "connected_app.agents_changed", "schedule.changed", "guards.changed"], "listens": ["message.created", "task.updated", "run.finished"] },
   "notifications": ["connection_problem", "agent_unresponsive"],
   "search": [],
   "automations": { "triggers": [], "actions": ["ask_agent"] },

@@ -60,6 +60,17 @@ function spaceOf(connection: ConnectionView) {
   return connection.subscriptions[0]?.spaceIds?.[0] ?? ''
 }
 
+/**
+ * When a subscription an app keeps (it subscribed over MCP, and holds the
+ * address and the secret) ends unless the app renews it.
+ */
+function endsLabel(expiresAt: string | null | undefined, now = new Date()) {
+  if (!expiresAt) return 'Kept until the app ends it'
+  return new Date(expiresAt) > now
+    ? `Ends ${formatRelative(expiresAt, now)} unless the app renews it`
+    : 'Its time ran out'
+}
+
 /** Account › Webhooks: signed POSTs to your own services when things you can see change. */
 export default function WebhooksPage() {
   const workspaceId = useWorkspaceId() ?? undefined
@@ -139,6 +150,9 @@ export default function WebhooksPage() {
                 {webhooks.map((webhook) => {
                   const on = webhook.state === 'active'
                   const space = spaceOf(webhook)
+                  // An app's own subscription: the app keeps its address and
+                  // secret, so here it can only be looked at and deleted.
+                  const kept = webhook.eventSubscription
                   return (
                     <Row
                       actions={
@@ -148,35 +162,43 @@ export default function WebhooksPage() {
                           </Button>
                           <Menu
                             items={[
-                              { label: 'Edit', icon: 'pencil', onSelect: () => setEditing(webhook) },
-                              {
-                                label: 'Send a test',
-                                icon: 'send',
-                                onSelect: () =>
-                                  ping.mutate(
-                                    { connectionId: webhook.id },
-                                    { onError: (error) => toastError('The test wasn’t sent', error) },
-                                  ),
-                              },
-                              ...(on
+                              ...(kept
                                 ? []
                                 : [
+                                    { label: 'Edit', icon: 'pencil' as const, onSelect: () => setEditing(webhook) },
                                     {
-                                      label: 'Turn back on',
-                                      icon: 'play' as const,
+                                      label: 'Send a test',
+                                      icon: 'send' as const,
                                       onSelect: () =>
-                                        turnOn.mutate(
-                                          {
-                                            connectionId: webhook.id,
-                                            webhookUrl: webhook.webhookUrl,
-                                            expectedVersion: webhook.version,
-                                          },
-                                          { onError: (error) => toastError('The webhook didn’t turn on', error) },
+                                        ping.mutate(
+                                          { connectionId: webhook.id },
+                                          { onError: (error) => toastError('The test wasn’t sent', error) },
                                         ),
                                     },
+                                    ...(on
+                                      ? []
+                                      : [
+                                          {
+                                            label: 'Turn back on',
+                                            icon: 'play' as const,
+                                            onSelect: () =>
+                                              turnOn.mutate(
+                                                {
+                                                  connectionId: webhook.id,
+                                                  webhookUrl: webhook.webhookUrl,
+                                                  expectedVersion: webhook.version,
+                                                },
+                                                { onError: (error) => toastError('The webhook didn’t turn on', error) },
+                                              ),
+                                          },
+                                        ]),
+                                    {
+                                      label: 'Replace the secret',
+                                      icon: 'key' as const,
+                                      onSelect: () => setReplacing(webhook),
+                                    },
+                                    { separator: true as const },
                                   ]),
-                              { label: 'Replace the secret', icon: 'key', onSelect: () => setReplacing(webhook) },
-                              { separator: true },
                               { label: 'Delete', icon: 'trash', danger: true, onSelect: () => setDeleting(webhook) },
                             ]}
                             label={`${webhook.name} actions`}
@@ -206,7 +228,16 @@ export default function WebhooksPage() {
                                 : `Test failed${webhook.lastTest.status ? ` (HTTP ${webhook.lastTest.status})` : ''}${webhook.lastTest.error ? `: ${webhook.lastTest.error}` : ''}`}
                             </span>
                           )}
-                          {webhook.madeThroughApp && <span>Set up by an app</span>}
+                          {kept ? (
+                            <>
+                              <span>Kept by an app</span>
+                              <span title={kept.expiresAt ? formatFullDate(kept.expiresAt) : undefined}>
+                                {endsLabel(kept.expiresAt)}
+                              </span>
+                            </>
+                          ) : (
+                            webhook.madeThroughApp && <span>Set up by an app</span>
+                          )}
                           {webhook.disabledReason && <span>{webhook.disabledReason}</span>}
                         </span>
                       }
@@ -268,6 +299,7 @@ export default function WebhooksPage() {
         title={`Delete ${deleting?.name ?? 'this webhook'}?`}
       >
         It stops sending events right away, and its delivery log goes too.
+        {deleting?.eventSubscription && ' The app that keeps it can subscribe again while it stays connected.'}
       </ConfirmDialog>
       <ConfirmDialog
         busy={rotate.isPending}
@@ -489,7 +521,9 @@ function DeliveriesDialog({
           })}
         </RowList>
       ) : (
-        <p className="aw-quiet">Nothing sent yet. Send a test to try it.</p>
+        <p className="aw-quiet">
+          {webhook.eventSubscription ? 'Nothing sent yet.' : 'Nothing sent yet. Send a test to try it.'}
+        </p>
       )}
     </Dialog>
   )
