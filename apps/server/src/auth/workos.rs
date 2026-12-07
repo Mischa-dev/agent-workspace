@@ -4,8 +4,8 @@ pub mod agents;
 
 use super::{
     AuthenticatedActor, SessionIdentity, append_cookie, cookie_value,
-    establish_session_in_transaction, hash_secret, load_authenticated_actor, normalize_login_name,
-    random_token, require_allowed_origin, require_authenticated_write,
+    establish_session_in_transaction, hash_secret, is_sign_in_return, load_authenticated_actor,
+    normalize_login_name, random_token, require_allowed_origin, require_authenticated_write,
     respond_with_established_session, sign_in_return,
 };
 use crate::{
@@ -87,6 +87,10 @@ struct StartRequest {
     provider: Option<String>,
     link: Option<bool>,
     username: Option<String>,
+    /// The app connect screen someone left to sign in, from the web app's
+    /// sign-in page. It rides in the login attempt, which has room for a long
+    /// authorize request where a cookie has none (AWD-248).
+    return_to: Option<String>,
 }
 #[derive(Serialize)]
 struct StartResponse {
@@ -174,6 +178,11 @@ async fn start(
     if username.is_some() && (!config.allow_signup || link_session_id.is_some()) {
         return Err(AppError::Forbidden);
     }
+    // Only an app's connect screen, as with the cookie; a link goes back to
+    // Account settings whatever it says.
+    let return_to = request
+        .return_to
+        .filter(|path| link_session_id.is_none() && is_sign_in_return(path));
     let provider = match request.provider.as_deref() {
         None | Some("authkit") => "authkit",
         Some("GoogleOAuth") if config.google_enabled => "GoogleOAuth",
@@ -216,8 +225,8 @@ async fn start(
             .await
     })
     .await?;
-    crate::db::scoped_one(&state.pool, async |connection| { sqlx::query("INSERT INTO workos_login_attempts (state_hash,browser_hash,link_session_id,signup_username,expires_at) VALUES ($1,$2,$3,$4,now()+interval '10 minutes')")
-        .bind(hash_secret(&nonce).to_vec()).bind(hash_secret(&browser).to_vec()).bind(link_session_id).bind(username).execute(connection).await }).await?;
+    crate::db::scoped_one(&state.pool, async |connection| { sqlx::query("INSERT INTO workos_login_attempts (state_hash,browser_hash,link_session_id,signup_username,return_to,expires_at) VALUES ($1,$2,$3,$4,$5,now()+interval '10 minutes')")
+        .bind(hash_secret(&nonce).to_vec()).bind(hash_secret(&browser).to_vec()).bind(link_session_id).bind(username).bind(return_to).execute(connection).await }).await?;
     let mut response_headers = HeaderMap::new();
     append_cookie(
         &mut response_headers,
@@ -241,6 +250,7 @@ struct Callback {
 struct LoginAttempt {
     link_session_id: Option<Uuid>,
     signup_username: Option<String>,
+    return_to: Option<String>,
 }
 #[derive(Deserialize)]
 struct ProviderUser {
@@ -336,7 +346,7 @@ async fn finish_callback(
         .filter(|v| v.len() <= 256)
         .ok_or(AppError::InvalidCredentials)?;
     *step = "login attempt";
-    let attempt=crate::db::scoped_one(&state.pool, async |connection| { sqlx::query_as::<_,LoginAttempt>("DELETE FROM workos_login_attempts WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>now() RETURNING link_session_id,signup_username")
+    let attempt=crate::db::scoped_one(&state.pool, async |connection| { sqlx::query_as::<_,LoginAttempt>("DELETE FROM workos_login_attempts WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>now() RETURNING link_session_id,signup_username,return_to")
         .bind(hash_secret(&nonce).to_vec()).bind(hash_secret(&browser).to_vec()).fetch_optional(connection).await }).await?.ok_or(AppError::InvalidCredentials)?;
     *linking = attempt.link_session_id.is_some();
     // Only now: a callback that brings an error instead of a code (someone
@@ -425,11 +435,17 @@ async fn finish_callback(
     tx.commit().await?;
     // Someone who left an app's connect screen to sign in goes back to it,
     // through the web app's sign-in page: the session cookie is SameSite
-    // Strict, so it isn't sent on a redirect chain that began at WorkOS.
+    // Strict, so it isn't sent on a redirect chain that began at WorkOS. The
+    // login attempt holds the whole screen; the cookie, only a short one.
     let location = match attempt
         .link_session_id
         .is_none()
-        .then(|| sign_in_return(&state.config, headers))
+        .then(|| {
+            attempt
+                .return_to
+                .clone()
+                .or_else(|| sign_in_return(&state.config, headers))
+        })
         .flatten()
     {
         Some(path) => format!(
@@ -895,6 +911,7 @@ mod tests {
             &LoginAttempt {
                 link_session_id: None,
                 signup_username: Some("first_user".into()),
+                return_to: None,
             },
         )
         .await
@@ -908,6 +925,7 @@ mod tests {
             &LoginAttempt {
                 link_session_id: None,
                 signup_username: None,
+                return_to: None,
             },
         )
         .await
@@ -926,7 +944,8 @@ mod tests {
                 &second_provider,
                 &LoginAttempt {
                     link_session_id: None,
-                    signup_username: None
+                    signup_username: None,
+                    return_to: None
                 }
             )
             .await
@@ -942,7 +961,8 @@ mod tests {
                 &second_provider,
                 &LoginAttempt {
                     link_session_id: None,
-                    signup_username: Some("first_user".into())
+                    signup_username: Some("first_user".into()),
+                    return_to: None
                 }
             )
             .await
@@ -958,6 +978,7 @@ mod tests {
             &LoginAttempt {
                 link_session_id: None,
                 signup_username: Some("second_user".into()),
+                return_to: None,
             },
         )
         .await
@@ -989,6 +1010,7 @@ mod tests {
             &LoginAttempt {
                 link_session_id: Some(sid),
                 signup_username: None,
+                return_to: None,
             },
         )
         .await
@@ -1016,7 +1038,8 @@ mod tests {
                 &unlinked_provider,
                 &LoginAttempt {
                     link_session_id: Some(sid),
-                    signup_username: None
+                    signup_username: None,
+                    return_to: None
                 }
             )
             .await
@@ -1036,6 +1059,7 @@ mod tests {
             &LoginAttempt {
                 link_session_id: None,
                 signup_username: None,
+                return_to: None,
             },
         )
         .await

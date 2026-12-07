@@ -774,14 +774,28 @@ fn sign_in_return_cookie_name(config: &AppConfig) -> &'static str {
     }
 }
 
+/// The longest path a sign-in leads back to. An app's connect screen carries
+/// its whole authorize request, and Devin and Gemini send long OAuth states
+/// (AWD-248), so this is well above the 2 KiB a state may be.
+pub(crate) const MAX_SIGN_IN_RETURN: usize = 8192;
+
+/// Browsers refuse a cookie whose name and value pass 4096 bytes, without a
+/// word, and keep whatever they had under that name. Room for the name.
+const MAX_SIGN_IN_RETURN_COOKIE: usize = 3800;
+
 /// Remember an app's connect screen while someone signs in. Google and WorkOS
-/// sign-in finish on the server and can't carry the web app's `returnTo`, so
-/// the screen rides along in a short-lived cookie. `None` forgets it.
+/// sign-in finish on the server; the web app hands them the screen when it
+/// starts them (it lands in the login attempt), and the screen also rides
+/// along in a short-lived cookie for a sign-in started some other way. `None`
+/// forgets it, and so does a screen too long for a cookie: a browser would
+/// refuse that cookie and keep an older one, which would lead back to some
+/// earlier connect screen.
 pub(crate) fn sign_in_return_cookie(config: &AppConfig, path: Option<&str>) -> String {
     let name = sign_in_return_cookie_name(config);
-    let (value, max_age) = path.map_or((String::new(), 0), |path| {
-        (URL_SAFE_NO_PAD.encode(path), 900)
-    });
+    let (value, max_age) = path
+        .map(|path| URL_SAFE_NO_PAD.encode(path))
+        .filter(|value| value.len() <= MAX_SIGN_IN_RETURN_COOKIE)
+        .map_or((String::new(), 0), |value| (value, 900));
     let secure = if config.environment == Environment::Development {
         ""
     } else {
@@ -798,8 +812,9 @@ pub(crate) fn sign_in_return(config: &AppConfig, headers: &HeaderMap) -> Option<
     is_sign_in_return(&path).then_some(path)
 }
 
-fn is_sign_in_return(path: &str) -> bool {
-    path.len() <= 8192
+/// A connect screen a sign-in may lead back to, and nothing else.
+pub(crate) fn is_sign_in_return(path: &str) -> bool {
+    path.len() <= MAX_SIGN_IN_RETURN
         && path.starts_with("/oauth/authorize?")
         && path.bytes().all(|byte| byte.is_ascii_graphic())
 }
@@ -895,6 +910,24 @@ mod tests {
             assert_eq!(remembered(elsewhere), None, "{elsewhere}");
         }
         assert!(super::sign_in_return_cookie(&config, None).contains("Max-Age=0"));
+    }
+
+    #[test]
+    fn a_connect_screen_too_long_for_a_cookie_forgets_the_old_one() {
+        // AWD-248: a browser refuses a cookie past 4096 bytes and keeps the
+        // one it had, which would lead back to an earlier connect screen.
+        let config = config();
+        let short = "/oauth/authorize?client_id=a&state=b";
+        assert!(super::sign_in_return_cookie(&config, Some(short)).contains("Max-Age=900"));
+        let long = format!("/oauth/authorize?client_id=a&state={}", "s".repeat(3000));
+        assert!(super::is_sign_in_return(&long));
+        let cookie = super::sign_in_return_cookie(&config, Some(&long));
+        assert!(cookie.contains("Max-Age=0"), "{cookie}");
+        assert!(cookie.len() < 4096, "{}", cookie.len());
+        assert!(!super::is_sign_in_return(&format!(
+            "/oauth/authorize?state={}",
+            "s".repeat(super::MAX_SIGN_IN_RETURN)
+        )));
     }
 
     #[test]

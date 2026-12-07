@@ -123,16 +123,31 @@ async fn stub_issuer() -> Issuer {
 struct Signed {
     location: String,
     session: bool,
+    /// The cookies the callback set, as a browser would send them back.
+    cookies: String,
     /// The callback, to try again.
     callback: Request<Body>,
 }
 
 async fn sign_in(router: &Router, issuer: &Issuer, claims: impl FnOnce(&str) -> Value) -> Signed {
+    sign_in_back_to(router, issuer, "/home", claims).await
+}
+
+/// A sign-in the web app started from `/sign-in?returnTo=<return_to>`.
+async fn sign_in_back_to(
+    router: &Router,
+    issuer: &Issuer,
+    return_to: &str,
+    claims: impl FnOnce(&str) -> Value,
+) -> Signed {
     let started = router
         .clone()
         .oneshot(
             Request::builder()
-                .uri("/auth/oidc/start?returnTo=%2Fhome")
+                .uri(format!(
+                    "/auth/oidc/start?returnTo={}",
+                    url::form_urlencoded::byte_serialize(return_to.as_bytes()).collect::<String>()
+                ))
                 .body(Body::empty())
                 .expect("start"),
         )
@@ -186,16 +201,27 @@ async fn sign_in(router: &Router, issuer: &Issuer, claims: impl FnOnce(&str) -> 
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    let session = finished
+    let set = finished
         .headers()
         .get_all(header::SET_COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
-        .any(|value| value.starts_with("agent_workspace_session=") && !value.contains("Max-Age=0"));
+        .filter(|value| !value.contains("Max-Age=0"))
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let session = set
+        .iter()
+        .any(|value| value.starts_with("agent_workspace_session="));
+    let cookies = set
+        .iter()
+        .filter_map(|value| value.split(';').next())
+        .collect::<Vec<_>>()
+        .join("; ");
     let _ = to_bytes(finished.into_body(), 1_000_000).await;
     Signed {
         location,
         session,
+        cookies,
         callback: callback(),
     }
 }
@@ -373,6 +399,198 @@ async fn a_verified_email_links_once_and_nothing_else_gets_in() {
     .expect("joined");
     assert_eq!(joined, "member");
     assert_eq!(identities(pool).await, 2);
+
+    test.finish().await;
+}
+
+/// AWD-248: Devin and Gemini send OAuth states longer than 2 KiB. Someone
+/// signed out who opens such an app's connect screen and signs in through
+/// the issuer comes back to that same screen, with the state unchanged.
+#[tokio::test]
+async fn a_long_connect_screen_survives_signing_in_first() {
+    let Some(test) = db("awd_248_oidc_long_state").await else {
+        return;
+    };
+    let pool = &test.pool;
+    let issuer = stub_issuer().await;
+    let secrets = tempfile::tempdir().expect("secrets");
+    let secret = secrets.path().join("oidc-client-secret");
+    {
+        use std::{io::Write, os::unix::fs::OpenOptionsExt};
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&secret)
+            .expect("secret file");
+        file.write_all(b"stub-client-secret\n").expect("secret");
+    }
+    let mut transaction = pool.begin().await.expect("begin");
+    let ada = agent_workspace_server::accounts::create_person(
+        &mut transaction,
+        agent_workspace_server::accounts::NewPerson {
+            login_name: "ada",
+            display_name: "Ada",
+            default_workspace: None,
+            created_by: None,
+            claimed: true,
+        },
+    )
+    .await
+    .expect("ada");
+    sqlx::query("INSERT INTO user_email_addresses (user_id, address, verified_at) VALUES ($1, 'ada@example.com', now())")
+        .bind(ada.user_id)
+        .execute(&mut *transaction)
+        .await
+        .expect("ada's email");
+    agent_workspace_server::workspace::lifecycle::create(
+        &mut transaction,
+        ada.account_id,
+        agent_workspace_server::workspace::lifecycle::NewWorkspace {
+            name: "Example".to_owned(),
+            slug: Some("example".to_owned()),
+            id: None,
+        },
+    )
+    .await
+    .expect("workspace");
+    transaction.commit().await.expect("commit");
+    let (router, _) = app(&test)
+        .with("AGENT_WORKSPACE_OIDC_ISSUER", issuer.base.clone())
+        .with("AGENT_WORKSPACE_OIDC_CLIENT_ID", "stub-client")
+        .with(
+            "AGENT_WORKSPACE_OIDC_CLIENT_SECRET_PATH",
+            secret.to_string_lossy().into_owned(),
+        )
+        .with("AGENT_WORKSPACE_OIDC_NAME", "Example sign-in")
+        .build();
+
+    let registered = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/oauth/register")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    serde_json::to_vec(&json!({
+                        "client_name": "Long state agent",
+                        "redirect_uris": ["https://agent.example/callback"],
+                        "token_endpoint_auth_method": "none",
+                        "grant_types": ["authorization_code", "refresh_token"],
+                        "response_types": ["code"],
+                        "scope": "read write"
+                    }))
+                    .expect("registration JSON"),
+                ))
+                .expect("register"),
+        )
+        .await
+        .expect("register");
+    let registration: Value = serde_json::from_slice(
+        &to_bytes(registered.into_body(), 100_000)
+            .await
+            .expect("registration body"),
+    )
+    .expect("registration JSON");
+    let client_id = registration["client_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("client: {registration}"))
+        .to_owned();
+
+    // A state at the limit, with characters that need escaping in a query,
+    // so the connect screen is far past the old 2 KiB return limit.
+    let state = format!("{}{}", "eyJhbGciOi.+/=", "s".repeat(2048 - 14));
+    assert_eq!(state.len(), 2048);
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest("v".repeat(43).as_bytes()));
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client_id)
+        .append_pair("redirect_uri", "https://agent.example/callback")
+        .append_pair("scope", "read write")
+        .append_pair("state", &state)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .finish();
+    let connect = format!("/oauth/authorize?{query}");
+    assert!(connect.len() > 2048, "{}", connect.len());
+
+    // Signed out: off to sign in, the screen in tow.
+    let signed_out = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(&connect)
+                .body(Body::empty())
+                .expect("authorize"),
+        )
+        .await
+        .expect("authorize");
+    assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
+    let sign_in_page = url::Url::parse("http://localhost")
+        .and_then(|base| {
+            base.join(
+                signed_out.headers()[header::LOCATION]
+                    .to_str()
+                    .expect("location"),
+            )
+        })
+        .expect("sign-in page");
+    let back = sign_in_page
+        .query_pairs()
+        .find(|(key, _)| key == "returnTo")
+        .map(|(_, value)| value.into_owned());
+    assert_eq!(back.as_deref(), Some(connect.as_str()));
+
+    // Through the issuer, as the web app's sign-in page starts it.
+    let ada_in = sign_in_back_to(&router, &issuer, &connect, |nonce| {
+        claims(&issuer, "ada-sub", "ada@example.com", true, nonce)
+    })
+    .await;
+    assert!(ada_in.session, "{}", ada_in.location);
+    let landed = url::Url::parse("http://localhost")
+        .and_then(|base| base.join(&ada_in.location))
+        .expect("landing");
+    assert_eq!(landed.path(), "/sign-in");
+    assert_eq!(
+        landed
+            .query_pairs()
+            .find(|(key, _)| key == "returnTo")
+            .map(|(_, value)| value.into_owned())
+            .as_deref(),
+        Some(connect.as_str()),
+        "{}",
+        ada_in.location
+    );
+
+    // Back on the connect screen, signed in: the consent form carries the
+    // state exactly as the app sent it.
+    let consent = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(&connect)
+                .header(header::COOKIE, &ada_in.cookies)
+                .body(Body::empty())
+                .expect("consent"),
+        )
+        .await
+        .expect("consent");
+    assert_eq!(consent.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        to_bytes(consent.into_body(), 200_000)
+            .await
+            .expect("consent body")
+            .to_vec(),
+    )
+    .expect("consent UTF-8");
+    assert!(html.contains("Connect Long state agent"), "{html}");
+    assert!(
+        html.contains(&format!(
+            "<input type=hidden name=\"state\" value=\"{state}\">"
+        )),
+        "the state changed on the way"
+    );
 
     test.finish().await;
 }
