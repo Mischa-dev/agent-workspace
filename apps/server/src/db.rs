@@ -45,10 +45,19 @@ pub fn connect_options(config: &crate::config::AppConfig) -> Result<PgConnectOpt
 /// The server's pool, sized and connected as configured.
 pub async fn connect(config: &crate::config::AppConfig) -> Result<PgPool, sqlx::Error> {
     let options = connect_options(config)?;
-    if agent_workspace_tls::Policy::from_env() == Ok(agent_workspace_tls::Policy::Require) {
+    if requiring_post_quantum() {
         require_post_quantum(&options)
             .await
             .map_err(|reason| sqlx::Error::Configuration(reason.into()))?;
+        // The wake listener connects on its own, and may be pointed straight
+        // at PostgreSQL past a pooler: its URL must pass the same check.
+        if let Some(listen) = config.database_listen_url.as_ref()
+            && listen.expose() != config.database_url.expose()
+        {
+            require_post_quantum_listen(listen.expose())
+                .await
+                .map_err(|reason| sqlx::Error::Configuration(reason.into()))?;
+        }
     }
     PgPoolOptions::new()
         .max_connections(config.database_max_connections)
@@ -116,6 +125,23 @@ pub async fn require_row_rules_bind(
     Ok(())
 }
 
+/// Whether `AGENT_WORKSPACE_TLS_POST_QUANTUM=require` is set.
+pub(crate) fn requiring_post_quantum() -> bool {
+    agent_workspace_tls::Policy::from_env() == Ok(agent_workspace_tls::Policy::Require)
+}
+
+/// [`require_post_quantum`] for `AGENT_WORKSPACE_DATABASE_LISTEN_URL`, saying
+/// which URL failed.
+async fn require_post_quantum_listen(url: &str) -> Result<(), String> {
+    const SETTING: &str = "AGENT_WORKSPACE_DATABASE_LISTEN_URL";
+    let options = url
+        .parse::<PgConnectOptions>()
+        .map_err(|error| format!("{SETTING}: {error}"))?;
+    require_post_quantum(&options)
+        .await
+        .map_err(|reason| format!("{SETTING}: {reason}"))
+}
+
 /// Under `AGENT_WORKSPACE_TLS_POST_QUANTUM=require`, a database across the
 /// network must take TLS and settle on the post-quantum hybrid. sqlx builds
 /// its own TLS (it offers the hybrid first, but would fall back to X25519),
@@ -123,7 +149,7 @@ pub async fn require_row_rules_bind(
 /// refuses to start otherwise; the URL's `sslmode` must insist on TLS too,
 /// so no connection made from it can go without. A Unix socket or a
 /// loopback address never leaves the machine and needs neither.
-async fn require_post_quantum(options: &PgConnectOptions) -> Result<(), String> {
+pub(crate) async fn require_post_quantum(options: &PgConnectOptions) -> Result<(), String> {
     use sqlx::postgres::PgSslMode;
     let host = options.get_host();
     let local = options.get_socket().is_some()
@@ -394,6 +420,26 @@ mod tests {
                 .expect("options");
             let refused = require_post_quantum(&remote).await.expect_err(mode);
             assert!(refused.contains("sslmode=require"), "{mode}: {refused}");
+        }
+    }
+
+    #[tokio::test]
+    async fn requiring_post_quantum_checks_a_separate_listen_url() {
+        assert_eq!(
+            require_post_quantum_listen("postgres://u@127.0.0.1:5432/d?sslmode=disable").await,
+            Ok(())
+        );
+        for mode in ["disable", "allow", "prefer"] {
+            let refused = require_post_quantum_listen(&format!(
+                "postgres://u@db.example.invalid/d?sslmode={mode}"
+            ))
+            .await
+            .expect_err(mode);
+            assert!(
+                refused.starts_with("AGENT_WORKSPACE_DATABASE_LISTEN_URL: ")
+                    && refused.contains("sslmode=require"),
+                "{mode}: {refused}"
+            );
         }
     }
 }
