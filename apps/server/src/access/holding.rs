@@ -192,7 +192,7 @@ async fn within_requester_held(
 }
 
 /// The permissions of each role a group of `account` holds in `space`.
-async fn group_grants(
+pub(super) async fn group_grants(
     connection: &mut PgConnection,
     account: Uuid,
     space: Uuid,

@@ -25,3 +25,10 @@ change another workspace's rows, a direct message or group you aren't in,
 or anything a role shouldn't allow is exactly what we want to hear about.
 A model or provider you connect yourself is out of scope, as is a server
 someone has configured against the documentation.
+
+One thing is by design: the people who manage an agent can act as it, so
+whatever the agent was given (a space it was added to, its direct
+messages) is theirs to read through it. A manager reaching more than the
+agent holds, or running an agent that holds more than they do in its
+workspace or its own project, is a bug we want to hear about
+(`docs/public-api.md`, "Who may run an agent").

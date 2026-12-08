@@ -733,3 +733,29 @@ exists.** Two of Mischa's real cases, mapped to existing contracts with the smal
   bindings, per-call context for delegation, and audit of credential plus account plus
   mode. Owners: K1's delegation slices and A2's adding-agents slices (build 2A), with these
   checks in their acceptance. No new identity framework and no provider-specific code.
+
+**R60. Running an agent is being it; its managers hold what it holds where they stand
+together, and the rest comes with it** (Mischa, 2026-12-08, AWD-255). Someone runs an agent
+when they hold its token (making it, rotating, bringing it back), hand its sign-in to an
+outside identity, connect an app as it, or let their own app act as it. One rule covers all
+of them (`access::may_run_agent`, decided by the kernel's `decide::may_run`):
+- They manage it (K1.4: its owner, `agents.manage_any`, or a named manager).
+- They hold what it holds in the two places a manager and an agent always share: its
+  workspace role is within theirs, and what it holds in its home space (its role there and
+  what its groups' roles give it there) is within their workspace role and their holding in
+  that space. Checked when a token is handed out and on every call an app makes as it.
+- Nothing else is compared. A membership of another space, and the agent's own DMs, groups
+  and personal space, come with it. Each was given by someone who held it there (nobody
+  gives an account more than they hold, on every path), to an account whose managers they
+  can see: adding an agent to a space shares that space with the people who run it, and the
+  app says who they are where an agent is added and on its "what it can reach" screen.
+- Why not "the manager must hold everything it holds": every agent has conversations its
+  manager isn't in, so that rule starts with exceptions; anyone adding the agent to a space
+  would lock its managers out of it, including out of rotating a leaked token; and it stops
+  nobody, since a token already handed out keeps working and an outside agent runs on its
+  manager's machine. Why not narrowing a call to what the manager also holds: only an app
+  acting as the agent could be narrowed, never the agent's own token, so one account would
+  behave two ways; that is a person's delegation (R59's second case), not the agent.
+- The rule bounds people who borrow an agent's reach. It never bounds the agent: what an
+  agent may be given, and what it does with its own sign-in, stays what its roles say, so
+  an agent trusted with more than the people around it keeps working.

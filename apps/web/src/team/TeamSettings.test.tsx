@@ -172,6 +172,30 @@ describe('TeamSettings', () => {
     expect(screen.queryByText(invitationUrl)).not.toBeInTheDocument()
   })
 
+  it('says who manages an agent before it is added', async () => {
+    const agent = { actorId: '019fb800-0000-7000-8000-000000000007', actorKind: 'external_agent', displayName: 'Rook', handle: 'rook', managedBy: ['Ada', 'Bo'] }
+    const person = { actorId: '019fb800-0000-7000-8000-000000000008', actorKind: 'human', displayName: 'Cy', handle: 'cy', managedBy: [] }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const path = String(input)
+        if (path.endsWith('/members')) return jsonResponse({ members: [member] })
+        if (path.endsWith('/member-candidates')) return jsonResponse([agent, person])
+        return jsonResponse([invitation])
+      }),
+    )
+    renderTeam()
+    const picker = await screen.findByLabelText(/^Person/)
+    await within(picker).findByRole('option', { name: /Rook/ })
+    expect(screen.queryByText(/can act as it/)).toBeNull()
+    fireEvent.change(picker, { target: { value: agent.actorId } })
+    expect(
+      await screen.findByText('Ada and Bo manage Rook and can act as it. Adding it here shares this project with them.'),
+    ).toBeVisible()
+    fireEvent.change(picker, { target: { value: person.actorId } })
+    expect(screen.queryByText(/can act as it/)).toBeNull()
+  })
+
   it('does not offer admin invitations to an Organization admin', async () => {
     vi.stubGlobal(
       'fetch',

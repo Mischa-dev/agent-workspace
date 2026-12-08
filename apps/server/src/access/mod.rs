@@ -39,7 +39,7 @@ use uuid::Uuid;
 
 pub use caller::{Caller, Reach, Via};
 pub use decide::{Credential, decide};
-pub use manage::{may_grant, may_manage_account};
+pub use manage::{Running, may_grant, may_manage_account, may_run_agent};
 
 use crate::{
     error::AppError,

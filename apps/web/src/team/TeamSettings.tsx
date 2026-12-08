@@ -441,6 +441,12 @@ function MemberRow({
   )
 }
 
+/** "Ada", "Ada and Bo", "Ada, Bo and 2 others": who manages an account. */
+function managersOf(names: string[]): string {
+  const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names
+  return new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(shown)
+}
+
 function ExistingMemberForm({
   agentsOn,
   customRoles,
@@ -515,6 +521,12 @@ function ExistingMemberForm({
           Add member
         </Button>
       </form>
+      {chosen?.managedBy?.length ? (
+        <p className="aw-quiet" role="status">
+          {managersOf(chosen.managedBy)} {chosen.managedBy.length === 1 ? 'manages' : 'manage'} {chosen.displayName} and can act as it. Adding it here
+          shares this project with them.
+        </p>
+      ) : null}
     </Section>
   )
 }

@@ -129,11 +129,8 @@ act as" (or `connected_app_agent_list`, `connected_app_agent_add` and
 `connected_app_agent_remove`; adding is done signed in to the web only, so
 an app can't widen itself). Only an app connected for the person's whole
 account can: one connected for a single project stays in that project, and
-an agent's reach would step outside it. And only an agent whose role in
-its own project is within what the person holds themselves, in the
-workspace and in that project: the same bound as issuing the agent's token
-or connecting an app as the agent. An agent that was also given roles in
-other spaces holds those too, as its own token does. From then on:
+an agent's reach would step outside it. And only an agent the person may
+run (next paragraph). From then on:
 
 - Every `tools/call`, `events/subscribe` and `events/unsubscribe` through
   that app carries `actAs`: `"me"` for the person, or an agent's handle
@@ -155,9 +152,9 @@ other spaces holds those too, as its own token does. From then on:
   connection, with the sign-in class `mcp_oauth_claimed`: the app named the
   agent; no sign-in of the agent's own proved it.
 - It ends at the next call when the agent is removed from the app, the
-  person stops managing the agent or holds less than it does (the list
-  then shows it `paused`, and it serves again when that changes unless it
-  is removed), the agent is switched off or its token
+  person stops managing the agent or holds less than it does in the
+  workspace or its own project (the list then shows it `paused`, and it
+  serves again when that changes unless it is removed), the agent is switched off or its token
   is rotated (add it again after a rotation), or the app is disconnected.
   Event subscriptions made as the agent stop with it. Once the agent is
   added again, the same `events/subscribe` call renews the subscription
@@ -168,6 +165,32 @@ This tells accounts apart for access and attribution. It is not isolation:
 whatever holds the app's sign-in can name any of its accounts, the person
 included. An agent that must not be able to act as its person gets its own
 sign-in instead.
+
+### Who may run an agent
+
+Running an agent is being it: whoever holds its token, or has an app act as
+it, does whatever it may do. One rule decides who may, the same for taking
+its token (creating it, rotating, switching it back on), connecting an app
+as the agent, and letting your own app act as it:
+
+- You manage it: you own it, you were named one of its managers and can
+  manage agents, or you manage every agent the workspace owns.
+- You hold what it holds where you and it always stand together. Its role
+  in the workspace is within yours. What it holds in its own project (the
+  one it was created in; its role there, and what roles given to its groups
+  add there) is within your workspace role and what you hold in that
+  project.
+
+Nothing else is compared. If the agent was also added to other spaces, or
+is in direct messages and groups, those come with it, for its own token and
+for an app acting as it alike. So adding an agent to a space shares that
+space with the people who run it. The form that adds one says who they are,
+and so does "What it can reach" on the agent (`agent_scope_get`).
+
+The rule limits people, not agents: an agent can be given more than the
+people who created it hold, by someone who holds it, and keeps working with
+its own token. A manager who then holds less than it can no longer take a
+new token for it or act as it; someone who holds as much can.
 
 ## Automation rules
 

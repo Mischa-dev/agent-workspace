@@ -3658,10 +3658,11 @@ async fn an_invite_only_admin_sees_which_roles_they_may_invite_to() {
     );
 }
 
-/// Rotating an agent's credentials hands out the role it holds, custom ones
-/// included, not its base role: an admin without "edit tasks" may rotate
-/// them for an agent whose custom role leaves "edit tasks" out too, but not
-/// for an agent holding plain Member.
+/// Rotating an agent's credentials hands out the roles it holds, custom ones
+/// included, not their base roles: an admin without "edit tasks" may rotate
+/// them for an agent whose custom role leaves "edit tasks" out too, in the
+/// project and in the workspace (ruling R60), but not for an agent holding
+/// plain Member in either.
 #[tokio::test]
 async fn rotating_an_agent_checks_the_role_it_holds() {
     let Some(setup) = setup("awd74_agent_rotate").await else {
@@ -3726,6 +3727,13 @@ async fn rotating_an_agent_checks_the_role_it_holds() {
             json!({"expectedVersion": version}),
         )
     };
+    // Quiet in the project, Mara is still a Member of the workspace, as new
+    // agents are: more than Alex holds there.
+    let (connection, version, _) = agent_connection(&setup, mara).await;
+    let (status, refused) = send(app, rotate(connection, version)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    let (status, assigned) = assign(&setup, &setup.browser, mara, &quiet["id"], false).await;
+    assert_eq!(status, StatusCode::OK, "{assigned}");
     let (connection, version, _) = agent_connection(&setup, mara).await;
     let (status, rotated) = send(app, rotate(connection, version)).await;
     assert_eq!(status, StatusCode::OK, "{rotated}");

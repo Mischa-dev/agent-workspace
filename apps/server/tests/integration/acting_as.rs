@@ -768,6 +768,314 @@ async fn an_app_acts_only_as_an_agent_that_holds_no_more_than_its_person() {
     assert_eq!(gone["outcome"], "invalid_request", "{gone}");
 }
 
+/// Where an account's roles are set straight in the tables, for the two
+/// tests of ruling R60 below.
+async fn workspace_role(world: &Workspace, account: Uuid, role: &str) {
+    let changed = sqlx::query(
+        "UPDATE organization_memberships SET role = $3, role_id = NULL \
+         WHERE organization_id = $1 AND actor_id = $2",
+    )
+    .bind(world.organization)
+    .bind(account)
+    .bind(role)
+    .execute(world.pool())
+    .await
+    .expect("workspace role");
+    assert_eq!(changed.rows_affected(), 1, "in the workspace");
+}
+
+async fn space_role(world: &Workspace, space: Uuid, account: Uuid, role: &str) {
+    let changed = sqlx::query(
+        "UPDATE project_memberships SET role = $3, role_id = NULL \
+         WHERE project_id = $1 AND actor_id = $2",
+    )
+    .bind(space)
+    .bind(account)
+    .bind(role)
+    .execute(world.pool())
+    .await
+    .expect("space role");
+    assert_eq!(changed.rows_affected(), 1, "in the space");
+}
+
+/// A project nobody but the owner is in, with `agent` added to it.
+async fn side_project_with(world: &Workspace, agent: Uuid) -> Uuid {
+    let (status, side) = as_owner(
+        world,
+        "space_create",
+        json!({ "key": "SIDE", "name": "Side" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{side}");
+    let side = side["id"]
+        .as_str()
+        .and_then(|id| id.parse::<Uuid>().ok())
+        .expect("the side project");
+    let (status, added) = as_owner(
+        world,
+        "space_member_add",
+        json!({ "spaceId": side, "account": agent, "role": "member" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+    side
+}
+
+/// Ruling R60, the rule itself (`access::may_run_agent`): someone runs an
+/// agent only while they hold what it holds in its workspace and in its
+/// home space, its groups' roles there included. What it was given in a
+/// space they aren't in is not asked of them.
+#[tokio::test]
+async fn running_an_agent_takes_what_it_holds_in_its_workspace_and_home_space() {
+    use agent_workspace_server::{
+        access::{self, Running},
+        db::scoped_tx,
+        error::AppError,
+    };
+
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("grace", "member")
+        .agent("pike", "member")
+        .custom_role_on("Leads", "admin", &["projects.view", "members.manage"])
+        .build("acting_as_rule")
+        .await
+    else {
+        return;
+    };
+    let pool = world.pool();
+    let grace = world.people["grace"].actor;
+    let pike = world.agents["pike"].actor;
+    let home = sqlx::query_scalar::<_, Uuid>(
+        "SELECT project_id FROM external_agent_connections WHERE id = $1",
+    )
+    .bind(world.agents["pike"].connection)
+    .fetch_one(pool)
+    .await
+    .expect("pike's home space");
+    let asked = |agent: Option<Uuid>, given: Option<(&'static str, Option<Uuid>)>| async move {
+        as_member(grace, async {
+            let mut connection = scoped_tx(pool).await.expect("begin");
+            let running = Running {
+                workspace: world.organization,
+                home,
+                agent,
+                given,
+            };
+            access::may_run_agent(&mut connection, grace, running).await
+        })
+        .await
+    };
+    let runs = |given| async move { asked(Some(pike), given).await.expect("the rule") };
+
+    // Equals: members of the workspace and of pike's home space.
+    for account in [grace, pike] {
+        workspace_role(&world, account, "member").await;
+        space_role(&world, home, account, "member").await;
+    }
+    assert!(runs(None).await);
+
+    // Pike is added to a project grace isn't in, and made an admin there.
+    // That comes with pike: whoever gave it held it, and it is not asked
+    // of grace.
+    let side = side_project_with(&world, pike).await;
+    space_role(&world, side, pike, "admin").await;
+    let grace_there = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM project_memberships WHERE project_id = $1 AND actor_id = $2",
+    )
+    .bind(side)
+    .bind(grace)
+    .fetch_one(pool)
+    .await
+    .expect("count");
+    assert_eq!(grace_there, 0, "grace isn't in the side project");
+    assert!(runs(None).await);
+
+    // More than grace in the workspace: not run by her.
+    workspace_role(&world, pike, "admin").await;
+    assert!(!runs(None).await);
+    workspace_role(&world, pike, "member").await;
+    assert!(runs(None).await);
+
+    // More than grace in its home space: not run by her either. A role it
+    // is being given stands in for the one it holds.
+    space_role(&world, home, pike, "admin").await;
+    assert!(!runs(None).await);
+    assert!(runs(Some(("viewer", None))).await);
+    space_role(&world, home, pike, "member").await;
+    assert!(runs(None).await);
+    assert!(!runs(Some(("admin", None))).await);
+    assert!(matches!(
+        asked(Some(pike), Some(("no such role", None))).await,
+        Err(AppError::Validation(_))
+    ));
+
+    // A role given to one of pike's groups in its home space counts as
+    // pike's own does.
+    let leads: Uuid = world.roles["Leads"].parse().expect("role");
+    let group = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO account_groups (id, workspace_id, handle, name) \
+         VALUES (gen_random_uuid(), $1, 'leads', 'Leads') RETURNING id",
+    )
+    .bind(world.organization)
+    .fetch_one(pool)
+    .await
+    .expect("group");
+    sqlx::query(
+        "INSERT INTO account_group_members (group_id, workspace_id, account_id) VALUES ($1, $2, $3)",
+    )
+    .bind(group)
+    .bind(world.organization)
+    .bind(pike)
+    .execute(pool)
+    .await
+    .expect("group member");
+    assert!(runs(None).await);
+    sqlx::query(
+        "INSERT INTO role_grants (id, workspace_id, space_id, group_id, role_id, granted_by_actor_id) \
+         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5)",
+    )
+    .bind(world.organization)
+    .bind(home)
+    .bind(group)
+    .bind(leads)
+    .bind(world.owner.actor)
+    .execute(pool)
+    .await
+    .expect("the group's role in pike's home space");
+    assert!(!runs(None).await);
+    sqlx::query("DELETE FROM role_grants WHERE group_id = $1")
+        .bind(group)
+        .execute(pool)
+        .await
+        .expect("take the group's role back");
+    assert!(runs(None).await);
+
+    // An agent about to be made: the role it is given, and the workspace's
+    // role for new agents.
+    assert!(asked(None, Some(("member", None))).await.expect("the rule"));
+    assert!(!asked(None, Some(("admin", None))).await.expect("the rule"));
+
+    // Someone who isn't in its home space runs nothing there.
+    sqlx::query(
+        "UPDATE project_memberships SET enabled = false WHERE project_id = $1 AND actor_id = $2",
+    )
+    .bind(home)
+    .bind(grace)
+    .execute(pool)
+    .await
+    .expect("grace leaves pike's home space");
+    assert!(!runs(None).await);
+}
+
+/// Ruling R60 through the paths that hand an agent out. An agent added to
+/// a space its manager isn't in brings that space to whoever runs it: the
+/// manager's app reads it as the agent (and not as the manager), and the
+/// manager may take a new token for it. An agent that holds more than its
+/// manager in the workspace is refused on both paths.
+#[tokio::test]
+async fn what_an_agent_was_given_elsewhere_comes_with_it_to_whoever_runs_it() {
+    let Some(world) = world("acting_as_elsewhere").await else {
+        return;
+    };
+    let grace = &world.people["grace"];
+    let pike = &world.agents["pike"];
+    let (home, _) = sqlx::query_as::<_, (Uuid, i64)>(
+        "SELECT project_id, version FROM external_agent_connections WHERE id = $1",
+    )
+    .bind(pike.connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("pike's connection");
+    // Grace is an admin of the workspace and of pike's home space, and a
+    // named manager of pike.
+    workspace_role(&world, grace.actor, "admin").await;
+    space_role(&world, home, grace.actor, "admin").await;
+    let (status, named) = as_owner(
+        &world,
+        "agent_managers_set",
+        json!({ "agent": pike.actor, "add": [grace.actor] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{named}");
+    let token = connect_app(&world.app, &grace.browser, "graces", "full").await;
+    let session = initialize(&world.app, &token).await.expect("session");
+    let graces = ConnectedApp {
+        person: grace.actor,
+        token,
+        session,
+    };
+    let grant = grant_of(&world, grace.actor).await;
+    let as_grace = |operation: &'static str, input: Value| {
+        grace
+            .browser
+            .op_in(&world.app, world.organization, operation, input)
+    };
+    let (status, bound) = as_grace(
+        "connected_app_agent_add",
+        json!({ "appId": grant, "agentConnectionId": pike.connection }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{bound}");
+
+    // The owner adds pike to a project grace isn't in.
+    let side = side_project_with(&world, pike.actor).await;
+    let look = |account: &'static str| {
+        call(
+            &world,
+            &graces,
+            "task_list",
+            json!({ "spaceId": side, "actAs": account }),
+        )
+    };
+    let as_pike = look("pike").await;
+    assert_eq!(as_pike["outcome"], "ok", "{as_pike}");
+    let as_herself = look("me").await;
+    assert_ne!(as_herself["outcome"], "ok", "{as_herself}");
+
+    // Pike is given more than grace holds in the workspace. Her app no
+    // longer acts as it, and she can't take a new token for it.
+    let rotate = || async {
+        let version = sqlx::query_scalar::<_, i64>(
+            "SELECT version FROM external_agent_connections WHERE id = $1",
+        )
+        .bind(pike.connection)
+        .fetch_one(world.pool())
+        .await
+        .expect("version");
+        send(
+            &world.app,
+            grace.browser.request(
+                "POST",
+                &format!(
+                    "/api/v1/projects/{home}/external-agents/{}/credentials/rotate",
+                    pike.connection
+                ),
+                None,
+                json!({ "expectedVersion": version }),
+            ),
+        )
+        .await
+    };
+    workspace_role(&world, pike.actor, "owner").await;
+    let refused = look("pike").await;
+    assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+    assert_eq!(refused["field"], "actAs", "{refused}");
+    let (status, listed) = as_grace("connected_app_agent_list", json!({ "appId": grant })).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["agents"][0]["paused"], json!(true), "{listed}");
+    let (status, refused) = rotate().await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+
+    // Back within what she holds, both work again, the side project
+    // included.
+    workspace_role(&world, pike.actor, "member").await;
+    let back = look("pike").await;
+    assert_eq!(back["outcome"], "ok", "{back}");
+    let (status, rotated) = rotate().await;
+    assert_eq!(status, StatusCode::OK, "{rotated}");
+}
+
 /// The app and the agent it acts as may live in different workspaces of
 /// the person's. Under row rules a call sees only the workspaces it is
 /// scoped to, so binding from one workspace an agent in another, and then
