@@ -1282,6 +1282,91 @@ async fn stop_all_stops_every_agent_in_the_conversation() {
         .expect("drop schema");
 }
 
+/// Stop all in a channel reaches what was asked inside its threads: a
+/// follow-up there names the thread, not the channel above it.
+#[tokio::test]
+async fn stop_all_in_a_channel_reaches_its_threads() {
+    let Some(Fixture {
+        admin,
+        schema,
+        pool,
+        app,
+        owner,
+        space,
+    }) = fixture("reply_stop_all_threads").await
+    else {
+        return;
+    };
+    let project = owner.project(&app, &pool, &space, "STOP").await;
+    let codex = owner.add_agent(&app, &project, "Codex", "codex").await;
+    let codex_mcp = codex.connect(&app).await;
+    let (status, channel) = owner
+        .call(
+            &app,
+            "POST",
+            &format!("/api/v1/projects/{project}/channels"),
+            Some("stop-channel"),
+            json!({ "name": "general" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{channel}");
+    let channel_id = channel["conversation"]["id"]
+        .as_str()
+        .expect("channel")
+        .to_owned();
+    owner
+        .post(
+            &app,
+            &format!("/api/v1/channels/{channel_id}/messages"),
+            "stop-tag",
+            json!([
+                { "type": "mention", "actorId": codex.actor_id },
+                { "type": "text", "text": " fix the flaky login test" }
+            ]),
+        )
+        .await;
+    let first = only_request(&codex_mcp, &app).await["requestId"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let claim = codex_mcp
+        .tool(&app, "reply_claim", json!({ "requestId": first }))
+        .await;
+    let thread_id = claim["value"]["request"]["threadId"]
+        .as_str()
+        .expect("thread")
+        .to_owned();
+    owner
+        .post(
+            &app,
+            &format!("/api/v1/threads/{thread_id}/messages"),
+            "stop-follow",
+            json!([{ "type": "text", "text": "Also fix the test for logout." }]),
+        )
+        .await;
+    let follow_up = request_id(&pool, &thread_id, &codex.actor_id, "pending").await;
+
+    let (status, stopped) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v2/ops/reply_stop_all",
+            Some(&Uuid::now_v7().to_string()),
+            json!({"conversationId": channel_id}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{stopped}");
+    assert_eq!(
+        statuses(&pool, &[&first, &follow_up]).await,
+        ["cancelled", "cancelled"],
+        "{stopped}"
+    );
+
+    agent_workspace_server::test_support::drop_schema(&admin, &schema)
+        .await
+        .expect("drop schema");
+}
+
 /// A2.8: anyone's mention asks, and loops end by how deep the chain of asks
 /// is and by the conversation's turns, never by who wrote the message.
 #[tokio::test]

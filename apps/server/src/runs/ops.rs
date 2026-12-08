@@ -203,7 +203,14 @@ fn https_url(value: &str, field: &'static str) -> Result<String, RunOpError> {
         && value.starts_with("https://")
         && value.len() > "https://".len()
         && !value.chars().any(|c| c.is_whitespace() || c.is_control())
-        && url::Url::parse(value).is_ok_and(|url| url.scheme() == "https" && url.host().is_some());
+        // A sign-in written into the address (`https://name:secret@host`)
+        // would be kept on the run and shown with it.
+        && url::Url::parse(value).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.host().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+        });
     if valid {
         Ok(value.to_owned())
     } else {
@@ -2009,4 +2016,24 @@ async fn interrupt(
         changed.push(saved.id);
     }
     Ok(changed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::https_url;
+
+    #[test]
+    fn a_reported_address_carries_no_sign_in() {
+        assert_eq!(
+            https_url("https://runner.example/run/123", "externalUrl").ok(),
+            Some("https://runner.example/run/123".to_owned())
+        );
+        for held in [
+            "https://alice:hunter2@runner.example/run/123",
+            "https://alice@runner.example/run/123",
+            "http://runner.example/run/123",
+        ] {
+            assert!(https_url(held, "externalUrl").is_err(), "{held}");
+        }
+    }
 }

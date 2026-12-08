@@ -38,7 +38,7 @@ describe('typed times', () => {
     expect(parsed?.length).toBe(text.length)
   })
 
-  it.each(['soon', '9', 'in 5 parsecs', '25:00', 'at 13pm', 'frisbee', '2026-02-30'])('refuses “%s”', (text) => {
+  it.each(['soon', '9', 'in 5 parsecs', '25:00', 'at 13pm', 'frisbee', '2026-02-30', '2026-13-02'])('refuses “%s”', (text) => {
     expect(parseLeadingWhen(text, now)).toBeNull()
   })
 

@@ -4,7 +4,7 @@ import { setCurrentWorkspaceSlug } from '../app/href'
 import { describeError } from '../ui/errorText'
 import { ApiError } from './errors'
 import type { OpErrorOutcome } from './generated/operations'
-import { callOp, heldForReview, newRequestId, OUTCOME_SENTENCES, opKey, opQuery, ranOrThrow } from './ops'
+import { callOp, HeldForReview, heldForReview, newRequestId, OUTCOME_SENTENCES, opKey, opQuery } from './ops'
 
 // The names and inputs are cast: the test is about the call, whichever
 // operations the registry holds.
@@ -180,11 +180,17 @@ describe('heldForReview', () => {
   })
 })
 
-describe('ranOrThrow', () => {
-  it('passes an answer through once its command ran, and refuses a held one', () => {
-    expect(ranOrThrow({ launchId: 'l-1' }, 'Cancelling it')).toEqual({ launchId: 'l-1' })
-    expect(() => ranOrThrow({ status: 'pending_review', requestId: 'req-1' }, 'Cancelling it')).toThrow(
-      'Cancelling it waits for a reviewer to allow it.',
-    )
+describe('a write held for review', () => {
+  it('throws from callOp, so no caller reads it as done', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(answer(200, { outcome: 'ok', value: { status: 'pending_review', requestId: 'req-1' }, replayed: false }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const held = await call('decision_record', { title: 'Ship it' }, { workspaceId: 'acme' }).catch((error: unknown) => error)
+    expect(held).toBeInstanceOf(HeldForReview)
+    expect((held as HeldForReview).requestId).toBe('req-1')
+    // Held is an answer, not a failure to retry.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 })

@@ -4,7 +4,7 @@
 // something in your DM with it.
 import { useQuery } from '@tanstack/react-query'
 
-import { callOp, ranOrThrow, type OpOutput } from '../api/ops'
+import { callOp, type OpOutput } from '../api/ops'
 import { useWorkspaceId } from '../app/workspace'
 import { sendConversationMessage } from '../conversations/api'
 import { buildMessageContent } from '../conversations/composerModel'
@@ -55,7 +55,7 @@ export async function turnOnAssistant(
   // Each project on its own: one that refuses leaves the rest, and is named.
   const added = await Promise.allSettled(
     spaceIds.map((spaceId) =>
-      callOp('space_member_add', { spaceId, account: accountId }, { workspaceId: workspaceId ?? undefined }).then((added) => ranOrThrow(added, 'Adding it')),
+      callOp('space_member_add', { spaceId, account: accountId }, { workspaceId: workspaceId ?? undefined }),
     ),
   )
   return { accountId, missed: spaceIds.filter((_, at) => added[at]?.status === 'rejected') }

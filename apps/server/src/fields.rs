@@ -3370,6 +3370,27 @@ async fn recompute_after(
     Ok(())
 }
 
+/// After a shared label is renamed: a Labels field shows the labels by
+/// name, so the collections that have one work their formulas out again,
+/// as after an option of their own is renamed.
+pub(crate) async fn recompute_after_label_rename(
+    connection: &mut PgConnection,
+    project_id: Uuid,
+) -> Result<(), AppError> {
+    let collections = sqlx::query_scalar::<_, Uuid>(
+        "SELECT DISTINCT collection_id FROM field_definitions \
+         WHERE project_id = $1 AND collection_id IS NOT NULL AND archived_at IS NULL \
+           AND (config ->> 'projectLabels')::boolean IS TRUE",
+    )
+    .bind(project_id)
+    .fetch_all(&mut *connection)
+    .await?;
+    for collection in collections {
+        recompute_after(connection, project_id, RecordKind::Collection(collection)).await?;
+    }
+    Ok(())
+}
+
 /// Checks rules written for `field` (`existing` once it has records):
 /// only collection fields take them, and a field made unique has no two
 /// live records with the same value already.

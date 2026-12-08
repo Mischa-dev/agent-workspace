@@ -213,4 +213,29 @@ describe('TeamSettings', () => {
       }),
     ).not.toBeInTheDocument()
   })
+
+  // AWD-100: a project's own owner who doesn't manage the workspace's
+  // members restricts people here, and isn't shown its invitations.
+  it('lists the members for someone the invitations are refused to', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) =>
+        String(input).endsWith('/invitations')
+          ? Promise.resolve(
+              new Response(JSON.stringify({ error: { code: 'forbidden', message: 'Forbidden' } }), {
+                status: 403,
+                headers: { 'content-type': 'application/json' },
+              }),
+            )
+          : String(input).endsWith('/members')
+            ? jsonResponse({ members: [member] })
+            : jsonResponse({ roles: [] }),
+      ),
+    )
+    renderTeam()
+    expect(await screen.findByText('@second_human', { exact: false })).toBeInTheDocument()
+    expect(screen.queryByText('Members didn’t load')).toBeNull()
+    expect(screen.queryByText('Invitation history')).toBeNull()
+    expect(screen.queryByText('Invite people')).toBeNull()
+  })
 })

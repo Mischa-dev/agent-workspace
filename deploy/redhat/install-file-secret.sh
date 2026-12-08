@@ -52,12 +52,14 @@ if [[ "${candidate}" == "${destination}" ]]; then
   exit 1
 fi
 
-readonly candidate_mode="$(/usr/bin/stat -c '%a' -- "${candidate}")"
+candidate_mode="$(/usr/bin/stat -c '%a' -- "${candidate}")"
+readonly candidate_mode
 if (( (8#${candidate_mode} & 8#077) != 0 )); then
   echo "The candidate must not grant group or other permissions." >&2
   exit 1
 fi
-readonly candidate_bytes="$(/usr/bin/stat -c '%s' -- "${candidate}")"
+candidate_bytes="$(/usr/bin/stat -c '%s' -- "${candidate}")"
+readonly candidate_bytes
 if (( candidate_bytes < minimum_bytes || candidate_bytes > maximum_bytes )); then
   echo "The candidate size is outside the bounded class limit." >&2
   exit 1

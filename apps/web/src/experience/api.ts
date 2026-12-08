@@ -1,7 +1,7 @@
 import { useQuery, type QueryClient } from '@tanstack/react-query'
 
 import { requestJson } from '../api/client'
-import { callOp, ranOrThrow } from '../api/ops'
+import { callOp } from '../api/ops'
 import { fetchLayout, layoutKeys, normalizeEffective, projectLayoutPath, workspaceLayoutPath, type EffectiveLayout, type LayoutResponse } from './layout'
 import type { Layout, SavedPreset } from './registry'
 
@@ -89,23 +89,22 @@ function layoutInput(layout: Layout | null) {
 }
 
 export async function saveProjectLayout(projectId: string, layout: Layout | null, expectedVersion: number) {
-  ranOrThrow(await callOp('layout_update', { projectId, ...layoutInput(layout) }, { expectedVersion }), 'Changing the layout')
+  await callOp('layout_update', { projectId, ...layoutInput(layout) }, { expectedVersion })
   return fetchLayout(projectLayoutPath(projectId))
 }
 
 export async function saveProjectRules(projectId: string, rules: { role?: RuleRole; roleId?: string; actorId?: string; preset: string }[]) {
   const wanted = rules.map((rule) => ({ role: rule.roleId ?? rule.role, person: rule.actorId, preset: rule.preset }))
-  ranOrThrow(await callOp('layout_update', { projectId, rules: wanted }), 'Changing who gets which layout')
+  await callOp('layout_update', { projectId, rules: wanted })
   return fetchLayout(projectLayoutPath(projectId))
 }
 
 export async function saveWorkspaceLayout(organizationId: string, layout: Layout | null, expectedVersion: number) {
-  const answer = await callOp(
+  await callOp(
     'layout_update',
     { projectId: 'workspace', wholeWorkspace: true, ...layoutInput(layout) },
     { workspaceId: organizationId, expectedVersion },
   )
-  ranOrThrow(answer, 'Changing the default layout')
   return fetchLayout(workspaceLayoutPath(organizationId))
 }
 
@@ -117,12 +116,11 @@ export async function saveMyView(organizationId: string, hidden: string[], showH
 /** A layout saved as a workspace preset, through `layout_preset_create`. */
 export async function createPreset(organizationId: string, preset: { name: string; description: string; layout: Layout }) {
   const { preset: base, show, words } = layoutInput(preset.layout)
-  const answer = await callOp(
+  return callOp(
     'layout_preset_create',
     { projectId: 'workspace', name: preset.name, description: preset.description, base, show, words },
     { workspaceId: organizationId },
   )
-  return ranOrThrow(answer, 'Saving the preset')
 }
 
 /** A preset renamed, described or reshaped (from a whole layout), through `layout_preset_update`. */
@@ -133,17 +131,15 @@ export async function changePreset(
 ) {
   // A whole layout starts the preset over from its base.
   const { preset: base, show, words } = change.layout ? layoutInput(change.layout) : {}
-  const answer = await callOp(
+  return callOp(
     'layout_preset_update',
     { projectId: 'workspace', preset: presetId, name: change.name, description: change.description, base, show, words },
     { workspaceId: organizationId, expectedVersion: change.expectedVersion },
   )
-  return ranOrThrow(answer, 'Changing the preset')
 }
 
 export async function removePreset(organizationId: string, presetId: string) {
-  const answer = await callOp('layout_preset_update', { projectId: 'workspace', preset: presetId, remove: true }, { workspaceId: organizationId })
-  return ranOrThrow(answer, 'Removing the preset')
+  return callOp('layout_preset_update', { projectId: 'workspace', preset: presetId, remove: true }, { workspaceId: organizationId })
 }
 
 /** Every layout read so far, in a project or not: presets and "My view" can change them all. */

@@ -617,7 +617,15 @@ impl Operation for ChannelUpdate {
                         (project_id, conversation_id, actor_id, added_by_actor_id)
                     SELECT $1, $2, membership.actor_id, $3
                     FROM project_memberships membership
+                    JOIN projects space ON space.id = membership.project_id
                     WHERE membership.project_id = $1 AND membership.enabled
+                      -- A workspace guest is added to channels one by one
+                      -- (C2.37), as when a channel is made or someone joins.
+                      AND NOT EXISTS (
+                          SELECT 1 FROM organization_memberships guest
+                          WHERE guest.organization_id = space.organization_id
+                            AND guest.actor_id = membership.actor_id
+                            AND role_is_guest(guest.role_id))
                     ON CONFLICT DO NOTHING
                     "#,
                 )

@@ -297,12 +297,23 @@ async fn attribute_window_usage_here(pool: &PgPool) -> Result<u64, AppError> {
         r#"
         SELECT id, workspace_id, account_id, host_id, model, window_start, window_end,
                input_tokens, output_tokens, cached_input_tokens, reported_cost, reported_currency
-        FROM usage_reports
+        FROM usage_reports report
         WHERE run_id IS NULL AND attributed_at IS NULL
           AND window_end <= now() AND window_end > now() - make_interval(days => $1)
+          -- Only reports a run overlaps: the ones none does stay
+          -- unattributed, and a batch's worth of those at the front would
+          -- be all any pass read.
+          AND EXISTS (
+              SELECT 1 FROM runs run
+              WHERE run.account_id = report.account_id
+                AND run.workspace_id = report.workspace_id
+                AND (report.host_id IS NULL OR run.host_id = report.host_id)
+                AND run.started_at IS NOT NULL
+                AND LEAST(report.window_end, COALESCE(run.finished_at, now()))
+                    > GREATEST(report.window_start, run.started_at))
         ORDER BY created_at, id
         LIMIT $2
-        FOR UPDATE SKIP LOCKED
+        FOR UPDATE OF report SKIP LOCKED
         "#,
     )
     .bind(ATTRIBUTE_DAYS)

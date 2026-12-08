@@ -185,7 +185,20 @@ async fn set_expiry(
     .fetch_optional(&mut *connection)
     .await
     .map_err(AppError::from)?;
-    if expires_at.is_some() && role.is_some_and(|role| crate::access::tier::stored_owner(&role)) {
+    let Some(role) = role else {
+        // A seat that comes from a group, or from the project around this
+        // one, has no end date of its own: saying it was set would be wrong.
+        return if expires_at.is_some() {
+            Err(OpError::invalid(
+                "expiresAt",
+                "They're here through a group or the project around this one, which decides how \
+                 long they stay. Give them their own role here first, or end it there.",
+            ))
+        } else {
+            Ok(())
+        };
+    };
+    if expires_at.is_some() && crate::access::tier::stored_owner(&role) {
         return Err(OpError::invalid("account", "An owner's membership lasts."));
     }
     Ok(())

@@ -6597,5 +6597,27 @@ async fn a_guest_reads_only_the_channels_they_were_added_to() {
     };
     assert_eq!(notified(mo.actor).await, 1);
     assert_eq!(notified(gus.actor).await, 0);
+
+    // Making the lobby one everyone joins adds the members, not the guest.
+    let (status, opened) = op(
+        &world.owner.browser,
+        "channel_update",
+        json!({"channelId": lobby, "autoJoin": true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    let joined = |actor: Uuid| async move {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM conversation_members \
+             WHERE conversation_id = $1::uuid AND actor_id = $2)",
+        )
+        .bind(lobby_id)
+        .bind(actor)
+        .fetch_one(pool)
+        .await
+        .expect("membership")
+    };
+    assert!(joined(mo.actor).await);
+    assert!(!joined(gus.actor).await);
     world.finish().await;
 }
