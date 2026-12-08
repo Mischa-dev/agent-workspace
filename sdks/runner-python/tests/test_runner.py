@@ -345,6 +345,43 @@ class RunnerTests(unittest.TestCase):
         thread.join(5)
         self.assertEqual(failing, ["r3", "r3"], "asked again, it runs again, once")
 
+    def test_a_claim_whose_answer_was_lost_is_taken_up_again_and_a_request_past_the_first_page_is_found(self):
+        first = {"requestId": "r1", "status": "pending", "followsRequestId": None}
+        second = {"requestId": "r2", "status": "pending", "followsRequestId": None}
+        # The claim on r1 and its one retry are taken by the server, and their answers never arrive.
+        lost = [2]
+        ran = []
+
+        def tools(name, args):
+            if name == "inbox_list":
+                if args.get("cursor") == "page-2":
+                    return {"outcome": "ok", "value": {"requests": [dict(second)], "nextCursor": None}}
+                return {"outcome": "ok", "value": {"requests": [dict(first)], "nextCursor": "page-2"}}
+            if name == "reply_claim":
+                item = first if args["requestId"] == "r1" else second
+                item["status"] = "claimed"
+                if item is first and lost[0] > 0:
+                    lost[0] -= 1
+                    raise ConnectionError("the connection dropped")
+                return request(args["requestId"], "go")
+            return {"outcome": "ok", "value": {}}
+
+        runner = aw.Runner(
+            "https://example.test/mcp", "test-token", "custom", lambda context: ran.append(context.request_id),
+            transport=FakeMcp(tools), opener=FakeEvents(stream=False), on_error=lambda error: None,
+            reconcile_seconds=0.01, claim_retry_delays=(0.001,),
+        )
+        stop = threading.Event()
+        thread = threading.Thread(target=runner.connect, args=(stop,))
+        thread.start()
+        deadline = time.time() + 5
+        while time.time() < deadline and len(ran) < 2:
+            time.sleep(0.005)
+        time.sleep(0.08)
+        stop.set()
+        thread.join(5)
+        self.assertEqual(sorted(ran), ["r1", "r2"], "both ran, each once")
+
     def test_an_error_releases_the_request(self):
         fake = FakeMcp(lambda name, args: request("r1", "go") if name == "reply_claim" else {"outcome": "ok", "value": {}})
         errors = []

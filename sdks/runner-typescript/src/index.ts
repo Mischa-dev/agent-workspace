@@ -216,6 +216,22 @@ export class ReplyTools {
     return value.requests
   }
 
+  /** The whole inbox, page after page (`inboxList` is its first page). */
+  async inboxAll(): Promise<InboxItem[]> {
+    const all: InboxItem[] = []
+    let cursor: string | null | undefined
+    // Far more pages than an inbox has: a cursor that never ends stops here.
+    for (let page = 0; page < 200; page++) {
+      const value = unwrap<{ requests: InboxItem[]; nextCursor?: string | null }>(
+        await this.mcp.callTool('inbox_list', cursor ? { limit: 50, cursor } : { limit: 50 }),
+      )
+      all.push(...value.requests)
+      cursor = value.nextCursor
+      if (!cursor) break
+    }
+    return all
+  }
+
   async claim(requestId: string): Promise<Claim> {
     return unwrap<Claim>(await this.mcp.callTool('reply_claim', { requestId }))
   }
@@ -393,6 +409,12 @@ export class Runner {
   private readonly handedOff = new Set<string>()
   /** Requests being claimed right now, so an event and a look at the inbox don't both start one. */
   private readonly claiming = new Set<string>()
+  /**
+   * Requests whose claim got no answer at all: the server may have taken the
+   * claim all the same, so the next look at the inbox tries them again even
+   * though they show as claimed.
+   */
+  private readonly unanswered = new Set<string>()
 
   constructor(options: RunnerOptions) {
     this.options = options
@@ -430,6 +452,11 @@ export class Runner {
     let claim: Claim
     try {
       claim = await this.claim(ask.requestId)
+      this.unanswered.delete(ask.requestId)
+    } catch (error) {
+      if (error instanceof ToolError && !error.retryable) this.unanswered.delete(ask.requestId)
+      else this.unanswered.add(ask.requestId)
+      throw error
     } finally {
       this.claiming.delete(ask.requestId)
     }
@@ -483,12 +510,16 @@ export class Runner {
    * picks them up again); later only ones nobody has claimed, so work that
    * ended without a final reply isn't started over. A request whose work
    * failed here was released, which takes it out of the inbox; it is back,
-   * waiting, only when someone asks again, and then it runs again.
+   * waiting, only when someone asks again, and then it runs again. A request
+   * whose claim got no answer is tried again though it may show as claimed:
+   * the claim may have been taken with its answer lost, and its work never
+   * started here.
    */
   private async reconcile(atStart: boolean): Promise<void> {
     const waiting = atStart ? ['pending', 'claimed'] : ['pending']
-    for (const item of await this.tools.inboxList()) {
-      if (!waiting.includes(item.status)) continue
+    for (const item of await this.tools.inboxAll()) {
+      const lost = item.status === 'claimed' && this.unanswered.has(item.requestId)
+      if (!waiting.includes(item.status) && !lost) continue
       void this.dispatch({ requestId: item.requestId, followsRequestId: item.followsRequestId }).catch((error) => this.report(error))
     }
   }

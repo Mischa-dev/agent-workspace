@@ -457,6 +457,48 @@ test('while connected, the runner picks up a waiting request that no event broug
   assert.equal(failing, 2, 'asked again, it runs again, once')
 })
 
+test('a claim whose answer was lost is taken up again from the inbox, and a request past its first page is found', async () => {
+  const first = { requestId: 'r1', status: 'pending', followsRequestId: null }
+  const second = { requestId: 'r2', status: 'pending', followsRequestId: null }
+  // The claim on r1 and its one retry are taken by the server, and their answers never arrive.
+  let lost = 2
+  const ran: string[] = []
+  const server = fakeServer({
+    stream: false,
+    tools: {
+      inbox_list: (args) =>
+        args.cursor === 'page-2'
+          ? { outcome: 'ok', value: { requests: [second], nextCursor: null } }
+          : { outcome: 'ok', value: { requests: [first], nextCursor: 'page-2' } },
+      reply_claim: (args) => {
+        const item = args.requestId === 'r1' ? first : second
+        item.status = 'claimed'
+        if (item === first && lost-- > 0) throw new Error('the connection dropped')
+        return claimFor(String(args.requestId), '@bot fix it')
+      },
+    },
+  })
+  const controller = new AbortController()
+  const runner = new Runner({
+    mcpUrl: 'https://aw.example/api/v1/mcp',
+    token: 'token-1',
+    harness: 'custom',
+    fetch: server.fetchImpl,
+    reconcileSeconds: 0.01,
+    claimRetryDelays: [1],
+    onError: () => {},
+    onRequest: async (context) => {
+      ran.push(context.request.requestId)
+    },
+  })
+  const done = runner.connect({ signal: controller.signal })
+  while (ran.length < 2) await new Promise((resolve) => setTimeout(resolve, 5))
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  controller.abort()
+  await done
+  assert.deepEqual([...ran].sort(), ['r1', 'r2'], 'both ran, each once')
+})
+
 test('the channel replies through reply_send, posts through message_send, and fetches files by link', async () => {
   const server = fakeServer({
     tools: {

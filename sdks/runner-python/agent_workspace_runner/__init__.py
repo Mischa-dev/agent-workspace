@@ -224,6 +224,22 @@ class ReplyTools:
     def inbox_list(self, limit: int | None = None) -> list[dict[str, Any]]:
         return _unwrap(self.mcp.call_tool("inbox_list", {"limit": limit} if limit else {}))["requests"]
 
+    def inbox_all(self) -> list[dict[str, Any]]:
+        """The whole inbox, page after page (`inbox_list` is its first page)."""
+        found: list[dict[str, Any]] = []
+        cursor = None
+        # Far more pages than an inbox has: a cursor that never ends stops here.
+        for _ in range(200):
+            arguments: dict[str, Any] = {"limit": 50}
+            if cursor:
+                arguments["cursor"] = cursor
+            value = _unwrap(self.mcp.call_tool("inbox_list", arguments))
+            found.extend(value["requests"])
+            cursor = value.get("nextCursor")
+            if not cursor:
+                break
+        return found
+
     def claim(self, request_id: str) -> dict[str, Any]:
         return _unwrap(self.mcp.call_tool("reply_claim", {"requestId": request_id}))
 
@@ -464,6 +480,10 @@ class Runner:
         # don't both start one; and ones whose work failed here and was released,
         # which this runner doesn't pick up again.
         self._claiming: set[str] = set()
+        # Requests whose claim got no answer at all: the server may have taken the claim
+        # all the same, so the next look at the inbox tries them again even though they
+        # show as claimed.
+        self._unanswered: set[str] = set()
         mcp = McpClient(mcp_url, token, transport)
         self.tools = ReplyTools(mcp)
         if origin is None:
@@ -519,6 +539,16 @@ class Runner:
             self._claiming.add(request_id)
         try:
             claim = self._claim(request_id)
+        except BaseException as error:
+            refused = isinstance(error, ToolError) and not error.retryable
+            with self._lock:
+                self._claiming.discard(request_id)
+                if refused:
+                    self._unanswered.discard(request_id)
+                else:
+                    self._unanswered.add(request_id)
+            raise
+        try:
             context = self._context(claim, ask.get("sessionRef") or (claim.get("session") or {}).get("externalRef"))
         except BaseException:
             with self._lock:
@@ -527,6 +557,7 @@ class Runner:
         follows = claim["request"].get("followsRequestId") or ask.get("followsRequestId")
         with self._lock:
             self._claiming.discard(request_id)
+            self._unanswered.discard(request_id)
             parent = self._active.get(follows) if follows else None
             if parent:
                 # A follow-up joins the work already running in its thread.
@@ -574,11 +605,15 @@ class Runner:
         them up again); later only ones nobody has claimed, so work that ended without a
         final reply isn't started over. A request whose work failed here was released,
         which takes it out of the inbox; it is back, waiting, only when someone asks
-        again, and then it runs again.
+        again, and then it runs again. A request whose claim got no answer is tried again
+        though it may show as claimed: the claim may have been taken with its answer
+        lost, and its work never started here.
         """
         waiting = ("pending", "claimed") if at_start else ("pending",)
-        for item in self.tools.inbox_list():
-            if item.get("status") not in waiting:
+        for item in self.tools.inbox_all():
+            with self._lock:
+                lost = item.get("status") == "claimed" and item["requestId"] in self._unanswered
+            if item.get("status") not in waiting and not lost:
                 continue
             ask = {"requestId": item["requestId"], "followsRequestId": item.get("followsRequestId")}
             threading.Thread(target=self._dispatch_safely, args=(ask,), daemon=True).start()

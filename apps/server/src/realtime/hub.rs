@@ -405,9 +405,9 @@ mod tests {
     }
 
     #[test]
-    fn a_signal_reaches_its_space_with_the_ids_it_was_logged_with() {
+    fn a_signal_reaches_its_space_naming_no_more_than_a_notice_would() {
         // Every signal is a catalogue event, so a renamed one fails here.
-        for name in crate::realtime::frame::SIGNALS {
+        for (name, _) in crate::realtime::frame::SIGNALS {
             assert!(
                 crate::events::catalog::get(name).is_some(),
                 "{name} is not in the catalogue"
@@ -437,6 +437,29 @@ mod tests {
                 .to_string()
                 .contains(&tree.thing_id.expect("thing").to_string())
         );
+
+        // Nor do outside data's: an unshared query or a connection is not
+        // everyone's in the space to know of, and nothing else logged with
+        // a signal rides along either.
+        for (name, key) in [
+            ("data_query.changed", "queryId"),
+            ("data_connection.changed", "connectionId"),
+        ] {
+            let id = Uuid::now_v7();
+            let frame = wire(
+                &delivered(&logged(name, "space", serde_json::json!({ key: id })))
+                    .expect("a frame"),
+            );
+            assert_eq!(frame["payload"], serde_json::json!({}), "{frame}");
+            assert!(!frame.to_string().contains(&id.to_string()), "{frame}");
+        }
+        let extra = logged(
+            "sheet.charts_changed",
+            "space",
+            serde_json::json!({ "sheetId": sheet, "chartId": Uuid::now_v7() }),
+        );
+        let frame = wire(&delivered(&extra).expect("a frame"));
+        assert_eq!(frame["payload"], serde_json::json!({ "sheetId": sheet }));
 
         // Not one account's, and no other fact rides along.
         let alone = for_account(

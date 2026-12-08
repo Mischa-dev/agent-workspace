@@ -3,9 +3,9 @@
 //! (`events::notice`): the frame names the event by its catalogue type,
 //! the one name agents, webhooks and rules know it by, and carries the
 //! notice's payload. A few are plain facts a screen refreshes on
-//! ([`SIGNALS`]), framed with the ids they were logged with. Who hears it is
-//! the log's own audience (`subscriptions::Route`); the frame adds nothing
-//! to that.
+//! ([`SIGNALS`]), framed with no more than each one's listed keys. Who
+//! hears it is the log's own audience (`subscriptions::Route`); the frame
+//! adds nothing to that.
 
 use serde::Serialize;
 use uuid::Uuid;
@@ -37,15 +37,33 @@ pub(crate) struct EventFrame {
 
 /// Facts that are no typed notice but that an open screen refreshes on
 /// (AWD-244): the Docs tree, a sheet's named ranges and charts, outside
-/// data's queries and connections. Each is filed for its space and carries
-/// ids only (rule 10), so its frame is the payload it was logged with.
-pub(crate) const SIGNALS: &[&str] = &[
-    "doc.tree_changed",
-    "sheet.ranges_changed",
-    "sheet.charts_changed",
-    "data_query.changed",
-    "data_connection.changed",
+/// data's queries and connections. Each is filed for its space, and with
+/// it the payload keys its frame keeps. A space's frame reaches everyone
+/// in the space, among them people a restricted sheet or an unshared query
+/// is kept from, so a frame names a thing only where a notice heard by the
+/// same people already does (`sheet.updated` names its sheet). The others
+/// name nothing: the screen reads its lists again, as itself.
+pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
+    ("doc.tree_changed", &[]),
+    ("sheet.ranges_changed", &["sheetId"]),
+    ("sheet.charts_changed", &["sheetId"]),
+    ("data_query.changed", &[]),
+    ("data_connection.changed", &[]),
 ];
+
+/// What a signal's frame carries of the payload it was logged with; None
+/// for an event that is no signal.
+fn signal_payload(event: &LoggedEvent) -> Option<serde_json::Value> {
+    let (_, kept) = SIGNALS
+        .iter()
+        .find(|(name, _)| *name == event.event_type.as_str())?;
+    let logged = event.payload.as_object()?;
+    Some(serde_json::Value::Object(
+        kept.iter()
+            .filter_map(|key| Some(((*key).to_owned(), logged.get(*key)?.clone())))
+            .collect(),
+    ))
+}
 
 impl EventFrame {
     /// The frame of a logged event, rebuilt from the log on every
@@ -71,12 +89,7 @@ impl EventFrame {
                 )
             }
             // A signal is its space's to hear, never one account's.
-            None if event.audience == "space"
-                && event.payload.is_object()
-                && SIGNALS.contains(&event.event_type.as_str()) =>
-            {
-                (None, None, event.payload.clone())
-            }
+            None if event.audience == "space" => (None, None, signal_payload(event)?),
             None => return None,
         };
         Some(Self {
