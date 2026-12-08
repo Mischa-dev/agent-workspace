@@ -78,3 +78,40 @@ async fn two_servers_starting_at_once_take_turns() {
     assert!(refused.is_err(), "a waiter past its limit exits");
     db.finish().await;
 }
+
+/// A take that never answers (here, the lease's row locked by a transaction
+/// that never ends) can't keep a server waiting past its limit: it exits so
+/// the orchestrator starts it again.
+#[tokio::test]
+async fn a_take_that_never_answers_still_ends_the_wait() {
+    let Some(db) = super::support::db::db("h1_15_startup_stuck").await else {
+        return;
+    };
+    let pool = db.pool.clone();
+    // The row exists once a server has started.
+    startup::under_lease(&pool, Duration::from_secs(60), || {}, async {
+        Ok::<_, anyhow::Error>(())
+    })
+    .await
+    .expect("first start");
+
+    let mut stuck = pool.begin().await.expect("begin");
+    sqlx::query("SELECT 1 FROM leases WHERE name = $1 FOR UPDATE")
+        .bind(startup::LEASE)
+        .execute(&mut *stuck)
+        .await
+        .expect("lock the lease's row");
+
+    // The first look gives up after a round (5s), then the wait has 2s.
+    let ended = tokio::time::timeout(
+        Duration::from_secs(30),
+        startup::under_lease(&pool, Duration::from_secs(2), || {}, async {
+            Ok::<_, anyhow::Error>(())
+        }),
+    )
+    .await;
+    stuck.rollback().await.expect("unlock");
+    let refused = ended.expect("the wait ends instead of going on forever");
+    assert!(refused.is_err(), "a waiter past its limit exits");
+    db.finish().await;
+}

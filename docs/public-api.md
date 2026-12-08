@@ -33,6 +33,16 @@ curl -X POST "$SERVER/api/public/v1/task_list" \
   -H "Content-Type: application/json" -d '{}'
 ```
 
+### v2 operation images
+
+In the JSON envelope from `POST /api/v2/ops/{operation}` or
+`POST /api/v2/w/{workspace}/ops/{operation}`, the optional top-level
+`images` array carries each picture as `{ "mimeType": "...", "dataBase64": "..." }`.
+Decode the standard base64 bytes and use their MIME type. The operation's
+`value` is unchanged. Default PNG from `whiteboard_render` and inline image
+bytes (or a thumbnail) from `file_get` appear here. When there is no image,
+the field is omitted. SVG rendering continues to return `value.svg`.
+
 ## Webhooks
 
 A webhook is a connection with an address: the same delivery agents get
