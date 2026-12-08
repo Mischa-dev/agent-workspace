@@ -1336,6 +1336,16 @@ async fn stop_all_in_a_channel_reaches_its_threads() {
         .as_str()
         .expect("thread")
         .to_owned();
+    // Codex answers in the thread; what is asked there next stands by
+    // itself, naming the thread.
+    let done = codex_mcp
+        .tool(
+            &app,
+            "reply_send",
+            json!({ "requestId": first, "generation": claim["value"]["request"]["generation"], "text": "Fixed." }),
+        )
+        .await;
+    assert_eq!(done["value"]["status"], "replied", "{done}");
     owner
         .post(
             &app,
@@ -1344,23 +1354,54 @@ async fn stop_all_in_a_channel_reaches_its_threads() {
             json!([{ "type": "text", "text": "Also fix the test for logout." }]),
         )
         .await;
-    let follow_up = request_id(&pool, &thread_id, &codex.actor_id, "pending").await;
-
-    let (status, stopped) = owner
-        .call(
+    let in_thread = request_id(&pool, &thread_id, &codex.actor_id, "pending").await;
+    owner
+        .post(
             &app,
-            "POST",
-            "/api/v2/ops/reply_stop_all",
-            Some(&Uuid::now_v7().to_string()),
-            json!({"conversationId": channel_id}),
+            &format!("/api/v1/channels/{channel_id}/messages"),
+            "stop-tag-2",
+            json!([
+                { "type": "mention", "actorId": codex.actor_id },
+                { "type": "text", "text": " and the signup test" }
+            ]),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "{stopped}");
+    let in_channel = request_id(&pool, &channel_id, &codex.actor_id, "pending").await;
+    let stop_all = || async {
+        let (status, stopped) = owner
+            .call(
+                &app,
+                "POST",
+                "/api/v2/ops/reply_stop_all",
+                Some(&Uuid::now_v7().to_string()),
+                json!({"conversationId": channel_id}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{stopped}");
+    };
+
+    // While the thread is archived, what was asked in it can't be stopped,
+    // and that doesn't keep Stop all from the channel's own requests.
+    let archive = |archived: bool| {
+        sqlx::query(
+            "UPDATE conversations SET archived_at = CASE WHEN $2 THEN now() END, \
+                    archived_by_actor_id = CASE WHEN $2 THEN $3::uuid END \
+             WHERE id = $1::uuid",
+        )
+        .bind(&thread_id)
+        .bind(archived)
+        .bind(&codex.actor_id)
+        .execute(&pool)
+    };
+    archive(true).await.expect("archive the thread");
+    stop_all().await;
     assert_eq!(
-        statuses(&pool, &[&first, &follow_up]).await,
-        ["cancelled", "cancelled"],
-        "{stopped}"
+        statuses(&pool, &[&in_channel, &in_thread]).await,
+        ["cancelled", "pending"]
     );
+    archive(false).await.expect("restore the thread");
+    stop_all().await;
+    assert_eq!(statuses(&pool, &[&in_thread]).await, ["cancelled"]);
 
     agent_workspace_server::test_support::drop_schema(&admin, &schema)
         .await

@@ -798,22 +798,19 @@ impl RoleReach {
         })
     }
 
-    /// Whether this role gives nothing in a project that `current`
-    /// doesn't: a restriction, not a grant. That is its permissions, and
-    /// also what a role holds back: what its holder's apps may do there
-    /// grows by nothing, a module it turns off stays off, and an agent
-    /// held to who asked stays held.
+    /// Whether this role only restricts someone holding `current` in a
+    /// project: the kernel's rule (`roles::Reach::restricts`).
     fn within(&self, current: &Self) -> bool {
-        self.permissions.is_subset_of(current.permissions)
-            && self
-                .permissions
-                .intersect(self.app_limit)
-                .is_subset_of(current.permissions.intersect(current.app_limit))
-            && current
-                .modules_off
-                .iter()
-                .all(|module| self.modules_off.contains(module))
-            && (self.within_requester || !current.within_requester)
+        self.reach().restricts(&current.reach())
+    }
+
+    fn reach(&self) -> crate::policy::Reach<'_> {
+        crate::policy::Reach {
+            permissions: self.permissions,
+            app_limit: self.app_limit,
+            modules_off: &self.modules_off,
+            within_requester: self.within_requester,
+        }
     }
 }
 

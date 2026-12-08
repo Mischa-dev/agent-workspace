@@ -92,6 +92,8 @@ describe('/remind', () => {
 
   it('keeps a note with no time as one', () => {
     expect(parseReminder('me to buy milk', now)).toEqual({ note: 'buy milk', at: null })
+    // A date that doesn't exist takes its time with it: not 3pm today.
+    expect(parseReminder('send invoice on 2026-13-02 at 3pm', now).at).toBeNull()
   })
 })
 

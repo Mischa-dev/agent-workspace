@@ -9,7 +9,7 @@ pub enum ActorKind {
     System,
 }
 
-pub use agent_workspace_kernel::roles::{MembershipRole, RoleGrant, UnknownRole};
+pub use agent_workspace_kernel::roles::{MembershipRole, Reach, RoleGrant, UnknownRole};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {

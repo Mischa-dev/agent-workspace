@@ -17,7 +17,7 @@ use agent_workspace_kernel::{
     holding::{RUN_DELEGATION, Sources, narrowed, permissions},
     leases::{lease_still_held, renewal_patience, renewal_wait},
     permissions::{Level, PERMISSIONS, Permission, PermissionScope, PermissionSet},
-    roles::{MembershipRole, RoleGrant},
+    roles::{MembershipRole, Reach, RoleGrant},
     runs::{ActivityEffect, Liveness, Outcome, RunEvent, RunState, reduce, replay},
 };
 use proptest::prelude::*;
@@ -61,6 +61,26 @@ fn grant() -> impl Strategy<Value = RoleGrant> {
         }
         .with_groups(groups)
     })
+}
+
+/// A role's reach: its permissions, its limit on apps (often none, so
+/// everything), the modules it turns off and whether it holds agents to who
+/// asked.
+fn reach() -> impl Strategy<Value = (PermissionSet, PermissionSet, Vec<String>, bool)> {
+    (
+        likely_set(),
+        prop_oneof![1 => Just(PermissionSet::all()), 2 => likely_set()],
+        proptest::sample::subsequence(MODULES.to_vec(), 0..=MODULES.len()),
+        any::<bool>(),
+    )
+        .prop_map(|(permissions, app_limit, modules, within_requester)| {
+            (
+                permissions,
+                app_limit,
+                modules.into_iter().map(str::to_owned).collect(),
+                within_requester,
+            )
+        })
 }
 
 fn sources() -> impl Strategy<Value = Sources> {
@@ -281,6 +301,36 @@ proptest! {
             RoleGrant::stored(base.key(), None::<&[String]>).expect("a built-in role"),
             RoleGrant::built_in(base)
         );
+    }
+
+    /// The restrict-only rule against the same rule asked one permission,
+    /// one module and one flag at a time: a restriction gives the member,
+    /// and their apps, nothing they didn't have, and lifts nothing the
+    /// role they held put on them.
+    #[test]
+    fn a_role_restricts_another_when_it_gives_nothing_more_and_lifts_nothing(
+        next in reach(),
+        current in reach(),
+    ) {
+        let (next_modules, current_modules) = (next.2.clone(), current.2.clone());
+        let next = Reach { permissions: next.0, app_limit: next.1, modules_off: &next_modules, within_requester: next.3 };
+        let current = Reach { permissions: current.0, app_limit: current.1, modules_off: &current_modules, within_requester: current.3 };
+        let gains = PERMISSIONS.iter().map(|info| info.permission).any(|asked| {
+            let holder = next.permissions.contains(asked) && !current.permissions.contains(asked);
+            let apps = next.permissions.contains(asked)
+                && next.app_limit.contains(asked)
+                && !(current.permissions.contains(asked) && current.app_limit.contains(asked));
+            holder || apps
+        });
+        let lifts = MODULES
+            .iter()
+            .any(|module| current.modules_off.iter().any(|off| off == module) && !next.modules_off.iter().any(|off| off == module))
+            || (current.within_requester && !next.within_requester);
+        prop_assert_eq!(next.restricts(&current), !gains && !lifts);
+        // Staying as they are is always allowed, and what apps may do is
+        // never more than the holder may.
+        prop_assert!(current.restricts(&current));
+        prop_assert!(next.for_apps().is_subset_of(next.permissions));
     }
 
     /// The holding rule against the same rule worked out for one permission

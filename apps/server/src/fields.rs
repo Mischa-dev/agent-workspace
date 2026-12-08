@@ -3377,10 +3377,17 @@ pub(crate) async fn recompute_after_label_rename(
     connection: &mut PgConnection,
     project_id: Uuid,
 ) -> Result<(), AppError> {
+    // The collection rows are held, in one order, as a change to a
+    // collection's own fields holds its row: a recalculation already
+    // queued waits for this rename before it reads the labels, and one
+    // already running has another queued behind it.
     let collections = sqlx::query_scalar::<_, Uuid>(
-        "SELECT DISTINCT collection_id FROM field_definitions \
-         WHERE project_id = $1 AND collection_id IS NOT NULL AND archived_at IS NULL \
-           AND (config ->> 'projectLabels')::boolean IS TRUE",
+        "SELECT id FROM collections \
+         WHERE project_id = $1 AND id IN ( \
+             SELECT collection_id FROM field_definitions \
+             WHERE project_id = $1 AND collection_id IS NOT NULL AND archived_at IS NULL \
+               AND (config ->> 'projectLabels')::boolean IS TRUE) \
+         ORDER BY id FOR UPDATE",
     )
     .bind(project_id)
     .fetch_all(&mut *connection)

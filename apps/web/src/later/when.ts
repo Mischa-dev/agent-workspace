@@ -181,6 +181,9 @@ export function parseTrailingWhen(text: string, now = new Date()): { at: Date; r
     if (parsed && suffix.slice(parsed.length).replace(/[.!?]+$/, '').trim() === '') {
       return { at: parsed.at, rest: trimmed.slice(0, start).trim() }
     }
+    // A date that doesn't exist fails with the time after it: "on 2026-13-02
+    // at 3pm" isn't 3pm today.
+    if (!parsed && /^\d{4}-\d{2}-\d{2}(?=\s|$|[,.!?])/.test(suffix)) return null
   }
   return null
 }
