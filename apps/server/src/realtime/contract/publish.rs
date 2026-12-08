@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::{
-    live::{Publish, PublishBody, SIGNATURE_HEADER},
+    live::{MAX_PUBLISH_BODY_BYTES, Publish, PublishBody, SIGNATURE_HEADER},
     ticket::{Audience, Signer},
 };
 use crate::{
@@ -29,12 +29,15 @@ use crate::{
 /// How often the publisher reads the log without a wake.
 const POLL: Duration = Duration::from_millis(250);
 const BATCH: i64 = 500;
-/// The most encoded bytes of items one publish carries: half of the
-/// smallest body a live side of this server takes
-/// (`MAX_APPLICATION_BODY_BYTES`), so the envelope and a last event that
-/// runs over still fit. A frame kept to a few people lists each account,
-/// so a read of the log can come to more than one body.
-const PUBLISH_BYTES: usize = 128 * 1024;
+/// The most encoded bytes of items one publish carries when it can be
+/// cut smaller. A frame kept to a few people lists each account, so a
+/// read of the log can come to more than one body.
+pub(crate) const PUBLISH_BYTES: usize = 128 * 1024;
+/// The most one item may come to: what the live side takes in a body,
+/// less room for the envelope. A larger one (a frame kept to tens of
+/// thousands of accounts) is not sent, so that it can't hold up
+/// everything behind it; its readers see the change when they next load.
+const ITEM_BYTES: usize = MAX_PUBLISH_BODY_BYTES - 64 * 1024;
 
 /// Who hears an event routed by `route`: the audience a ticket names for
 /// the same readers. A board's events (`thing`) go to its space, or to its
@@ -316,21 +319,35 @@ pub(crate) async fn send_ephemeral(state: &AppState, frame: &EphemeralFrame) {
 /// A read of the log cut into publishes of at most `budget` encoded bytes,
 /// in log order, each with the position it reaches. An event's items share
 /// its position and stay in one publish, so one that is over the budget by
-/// itself goes alone (a frame kept to thousands of accounts). The last
-/// publish reaches the read's last position even when it carries nothing.
+/// itself goes alone (a frame kept to thousands of accounts). An item over
+/// `most` is left out, since no body can carry it. The last publish
+/// reaches the read's last position even when it carries nothing.
 fn publishes(
     events: impl IntoIterator<Item = (i64, Vec<Publish>)>,
     budget: usize,
+    most: usize,
 ) -> Vec<(i64, Vec<Publish>)> {
     // The list's own brackets, then each item and its comma.
     const LIST: usize = 2;
     let mut cut: Vec<(i64, Vec<Publish>)> = Vec::new();
     let mut bytes = LIST;
     for (position, items) in events {
-        let size = items
-            .iter()
-            .map(|item| serde_json::to_vec(item).map_or(0, |encoded| encoded.len() + 1))
-            .sum::<usize>();
+        let mut size = 0;
+        let items = items
+            .into_iter()
+            .filter(|item| {
+                let encoded = serde_json::to_vec(item).map_or(usize::MAX, |encoded| encoded.len());
+                if encoded > most {
+                    tracing::warn!(
+                        position,
+                        "an item too large for the live service was not published"
+                    );
+                    return false;
+                }
+                size += encoded + 1;
+                true
+            })
+            .collect::<Vec<_>>();
         match cut.last_mut() {
             Some((reached, publish)) if publish.is_empty() || bytes + size <= budget => {
                 *reached = position;
@@ -422,6 +439,7 @@ async fn publish_while_held(
                     (event.position, of_logged(event, kept))
                 }),
                 PUBLISH_BYTES,
+                ITEM_BYTES,
             );
             // One body at a time, the cursor moved after each: a failure
             // sends again from the last one the live service took.
@@ -488,7 +506,7 @@ mod tests {
         let events = (1..=200)
             .map(|position| frame(position, 20))
             .collect::<Vec<_>>();
-        let cut = publishes(events.clone(), budget);
+        let cut = publishes(events.clone(), budget, usize::MAX);
         assert!(cut.len() > 1, "{} publishes", cut.len());
         for (_, items) in &cut {
             assert!(encoded(items) <= budget, "{} bytes", encoded(items));
@@ -519,20 +537,25 @@ mod tests {
     #[test]
     fn an_oversized_event_goes_alone_and_a_silent_one_is_reached() {
         let budget = 4 * 1024;
-        let cut = publishes(
-            vec![frame(1, 2), frame(2, 500), frame(3, 2), (4, Vec::new())],
-            budget,
-        );
+        let read = || vec![frame(1, 2), frame(2, 500), frame(3, 2), (4, Vec::new())];
+        let cut = publishes(read(), budget, usize::MAX);
         let reached = cut.iter().map(|(reached, _)| *reached).collect::<Vec<_>>();
         assert_eq!(reached, vec![1, 2, 4]);
         assert_eq!(cut[1].1.len(), 1);
         assert!(encoded(&cut[1].1) > budget);
 
         // A read that publishes nothing is one empty publish to its end.
-        let silent = publishes(vec![(7, Vec::new()), (8, Vec::new())], budget);
+        let silent = publishes(vec![(7, Vec::new()), (8, Vec::new())], budget, usize::MAX);
         assert_eq!(silent.len(), 1);
         assert_eq!(silent[0].0, 8);
         assert!(silent[0].1.is_empty());
-        assert!(publishes(Vec::new(), budget).is_empty());
+        assert!(publishes(Vec::new(), budget, usize::MAX).is_empty());
+
+        // An item no body can carry is left out, and the rest goes on
+        // past it.
+        let cut = publishes(read(), budget, 2 * budget);
+        let reached = cut.iter().map(|(reached, _)| *reached).collect::<Vec<_>>();
+        assert_eq!(reached, vec![4]);
+        assert_eq!(cut[0].1.len(), 2);
     }
 }

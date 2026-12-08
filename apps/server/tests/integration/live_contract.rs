@@ -650,6 +650,23 @@ async fn the_ticket_key_is_public_and_tickets_need_a_session() {
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    // A publish may be larger than other bodies (a frame kept to many
+    // accounts lists each), up to its own limit.
+    for (bytes, expected) in [
+        (300 * 1024, StatusCode::NOT_FOUND),
+        (5 * 1024 * 1024, StatusCode::PAYLOAD_TOO_LARGE),
+    ] {
+        let (status, _) = api
+            .send(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/live/v1/publish")
+                    .body(axum::body::Body::from(vec![b' '; bytes]))
+                    .expect("request"),
+            )
+            .await;
+        assert_eq!(status, expected, "{bytes} bytes");
+    }
     world.cluster.finish().await;
 }
 
