@@ -224,7 +224,6 @@ export function SignInPage() {
           )}
         </>
       }
-      intro="Welcome back. Your conversations and agents are waiting."
       title="Sign in"
       titleId="sign-in-heading"
     >

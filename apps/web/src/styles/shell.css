@@ -986,6 +986,8 @@ button.aw-sidebar__title[aria-expanded="true"] {
   position: relative;
   display: inline-block;
   flex: none;
+  width: var(--logo-size);
+  height: var(--logo-size);
 }
 
 .aw-logo__person,
@@ -1007,7 +1009,8 @@ button.aw-sidebar__title[aria-expanded="true"] {
   bottom: 0;
   border-radius: 28%; /* design-exception: scales with the logo */
   background: var(--agent-working);
-  box-shadow: 0 0 0 3px var(--brand-deep);
+  /* The gap between the two shapes: the ground they sit on, scaled with the mark. */
+  box-shadow: 0 0 0 calc(var(--logo-size) * 0.075) var(--content-bg);
 }
 
 .aw-boot {
@@ -1019,7 +1022,6 @@ button.aw-sidebar__title[aria-expanded="true"] {
   padding: var(--space-6);
   text-align: center;
   color: var(--content-fg-muted);
-  --brand-deep: var(--content-bg);
 }
 
 .aw-boot h1 {

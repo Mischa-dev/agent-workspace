@@ -163,7 +163,7 @@ export function LaterPage() {
           title="Later" />
         <div className="aw-later__tabs">
           <SegmentedControl label="Show" onChange={setTab} options={TABS} value={tab} />
-          {tab === 'open' && saved.data ? (
+          {tab === 'open' && saved.data?.openCount ? (
             <span aria-live="polite" className="aw-later__count">
               {countLabel(saved.data.openCount, 'item')}
             </span>

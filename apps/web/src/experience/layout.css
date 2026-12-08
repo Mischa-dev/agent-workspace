@@ -122,7 +122,6 @@
 .aw-preset__tag {
   color: var(--content-fg-muted);
   font: var(--t-tag);
-  text-transform: uppercase;
 }
 
 /* A preset card's small picture of the sidebar it gives. */
@@ -159,11 +158,11 @@
   text-overflow: ellipsis;
 }
 
+/* A sidebar section's label, sentence case as in the real sidebar. */
 .aw-minipreview__head {
   margin-top: var(--space-1);
   color: var(--r-fg-muted);
   font: var(--t-tag);
-  text-transform: uppercase;
 }
 
 /* The live preview: the project's sidebar as this layout gives it. */

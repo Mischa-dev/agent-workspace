@@ -42,12 +42,13 @@ export default function ProjectStatus({ projectId }: { projectId: string }) {
     >
       <div className="aw-project-status">
         <div className="aw-project-status__facts">
-          <StatusChip tone={healthTone(data.health)}>{data.healthLabel ?? 'No health yet'}</StatusChip>
+          {/* A chip names a health someone set; no update yet is said once, below. */}
+          {data.health ? <StatusChip tone={healthTone(data.health)}>{data.healthLabel ?? data.health}</StatusChip> : null}
           {canUpdate ? (
             <DatePicker disabled={setStatus.isPending} label="Target date" onChange={setTarget} placeholder="No target date" prefix="Target" value={data.targetDate ?? null} />
-          ) : (
-            <span className="aw-project-status__fact">{data.targetDate ? `Target ${formatDateLabel(data.targetDate)}` : 'No target date'}</span>
-          )}
+          ) : data.targetDate ? (
+            <span className="aw-project-status__fact">Target {formatDateLabel(data.targetDate)}</span>
+          ) : null}
           {data.lead ? <span className="aw-project-status__fact">Lead: {data.lead.name}</span> : null}
         </div>
         {data.latestUpdate ? (

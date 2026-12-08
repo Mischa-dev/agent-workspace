@@ -400,7 +400,7 @@ export async function seedTour(context: SeedContext): Promise<TourState> {
   for (const [index, page] of otherPages.entries()) {
     const writer = index === 0 ? null : team[[4, 5, 7, 2][index]]
     if (writer) await writer.op('page_create', { projectId, ...page })
-    else await bots.get('Muse')!.call('page_create', { projectId, title: page.title, body: page.body })
+    else await bots.get('Muse')!.call('page_create', { spaceId: projectId, title: page.title, body: page.body })
   }
   await team[0].write('POST', '/api/v2/ops/decision_record', {
     spaceId: projectId,

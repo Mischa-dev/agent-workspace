@@ -160,7 +160,6 @@ export default function RolesPage({ workspace }: SettingsPageProps) {
                   title={
                     <span className="aw-row__titleline">
                       {role.name}
-                      {role.builtIn ? <StatusChip tone="muted">Built-in</StatusChip> : null}
                       {role.isDefault ? <StatusChip tone="success">Default</StatusChip> : null}
                     </span>
                   }

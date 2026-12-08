@@ -1065,7 +1065,7 @@
 
 .aw-skel__avatar,
 .aw-skel__line {
-  background: linear-gradient(90deg, var(--surface-sunken) 30%, var(--content-hover) 50%, var(--surface-sunken) 70%) 0 0 / 300% 100%;
+  background: linear-gradient(90deg, var(--surface-sunken) 30%, var(--content-hover) 50%, var(--surface-sunken) 70%) 0 0 / 300% 100%; /* design-exception: the loading shimmer */
   animation: aw-shimmer 1.6s ease-in-out infinite;
 }
 
