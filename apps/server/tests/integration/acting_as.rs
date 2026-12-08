@@ -977,6 +977,80 @@ async fn running_an_agent_takes_what_it_holds_in_its_workspace_and_home_space() 
     assert!(!runs(None).await);
 }
 
+/// The add-member list names everyone who manages an agent, not only its
+/// named managers: the account that owns it, and for an agent a workspace
+/// owns, whoever manages every agent there. The person looking is left out.
+#[tokio::test]
+async fn the_add_member_list_names_everyone_who_manages_an_agent() {
+    let Some(world) = world("acting_as_named").await else {
+        return;
+    };
+    let grace = &world.people["grace"];
+    let pike = world.agents["pike"].actor;
+    let side = side_project(&world).await;
+    // Grace manages members, in the workspace and in the side project; as
+    // an admin she doesn't manage every agent.
+    workspace_role(&world, grace.actor, "admin").await;
+    add_to(&world, side, grace.actor).await;
+    space_role(&world, side, grace.actor, "admin").await;
+    let owners_name = sqlx::query_scalar::<_, String>(
+        "SELECT display_name FROM organization_actor_profiles \
+         WHERE organization_id = $1 AND actor_id = $2",
+    )
+    .bind(world.organization)
+    .bind(world.owner.actor)
+    .fetch_one(world.pool())
+    .await
+    .expect("the owner's name");
+    let owned_by = async |account: Option<Uuid>, workspace: Option<Uuid>| {
+        sqlx::query(
+            "UPDATE actors SET owner_account_id = $2, owner_workspace_id = $3 WHERE id = $1",
+        )
+        .bind(pike)
+        .bind(account)
+        .bind(workspace)
+        .execute(world.pool())
+        .await
+        .expect("pike's owner");
+    };
+    let managers = async || {
+        let (status, candidates) = send(
+            &world.app,
+            grace.browser.request(
+                "GET",
+                &format!("/api/v1/projects/{side}/member-candidates"),
+                None,
+                Value::Null,
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{candidates}");
+        candidates
+            .as_array()
+            .expect("candidates")
+            .iter()
+            .find(|candidate| candidate["actorId"] == json!(pike))
+            .expect("pike can be added")["managedBy"]
+            .clone()
+    };
+
+    // Nobody is named as pike's manager.
+    sqlx::query("DELETE FROM account_managers WHERE account_id = $1")
+        .bind(pike)
+        .execute(world.pool())
+        .await
+        .expect("no named managers");
+    // The workspace owns pike: its owner manages every agent in it.
+    owned_by(None, Some(world.organization)).await;
+    assert_eq!(managers().await, json!([owners_name]));
+    // The owner's own account owns pike.
+    owned_by(Some(world.owner.actor), None).await;
+    assert_eq!(managers().await, json!([owners_name]));
+    // Grace owns pike: she is the one looking, so nobody else is named.
+    owned_by(Some(grace.actor), None).await;
+    assert_eq!(managers().await, json!([]));
+}
+
 /// Ruling R60 through the paths that hand an agent out. An agent added to
 /// a space its manager isn't in brings that space to whoever runs it: the
 /// manager's app reads it as the agent (and not as the manager), and the

@@ -1038,8 +1038,10 @@ struct MemberCandidate {
     actor_kind: String,
     display_name: String,
     handle: String,
-    /// Who else manages it, by name, for an agent or app: they can act as
-    /// it, so adding it shares the project with them (ruling R60).
+    /// Who else manages it, by name, for an agent or app (named managers,
+    /// its owner, and whoever manages every agent in the workspace that
+    /// owns it): they can act as it, so adding it shares the project with
+    /// them (ruling R60).
     #[sqlx(skip)]
     managed_by: Vec<String>,
 }
@@ -1076,16 +1078,33 @@ async fn member_candidates(
             .iter()
             .map(|candidate| candidate.actor_id)
             .collect::<Vec<_>>();
+        // Everyone `access::may_manage_account` lets manage it: its named
+        // managers, the account that owns it, and for one a workspace owns,
+        // whoever manages every agent there.
         let managers = sqlx::query_as::<_, (Uuid, String)>(
             r#"
-            SELECT manager.account_id, profile.display_name
-            FROM account_managers manager
+            SELECT who.account_id, profile.display_name
+            FROM (
+                SELECT manager.account_id, manager.manager_account_id AS manager_id
+                FROM account_managers manager
+                WHERE manager.account_id = ANY($2)
+                UNION
+                SELECT account.id, account.owner_account_id
+                FROM actors account
+                WHERE account.id = ANY($2) AND account.owner_account_id IS NOT NULL
+                UNION
+                SELECT account.id, holder.actor_id
+                FROM actors account
+                JOIN organization_memberships holder
+                  ON holder.organization_id = account.owner_workspace_id AND holder.enabled
+                 AND role_allows(holder.role, holder.role_id, 'agents.manage_any')
+                WHERE account.id = ANY($2)
+            ) who
             JOIN projects project ON project.id = $1
-            JOIN LATERAL account_profile(manager.manager_account_id, project.organization_id)
+            JOIN LATERAL account_profile(who.manager_id, project.organization_id)
               profile ON true
-            WHERE manager.account_id = ANY($2) AND manager.manager_account_id <> $3
-              AND profile.display_name IS NOT NULL
-            ORDER BY lower(profile.display_name), manager.manager_account_id
+            WHERE who.manager_id <> $3 AND profile.display_name IS NOT NULL
+            ORDER BY lower(profile.display_name), who.manager_id
             "#,
         )
         .bind(project_id)
