@@ -189,7 +189,9 @@ connecting an app as the agent, and letting your own app act as it:
   in the workspace is within yours. What it holds in its own project (the
   one it was created in; its role there, and what roles given to its groups
   add there) is within your workspace role and what you hold in that
-  project.
+  project. If that project has since been archived, what each of you held
+  there when it was archived is compared, so its token can still be
+  rotated.
 
 Nothing else is compared. If the agent was also added to other spaces, or
 is in direct messages and groups, those come with it, for its own token and

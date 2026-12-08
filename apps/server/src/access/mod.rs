@@ -197,6 +197,26 @@ pub async fn holding_of(
     account: Uuid,
     scope: Scope,
 ) -> Result<Option<Holding>, AppError> {
+    seat_of(connection, account, scope, false).await
+}
+
+/// `holding_of` in a space, also when the space is archived: the seat as
+/// the archive kept it. For a comparison with what another account holds
+/// there (`may_run_agent`); it lets nobody act in an archived space.
+pub(crate) async fn holding_kept_of(
+    connection: &mut PgConnection,
+    account: Uuid,
+    space: Uuid,
+) -> Result<Option<Holding>, AppError> {
+    seat_of(connection, account, Scope::Space(space), true).await
+}
+
+async fn seat_of(
+    connection: &mut PgConnection,
+    account: Uuid,
+    scope: Scope,
+    kept: bool,
+) -> Result<Option<Holding>, AppError> {
     let kind = sqlx::query_scalar::<_, String>("SELECT kind FROM actors WHERE id = $1")
         .bind(account)
         .fetch_optional(&mut *connection)
@@ -214,7 +234,10 @@ pub async fn holding_of(
     if acting.account == Some(account) {
         caller.requested_by = acting.requested_by;
     }
-    holding::load_seat(connection, &caller, scope).await
+    match scope {
+        Scope::Space(space) if kept => holding::load_seat_kept(connection, &caller, space).await,
+        _ => holding::load_seat(connection, &caller, scope).await,
+    }
 }
 
 /// The workspaces a caller reaches: where they're an active member, or the

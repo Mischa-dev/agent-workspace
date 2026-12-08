@@ -183,7 +183,8 @@ pub struct Running<'a> {
 /// already holds its token.
 ///
 /// The agent's seats are read as stored, on or off, so bringing back a
-/// disabled agent is held to the same bound. An invalid `given` role is a
+/// disabled agent is held to the same bound; an archived home space is
+/// compared as the archive kept it, on both sides. An invalid `given` role is a
 /// validation error.
 pub async fn may_run_agent(
     connection: &mut PgConnection,
@@ -303,7 +304,10 @@ pub async fn may_run_agent(
             Err(AppError::NotFound(_)) => None,
             Err(error) => return Err(error),
         };
-    let manager_home = super::holding_of(connection, manager, Scope::Space(running.home))
+    // An archived home space is compared as the archive kept it, like the
+    // agent's own seat there: the agent goes on working in its other
+    // spaces, so its managers must still be able to rotate its token.
+    let manager_home = super::holding_kept_of(connection, manager, running.home)
         .await?
         .map(|held| held.permissions());
     Ok(agent_workspace_kernel::decide::may_run(

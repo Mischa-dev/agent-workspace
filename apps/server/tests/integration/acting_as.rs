@@ -965,6 +965,29 @@ async fn running_an_agent_takes_what_it_holds_in_its_workspace_and_home_space() 
     assert!(asked(None, Some(("member", None))).await.expect("the rule"));
     assert!(!asked(None, Some(("admin", None))).await.expect("the rule"));
 
+    // Its home space is archived: pike goes on working elsewhere, so grace
+    // can still take a new token for it. The two are compared as the
+    // archive kept them.
+    let archive = async |archived: bool| {
+        sqlx::query(
+            "UPDATE projects SET archived_at = CASE WHEN $2 THEN now() END, \
+                    archived_by_actor_id = CASE WHEN $2 THEN $3 END \
+             WHERE id = $1",
+        )
+        .bind(home)
+        .bind(archived)
+        .bind(world.owner.actor)
+        .execute(pool)
+        .await
+        .expect("archive pike's home space");
+    };
+    archive(true).await;
+    assert!(runs(None).await);
+    space_role(&world, home, pike, "admin").await;
+    assert!(!runs(None).await);
+    space_role(&world, home, pike, "member").await;
+    archive(false).await;
+
     // Someone who isn't in its home space runs nothing there.
     sqlx::query(
         "UPDATE project_memberships SET enabled = false WHERE project_id = $1 AND actor_id = $2",
