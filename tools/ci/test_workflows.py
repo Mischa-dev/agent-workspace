@@ -2,7 +2,7 @@
 
 On a public repository anyone's fork pull request starts its
 workflows. A job on a self-hosted runner would run that stranger's code on
-Mischa's laptop or the Red Hat host, so every job must name a GitHub-hosted
+one of the project's own machines, so every job must name a GitHub-hosted
 runner, and no workflow may run on pull_request_target (which hands fork code
 the repository's token and secrets).
 """
