@@ -94,31 +94,90 @@ async fn release(pool: &PgPool, holder: Uuid, token: i64) -> Result<(), sqlx::Er
     Ok(())
 }
 
-/// Waits until `holder` takes the lease, for at most `limit`.
-async fn wait_for(pool: &PgPool, holder: Uuid, limit: Duration) -> anyhow::Result<Waited> {
-    let started = Instant::now();
-    loop {
-        if !leases_exist(pool).await? {
-            return Ok(Waited::NoTable);
-        }
-        match take(pool, holder).await? {
-            Some(taken) if still_sure(taken.sent.elapsed(), TTL) => {
-                return Ok(Waited::Took(taken));
-            }
-            // Answered too late to count on: it may have run out on the
-            // way, and be someone else's by now. Ask again.
-            Some(_) => continue,
-            None => {}
-        }
-        if started.elapsed() >= limit {
-            anyhow::bail!(
-                "another server held {LEASE} for longer than {}s; exiting so this one is \
-                 started again",
-                limit.as_secs()
-            );
-        }
-        tokio::time::sleep(RENEW).await;
+/// What one try at the lease found.
+#[derive(Debug, PartialEq, Eq)]
+enum Try {
+    /// No `leases` table yet: nothing to take.
+    NoTable,
+    /// It took the lease, and the answer came in time to count on.
+    Took(Taken),
+    /// It took the lease, but the answer came too late to count on: it may
+    /// have run out on the way, and be someone else's by now.
+    Late,
+    /// Someone else holds it.
+    Held,
+}
+
+/// One try at the lease for `holder`.
+async fn try_once(pool: &PgPool, holder: Uuid) -> Result<Try, sqlx::Error> {
+    if !leases_exist(pool).await? {
+        return Ok(Try::NoTable);
     }
+    Ok(match take(pool, holder).await? {
+        Some(taken) if still_sure(taken.sent.elapsed(), TTL) => Try::Took(taken),
+        Some(_) => Try::Late,
+        None => Try::Held,
+    })
+}
+
+/// Tries `attempt` until it takes the lease, for at most `limit`, counted
+/// as one deadline over the whole wait, tries included: a try that never
+/// answers, or takes that keep answering too late to count on, still end
+/// the wait on time.
+async fn wait_with<F, Fut>(limit: Duration, mut attempt: F) -> anyhow::Result<Waited>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<Try, sqlx::Error>>,
+{
+    let deadline = Instant::now() + limit;
+    while Instant::now() < deadline {
+        match tokio::time::timeout_at(deadline, attempt()).await {
+            Ok(Ok(Try::NoTable)) => return Ok(Waited::NoTable),
+            Ok(Ok(Try::Took(taken))) => return Ok(Waited::Took(taken)),
+            Ok(Err(error)) => return Err(error.into()),
+            // Taken, but too late to count on: ask again straight away
+            // (it renews this holder's row), if there's time left.
+            Ok(Ok(Try::Late)) => {}
+            Ok(Ok(Try::Held)) => {
+                tokio::time::sleep_until(deadline.min(Instant::now() + RENEW)).await;
+            }
+            Err(_) => break,
+        }
+    }
+    anyhow::bail!(
+        "could not take {LEASE} within {}s; exiting so this server is started again",
+        limit.as_secs()
+    );
+}
+
+/// Ends any hold `holder` has on the lease, whatever its token. Only for a
+/// waiter giving up: a late answer, or a take cut off by the deadline, may
+/// have left the lease in its name, and the other servers need not wait for
+/// that to run out.
+async fn let_go(pool: &PgPool, holder: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE leases SET expires_at = now() \
+         WHERE name = $1 AND holder_instance_id = $2 AND expires_at > now()",
+    )
+    .bind(LEASE)
+    .bind(holder)
+    .execute(crate::db::scoped(pool))
+    .await?;
+    Ok(())
+}
+
+/// Waits until `holder` takes the lease, for at most `limit`; giving up, it
+/// lets go of anything left in its name, for at most a round.
+async fn wait_for(pool: &PgPool, holder: Uuid, limit: Duration) -> anyhow::Result<Waited> {
+    let waited = wait_with(limit, || try_once(pool, holder)).await;
+    if waited.is_err() {
+        match tokio::time::timeout(RENEW, let_go(pool, holder)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(%error, "{LEASE} not let go; it runs out instead"),
+            Err(_) => tracing::warn!("{LEASE} not let go in time; it runs out instead"),
+        }
+    }
+    waited
 }
 
 /// Runs `work` under the lease: waits for it (reporting "waiting" through
@@ -131,10 +190,12 @@ pub async fn under_lease<T>(
     work: impl Future<Output = anyhow::Result<T>>,
 ) -> anyhow::Result<T> {
     let holder = Uuid::now_v7();
-    let token = match tokio::time::timeout(RENEW, wait_for(pool, holder, Duration::ZERO)).await {
-        Ok(Ok(waited)) => waited,
+    // One quick look first; the wait's own limit starts after it.
+    let token = match tokio::time::timeout(RENEW, try_once(pool, holder)).await {
+        Ok(Ok(Try::NoTable)) => Waited::NoTable,
+        Ok(Ok(Try::Took(taken))) => Waited::Took(taken),
         // Held elsewhere (or slow to answer): say so, then wait in earnest.
-        Ok(Err(_)) | Err(_) => {
+        Ok(Ok(Try::Late | Try::Held) | Err(_)) | Err(_) => {
             waiting();
             wait_for(pool, holder, limit).await?
         }
@@ -216,6 +277,82 @@ mod tests {
         let sure_for = agent_workspace_kernel::cluster::sure_for(super::TTL);
         assert_eq!(sure_for, Duration::from_secs(40));
         assert!(super::RENEW * 2 * 4 <= sure_for);
+    }
+
+    /// A wait on a paused clock: `attempt` answers `answer` after `delay`
+    /// (or never), and the wait gets `limit`. None if the wait was still
+    /// going an hour later.
+    async fn wait(
+        limit: Duration,
+        delay: Option<Duration>,
+        answer: fn() -> super::Try,
+    ) -> Option<(anyhow::Result<super::Waited>, Duration)> {
+        let started = tokio::time::Instant::now();
+        let waited = tokio::time::timeout(
+            Duration::from_secs(3600),
+            super::wait_with(limit, || async move {
+                match delay {
+                    Some(delay) => tokio::time::sleep(delay).await,
+                    None => std::future::pending::<()>().await,
+                }
+                Ok(answer())
+            }),
+        )
+        .await
+        .ok()?;
+        Some((waited, started.elapsed()))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn takes_that_keep_answering_late_still_end_the_wait_at_its_limit() {
+        // Every take succeeds, but answers after the lease is no longer
+        // sure (two thirds of it): the server must still give up on time.
+        let limit = Duration::from_secs(60);
+        let (waited, took) = wait(limit, Some(Duration::from_secs(45)), || super::Try::Late)
+            .await
+            .expect("the wait ends instead of going on forever");
+        assert!(waited.is_err(), "it gives up so it is started again");
+        assert!(took <= limit, "within its limit, not {took:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_that_never_comes_still_ends_the_wait_at_its_limit() {
+        let limit = Duration::from_secs(60);
+        let (waited, took) = wait(limit, None, || super::Try::Held)
+            .await
+            .expect("the wait ends instead of going on forever");
+        assert!(waited.is_err(), "it gives up so it is started again");
+        assert!(took <= limit, "within its limit, not {took:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lease_held_elsewhere_ends_the_wait_at_its_limit() {
+        let limit = Duration::from_secs(60);
+        let (waited, took) = wait(limit, Some(Duration::from_millis(10)), || super::Try::Held)
+            .await
+            .expect("the wait ends");
+        assert!(waited.is_err());
+        assert!(took <= limit, "within its limit, not {took:?}");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lease_taken_in_time_ends_the_wait() {
+        let (waited, _) = wait(
+            Duration::from_secs(60),
+            Some(Duration::from_secs(1)),
+            || {
+                super::Try::Took(super::Taken {
+                    token: 7,
+                    sent: tokio::time::Instant::now(),
+                })
+            },
+        )
+        .await
+        .expect("the wait ends");
+        assert!(matches!(
+            waited,
+            Ok(super::Waited::Took(super::Taken { token: 7, .. }))
+        ));
     }
 
     #[test]
