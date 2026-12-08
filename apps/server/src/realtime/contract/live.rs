@@ -19,9 +19,8 @@ use std::{
 };
 
 use axum::{
-    body::Bytes,
     extract::{
-        DefaultBodyLimit, State,
+        State,
         ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade},
     },
     http::{HeaderMap, StatusCode},
@@ -58,9 +57,11 @@ const MAX_CLIENT_FRAME_BYTES: usize = super::ticket::MAX_TICKET_BYTES + 1024;
 const PUBLISH_MAX_AGE_SECONDS: i64 = 60;
 /// The header a publish's signature comes in.
 pub const SIGNATURE_HEADER: &str = "x-live-signature";
-/// The largest publish body taken. The publisher keeps its bodies far
-/// below it (`publish::PUBLISH_BYTES`) unless one event is larger by
-/// itself: a frame kept to a great many accounts lists each of them.
+/// The largest publish body taken, by a live side fed from outside, of a
+/// request that carries a signature (`publish` reads no body otherwise).
+/// The publisher keeps its bodies far below it (`publish::PUBLISH_BYTES`)
+/// unless one event is larger by itself: a frame kept to a great many
+/// accounts lists each of them.
 pub const MAX_PUBLISH_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 /// One published item: a frame for some audiences, or a control message.
@@ -317,10 +318,7 @@ impl LiveRouter {
 pub fn router() -> axum::Router<AppState> {
     axum::Router::new()
         .route("/live/v1/socket", axum::routing::get(socket))
-        .route(
-            "/live/v1/publish",
-            axum::routing::post(publish).layer(DefaultBodyLimit::max(MAX_PUBLISH_BODY_BYTES)),
-        )
+        .route("/live/v1/publish", axum::routing::post(publish))
 }
 
 /// `GET /live/v1/socket`: a connection that says `hello` with its ticket.
@@ -659,18 +657,27 @@ async fn serve(
 
 /// `POST /live/v1/publish`: frames from an outside publisher, signed with
 /// the ticket key. Refused unless this instance's frames come from one.
-pub async fn publish(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+pub async fn publish(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: axum::body::Body,
+) -> Response {
     let router = state.realtime.contract();
     if !router.external() {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let signed = headers
+    let Some(signature) = headers
         .get(SIGNATURE_HEADER)
         .and_then(|value| value.to_str().ok())
-        .is_some_and(|signature| {
-            ticket::verify_body(signature, &body, &KeyringKeys(&state.config))
-        });
-    if !signed {
+    else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    // Read only now, and with this route's own limit: nothing is held for
+    // an instance that takes no publishes or a request with no signature.
+    let Ok(body) = axum::body::to_bytes(body, MAX_PUBLISH_BODY_BYTES).await else {
+        return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    };
+    if !ticket::verify_body(signature, &body, &KeyringKeys(&state.config)) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let Ok(body) = serde_json::from_slice::<PublishBody>(&body) else {

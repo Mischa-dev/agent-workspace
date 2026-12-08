@@ -301,8 +301,9 @@ without a gap. It cuts what it read into bodies of at most 128 KiB of
 items, in order, and moves the cursor after each one the live service
 took; an event's items stay in one body, so a body is larger only when
 one event is (a frame for a great many accounts). The live side takes a
-body of up to 4 MiB, and the publisher leaves out an item that would not
-fit in one. Each `api` process sends the
+body of up to 4 MiB, reading it only when the request carries a
+signature, and the publisher leaves out an item that would not fit in
+one. Each `api` process sends the
 ephemeral frames it makes. Set
 `AGENT_WORKSPACE_LIVE_URL` on every process to the live service's address.
 A `live` process of this server then takes its frames only from publishes.
