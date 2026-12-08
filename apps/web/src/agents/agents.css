@@ -20,7 +20,8 @@
 
 /* Sidebar rows */
 
-.aw-sideagent {
+/* Two lines only while there is something to say: an idle agent is a plain row. */
+.aw-sideagent.is-busy {
   min-height: 44px;
 }
 

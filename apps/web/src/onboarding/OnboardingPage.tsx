@@ -85,7 +85,7 @@ function Path({ onboarding }: { onboarding: Onboarding }) {
       >
         {onboarding.complete
           ? 'Everything’s in place. Start agents from any task’s page.'
-          : `From a name to your first run. ${progressText(onboarding)}.`}
+          : `${progressText(onboarding)}.`}
       </PageHeader>
       <div className="aw-onboarding__layout">
         <nav aria-label="Setup steps" className="aw-onboarding__steps">

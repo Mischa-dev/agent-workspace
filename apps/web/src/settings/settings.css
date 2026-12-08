@@ -474,6 +474,12 @@
   border-radius: var(--radius-sm);
 }
 
+/* A server check that passed: a quiet tick where a problem has a chip. */
+.aw-servercheck__ok {
+  display: inline-flex;
+  color: var(--content-fg-muted);
+}
+
 .aw-secret-key {
   font: var(--t-code);
   font-weight: var(--weight-medium);

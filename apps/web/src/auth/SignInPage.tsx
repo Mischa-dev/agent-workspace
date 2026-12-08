@@ -83,8 +83,15 @@ export function SignInPage() {
     setBusy(way)
     setError(null)
     try {
+      // An app's connect screen can be too long for the server's cookie, so
+      // the sign-in carries it (AWD-248).
+      const back = returnTo.startsWith('/oauth/authorize?') ? { returnTo } : {}
       await startWorkOs(
-        way === 'signup' ? { username: loginName.trim() } : way === 'google' ? { provider: 'GoogleOAuth' } : {},
+        way === 'signup'
+          ? { username: loginName.trim(), ...back }
+          : way === 'google'
+            ? { provider: 'GoogleOAuth', ...back }
+            : back,
       )
     } catch {
       setError(way === 'google' ? 'Google sign-in didn’t open. Try again.' : 'Single sign-on didn’t open. Try again.')
@@ -224,7 +231,6 @@ export function SignInPage() {
           )}
         </>
       }
-      intro="Welcome back. Your conversations and agents are waiting."
       title="Sign in"
       titleId="sign-in-heading"
     >
