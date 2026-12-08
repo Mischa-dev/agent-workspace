@@ -38,7 +38,7 @@ describe('typed times', () => {
     expect(parsed?.length).toBe(text.length)
   })
 
-  it.each(['soon', '9', 'in 5 parsecs', '25:00', 'at 13pm', 'frisbee', '2026-02-30'])('refuses “%s”', (text) => {
+  it.each(['soon', '9', 'in 5 parsecs', '25:00', 'at 13pm', 'frisbee', '2026-02-30', '2026-13-02'])('refuses “%s”', (text) => {
     expect(parseLeadingWhen(text, now)).toBeNull()
   })
 
@@ -92,6 +92,8 @@ describe('/remind', () => {
 
   it('keeps a note with no time as one', () => {
     expect(parseReminder('me to buy milk', now)).toEqual({ note: 'buy milk', at: null })
+    // A date that doesn't exist takes its time with it: not 3pm today.
+    expect(parseReminder('send invoice on 2026-13-02 at 3pm', now).at).toBeNull()
   })
 })
 

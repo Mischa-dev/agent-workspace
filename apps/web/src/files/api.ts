@@ -1,6 +1,6 @@
 import { apiUrl, origins, readCsrfToken, requestJson } from '../api/client'
 import { ApiError } from '../api/errors'
-import { callOp, newRequestId, ranOrThrow } from '../api/ops'
+import { callOp, newRequestId } from '../api/ops'
 import { normalizeFile, normalizeFiles, type FileAttachment } from './model'
 
 export {
@@ -118,7 +118,7 @@ function fileRequest(id: string) {
 }
 
 export async function removeFile(id: string) {
-  ranOrThrow(await callOp('file_delete', { fileId: id }), 'Removing the file')
+  await callOp('file_delete', { fileId: id })
 }
 
 /** One file, if the session may see it. */

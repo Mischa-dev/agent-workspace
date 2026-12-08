@@ -2,8 +2,13 @@
 set -euo pipefail
 
 # Absolute, so the paths below still hold after the cd into the checkout.
-readonly checkout_root="$(realpath -e -- "${1:-/home/bot/deployments/agent-workspace}")"
-readonly commit_sha="$(git -C "${checkout_root}" rev-parse HEAD)"
+# Assigned on its own line: `readonly name="$(command)"` answers with
+# readonly's own success, so a checkout that isn't there would leave the
+# name empty and the deploy would go on from whatever directory it is in.
+checkout_root="$(realpath -e -- "${1:-/home/bot/deployments/agent-workspace}")"
+readonly checkout_root
+commit_sha="$(git -C "${checkout_root}" rev-parse HEAD)"
+readonly commit_sha
 readonly install_root="/opt/agent-workspace"
 readonly release_root="${install_root}/releases/${commit_sha}"
 readonly node_bin="${install_root}/toolchains/node-v24.22.1-linux-arm64/bin"

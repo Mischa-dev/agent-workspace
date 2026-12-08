@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import type { DocEntry } from '../api/generated/operations'
-import { callOp, invalidateOps, newRequestId, opQuery, ranOrThrow, useOp } from '../api/ops'
+import { callOp, invalidateOps, newRequestId, opQuery, useOp } from '../api/ops'
 import { Banner, Button, Checkbox, Dialog, ListSkeleton, SegmentedControl, SelectField, TextField, describeError, showToast } from '../ui'
 import { docKeys, folderChoices, type MadeKind } from './docsModel'
 
@@ -39,15 +39,15 @@ function FolderField({
 async function make(kind: MadeKind, projectId: string, name: string, requestId: string): Promise<string> {
   switch (kind) {
     case 'page':
-      return ranOrThrow(await callOp('page_create', { projectId, title: name, body: '' }, { requestId }), 'Making it').id
+      return (await callOp('page_create', { projectId, title: name, body: '' }, { requestId })).id
     case 'sheet':
-      return ranOrThrow(await callOp('sheet_create', { projectId, name }, { requestId }), 'Making it').id
+      return (await callOp('sheet_create', { projectId, name }, { requestId })).id
     case 'whiteboard':
-      return ranOrThrow(await callOp('whiteboard_create', { projectId, title: name }, { requestId }), 'Making it').whiteboard.id
+      return (await callOp('whiteboard_create', { projectId, title: name }, { requestId })).whiteboard.id
     case 'collection':
-      return ranOrThrow(await callOp('collection_create', { projectId, name, description: '', titleName: 'Name' }, { requestId }), 'Making it').collection.id
+      return (await callOp('collection_create', { projectId, name, description: '', titleName: 'Name' }, { requestId })).collection.id
     case 'dashboard':
-      return ranOrThrow(await callOp('dashboard_create', { spaceId: projectId, name, shared: true }, { requestId }), 'Making it').id
+      return (await callOp('dashboard_create', { spaceId: projectId, name, shared: true }, { requestId })).id
   }
 }
 
@@ -85,11 +85,11 @@ export function NewDocDialog({
     setBusy(true)
     try {
       if (kind === 'folder') {
-        const created = ranOrThrow(await callOp('doc_folder_create', { spaceId: projectId, title, ...(folder ? { parentFolderId: folder } : {}) }, { requestId: requestId.current }), 'Making it')
+        const created = await callOp('doc_folder_create', { spaceId: projectId, title, ...(folder ? { parentFolderId: folder } : {}) }, { requestId: requestId.current })
         made.current = created.id
       } else {
         made.current ??= await make(kind, projectId, title, requestId.current)
-        if (folder) ranOrThrow(await callOp('doc_move', { id: made.current, folderId: folder }), 'Putting it in the folder')
+        if (folder) await callOp('doc_move', { id: made.current, folderId: folder })
       }
       await invalidateOps(queryClient, ['doc_list'])
       onMade({ id: made.current, kind, folderId: folder || null })
@@ -141,7 +141,7 @@ export function RenameFolderDialog({ folder, onClose }: { folder: DocEntry; onCl
     if (!title.trim()) return setProblem('Give the folder a name.')
     setProblem(null)
     try {
-      ranOrThrow(await rename.mutateAsync({ folderId: folder.id, title: title.trim() }), 'Renaming it')
+      await rename.mutateAsync({ folderId: folder.id, title: title.trim() })
       onClose()
     } catch (error) {
       setProblem(describeError(error).message)
@@ -183,7 +183,7 @@ export function MoveDocDialog({ entries, entry, onClose }: { entries: readonly D
   const submit = async () => {
     setProblem(null)
     try {
-      ranOrThrow(await move.mutateAsync({ id: entry.id, folderId: folder || null }), 'Moving it')
+      await move.mutateAsync({ id: entry.id, folderId: folder || null })
       showToast({ tone: 'success', title: folder ? `Moved to ${choices.find((choice) => choice.id === folder)?.label ?? 'the folder'}` : 'Moved to the top of Docs' })
       onClose()
     } catch (error) {
@@ -257,7 +257,7 @@ export function DocAccessDialog({ entry, noun, onClose, projectId }: { entry: Do
     setProblem(null)
     try {
       const restricted = shownAudience === 'chosen'
-      ranOrThrow(await save.mutateAsync({ id: entry.id, restricted, people: restricted ? [...chosen] : [] }), 'Changing who can see it')
+      await save.mutateAsync({ id: entry.id, restricted, people: restricted ? [...chosen] : [] })
       showToast({ tone: 'success', title: restricted ? `Only the people you chose can see “${entry.title}”` : `“${entry.title}” is open again` })
       onClose()
     } catch (error) {

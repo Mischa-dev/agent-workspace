@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 
 import { requestJson } from '../api/client'
-import { callOp, ranOrThrow, type OpInput, type OpOutput } from '../api/ops'
+import { callOp, type OpInput, type OpOutput } from '../api/ops'
 import { normalizeField, normalizeReferences, normalizeValues, type DateBucket, type FieldClause, type FieldDefinition, type FieldReference, type FieldValue, type FieldValues } from '../fields/fieldModel'
 import type { ViewKind } from '../views/kinds'
 import { collectionKeys } from './keys'
@@ -370,13 +370,10 @@ export async function createCollection(
   input: { name: string; description: string; titleName: string; idempotencyKey: string; actsLikeTask?: boolean },
 ) {
   // One write, task mode with it: a review that holds it holds all of it.
-  const made = ranOrThrow(
-    await callOp(
-      'collection_create',
-      { projectId, name: input.name, description: input.description, titleName: input.titleName, ...(input.actsLikeTask ? { actsLikeTask: true } : {}) },
-      { requestId: input.idempotencyKey },
-    ),
-    'Making it',
+  const made = await callOp(
+    'collection_create',
+    { projectId, name: input.name, description: input.description, titleName: input.titleName, ...(input.actsLikeTask ? { actsLikeTask: true } : {}) },
+    { requestId: input.idempotencyKey },
   )
   return getCollection(projectId, made.collection.id)
 }
@@ -400,19 +397,16 @@ export async function updateCollection(
   },
 ) {
   const { expectedVersion, workflow, ...change } = input
-  ranOrThrow(
-    await callOp(
-      'collection_update',
-      {
-        projectId,
-        collection: collectionId,
-        ...change,
-        // [] uses all the space's statuses; "" starts new tasks in its default.
-        ...(workflow ? { taskStatuses: workflow.statuses, startStatus: workflow.startStatusId ?? '' } : {}),
-      },
-      { expectedVersion },
-    ),
-    'The change',
+  await callOp(
+    'collection_update',
+    {
+      projectId,
+      collection: collectionId,
+      ...change,
+      // [] uses all the space's statuses; "" starts new tasks in its default.
+      ...(workflow ? { taskStatuses: workflow.statuses, startStatus: workflow.startStatusId ?? '' } : {}),
+    },
+    { expectedVersion },
   )
   return getCollection(projectId, collectionId)
 }

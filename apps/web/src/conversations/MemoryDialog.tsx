@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { callOp, heldForReview } from '../api/ops'
+import { callOp, HeldForReview } from '../api/ops'
 import { toastError } from '../app/mutations'
 import { Banner, Button, Dialog, ErrorState, TextArea, formatRelative } from '../ui'
 
@@ -38,16 +38,15 @@ export function MemoryDialog({
   const save = () => {
     setSaving(true)
     void callOp('memory_page_set', { conversation: conversationId, body, expectedVersion: page?.version ?? 0 })
-      .then(async (saved) => {
-        if (heldForReview(saved)) {
-          setHeld(true)
-          return
-        }
+      .then(async () => {
         setHeld(false)
         await queryClient.invalidateQueries({ queryKey: key })
         onClose()
       })
-      .catch((reason: unknown) => toastError('Memory wasn’t saved', reason))
+      .catch((reason: unknown) => {
+        if (reason instanceof HeldForReview) setHeld(true)
+        else toastError('Memory wasn’t saved', reason)
+      })
       .finally(() => setSaving(false))
   }
 

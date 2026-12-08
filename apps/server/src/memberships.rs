@@ -154,8 +154,8 @@ async fn list_members(
                     // The space's own owners and admins only restrict:
                     // roles holding nothing the member's doesn't.
                     held.as_ref().is_none_or(|(held_role, held_id)| {
-                        let current = grantable_role_permissions(&grantable, held_role, *held_id);
-                        current.is_some_and(|current| role.permissions.is_subset_of(current))
+                        let current = grantable_role_reach(&grantable, held_role, *held_id);
+                        current.is_some_and(|current| role.reach.within(current))
                     })
                 })
                 .map(|role| role.value.clone())
@@ -171,7 +171,7 @@ async fn list_members(
 #[derive(Clone, Debug)]
 struct GrantableRole {
     value: String,
-    permissions: crate::policy::PermissionSet,
+    reach: RoleReach,
     /// Every role of the workspace is listed, so a member's own is found
     /// even when the caller couldn't give it.
     grantable: bool,
@@ -179,16 +179,16 @@ struct GrantableRole {
 
 /// What the member's current role holds in a project, from the roles
 /// `grantable_roles` read.
-fn grantable_role_permissions(
-    roles: &[GrantableRole],
+fn grantable_role_reach<'a>(
+    roles: &'a [GrantableRole],
     role: &str,
     role_id: Option<Uuid>,
-) -> Option<crate::policy::PermissionSet> {
+) -> Option<&'a RoleReach> {
     let value = role_id.map_or_else(|| role.to_owned(), |id| id.to_string());
     roles
         .iter()
         .find(|entry| entry.value == value)
-        .map(|entry| entry.permissions)
+        .map(|entry| &entry.reach)
 }
 
 /// W1.37: every role of the workspace but Owner, with whether the caller
@@ -200,10 +200,23 @@ async fn grantable_roles(
     project_id: Uuid,
 ) -> Result<Vec<GrantableRole>, AppError> {
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-    let roles = sqlx::query_as::<_, (Uuid, Uuid, String, bool, Option<Vec<String>>)>(
+    let roles = sqlx::query_as::<
+        _,
+        (
+            Uuid,
+            Uuid,
+            String,
+            bool,
+            Option<Vec<String>>,
+            Option<Vec<String>>,
+            Vec<String>,
+            bool,
+        ),
+    >(
         r#"
         SELECT project.organization_id, role.id, role.base_role, role.built_in,
-               workspace_role_permissions(role.id)
+               workspace_role_permissions(role.id), role.agent_limit, role.modules_off,
+               role.act_within_requester
         FROM projects project
         JOIN workspace_roles role ON role.organization_id = project.organization_id
         WHERE project.id = $1
@@ -233,17 +246,22 @@ async fn grantable_roles(
         .into_iter()
         // Owner is never given here, nor a custom role on it.
         .filter(|(_, _, base_role, ..)| settable_role(base_role))
-        .filter_map(|(_, id, base_role, built_in, permissions)| {
-            let custom = (!built_in).then_some(permissions.unwrap_or_default());
-            let grant = RoleGrant::stored(&base_role, custom.as_deref()).ok()?;
-            let in_project = crate::roles::project_checked(grant.permissions());
-            Some(GrantableRole {
-                grantable: grant.permissions().is_subset_of(standing)
-                    && in_project.is_subset_of(held),
-                permissions: in_project,
-                value: if built_in { base_role } else { id.to_string() },
-            })
-        })
+        .filter_map(
+            |(_, id, base_role, built_in, permissions, app_limit, modules_off, within)| {
+                let custom = (!built_in).then(|| permissions.clone().unwrap_or_default());
+                let grant = RoleGrant::stored(&base_role, custom.as_deref()).ok()?;
+                let in_project = crate::roles::project_checked(grant.permissions());
+                let reach =
+                    RoleReach::stored(&base_role, (permissions, app_limit, modules_off, within))
+                        .ok()?;
+                Some(GrantableRole {
+                    grantable: grant.permissions().is_subset_of(standing)
+                        && in_project.is_subset_of(held),
+                    reach,
+                    value: if built_in { base_role } else { id.to_string() },
+                })
+            },
+        )
         .collect())
 }
 
@@ -309,6 +327,7 @@ pub(crate) async fn change_member(
         if (next_role != target.role || next_role_id != target.role_id)
             && !role_within(
                 transaction,
+                target.organization_id,
                 (next_role, next_role_id),
                 (&target.role, target.role_id),
             )
@@ -744,32 +763,92 @@ fn authorize_target(
     }
 }
 
-/// The permissions a project role (a built-in one, or the custom role
-/// `role_id`) holds where a project checks them.
-async fn role_permissions(
-    connection: &mut PgConnection,
-    role: &str,
-    role_id: Option<Uuid>,
-) -> Result<crate::policy::PermissionSet, AppError> {
-    let custom =
-        sqlx::query_scalar::<_, Option<Vec<String>>>("SELECT workspace_role_permissions($1)")
-            .bind(role_id)
-            .fetch_one(&mut *connection)
-            .await?;
-    let grant = RoleGrant::stored(role, custom.as_deref())?;
-    Ok(crate::roles::project_checked(grant.permissions()))
+/// What a project role lets its holder do where a project checks it, and
+/// what it holds back.
+#[derive(Clone, Debug)]
+struct RoleReach {
+    permissions: crate::policy::PermissionSet,
+    /// What apps acting for its holder may do; everything when unset.
+    app_limit: crate::policy::PermissionSet,
+    modules_off: Vec<String>,
+    within_requester: bool,
 }
 
-/// Whether the role `next` holds nothing in a project that `current`
-/// doesn't: a restriction, not a grant.
+/// A role's row as the workspace keeps it: its permissions
+/// (`workspace_role_permissions`), its limit on apps, the modules it turns
+/// off, and whether its agents are held to who asked.
+type StoredRole = (Option<Vec<String>>, Option<Vec<String>>, Vec<String>, bool);
+
+impl RoleReach {
+    /// A built-in role is read from its row too: a workspace may have
+    /// edited it, and its stored permissions are what its holders have,
+    /// not the defaults.
+    fn stored(
+        role: &str,
+        (permissions, app_limit, modules_off, within_requester): StoredRole,
+    ) -> Result<Self, AppError> {
+        let grant = RoleGrant::stored(role, permissions.as_deref())?;
+        Ok(Self {
+            permissions: crate::roles::project_checked(grant.permissions()),
+            app_limit: app_limit.map_or_else(crate::policy::PermissionSet::all, |keys| {
+                crate::policy::PermissionSet::from_keys(&keys).implied_writes()
+            }),
+            modules_off,
+            within_requester,
+        })
+    }
+
+    /// Whether this role only restricts someone holding `current` in a
+    /// project: the kernel's rule (`roles::Reach::restricts`).
+    fn within(&self, current: &Self) -> bool {
+        self.reach().restricts(&current.reach())
+    }
+
+    fn reach(&self) -> crate::policy::Reach<'_> {
+        crate::policy::Reach {
+            permissions: self.permissions,
+            app_limit: self.app_limit,
+            modules_off: &self.modules_off,
+            within_requester: self.within_requester,
+        }
+    }
+}
+
+/// Reads a project role (a built-in one, or the custom role `role_id`) as
+/// the workspace keeps it.
+async fn role_reach(
+    connection: &mut PgConnection,
+    organization_id: Uuid,
+    role: &str,
+    role_id: Option<Uuid>,
+) -> Result<RoleReach, AppError> {
+    let stored = sqlx::query_as::<_, StoredRole>(
+        "SELECT workspace_role_permissions(held.id), held.agent_limit, held.modules_off, \
+                held.act_within_requester \
+         FROM workspace_roles held \
+         WHERE held.organization_id = $1 \
+           AND CASE WHEN $2::uuid IS NULL THEN held.built_in AND held.key = $3 \
+                    ELSE held.id = $2 END",
+    )
+    .bind(organization_id)
+    .bind(role_id)
+    .bind(role)
+    .fetch_optional(&mut *connection)
+    .await?;
+    RoleReach::stored(role, stored.unwrap_or((None, None, Vec::new(), false)))
+}
+
+/// Whether the role `next` is a restriction of `current` in a project
+/// (`RoleReach::within`).
 async fn role_within(
     connection: &mut PgConnection,
+    organization_id: Uuid,
     next: (&str, Option<Uuid>),
     current: (&str, Option<Uuid>),
 ) -> Result<bool, AppError> {
-    let next = role_permissions(connection, next.0, next.1).await?;
-    let current = role_permissions(connection, current.0, current.1).await?;
-    Ok(next.is_subset_of(current))
+    let next = role_reach(connection, organization_id, next.0, next.1).await?;
+    let current = role_reach(connection, organization_id, current.0, current.1).await?;
+    Ok(next.within(&current))
 }
 
 fn member_view(
