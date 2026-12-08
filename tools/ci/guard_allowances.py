@@ -4,7 +4,7 @@
     tools/ci/guard_allowances.py <base-sha> <head-sha>
     tools/ci/guard_allowances.py <base-sha> WORKTREE
 
-A guard test (AGENTS.md, "Rules while the foundations are rebuilt") counts
+A guard test (AGENTS.md, "The rules") counts
 today's offenders and holds the tree to an allowance kept in a file beside
 it. The test alone can't tell an allowance that was raised from one that was
 always there: whoever adds an offender can add one to the number in the same

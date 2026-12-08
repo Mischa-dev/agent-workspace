@@ -28,8 +28,8 @@ doesn't happen to stand in the gap. Three things hold the rules still.
 
 ## Changing a rule on purpose
 
-1. Write the migration (the `add-migration` skill). Don't replace a
-   function you don't own (AGENTS.md, rule 7).
+1. Write the migration (the `add-migration` skill). Replace only the
+   function you mean to change (AGENTS.md, rule 7).
 2. Change `crates/kernel/src/visibility.rs` to say the same thing, with a
    test in `visibility/tests.rs` for the new clause, then
    `cargo test -p agent-workspace-kernel visibility` and

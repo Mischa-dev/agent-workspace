@@ -22,8 +22,7 @@ work is still a command in `apps/server/src/mcp/` (`tasks.rs`, `talk.rs`,
 counts them, and the count only goes down); when you rewrite one, move its
 body into its module as a plain `impl Operation`.
 
-Before you start, read "Rules while the foundations are rebuilt" in
-`AGENTS.md`: a tool that creates something takes a `clientRequestId` (rule
+Before you start, read "The rules" in `AGENTS.md`: a tool that creates something takes a `clientRequestId` (rule
 9), and its permission comes from the policy, never a role name or the
 caller's kind of account (rules 1 and 2).
 

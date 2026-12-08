@@ -2,8 +2,8 @@
  * Web structure guards (P0 plan 3.8): rules counted over `src/`, with
  * allowances in `structure.allowances.json` saying where today's offenders
  * are. A rule fails when the app as a whole has more than its allowances add
- * up to; moving code between files needs no change here. AGENTS.md, "Rules
- * while the foundations are rebuilt", says what to do instead.
+ * up to; moving code between files needs no change here. AGENTS.md, "The
+ * rules", says what to do instead.
  */
 import { describe, expect, it } from "vitest";
 
@@ -131,7 +131,7 @@ function scan(
       .join(", ");
     over.push(
       `${rule.id}: ${foundTotal} found, ${allowedTotal} allowed (${where}): ${rule.what} ` +
-        '(AGENTS.md, "Rules while the foundations are rebuilt")',
+        '(AGENTS.md, "The rules")',
     );
   } else if (foundTotal < allowedTotal)
     lower.push(`${rule.id}: ${foundTotal} found, ${allowedTotal} allowed; the allowance can come down`);

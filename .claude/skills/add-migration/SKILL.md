@@ -12,8 +12,10 @@ YYYYMMDDhhmmss_what_it_does.sql`. The numbered ones stop at 0054, and
 `apps/server/tests/integration/migrations_guard.rs` refuses new numbered ones
 and duplicate timestamps. Several branches add migrations at once, so:
 
-- Use the range your workstream was given (the brief or the roadmap says), or
-  the current UTC time if none was.
+- Use the current UTC time, with a minute and second nobody else would pick
+  (never a round hour or half hour). After merging `main`,
+  `ls apps/server/migrations | cut -d_ -f1 | sort | uniq -d` lists clashes;
+  rename your own.
 - A migration that's on `main` can't change (CI refuses the pull request with
   the fix); add another one.
 - A migration must apply on top of any other branch's migration, in either
