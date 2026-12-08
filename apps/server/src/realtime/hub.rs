@@ -162,9 +162,16 @@ pub(super) async fn subscription_for(
     account: Uuid,
 ) -> Result<SubscriptionSet, AppError> {
     subscriptions::compute(&state.pool, account, |role, space| {
-        realtime_policy_allows(account, role, true, space).unwrap_or(false)
+        hears_space(account, role, space)
     })
     .await
+}
+
+/// Whether an enabled membership with `role` lets `account` hear `space`:
+/// the rule a ticket's spaces are worked out by, and the one a frame kept
+/// to a few accounts is held to as well (`realtime::kept`).
+pub(super) fn hears_space(account: Uuid, role: &str, space: Uuid) -> bool {
+    realtime_policy_allows(account, role, true, space).unwrap_or(false)
 }
 
 /// Events one resume batch reads.

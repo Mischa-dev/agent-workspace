@@ -58,10 +58,17 @@ fn named(batch: &[LoggedEvent]) -> Vec<(&LoggedEvent, Uuid)> {
         .collect()
 }
 
+/// One answer row of `of_batch`: a restricted event, and one member who
+/// may open its thing (none for an event nobody may open), with the role
+/// they hold in the event's space (none for a thing in no space).
+type Member = (Uuid, Option<Uuid>, Option<String>);
+
 /// Who each restricted event in `batch` is kept to: the members of its
 /// space (of its workspace, for a thing in none) who may open its thing
-/// now. One query for the batch, and none when no event names a thing.
-/// Read as the system: it weighs every member's grants.
+/// now and whose connections hear that space, by the rule their tickets
+/// are cut by (`hub::hears_space`). One query for the batch, and none when
+/// no event names a thing. Read as the system: it weighs every member's
+/// grants.
 pub(crate) async fn of_batch(
     connection: &mut PgConnection,
     batch: &[LoggedEvent],
@@ -80,29 +87,29 @@ pub(crate) async fn of_batch(
         .map(|(event, _)| event.space_id)
         .collect::<Vec<_>>();
     let things = named.iter().map(|(_, thing)| *thing).collect::<Vec<_>>();
-    let rows = sqlx::query_as::<_, (Uuid, Vec<Uuid>)>(&format!(
+    let rows = sqlx::query_as::<_, Member>(&format!(
         r#"
-        SELECT ev.id,
-               ARRAY(
-                   SELECT member.actor_id
-                   FROM project_memberships member
-                   JOIN projects space ON space.id = member.project_id
-                   JOIN organization_memberships workspace_member
-                     ON workspace_member.organization_id = space.organization_id
-                    AND workspace_member.actor_id = member.actor_id
-                    AND workspace_member.enabled
-                   WHERE member.project_id = ev.space_id AND member.enabled
-                     AND space.archived_at IS NULL
-                     AND delivery_thing_visible(ev.thing, member.actor_id)
-                   UNION
-                   SELECT member.actor_id
-                   FROM organization_memberships member
-                   WHERE ev.space_id IS NULL
-                     AND member.organization_id = ev.workspace_id AND member.enabled
-                     AND delivery_thing_visible(ev.thing, member.actor_id)
-               )
+        SELECT ev.id, member.actor_id, member.role
         FROM unnest($1::uuid[], $2::uuid[], $3::uuid[], $4::uuid[])
              AS ev(id, workspace_id, space_id, thing)
+        LEFT JOIN LATERAL (
+            SELECT member.actor_id, member.role
+            FROM project_memberships member
+            JOIN projects space ON space.id = member.project_id
+            JOIN organization_memberships workspace_member
+              ON workspace_member.organization_id = space.organization_id
+             AND workspace_member.actor_id = member.actor_id
+             AND workspace_member.enabled
+            WHERE member.project_id = ev.space_id AND member.enabled
+              AND space.archived_at IS NULL
+              AND delivery_thing_visible(ev.thing, member.actor_id)
+            UNION ALL
+            SELECT member.actor_id, NULL
+            FROM organization_memberships member
+            WHERE ev.space_id IS NULL
+              AND member.organization_id = ev.workspace_id AND member.enabled
+              AND delivery_thing_visible(ev.thing, member.actor_id)
+        ) member ON true
         WHERE {RESTRICTED}
         "#
     ))
@@ -112,10 +119,38 @@ pub(crate) async fn of_batch(
     .bind(things)
     .fetch_all(&mut *connection)
     .await?;
-    Ok(rows
-        .into_iter()
+    let space_of = named
+        .iter()
+        .map(|(event, _)| (event.id, event.space_id))
+        .collect::<HashMap<_, _>>();
+    Ok(kept_to(rows, |event, account, role| {
+        space_of
+            .get(&event)
+            .copied()
+            .flatten()
+            .is_some_and(|space| super::hub::hears_space(account, role, space))
+    }))
+}
+
+/// The answer rows as who each event is kept to. A member with a role is
+/// one of a space, kept when `hears` says their connections hear it; one
+/// without is a workspace's member, whose connections hear the workspace.
+/// An event with no one left is kept to nobody, not let out to everyone.
+fn kept_to(rows: Vec<Member>, hears: impl Fn(Uuid, Uuid, &str) -> bool) -> Kept {
+    let mut kept: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    for (event, account, role) in rows {
+        let accounts = kept.entry(event).or_default();
+        if let Some(account) = account
+            && role
+                .as_deref()
+                .is_none_or(|role| hears(event, account, role))
+        {
+            accounts.push(account);
+        }
+    }
+    kept.into_iter()
         .map(|(event, accounts)| (event, Arc::from(accounts)))
-        .collect())
+        .collect()
 }
 
 /// The events of `batch` whose thing is restricted and kept from
@@ -204,5 +239,29 @@ mod tests {
         let mut nothing = named.clone();
         nothing.thing_id = None;
         assert_eq!(named_thing(&nothing), None);
+    }
+
+    /// A member whose connections don't hear the space (a worker's
+    /// membership acts only through its run) is not sent a kept frame by
+    /// their account either, and an event nobody is left for stays kept.
+    #[test]
+    fn a_kept_frame_goes_only_to_members_whose_connections_hear_the_space() {
+        let (page, sheet, board) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let (mara, worker, lena) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let space = Uuid::now_v7();
+        let kept = kept_to(
+            vec![
+                (page, Some(mara), Some("member".to_owned())),
+                (page, Some(worker), Some("worker".to_owned())),
+                (sheet, Some(worker), Some("worker".to_owned())),
+                (sheet, None, None),
+                // A workspace's board, in no space.
+                (board, Some(lena), None),
+            ],
+            |_, account, role| crate::realtime::hub::hears_space(account, role, space),
+        );
+        assert_eq!(kept[&page].as_ref(), [mara]);
+        assert!(kept[&sheet].is_empty());
+        assert_eq!(kept[&board].as_ref(), [lena]);
     }
 }
