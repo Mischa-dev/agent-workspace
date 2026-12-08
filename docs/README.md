@@ -10,6 +10,8 @@
   performance, the threat model for outside agents, and
   [the cryptography inventory](operations/cryptography.md) (what is
   post-quantum, and what isn't yet).
+- [`operations/releasing.md`](operations/releasing.md): cutting a release
+  (the tag, the image, the notes, the update feed).
 - [`self-hosted-red-hat.md`](self-hosted-red-hat.md): the runbook for the
   project's own private host (an example of a hardened single host).
 

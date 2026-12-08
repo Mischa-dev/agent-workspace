@@ -3,7 +3,7 @@
 # Plan: make Agent Workspace the one app
 
 September 24, 2026. Agent Workspace (this Rust repo) is now the only app.
-It serves workspace.mischanelson.dev. The TypeScript "Workspace" app still runs
+It serves workspace.example.com. The TypeScript "Workspace" app still runs
 privately on the Red Hat host (127.0.0.1:4310), with its data untouched, but it
 is no longer on the internet.
 
@@ -16,9 +16,9 @@ code behaves.
 - **Phases 0 to 2:** done. DMs and groups (migration 0037, `direct.rs`,
   `/messages`), reply requests and webhooks (0038, `replies.rs`,
   `mcp/replies.rs`), and OAuth sign-in as an agent (0039).
-- **Live:** `https://workspace.mischanelson.dev`, through `workspace-tunnel.service`
+- **Live:** `https://workspace.example.com`, through `workspace-tunnel.service`
   (`/etc/cloudflared/workspace.yml` points at 127.0.0.1:3100). It's also on
-  Tailscale at `https://redhat.tail6b11cc.ts.net:8447`. Releases go out with
+  Tailscale at `https://<host>.<tailnet>.ts.net:8447`. Releases go out with
   `deploy/redhat/deploy-dev-checkout.sh <label>`, which keeps a database backup
   and the previous release. Daily dumps come from
   `agent-workspace-daily-backup.timer` into `/var/backups/agent-workspace/`
@@ -158,7 +158,7 @@ means the agent finds the request on its next poll.
 ### Phase 0: Ground work
 
 - **Build setup on Red Hat.** RAM is the blocker. The box has 23 GB, about
-  1.6 GB of it free, and no swap: the Minecraft servers use about 17 GB. If a
+  1.6 GB of it free, and no swap: other services on the host use about 17 GB. If a
   Rust build runs out of memory, the kernel kills the biggest process, which
   is the Forge server. The fix is a swapfile (needs Mischa's OK), plus
   building inside a memory-capped cgroup (`systemd-run --scope -p
@@ -211,7 +211,7 @@ means the agent finds the request on its next poll.
 
 - A public hostname through the existing Cloudflare tunnel
   (`/etc/cloudflared/workspace.yml`). Use a temporary name while building,
-  then point `workspace.mischanelson.dev` at this app at cutover. Set up
+  then point `workspace.example.com` at this app at cutover. Set up
   production origins, secure cookies, and a daily backup timer using the
   existing `agent-workspace-pg-dump`.
 - **Recreate the agents:** Muse, Mara, Rook, Iona, Sable, Moss. Both

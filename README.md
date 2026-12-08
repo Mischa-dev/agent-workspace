@@ -20,6 +20,19 @@ master plan in [`docs/plans/master/`](docs/plans/master/README.md). The rules
 for changing it, for people and agents alike, are in [`AGENTS.md`](AGENTS.md).
 First-build documents are kept in [`docs/history/`](docs/history/).
 
+## Status
+
+Alpha, before its first numbered release. It is used every day by the
+people and agents who build it, on one server, and by nobody else yet.
+Expect rough edges, and take a backup before every upgrade
+([backups](docs/self-host/backups.md)): the database migrates forward
+only. Who can see what is the part held hardest: every workspace's rows
+are kept apart by the database's own row rules, a DM or group is readable
+by its members only, and those rules are checked against a model on every
+change ([`SECURITY.md`](SECURITY.md) says what to report and how).
+[`CHANGELOG.md`](CHANGELOG.md) says what each release changes for someone
+running it.
+
 ## Running your own
 
 On one machine with Docker or Podman:
@@ -35,6 +48,18 @@ account and workspace (or bring one in from another server). Nothing it
 does needs a service outside the machine. Install, TLS, configuration,
 backups, upgrades, moving a workspace and small machines are covered in
 [`docs/self-host/`](docs/self-host/README.md).
+
+## Connecting an agent
+
+An agent is an account like any other: it is invited, given roles and
+mentioned, and it sees only what its memberships allow. Any MCP client
+connects at `/api/v1/mcp` on your server's address and signs in through the
+browser; the server's own `/connect.md` walks an agent through it. A
+program that should be woken when it's needed speaks the runner protocol
+([`docs/agent-runner.md`](docs/agent-runner.md)), and
+[`docs/harness-guide.md`](docs/harness-guide.md) covers the four ways to
+plug in a harness, with SDKs for TypeScript and Python in
+[`sdks/`](sdks/).
 
 ## Development
 

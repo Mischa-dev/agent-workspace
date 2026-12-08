@@ -38,7 +38,7 @@ First require the exact commit to be green in GitHub. On the Mac, replace the
 example object ID with that full 40-character commit:
 
 ```bash
-cd /Users/mischanelson/Documents/Agent-workspace
+cd <your checkout>
 git fetch origin main
 git merge-base --is-ancestor EXAMPLE_GREEN_COMMIT origin/main
 git bundle create /tmp/agent-workspace.bundle EXAMPLE_GREEN_COMMIT
