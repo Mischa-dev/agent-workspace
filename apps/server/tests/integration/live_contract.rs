@@ -650,6 +650,62 @@ async fn the_ticket_key_is_public_and_tickets_need_a_session() {
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    // And it reads none of a body, however large.
+    let (status, _) = api
+        .send(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri("/live/v1/publish")
+                .header("x-live-signature", "not.a.signature")
+                .body(axum::body::Body::from(vec![b' '; 5 * 1024 * 1024]))
+                .expect("request"),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    world.cluster.finish().await;
+}
+
+/// A publish may be larger than other bodies (a frame kept to many
+/// accounts lists each), up to its own limit, and only a request that
+/// carries a signature is read at all.
+#[tokio::test]
+async fn a_publish_body_has_its_own_limit() {
+    if std::env::var("AGENT_WORKSPACE_LIVE_CONTRACT_URL").is_ok() {
+        eprintln!("the limit is this server's own; skipped against an outside service");
+        return;
+    }
+    let Some(world) = world("awd259_publish_body", Target::Separate).await else {
+        return;
+    };
+    let live = world.cluster.instance(1);
+    let post = |signature: Option<&'static str>, bytes: usize| {
+        let mut request = axum::http::Request::builder()
+            .method("POST")
+            .uri("/live/v1/publish");
+        if let Some(signature) = signature {
+            request = request.header("x-live-signature", signature);
+        }
+        request
+            .body(axum::body::Body::from(vec![b' '; bytes]))
+            .expect("request")
+    };
+    for (signature, bytes, expected) in [
+        (None, 300 * 1024, StatusCode::UNAUTHORIZED),
+        (None, 5 * 1024 * 1024, StatusCode::UNAUTHORIZED),
+        (
+            Some("not.a.signature"),
+            300 * 1024,
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            Some("not.a.signature"),
+            5 * 1024 * 1024,
+            StatusCode::PAYLOAD_TOO_LARGE,
+        ),
+    ] {
+        let (status, _) = live.send(post(signature, bytes)).await;
+        assert_eq!(status, expected, "{signature:?}, {bytes} bytes");
+    }
     world.cluster.finish().await;
 }
 

@@ -40,7 +40,10 @@ pub const JUMP_AFTER: i64 = 10_000;
 /// What the tail hands on.
 #[derive(Clone, Debug)]
 pub enum Tailed {
-    Event(Arc<LoggedEvent>),
+    /// An event, and the accounts its frame is kept to when it names a
+    /// thing restricted to a few people (`realtime::kept`); None when its
+    /// whole audience hears it.
+    Event(Arc<LoggedEvent>, Option<Arc<[uuid::Uuid]>>),
     /// The tail skipped ahead to this position: what lies between is read
     /// from the log, never from here.
     Resync(i64),
@@ -145,7 +148,7 @@ pub async fn feed(
     loop {
         tokio::select! {
             received = events.recv() => match received {
-                Ok(Tailed::Event(event)) => hub.deliver_logged(&event),
+                Ok(Tailed::Event(event, kept)) => hub.deliver_logged(&event, kept.as_deref()),
                 Ok(Tailed::Resync(position)) => hub.resync(Some(position)),
                 Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "socket feed fell behind the tail; resync");
@@ -184,6 +187,9 @@ async fn step(
         return Ok(0);
     }
     let batch = events::tail(&mut connection, position, READ).await?;
+    // Asked with the batch, before any of it is handed on: a read that
+    // fails here is read again, and nothing restricted went out unkept.
+    let kept = super::kept::of_batch(&mut connection, &batch).await?;
     drop(connection);
     let mut expected = position + 1;
     let mut gaps = 0;
@@ -197,7 +203,10 @@ async fn step(
             );
         }
         expected = event.position + 1;
-        let _ = sender.send(Tailed::Event(Arc::new(event.clone())));
+        let _ = sender.send(Tailed::Event(
+            Arc::new(event.clone()),
+            kept.get(&event.id).cloned(),
+        ));
     }
     let reached = batch.last().map_or(position, |event| event.position);
     *after = reached;

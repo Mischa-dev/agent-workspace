@@ -517,10 +517,10 @@ async fn tail_until(
         match tokio::time::timeout(left, receiver.recv()).await {
             // Only what the test staged: making its project stages its
             // own events (a membership's access signal) first.
-            Ok(Ok(Tailed::Event(event))) if event.event_type == catalog::TASK_UPDATED.name => {
+            Ok(Ok(Tailed::Event(event, _))) if event.event_type == catalog::TASK_UPDATED.name => {
                 seen.push((event.position, event.id));
             }
-            Ok(Ok(Tailed::Event(_))) => {}
+            Ok(Ok(Tailed::Event(..))) => {}
             Ok(Ok(Tailed::Resync(_))) => panic!("the tail jumped"),
             Ok(Err(error)) => panic!("tail: {error}"),
             Err(_) => panic!(
@@ -1016,6 +1016,174 @@ async fn private_conversation_events_stay_private_on_both() {
         }
         assert!(heard_public, "the channel's message never came");
     }
+    cluster.finish().await;
+}
+
+/// One operation as `browser` on `instance`, answered ok: its value.
+async fn op(
+    instance: &crate::cluster_support::Instance,
+    browser: &crate::agent_interface::Browser,
+    name: &str,
+    key: &str,
+    input: Value,
+) -> Value {
+    let (status, answer) = instance
+        .send(browser.request("POST", &format!("/api/v2/ops/{name}"), Some(key), input))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{name}: {answer}");
+    assert_eq!(answer["outcome"], "ok", "{name}: {answer}");
+    answer["value"].clone()
+}
+
+/// AWD-259: a page or a collection restricted in the Docs tree is its named
+/// people's. Its changes reach their connections and nobody else's in the
+/// space, live on either instance and in what a resume replays.
+#[tokio::test]
+async fn a_restricted_things_changes_reach_only_who_can_open_it() {
+    let Some(cluster) = cluster("awd259_kept", 2).await else {
+        return;
+    };
+    let a = cluster.instance(0);
+    let owner = a.login("owner").await;
+    let (project, channel) = work_channel(&cluster, &owner).await;
+    let (mara, mara_browser) = add_person(&cluster, project, "mara").await;
+    let (_, rook) = add_person(&cluster, project, "rook").await;
+    let page = op(
+        a,
+        &owner,
+        "page_create",
+        "awd259-page",
+        json!({"projectId": project, "title": "Plans", "body": "First."}),
+    )
+    .await["id"]
+        .as_str()
+        .expect("page")
+        .to_owned();
+    let open = op(
+        a,
+        &owner,
+        "page_create",
+        "awd259-open",
+        json!({"projectId": project, "title": "Notes", "body": "First."}),
+    )
+    .await["id"]
+        .as_str()
+        .expect("page")
+        .to_owned();
+    // A collection is kept the same way, by the tree's rule alone.
+    let made = op(
+        a,
+        &owner,
+        "collection_create",
+        "awd259-collection",
+        json!({"projectId": project, "name": "Deals", "fields": [{"name": "Notes", "type": "text"}]}),
+    )
+    .await;
+    let collection = made["collection"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("collection: {made}"))
+        .to_owned();
+    for (id, key) in [
+        (&page, "awd259-restrict"),
+        (&collection, "awd259-restrict-c"),
+    ] {
+        op(
+            a,
+            &owner,
+            "doc_access_set",
+            key,
+            json!({"id": id, "restricted": true, "people": [mara]}),
+        )
+        .await;
+    }
+    cluster.sequenced().await;
+
+    let (mut maras, _, _) = cluster
+        .instance(1)
+        .socket_with(&mara_browser, "ticket")
+        .await;
+    let (on_a, ticket, _) = a.socket_with(&rook, "ticket").await;
+    let mut rooks = [on_a, cluster.instance(1).socket(&rook).await];
+    let after = ticket["position"].as_str().expect("position").to_owned();
+
+    for (id, key) in [(&page, "awd259-edit"), (&open, "awd259-edit-open")] {
+        op(
+            a,
+            &owner,
+            "page_update",
+            key,
+            json!({"pageId": id, "body": "Second.", "expectedVersion": 1}),
+        )
+        .await;
+    }
+    op(
+        a,
+        &owner,
+        "record_create",
+        "awd259-record",
+        json!({"collection": collection, "title": "Acme"}),
+    )
+    .await;
+    // Then something everyone hears, so each socket has an end to wait for.
+    say(a, &owner, channel, "awd259-public").await;
+
+    let saved = |frame: &Value, id: &str| {
+        frame["event"]["type"] == "page.content_saved" && frame["event"]["payload"]["pageId"] == id
+    };
+    let changed = |frame: &Value| {
+        frame["event"]["type"] == "collection.updated"
+            && frame["event"]["payload"]["collectionId"] == collection.as_str()
+    };
+    let (mut mara_heard, mut mara_heard_collection) = (false, false);
+    while let Frame::Json(frame) = next_frame(&mut maras, Duration::from_secs(2)).await {
+        mara_heard |= saved(&frame, &page);
+        mara_heard_collection |= changed(&frame);
+        if frame["event"]["type"] == "message.created" {
+            break;
+        }
+    }
+    assert!(
+        mara_heard,
+        "Mara, named on the page, never heard its change"
+    );
+    assert!(
+        mara_heard_collection,
+        "Mara, named on the collection, never heard its change"
+    );
+    for socket in &mut rooks {
+        let (mut heard_open, mut heard_public) = (false, false);
+        while let Frame::Json(frame) = next_frame(socket, Duration::from_secs(2)).await {
+            let text = frame.to_string();
+            assert!(
+                !text.contains(&page) && !text.contains(&collection),
+                "Rook heard {frame}"
+            );
+            heard_open |= saved(&frame, &open);
+            if frame["event"]["type"] == "message.created" {
+                heard_public = true;
+                break;
+            }
+        }
+        assert!(heard_open, "the open page's change never came");
+        assert!(heard_public, "the channel's message never came");
+    }
+
+    // What a resume replays is held to the same.
+    cluster.sequenced().await;
+    let replayed = a.live(&rook, &format!("resume?after={after}")).await;
+    let events = replayed["events"].as_array().expect("events");
+    assert!(events.iter().any(|frame| saved(frame, &open)), "{replayed}");
+    let text = replayed["events"].to_string();
+    assert!(
+        !text.contains(&page) && !text.contains(&collection),
+        "{replayed}"
+    );
+    let replayed = a
+        .live(&mara_browser, &format!("resume?after={after}"))
+        .await;
+    let events = replayed["events"].as_array().expect("events");
+    assert!(events.iter().any(|frame| saved(frame, &page)), "{replayed}");
+    assert!(events.iter().any(changed), "{replayed}");
     cluster.finish().await;
 }
 

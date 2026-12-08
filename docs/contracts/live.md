@@ -32,6 +32,20 @@ An audience is written `<kind>:<id>`:
 | `account:<id>` | One account |
 | `document:<kind>.<id>` | The connections watching a page, sheet or whiteboard (see Document rooms) |
 
+A frame about a thing that is restricted in the Docs tree (a page, sheet,
+whiteboard, collection, dashboard or folder kept to the people it names,
+or anything under one) is not published to its space. The database side
+publishes it to `account:<id>` for each member of the space who may open
+the thing, and to nobody when there is none. A resume leaves the same
+frames out for an account that may not open the thing. A frame that names
+nothing (the Docs tree's `doc.tree_changed`) still goes to the space.
+
+Who may open the thing is asked when the frame is published. The frames
+the live side holds for a connection that starts further back (see The
+connection) keep the accounts they were published to, so an account that
+could open the thing then and can't now may be sent, from that window,
+frames from when it could. A resume through `api` asks as of now.
+
 ## Tickets
 
 `GET /api/v2/live/ticket[?after=N]`, signed in, answers:
@@ -283,6 +297,13 @@ In process, publishing is a function call. A separate live service takes
 
 The server sends durable frames from one `work` process holding the
 `live.publisher` lease. Its cursor is stored, so a new holder carries on
-without a gap. Each `api` process sends the ephemeral frames it makes. Set
+without a gap. It cuts what it read into bodies of at most 128 KiB of
+items, in order, and moves the cursor after each one the live service
+took; an event's items stay in one body, so a body is larger only when
+one event is (a frame for a great many accounts). The live side takes a
+body of up to 4 MiB, reading it only when the request carries a
+signature, and the publisher leaves out an item that would not fit in
+one. Each `api` process sends the
+ephemeral frames it makes. Set
 `AGENT_WORKSPACE_LIVE_URL` on every process to the live service's address.
 A `live` process of this server then takes its frames only from publishes.
