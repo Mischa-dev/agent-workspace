@@ -28,6 +28,8 @@ use axum::{
     routing::{get, post},
 };
 
+use base64::Engine as _;
+
 use super::{
     Caller, DispatchRequest, Edge, OpError, Unkeyed,
     dispatch::{Answer, dispatch},
@@ -130,7 +132,23 @@ pub(crate) async fn run_for_session(
     Err(answer(outcome))
 }
 
-fn answer(answer: Answer) -> Response {
+fn answer(mut answer: Answer) -> Response {
+    // Operations already select and bound these bytes under the caller's
+    // access. Keep their value intact and carry the pictures beside it,
+    // just as MCP carries them beside the structured result.
+    if answer.is_ok() && !answer.pictures.is_empty() {
+        let images = answer
+            .pictures
+            .into_iter()
+            .map(|picture| {
+                serde_json::json!({
+                    "mimeType": picture.content_type,
+                    "dataBase64": base64::engine::general_purpose::STANDARD.encode(picture.bytes),
+                })
+            })
+            .collect::<Vec<_>>();
+        answer.body["images"] = serde_json::Value::Array(images);
+    }
     let retry_after = answer.body["details"]["retryAfterSeconds"]
         .as_u64()
         .filter(|_| answer.status == StatusCode::TOO_MANY_REQUESTS);
