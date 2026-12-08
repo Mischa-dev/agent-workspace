@@ -441,7 +441,7 @@ function MemberRow({
   )
 }
 
-/** "Ada", "Ada and Bo", "Ada, Bo and 2 others": who manages an account. */
+/** "Ada", "Ada and Bo", "Ada, Bo and 2 others": who else manages an account. */
 function managersOf(names: string[]): string {
   const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} others`] : names
   return new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(shown)

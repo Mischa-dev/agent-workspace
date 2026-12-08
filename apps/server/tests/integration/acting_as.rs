@@ -798,8 +798,8 @@ async fn space_role(world: &Workspace, space: Uuid, account: Uuid, role: &str) {
     assert_eq!(changed.rows_affected(), 1, "in the space");
 }
 
-/// A project nobody but the owner is in, with `agent` added to it.
-async fn side_project_with(world: &Workspace, agent: Uuid) -> Uuid {
+/// A project nobody but the owner is in.
+async fn side_project(world: &Workspace) -> Uuid {
     let (status, side) = as_owner(
         world,
         "space_create",
@@ -807,10 +807,20 @@ async fn side_project_with(world: &Workspace, agent: Uuid) -> Uuid {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{side}");
-    let side = side["id"]
+    side["id"]
         .as_str()
         .and_then(|id| id.parse::<Uuid>().ok())
-        .expect("the side project");
+        .expect("the side project")
+}
+
+/// A project nobody but the owner is in, with `agent` added to it.
+async fn side_project_with(world: &Workspace, agent: Uuid) -> Uuid {
+    let side = side_project(world).await;
+    add_to(world, side, agent).await;
+    side
+}
+
+async fn add_to(world: &Workspace, side: Uuid, agent: Uuid) {
     let (status, added) = as_owner(
         world,
         "space_member_add",
@@ -818,7 +828,6 @@ async fn side_project_with(world: &Workspace, agent: Uuid) -> Uuid {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{added}");
-    side
 }
 
 /// Ruling R60, the rule itself (`access::may_run_agent`): someone runs an
@@ -1018,8 +1027,39 @@ async fn what_an_agent_was_given_elsewhere_comes_with_it_to_whoever_runs_it() {
     .await;
     assert_eq!(status, StatusCode::OK, "{bound}");
 
-    // The owner adds pike to a project grace isn't in.
-    let side = side_project_with(&world, pike.actor).await;
+    // The owner adds pike to a project grace isn't in. The list they pick
+    // pike from says who else runs it: grace, and so who the project is
+    // shared with.
+    let side = side_project(&world).await;
+    let (status, candidates) = send(
+        &world.app,
+        world.owner.browser.request(
+            "GET",
+            &format!("/api/v1/projects/{side}/member-candidates"),
+            None,
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{candidates}");
+    let graces_name = sqlx::query_scalar::<_, String>(
+        "SELECT display_name FROM organization_actor_profiles \
+         WHERE organization_id = $1 AND actor_id = $2",
+    )
+    .bind(world.organization)
+    .bind(grace.actor)
+    .fetch_one(world.pool())
+    .await
+    .expect("grace's name");
+    for candidate in candidates.as_array().expect("candidates") {
+        let expected = if candidate["actorId"] == json!(pike.actor) {
+            json!([graces_name])
+        } else {
+            json!([])
+        };
+        assert_eq!(candidate["managedBy"], expected, "{candidate}");
+    }
+    add_to(&world, side, pike.actor).await;
     let look = |account: &'static str| {
         call(
             &world,

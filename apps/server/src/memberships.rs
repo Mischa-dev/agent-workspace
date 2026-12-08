@@ -1038,8 +1038,8 @@ struct MemberCandidate {
     actor_kind: String,
     display_name: String,
     handle: String,
-    /// Who manages it, by name, for an agent or app: they can act as it,
-    /// so adding it shares the project with them (ruling R60).
+    /// Who else manages it, by name, for an agent or app: they can act as
+    /// it, so adding it shares the project with them (ruling R60).
     #[sqlx(skip)]
     managed_by: Vec<String>,
 }
@@ -1083,12 +1083,14 @@ async fn member_candidates(
             JOIN projects project ON project.id = $1
             JOIN LATERAL account_profile(manager.manager_account_id, project.organization_id)
               profile ON true
-            WHERE manager.account_id = ANY($2) AND profile.display_name IS NOT NULL
+            WHERE manager.account_id = ANY($2) AND manager.manager_account_id <> $3
+              AND profile.display_name IS NOT NULL
             ORDER BY lower(profile.display_name), manager.manager_account_id
             "#,
         )
         .bind(project_id)
         .bind(&listed)
+        .bind(principal.actor_id)
         .fetch_all(&mut *connection)
         .await?;
         for (account, name) in managers {
