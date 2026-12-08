@@ -1,4 +1,4 @@
-//! AWD-91: agent parity. Mischa's bar is that an agent can do everything a
+//! AWD-91: agent parity. The bar is that an agent can do everything a
 //! person can in a project, through MCP. This guard maps every web write
 //! (each state-changing route in `policy_inventory`) to the MCP tool that
 //! does the same thing, or says why it has none:

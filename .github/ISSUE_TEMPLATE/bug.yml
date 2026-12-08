@@ -1,0 +1,43 @@
+name: Something is broken
+description: The app, the server or an agent connection did something it shouldn't.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A way to read or change something you shouldn't be able to is a security report, not an issue: use **Report a vulnerability** on this repository's Security tab (`SECURITY.md` says more).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps that show it
+      description: From a fresh workspace if you can. Take tokens, addresses and private text out of anything you paste.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings > Workspace > General shows the server version, and `/health/version` answers with it.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How it runs
+      options:
+        - The container stack (deploy/container)
+        - Built from source
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: The browser, the agent or MCP client and how it connects, or the server's log lines around the time.
