@@ -263,6 +263,47 @@ pub fn may_grant(
     credential.writes && held.is_some_and(|held| grants.is_subset_of(held))
 }
 
+/// What an account holds in the two places it shares with everyone who
+/// manages it: its workspace, and its home space (the one it is managed
+/// from).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Stands {
+    /// Its role in the workspace.
+    pub workspace: PermissionSet,
+    /// Its role in its home space, with what its groups' roles there give.
+    pub home: PermissionSet,
+}
+
+/// Running an agent is being it (ruling R60): whoever holds its token, or
+/// lets an app act as it, does what it may do. So nobody runs an agent that
+/// holds more than they do where the two always stand together. `agent`'s
+/// workspace role is within `manager_workspace`, the manager's own; and
+/// what it holds in its home space is within the manager's workspace role
+/// and, for what a space checks, within `manager_home`, what the manager
+/// holds in that space. `None` is a manager who isn't in the workspace, or
+/// in the home space, and so runs nothing there.
+///
+/// What the agent was given anywhere else (a membership of another space,
+/// its own conversations) is not compared: it was given by someone who
+/// held it there, to an account whose managers they could see, and it
+/// comes with the agent. The rule limits the people who run an agent,
+/// never what the agent itself may be given.
+pub fn may_run(
+    manager_workspace: Option<PermissionSet>,
+    manager_home: Option<PermissionSet>,
+    agent: Stands,
+) -> bool {
+    let (Some(workspace), Some(home)) = (manager_workspace, manager_home) else {
+        return false;
+    };
+    agent.workspace.is_subset_of(workspace)
+        && agent.home.is_subset_of(workspace)
+        && agent
+            .home
+            .without_all(PermissionSet::workspace_only())
+            .is_subset_of(home)
+}
+
 /// The scope a credential needs to change anything.
 pub const WRITE_SCOPE: &str = "write";
 
@@ -580,6 +621,37 @@ mod tests {
             Some(Permission::PagesSuggest)
         );
         assert_eq!(level_permission("nothing", Level::Edit), None);
+    }
+
+    #[test]
+    fn nobody_runs_an_agent_that_holds_more_than_they_do() {
+        let admin = PermissionSet::built_in(MembershipRole::Admin);
+        let member = PermissionSet::built_in(MembershipRole::Member);
+        let viewer = PermissionSet::built_in(MembershipRole::Viewer);
+        let stands = |workspace, home| Stands { workspace, home };
+        // An equal, and anyone who holds less, is run.
+        assert!(may_run(Some(admin), Some(admin), stands(admin, admin)));
+        assert!(may_run(Some(admin), Some(member), stands(member, viewer)));
+        // More in the workspace, or more in its home space, is not.
+        assert!(!may_run(Some(member), Some(admin), stands(admin, viewer)));
+        assert!(!may_run(Some(admin), Some(viewer), stands(member, member)));
+        // Its home role is within the manager's workspace role too, so a
+        // narrowed workspace role isn't won back through a wide space role.
+        assert!(!may_run(Some(member), Some(admin), stands(member, admin)));
+        // What only a workspace checks is asked of the workspace role alone.
+        let creates = viewer.with(Permission::AgentsCreate);
+        assert!(may_run(Some(admin), Some(viewer), stands(viewer, creates)));
+        assert!(!may_run(Some(member), Some(admin), stands(viewer, creates)));
+        // A manager who isn't there runs nothing, not even an agent that
+        // holds nothing.
+        let nothing = stands(PermissionSet::EMPTY, PermissionSet::EMPTY);
+        assert!(!may_run(None, Some(admin), nothing));
+        assert!(!may_run(Some(admin), None, nothing));
+        assert!(may_run(
+            Some(PermissionSet::EMPTY),
+            Some(PermissionSet::EMPTY),
+            nothing
+        ));
     }
 
     #[test]

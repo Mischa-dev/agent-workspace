@@ -315,8 +315,8 @@ mod holdings {
 mod decisions {
     use super::*;
     use crate::decide::{
-        Credential, Denied, DenyReason, Held, Need, Switches, WriteMode, decide, decide_write_mode,
-        may_grant,
+        Credential, Denied, DenyReason, Held, Need, Stands, Switches, WriteMode, decide,
+        decide_write_mode, may_grant, may_run,
     };
 
     /// A place where every module is on, or every module is off.
@@ -461,6 +461,31 @@ mod decisions {
             };
             if grants.contains(granted) {
                 assert!(held.contains(granted));
+            }
+        }
+    }
+
+    /// Ruling R60: whoever runs an agent holds, in its workspace and in its
+    /// home space, every permission it holds there.
+    #[kani::proof]
+    fn nobody_runs_an_agent_that_holds_more_than_they_do() {
+        let manager_workspace: Option<PermissionSet> = kani::any();
+        let manager_home: Option<PermissionSet> = kani::any();
+        let agent = Stands {
+            workspace: kani::any(),
+            home: kani::any(),
+        };
+        let one: Permission = kani::any();
+        if may_run(manager_workspace, manager_home, agent) {
+            let (Some(workspace), Some(home)) = (manager_workspace, manager_home) else {
+                unreachable!("someone who isn't there runs nothing");
+            };
+            if agent.workspace.contains(one) {
+                assert!(workspace.contains(one));
+            }
+            if agent.home.contains(one) {
+                assert!(workspace.contains(one));
+                assert!(home.contains(one) || PermissionSet::workspace_only().contains(one));
             }
         }
     }

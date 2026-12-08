@@ -1038,6 +1038,12 @@ struct MemberCandidate {
     actor_kind: String,
     display_name: String,
     handle: String,
+    /// Who else manages it, by name, for an agent or app (named managers,
+    /// its owner, and whoever manages every agent in the workspace that
+    /// owns it): they can act as it, so adding it shares the project with
+    /// them (ruling R60).
+    #[sqlx(skip)]
+    managed_by: Vec<String>,
 }
 
 async fn member_candidates(
@@ -1055,7 +1061,7 @@ async fn member_candidates(
         Action::MembershipManage,
     )?;
     let candidates = crate::db::scoped_one(&state.pool, async |connection| {
-        sqlx::query_as::<_, MemberCandidate>(r#"
+        let mut candidates = sqlx::query_as::<_, MemberCandidate>(r#"
         SELECT profile.actor_id, actor.kind AS actor_kind, profile.display_name, profile.handle
         FROM projects project
         JOIN organization_actor_profiles profile ON profile.organization_id = project.organization_id
@@ -1067,7 +1073,54 @@ async fn member_candidates(
           AND (actor.kind <> 'human' OR u.status = 'active') -- // kind-check: mechanical (a person signs in with an active user account)
           AND NOT EXISTS (SELECT 1 FROM project_memberships pm WHERE pm.project_id = $1 AND pm.actor_id = actor.id)
         ORDER BY profile.display_name, actor.id LIMIT 200
-    "#).bind(project_id).fetch_all(&mut *connection).await
+    "#).bind(project_id).fetch_all(&mut *connection).await?;
+        let listed = candidates
+            .iter()
+            .map(|candidate| candidate.actor_id)
+            .collect::<Vec<_>>();
+        // Everyone `access::may_manage_account` lets manage it: its named
+        // managers, the account that owns it, and for one a workspace owns,
+        // whoever manages every agent there.
+        let managers = sqlx::query_as::<_, (Uuid, String)>(
+            r#"
+            SELECT who.account_id, profile.display_name
+            FROM (
+                SELECT manager.account_id, manager.manager_account_id AS manager_id
+                FROM account_managers manager
+                WHERE manager.account_id = ANY($2)
+                UNION
+                SELECT account.id, account.owner_account_id
+                FROM actors account
+                WHERE account.id = ANY($2) AND account.owner_account_id IS NOT NULL
+                UNION
+                SELECT account.id, holder.actor_id
+                FROM actors account
+                JOIN organization_memberships holder
+                  ON holder.organization_id = account.owner_workspace_id AND holder.enabled
+                 AND role_allows(holder.role, holder.role_id, 'agents.manage_any')
+                WHERE account.id = ANY($2)
+            ) who
+            JOIN projects project ON project.id = $1
+            JOIN LATERAL account_profile(who.manager_id, project.organization_id)
+              profile ON true
+            WHERE who.manager_id <> $3 AND profile.display_name IS NOT NULL
+            ORDER BY lower(profile.display_name), who.manager_id
+            "#,
+        )
+        .bind(project_id)
+        .bind(&listed)
+        .bind(principal.actor_id)
+        .fetch_all(&mut *connection)
+        .await?;
+        for (account, name) in managers {
+            if let Some(candidate) = candidates
+                .iter_mut()
+                .find(|candidate| candidate.actor_id == account)
+            {
+                candidate.managed_by.push(name);
+            }
+        }
+        Ok::<_, sqlx::Error>(candidates)
     })
     .await?;
     Ok(Json(candidates))

@@ -117,7 +117,7 @@ export async function replaceInvitation(
   return { invitationUrl: joinUrl(issued.joinUrl) }
 }
 
-export type MemberCandidate = { actorId: string; actorKind: string; displayName: string; handle: string }
+export type MemberCandidate = { actorId: string; actorKind: string; displayName: string; handle: string; managedBy?: string[] }
 export const teamKeys = {
   memberCandidates: (projectId: string) => ['member-candidates', projectId] as const,
 }

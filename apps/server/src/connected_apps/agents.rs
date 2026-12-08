@@ -18,9 +18,9 @@
 //! apart for access and attribution; it is not isolation between them.
 //!
 //! Every call reads the binding afresh, and that the person may still act
-//! as the agent (`external_agents::may_act_as`: they manage it, and its
-//! role where it works is within what they hold there themselves, the
-//! bound on issuing its token), so removing either stops the next call.
+//! as the agent (`external_agents::may_act_as`: they manage it, and hold
+//! what it holds in its workspace and its home space, the bound on issuing
+//! its token, ruling R60), so removing either stops the next call.
 
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;

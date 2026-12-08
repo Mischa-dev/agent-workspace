@@ -11,8 +11,8 @@ use std::time::Duration;
 use agent_workspace_kernel::{
     cluster::{renew_every, still_sure, sure_for},
     decide::{
-        Credential, Denied, DenyReason, Held, Need, Switches, WriteMode, decide, may_grant,
-        scopes_through,
+        Credential, Denied, DenyReason, Held, Need, Stands, Switches, WriteMode, decide, may_grant,
+        may_run, scopes_through,
     },
     holding::{RUN_DELEGATION, Sources, narrowed, permissions},
     leases::{lease_still_held, renewal_patience, renewal_wait},
@@ -393,6 +393,31 @@ proptest! {
                 .all(|info| !grants.contains(info.permission) || held.contains(info.permission))
         });
         prop_assert_eq!(may_grant(held, grants, credential), credential.writes && within);
+    }
+
+    /// Ruling R60, one permission at a time: an agent is run only by
+    /// someone who holds, in its workspace, everything it holds there and
+    /// in its home space, and in that space everything a space checks.
+    #[test]
+    fn nobody_runs_an_agent_that_holds_more_than_they_do(
+        manager_workspace in proptest::option::of(likely_set()),
+        manager_home in proptest::option::of(likely_set()),
+        agent_workspace in likely_set(),
+        agent_home in likely_set(),
+    ) {
+        let within = match (manager_workspace, manager_home) {
+            (Some(workspace), Some(home)) => PERMISSIONS.iter().all(|info| {
+                let permission = info.permission;
+                (!agent_workspace.contains(permission) || workspace.contains(permission))
+                    && (!agent_home.contains(permission)
+                        || (workspace.contains(permission)
+                            && (home.contains(permission)
+                                || info.scope == PermissionScope::Workspace)))
+            }),
+            _ => false,
+        };
+        let agent = Stands { workspace: agent_workspace, home: agent_home };
+        prop_assert_eq!(may_run(manager_workspace, manager_home, agent), within);
     }
 
     /// Whatever happens to a run, in whatever order: a finished run stays

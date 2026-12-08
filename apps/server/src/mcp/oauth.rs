@@ -1563,9 +1563,10 @@ struct AgentChoice {
     display_name: String,
 }
 
-/// Active agent connections this person may manage, and so act as: the
-/// candidates are the agents in projects the person is an enabled member of,
-/// and `external_agents::may_manage` decides each one (P0.6).
+/// Active agent connections this person may act as: the candidates are the
+/// agents in projects the person is an enabled member of, and
+/// `external_agents::may_act_as` decides each one, as it decides the choice
+/// they then post (ruling R60), so nothing is offered that would be refused.
 async fn agent_choices(state: &AppState, actor_id: Uuid) -> Result<Vec<AgentChoice>, OAuthError> {
     let candidates = sqlx::query_as::<_, AgentChoice>(
         r#"
@@ -1594,7 +1595,7 @@ async fn agent_choices(state: &AppState, actor_id: Uuid) -> Result<Vec<AgentChoi
         .map_err(AppError::from)?;
     let mut choices = Vec::new();
     for candidate in candidates {
-        if crate::external_agents::may_manage(&mut connection, actor_id, candidate.connection_id)
+        if crate::external_agents::may_act_as(&mut connection, actor_id, candidate.connection_id)
             .await?
             .is_some()
         {

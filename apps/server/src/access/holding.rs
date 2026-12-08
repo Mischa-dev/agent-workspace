@@ -65,6 +65,18 @@ pub async fn load_seat(
     load_with(connection, caller, scope, false, false, true).await
 }
 
+/// [`load_seat`], also for an archived space: the seat as the archive kept
+/// it. For comparing what two accounts hold in a space that may since have
+/// been archived (who may run an agent whose home space was), never for
+/// letting anyone act in one.
+pub async fn load_seat_kept(
+    connection: &mut PgConnection,
+    caller: &Caller,
+    space: Uuid,
+) -> Result<Option<Holding>, AppError> {
+    load_with(connection, caller, Scope::Space(space), false, true, true).await
+}
+
 /// [`load`], also for an archived space: what its members held there, for
 /// the one thing they may do to it (bring it back, K4.7).
 pub async fn load_archived(
@@ -192,7 +204,7 @@ async fn within_requester_held(
 }
 
 /// The permissions of each role a group of `account` holds in `space`.
-async fn group_grants(
+pub(super) async fn group_grants(
     connection: &mut PgConnection,
     account: Uuid,
     space: Uuid,
