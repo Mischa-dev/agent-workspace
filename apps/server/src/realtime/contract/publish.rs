@@ -29,6 +29,12 @@ use crate::{
 /// How often the publisher reads the log without a wake.
 const POLL: Duration = Duration::from_millis(250);
 const BATCH: i64 = 500;
+/// The most encoded bytes of items one publish carries: half of the
+/// smallest body a live side of this server takes
+/// (`MAX_APPLICATION_BODY_BYTES`), so the envelope and a last event that
+/// runs over still fit. A frame kept to a few people lists each account,
+/// so a read of the log can come to more than one body.
+const PUBLISH_BYTES: usize = 128 * 1024;
 
 /// Who hears an event routed by `route`: the audience a ticket names for
 /// the same readers. A board's events (`thing`) go to its space, or to its
@@ -307,6 +313,39 @@ pub(crate) async fn send_ephemeral(state: &AppState, frame: &EphemeralFrame) {
     }
 }
 
+/// A read of the log cut into publishes of at most `budget` encoded bytes,
+/// in log order, each with the position it reaches. An event's items share
+/// its position and stay in one publish, so one that is over the budget by
+/// itself goes alone (a frame kept to thousands of accounts). The last
+/// publish reaches the read's last position even when it carries nothing.
+fn publishes(
+    events: impl IntoIterator<Item = (i64, Vec<Publish>)>,
+    budget: usize,
+) -> Vec<(i64, Vec<Publish>)> {
+    // The list's own brackets, then each item and its comma.
+    const LIST: usize = 2;
+    let mut cut: Vec<(i64, Vec<Publish>)> = Vec::new();
+    let mut bytes = LIST;
+    for (position, items) in events {
+        let size = items
+            .iter()
+            .map(|item| serde_json::to_vec(item).map_or(0, |encoded| encoded.len() + 1))
+            .sum::<usize>();
+        match cut.last_mut() {
+            Some((reached, publish)) if publish.is_empty() || bytes + size <= budget => {
+                *reached = position;
+                publish.extend(items);
+                bytes += size;
+            }
+            _ => {
+                cut.push((position, items));
+                bytes = LIST + size;
+            }
+        }
+    }
+    cut
+}
+
 /// The publisher's cursor, a row among the log's consumers: a new holder
 /// carries on where the last one stopped, so the live service never misses
 /// a position.
@@ -376,33 +415,40 @@ async fn publish_while_held(
             let kept = crate::realtime::kept::of_batch(&mut connection, &events).await?;
             (events, kept)
         };
-        if let Some(last) = events.last().map(|event| event.position) {
-            let items = events
-                .iter()
-                .flat_map(|event| of_logged(event, kept.get(&event.id).map(|accounts| &**accounts)))
-                .collect::<Vec<_>>();
-            if let Err(error) = remote.send(items).await {
-                tracing::warn!(
-                    error_category = error.log_category(),
-                    "live service publish failed; retrying"
-                );
-                tokio::select! {
-                    () = tokio::time::sleep(Duration::from_secs(1)) => {}
-                    () = lease.lost.cancelled() => {}
+        if !events.is_empty() {
+            let publishes = publishes(
+                events.iter().map(|event| {
+                    let kept = kept.get(&event.id).map(|accounts| &**accounts);
+                    (event.position, of_logged(event, kept))
+                }),
+                PUBLISH_BYTES,
+            );
+            // One body at a time, the cursor moved after each: a failure
+            // sends again from the last one the live service took.
+            for (reached, items) in publishes {
+                if let Err(error) = remote.send(items).await {
+                    tracing::warn!(
+                        error_category = error.log_category(),
+                        "live service publish failed; retrying"
+                    );
+                    tokio::select! {
+                        () = tokio::time::sleep(Duration::from_secs(1)) => {}
+                        () = lease.lost.cancelled() => {}
+                    }
+                    break;
                 }
-                continue;
+                let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+                cluster.fence(&mut transaction, lease).await?;
+                sqlx::query(
+                    "UPDATE event_consumers SET position = $2, updated_at = now() WHERE name = $1",
+                )
+                .bind(CURSOR)
+                .bind(reached)
+                .execute(&mut *transaction)
+                .await?;
+                transaction.commit().await?;
+                cursor = reached;
             }
-            let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-            cluster.fence(&mut transaction, lease).await?;
-            sqlx::query(
-                "UPDATE event_consumers SET position = $2, updated_at = now() WHERE name = $1",
-            )
-            .bind(CURSOR)
-            .bind(last)
-            .execute(&mut *transaction)
-            .await?;
-            transaction.commit().await?;
-            cursor = last;
             continue;
         }
         tokio::select! {
@@ -410,5 +456,83 @@ async fn publish_while_held(
             () = tokio::time::sleep(POLL) => {}
             () = lease.lost.cancelled() => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(position: i64, accounts: usize) -> (i64, Vec<Publish>) {
+        let items = vec![Publish::Frame {
+            audiences: (0..accounts)
+                .map(|_| Audience::Account(Uuid::now_v7()))
+                .collect(),
+            position: Some(position),
+            except_account: None,
+            frame: format!(r#"{{"type":"event","position":"{position}"}}"#),
+        }];
+        (position, items)
+    }
+
+    fn encoded(items: &[Publish]) -> usize {
+        serde_json::to_vec(items).expect("encode").len()
+    }
+
+    /// A read whose frames name many accounts goes out as several bodies,
+    /// each within the budget, in order, with nothing lost (AWD-259: a
+    /// kept frame lists every account it goes to).
+    #[test]
+    fn a_read_too_big_for_one_body_is_cut_in_order() {
+        let budget = 16 * 1024;
+        let events = (1..=200)
+            .map(|position| frame(position, 20))
+            .collect::<Vec<_>>();
+        let cut = publishes(events.clone(), budget);
+        assert!(cut.len() > 1, "{} publishes", cut.len());
+        for (_, items) in &cut {
+            assert!(encoded(items) <= budget, "{} bytes", encoded(items));
+        }
+        // Each reaches the position of its last frame, and together they
+        // are the read.
+        let positions = |items: &[Publish]| {
+            items
+                .iter()
+                .map(|item| match item {
+                    Publish::Frame { position, .. } => position.expect("position"),
+                    other => panic!("a frame, not {other:?}"),
+                })
+                .collect::<Vec<_>>()
+        };
+        for (reached, items) in &cut {
+            assert_eq!(positions(items).last(), Some(reached));
+        }
+        let all = cut
+            .iter()
+            .flat_map(|(_, items)| positions(items))
+            .collect::<Vec<_>>();
+        assert_eq!(all, (1..=200).collect::<Vec<_>>());
+    }
+
+    /// An event that is over the budget by itself goes alone; one that
+    /// publishes nothing still moves the cursor.
+    #[test]
+    fn an_oversized_event_goes_alone_and_a_silent_one_is_reached() {
+        let budget = 4 * 1024;
+        let cut = publishes(
+            vec![frame(1, 2), frame(2, 500), frame(3, 2), (4, Vec::new())],
+            budget,
+        );
+        let reached = cut.iter().map(|(reached, _)| *reached).collect::<Vec<_>>();
+        assert_eq!(reached, vec![1, 2, 4]);
+        assert_eq!(cut[1].1.len(), 1);
+        assert!(encoded(&cut[1].1) > budget);
+
+        // A read that publishes nothing is one empty publish to its end.
+        let silent = publishes(vec![(7, Vec::new()), (8, Vec::new())], budget);
+        assert_eq!(silent.len(), 1);
+        assert_eq!(silent[0].0, 8);
+        assert!(silent[0].1.is_empty());
+        assert!(publishes(Vec::new(), budget).is_empty());
     }
 }
