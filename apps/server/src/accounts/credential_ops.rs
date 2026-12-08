@@ -1,8 +1,9 @@
 //! K1.23: an account's secrets as operations, so the web, agents and
 //! scripts share one path. An account manages its own secrets; an agent or
 //! app account's secrets are also managed by whoever may manage the account
-//! (`access::may_manage_account`). A delegated or short-lived credential
-//! never makes or changes a longer-lived one.
+//! (`access::may_manage_account`), and made or rotated only by one who may
+//! run it (`access::may_run_agent`, ruling R60). A delegated or short-lived
+//! credential never makes or changes a longer-lived one.
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -66,6 +67,53 @@ async fn may_manage_secrets(
         });
     }
     Ok(())
+}
+
+/// A secret for an agent or app account is its sign-in, so whoever makes or
+/// rotates one for an account they manage is handed what it holds: only
+/// someone who may run it (`access::may_run_agent`, ruling R60), as issuing
+/// its connection's token is. Its home space is its connection's in
+/// `workspace`, or `space` for an account with no connection there. One's
+/// own secrets need nothing more.
+async fn may_take_secret(
+    connection: &mut PgConnection,
+    caller: &Caller,
+    account: Uuid,
+    workspace: Uuid,
+    space: Uuid,
+) -> Result<(), OpError> {
+    if account == caller.account_id {
+        return Ok(());
+    }
+    let home = sqlx::query_scalar::<_, Uuid>(
+        "SELECT connection.project_id FROM external_agent_connections connection \
+         WHERE connection.actor_id = $1 AND connection.workspace_id = $2 \
+           AND connection.status = 'active' \
+         ORDER BY connection.created_at, connection.id LIMIT 1",
+    )
+    .bind(account)
+    .bind(workspace)
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(AppError::from)?
+    .unwrap_or(space);
+    let running = access::Running {
+        workspace,
+        home,
+        agent: Some(account),
+        given: None,
+    };
+    if access::may_run_agent(connection, caller.account_id, running).await? {
+        Ok(())
+    } else {
+        Err(OpError::Denied {
+            reason: crate::ops::DenyReason::Rule,
+            message: "That account holds more than you do in this workspace or in its own \
+                      space, and its secret would hand you that. Someone who holds as much \
+                      can make or rotate it."
+                .into(),
+        })
+    }
 }
 
 /// A caller signed in with a secret made for one workspace (not account-wide)
@@ -293,6 +341,7 @@ impl Operation for CredentialCreate {
         .fetch_one(&mut **tx)
         .await
         .map_err(AppError::from)?;
+        may_take_secret(tx, &caller, account, workspace_id, home_space).await?;
         let reach = input.reach.unwrap_or(CredentialReach::Space);
         no_wider_than_caller(tx, &caller, reach, workspace_id).await?;
         let (connection_id, scopes) = match connection {
@@ -404,6 +453,7 @@ impl Operation for CredentialRotate {
                 .fetch_one(&mut **tx)
                 .await
                 .map_err(AppError::from)?;
+        may_take_secret(tx, &caller, old.account_id, old_workspace, old.space_id).await?;
         no_wider_than_caller(tx, &caller, old_reach, old_workspace).await?;
         if old.replaced_by.is_some() || old.status != "active" {
             return Err(OpError::invalid(

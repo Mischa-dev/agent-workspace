@@ -246,8 +246,8 @@ async fn create_connection(
         access.organization_id,
         project_id,
         principal.actor_id,
-        &normalized.role,
         None,
+        Some(&normalized.role),
     )
     .await?;
     let created = insert_agent(
@@ -614,8 +614,8 @@ pub async fn provision(
         organization_id,
         project_id,
         owner_actor_id,
-        &normalized.role,
         None,
+        Some(&normalized.role),
     )
     .await?;
     let created = insert_agent(
@@ -986,18 +986,13 @@ async fn mutate_connection(
     if role_changed || restores || widens_scopes || should_issue {
         // A new built-in role is checked as asked; otherwise the agent keeps
         // the role it holds, custom ones included.
-        let role_id = if role_changed {
-            None
-        } else {
-            agent_role_id(&mut transaction, current.project_id, current.actor_id).await?
-        };
         require_grantable(
             &mut transaction,
             access.organization_id,
             current.project_id,
             principal.actor_id,
-            next_role,
-            role_id,
+            Some(current.actor_id),
+            role_changed.then_some(next_role),
         )
         .await?;
     }
@@ -1257,49 +1252,34 @@ pub(crate) fn normalize_scopes(mut scopes: Vec<String>) -> Result<Vec<String>, A
     Ok(scopes)
 }
 
-/// Refuses giving an agent a role that holds a permission the person
-/// giving it doesn't, so a narrowed admin can't win back what their role
-/// leaves out through an agent of their own. `role_id` is the custom role
-/// the agent holds (or is given), whose permissions are what's handed out,
-/// not its base role's; None for a built-in role. The agent works in
-/// `project_id`, so what it's given there must also be within the giver's
-/// role in that project, not only their workspace role: a project role that
-/// leaves out "see code" or "edit tasks" can't be won back through an agent.
+/// Refuses handing out an agent's role (making the agent, changing its
+/// role, bringing it back, widening its scopes, or issuing a token for it)
+/// to someone who holds less than it does where the two stand together:
+/// the one rule for running an agent (`access::may_run_agent`, ruling R60).
+/// So a narrowed admin can't win back what their role leaves out through an
+/// agent, their own or one someone else raised. `agent` is the account,
+/// `None` while it is being made; `given` is a built-in role it is being
+/// given in `project_id`, `None` for the role it holds there, custom ones
+/// included.
 async fn require_grantable(
     transaction: &mut Transaction<'_, Postgres>,
     organization_id: Uuid,
     project_id: Uuid,
     caller_actor_id: Uuid,
-    role: &str,
-    role_id: Option<Uuid>,
+    agent: Option<Uuid>,
+    given: Option<&str>,
 ) -> Result<(), AppError> {
-    let permissions = match role_id {
-        Some(role_id) => {
-            sqlx::query_scalar::<_, Option<Vec<String>>>("SELECT workspace_role_permissions($1)")
-                .bind(role_id)
-                .fetch_one(&mut **transaction)
-                .await?
-        }
-        None => None,
+    let running = crate::access::Running {
+        workspace: organization_id,
+        home: project_id,
+        agent,
+        given: given.map(|role| (role, None)),
     };
-    let grant = RoleGrant::stored(role, permissions.as_deref())
-        .map_err(|_| AppError::Validation("agent role"))?;
-    let caller = crate::roles::standing(transaction, organization_id, caller_actor_id).await?;
-    if !grant.permissions().is_subset_of(caller.permissions) {
-        return Err(AppError::Forbidden);
+    if crate::access::may_run_agent(transaction, caller_actor_id, running).await? {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden)
     }
-    let held = crate::access::holding_of(
-        transaction,
-        caller_actor_id,
-        crate::access::Scope::Space(project_id),
-    )
-    .await?
-    .ok_or(AppError::Forbidden)?
-    .permissions();
-    if !crate::roles::project_checked(grant.permissions()).is_subset_of(held) {
-        return Err(AppError::Forbidden);
-    }
-    Ok(())
 }
 
 /// The one rule for this connection's agent (K1.4): the web's project check
@@ -1398,15 +1378,14 @@ pub(crate) struct ManagedAgent {
     pub(crate) organization_id: Uuid,
 }
 
-/// [`may_manage`], and the agent's role is within what `manager` holds: the
-/// rule for acting as the agent, whether by connecting an app as it or by
-/// letting one's own app act as it (R59). Managing an agent is not holding
-/// its role: a named manager with less than the agent holds would take the
-/// difference by acting as it, so the agent's role in its own project must
-/// be within the manager's standing in the workspace and their role in
-/// that project, as giving an agent its role or credentials is
-/// (`require_grantable`). Like that rule, it looks at the agent's own
-/// project: roles the agent was given in other spaces come with it.
+/// [`may_manage`], and `manager` holds what the agent holds where the two
+/// stand together: the rule for acting as the agent, whether by connecting
+/// an app as it or by letting one's own app act as it (R59). Managing an
+/// agent is not holding its role: a named manager with less than the agent
+/// holds would take the difference by acting as it, so this asks the one
+/// rule for running an agent (`access::may_run_agent`, ruling R60), as
+/// giving an agent its role or credentials does (`require_grantable`). What
+/// the agent was given in other spaces comes with it.
 pub(crate) async fn may_act_as(
     connection: &mut sqlx::PgConnection,
     manager: Uuid,
@@ -1415,31 +1394,13 @@ pub(crate) async fn may_act_as(
     let Some(managed) = may_manage(connection, manager, connection_id).await? else {
         return Ok(None);
     };
-    let (role, role_permissions) = sqlx::query_as::<_, (String, Option<Vec<String>>)>(
-        r#"
-        SELECT role, workspace_role_permissions(role_id)
-        FROM project_memberships
-        WHERE project_id = $1 AND actor_id = $2
-        "#,
-    )
-    .bind(managed.project_id)
-    .bind(managed.agent_actor_id)
-    .fetch_one(&mut *connection)
-    .await?;
-    let grant = RoleGrant::stored(&role, role_permissions.as_deref())?;
-    let standing = crate::roles::standing(connection, managed.organization_id, manager).await?;
-    if !grant.permissions().is_subset_of(standing.permissions) {
-        return Ok(None);
-    }
-    let held = crate::access::holding_of(
-        connection,
-        manager,
-        crate::access::Scope::Space(managed.project_id),
-    )
-    .await?;
-    if !held.is_some_and(|held| {
-        crate::roles::project_checked(grant.permissions()).is_subset_of(held.permissions())
-    }) {
+    let running = crate::access::Running {
+        workspace: managed.organization_id,
+        home: managed.project_id,
+        agent: Some(managed.agent_actor_id),
+        given: None,
+    };
+    if !crate::access::may_run_agent(connection, manager, running).await? {
         return Ok(None);
     }
     Ok(Some(managed))
@@ -1854,32 +1815,15 @@ pub(crate) async fn require_connection_grantable(
     connection_id: Uuid,
 ) -> Result<(), AppError> {
     let connection = load_connection_tx(transaction, project_id, connection_id).await?;
-    let role_id = agent_role_id(transaction, project_id, connection.actor_id).await?;
     require_grantable(
         transaction,
         organization_id,
         project_id,
         caller_actor_id,
-        &connection.role,
-        role_id,
+        Some(connection.actor_id),
+        None,
     )
     .await
-}
-
-/// The custom role an agent holds in the project, if any.
-async fn agent_role_id(
-    transaction: &mut Transaction<'_, Postgres>,
-    project_id: Uuid,
-    actor_id: Uuid,
-) -> Result<Option<Uuid>, AppError> {
-    Ok(sqlx::query_scalar::<_, Option<Uuid>>(
-        "SELECT role_id FROM project_memberships WHERE project_id = $1 AND actor_id = $2",
-    )
-    .bind(project_id)
-    .bind(actor_id)
-    .fetch_optional(&mut **transaction)
-    .await?
-    .flatten())
 }
 
 #[cfg(test)]
