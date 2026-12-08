@@ -264,6 +264,20 @@ pub async fn may_run_agent(
                 crate::invitations::engine::agent_role(connection, running.workspace, None)
                     .await?
                     .unwrap_or_else(|| ("member".to_owned(), None));
+            // A starting role is stored by its key alone, but an admin may
+            // have edited it: read what its row holds now, as the check on
+            // making the agent does (`issuer_may_grant`).
+            let role_id = match role_id {
+                Some(role_id) => Some(role_id),
+                None => {
+                    crate::invitations::engine::starting_role_id(
+                        connection,
+                        running.workspace,
+                        &role,
+                    )
+                    .await?
+                }
+            };
             let stored = match role_id {
                 Some(role_id) => {
                     sqlx::query_scalar::<_, Option<Vec<String>>>(

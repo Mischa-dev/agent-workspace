@@ -1106,12 +1106,24 @@ async fn what_an_agent_was_given_elsewhere_comes_with_it_to_whoever_runs_it() {
     assert_eq!(listed["agents"][0]["paused"], json!(true), "{listed}");
     let (status, refused) = rotate().await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    // Nor a secret, which signs in as pike just the same.
+    let secret = || {
+        as_grace(
+            "credential_create",
+            json!({ "account": pike.actor, "name": "graces-way-in" }),
+        )
+    };
+    let (status, refused) = secret().await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert!(refused.to_string().find("aw_").is_none(), "{refused}");
 
     // Back within what she holds, both work again, the side project
     // included.
     workspace_role(&world, pike.actor, "member").await;
     let back = look("pike").await;
     assert_eq!(back["outcome"], "ok", "{back}");
+    let (status, made) = secret().await;
+    assert_eq!(status, StatusCode::OK, "{made}");
     let (status, rotated) = rotate().await;
     assert_eq!(status, StatusCode::OK, "{rotated}");
 }

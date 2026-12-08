@@ -180,8 +180,8 @@ sign-in instead.
 
 Running an agent is being it: whoever holds its token, or has an app act as
 it, does whatever it may do. One rule decides who may, the same for taking
-its token (creating it, rotating, switching it back on), connecting an app
-as the agent, and letting your own app act as it:
+its token or a secret for it (creating it, rotating, switching it back on),
+connecting an app as the agent, and letting your own app act as it:
 
 - You manage it: you own it, you were named one of its managers and can
   manage agents, or you manage every agent the workspace owns.
@@ -200,7 +200,9 @@ and so does "What it can reach" on the agent (`agent_scope_get`).
 The rule limits people, not agents: an agent can be given more than the
 people who created it hold, by someone who holds it, and keeps working with
 its own token. A manager who then holds less than it can no longer take a
-new token for it or act as it; someone who holds as much can.
+new token for it or act as it; someone who holds as much can. A token
+already handed out, and an app already connected as the agent, are the
+agent's own and keep working until they are rotated, removed or expire.
 
 ## Automation rules
 
