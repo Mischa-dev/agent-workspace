@@ -5,6 +5,7 @@ import {
   Button,
   DetailList,
   ErrorState,
+  Icon,
   PageHeader,
   Row,
   RowList,
@@ -23,6 +24,7 @@ import { type BackupState, type CheckLevel, type ServerStatus, getServerStatus, 
 
 const CHECK_TONE: Record<CheckLevel, ChipTone> = { ok: 'success', warn: 'warning', fail: 'danger' }
 const CHECK_LABEL: Record<CheckLevel, string> = { ok: 'OK', warn: 'Check', fail: 'Problem' }
+const CHECK_ORDER: Record<CheckLevel, number> = { fail: 0, warn: 1, ok: 2 }
 
 const BACKUP: Record<BackupState, { tone: ChipTone; label: string; text: string; detail?: { summary: string; code: string; text: string } }> = {
   never: {
@@ -91,6 +93,9 @@ function ServerDetails({ status }: { status: ServerStatus }) {
   const backup = BACKUP[status.backup.state]
   const last = status.backup.last
   const problems = status.checks.filter((check) => check.level !== 'ok').length
+  // What needs looking at comes first and is the only thing marked: a check
+  // that passed is the usual case, so it gets a tick, not a badge.
+  const checks = [...status.checks].sort((a, b) => CHECK_ORDER[a.level] - CHECK_ORDER[b.level])
   return (
     <>
       <Section id="server-build-heading" title="Running">
@@ -129,8 +134,20 @@ function ServerDetails({ status }: { status: ServerStatus }) {
         title="Checks"
       >
         <RowList label="Server checks">
-          {status.checks.map((check, index) => (
-            <Row key={`${index}-${check.text}`} leading={<StatusChip tone={CHECK_TONE[check.level]}>{CHECK_LABEL[check.level]}</StatusChip>} title={check.text} />
+          {checks.map((check, index) => (
+            <Row
+              key={`${index}-${check.text}`}
+              leading={
+                check.level === 'ok' ? (
+                  <span aria-label={CHECK_LABEL.ok} className="aw-servercheck__ok" role="img">
+                    <Icon name="check" size={16} />
+                  </span>
+                ) : (
+                  <StatusChip tone={CHECK_TONE[check.level]}>{CHECK_LABEL[check.level]}</StatusChip>
+                )
+              }
+              title={check.text}
+            />
           ))}
         </RowList>
       </Section>

@@ -503,7 +503,7 @@ a.aw-workref:hover {
 }
 
 .aw-workref__status.is-doing {
-  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%); /* design-exception: a half-filled status mark, drawn with a hard stop */
 }
 
 .aw-workref__status.is-done {

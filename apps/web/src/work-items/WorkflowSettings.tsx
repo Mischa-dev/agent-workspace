@@ -169,7 +169,7 @@ function WorkflowEditor({
           </div>
         </Section>
       ) : null}
-      <Section description="Which status changes people and agents can make." id="workflow-transitions-heading" title="Status changes">
+      <Section id="workflow-transitions-heading" title="Status changes">
         <Switch
           checked={draft.allowAny}
           description="Turn off to choose exactly which changes are allowed."
@@ -186,7 +186,7 @@ function WorkflowEditor({
           />
         )}
       </Section>
-      <Section description="How tasks are sized." id="workflow-estimate-heading" title="Estimates">
+      <Section id="workflow-estimate-heading" title="Estimates">
         <SegmentedControl<EstimateUnit>
           label="Estimate unit"
           onChange={(estimateUnit) => {

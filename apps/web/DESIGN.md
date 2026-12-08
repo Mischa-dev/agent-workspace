@@ -34,6 +34,35 @@ explains how themes and overrides resolve.
    visual only: never gate what someone may do on a layout. Nouns in copy
    use `experience.word(...)` where a layout can rename them.
 
+## Restraint
+
+Everything on a screen is there to say where you are, what state something
+is in, or what to do next. If a thing is drawn only so the page looks
+designed, take it out. The habits to watch for, each with its rule:
+
+- **Labels over headings.** No small label above a title (an eyebrow or
+  kicker), in any case or font. The title says what the section is.
+- **Marks for the usual state.** A chip, dot or badge says something changed
+  or needs someone: Waiting on you, Failed, Signed out, Overdue. What is
+  normal gets no mark: an idle agent is its name, a passed check is a tick, a
+  live connection shows nothing. Only something in flight moves (a spinner, a
+  working agent's ring, writing dots, a loading shimmer).
+- **Decoration.** Flat fills: no gradient, glass, glow or pattern, and no art
+  beside a form. Icons come from the kit, one weight; an emoji is only ever
+  someone's data (a reaction, a status, a project's icon).
+- **Boxes.** Space and type separate things before a border does. One card
+  surface, never a card inside a card, and no row of matching cards where a
+  list would do.
+- **Words about the product.** No slogan, greeting or sales word (seamless,
+  effortless, supercharge and the like), and nothing about how the app is
+  built unless the person has to act on it. A line under a heading earns its
+  place by adding a fact; if it only says the heading again, delete it. The
+  same goes for a hint beside a button.
+
+`src/styles/designSystem.test.ts` and `src/copy.test.ts` hold the parts of
+this a test can read (uppercase labels, gradient fills, endless animation,
+sales words, emoji in components). The rest is the review each page gets.
+
 ## Theme
 
 Quiet is the default: "Match system" shows Quiet in light mode and Quiet dark

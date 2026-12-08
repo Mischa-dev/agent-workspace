@@ -98,6 +98,30 @@ describe('design system', () => {
     ).toEqual([])
   })
 
+  // DESIGN.md, "Restraint": nothing is drawn only to look designed.
+  it('keeps labels in sentence case, with no uppercase eyebrows', () => {
+    expect(violations((d) => d.property === 'text-transform' && /uppercase/.test(d.value))).toEqual([])
+  })
+
+  it('fills with flat colors: no gradient fill, glass or glow', () => {
+    expect(
+      violations(
+        (d) =>
+          (/^background(?:-image)?$/.test(d.property) && /gradient\(/.test(d.value)) ||
+          d.property === 'backdrop-filter' ||
+          (d.property === 'filter' && /blur\(/.test(d.value)),
+      ),
+    ).toEqual([])
+  })
+
+  it('animates without end only what is in flight', () => {
+    // Spinners, a working agent's ring, writing dots, a loading shimmer and a live caret.
+    const looping = new Set(['aw-spin', 'aw-breathe', 'aw-dot', 'aw-shimmer', 'aw-live-caret'])
+    expect(
+      violations((d) => /^animation(?:-name)?$/.test(d.property) && /infinite/.test(d.value) && !looping.has(d.value.split(/\s+/)[0])),
+    ).toEqual([])
+  })
+
   it('times transitions with the --duration-* tokens and layers with --layer-*', () => {
     expect(
       violations(

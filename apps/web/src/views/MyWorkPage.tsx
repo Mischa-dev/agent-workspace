@@ -112,7 +112,6 @@ export function MyWorkPage() {
         {work.data && !empty ? (
           <>
             <TaskSection
-              description="Unfinished tasks assigned to you."
               actorId={actorId}
               empty="Nothing is assigned to you."
               id="my-work-assigned"
@@ -185,7 +184,7 @@ function TaskSection({
   title,
 }: {
   actorId: string
-  description: string
+  description?: string
   empty: string
   id: string
   more: MoreFilter

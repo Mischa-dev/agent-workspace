@@ -85,7 +85,6 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
   return (
     <AuthLayout
       intro="Nobody has an account on this server yet. The setup code is in the server’s data folder, in the file named setup-code."
-      kicker="First run"
       title="Set up this server"
       titleId="setup-heading"
     >
@@ -241,7 +240,6 @@ function ImportStep({ maxBytes }: { maxBytes: number }) {
   return (
     <AuthLayout
       intro="Choose the archive exported from the other server (Settings › Export there). It is checked whole before anything is written."
-      kicker="First run"
       title="Bring in a workspace"
       titleId="setup-heading"
     >

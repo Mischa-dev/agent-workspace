@@ -45,7 +45,7 @@ export default function HarnessesPage({ workspace }: SettingsPageProps) {
         icon="terminal"
         title="Harnesses"
       >
-        Bring your own agent. Registered harnesses show up in the Launch dialog and on project agents, with the models their manifest lists.
+        Registered harnesses show up in the Launch dialog and on project agents, with the models their manifest lists.
       </PageHeader>
       {list.isPending ? <SettingsSkeleton label="Loading harnesses" /> : null}
       {list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} title="Harnesses didn’t load" /> : null}

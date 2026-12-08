@@ -53,7 +53,7 @@ export function MiniPreview({ shape }: { shape: Shape }) {
         ) : null}
         {shape.visible.has('area.chat') ? (
           <>
-            <span className="aw-minipreview__head">{shapeWord(shape, 'channel', 'many')}</span>
+            <span className="aw-minipreview__head">{capital(shapeWord(shape, 'channel', 'many'))}</span>
             <span className="aw-minipreview__row">
               <Icon name="hash" size={12} />
               <span>general</span>
