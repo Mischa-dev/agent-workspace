@@ -32,6 +32,14 @@ An audience is written `<kind>:<id>`:
 | `account:<id>` | One account |
 | `document:<kind>.<id>` | The connections watching a page, sheet or whiteboard (see Document rooms) |
 
+A frame about a thing that is restricted in the Docs tree (a page, sheet,
+whiteboard, collection, dashboard or folder kept to the people it names,
+or anything under one) is not published to its space. The database side
+publishes it to `account:<id>` for each member of the space who may open
+the thing, and to nobody when there is none. A resume leaves the same
+frames out for an account that may not open the thing. A frame that names
+nothing (the Docs tree's `doc.tree_changed`) still goes to the space.
+
 ## Tickets
 
 `GET /api/v2/live/ticket[?after=N]`, signed in, answers:

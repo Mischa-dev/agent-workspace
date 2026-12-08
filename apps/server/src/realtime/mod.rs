@@ -4,13 +4,15 @@
 //! resume reads from the log; `wake` is the one listening connection that
 //! says when to look; `tail` follows the event log on every instance and
 //! feeds the hub (K5.5); `ephemeral` carries what is never stored between
-//! instances; `presence` is who holds a ticket that works.
+//! instances; `presence` is who holds a ticket that works; `kept` says which
+//! accounts a restricted thing's frames go to.
 
 pub mod contract;
 pub mod documents;
 pub mod ephemeral;
 mod frame;
 mod hub;
+mod kept;
 pub mod log_moved;
 pub mod presence;
 mod subscriptions;

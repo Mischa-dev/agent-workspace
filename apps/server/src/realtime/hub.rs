@@ -101,15 +101,17 @@ impl RealtimeHub {
     }
 
     /// A logged event, from this instance's tail, to its connections. An
-    /// event that is no notice has no frame for a browser.
-    pub fn deliver_logged(&self, event: &crate::events::LoggedEvent) {
+    /// event that is no notice has no frame for a browser. `kept` is who
+    /// its frame goes to when it names a restricted thing
+    /// (`realtime::kept`).
+    pub fn deliver_logged(&self, event: &crate::events::LoggedEvent, kept: Option<&[Uuid]>) {
         if !self.contract.external() {
             // After a skip of unknown length, the first event says where
             // the feed is again.
             self.contract.begin(event.position - 1);
         }
         self.contract
-            .publish_local(super::contract::publish::of_logged(event));
+            .publish_local(super::contract::publish::of_logged(event, kept));
     }
 
     /// The tail skipped ahead (to `position`, when it says): every
@@ -202,7 +204,7 @@ pub(super) async fn replay(
     resume_from: Option<i64>,
     position: i64,
 ) -> Result<Replay, AppError> {
-    let (head, batch) = {
+    let (head, batch, hidden) = {
         let mut connection = crate::db::scoped_tx(&state.pool).await?;
         let head = crate::events::head(&mut connection).await?;
         let Some(from) =
@@ -220,7 +222,10 @@ pub(super) async fn replay(
             });
         }
         let batch = crate::events::tail(&mut connection, position.max(from), REPLAY_BATCH).await?;
-        (head, batch)
+        // What names a restricted thing this account may not open is left
+        // out, as the live side leaves it out (`realtime::kept`).
+        let hidden = super::kept::hidden_from(&mut connection, &batch, principal.actor_id).await?;
+        (head, batch, hidden)
     };
     let Some(through) = batch.last().map(|event| event.position) else {
         return Ok(Replay::Done {
@@ -242,7 +247,8 @@ pub(super) async fn replay(
         if subscription.changed_by(&delivery.route) {
             refresh(state, subscription).await?;
         }
-        if hears(state, principal, subscription, &delivery).await?
+        if !hidden.contains(&logged.id)
+            && hears(state, principal, subscription, &delivery).await?
             && let Ok(frame) = contract_frame(&delivery)
         {
             frames.push(frame);
@@ -636,6 +642,34 @@ mod tests {
         let mut with_text = page;
         with_text["title"] = serde_json::json!("must not pass through");
         assert!(delivered(&logged("page.content_saved", "space", with_text)).is_none());
+    }
+
+    /// A frame that names a restricted thing is published to the accounts
+    /// who may open it, not to its space (AWD-259).
+    #[test]
+    fn a_frame_kept_to_a_few_goes_to_their_accounts_alone() {
+        use crate::realtime::contract::{Audience, Publish, publish::of_logged};
+        let sheet = Uuid::now_v7();
+        let event = logged(
+            "sheet.ranges_changed",
+            "space",
+            serde_json::json!({ "sheetId": sheet }),
+        );
+        let audiences = |items: &[Publish]| match items {
+            [Publish::Frame { audiences, .. }] => audiences.clone(),
+            other => panic!("one frame, not {other:?}"),
+        };
+        assert_eq!(
+            audiences(&of_logged(&event, None)),
+            vec![Audience::Space(event.space_id.expect("space"))]
+        );
+        let (lena, rook) = (Uuid::now_v7(), Uuid::now_v7());
+        assert_eq!(
+            audiences(&of_logged(&event, Some(&[lena, rook]))),
+            vec![Audience::Account(lena), Audience::Account(rook)]
+        );
+        // Nobody may open it: nothing is published.
+        assert!(of_logged(&event, Some(&[])).is_empty());
     }
 
     /// One account's notice reaches that account alone, and only when the

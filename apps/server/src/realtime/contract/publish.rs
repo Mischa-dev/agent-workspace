@@ -32,7 +32,8 @@ const BATCH: i64 = 500;
 
 /// Who hears an event routed by `route`: the audience a ticket names for
 /// the same readers. A board's events (`thing`) go to its space, or to its
-/// workspace when it has none, which is exactly who may see a board.
+/// workspace when it has none: who may see a board, unless it is
+/// restricted in the Docs tree, which `of_logged` is told (`kept`).
 pub(crate) fn audiences_of(route: &Route) -> Vec<Audience> {
     let space = || route.space.map(Audience::Space).into_iter().collect();
     match route.audience {
@@ -92,7 +93,10 @@ fn session_revoked(event: &LoggedEvent) -> Option<Uuid> {
 
 /// What a logged event publishes: its frame for its audiences, then, when
 /// it changes who may hear what, `ticket.stale` for those it may change.
-pub(crate) fn of_logged(event: &LoggedEvent) -> Vec<Publish> {
+/// `kept` is given for a frame that names a thing restricted to a few
+/// people (`realtime::kept`): it goes to those accounts, each of whom
+/// reads the event's space, and to nobody when there are none.
+pub(crate) fn of_logged(event: &LoggedEvent, kept: Option<&[Uuid]>) -> Vec<Publish> {
     if let Some(session) = session_revoked(event) {
         return vec![Publish::Revoke {
             session,
@@ -114,12 +118,18 @@ pub(crate) fn of_logged(event: &LoggedEvent) -> Vec<Publish> {
     if let Some(delivery) = durable(event)
         && let Ok(frame) = contract_frame(&delivery)
     {
-        items.push(Publish::Frame {
-            audiences: audiences_of(&route),
-            position: Some(event.position),
-            except_account: None,
-            frame,
-        });
+        let audiences = kept.map_or_else(
+            || audiences_of(&route),
+            |accounts| accounts.iter().copied().map(Audience::Account).collect(),
+        );
+        if !audiences.is_empty() {
+            items.push(Publish::Frame {
+                audiences,
+                position: Some(event.position),
+                except_account: None,
+                frame,
+            });
+        }
     }
     let stale = stale_audiences(&route);
     if !stale.is_empty() {
@@ -360,12 +370,17 @@ async fn publish_while_held(
         if lease.lost.is_cancelled() {
             return Ok(());
         }
-        let events = {
+        let (events, kept) = {
             let mut connection = crate::db::scoped_tx(&state.pool).await?;
-            crate::events::tail(&mut connection, cursor, BATCH).await?
+            let events = crate::events::tail(&mut connection, cursor, BATCH).await?;
+            let kept = crate::realtime::kept::of_batch(&mut connection, &events).await?;
+            (events, kept)
         };
         if let Some(last) = events.last().map(|event| event.position) {
-            let items = events.iter().flat_map(of_logged).collect::<Vec<_>>();
+            let items = events
+                .iter()
+                .flat_map(|event| of_logged(event, kept.get(&event.id).map(|accounts| &**accounts)))
+                .collect::<Vec<_>>();
             if let Err(error) = remote.send(items).await {
                 tracing::warn!(
                     error_category = error.log_category(),
