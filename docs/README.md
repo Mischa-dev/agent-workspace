@@ -34,6 +34,8 @@
 
 - [`../AGENTS.md`](../AGENTS.md) and [`../CONTRIBUTING.md`](../CONTRIBUTING.md):
   how changes are made, and the rules every change keeps.
+- [`operations/build-machines.md`](operations/build-machines.md): building
+  and testing on the project's own machines (the queue, the memory cap).
 - [`plans/master/`](plans/master/README.md): where the product is going and
   the plans behind it; [`plans/`](plans/) also holds how existing pieces
   were built.
