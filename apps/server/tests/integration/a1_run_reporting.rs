@@ -829,7 +829,7 @@ async fn a_pull_request_a_run_reports_follows_its_task_and_shows_its_checks() {
     let app = &setup.app;
     let work = create_project(&setup, "WORK", "Work").await;
     let space = work.parse::<Uuid>().expect("space");
-    let (_fixer, token) = create_agent(app, &setup.browser, &work, "Fixer", "fixer").await;
+    let (fixer, token) = create_agent(app, &setup.browser, &work, "Fixer", "fixer").await;
     let session = initialize(app, &token).await.expect("Fixer MCP");
     let call = |name: &'static str, arguments: Value| {
         let token = token.clone();
@@ -979,7 +979,40 @@ async fn a_pull_request_a_run_reports_follows_its_task_and_shows_its_checks() {
         .map(|link| link.0)
         .collect::<Vec<_>>();
     assert_eq!(linked, vec![known, later]);
-    assert_eq!(view(run).await.len(), 2);
+    assert_eq!(view(run.clone()).await.len(), 2);
+
+    // Pull requests are code: the run's agent reads them while its role
+    // sees the space's code, and not after.
+    let pull_requests = |viewed: &Value| viewed["value"]["pullRequests"].as_array().map(Vec::len);
+    let seen = call("run_detail_get", json!({"runId": run})).await;
+    assert_eq!(seen["outcome"], "ok", "{seen}");
+    assert_eq!(pull_requests(&seen), Some(2), "{seen}");
+    let (status, role) = setup
+        .browser
+        .op_in(
+            app,
+            setup.organization_id,
+            "role_create",
+            json!({"name": "No code", "baseRole": "member",
+                   "permissions": ["projects.view", "conversations.see"]}),
+        )
+        .await;
+    assert_eq!(status, axum::http::StatusCode::OK, "{role}");
+    sqlx::query(
+        "UPDATE project_memberships SET role = 'member', role_id = $3::uuid \
+         WHERE project_id = $1 AND actor_id = $2",
+    )
+    .bind(space)
+    .bind(fixer)
+    .bind(role["id"].as_str().expect("role"))
+    .execute(&setup.pool)
+    .await
+    .expect("a role that doesn't see code");
+    let hidden = call("run_detail_get", json!({"runId": run})).await;
+    assert_eq!(hidden["outcome"], "ok", "{hidden}");
+    assert_eq!(pull_requests(&hidden), Some(0), "{hidden}");
+    assert!(hidden["value"]["pullRequestUrl"].is_null(), "{hidden}");
+    assert!(!hidden.to_string().contains("Offline, part 2"), "{hidden}");
 }
 
 /// AWD-185: `run_create` keeps its own idempotency, so the dispatcher
@@ -1036,4 +1069,341 @@ async fn a_retried_create_with_only_a_request_id_is_one_run() {
         .await
         .expect("runs");
     assert_eq!(runs, 3, "one keyed run and two unkeyed ones");
+}
+
+/// An agent reaches a space through the connection it calls with. The run
+/// reads asked without one, which only a person passes, so an agent could
+/// list runs and open none of them, its own included.
+#[tokio::test]
+async fn an_agent_opens_the_runs_of_a_space_it_is_in_and_no_others() {
+    let Some(setup) = setup("a1_agent_reads_runs").await else {
+        return;
+    };
+    let app = &setup.app;
+    let work = create_project(&setup, "WORK", "Work").await;
+    let elsewhere = create_project(&setup, "ELSE", "Elsewhere").await;
+    let (fixer_id, fixer_token) = create_agent(app, &setup.browser, &work, "Fixer", "fixer").await;
+    let fixer = initialize(app, &fixer_token).await.expect("Fixer MCP");
+    let (_, peer_token) = create_agent(app, &setup.browser, &work, "Peer", "peer").await;
+    let peer = initialize(app, &peer_token).await.expect("Peer MCP");
+    let (_, outsider_token) =
+        create_agent(app, &setup.browser, &elsewhere, "Outsider", "outsider").await;
+    let outsider = initialize(app, &outsider_token)
+        .await
+        .expect("Outsider MCP");
+
+    let opened = tool(
+        app,
+        &fixer_token,
+        &fixer,
+        "run_create",
+        json!({"spaceId": "WORK", "title": "Sort the backlog", "cause": {"kind": "manual"}}),
+    )
+    .await;
+    assert_eq!(opened["outcome"], "ok", "{opened}");
+    let run_id = opened["value"]["run"]["runId"]
+        .as_str()
+        .expect("run")
+        .to_owned();
+    for (name, arguments) in [
+        (
+            "run_activity_report",
+            json!({"runId": run_id, "activities": [
+                {"id": "a1", "kind": "text_message", "payload": {"text": "Three groups."}}]}),
+        ),
+        (
+            "run_changes_report",
+            json!({"runId": run_id, "files": [{"path": "notes.md", "status": "added"}]}),
+        ),
+        (
+            "run_usage_report",
+            json!({"runId": run_id, "reportKey": "u1", "model": "m", "inputTokens": 1200}),
+        ),
+    ] {
+        let reported = tool(app, &fixer_token, &fixer, name, arguments).await;
+        assert_eq!(reported["outcome"], "ok", "{name}: {reported}");
+    }
+    let lists = |listed: &Value| {
+        listed["value"]["runs"]
+            .as_array()
+            .expect("runs")
+            .iter()
+            .any(|run| run["id"] == run_id.as_str())
+    };
+    let counts = |listed: &Value| {
+        listed["value"]["accounts"]
+            .as_array()
+            .expect("accounts")
+            .iter()
+            .any(|line| line["accountId"] == fixer_id.to_string())
+    };
+
+    // Its own agent and another agent in the space read all of it.
+    for (who, token, session) in [
+        ("Fixer", &fixer_token, &fixer),
+        ("Peer", &peer_token, &peer),
+    ] {
+        let viewed = tool(
+            app,
+            token,
+            session,
+            "run_detail_get",
+            json!({"runId": run_id}),
+        )
+        .await;
+        assert_eq!(viewed["outcome"], "ok", "{who}: {viewed}");
+        assert_eq!(viewed["value"]["id"], run_id.as_str(), "{who}: {viewed}");
+        assert_eq!(
+            viewed["value"]["files"][0]["path"], "notes.md",
+            "{who}: {viewed}"
+        );
+        let activities = tool(
+            app,
+            token,
+            session,
+            "run_activity_list",
+            json!({"runId": run_id}),
+        )
+        .await;
+        assert_eq!(activities["outcome"], "ok", "{who}: {activities}");
+        assert!(
+            activities["value"]["activities"]
+                .as_array()
+                .is_some_and(|activities| activities
+                    .iter()
+                    .any(|activity| activity["kind"] == "text_message")),
+            "{who}: {activities}"
+        );
+        let diff = tool(
+            app,
+            token,
+            session,
+            "run_diff_get",
+            json!({"runId": run_id}),
+        )
+        .await;
+        assert_eq!(diff["outcome"], "ok", "{who}: {diff}");
+        assert_eq!(diff["value"]["state"], "ready", "{who}: {diff}");
+        let listed = tool(app, token, session, "run_line_list", json!({})).await;
+        assert_eq!(listed["outcome"], "ok", "{who}: {listed}");
+        assert!(lists(&listed), "{who}: {listed}");
+        let by_agent = tool(app, token, session, "agent_usage_list", json!({})).await;
+        assert_eq!(by_agent["outcome"], "ok", "{who}: {by_agent}");
+        assert!(counts(&by_agent), "{who}: {by_agent}");
+        let usage = tool(app, token, session, "run_usage_list", json!({})).await;
+        assert_eq!(usage["outcome"], "ok", "{who}: {usage}");
+        assert_eq!(usage["value"]["usage"]["runs"], 1, "{who}: {usage}");
+        assert_eq!(
+            usage["value"]["usage"]["totals"]["inputTokens"], 1200,
+            "{who}: {usage}"
+        );
+    }
+
+    // An agent of another space in the workspace learns nothing of it.
+    for name in ["run_detail_get", "run_activity_list", "run_diff_get"] {
+        let refused = tool(
+            app,
+            &outsider_token,
+            &outsider,
+            name,
+            json!({"runId": run_id}),
+        )
+        .await;
+        assert_eq!(refused["outcome"], "not_found", "{name}: {refused}");
+    }
+    let listed = tool(app, &outsider_token, &outsider, "run_line_list", json!({})).await;
+    assert_eq!(listed["outcome"], "ok", "{listed}");
+    assert!(!lists(&listed), "{listed}");
+    let by_agent = tool(
+        app,
+        &outsider_token,
+        &outsider,
+        "agent_usage_list",
+        json!({}),
+    )
+    .await;
+    assert_eq!(by_agent["outcome"], "ok", "{by_agent}");
+    assert!(!counts(&by_agent), "{by_agent}");
+    let usage = tool(app, &outsider_token, &outsider, "run_usage_list", json!({})).await;
+    assert_eq!(usage["outcome"], "ok", "{usage}");
+    assert_eq!(usage["value"]["usage"]["runs"], 0, "{usage}");
+}
+
+/// A run in a members-only channel is seen by who reads the channel, whoever
+/// asks: not by another agent of the space, not in the usage totals, and not
+/// by an agent held to a requester who couldn't read it themselves (K1.25).
+#[tokio::test]
+async fn a_run_in_a_private_channel_stays_with_who_reads_the_channel() {
+    let Some(setup) = setup("a1_private_run_reads").await else {
+        return;
+    };
+    let app = &setup.app;
+    let work = create_project(&setup, "WORK", "Work").await;
+    let space = work.parse::<Uuid>().expect("space");
+    let (fixer_id, fixer_token) = create_agent(app, &setup.browser, &work, "Fixer", "fixer").await;
+    let fixer = initialize(app, &fixer_token).await.expect("Fixer MCP");
+    let (rook_id, rook_token) = create_agent(app, &setup.browser, &work, "Rook", "rook").await;
+    let rook = initialize(app, &rook_token).await.expect("Rook MCP");
+    let (peer_id, peer_token) = create_agent(app, &setup.browser, &work, "Peer", "peer").await;
+    let peer = initialize(app, &peer_token).await.expect("Peer MCP");
+    let owner_app = connect_app(app, &setup.browser, "Laptop", "full").await;
+    let owner = initialize(app, &owner_app).await.expect("app MCP");
+    let channel = tool(
+        app,
+        &owner_app,
+        &owner,
+        "channel_create",
+        json!({"spaceId": "WORK", "name": "deals"}),
+    )
+    .await;
+    assert_eq!(channel["outcome"], "ok", "{channel}");
+    let channel_id = channel["value"]["id"].as_str().expect("channel").to_owned();
+    let opened = tool(
+        app,
+        &fixer_token,
+        &fixer,
+        "run_create",
+        json!({"spaceId": "WORK", "title": "Deal notes",
+               "cause": {"kind": "thread", "conversationId": channel_id}}),
+    )
+    .await;
+    assert_eq!(opened["outcome"], "ok", "{opened}");
+    let run_id = opened["value"]["run"]["runId"]
+        .as_str()
+        .expect("run")
+        .to_owned();
+    for (name, arguments) in [
+        (
+            "run_activity_report",
+            json!({"runId": run_id, "activities": [
+                {"id": "a1", "kind": "text_message", "payload": {"text": "The merger terms."}}]}),
+        ),
+        (
+            "run_usage_report",
+            json!({"runId": run_id, "reportKey": "u1", "model": "m", "inputTokens": 900}),
+        ),
+    ] {
+        let reported = tool(app, &fixer_token, &fixer, name, arguments).await;
+        assert_eq!(reported["outcome"], "ok", "{name}: {reported}");
+    }
+    // The channel turns members-only, with Fixer and Rook in it and Peer not.
+    let channel_uuid = channel_id.parse::<Uuid>().expect("channel UUID");
+    sqlx::query(
+        "WITH emptied AS (DELETE FROM conversation_members WHERE conversation_id = $1) UPDATE conversations SET visibility = 'members' WHERE id = $1",
+    )
+    .bind(channel_uuid)
+    .execute(&setup.pool)
+    .await
+    .expect("make the channel private");
+    for member in [fixer_id, rook_id] {
+        sqlx::query(
+            "INSERT INTO conversation_members (project_id, conversation_id, actor_id, added_by_actor_id) \
+             VALUES ($1, $2, $3, $3)",
+        )
+        .bind(space)
+        .bind(channel_uuid)
+        .bind(member)
+        .execute(&setup.pool)
+        .await
+        .expect("channel member");
+    }
+
+    let lists = |listed: &Value| {
+        listed["value"]["runs"]
+            .as_array()
+            .expect("runs")
+            .iter()
+            .any(|run| run["id"] == run_id.as_str())
+    };
+    let counts = |listed: &Value| {
+        listed["value"]["accounts"]
+            .as_array()
+            .expect("accounts")
+            .iter()
+            .any(|line| line["accountId"] == fixer_id.to_string())
+    };
+    // What a caller learns of the run, with `context` when it names one.
+    let (lists, counts, run_id) = (&lists, &counts, run_id.as_str());
+    let reads = |token: String, session: String, context: Option<Value>| async move {
+        let with = |mut arguments: Value| {
+            if let Some(context) = &context {
+                arguments["context"] = context.clone();
+            }
+            arguments
+        };
+        let mut opened = Vec::new();
+        for name in ["run_detail_get", "run_activity_list", "run_diff_get"] {
+            let answer = tool(app, &token, &session, name, with(json!({"runId": run_id}))).await;
+            let ok = answer["outcome"] == "ok";
+            assert!(ok || answer["outcome"] == "not_found", "{name}: {answer}");
+            let says = answer.to_string().contains("merger");
+            assert!(ok || !says, "{name}: {answer}");
+            assert!(!ok || says || name == "run_diff_get", "{name}: {answer}");
+            opened.push(answer["outcome"] == "ok");
+        }
+        let listed = tool(app, &token, &session, "run_line_list", with(json!({}))).await;
+        assert_eq!(listed["outcome"], "ok", "{listed}");
+        let by_agent = tool(app, &token, &session, "agent_usage_list", with(json!({}))).await;
+        assert_eq!(by_agent["outcome"], "ok", "{by_agent}");
+        let usage = tool(app, &token, &session, "run_usage_list", with(json!({}))).await;
+        assert_eq!(usage["outcome"], "ok", "{usage}");
+        (
+            opened,
+            lists(&listed),
+            counts(&by_agent),
+            usage["value"]["usage"]["totals"]["inputTokens"].clone(),
+        )
+    };
+    let all = (vec![true, true, true], true, true, json!(900));
+    let nothing = (vec![false, false, false], false, false, json!(0));
+    assert_eq!(reads(rook_token.clone(), rook.clone(), None).await, all);
+    assert_eq!(reads(peer_token.clone(), peer.clone(), None).await, nothing);
+
+    // Rook's role is held to its requester. Acting on a run Peer asked it
+    // for, it reads no more of the channel's run than Peer could.
+    sqlx::query(
+        "UPDATE workspace_roles SET act_within_requester = true WHERE id = \
+         (SELECT role_id FROM project_memberships WHERE project_id = $1 AND actor_id = $2)",
+    )
+    .bind(space)
+    .bind(rook_id)
+    .execute(&setup.pool)
+    .await
+    .expect("rook's role is held to its requester");
+    let own = tool(
+        app,
+        &rook_token,
+        &rook,
+        "run_create",
+        json!({"spaceId": "WORK", "title": "For Peer", "cause": {"kind": "manual"}}),
+    )
+    .await;
+    assert_eq!(own["outcome"], "ok", "{own}");
+    let own_id = own["value"]["run"]["runId"]
+        .as_str()
+        .expect("run")
+        .to_owned();
+    sqlx::query("UPDATE runs SET requested_by_account_id = $2 WHERE id = $1::uuid")
+        .bind(&own_id)
+        .bind(peer_id)
+        .execute(&setup.pool)
+        .await
+        .expect("Peer asked for it");
+    let for_peer = json!({"runId": own_id});
+    assert_eq!(
+        reads(rook_token.clone(), rook.clone(), Some(for_peer.clone())).await,
+        nothing
+    );
+    // Its own run, which Peer sees, it still opens for them; and with
+    // nobody asking it reads the channel's run as before.
+    let mine = tool(
+        app,
+        &rook_token,
+        &rook,
+        "run_detail_get",
+        json!({"runId": own_id, "context": for_peer}),
+    )
+    .await;
+    assert_eq!(mine["outcome"], "ok", "{mine}");
+    assert_eq!(reads(rook_token.clone(), rook.clone(), None).await, all);
 }

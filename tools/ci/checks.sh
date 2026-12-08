@@ -594,12 +594,15 @@ if runs rust-build && [ "${part}" != all ]; then
   : "${nextest_archive:?the rust-build part needs CI_NEXTEST_ARCHIVE}"
   mkdir -p "$(dirname "${nextest_archive}")"
   step "install cargo-nextest" install_tool cargo-nextest
-  # The server library and its unit tests take about 5 GB each to compile, so
-  # the library and binaries come first and the tests after: built side by
-  # side they got a 16 GB runner shut down, and with swap added they built no
-  # faster than in order.
+  # The three big compiles each get the runner to themselves: the server
+  # library (about 9 GB at its peak), its unit tests (about 9 GB) and its
+  # integration tests (about 6 GB). Any two side by side get a 16 GB runner
+  # shut down, which shows as a job that times out with no log; with swap
+  # added they built no faster than in order. The archive step finds the
+  # library and the unit tests built and compiles only the rest.
   if has rust; then
     step "rust build" cargo build --workspace
+    step "rust unit test build" cargo test --no-run --workspace --lib
     step "rust test build" cargo nextest archive --workspace --archive-file "${nextest_archive}"
   fi
   # Built with the tests already (cargo builds a package's binaries for its

@@ -134,10 +134,17 @@ class AreaValidationTests(unittest.TestCase):
         self.assertTrue(any(c.startswith("rustfmt --check") for c in lint))
         self.assertIn("cargo clippy --workspace --all-targets --all-features -- -D warnings", lint)
         self.assertIn("cargo deny check", lint)
-        self.assertIn(
-            f"cargo nextest archive --workspace --archive-file {self.env['CI_NEXTEST_ARCHIVE']}",
-            build,
+        archive = (
+            f"cargo nextest archive --workspace --archive-file {self.env['CI_NEXTEST_ARCHIVE']}"
         )
+        self.assertIn(archive, build)
+        # The library, its unit tests and the rest are built one after the
+        # other: side by side they run a 16 GB runner out of memory.
+        self.assertLess(
+            build.index("cargo build --workspace"),
+            build.index("cargo test --no-run --workspace --lib"),
+        )
+        self.assertLess(build.index("cargo test --no-run --workspace --lib"), build.index(archive))
         self.assertIn("cargo build -p agent-workspace-server --bin agent-workspace-server", build)
         self.assertIn("cargo test --workspace --doc --quiet", build)
         self.assertTrue(any(c.split() == ["schema-snapshot.sh"] for c in build))
