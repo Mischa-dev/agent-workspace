@@ -1,93 +1,29 @@
 /* Sign-in, password reset, email verification and invitation pages (from pages.css). */
 
-/* Sign-in and invitations */
+/* Sign-in and invitations: one quiet column, the product's name over the form. */
 .aw-auth {
-  display: grid;
-  grid-template-columns: minmax(320px, 5fr) 7fr;
+  display: flex;
   height: 100dvh;
+  padding: var(--space-8) var(--space-6);
   overflow-y: auto;
   background: var(--content-bg);
 }
 
-.aw-auth__brand {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: var(--space-8);
-  padding: var(--space-8);
-  background: var(--brand-deep);
-  color: var(--brand-on);
-  overflow: hidden;
-}
-
-.aw-auth__brand-top {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.aw-auth__wordmark {
-  font: 800 20px/24px var(--font-sans); /* design-exception: brand type */
-  letter-spacing: -0.01em;
-}
-
-.aw-auth__pattern {
-  display: grid;
-  grid-template-columns: repeat(4, 40px);
-  gap: var(--space-6);
-  align-self: center;
-}
-
-.aw-auth__pattern span {
-  width: 40px;
-  height: 40px;
-}
-
-.aw-auth__pattern .is-person {
-  border-radius: var(--radius-full);
-  background: var(--brand);
-}
-
-.aw-auth__pattern .is-agent {
-  border-radius: var(--radius-lg);
-  background: var(--agent-working);
-}
-
-.aw-auth__pattern span:nth-child(3n) {
-  opacity: 0.55;
-}
-
-.aw-auth__tagline {
-  margin: 0;
-  max-width: 18ch;
-  font: 800 clamp(28px, 3.4vw, 44px) / 1.05 var(--font-sans); /* design-exception: brand type */
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-}
-
-.aw-auth__panel {
-  display: grid;
-  place-items: center;
-  padding: var(--space-8) var(--space-6);
-}
-
+/* Auto margins centre the form and still let a tall one scroll from its top. */
 .aw-auth__card {
   display: grid;
   gap: var(--space-4);
   width: min(400px, 100%);
+  margin: auto;
 }
 
-.aw-auth__mobile-brand {
-  display: none;
+.aw-auth__brand {
+  display: flex;
   align-items: center;
   gap: var(--space-2);
-  font: 800 16px/20px var(--font-sans); /* design-exception: brand type */
-}
-
-.aw-auth__kicker {
-  margin: 0;
-  font: var(--t-label);
-  color: var(--accent);
+  margin-bottom: var(--space-4);
+  font: var(--t-heading);
+  font-weight: var(--weight-bold);
 }
 
 .aw-auth__title {
@@ -220,18 +156,4 @@
   outline: 0;
   border-color: var(--focus-ring);
   box-shadow: 0 0 0 1px var(--focus-ring);
-}
-
-@media (max-width: 860px) {
-  .aw-auth {
-    grid-template-columns: 1fr;
-  }
-
-  .aw-auth__brand {
-    display: none;
-  }
-
-  .aw-auth__mobile-brand {
-    display: flex;
-  }
 }

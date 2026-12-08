@@ -177,9 +177,10 @@ export function ProjectRail({
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
-  // Your dot shows whether live updates reach you, not a status you set.
+  // Your dot shows only when live updates have stopped reaching you: being
+  // connected is the usual state and gets no mark.
   const connection = useOptionalRealtime()?.connection
-  const presence = connection === 'live' ? 'online' : connection ? 'away' : undefined
+  const presence = connection && connection !== 'live' ? 'away' : undefined
   const commandMenuOpen = useCommandState().open === 'commands'
   const pausedUntil = usePausedUntil()
   // AWD-75: no tile for a project where Projects is off for you.

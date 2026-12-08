@@ -292,7 +292,6 @@ export function JoinPage() {
           )
         ) : undefined
       }
-      kicker="Private invitation"
       title={workspace ? 'Join a workspace' : kind === 'project' || kind === 'link' ? 'Join a project' : 'Join'}
       titleId="join-heading"
     >

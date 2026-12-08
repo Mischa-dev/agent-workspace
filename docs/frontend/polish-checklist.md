@@ -75,6 +75,12 @@ their own pages; nobody else will.
     renames (task, milestone, page, channel) come from `experience.word`.
     Check the page with Software team, Personal life and Bug reporting.
 
+## Restraint
+
+17. **Nothing for show** (`apps/web/DESIGN.md`, Restraint): no label above a
+    heading, no chip or dot for the usual state, no gradient or art, no
+    slogan or greeting, and no line under a heading that only says it again.
+
 ## Areas
 
 The areas below passed this list in W13 (#149). A workstream that adds or

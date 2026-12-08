@@ -30,3 +30,8 @@
   gap: var(--space-2);
   min-width: 0;
 }
+
+/* Nothing set and nothing to edit: no gap for an empty row. */
+.aw-project-status__facts:empty {
+  display: none;
+}
