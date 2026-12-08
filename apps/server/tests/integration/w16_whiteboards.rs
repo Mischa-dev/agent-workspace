@@ -1913,3 +1913,136 @@ async fn a_refused_upload_leaves_bytes_another_upload_staged() {
         "bytes gone"
     );
 }
+
+#[tokio::test]
+async fn v2_image_operations_deliver_bytes_without_changing_mcp() {
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, header},
+    };
+    use base64::Engine as _;
+
+    use super::{
+        support::{
+            app::{connect_app, mcp, next_request_id},
+            two_workspaces::tiny_png,
+        },
+        w20_files::{upload, with_data_root},
+    };
+
+    async fn v2_read(setup: &Setup, token: &str, name: &str, input: &Value) -> Value {
+        let request = Request::builder()
+            .method("POST")
+            .uri(format!("/api/v2/w/{}/ops/{name}", setup.organization_id))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(input.to_string()))
+            .expect("request");
+        let (status, answer) = send(&setup.app, request).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        assert_eq!(answer["outcome"], "ok", "{answer}");
+        answer
+    }
+
+    let Some((setup, _root)) = with_data_root("awd249_v2_images").await else {
+        return;
+    };
+    let project = create_project(&setup, "WORK", "Work").await;
+    let board = create_board(
+        &setup,
+        &setup.browser,
+        json!({"title": "Plans", "projectId": project}),
+    )
+    .await;
+    write(
+        &setup,
+        &setup.browser,
+        &board,
+        vec![rectangle("box", 1, 1, 10.0)],
+    )
+    .await;
+
+    let (status, page) = request(
+        &setup,
+        &setup.browser,
+        "POST",
+        &format!("/api/v1/projects/{project}/pages"),
+        json!({"title": "Plan", "body": "Notes"}),
+    )
+    .await;
+    assert!(status.is_success(), "{page}");
+    let page = page["id"].as_str().expect("page");
+    let png = tiny_png();
+    let (status, file) = upload(
+        &setup,
+        &setup.browser,
+        &format!("/api/v1/things/page/{page}/files?name=plan.png"),
+        "image/png",
+        &png,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+
+    let token = connect_app(&setup.app, &setup.browser, "Image client", "full").await;
+    let session = initialize(&setup.app, &token).await.expect("MCP session");
+    for (name, input) in [
+        ("whiteboard_render", json!({"whiteboardId": board})),
+        ("file_get", json!({"fileId": file["id"]})),
+    ] {
+        let http = v2_read(&setup, &token, name, &input).await;
+        let pictures = http["images"].as_array().expect("v2 images");
+        assert_eq!(pictures.len(), 1);
+        let image = &pictures[0];
+        assert_eq!(image["mimeType"], "image/png");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(image["dataBase64"].as_str().expect("image bytes"))
+            .expect("base64");
+        if name == "file_get" {
+            assert_eq!(bytes, png);
+        } else {
+            assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+            assert!(http["value"]["width"].as_f64().expect("board width") > 0.0);
+        }
+
+        let response = mcp(
+            &setup.app,
+            &token,
+            Some(&session),
+            json!({
+                "jsonrpc": "2.0", "id": next_request_id(), "method": "tools/call",
+                "params": {"name": name, "arguments": input},
+            }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 4_000_000)
+            .await
+            .expect("MCP body");
+        let body = std::str::from_utf8(&body).expect("UTF-8");
+        // Streamable HTTP may send an empty priming event before the result.
+        let data = body
+            .lines()
+            .filter_map(|line| line.strip_prefix("data: "))
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or(body);
+        let result: Value = serde_json::from_str(data).expect("MCP JSON");
+        let result = &result["result"];
+        assert_eq!(result["content"][0]["type"], "image");
+        assert_eq!(result["content"][0]["mimeType"], "image/png");
+        assert_eq!(result["content"][0]["data"], image["dataBase64"]);
+        let structured = &result["structuredContent"];
+        assert_eq!(structured["outcome"], "ok");
+        assert_eq!(structured["value"], http["value"]);
+        assert!(structured.get("images").is_none());
+    }
+
+    let svg = v2_read(
+        &setup,
+        &token,
+        "whiteboard_render",
+        &json!({"whiteboardId": board, "format": "svg"}),
+    )
+    .await;
+    assert!(svg["value"]["svg"].as_str().expect("SVG").contains("<svg"));
+    assert!(svg.get("images").is_none());
+}
