@@ -48,7 +48,8 @@ connected the runner looks at its inbox every `reconcile_seconds` (default
 60) for a waiting request that no event brought, so one lost event or
 failed claim is picked up within that time. Each request still runs once:
 work that ended without a final reply isn't started over, and a request
-whose `on_request` raised is released and left alone.
+whose `on_request` raised is released and left alone until someone asks
+again.
 
 ## What a request gives you
 

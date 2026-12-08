@@ -300,6 +300,9 @@ class RunnerTests(unittest.TestCase):
                 return {"outcome": "ok", "value": {"requests": list(inbox)}}
             if name == "reply_claim":
                 return request(args["requestId"], "go")
+            if name == "reply_release":
+                # As on the server: a released request leaves the inbox.
+                inbox[:] = [item for item in inbox if item["requestId"] != args["requestId"]]
             return {"outcome": "ok", "value": {}}
 
         def on_request(context):
@@ -332,10 +335,15 @@ class RunnerTests(unittest.TestCase):
         inbox.append({"requestId": "r3", "status": "pending", "followsRequestId": None})
         wait_for(lambda: len(ran) == 2 and len(failing) == 1)
         time.sleep(0.08)
+        self.assertEqual(sorted(ran), ["r1", "r2"], "each request once; claimed work is not started over")
+        self.assertEqual(failing, ["r3"], "work that failed here was released and is left alone")
+        # Someone asks again: the same request waits again, and its event is lost too.
+        inbox.append({"requestId": "r3", "status": "pending", "followsRequestId": None})
+        wait_for(lambda: len(failing) == 2)
+        time.sleep(0.08)
         stop.set()
         thread.join(5)
-        self.assertEqual(sorted(ran), ["r1", "r2"], "each request once; claimed work is not started over")
-        self.assertEqual(failing, ["r3"], "work that failed here is not picked up again")
+        self.assertEqual(failing, ["r3", "r3"], "asked again, it runs again, once")
 
     def test_an_error_releases_the_request(self):
         fake = FakeMcp(lambda name, args: request("r1", "go") if name == "reply_claim" else {"outcome": "ok", "value": {}})

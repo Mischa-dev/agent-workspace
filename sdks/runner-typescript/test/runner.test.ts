@@ -414,7 +414,12 @@ test('while connected, the runner picks up a waiting request that no event broug
     tools: {
       inbox_list: () => ({ outcome: 'ok', value: { requests: inbox } }),
       reply_claim: (args) => claimFor(String(args.requestId), '@bot fix it'),
-      reply_release: () => ({ outcome: 'ok', value: {} }),
+      // As on the server: a released request leaves the inbox.
+      reply_release: (args) => {
+        const at = inbox.findIndex((item) => item.requestId === args.requestId)
+        if (at >= 0) inbox.splice(at, 1)
+        return { outcome: 'ok', value: {} }
+      },
     },
   })
   const controller = new AbortController()
@@ -432,7 +437,7 @@ test('while connected, the runner picks up a waiting request that no event broug
       }
       ran++
       // Ended without a final reply: the request stays claimed.
-      inbox[0].status = 'claimed'
+      for (const item of inbox) if (item.requestId === context.request.requestId) item.status = 'claimed'
     },
   })
   const done = runner.connect({ signal: controller.signal })
@@ -440,12 +445,16 @@ test('while connected, the runner picks up a waiting request that no event broug
   // A request arrives whose event never comes, and one whose work fails.
   inbox.push({ requestId: 'r2', status: 'pending', followsRequestId: null }, { requestId: 'r3', status: 'pending', followsRequestId: null })
   while (ran < 2 || failing < 1) await new Promise((resolve) => setTimeout(resolve, 5))
-  inbox[1].status = 'claimed'
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  assert.equal(ran, 2, 'each request once; claimed work is not started over')
+  assert.equal(failing, 1, 'work that failed here was released and is left alone')
+  // Someone asks again: the same request waits again, and its event is lost too.
+  inbox.push({ requestId: 'r3', status: 'pending', followsRequestId: null })
+  while (failing < 2) await new Promise((resolve) => setTimeout(resolve, 5))
   await new Promise((resolve) => setTimeout(resolve, 60))
   controller.abort()
   await done
-  assert.equal(ran, 2, 'each request once; claimed work is not started over')
-  assert.equal(failing, 1, 'work that failed here is not picked up again')
+  assert.equal(failing, 2, 'asked again, it runs again, once')
 })
 
 test('the channel replies through reply_send, posts through message_send, and fetches files by link', async () => {

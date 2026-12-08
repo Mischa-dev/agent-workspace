@@ -464,7 +464,6 @@ class Runner:
         # don't both start one; and ones whose work failed here and was released,
         # which this runner doesn't pick up again.
         self._claiming: set[str] = set()
-        self._failed: set[str] = set()
         mcp = McpClient(mcp_url, token, transport)
         self.tools = ReplyTools(mcp)
         if origin is None:
@@ -542,8 +541,6 @@ class Runner:
             self._on_request(context)
         except Exception as error:  # noqa: BLE001
             if not context.stopped.is_set():
-                with self._lock:
-                    self._failed.add(context.request_id)
                 try:
                     context.release("The runner hit an error and stopped.")
                 except Exception:  # noqa: BLE001
@@ -575,13 +572,13 @@ class Runner:
 
         At the start that includes ones this account already claimed (a restart picks
         them up again); later only ones nobody has claimed, so work that ended without a
-        final reply isn't started over.
+        final reply isn't started over. A request whose work failed here was released,
+        which takes it out of the inbox; it is back, waiting, only when someone asks
+        again, and then it runs again.
         """
         waiting = ("pending", "claimed") if at_start else ("pending",)
         for item in self.tools.inbox_list():
-            with self._lock:
-                failed = item["requestId"] in self._failed
-            if item.get("status") not in waiting or failed:
+            if item.get("status") not in waiting:
                 continue
             ask = {"requestId": item["requestId"], "followsRequestId": item.get("followsRequestId")}
             threading.Thread(target=self._dispatch_safely, args=(ask,), daemon=True).start()

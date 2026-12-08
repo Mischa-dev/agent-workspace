@@ -393,8 +393,6 @@ export class Runner {
   private readonly handedOff = new Set<string>()
   /** Requests being claimed right now, so an event and a look at the inbox don't both start one. */
   private readonly claiming = new Set<string>()
-  /** Requests whose work failed here and was released: not picked up again by this runner. */
-  private readonly failed = new Set<string>()
 
   constructor(options: RunnerOptions) {
     this.options = options
@@ -451,7 +449,6 @@ export class Runner {
       await this.options.onRequest(context.context)
     } catch (error) {
       if (!context.controller.signal.aborted) {
-        this.failed.add(claim.request.requestId)
         await this.tools.release(claim.request.requestId, 'The runner hit an error and stopped.', claim.request.generation).catch(() => {})
         this.report(error)
       }
@@ -484,12 +481,14 @@ export class Runner {
    * Picks up requests waiting in the inbox that aren't being worked here. At
    * the start that includes ones this account already claimed (a restart
    * picks them up again); later only ones nobody has claimed, so work that
-   * ended without a final reply isn't started over.
+   * ended without a final reply isn't started over. A request whose work
+   * failed here was released, which takes it out of the inbox; it is back,
+   * waiting, only when someone asks again, and then it runs again.
    */
   private async reconcile(atStart: boolean): Promise<void> {
     const waiting = atStart ? ['pending', 'claimed'] : ['pending']
     for (const item of await this.tools.inboxList()) {
-      if (!waiting.includes(item.status) || this.failed.has(item.requestId)) continue
+      if (!waiting.includes(item.status)) continue
       void this.dispatch({ requestId: item.requestId, followsRequestId: item.followsRequestId }).catch((error) => this.report(error))
     }
   }
