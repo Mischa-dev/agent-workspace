@@ -2368,6 +2368,262 @@ async fn workos_link_start_requires_csrf_and_callback_is_bound_to_the_browser() 
         .expect("account fixture operation");
 }
 
+/// AWD-248: Devin and Gemini send OAuth states longer than 2 KiB, and a
+/// connect screen that long no longer fits in a cookie. Someone signed out
+/// who opens it and signs in with WorkOS (or Google through it) comes back to
+/// that same screen, its state unchanged: the sign-in carries the screen.
+#[tokio::test]
+async fn a_long_connect_screen_survives_a_workos_sign_in() {
+    let Some((database_url, administrative_pool)) = integration_pool().await else {
+        return;
+    };
+    let schema = format!("awd_248_workos_{}", Uuid::now_v7().simple());
+    administrative_pool
+        .execute(format!("CREATE SCHEMA {schema}").as_str())
+        .await
+        .expect("create isolated schema");
+    let pool = schema_pool(&database_url, &schema).await;
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("run migrations");
+    let temporary = tempfile::tempdir().expect("temporary root");
+    let mut config = test_config(&database_url, temporary.path());
+    let seed = dev_seed(&pool, &config).await.expect("seed");
+    bootstrap_admin(
+        &pool,
+        BootstrapCommand {
+            login_name: LOGIN.to_owned(),
+            display_name: "M9 Owner".to_owned(),
+            organization_name: None,
+            organization_slug: None,
+            adopt_actor_id: Some(seed.human_actor_id),
+            organization_id: Some(seed.organization_id),
+        },
+        PASSWORD.to_owned(),
+    )
+    .await
+    .expect("bootstrap owner");
+    let owner: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE login_name = $1")
+        .bind(LOGIN)
+        .fetch_one(&pool)
+        .await
+        .expect("owner");
+    sqlx::query(
+        "INSERT INTO workos_identities (client_id, subject_id, user_id, email) \
+         VALUES ('client_test', 'user_stub', $1, 'owner@example.com')",
+    )
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .expect("owner's WorkOS identity");
+
+    // WorkOS on loopback: any code is the owner, in a session it names.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("WorkOS stub");
+    let workos = format!("http://{}", listener.local_addr().expect("address"));
+    let authenticate = axum::Router::new().route(
+        "/user_management/authenticate",
+        axum::routing::post(|| async {
+            let claims = base64::Engine::encode(
+                &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+                br#"{"sid":"session_stub"}"#,
+            );
+            axum::Json(json!({
+                "user": {
+                    "id": "user_stub",
+                    "email": "owner@example.com",
+                    "email_verified": true,
+                    "first_name": null,
+                    "last_name": null
+                },
+                "access_token": format!("e30.{claims}.unsigned"),
+            }))
+        }),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, authenticate).await;
+    });
+    config.workos = Some(agent_workspace_server::config::WorkOsConfig {
+        client_id: "client_test".into(),
+        api_key: agent_workspace_server::config::SecretString::new("sk_test"),
+        allow_signup: false,
+        authkit_domain: None,
+        google_enabled: true,
+        agent_registration_enabled: false,
+        api_base: workos,
+    });
+    let application = test_app(pool.clone(), config);
+
+    let registration = response_json(
+        application
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/oauth/register")
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&json!({
+                            "client_name": "Long state agent",
+                            "redirect_uris": ["https://agent.example/callback"],
+                            "token_endpoint_auth_method": "none",
+                            "grant_types": ["authorization_code", "refresh_token"],
+                            "response_types": ["code"],
+                            "scope": "read write"
+                        }))
+                        .expect("registration JSON"),
+                    ))
+                    .expect("register"),
+            )
+            .await
+            .expect("register"),
+    )
+    .await;
+    let client_id = registration["client_id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("client: {registration}"))
+        .to_owned();
+    // Slashes triple in the address, so this screen is too long for a cookie.
+    let state = format!("{}{}", "eyJhbGciOi.+/=", "/".repeat(2048 - 14));
+    let challenge = base64::Engine::encode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        Sha256::digest("v".repeat(43).as_bytes()),
+    );
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client_id)
+        .append_pair("redirect_uri", "https://agent.example/callback")
+        .append_pair("scope", "read write")
+        .append_pair("state", &state)
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .finish();
+    let connect = format!("/oauth/authorize?{query}");
+
+    // Signed out: off to sign in. The screen is too long for the cookie, so
+    // the cookie is forgotten rather than left pointing at an older screen.
+    let signed_out = application
+        .clone()
+        .oneshot(read_request(&connect, ""))
+        .await
+        .expect("authorize");
+    assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
+    let remembered = signed_out
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .find(|value| value.contains("sign_in_return="))
+        .expect("sign-in return cookie")
+        .to_owned();
+    assert!(remembered.contains("Max-Age=0"), "{remembered}");
+
+    // The sign-in page starts WorkOS with the screen it was sent back to.
+    let started = application
+        .clone()
+        .oneshot(write_request(
+            "POST",
+            "/api/v1/auth/workos/start",
+            "",
+            "",
+            json!({ "provider": "GoogleOAuth", "returnTo": connect }),
+        ))
+        .await
+        .expect("start");
+    assert_eq!(started.status(), StatusCode::OK);
+    let browser = started
+        .headers()
+        .get(header::SET_COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .expect("browser cookie")
+        .to_owned();
+    let started = response_json(started).await;
+    let to_workos = url::Url::parse(started["url"].as_str().expect("WorkOS URL")).expect("URL");
+    let nonce = to_workos
+        .query_pairs()
+        .find(|(key, _)| key == "state")
+        .expect("state")
+        .1
+        .into_owned();
+    let finished = application
+        .clone()
+        .oneshot(read_request(
+            &format!("/auth/workos/callback?code=stub-code&state={nonce}"),
+            &browser,
+        ))
+        .await
+        .expect("callback");
+    assert_eq!(finished.status(), StatusCode::SEE_OTHER);
+    let landed = url::Url::parse("http://127.0.0.1")
+        .and_then(|base| {
+            base.join(
+                finished.headers()[header::LOCATION]
+                    .to_str()
+                    .expect("location"),
+            )
+        })
+        .expect("landing");
+    assert_eq!(landed.path(), "/sign-in");
+    assert_eq!(
+        landed
+            .query_pairs()
+            .find(|(key, _)| key == "returnTo")
+            .map(|(_, value)| value.into_owned())
+            .as_deref(),
+        Some(connect.as_str())
+    );
+    let session = finished
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .filter(|value| !value.contains("Max-Age=0"))
+        .filter_map(|value| value.split(';').next())
+        .collect::<Vec<_>>()
+        .join("; ");
+
+    // Back on the connect screen, signed in, with the state as it was sent.
+    let consent = application
+        .clone()
+        .oneshot(read_request(&connect, &session))
+        .await
+        .expect("consent");
+    assert_eq!(consent.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        to_bytes(consent.into_body(), 200_000)
+            .await
+            .expect("consent body")
+            .to_vec(),
+    )
+    .expect("consent UTF-8");
+    assert!(html.contains("Connect Long state agent"), "{html}");
+    assert!(
+        html.contains(&format!(
+            "<input type=hidden name=\"state\" value=\"{state}\">"
+        )),
+        "the state changed on the way"
+    );
+
+    // The attempt, connect screen and all, was used up.
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workos_login_attempts")
+            .fetch_one(&pool)
+            .await
+            .expect("attempts"),
+        0,
+        "the callback took its attempt"
+    );
+
+    drop(application);
+    pool.close().await;
+    agent_workspace_server::test_support::drop_schema(&administrative_pool, &schema)
+        .await
+        .expect("drop schema");
+}
+
 /// A1.10: a sponsored run is created by the same rule as every other start,
 /// so the project's run settings reach it (it used to take only the
 /// sponsor's account defaults).
