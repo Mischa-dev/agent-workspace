@@ -189,7 +189,6 @@ const WRITE_ROUTES: &[&str] = &[
     "POST /api/v1/usage/accounts/{account_id}/schedules",
     "DELETE /api/v1/usage/accounts/{account_id}/schedules/{schedule_id}",
     "POST /api/v1/whiteboard-trash/empty",
-    "DELETE /api/v1/whiteboards/{id}",
     "POST /api/v1/whiteboards/{id}/files",
     "POST /api/v1/whiteboards/{id}/operations",
     "POST /api/v1/whiteboards/{id}/scene",
@@ -706,6 +705,7 @@ const MCP_WRITE_TOOLS: &[&str] = &[
     "whiteboard_propose",
     "whiteboard_link",
     "whiteboard_update",
+    "whiteboard_delete",
     "whiteboard_trash_empty",
     "workflow_update",
     "triage_enable",
@@ -4608,18 +4608,14 @@ fn http_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> 
             &[id(a.project_whiteboard, b.project_whiteboard)],
             json_body(json!({"elements": []})),
         ),
-        // Before Empty trash, which would take this board too.
-        path_case(
-            "DELETE /api/v1/whiteboards/{id}",
-            &[id(sp.trashed_whiteboard, bx.trashed_whiteboard)],
-            empty(),
-        ),
         // Only ever the caller's own trash: B's workspace or project narrows
         // it to nothing.
+        // A's project alone, so the spare board in the workspace's trash is
+        // still there for whiteboard_delete.
         body_case(
             "POST /api/v1/whiteboard-trash/empty",
             &[],
-            json!({"organizationId": a.organization}),
+            json!({"projectId": a.project}),
             Vec::new(),
         )
         .no_effect(vec![
@@ -6539,6 +6535,12 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
             vec![json!({"whiteboardId": b.project_whiteboard, "title": "Net"})],
         )
         .rejecting(vec![json!({"whiteboardId": a.project_whiteboard, "projectId": b.project})]),
+        // Before whiteboard_trash_empty, which would take this board too.
+        mcp_case(
+            "whiteboard_delete",
+            json!({"whiteboardId": sp.trashed_whiteboard}),
+            vec![json!({"whiteboardId": bx.trashed_whiteboard})],
+        ),
         mcp_case(
             "whiteboard_trash_empty",
             json!({"workspaceId": a.organization}),

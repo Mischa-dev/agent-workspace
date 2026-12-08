@@ -40,6 +40,7 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<WhiteboardUpdateElements>()
         .add::<WhiteboardPropose>()
         .add::<WhiteboardUpdate>()
+        .add::<WhiteboardDelete>()
         .add::<WhiteboardDuplicate>()
         .add::<WhiteboardLink>()
         .add::<WhiteboardTemplateList>()
@@ -598,6 +599,64 @@ impl Operation for WhiteboardUpdate {
         // The change wrote its own audit rows.
         call.audited_by_command();
         Ok(changed)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// whiteboard_delete
+
+pub struct WhiteboardDelete;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WhiteboardDeleteInput {
+    /// The board, which must be in the trash already: its id or a link to
+    /// it.
+    pub whiteboard_id: IdRef,
+}
+
+impl Targeted for WhiteboardDeleteInput {
+    fn target(&self) -> Target {
+        Target::thing("whiteboard", self.whiteboard_id.id())
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WhiteboardDeleteOutput {
+    /// The board that is gone.
+    #[schemars(with = "String")]
+    pub whiteboard_id: uuid::Uuid,
+}
+
+impl Operation for WhiteboardDelete {
+    const NAME: &'static str = "whiteboard_delete";
+    const KIND: OpKind = OpKind::Change;
+    const MODULE: &'static str = "whiteboards";
+    const PERMISSION: Option<Perm> = Some(Perm::WhiteboardsEdit);
+    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const DESTRUCTIVE: bool = true;
+    const TITLE: &'static str = "Delete whiteboard for good";
+    const DESCRIPTION: &'static str = "Delete one whiteboard in the trash for good, with its \
+        drawing, images, saved revisions and links. This can't be undone. Put it in the trash \
+        first with whiteboard_update (deleted: true), which can be undone; \
+        whiteboard_trash_empty deletes every trashed board at once.";
+    const EMITS: &'static [&'static str] = &["whiteboard.purged"];
+
+    type Input = WhiteboardDeleteInput;
+    type Output = WhiteboardDeleteOutput;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: WhiteboardDeleteInput,
+    ) -> Result<WhiteboardDeleteOutput, OpError> {
+        let whiteboard_id = input.whiteboard_id.id();
+        let caller = whiteboard_commands::caller_of(call.ctx);
+        let tx = call.tx().await?;
+        super::purge(tx, &caller, whiteboard_id).await?;
+        // The purge wrote its own audit row.
+        call.audited_by_command();
+        Ok(WhiteboardDeleteOutput { whiteboard_id })
     }
 }
 

@@ -14,12 +14,13 @@ import os
 import re
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from .channel import (
     PUSH_TOLERANCE_SECONDS,
@@ -222,6 +223,22 @@ class ReplyTools:
 
     def inbox_list(self, limit: int | None = None) -> list[dict[str, Any]]:
         return _unwrap(self.mcp.call_tool("inbox_list", {"limit": limit} if limit else {}))["requests"]
+
+    def inbox_all(self) -> list[dict[str, Any]]:
+        """The whole inbox, page after page (`inbox_list` is its first page)."""
+        found: list[dict[str, Any]] = []
+        cursor = None
+        # Far more pages than an inbox has: a cursor that never ends stops here.
+        for _ in range(200):
+            arguments: dict[str, Any] = {"limit": 50}
+            if cursor:
+                arguments["cursor"] = cursor
+            value = _unwrap(self.mcp.call_tool("inbox_list", arguments))
+            found.extend(value["requests"])
+            cursor = value.get("nextCursor")
+            if not cursor:
+                break
+        return found
 
     def claim(self, request_id: str) -> dict[str, Any]:
         return _unwrap(self.mcp.call_tool("reply_claim", {"requestId": request_id}))
@@ -449,7 +466,24 @@ class Runner:
         origin: str | None = None,
         cursor_file: str | None = None,
         opener: Any = None,
+        reconcile_seconds: float = 60,
+        claim_retry_delays: Iterable[float] = (1.0, 5.0),
     ) -> None:
+        """``reconcile_seconds``: while connected, how often to look for requests still
+        waiting that no event brought (one whose claim failed, or whose event was lost);
+        0 looks only once, at the start. ``claim_retry_delays``: how long to wait, in
+        seconds, before each further try at claiming a request when the claim didn't get
+        an answer."""
+        self._reconcile_seconds = reconcile_seconds
+        self._claim_retry_delays = tuple(claim_retry_delays)
+        # Requests being claimed right now, so an event and a look at the inbox
+        # don't both start one; and ones whose work failed here and was released,
+        # which this runner doesn't pick up again.
+        self._claiming: set[str] = set()
+        # Requests whose claim got no answer at all: the server may have taken the claim
+        # all the same, so the next look at the inbox tries them again even though they
+        # show as claimed.
+        self._unanswered: set[str] = set()
         mcp = McpClient(mcp_url, token, transport)
         self.tools = ReplyTools(mcp)
         if origin is None:
@@ -500,12 +534,30 @@ class Runner:
                 active.stopped.set()
             return
         with self._lock:
-            if request_id in self._active or request_id in self._handed_off:
+            if request_id in self._active or request_id in self._handed_off or request_id in self._claiming:
                 return
-        claim = self.tools.claim(request_id)
-        context = self._context(claim, ask.get("sessionRef") or (claim.get("session") or {}).get("externalRef"))
+            self._claiming.add(request_id)
+        try:
+            claim = self._claim(request_id)
+        except BaseException as error:
+            refused = isinstance(error, ToolError) and not error.retryable
+            with self._lock:
+                self._claiming.discard(request_id)
+                if refused:
+                    self._unanswered.discard(request_id)
+                else:
+                    self._unanswered.add(request_id)
+            raise
+        try:
+            context = self._context(claim, ask.get("sessionRef") or (claim.get("session") or {}).get("externalRef"))
+        except BaseException:
+            with self._lock:
+                self._claiming.discard(request_id)
+            raise
         follows = claim["request"].get("followsRequestId") or ask.get("followsRequestId")
         with self._lock:
+            self._claiming.discard(request_id)
+            self._unanswered.discard(request_id)
             parent = self._active.get(follows) if follows else None
             if parent:
                 # A follow-up joins the work already running in its thread.
@@ -528,6 +580,43 @@ class Runner:
         finally:
             with self._lock:
                 self._active.pop(context.request_id, None)
+
+    def _claim(self, request_id: str) -> dict[str, Any]:
+        """Claims a request, trying again when the claim got no answer.
+
+        Claiming twice is safe: the second claim by the same account picks up the first.
+        A refusal is an answer (someone else holds it, a person stopped it) and isn't retried.
+        """
+        attempt = 0
+        while True:
+            try:
+                return self.tools.claim(request_id)
+            except Exception as error:  # noqa: BLE001
+                refused = isinstance(error, ToolError) and not error.retryable
+                if refused or attempt >= len(self._claim_retry_delays):
+                    raise
+                time.sleep(self._claim_retry_delays[attempt])
+                attempt += 1
+
+    def _reconcile(self, at_start: bool) -> None:
+        """Picks up requests waiting in the inbox that aren't being worked here.
+
+        At the start that includes ones this account already claimed (a restart picks
+        them up again); later only ones nobody has claimed, so work that ended without a
+        final reply isn't started over. A request whose work failed here was released,
+        which takes it out of the inbox; it is back, waiting, only when someone asks
+        again, and then it runs again. A request whose claim got no answer is tried again
+        though it may show as claimed: the claim may have been taken with its answer
+        lost, and its work never started here.
+        """
+        waiting = ("pending", "claimed") if at_start else ("pending",)
+        for item in self.tools.inbox_all():
+            with self._lock:
+                lost = item.get("status") == "claimed" and item["requestId"] in self._unanswered
+            if item.get("status") not in waiting and not lost:
+                continue
+            ask = {"requestId": item["requestId"], "followsRequestId": item.get("followsRequestId")}
+            threading.Thread(target=self._dispatch_safely, args=(ask,), daemon=True).start()
 
     def _context(self, claim: dict[str, Any], session_ref: str | None) -> RequestContext:
         request = claim["request"]
@@ -576,18 +665,29 @@ class Runner:
     def connect(self, stop: threading.Event | None = None) -> None:
         """Without a public address: reads the event stream (or long-polls) until ``stop`` is set.
 
-        Requests already waiting are picked up first, so a restart misses nothing.
+        Requests already waiting are picked up first, so a restart misses nothing, and the
+        inbox is looked at again every ``reconcile_seconds``, so a request whose event or
+        claim was lost is picked up within that time.
         """
+        self._reconcile_safely(True)
+        ended = threading.Event()
+        if self._reconcile_seconds > 0:
+
+            def look_again() -> None:
+                while not ended.wait(self._reconcile_seconds):
+                    self._reconcile_safely(False)
+
+            threading.Thread(target=look_again, daemon=True).start()
         try:
-            for item in self.tools.inbox_list():
-                # Claimed ones too: after a restart, claiming again picks them up.
-                if item.get("status") not in ("pending", "claimed"):
-                    continue
-                ask = {"requestId": item["requestId"], "followsRequestId": item.get("followsRequestId")}
-                threading.Thread(target=self._dispatch_safely, args=(ask,), daemon=True).start()
+            self.channel.connect(stop)
+        finally:
+            ended.set()
+
+    def _reconcile_safely(self, at_start: bool) -> None:
+        try:
+            self._reconcile(at_start)
         except Exception as error:  # noqa: BLE001
             self._report(error)
-        self.channel.connect(stop)
 
     def _report(self, error: BaseException) -> None:
         if self._on_error:

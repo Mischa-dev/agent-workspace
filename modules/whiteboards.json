@@ -18,6 +18,7 @@
     "whiteboard_update_elements": "change",
     "whiteboard_propose": "create",
     "whiteboard_update": "change",
+    "whiteboard_delete": "change",
     "whiteboard_trash_empty": "change",
     "whiteboard_duplicate": "create",
     "whiteboard_ask": "create",

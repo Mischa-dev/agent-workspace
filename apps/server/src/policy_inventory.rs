@@ -521,12 +521,6 @@ pub const MUTATING_ENTRY_POINTS: &[MutatingEntryPoint] = &[
     ),
     policy_route!(
         "whiteboards/http",
-        Delete,
-        "/api/v1/whiteboards/{id}",
-        WhiteboardEdit
-    ),
-    policy_route!(
-        "whiteboards/http",
         Post,
         "/api/v1/whiteboard-trash/empty",
         WhiteboardEdit

@@ -2774,6 +2774,10 @@ export type WhiteboardCreateInput = { fromTemplateId?: string | null; linkTo?: L
 
 export type WhiteboardCreateOutput = { edit?: EditOutcome | null; idempotentReplay?: boolean; whiteboard: WhiteboardLine }
 
+export type WhiteboardDeleteInput = { whiteboardId: string }
+
+export type WhiteboardDeleteOutput = { whiteboardId: string }
+
 export type WhiteboardDuplicateInput = { title?: string | null; whiteboardId: string }
 
 export type WhiteboardDuplicateOutput = { edit?: EditOutcome | null; idempotentReplay?: boolean; whiteboard: WhiteboardLine }
@@ -3344,6 +3348,7 @@ export type Operations = {
   view_update: { input: ViewUpdateInput; output: ViewUpdateOutput }
   whiteboard_ask: { input: WhiteboardAskInput; output: WhiteboardAskOutput }
   whiteboard_create: { input: WhiteboardCreateInput; output: WhiteboardCreateOutput }
+  whiteboard_delete: { input: WhiteboardDeleteInput; output: WhiteboardDeleteOutput }
   whiteboard_duplicate: { input: WhiteboardDuplicateInput; output: WhiteboardDuplicateOutput }
   whiteboard_get: { input: WhiteboardGetInput; output: WhiteboardGetOutput }
   whiteboard_link: { input: WhiteboardLinkInput; output: WhiteboardLinkOutput }

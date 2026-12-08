@@ -278,6 +278,16 @@ pub const ENTRIES: &[Entry] = &[
         "A whiteboard was saved as a new version",
         "whiteboard.updated",
     ),
+    // The board is gone when this is read: who hears it is who could
+    // still have opened it (its space's readers, and only the people a
+    // restricted board named), by the place and grants it leaves behind.
+    entry(
+        "whiteboard.purged",
+        "whiteboard",
+        false,
+        "A whiteboard in the trash was deleted for good",
+        "whiteboard.purged",
+    ),
     entry(
         "pull_request.checks_failed",
         "pull_request",
