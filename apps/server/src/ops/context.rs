@@ -147,9 +147,8 @@ pub struct OpCall<'a> {
 }
 
 /// A picture an answer shows beside its value: a file that is an image, a
-/// board drawn as one. An edge that can show pictures does (an agent's
-/// tool result carries each as an image); the others answer the value
-/// alone, which says where the picture can be downloaded.
+/// board drawn as one. MCP shows them as image blocks, and v2 HTTP
+/// encodes them alongside the value in the response envelope.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Picture {
     pub bytes: Vec<u8>,

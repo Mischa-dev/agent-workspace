@@ -1061,6 +1061,9 @@ every agent reads first.
   `workspace_isolation` and
   `write_isolation` gain cases for the test op through each edge.
 - Beside: K2.4.
+- AWD-249: v2 HTTP carries operation pictures beside the value in an optional
+  `images` array of `{mimeType, dataBase64}`. MCP still sends its existing
+  image blocks and structured result; a response without pictures is unchanged.
 
 ### K2.4 Code generation and drift checks (M)
 - Changes: `ops/codegen/{ts,openapi,catalog}.rs`; generated
