@@ -59,6 +59,12 @@ A webhook is a connection with an address: the same delivery agents get
   app (or script) set up keeps to that app's limit, and stops, saying why,
   when the app is disconnected; so does one that keeps failing for 48 hours
   and 20 deliveries.
+- `whiteboard.purged` (a board in the trash deleted for good, by
+  `whiteboard_delete` or `whiteboard_trash_empty`) arrives after the board
+  is gone. It is heard by whoever could still have opened the board: the
+  readers of its space, and for a board kept to named people, only them. It
+  carries the board's id, which no longer opens anything. Automation rules
+  don't hear it: a rule acts on a thing, and there is none left.
 - Body: `{"type", "timestamp", "id", "cursor",
   "workspace", "recipient", "reason", "actor", "data"}`. It carries ids,
   kinds and field names, never text: fetch the thing with your own access.

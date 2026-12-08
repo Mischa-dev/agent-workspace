@@ -321,6 +321,133 @@ for (const stream of [true, false]) {
   })
 }
 
+test('a handler that throws is tried again; one that keeps throwing is run again when its event comes again', async () => {
+  const errors: unknown[] = []
+  const channel = new WorkspaceChannel({
+    origin: 'https://aw.example',
+    token: 'token-1',
+    tools: { callTool: async () => ({}) },
+    retryDelays: [1],
+    onError: (error) => errors.push(error),
+  })
+  let flaky = 0
+  let broken = 0
+  let healthy = 0
+  channel.on('reply.requested', () => {
+    flaky++
+    if (flaky === 1) throw new Error('not yet')
+  })
+  channel.on('message.mentioned', () => {
+    broken++
+    if (broken <= 2) throw new Error('still down')
+  })
+  channel.on('message.created', () => {
+    healthy++
+  })
+
+  // Thrown once: tried again, handled, and a repeat is ignored.
+  const asked = replyEvent('reply.requested', 'r1')
+  await channel.deliver(asked)
+  await channel.deliver(asked)
+  assert.equal(flaky, 2)
+
+  // Every try throws: the channel reads on (its place moves, the next event
+  // is handled), and the same event coming again is handled then.
+  const mention = replyEvent('message.mentioned', 'm1')
+  await channel.deliver(mention)
+  assert.equal(broken, 2, 'one try and one more')
+  assert.equal(channel.cursor, mention.cursor)
+  await channel.deliver(replyEvent('message.created', 'm2'))
+  assert.equal(healthy, 1)
+  await channel.deliver({ ...mention, cursor: null })
+  assert.equal(broken, 3, 'run again, since it never succeeded')
+  await channel.deliver({ ...mention, cursor: null })
+  assert.equal(broken, 3, 'and once it has, a repeat is ignored')
+  assert.equal(errors.length, 3)
+})
+
+test('a claim that gets no answer is tried again, and the request runs once', async () => {
+  let claims = 0
+  let ran = 0
+  const { fetchImpl } = fakeMcp({
+    reply_claim: () => {
+      claims++
+      if (claims === 1) return { outcome: 'temporarily_unavailable', message: 'busy' }
+      return claimFor('r1', '@bot fix it')
+    },
+  })
+  const runner = new Runner({
+    mcpUrl: 'https://aw.example/api/v1/mcp',
+    token: 'token-1',
+    harness: 'custom',
+    fetch: fetchImpl,
+    claimRetryDelays: [1],
+    onRequest: async () => {
+      ran++
+    },
+  })
+  // An event and a look at the inbox name the same request at once.
+  await Promise.all([runner.dispatch({ requestId: 'r1' }), runner.dispatch({ requestId: 'r1' })])
+  assert.equal(claims, 2)
+  assert.equal(ran, 1)
+
+  // A refusal is an answer: not asked again.
+  const refusing = fakeMcp({ reply_claim: () => ({ outcome: 'conflict', message: 'someone else has it' }) })
+  const other = new Runner({
+    mcpUrl: 'https://aw.example/api/v1/mcp',
+    token: 'token-1',
+    harness: 'custom',
+    fetch: refusing.fetchImpl,
+    claimRetryDelays: [1, 1],
+    onRequest: async () => {},
+  })
+  await assert.rejects(other.dispatch({ requestId: 'r2' }), (error: unknown) => error instanceof ToolError && error.outcome === 'conflict')
+  assert.equal(refusing.calls.length, 1)
+})
+
+test('while connected, the runner picks up a waiting request that no event brought, once', async () => {
+  const inbox = [{ requestId: 'r1', status: 'pending', followsRequestId: null }]
+  let ran = 0
+  let failing = 0
+  const server = fakeServer({
+    stream: false,
+    tools: {
+      inbox_list: () => ({ outcome: 'ok', value: { requests: inbox } }),
+      reply_claim: (args) => claimFor(String(args.requestId), '@bot fix it'),
+      reply_release: () => ({ outcome: 'ok', value: {} }),
+    },
+  })
+  const controller = new AbortController()
+  const runner = new Runner({
+    mcpUrl: 'https://aw.example/api/v1/mcp',
+    token: 'token-1',
+    harness: 'custom',
+    fetch: server.fetchImpl,
+    reconcileSeconds: 0.01,
+    onError: () => {},
+    onRequest: async (context) => {
+      if (context.request.requestId === 'r3') {
+        failing++
+        throw new Error('this one breaks the runner')
+      }
+      ran++
+      // Ended without a final reply: the request stays claimed.
+      inbox[0].status = 'claimed'
+    },
+  })
+  const done = runner.connect({ signal: controller.signal })
+  while (ran < 1) await new Promise((resolve) => setTimeout(resolve, 5))
+  // A request arrives whose event never comes, and one whose work fails.
+  inbox.push({ requestId: 'r2', status: 'pending', followsRequestId: null }, { requestId: 'r3', status: 'pending', followsRequestId: null })
+  while (ran < 2 || failing < 1) await new Promise((resolve) => setTimeout(resolve, 5))
+  inbox[1].status = 'claimed'
+  await new Promise((resolve) => setTimeout(resolve, 60))
+  controller.abort()
+  await done
+  assert.equal(ran, 2, 'each request once; claimed work is not started over')
+  assert.equal(failing, 1, 'work that failed here is not picked up again')
+})
+
 test('the channel replies through reply_send, posts through message_send, and fetches files by link', async () => {
   const server = fakeServer({
     tools: {

@@ -7025,6 +7025,22 @@
   },
   {
     "automation": true,
+    "destructive": true,
+    "emits": [
+      "whiteboard.purged"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_delete",
+    "permission": "whiteboards.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Delete whiteboard for good"
+  },
+  {
+    "automation": true,
     "destructive": false,
     "emits": [
       "whiteboard.created"

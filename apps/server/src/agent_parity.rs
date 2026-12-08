@@ -380,11 +380,6 @@ mod tests {
             Tool("page_update_blocks"),
         ),
         (
-            Delete,
-            "/api/v1/whiteboards/{id}",
-            Tool("whiteboard_update"),
-        ),
-        (
             Post,
             "/api/v1/whiteboard-trash/empty",
             Tool("whiteboard_trash_empty"),
@@ -765,12 +760,12 @@ mod tests {
         (
             Post,
             "/api/v1/organizations/{organization_id}/ai/test",
-            Tool("ai_analyze"),
+            Person("checks the connection typed into the settings form, before it is saved"),
         ),
         (
             Post,
             "/api/v1/projects/{project_id}/ai/test",
-            Tool("ai_analyze"),
+            Person("checks the connection typed into the settings form, before it is saved"),
         ),
         (
             Post,
@@ -899,8 +894,10 @@ mod tests {
     /// Hand-written web writes whose tool is already an operation: each is a
     /// second edge for something the generated route does (K2.22). No new
     /// ones; moving the rest is not required. (37 since AWD-244 made the
-    /// last hand-written tools operations: the same routes, now all counted.)
-    const HAND_WRITTEN_OPERATION_ROUTES: usize = 37;
+    /// last hand-written tools operations: the same routes, now all counted.
+    /// 34 since AWD-246: deleting one trashed board is `whiteboard_delete`,
+    /// and the two connection tests in settings are a person's.)
+    const HAND_WRITTEN_OPERATION_ROUTES: usize = 34;
 
     #[test]
     fn hand_written_routes_for_operations_only_go_down() {

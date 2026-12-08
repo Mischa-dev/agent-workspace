@@ -123,8 +123,8 @@ export async function updateWhiteboard(
 }
 
 /** Deletes a whiteboard in the trash for good, with its drawing, images and history. */
-export function deleteWhiteboardForever(id: string) {
-  return requestJson<void>(board(id), { method: 'DELETE' })
+export async function deleteWhiteboardForever(id: string) {
+  await callOp('whiteboard_delete', { whiteboardId: id })
 }
 
 /** Deletes for good every whiteboard in the trash you can change. */

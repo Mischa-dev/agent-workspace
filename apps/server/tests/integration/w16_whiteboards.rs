@@ -422,10 +422,11 @@ async fn trashed_boards_go_for_good_only_when_someone_who_can_edit_asks() {
     let kept = create_board(&setup, owner, json!({"title": "Keep", "projectId": work})).await;
     write(&setup, owner, &board, vec![rectangle("box", 1, 1, 0.0)]).await;
     let path = format!("/api/v1/whiteboards/{board}");
+    let gone = json!({"whiteboardId": board});
 
     // Only from the trash.
-    let (status, _) = request(&setup, owner, "DELETE", &path, Value::Null).await;
-    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, refused) = op(&setup, owner, "whiteboard_delete", gone.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
     let (status, copy) = op(
         &setup,
         owner,
@@ -445,8 +446,8 @@ async fn trashed_boards_go_for_good_only_when_someone_who_can_edit_asks() {
     assert_eq!(status, StatusCode::OK);
 
     // A viewer sees the project's trash but can't delete from it.
-    let (status, _) = request(&setup, &viewer, "DELETE", &path, Value::Null).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, refused) = op(&setup, &viewer, "whiteboard_delete", gone.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
     let (status, emptied) = request(
         &setup,
         &viewer,
@@ -459,8 +460,9 @@ async fn trashed_boards_go_for_good_only_when_someone_who_can_edit_asks() {
     assert_eq!(emptied["deleted"], 0);
 
     // The owner deletes it for good, drawing and all; the copy stays.
-    let (status, _) = request(&setup, owner, "DELETE", &path, Value::Null).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, deleted) = op(&setup, owner, "whiteboard_delete", gone.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{deleted}");
+    assert_eq!(deleted["whiteboardId"], json!(board), "{deleted}");
     let left = sqlx::query_scalar::<_, i64>(
         "SELECT count(*) FROM whiteboard_elements WHERE whiteboard_id::text = $1",
     )
@@ -1835,7 +1837,6 @@ async fn board_images_live_in_the_file_store() {
     );
 
     // Deleting the original for good keeps the bytes its copy shows.
-    let path = format!("/api/v1/whiteboards/{board}");
     let (status, _) = op(
         &setup,
         owner,
@@ -1844,8 +1845,14 @@ async fn board_images_live_in_the_file_store() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let (status, _) = request(&setup, owner, "DELETE", &path, Value::Null).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, deleted) = op(
+        &setup,
+        owner,
+        "whiteboard_delete",
+        json!({"whiteboardId": board}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{deleted}");
     agent_workspace_server::files::cleanup(&state)
         .await
         .expect("cleanup");

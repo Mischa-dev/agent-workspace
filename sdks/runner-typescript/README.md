@@ -46,6 +46,14 @@ await runner.connect({ signal })
 Give `cursorFile` to keep your place across restarts yourself; without one
 the server keeps it for the connection.
 
+A claim that gets no answer (the network dropped, the server was busy) is
+tried again after `claimRetryDelays` (default 1 s, then 5 s), and while
+connected the runner looks at its inbox every `reconcileSeconds` (default
+60) for a waiting request that no event brought, so one lost event or
+failed claim is picked up within that time. Each request still runs once:
+work that ended without a final reply isn't started over, and a request
+whose `onRequest` threw is released and left alone.
+
 ## What a request gives you
 
 | | |
@@ -94,7 +102,7 @@ await channel.connect({ signal })
 
 | | |
 |---|---|
-| `on(type, handler)` | A type, a family (`reply.*`) or every event (`*`). Each event reaches its handlers once, then the cursor moves past it. |
+| `on(type, handler)` | A type, a family (`reply.*`) or every event (`*`). Each event reaches its handlers once, then the cursor moves past it. A handler that throws is tried again after `retryDelays` (default 250 ms, then 1 s); if every try throws, the error goes to `onError`, the channel reads on, and the handlers run again if that event comes again, so make a handler safe to run twice. |
 | `connect({ signal })` | Reads until the signal aborts. A refused credential throws `ChannelRefused`. |
 | `pollOnce(signal?, waitSeconds?)` | One page, for your own loop. |
 | `receivePush(secret, headers, body)` | A signed push to your address: answers `{ status }` and handles the event. |

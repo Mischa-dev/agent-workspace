@@ -1,9 +1,11 @@
 //! The frame an open browser reads for a logged event. Browsers are told
-//! about the changes they act on, which are the typed notices
+//! about the changes they act on. Most are the typed notices
 //! (`events::notice`): the frame names the event by its catalogue type,
 //! the one name agents, webhooks and rules know it by, and carries the
-//! notice's payload. Who hears it is the log's own audience
-//! (`subscriptions::Route`); the frame adds nothing to that.
+//! notice's payload. A few are plain facts a screen refreshes on
+//! ([`SIGNALS`]), framed with the ids they were logged with. Who hears it is
+//! the log's own audience (`subscriptions::Route`); the frame adds nothing
+//! to that.
 
 use serde::Serialize;
 use uuid::Uuid;
@@ -33,32 +35,63 @@ pub(crate) struct EventFrame {
     pub payload: serde_json::Value,
 }
 
+/// Facts that are no typed notice but that an open screen refreshes on
+/// (AWD-244): the Docs tree, a sheet's named ranges and charts, outside
+/// data's queries and connections. Each is filed for its space and carries
+/// ids only (rule 10), so its frame is the payload it was logged with.
+pub(crate) const SIGNALS: &[&str] = &[
+    "doc.tree_changed",
+    "sheet.ranges_changed",
+    "sheet.charts_changed",
+    "data_query.changed",
+    "data_connection.changed",
+];
+
 impl EventFrame {
     /// The frame of a logged event, rebuilt from the log on every
-    /// instance's tail. None for an event that is no notice, and for a
-    /// notice the log filed for someone other than whom it names: one
-    /// account's notice is heard by that account alone.
+    /// instance's tail. None for an event that is neither a notice nor a
+    /// signal, and for a notice the log filed for someone other than whom
+    /// it names: one account's notice is heard by that account alone.
     pub(crate) fn of(event: &LoggedEvent) -> Option<Self> {
-        let notice = Notice::of(event)?;
+        if event.id.is_nil() || event.position < 1 {
+            return None;
+        }
         let filed_for = (event.audience == "account")
             .then_some(event.audience_account_id)
             .flatten();
-        if notice.recipient() != filed_for || event.id.is_nil() || event.position < 1 {
-            return None;
-        }
+        let (conversation_id, recipient, payload) = match Notice::of(event) {
+            Some(notice) => {
+                if notice.recipient() != filed_for {
+                    return None;
+                }
+                (
+                    notice.conversation_id(),
+                    notice.recipient(),
+                    notice.to_json().ok()?,
+                )
+            }
+            // A signal is its space's to hear, never one account's.
+            None if event.audience == "space"
+                && event.payload.is_object()
+                && SIGNALS.contains(&event.event_type.as_str()) =>
+            {
+                (None, None, event.payload.clone())
+            }
+            None => return None,
+        };
         Some(Self {
             event_id: event.id,
             event_cursor: event.position,
             version: FRAME_VERSION,
             project_id: event.place()?,
-            conversation_id: notice.conversation_id(),
-            recipient: notice.recipient(),
+            conversation_id,
+            recipient,
             event_type: event.event_type.clone(),
             occurred_at: event
                 .created_at
                 .format("%Y-%m-%dT%H:%M:%S%.6fZ")
                 .to_string(),
-            payload: notice.to_json().ok()?,
+            payload,
         })
     }
 }

@@ -352,6 +352,17 @@ export type RunnerOptions = {
   onRequest: (context: RequestContext) => Promise<void>
   fetch?: typeof fetch
   onError?: (error: unknown) => void
+  /**
+   * While connected, how often to look for requests still waiting that no
+   * event brought (one whose claim failed, or whose event was lost), in
+   * seconds. Default 60; 0 looks only once, at the start.
+   */
+  reconcileSeconds?: number
+  /**
+   * How long to wait, in milliseconds, before each further try at claiming a
+   * request when the claim didn't get an answer. Default `[1000, 5000]`.
+   */
+  claimRetryDelays?: number[]
 }
 
 type Active = { context: RequestContext; controller: AbortController; listeners: ((followup: RequestContext) => void)[]; queued: RequestContext[] }
@@ -380,6 +391,10 @@ export class Runner {
   private readonly active = new Map<string, Active>()
   /** Follow-ups already handed to the work running in their thread. */
   private readonly handedOff = new Set<string>()
+  /** Requests being claimed right now, so an event and a look at the inbox don't both start one. */
+  private readonly claiming = new Set<string>()
+  /** Requests whose work failed here and was released: not picked up again by this runner. */
+  private readonly failed = new Set<string>()
 
   constructor(options: RunnerOptions) {
     this.options = options
@@ -412,8 +427,14 @@ export class Runner {
       this.active.get(ask.requestId)?.controller.abort(new Error('stopped by a person'))
       return
     }
-    if (this.active.has(ask.requestId) || this.handedOff.has(ask.requestId)) return
-    const claim = await this.tools.claim(ask.requestId)
+    if (this.active.has(ask.requestId) || this.handedOff.has(ask.requestId) || this.claiming.has(ask.requestId)) return
+    this.claiming.add(ask.requestId)
+    let claim: Claim
+    try {
+      claim = await this.claim(ask.requestId)
+    } finally {
+      this.claiming.delete(ask.requestId)
+    }
     const follows = claim.request.followsRequestId ?? ask.followsRequestId
     const parent = follows ? this.active.get(follows) : undefined
     const context = this.context(claim, ask.sessionRef ?? claim.session?.externalRef ?? null)
@@ -430,12 +451,46 @@ export class Runner {
       await this.options.onRequest(context.context)
     } catch (error) {
       if (!context.controller.signal.aborted) {
+        this.failed.add(claim.request.requestId)
         await this.tools.release(claim.request.requestId, 'The runner hit an error and stopped.', claim.request.generation).catch(() => {})
         this.report(error)
       }
     } finally {
       this.active.delete(claim.request.requestId)
       for (const queued of context.queued) this.handedOff.delete(queued.request.requestId)
+    }
+  }
+
+  /**
+   * Claims a request, trying again when the claim got no answer (the network
+   * dropped, the server was busy). Claiming twice is safe: the second claim
+   * by the same account picks up the first. A refusal is an answer, such as
+   * someone else holding it or a person having stopped it, and isn't retried.
+   */
+  private async claim(requestId: string): Promise<Claim> {
+    const delays = this.options.claimRetryDelays ?? [1000, 5000]
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.tools.claim(requestId)
+      } catch (error) {
+        const refused = error instanceof ToolError && !error.retryable
+        if (refused || attempt >= delays.length) throw error
+        await new Promise((resolve) => setTimeout(resolve, delays[attempt]))
+      }
+    }
+  }
+
+  /**
+   * Picks up requests waiting in the inbox that aren't being worked here. At
+   * the start that includes ones this account already claimed (a restart
+   * picks them up again); later only ones nobody has claimed, so work that
+   * ended without a final reply isn't started over.
+   */
+  private async reconcile(atStart: boolean): Promise<void> {
+    const waiting = atStart ? ['pending', 'claimed'] : ['pending']
+    for (const item of await this.tools.inboxList()) {
+      if (!waiting.includes(item.status) || this.failed.has(item.requestId)) continue
+      void this.dispatch({ requestId: item.requestId, followsRequestId: item.followsRequestId }).catch((error) => this.report(error))
     }
   }
 
@@ -521,19 +576,19 @@ export class Runner {
   /**
    * Without a public address: reads the event stream (or long-polls) until
    * the signal aborts. Requests already waiting are picked up first, so a
-   * restart misses nothing.
+   * restart misses nothing, and the inbox is looked at again every
+   * `reconcileSeconds`, so a request whose event or claim was lost is picked
+   * up within that time.
    */
   async connect(options: { signal?: AbortSignal } = {}): Promise<void> {
+    await this.reconcile(true).catch((error) => this.report(error))
+    const every = (this.options.reconcileSeconds ?? 60) * 1000
+    const timer = every > 0 ? setInterval(() => void this.reconcile(false).catch((error) => this.report(error)), every) : null
     try {
-      for (const item of await this.tools.inboxList()) {
-        // Claimed ones too: after a restart, claiming again picks them up.
-        if (!['pending', 'claimed'].includes(item.status)) continue
-        void this.dispatch({ requestId: item.requestId, followsRequestId: item.followsRequestId }).catch((error) => this.report(error))
-      }
-    } catch (error) {
-      this.report(error)
+      await this.channel.connect(options)
+    } finally {
+      if (timer) clearInterval(timer)
     }
-    await this.channel.connect(options)
   }
 
   private report(error: unknown) {

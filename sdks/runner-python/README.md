@@ -42,6 +42,14 @@ runner.connect(stop)  # a threading.Event; blocks until it is set
 Pass `cursor_file=` to keep your place across restarts yourself; without one
 the server keeps it for the connection.
 
+A claim that gets no answer (the network dropped, the server was busy) is
+tried again after `claim_retry_delays` (default 1 s, then 5 s), and while
+connected the runner looks at its inbox every `reconcile_seconds` (default
+60) for a waiting request that no event brought, so one lost event or
+failed claim is picked up within that time. Each request still runs once:
+work that ended without a final reply isn't started over, and a request
+whose `on_request` raised is released and left alone.
+
 ## What a request gives you
 
 | | |
@@ -90,7 +98,11 @@ channel.connect(stop)
 ```
 
 `on(type, handler)` takes a type, a family (`reply.*`) or `*`; each event
-reaches its handlers once, then the cursor moves past it. `poll_once(wait)`
+reaches its handlers once, then the cursor moves past it. A handler that
+raises is tried again after `retry_delays` (default 0.25 s, then 1 s); if
+every try raises, the error goes to `on_error`, the channel reads on, and
+the handlers run again if that event comes again, so make a handler safe to
+run twice. `poll_once(wait)`
 reads one page; `receive_push(secret, headers, body)` checks and handles a
 signed push. `send` posts a message, or answers a reply request with
 `reply={"requestId": ..., "generation": ...}`; `edit`, `delete`, `react`,

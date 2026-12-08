@@ -59,7 +59,7 @@
   "threads/threadTimeline.ts": 1,
   "threads/useThreadRunActions.ts": 1,
   "views/api.ts": 8,
-  "whiteboards/api.ts": 9,
+  "whiteboards/api.ts": 8,
   "work-items/api.ts": 10,
   "work-items/moveApi.ts": 2,
   "work-items/planningApi.ts": 2

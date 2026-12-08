@@ -21,7 +21,19 @@ installed="$(cargo kani --version 2>/dev/null | sed -n 's/^Kani Rust Verifier \(
 if [ "${installed}" != "${kani_version}" ]; then
   echo "proofs: installing Kani ${kani_version}"
   cargo install --locked kani-verifier --version "${kani_version}"
-  cargo kani setup
+  # The setup downloads Kani's bundle, and now and then that connection is
+  # reset. That is worth a second try, not a red check.
+  for attempt in 1 2 3; do
+    if cargo kani setup; then
+      break
+    fi
+    if [ "${attempt}" -eq 3 ]; then
+      echo "proofs: Kani's setup failed three times" >&2
+      exit 1
+    fi
+    echo "proofs: Kani's setup failed (try ${attempt} of 3); trying again in $((attempt * 15))s" >&2
+    sleep "$((attempt * 15))"
+  done
 fi
 
 # One proof per core: each is its own solver run.

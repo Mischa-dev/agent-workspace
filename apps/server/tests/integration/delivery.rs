@@ -222,6 +222,142 @@ async fn events_follow_access_when_read_and_dms_stay_private() {
     world.finish().await;
 }
 
+/// Has `agent` hear `kind` wherever it can see it, on the connection it
+/// reads through.
+async fn subscribe(world: &Workspace, agent: &impl Caller, actor: Uuid, kind: &str) {
+    // The connection it reads through is listed first once its default
+    // one is older (see `events_follow_access_when_read_and_dms_stay_private`).
+    sqlx::query(
+        "UPDATE agent_connections SET created_at = created_at - interval '1 minute' \
+         WHERE account_id = $1 AND source_connection_id IS NULL",
+    )
+    .bind(actor)
+    .execute(world.pool())
+    .await
+    .expect("an older default connection");
+    let (_, connections) = agent
+        .call(
+            &world.app,
+            Call::Tool {
+                name: "connection_list",
+                arguments: json!({}),
+            },
+        )
+        .await;
+    assert_eq!(
+        connections["value"]["connections"][0]["forCredential"], true,
+        "{connections}"
+    );
+    let (_, widened) = agent
+        .call(
+            &world.app,
+            Call::Tool {
+                name: "connection_update",
+                arguments: json!({
+                    "connectionId": connections["value"]["connections"][0]["id"],
+                    "subscriptions": [{ "kinds": [kind], "minReason": "visible" }],
+                }),
+            },
+        )
+        .await;
+    assert_eq!(widened["outcome"], "ok", "{widened}");
+}
+
+/// AWD-250: a board deleted for good is told to whoever could still have
+/// opened it, though it is gone by the time the event is read: its space's
+/// readers, and for a board kept to named people, only them. Nobody else
+/// learns that a board they could never open existed.
+#[tokio::test]
+async fn a_board_deleted_for_good_is_heard_by_who_could_open_it() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .agent("mara", "member")
+        .build("delivery_purged_board")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let mara = &world.agents["mara"];
+    subscribe(&world, rook, rook.actor, "whiteboard.purged").await;
+    subscribe(&world, mara, mara.actor, "whiteboard.*").await;
+    let start_rook = read(&world, rook, None).await["nextCursor"].clone();
+    let start_mara = read(&world, mara, None).await["nextCursor"].clone();
+
+    let board = async |title: &str| {
+        let made = owner_op(
+            &world,
+            "whiteboard_create",
+            json!({ "title": title, "projectId": world.project("WORK") }),
+        )
+        .await;
+        made["value"]["whiteboard"]["id"]
+            .as_str()
+            .expect("board")
+            .to_owned()
+    };
+    let open = board("Open plan").await;
+    let kept = board("Kept to Rook").await;
+    owner_op(
+        &world,
+        "doc_access_set",
+        json!({ "id": kept, "restricted": true, "people": [rook.actor] }),
+    )
+    .await;
+    for id in [&open, &kept] {
+        owner_op(
+            &world,
+            "whiteboard_update",
+            json!({ "whiteboardId": id, "deleted": true }),
+        )
+        .await;
+        owner_op(&world, "whiteboard_delete", json!({ "whiteboardId": id })).await;
+    }
+    let left =
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM whiteboards WHERE id::text = ANY($1)")
+            .bind(vec![open.clone(), kept.clone()])
+            .fetch_one(world.pool())
+            .await
+            .expect("boards");
+    assert_eq!(left, 0, "both are gone");
+
+    // Rook was named on the kept board: it hears both go, ids only.
+    let heard = read(&world, rook, Some(&start_rook)).await;
+    let purged = of_type(&heard, "whiteboard.purged");
+    let about = |events: &[&Value]| {
+        events
+            .iter()
+            .map(|event| event.to_string())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(purged.len(), 2, "{heard}");
+    assert!(about(&purged).contains(&open), "{heard}");
+    assert!(about(&purged).contains(&kept), "{heard}");
+    assert!(!heard.to_string().contains("Kept to Rook"), "{heard}");
+
+    // Mara could open only the first: the kept one's end isn't hers to hear.
+    let heard = read(&world, mara, Some(&start_mara)).await;
+    let purged = of_type(&heard, "whiteboard.purged");
+    assert_eq!(purged.len(), 1, "{heard}");
+    assert!(about(&purged).contains(&open), "{heard}");
+    assert!(!heard.to_string().contains(&kept), "{heard}");
+
+    // Out of the space, neither is: access is checked as the event is read.
+    sqlx::query(
+        "UPDATE project_memberships SET enabled = false WHERE project_id = $1::uuid AND actor_id = $2",
+    )
+    .bind(world.project("WORK"))
+    .bind(rook.actor)
+    .execute(world.pool())
+    .await
+    .expect("rook leaves");
+    let heard = read(&world, rook, Some(&start_rook)).await;
+    assert_eq!(of_type(&heard, "whiteboard.purged").len(), 0, "{heard}");
+    world.finish().await;
+}
+
 #[tokio::test]
 async fn a_read_without_a_cursor_recovers_once_its_place_is_gone() {
     let Some(world) = WorldBuilder::default()
