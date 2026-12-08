@@ -1,6 +1,7 @@
 """The personal_hosts guard (P0.26 rule 8, P0.33): no private-network address
-(100.64.0.0/10, the range tailnets hand out) and no `/home/<name>/` path in a
-tracked file outside docs/history/, beyond today's allowance per file in
+(100.64.0.0/10, the range tailnets hand out), no tailnet host name and no
+`/home/<name>/` or `/Users/<name>/` path in a tracked file outside
+docs/history/, beyond today's allowance per file in
 personal_hosts.allowances.json. Allowances only go down; a file under its
 allowance passes and says so. Say "<server>" or "<user>@<host>" in docs, and
 keep machine addresses in an untracked file (tools/ci/run.sh reads
@@ -18,6 +19,8 @@ ALLOWANCES = Path(__file__).with_name("personal_hosts.allowances.json")
 PATTERNS = [
     re.compile(r"(?<![\d.])100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}(?![\d])"),
     re.compile(r"/home/[a-z_][a-z0-9_-]*/"),
+    re.compile(r"/Users/[A-Za-z_][A-Za-z0-9_.-]*/"),
+    re.compile(r"\b[a-z0-9-]+\.[a-z0-9-]+\.ts\.net\b"),
 ]
 SKIPPED_PREFIXES = ("docs/history/",)
 SELF = {"tools/ci/test_personal_hosts.py", "tools/ci/personal_hosts.allowances.json"}
@@ -78,6 +81,8 @@ class PersonalHosts(unittest.TestCase):
         self.assertEqual(count("100.63.0.1 100.128.0.1 10.0.0.1 1100.64.0.1"), 0)
         self.assertEqual(count("cd /home/someone/src"), 1)
         self.assertEqual(count("/home/ and /homepage/x"), 0)
+        self.assertEqual(count("cd /Users/someone/Documents"), 1)
+        self.assertEqual(count("https://box.tail1234.ts.net:8447 and <host>.<tailnet>.ts.net"), 1)
         over, lower = judge({"new.md": 1}, {"old.md": 2})
         self.assertEqual(len(over), 1)
         self.assertEqual(lower, ["you can lower old.md to 0"])

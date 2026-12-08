@@ -143,7 +143,7 @@ overhaul is accepted in Decision D-060 and does not expand those authorities.
   accessibility and retained-scale performance gates, and exact service,
   listener, lifecycle, migration, and redaction evidence
 - recorded the browser-driven hosted Codex run using the personal
-  `mischa.nelson07@gmail.com` Execution Profile, including the two fail-closed
+  `<owner@example.com>` Execution Profile, including the two fail-closed
   admission discoveries, their fixes, fresh retry allocation, durable events,
   consolidated Worker Message, exact file, branch, base commit, provider
   identities, and preserved dirty worktree

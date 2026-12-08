@@ -179,7 +179,7 @@ struct StartQuery {
 fn safe_return(value: Option<&str>) -> Option<String> {
     value
         .filter(|path| {
-            path.len() <= 2048
+            path.len() <= super::MAX_SIGN_IN_RETURN
                 && path.starts_with('/')
                 && !path.starts_with("//")
                 && !path.starts_with("/\\")
