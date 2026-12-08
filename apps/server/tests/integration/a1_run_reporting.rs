@@ -1025,3 +1025,161 @@ async fn a_retried_create_with_only_a_request_id_is_one_run() {
         .expect("runs");
     assert_eq!(runs, 3, "one keyed run and two unkeyed ones");
 }
+
+/// An agent reaches a space through the connection it calls with. The run
+/// reads asked without one, which only a person passes, so an agent could
+/// list runs and open none of them, its own included.
+#[tokio::test]
+async fn an_agent_opens_the_runs_of_a_space_it_is_in_and_no_others() {
+    let Some(setup) = setup("a1_agent_reads_runs").await else {
+        return;
+    };
+    let app = &setup.app;
+    let work = create_project(&setup, "WORK", "Work").await;
+    let elsewhere = create_project(&setup, "ELSE", "Elsewhere").await;
+    let (fixer_id, fixer_token) = create_agent(app, &setup.browser, &work, "Fixer", "fixer").await;
+    let fixer = initialize(app, &fixer_token).await.expect("Fixer MCP");
+    let (_, peer_token) = create_agent(app, &setup.browser, &work, "Peer", "peer").await;
+    let peer = initialize(app, &peer_token).await.expect("Peer MCP");
+    let (_, outsider_token) =
+        create_agent(app, &setup.browser, &elsewhere, "Outsider", "outsider").await;
+    let outsider = initialize(app, &outsider_token)
+        .await
+        .expect("Outsider MCP");
+
+    let opened = tool(
+        app,
+        &fixer_token,
+        &fixer,
+        "run_create",
+        json!({"spaceId": "WORK", "title": "Sort the backlog", "cause": {"kind": "manual"}}),
+    )
+    .await;
+    assert_eq!(opened["outcome"], "ok", "{opened}");
+    let run_id = opened["value"]["run"]["runId"]
+        .as_str()
+        .expect("run")
+        .to_owned();
+    for (name, arguments) in [
+        (
+            "run_activity_report",
+            json!({"runId": run_id, "activities": [
+                {"id": "a1", "kind": "text_message", "payload": {"text": "Three groups."}}]}),
+        ),
+        (
+            "run_changes_report",
+            json!({"runId": run_id, "files": [{"path": "notes.md", "status": "added"}]}),
+        ),
+        (
+            "run_usage_report",
+            json!({"runId": run_id, "reportKey": "u1", "model": "m", "inputTokens": 1200}),
+        ),
+    ] {
+        let reported = tool(app, &fixer_token, &fixer, name, arguments).await;
+        assert_eq!(reported["outcome"], "ok", "{name}: {reported}");
+    }
+    let lists = |listed: &Value| {
+        listed["value"]["runs"]
+            .as_array()
+            .expect("runs")
+            .iter()
+            .any(|run| run["id"] == run_id.as_str())
+    };
+    let counts = |listed: &Value| {
+        listed["value"]["accounts"]
+            .as_array()
+            .expect("accounts")
+            .iter()
+            .any(|line| line["accountId"] == fixer_id.to_string())
+    };
+
+    // Its own agent and another agent in the space read all of it.
+    for (who, token, session) in [
+        ("Fixer", &fixer_token, &fixer),
+        ("Peer", &peer_token, &peer),
+    ] {
+        let viewed = tool(
+            app,
+            token,
+            session,
+            "run_detail_get",
+            json!({"runId": run_id}),
+        )
+        .await;
+        assert_eq!(viewed["outcome"], "ok", "{who}: {viewed}");
+        assert_eq!(viewed["value"]["id"], run_id.as_str(), "{who}: {viewed}");
+        assert_eq!(
+            viewed["value"]["files"][0]["path"], "notes.md",
+            "{who}: {viewed}"
+        );
+        let activities = tool(
+            app,
+            token,
+            session,
+            "run_activity_list",
+            json!({"runId": run_id}),
+        )
+        .await;
+        assert_eq!(activities["outcome"], "ok", "{who}: {activities}");
+        assert!(
+            activities["value"]["activities"]
+                .as_array()
+                .is_some_and(|activities| activities
+                    .iter()
+                    .any(|activity| activity["kind"] == "text_message")),
+            "{who}: {activities}"
+        );
+        let diff = tool(
+            app,
+            token,
+            session,
+            "run_diff_get",
+            json!({"runId": run_id}),
+        )
+        .await;
+        assert_eq!(diff["outcome"], "ok", "{who}: {diff}");
+        assert_eq!(diff["value"]["state"], "ready", "{who}: {diff}");
+        let listed = tool(app, token, session, "run_line_list", json!({})).await;
+        assert_eq!(listed["outcome"], "ok", "{who}: {listed}");
+        assert!(lists(&listed), "{who}: {listed}");
+        let by_agent = tool(app, token, session, "agent_usage_list", json!({})).await;
+        assert_eq!(by_agent["outcome"], "ok", "{who}: {by_agent}");
+        assert!(counts(&by_agent), "{who}: {by_agent}");
+        let usage = tool(app, token, session, "run_usage_list", json!({})).await;
+        assert_eq!(usage["outcome"], "ok", "{who}: {usage}");
+        assert_eq!(usage["value"]["usage"]["runs"], 1, "{who}: {usage}");
+        assert_eq!(
+            usage["value"]["usage"]["totals"]["inputTokens"], 1200,
+            "{who}: {usage}"
+        );
+    }
+
+    // An agent of another space in the workspace learns nothing of it.
+    for name in ["run_detail_get", "run_activity_list", "run_diff_get"] {
+        let refused = tool(
+            app,
+            &outsider_token,
+            &outsider,
+            name,
+            json!({"runId": run_id}),
+        )
+        .await;
+        assert_eq!(refused["outcome"], "not_found", "{name}: {refused}");
+    }
+    let listed = tool(app, &outsider_token, &outsider, "run_line_list", json!({})).await;
+    assert_eq!(listed["outcome"], "ok", "{listed}");
+    assert!(!lists(&listed), "{listed}");
+    let by_agent = tool(
+        app,
+        &outsider_token,
+        &outsider,
+        "agent_usage_list",
+        json!({}),
+    )
+    .await;
+    assert_eq!(by_agent["outcome"], "ok", "{by_agent}");
+    assert!(!counts(&by_agent), "{by_agent}");
+    let usage = tool(app, &outsider_token, &outsider, "run_usage_list", json!({})).await;
+    assert_eq!(usage["outcome"], "ok", "{usage}");
+    assert_eq!(usage["value"]["usage"]["runs"], 0, "{usage}");
+}

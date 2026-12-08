@@ -179,20 +179,23 @@ pub struct RunDetail {
     pub files: Option<Vec<ChangedFile>>,
 }
 
-/// The run as `viewer` may see it, and whether they see its code.
+/// The run as `viewer` may see it, calling through the connection `through`
+/// (none in a person's own session), and whether they see its code.
 async fn visible_run(
     state: &AppState,
     viewer: Uuid,
+    through: Option<Uuid>,
     run_id: Uuid,
 ) -> Result<(RunSummary, bool), AppError> {
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     let harnesses = Harnesses::visible_on(state, &mut transaction).await?;
     let mut run = sqlx::query_as::<_, RunSummary>(&format!(
-        "{} WHERE run.id = $1 AND conversation_visible_to(run.conversation_id, $2) AND actor_can_access_project($2, NULL, project.id)",
+        "{} WHERE run.id = $1 AND conversation_visible_to(run.conversation_id, $2) AND actor_can_access_project($2, $3, project.id)",
         summary_select()
     ))
     .bind(run_id)
     .bind(viewer)
+    .bind(through)
     .fetch_optional(&mut *transaction)
     .await?
     .map(|run| named(&harnesses, run))
@@ -246,9 +249,10 @@ async fn redact(
 pub async fn run_detail(
     state: &AppState,
     viewer: Uuid,
+    through: Option<Uuid>,
     run_id: Uuid,
 ) -> Result<RunDetail, AppError> {
-    let (run, code) = visible_run(state, viewer, run_id).await?;
+    let (run, code) = visible_run(state, viewer, through, run_id).await?;
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     let prompt = sqlx::query_scalar::<_, String>("SELECT prompt FROM agent_runs WHERE id = $1")
         .bind(run_id)
@@ -354,12 +358,13 @@ pub struct RunDiffView {
 pub async fn run_diff(
     state: &AppState,
     viewer: Uuid,
+    through: Option<Uuid>,
     run_id: Uuid,
 ) -> Result<RunDiffView, AppError> {
     // Any run, whoever runs it: the shared run view's visibility, and its
     // code only for a viewer who sees code.
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-    let line = super::pages::visible_line(&mut transaction, viewer, run_id)
+    let line = super::pages::visible_line(&mut transaction, viewer, through, run_id)
         .await?
         .ok_or(AppError::NotFound("agent_run"))?;
     let diff = if super::pages::sees_code(&mut transaction, viewer, line.project_id).await? {
@@ -423,6 +428,7 @@ pub struct UsageReport {
 pub async fn usage_report(
     state: &AppState,
     viewer: Uuid,
+    through: Option<Uuid>,
     query: &UsageQuery,
 ) -> Result<UsageReport, AppError> {
     let group_by = query.group_by.as_deref().unwrap_or("day");
@@ -454,7 +460,7 @@ pub async fn usage_report(
         LEFT JOIN execution_profiles profile ON profile.id = builtin.execution_profile_id
         LEFT JOIN provider_accounts account ON account.id = profile.provider_account_id
         WHERE (run.conversation_id IS NULL OR conversation_visible_to(run.conversation_id, $1))
-          AND actor_can_access_project($1, NULL, project.id)
+          AND actor_can_access_project($1, $6, project.id)
           AND usage.usage_date >= $2
           AND ($3::uuid IS NULL OR usage.workspace_id = $3)
           AND ($4::uuid IS NULL OR usage.space_id = $4)
@@ -482,6 +488,7 @@ pub async fn usage_report(
     .bind(query.organization_id)
     .bind(query.project_id)
     .bind(&query.without_projects)
+    .bind(through)
     .fetch_all(&mut *transaction)
     .await?;
     let (runs, totals) = {
@@ -499,6 +506,7 @@ pub async fn usage_report(
         .bind(query.organization_id)
         .bind(query.project_id)
         .bind(&query.without_projects)
+        .bind(through)
         .fetch_one(&mut *transaction)
         .await?;
         (total.runs, total.usage)

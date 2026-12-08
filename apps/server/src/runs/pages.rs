@@ -103,7 +103,8 @@ pub struct RunLine {
     pub cost_confidence: Option<String>,
 }
 
-/// `$1` is the viewer.
+/// `$1` is the viewer. [`line_select`] closes it with the rule for the run's
+/// space.
 const LINE_SELECT: &str = r#"
     SELECT run.id, run.state, run.liveness, run.title, run.cause_kind, run.cause_ref,
            run.workspace_id AS organization_id, project.id AS project_id,
@@ -180,8 +181,18 @@ const LINE_SELECT: &str = r#"
     ) usage ON true
     WHERE run_visible_to(run.id, $1)
       AND (conversation.id IS NULL OR conversation_visible_to(conversation.id, $1))
-      AND (run.space_id IS NULL OR actor_can_access_project($1, NULL, run.space_id))
 "#;
+
+/// [`LINE_SELECT`] with the rule for the run's space, which the caller
+/// reaches through the credential it called with: parameter `through` holds
+/// its connection (null in a person's own session). An agent reaches a space
+/// only by its connection, so a null here hides every run from it.
+fn line_select(through: u8) -> String {
+    format!(
+        "{LINE_SELECT}      AND (run.space_id IS NULL \
+         OR actor_can_access_project($1, ${through}::uuid, run.space_id))\n"
+    )
+}
 
 fn named(harnesses: &Harnesses, mut line: RunLine) -> RunLine {
     line.harness_name = line
@@ -286,7 +297,7 @@ pub async fn list(
     }
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     let rows = sqlx::query_as::<_, RunLine>(&format!(
-        r#"{LINE_SELECT}
+        r#"{lines}
           AND ($2::uuid IS NULL OR run.workspace_id = $2)
           AND ($3::uuid IS NULL OR run.space_id = $3)
           AND ($4::text[] IS NULL OR run.state = ANY($4))
@@ -297,11 +308,10 @@ pub async fn list(
           AND (NOT $9 OR run.requested_by_account_id = $1)
           AND ($10::timestamptz IS NULL OR (run.created_at, run.id) < ($10, $11))
           AND (run.space_id IS NULL OR NOT (run.space_id = ANY($13)))
-          AND (run.space_id IS NULL OR $14::uuid IS NULL
-               OR actor_can_access_project($1, $14, run.space_id))
         ORDER BY run.created_at DESC, run.id DESC
         LIMIT $12
-        "#
+        "#,
+        lines = line_select(14)
     ))
     .bind(viewer)
     .bind(query.organization_id)
@@ -465,15 +475,19 @@ pub struct RunView {
     pub changes_truncated: bool,
 }
 
+/// The run's line as `viewer` sees it, calling through the connection
+/// `through` (none in a person's own session).
 pub(crate) async fn visible_line(
     connection: &mut PgConnection,
     viewer: Uuid,
+    through: Option<Uuid>,
     run_id: Uuid,
 ) -> Result<Option<RunLine>, AppError> {
     Ok(
-        sqlx::query_as::<_, RunLine>(&format!("{LINE_SELECT} AND run.id = $2"))
+        sqlx::query_as::<_, RunLine>(&format!("{} AND run.id = $2", line_select(3)))
             .bind(viewer)
             .bind(run_id)
+            .bind(through)
             .fetch_optional(connection)
             .await?,
     )
@@ -507,9 +521,10 @@ pub async fn view(
     state: &AppState,
     connection: &mut PgConnection,
     viewer: Uuid,
+    through: Option<Uuid>,
     run_id: Uuid,
 ) -> Result<Option<RunView>, AppError> {
-    let Some(line) = visible_line(connection, viewer, run_id).await? else {
+    let Some(line) = visible_line(connection, viewer, through, run_id).await? else {
         return Ok(None);
     };
     let total =
@@ -681,9 +696,10 @@ impl Operation for RunDetailGet {
 
     async fn run(call: &mut OpCall<'_>, input: RunViewInput) -> Result<RunView, OpError> {
         let viewer = call.account_id();
+        let through = call.ctx.caller.connection_id;
         let state = call.state.clone();
         let tx = call.tx().await?;
-        view(&state, tx, viewer, input.run_id.id())
+        view(&state, tx, viewer, through, input.run_id.id())
             .await?
             .ok_or_else(|| OpError::not_found("That run"))
     }
@@ -739,10 +755,11 @@ impl Operation for RunActivityList {
         input: RunActivityListInput,
     ) -> Result<RunActivityListOutput, OpError> {
         let viewer = call.account_id();
+        let through = call.ctx.caller.connection_id;
         let run_id = input.run_id.id();
         let limit = i64::from(input.limit.unwrap_or(200)).clamp(1, MAX_ACTIVITIES);
         let tx = call.tx().await?;
-        if visible_line(tx, viewer, run_id).await?.is_none() {
+        if visible_line(tx, viewer, through, run_id).await?.is_none() {
             return Err(OpError::not_found("That run"));
         }
         let activities = activities_after(tx, run_id, input.after_seq.unwrap_or(0), limit).await?;
@@ -779,12 +796,17 @@ impl Operation for RunDiffGet {
         call: &mut OpCall<'_>,
         input: RunViewInput,
     ) -> Result<super::views::RunDiffView, OpError> {
-        super::views::run_diff(call.state, call.account_id(), input.run_id.id())
-            .await
-            .map_err(|error| match error {
-                AppError::NotFound(_) => OpError::not_found("That run"),
-                error => OpError::from(error),
-            })
+        super::views::run_diff(
+            call.state,
+            call.account_id(),
+            call.ctx.caller.connection_id,
+            input.run_id.id(),
+        )
+        .await
+        .map_err(|error| match error {
+            AppError::NotFound(_) => OpError::not_found("That run"),
+            error => OpError::from(error),
+        })
     }
 }
 
@@ -965,6 +987,7 @@ impl Operation for AgentUsageList {
         input: AgentUsageListInput,
     ) -> Result<AgentUsageListOutput, OpError> {
         let viewer = call.account_id();
+        let through = call.ctx.caller.connection_id;
         let workspace = call.ctx.workspace_id;
         let days = input.days.unwrap_or(USAGE_DAYS).clamp(1, 400);
         let tx = call.tx().await?;
@@ -989,7 +1012,7 @@ impl Operation for AgentUsageList {
             ) named ON true
             -- visibility: only runs in projects the viewer can open count.
             WHERE usage.workspace_id = $1 AND usage.space_id IS NOT NULL
-              AND actor_can_access_project($2, NULL, usage.space_id)
+              AND actor_can_access_project($2, $4, usage.space_id)
               AND usage.usage_date >= (now() AT TIME ZONE 'UTC')::date - ($3::int - 1)
             GROUP BY usage.account_id, named.display_name, named.handle
             ORDER BY sum(usage.input_tokens + usage.output_tokens) DESC, usage.account_id
@@ -999,6 +1022,7 @@ impl Operation for AgentUsageList {
         .bind(workspace)
         .bind(viewer)
         .bind(i32::from(days))
+        .bind(through)
         .fetch_all(&mut **tx)
         .await
         .map_err(|error| OpError::logged(Self::NAME, &error.into()))?;
@@ -1017,7 +1041,7 @@ impl Operation for AgentUsageList {
                 JOIN projects project ON project.id = membership.project_id
                 WHERE membership.actor_id = report.account_id AND membership.enabled
                   AND project.organization_id = $1
-                  AND actor_can_access_project($2, NULL, project.id)
+                  AND actor_can_access_project($2, $4, project.id)
                 LIMIT 1
             ) named ON true
             WHERE report.workspace_id = $1 AND report.run_id IS NULL
@@ -1031,6 +1055,7 @@ impl Operation for AgentUsageList {
         .bind(workspace)
         .bind(viewer)
         .bind(i32::from(days))
+        .bind(through)
         .fetch_all(&mut **tx)
         .await
         .map_err(|error| OpError::logged(Self::NAME, &error.into()))?;
