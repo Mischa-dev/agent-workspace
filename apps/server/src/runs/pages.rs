@@ -296,6 +296,7 @@ pub async fn list(
         return Err(AppError::Validation("harness"));
     }
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+    let requester = super::store::requester_bound(&mut transaction, viewer).await?;
     let rows = sqlx::query_as::<_, RunLine>(&format!(
         r#"{lines}
           AND ($2::uuid IS NULL OR run.workspace_id = $2)
@@ -308,10 +309,12 @@ pub async fn list(
           AND (NOT $9 OR run.requested_by_account_id = $1)
           AND ($10::timestamptz IS NULL OR (run.created_at, run.id) < ($10, $11))
           AND (run.space_id IS NULL OR NOT (run.space_id = ANY($13)))
+          AND {for_requester}
         ORDER BY run.created_at DESC, run.id DESC
         LIMIT $12
         "#,
-        lines = line_select(14)
+        lines = line_select(14),
+        for_requester = super::store::visible_to_requester("run.id", 15)
     ))
     .bind(viewer)
     .bind(query.organization_id)
@@ -327,6 +330,7 @@ pub async fn list(
     .bind(limit + 1)
     .bind(&query.without_spaces)
     .bind(query.connection_id)
+    .bind(requester)
     .fetch_all(&mut *transaction)
     .await?;
     let harnesses = Harnesses::visible_on(state, &mut transaction).await?;
@@ -572,14 +576,21 @@ pub async fn view(
         .filter(|result| result["kind"] == "pull_request")
         .filter_map(|result| result["url"].as_str().map(str::to_owned))
         .collect::<Vec<_>>();
-    let pull_requests = crate::code_host::pull_requests::for_run(
-        &mut *connection,
-        viewer,
-        run_id,
-        line.project_id,
-        &reported,
-    )
-    .await?;
+    // Its branch, pull requests, files and diff are for who sees the
+    // space's code.
+    let code = sees_code(&mut *connection, viewer, line.project_id).await?;
+    let pull_requests = if code {
+        crate::code_host::pull_requests::for_run(
+            &mut *connection,
+            viewer,
+            run_id,
+            line.project_id,
+            &reported,
+        )
+        .await?
+    } else {
+        Vec::new()
+    };
     let requests = sqlx::query_as::<_, RequestLine>(
         r#"
         SELECT request.id, request.kind, request.title, request.status,
@@ -617,7 +628,7 @@ pub async fn view(
     let mut lines = vec![named(&harnesses, line)];
     redact_on(&mut *connection, viewer, &mut lines).await?;
     let run = lines.remove(0);
-    let (files, changes_truncated) = if sees_code(&mut *connection, viewer, run.project_id).await? {
+    let (files, changes_truncated) = if code {
         super::changes::get(&mut *connection, run_id)
             .await?
             .map_or((None, false), |changes| {
@@ -991,7 +1002,8 @@ impl Operation for AgentUsageList {
         let workspace = call.ctx.workspace_id;
         let days = input.days.unwrap_or(USAGE_DAYS).clamp(1, 400);
         let tx = call.tx().await?;
-        let accounts = sqlx::query_as::<_, AgentUsageLine>(
+        let requester = super::store::requester_bound(tx, viewer).await?;
+        let accounts = sqlx::query_as::<_, AgentUsageLine>(&format!(
             r#"
             SELECT usage.account_id, named.display_name AS name, named.handle,
                    count(DISTINCT usage.run_id) AS runs,
@@ -1010,19 +1022,24 @@ impl Operation for AgentUsageList {
                   AND membership.actor_id = usage.account_id
                 LIMIT 1
             ) named ON true
-            -- visibility: only runs in projects the viewer can open count.
+            -- visibility: only runs the viewer can see count, in projects they
+            -- can open; a run in a thread is seen by who sees the thread.
             WHERE usage.workspace_id = $1 AND usage.space_id IS NOT NULL
               AND actor_can_access_project($2, $4, usage.space_id)
+              AND run_visible_to(usage.run_id, $2)
+              AND {for_requester}
               AND usage.usage_date >= (now() AT TIME ZONE 'UTC')::date - ($3::int - 1)
             GROUP BY usage.account_id, named.display_name, named.handle
             ORDER BY sum(usage.input_tokens + usage.output_tokens) DESC, usage.account_id
             LIMIT 200
             "#,
-        )
+            for_requester = super::store::visible_to_requester("usage.run_id", 5)
+        ))
         .bind(workspace)
         .bind(viewer)
         .bind(i32::from(days))
         .bind(through)
+        .bind(requester)
         .fetch_all(&mut **tx)
         .await
         .map_err(|error| OpError::logged(Self::NAME, &error.into()))?;

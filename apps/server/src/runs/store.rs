@@ -124,6 +124,22 @@ pub fn visible(viewer_parameter: usize) -> String {
     format!("run_visible_to(run.id, ${viewer_parameter})")
 }
 
+/// For a list an agent held to its requester may read (K1.25): the run
+/// `run_id` (a column) is also one the account in parameter `requester` can
+/// see, when the call is made for one ([`requester_bound`]). A read of one
+/// run by id needs none of this: the dispatcher finds the run for both.
+pub fn visible_to_requester(run_id: &str, requester: usize) -> String {
+    format!("(${requester}::uuid IS NULL OR run_visible_to({run_id}, ${requester}))")
+}
+
+/// The account whose sight also bounds what `viewer` lists in this call.
+pub async fn requester_bound(
+    connection: &mut sqlx::PgConnection,
+    viewer: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    crate::replies::asker::read_bound(connection, viewer).await
+}
+
 /// Whether a conversation, or (for a channel) any of its threads, has a run
 /// that hasn't finished.
 pub async fn active_in_conversation_tree(

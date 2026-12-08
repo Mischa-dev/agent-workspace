@@ -465,8 +465,10 @@ pub async fn usage_report(
           AND ($3::uuid IS NULL OR usage.workspace_id = $3)
           AND ($4::uuid IS NULL OR usage.space_id = $4)
           AND NOT (usage.space_id = ANY($5))
+          AND ($7::uuid IS NULL OR run_visible_to(run.id, $7))
     "#;
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+    let requester = super::store::requester_bound(&mut transaction, viewer).await?;
     let rows = sqlx::query_as::<_, UsageRow>(&format!(
         r#"
         SELECT {key} AS key, COALESCE({label}, 'Unknown') AS label,
@@ -489,6 +491,7 @@ pub async fn usage_report(
     .bind(query.project_id)
     .bind(&query.without_projects)
     .bind(through)
+    .bind(requester)
     .fetch_all(&mut *transaction)
     .await?;
     let (runs, totals) = {
@@ -507,6 +510,7 @@ pub async fn usage_report(
         .bind(query.project_id)
         .bind(&query.without_projects)
         .bind(through)
+        .bind(requester)
         .fetch_one(&mut *transaction)
         .await?;
         (total.runs, total.usage)
