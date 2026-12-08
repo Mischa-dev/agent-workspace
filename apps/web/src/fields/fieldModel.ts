@@ -212,6 +212,7 @@ export function normalizeField(value: unknown): FieldDefinition {
     position: typeof field.position === 'number' ? field.position : 0,
     archived: field.archived === true,
     version: typeof field.version === 'number' ? field.version : 1,
+    ...(field.projectLabels === true ? { projectLabels: true } : {}),
   }
 }
 

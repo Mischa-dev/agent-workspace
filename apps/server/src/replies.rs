@@ -1342,12 +1342,22 @@ pub(crate) async fn stop_all_in(
     let open = sqlx::query_scalar::<_, Uuid>(
         r#"
         SELECT id FROM reply_requests
-        WHERE (conversation_id = $1 OR thread_id = $1)
+        WHERE (conversation_id = $1 OR thread_id = $1
+               -- A request a message inside one of its threads started
+               -- names that thread, not the conversation above it. Not an
+               -- archived thread's: a request there can't be stopped, and
+               -- trying would undo the rest.
+               OR conversation_id IN (
+                   SELECT thread.id FROM conversations thread
+                   WHERE thread.parent_channel_id = $1 AND thread.kind = 'thread'
+                     AND thread.archived_at IS NULL
+                     AND conversation_visible_to(thread.id, $2)))
           AND status IN ('pending', 'claimed')
         ORDER BY created_at, id
         "#,
     )
     .bind(conversation_id)
+    .bind(actor_id)
     .fetch_all(&mut **transaction)
     .await?;
     let mut stopped = Vec::new();

@@ -369,3 +369,189 @@ async fn a_spaces_own_owner_restricts_members_there_and_nowhere_else() {
     assert_eq!(made["outcome"], "ok", "{made}");
     world.finish().await;
 }
+
+/// A space's own owner only restricts, judged by the roles as the workspace
+/// keeps them: a starting role the workspace narrowed holds what it holds
+/// now, and a role that holds its holder's apps back isn't traded for one
+/// that doesn't.
+#[tokio::test]
+async fn a_restriction_is_judged_by_the_roles_as_the_workspace_keeps_them() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("paz", "member")
+        .person("lena", "member")
+        .person("mara", "member")
+        .custom_role("Narrow", &["tasks.view"])
+        .custom_role("Wider", &["tasks.view", "channels.post"])
+        .build("awd100_roles_as_kept")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let paz = &world.people["paz"];
+    let owner = &world.owner.browser;
+    sqlx::query(
+        "UPDATE project_memberships SET role = 'owner' WHERE project_id = $1 AND actor_id = $2",
+    )
+    .bind(work.parse::<Uuid>().expect("project"))
+    .bind(paz.actor)
+    .execute(world.pool())
+    .await
+    .expect("paz owns WORK");
+    let narrow = world.roles["Narrow"].clone();
+    let wider = world.roles["Wider"].clone();
+    let moved = |who: &'static str, role: String| {
+        let work = work.clone();
+        let world = &world;
+        async move {
+            op(
+                world,
+                &paz.browser,
+                "space_member_update",
+                json!({"spaceId": work, "account": who, "role": role}),
+            )
+            .await
+        }
+    };
+
+    // Mara's role lets her apps only read tasks. One with the same
+    // permissions and no such limit would let them post: not a restriction.
+    let (status, careful) = op(
+        &world,
+        owner,
+        "role_create",
+        json!({"name": "Careful", "baseRole": "member", "permissions": ["tasks.view", "channels.post"], "agentLimit": ["tasks.view"]}),
+    )
+    .await;
+    assert!(status.is_success(), "{careful}");
+    let (status, body) = op(
+        &world,
+        owner,
+        "space_member_update",
+        json!({"spaceId": work, "account": "@mara", "role": careful["id"]}),
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let (status, body) = moved("@mara", wider.clone()).await;
+    refused(status, &body);
+
+    // The workspace narrows its Member role to reading tasks. Lena holds
+    // that, so a role that also posts is more than she has.
+    let (status, roles) = op(&world, owner, "role_list", json!({})).await;
+    assert!(status.is_success(), "{roles}");
+    let member = roles["roles"]
+        .as_array()
+        .expect("roles")
+        .iter()
+        .find(|role| role["key"] == "member")
+        .cloned()
+        .expect("the Member role");
+    let (status, body) = op(
+        &world,
+        owner,
+        "role_update",
+        json!({"role": member["id"], "permissions": ["tasks.view"], "expectedVersion": member["version"]}),
+    )
+    .await;
+    assert!(status.is_success(), "{body}");
+    let (status, body) = moved("@lena", wider).await;
+    refused(status, &body);
+    // The same permissions under another name is still a restriction.
+    let (status, body) = moved("@lena", narrow).await;
+    assert!(status.is_success(), "{body}");
+    world.finish().await;
+}
+
+/// An end date on a seat that comes from a group isn't said to be set: the
+/// group decides how long they stay.
+#[tokio::test]
+async fn an_end_date_on_a_seat_from_a_group_is_refused() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .build("awd100_group_seat_end")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let lena = &world.people["lena"];
+    sqlx::query(
+        "UPDATE project_memberships SET via_group = true WHERE project_id = $1 AND actor_id = $2",
+    )
+    .bind(work.parse::<Uuid>().expect("project"))
+    .bind(lena.actor)
+    .execute(world.pool())
+    .await
+    .expect("lena is here through a group");
+    let soon = (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339();
+    let (status, body) = op(
+        &world,
+        &world.owner.browser,
+        "space_member_update",
+        json!({"spaceId": work, "account": "@lena", "role": "member", "expiresAt": soon}),
+    )
+    .await;
+    assert!(!status.is_success(), "{body}");
+    assert_eq!(body["outcome"], "invalid_request", "{body}");
+    let ends = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>(
+        "SELECT expires_at FROM project_memberships WHERE project_id = $1 AND actor_id = $2",
+    )
+    .bind(work.parse::<Uuid>().expect("project"))
+    .bind(lena.actor)
+    .fetch_one(world.pool())
+    .await
+    .expect("seat");
+    assert_eq!(ends, None);
+    world.finish().await;
+}
+
+/// The cap an admin set on someone's apps goes when they become the owner:
+/// nobody is above an owner to lift it.
+#[tokio::test]
+async fn handing_over_ownership_lifts_the_cap_on_the_new_owners_apps() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .build("awd100_owner_cap")
+        .await
+    else {
+        return;
+    };
+    let lena = &world.people["lena"];
+    let (status, capped) = op(
+        &world,
+        &world.owner.browser,
+        "app_limit_set",
+        json!({"account": "@lena", "permissions": ["tasks.view"]}),
+    )
+    .await;
+    assert!(status.is_success(), "{capped}");
+    assert_eq!(capped["managed"], true, "{capped}");
+    let (status, body) = send(
+        &world.app,
+        world.owner.browser.request(
+            "POST",
+            &format!(
+                "/api/v1/organizations/{}/transfer-ownership",
+                world.organization
+            ),
+            Some("hand-over-to-lena"),
+            json!({"actorId": lena.actor}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let cap = sqlx::query_scalar::<_, Option<Vec<String>>>(
+        "SELECT managed_agent_limit FROM organization_memberships \
+         WHERE organization_id = $1 AND actor_id = $2",
+    )
+    .bind(world.organization)
+    .bind(lena.actor)
+    .fetch_one(world.pool())
+    .await
+    .expect("lena's membership");
+    assert_eq!(cap, None);
+    world.finish().await;
+}

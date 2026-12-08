@@ -2,7 +2,7 @@ import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData, type 
 import { useState } from 'react'
 
 import { requestJson } from '../api/client'
-import { callOp, ranOrThrow } from '../api/ops'
+import { callOp } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
 import { useSignedInWorkspaceIds } from '../auth/session'
 import { whenChoices } from '../later/when'
@@ -379,7 +379,7 @@ export async function postUpdate(
 
 async function postUpdateIn(update: InboxUpdate, workspaceId: string | undefined): Promise<InboxUpdateResult> {
   if (!('ids' in update) || update.ids.length <= MAX_UPDATE_IDS) {
-    return readResult(ranOrThrow(await callOp('notification_update', update, workspaceId ? { workspaceId } : {}), 'This change'))
+    return readResult(await callOp('notification_update', update, workspaceId ? { workspaceId } : {}))
   }
   const result: InboxUpdateResult = { updated: [], unreadCount: 0 }
   for (let start = 0; start < update.ids.length; start += MAX_UPDATE_IDS) {

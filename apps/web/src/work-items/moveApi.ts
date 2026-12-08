@@ -1,5 +1,5 @@
 import { requestJson } from '../api/client'
-import { callOp, heldForReview } from '../api/ops'
+import { callOp, HeldForReview } from '../api/ops'
 import { legacyPathOf } from '../app/href'
 import type { FieldType, FieldValue } from '../fields/fieldModel'
 
@@ -77,8 +77,9 @@ export async function moveTask(
     'task_move',
     { taskId, toProjectId: input.targetProjectId, snapshot: input.snapshot, resolutions: input.resolutions, leaveUnresolved: input.leaveUnresolved },
     { requestId: idempotencyKey },
-  )
-  if (heldForReview(done)) throw new MoveHeldForReview()
+  ).catch((error: unknown) => {
+    throw error instanceof HeldForReview ? new MoveHeldForReview() : error
+  })
   return done as unknown as MoveDone
 }
 

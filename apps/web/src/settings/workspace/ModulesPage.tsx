@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Blocks } from 'lucide-react'
 
 import { requestJson } from '../../api/client'
-import { callOp, ranOrThrow } from '../../api/ops'
+import { callOp } from '../../api/ops'
 import { can } from '../../auth/can'
 import { queryKeys } from '../../api/queryKeys'
 import { toastError } from '../../app/mutations'
@@ -93,10 +93,7 @@ function WorkspaceModules({
   const change = useMutation({
     // Through `workspace_update`, in the workspace's own space.
     mutationFn: async (body: { preset?: string; switches?: Record<string, boolean> }) =>
-      ranOrThrow(
-        await callOp('workspace_update', { projectId: 'workspace', preset: body.preset, modules: body.switches }, { workspaceId: organizationId }),
-        'Switching modules',
-      ),
+      await callOp('workspace_update', { projectId: 'workspace', preset: body.preset, modules: body.switches }, { workspaceId: organizationId }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: modulesKey(organizationId) })
       // What everyone sees follows from the layouts, which carry the modules,

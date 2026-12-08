@@ -1,5 +1,5 @@
 import { requestJson } from '../api/client'
-import { callOp, ranOrThrow } from '../api/ops'
+import { callOp } from '../api/ops'
 
 /** The settings a run uses. Every field is optional at launch; the server
  * fills the rest from the account's defaults and the harness catalog, and
@@ -230,13 +230,10 @@ export async function listWorkspaceHarnesses(organizationId: string): Promise<Ha
 /** Asks the harness for its current models through one of your signed-in
  * accounts. Edits people made to the list are kept. */
 export async function refreshCatalog(organizationId: string, kind: string, idempotencyKey: string) {
-  const { harness } = ranOrThrow(
-    await callOp(
-      'model_catalog_set',
-      { projectId: 'workspace', harness: kind, refresh: true },
-      { workspaceId: organizationId, requestId: idempotencyKey },
-    ),
-    'Refreshing the list',
+  const { harness } = await callOp(
+    'model_catalog_set',
+    { projectId: 'workspace', harness: kind, refresh: true },
+    { workspaceId: organizationId, requestId: idempotencyKey },
   )
   return harness as Harness
 }
@@ -248,13 +245,10 @@ export async function saveModel(
   overrides: ModelOverrides,
   idempotencyKey: string,
 ) {
-  const { harness } = ranOrThrow(
-    await callOp(
-      'model_catalog_set',
-      { projectId: 'workspace', harness: kind, model: modelId, overrides },
-      { workspaceId: organizationId, requestId: idempotencyKey },
-    ),
-    'Changing the model',
+  const { harness } = await callOp(
+    'model_catalog_set',
+    { projectId: 'workspace', harness: kind, model: modelId, overrides },
+    { workspaceId: organizationId, requestId: idempotencyKey },
   )
   return harness as Harness
 }

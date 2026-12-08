@@ -716,6 +716,18 @@ async fn usage_reported_for_a_window_is_split_across_the_runs_going_then() {
     )
     .await;
     assert_eq!(lonely["outcome"], "ok", "{lonely}");
+    // More older windows no run was going in than one pass reads: they
+    // don't keep the pass from the window that can be split.
+    sqlx::query(
+        "INSERT INTO usage_reports (id, workspace_id, reported_by_account_id, account_id, \
+                                    report_key, model, window_start, window_end, created_at) \
+         SELECT gen_random_uuid(), workspace_id, reported_by_account_id, account_id, \
+                'older-' || n, model, window_start, window_end, created_at - interval '1 day' \
+         FROM usage_reports, generate_series(1, 250) n WHERE report_key = 'w-2'",
+    )
+    .execute(&setup.pool)
+    .await
+    .expect("older lonely windows");
 
     let split = runs::usage::attribute_window_usage(&setup.pool)
         .await

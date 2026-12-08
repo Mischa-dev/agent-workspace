@@ -291,6 +291,12 @@ pub(super) fn unwrap_run(body: &mut Value) -> bool {
     else {
         return false;
     };
+    // Anything beside `name` and `arguments` (a `preview` or a
+    // `clientRequestId` put on the wrapper) would be dropped and the tool
+    // run without it, a preview as the real write: left for `run_refused`.
+    if misplaced(body.pointer("/params/arguments").and_then(Value::as_object)).is_some() {
+        return false;
+    }
     let arguments = match body
         .pointer_mut("/params/arguments/arguments")
         .map(Value::take)
@@ -332,6 +338,14 @@ pub(super) fn rename_header(headers: &mut http::HeaderMap, body: &Value) {
     }
 }
 
+/// The first field of a `tool_run` call that is neither of its own two.
+fn misplaced(wrapper: Option<&JsonObject>) -> Option<&str> {
+    wrapper?
+        .keys()
+        .map(String::as_str)
+        .find(|key| !matches!(*key, "name" | "arguments"))
+}
+
 /// What a `tool_run` that couldn't be rewritten is told.
 pub(super) fn run_refused(arguments: Option<&JsonObject>) -> CallToolResult {
     let named = arguments
@@ -348,10 +362,16 @@ pub(super) fn run_refused(arguments: Option<&JsonObject>) -> CallToolResult {
             "name",
             "tool_run runs another tool: name the tool itself.".to_owned(),
         ),
-        Some(_) => (
-            "arguments",
-            "`arguments` should be an object holding the tool's own arguments.".to_owned(),
-        ),
+        Some(_) => match misplaced(arguments) {
+            Some(field) => (
+                field,
+                format!("`{field}` is the tool's own: put it inside `arguments`."),
+            ),
+            None => (
+                "arguments",
+                "`arguments` should be an object holding the tool's own arguments.".to_owned(),
+            ),
+        },
     };
     CallToolResult::structured(json!({
         "outcome": "invalid_request",
@@ -876,5 +896,26 @@ mod tests {
             refused.structured_content.expect("structured")["field"],
             "arguments"
         );
+    }
+
+    /// A `preview` beside the tool's arguments used to be dropped, and the
+    /// write ran for real.
+    #[test]
+    fn a_run_with_the_tool_s_own_argument_on_the_wrapper_is_refused() {
+        let wrapper = json!({
+            "name": "task_create_many",
+            "arguments": {"spaceId": "AWD", "tasks": [{"title": "One"}]},
+            "preview": true,
+        });
+        let mut body = json!({"method": "tools/call", "params": {
+            "name": "tool_run", "arguments": wrapper.clone()}});
+        let before = body.clone();
+        assert!(!unwrap_run(&mut body));
+        assert_eq!(body, before);
+        let refused = run_refused(wrapper.as_object())
+            .structured_content
+            .expect("structured");
+        assert_eq!(refused["outcome"], "invalid_request");
+        assert_eq!(refused["field"], "preview");
     }
 }

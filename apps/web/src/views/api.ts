@@ -1,5 +1,5 @@
 import { apiUrl, requestJson } from '../api/client'
-import { callOp, ranOrThrow, type OpInput, type OpOutput } from '../api/ops'
+import { callOp, type OpInput, type OpOutput } from '../api/ops'
 import { projectLocationHref } from '../projects/locations'
 import { queryKeys } from '../api/queryKeys'
 import type { ProjectStatus } from '../work-items/projectStatusModel'
@@ -396,13 +396,10 @@ export async function updateProjectTemplate(
   changes: { name?: string; description?: string; archived?: boolean },
   idempotencyKey: string,
 ): Promise<ProjectTemplate> {
-  const { template: line } = ranOrThrow(
-    await callOp(
-      'space_template_update',
-      { projectId: 'workspace', template: template.id, expectedVersion: template.version, ...changes },
-      { workspaceId: template.organizationId, requestId: idempotencyKey },
-    ),
-    'Changing the template',
+  const { template: line } = await callOp(
+    'space_template_update',
+    { projectId: 'workspace', template: template.id, expectedVersion: template.version, ...changes },
+    { workspaceId: template.organizationId, requestId: idempotencyKey },
   )
   return { ...template, name: line.name, description: line.description, archived: line.archived, canEdit: line.canEdit, version: line.version }
 }
@@ -492,8 +489,8 @@ export function getImport(projectId: string, importId: string) {
 }
 
 /** task_import's answer: the import as the page reads it. */
-async function importOp(projectId: string, input: OpInput<'task_import'>, requestId: string, what: string) {
-  const value = ranOrThrow(await callOp('task_import', { ...input, projectId }, { requestId }), what)
+async function importOp(projectId: string, input: OpInput<'task_import'>, requestId: string) {
+  const value = await callOp('task_import', { ...input, projectId }, { requestId })
   return value.import as unknown as TaskImport
 }
 
@@ -511,7 +508,6 @@ export function createImport(projectId: string, draft: ImportDraft, idempotencyK
       excludedRows: options?.excludedRows,
     },
     idempotencyKey,
-    'Starting the import',
   )
 }
 
@@ -536,7 +532,6 @@ export function updateImport(
       excludedRows: options ? (options.excludedRows ?? []) : undefined,
     },
     idempotencyKey,
-    'Changing the import',
   )
 }
 
@@ -545,7 +540,6 @@ export function commitImport(projectId: string, taskImport: Pick<TaskImport, 'id
     projectId,
     { projectId, importId: taskImport.id, expectedVersion: taskImport.version, commit: true },
     idempotencyKey,
-    'Starting the import',
   )
 }
 

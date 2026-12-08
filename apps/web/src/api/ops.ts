@@ -50,8 +50,26 @@ function retryable(error: unknown) {
 }
 
 /**
+ * A write a team's guard holds for a reviewer (A2.27): it didn't happen. The
+ * same call made again, once a reviewer allows it, goes through.
+ */
+export class HeldForReview extends Error {
+  /** The review request the write is held under. */
+  readonly requestId: string
+
+  constructor(requestId: string) {
+    super('This waits for a reviewer to allow it. Once they have, try again.')
+    this.name = 'HeldForReview'
+    this.requestId = requestId
+  }
+}
+
+/**
  * Run an operation. One request id for every try, so the server answers a
- * retried write once; `expectedVersion` goes in the input.
+ * retried write once; `expectedVersion` goes in the input. A write held for
+ * review throws `HeldForReview` here, for every caller: the server answers
+ * it as a success that carries no result, and a caller that read it as one
+ * would say the change was made and drop the person's draft.
  */
 export async function callOp<N extends OpName>(
   name: N,
@@ -66,33 +84,24 @@ export async function callOp<N extends OpName>(
     expectedVersion === undefined ? input : { ...(input as object), expectedVersion }
   ) as OpInput<N>
   for (let attempt = 0; ; attempt += 1) {
+    let answer: OpOutput<N>
     try {
-      return await callGenerated(name, body, { ...call, requestId, onScreen })
+      answer = await callGenerated(name, body, { ...call, requestId, onScreen })
     } catch (error) {
       if (attempt >= retries || !retryable(error) || call.signal?.aborted) throw error
+      continue
     }
+    const review = heldForReview(answer)
+    if (review) throw new HeldForReview(review)
+    return answer
   }
 }
 
-/**
- * The review request a team's guard holds a write under, when it does
- * (A2.27): the write didn't happen yet. Once a reviewer allows it, the same
- * call made again goes through.
- */
+/** The review request an answer says a write is held under, when it is. */
 export function heldForReview(value: unknown): string | null {
   if (!value || typeof value !== 'object') return null
   const held = value as { status?: unknown; requestId?: unknown }
   return held.status === 'pending_review' && typeof held.requestId === 'string' ? held.requestId : null
-}
-
-/**
- * An operation's answer once its command has run: a write a review guard
- * held instead throws, so nothing reports it done. `what` names the write,
- * as a sentence's subject ("Cancelling it").
- */
-export function ranOrThrow<T>(value: T, what: string): T {
-  if (heldForReview(value)) throw new Error(`${what} waits for a reviewer to allow it. Once they have, try again.`)
-  return value
 }
 
 /** The query key of an operation's answer: workspace, name, input. */

@@ -1107,7 +1107,7 @@ async fn tell_workspaces_they_left(
                     agent_run_id: None,
                     pull_request_id: None,
                     detail: serde_json::json!({}),
-                    group_key: format!("account_retired:{account}"),
+                    group_key: format!("account_retired:{other}:{account}"),
                     dedupe_key: format!("account_retired:{other}:{account}"),
                 };
                 told |= crate::notifications::deliver(transaction, &notification).await?;

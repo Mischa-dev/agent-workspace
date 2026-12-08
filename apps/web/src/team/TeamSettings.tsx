@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { isApiError } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
 import { useProjectExperience } from '../experience/layout'
 import { humanize, roleLabel } from '../projects/format'
@@ -160,10 +161,13 @@ export function TeamSettings({ organizationId, projectId }: { organizationId?: s
     onSettled: () => refresh(),
   })
 
+  // Someone who runs this project without managing the workspace's members
+  // (AWD-100) sees and restricts its members; its invitations aren't theirs.
+  const noInvitations = isApiError(invitations.error) && invitations.error.status === 403
   if (members.isPending || invitations.isPending) {
     return <ListSkeleton label="Loading members" rows={3} avatars />
   }
-  if (members.isError || invitations.isError) {
+  if (members.isError || (invitations.isError && !noInvitations)) {
     return (
       <ErrorState
         error={members.error ?? invitations.error}
@@ -177,6 +181,7 @@ export function TeamSettings({ organizationId, projectId }: { organizationId?: s
   }
 
   const invitationBusy = replaceMutation.isPending || revokeMutation.isPending
+  const invited = invitations.data ?? []
   return (
     <div className="aw-settings-stack">
       {error && (
@@ -185,6 +190,7 @@ export function TeamSettings({ organizationId, projectId }: { organizationId?: s
         </Banner>
       )}
       <ExistingMemberForm agentsOn={experience.moduleOn('agents')} customRoles={customRoles} projectId={projectId} onAdded={refresh} />
+      {noInvitations ? null : (
       <Section description="Anyone with the link can join as the role you pick, until it expires or is used." title="Invite people">
         {oneShot && (
           <OneTimeValue copyLabel="Copy link" icon="link" onDone={() => setOneShot(null)} title="Invitation link ready" value={oneShot.invitationUrl}>
@@ -201,6 +207,7 @@ export function TeamSettings({ organizationId, projectId }: { organizationId?: s
           }}
         />
       </Section>
+      )}
 
       <Section title="Members">
         <RowList label="Members">
@@ -221,12 +228,13 @@ export function TeamSettings({ organizationId, projectId }: { organizationId?: s
         </RowList>
       </Section>
 
+      {noInvitations ? null : (
       <Section title="Invitation history">
-        {!invitations.data.length ? (
+        {!invited.length ? (
           <p className="aw-quiet">No invitations yet.</p>
         ) : (
           <RowList label="Invitations">
-            {invitations.data.map((invitation) => (
+            {invited.map((invitation) => (
               <Row
                 actions={
                   invitation.status === 'active' ? (
@@ -280,6 +288,7 @@ export function TeamSettings({ organizationId, projectId }: { organizationId?: s
           Its link stops working right away. You can make a new one at any time.
         </ConfirmDialog>
       </Section>
+      )}
     </div>
   )
 }

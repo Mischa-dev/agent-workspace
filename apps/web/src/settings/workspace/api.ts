@@ -1,5 +1,5 @@
 import { requestJson } from '../../api/client'
-import { callOp, ranOrThrow } from '../../api/ops'
+import { callOp } from '../../api/ops'
 import type { OrganizationRole } from '../../auth/session'
 
 export type Workspace = {
@@ -144,10 +144,7 @@ export const getWorkspace = (organizationId: string) => requestJson<Workspace>(b
  * space, and reads it back whole.
  */
 export async function renameWorkspace(organizationId: string, name: string, expectedVersion: number) {
-  ranOrThrow(
-    await callOp('workspace_update', { projectId: 'workspace', name }, { workspaceId: organizationId, expectedVersion }),
-    'Renaming the workspace',
-  )
+  await callOp('workspace_update', { projectId: 'workspace', name }, { workspaceId: organizationId, expectedVersion })
   return getWorkspace(organizationId)
 }
 
@@ -189,7 +186,7 @@ export async function createWorkspaceInvitation(
     },
     { workspaceId: organizationId },
   )
-  const { invitation, joinUrl } = ranOrThrow(issued, 'Inviting them')
+  const { invitation, joinUrl } = issued
   // The link is shown once: a retried request the server had already done
   // answers without it.
   if (!joinUrl) throw new InvitationLinkMissing()
@@ -205,12 +202,11 @@ export class InvitationLinkMissing extends Error {
 }
 
 export async function revokeWorkspaceInvitation(organizationId: string, invitation: WorkspaceInvitation) {
-  const answer = await callOp(
+  return callOp(
     'invitation_update',
     { projectId: 'workspace', wholeWorkspace: true, invitation: invitation.id, revoke: true },
     { workspaceId: organizationId, expectedVersion: invitation.version },
   )
-  return ranOrThrow(answer, 'Revoking the invitation')
 }
 
 export function listAuditEvents(organizationId: string, filters: AuditFilters, before: string | null, limit = 50) {

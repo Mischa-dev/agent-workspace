@@ -913,6 +913,9 @@ pub async fn change_label(
         }
         Err(error) => return Err(error.into()),
     }
+    if name != current.name {
+        crate::fields::recompute_after_label_rename(connection, project_id).await?;
+    }
     let label = label_row(connection, project_id, label_id)
         .await?
         .ok_or(AppError::Internal("changed label is missing"))?;
