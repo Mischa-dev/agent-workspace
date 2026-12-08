@@ -1,6 +1,6 @@
 import { here } from '../app/href'
 import { apiUrl, requestJson } from '../api/client'
-import { callOp } from '../api/ops'
+import { callOp, ranOrThrow } from '../api/ops'
 import { isDarkScheme, type ThemePreset } from '../theme/slots'
 
 export type Whiteboard = {
@@ -123,8 +123,9 @@ export async function updateWhiteboard(
 }
 
 /** Deletes a whiteboard in the trash for good, with its drawing, images and history. */
-export function deleteWhiteboardForever(id: string) {
-  return requestJson<void>(board(id), { method: 'DELETE' })
+export async function deleteWhiteboardForever(id: string) {
+  // A guard may hold the delete for a reviewer: then nothing is gone yet, and the caller must not say so.
+  ranOrThrow(await callOp('whiteboard_delete', { whiteboardId: id }), 'Deleting it for good')
 }
 
 /** Deletes for good every whiteboard in the trash you can change. */

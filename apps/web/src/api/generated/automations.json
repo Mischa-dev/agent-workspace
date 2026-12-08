@@ -1482,6 +1482,12 @@
     "title": "Create whiteboard"
   },
   {
+    "kind": "change",
+    "module": "whiteboards",
+    "name": "whiteboard_delete",
+    "title": "Delete whiteboard for good"
+  },
+  {
     "kind": "create",
     "module": "whiteboards",
     "name": "whiteboard_duplicate",

@@ -32,7 +32,7 @@ const OPERATIONS_BODY_BYTES: usize = 1024 * 1024;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/whiteboards", get(list_http))
-        .route("/api/v1/whiteboards/{id}", get(get_http).delete(purge_http))
+        .route("/api/v1/whiteboards/{id}", get(get_http))
         .route("/api/v1/whiteboard-trash/empty", post(empty_trash_http))
         .route(
             "/api/v1/whiteboards/{id}/scene",
@@ -186,21 +186,6 @@ async fn get_http(
 ) -> Result<Json<BoardDetail>, AppError> {
     let caller = Caller::browser(&principal)?;
     Ok(Json(detail(&state, &caller, id).await?))
-}
-
-/// Deletes a board in the trash for good.
-async fn purge_http(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    principal: AuthenticatedActor,
-    ApiPath(id): ApiPath<Uuid>,
-) -> Result<axum::http::StatusCode, AppError> {
-    require_authenticated_write(&state, &headers, &principal).await?;
-    let caller = Caller::browser(&principal)?;
-    let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-    super::purge(&mut transaction, &caller, id).await?;
-    transaction.commit().await?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Default, Deserialize)]

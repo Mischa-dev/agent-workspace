@@ -198,6 +198,11 @@ class Deduper:
                 self._seen.popitem(last=False)
             return True
 
+    def forget(self, event_id: str) -> None:
+        """Forgets an id, so the next time it comes it counts as the first."""
+        with self._lock:
+            self._seen.pop(event_id, None)
+
 
 # ---------------------------------------------------------------------------
 # Cursors
@@ -312,7 +317,11 @@ class WorkspaceChannel:
         opener: Opener | None = None,
         on_state: Callable[[str], None] | None = None,
         on_error: Callable[[BaseException], None] | None = None,
+        retry_delays: Iterable[float] | None = None,
     ) -> None:
+        """``retry_delays``: how long to wait, in seconds, before each further try of a
+        handler that raised. Default ``(0.25, 1.0)`` (three tries in all); ``()`` tries once."""
+        self._retry_delays = (0.25, 1.0) if retry_delays is None else tuple(retry_delays)
         self.origin = origin.rstrip("/")
         self.tools = tools
         self._token = token
@@ -346,17 +355,38 @@ class WorkspaceChannel:
             self._store.save(cursor)
 
     def deliver(self, event: dict[str, Any]) -> None:
-        """Hands one event to its handlers, once, then moves the cursor past it."""
+        """Hands one event to its handlers, then moves the cursor past it.
+
+        An event that comes twice (a push and the stream both carry it) is handled once.
+        A handler that raises is tried again after a short wait; if it keeps raising, the
+        error is reported and the channel reads on, so one bad event can't hold up the
+        rest, but the event isn't remembered as handled: if it comes again, every handler
+        for it runs again. So a handler should be safe to run twice for the same event.
+        """
         self._delivered += 1
         if self._deduper.first(event["id"]):
+            handled = True
             for pattern, handler in self._handlers:
                 if not _matches(pattern, event["type"]):
                     continue
-                try:
-                    handler(event)
-                except Exception as error:  # noqa: BLE001
-                    self._report(error)
+                handled = self._handle(handler, event) and handled
+            if not handled:
+                self._deduper.forget(event["id"])
         self.ack(event.get("cursor"))
+
+    def _handle(self, handler: Handler, event: dict[str, Any]) -> bool:
+        """Runs one handler, trying again after each of the retry delays. False when every try raised."""
+        attempt = 0
+        while True:
+            try:
+                handler(event)
+                return True
+            except Exception as error:  # noqa: BLE001
+                self._report(error)
+                if attempt >= len(self._retry_delays):
+                    return False
+                time.sleep(self._retry_delays[attempt])
+                attempt += 1
 
     def receive_push(self, secret: str | Iterable[str], headers: Mapping[str, Any], body: str | bytes) -> int:
         """Checks a signed push and handles its event on a thread. Answer with the status right away."""

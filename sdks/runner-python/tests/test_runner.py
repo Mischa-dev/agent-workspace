@@ -262,6 +262,126 @@ class RunnerTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_a_claim_that_gets_no_answer_is_tried_again_and_runs_once(self):
+        claims = []
+
+        def tools(name, args):
+            if name == "reply_claim":
+                claims.append(args["requestId"])
+                if len(claims) == 1:
+                    return {"outcome": "temporarily_unavailable", "message": "busy"}
+                return request("r1", "go")
+            return {"outcome": "ok", "value": {}}
+
+        ran = []
+        runner = aw.Runner(
+            "https://example.test/mcp", "test-token", "custom", lambda context: ran.append(context.request_id),
+            transport=FakeMcp(tools), claim_retry_delays=(0.001,),
+        )
+        runner.dispatch({"requestId": "r1"})
+        self.assertEqual((claims, ran), (["r1", "r1"], ["r1"]))
+
+        # A refusal is an answer: not asked again.
+        refusing = FakeMcp(lambda name, args: {"outcome": "conflict", "message": "someone else has it"})
+        other = aw.Runner(
+            "https://example.test/mcp", "test-token", "custom", lambda context: None,
+            transport=refusing, claim_retry_delays=(0.001, 0.001),
+        )
+        with self.assertRaises(aw.ToolError):
+            other.dispatch({"requestId": "r2"})
+        self.assertEqual(len(refusing.calls), 1)
+
+    def test_while_connected_a_waiting_request_no_event_brought_is_picked_up_once(self):
+        inbox = [{"requestId": "r1", "status": "pending", "followsRequestId": None}]
+        ran, failing = [], []
+
+        def tools(name, args):
+            if name == "inbox_list":
+                return {"outcome": "ok", "value": {"requests": list(inbox)}}
+            if name == "reply_claim":
+                return request(args["requestId"], "go")
+            if name == "reply_release":
+                # As on the server: a released request leaves the inbox.
+                inbox[:] = [item for item in inbox if item["requestId"] != args["requestId"]]
+            return {"outcome": "ok", "value": {}}
+
+        def on_request(context):
+            if context.request_id == "r3":
+                failing.append(context.request_id)
+                raise RuntimeError("this one breaks the runner")
+            ran.append(context.request_id)
+            # Ended without a final reply: the request stays claimed.
+            for item in inbox:
+                if item["requestId"] == context.request_id:
+                    item["status"] = "claimed"
+
+        runner = aw.Runner(
+            "https://example.test/mcp", "test-token", "custom", on_request,
+            transport=FakeMcp(tools), opener=FakeEvents(stream=False), on_error=lambda error: None,
+            reconcile_seconds=0.01,
+        )
+        stop = threading.Event()
+        thread = threading.Thread(target=runner.connect, args=(stop,))
+        thread.start()
+
+        def wait_for(done):
+            deadline = time.time() + 5
+            while time.time() < deadline and not done():
+                time.sleep(0.005)
+
+        wait_for(lambda: len(ran) == 1)
+        # A request arrives whose event never comes, and one whose work fails.
+        inbox.append({"requestId": "r2", "status": "pending", "followsRequestId": None})
+        inbox.append({"requestId": "r3", "status": "pending", "followsRequestId": None})
+        wait_for(lambda: len(ran) == 2 and len(failing) == 1)
+        time.sleep(0.08)
+        self.assertEqual(sorted(ran), ["r1", "r2"], "each request once; claimed work is not started over")
+        self.assertEqual(failing, ["r3"], "work that failed here was released and is left alone")
+        # Someone asks again: the same request waits again, and its event is lost too.
+        inbox.append({"requestId": "r3", "status": "pending", "followsRequestId": None})
+        wait_for(lambda: len(failing) == 2)
+        time.sleep(0.08)
+        stop.set()
+        thread.join(5)
+        self.assertEqual(failing, ["r3", "r3"], "asked again, it runs again, once")
+
+    def test_a_claim_whose_answer_was_lost_is_taken_up_again_and_a_request_past_the_first_page_is_found(self):
+        first = {"requestId": "r1", "status": "pending", "followsRequestId": None}
+        second = {"requestId": "r2", "status": "pending", "followsRequestId": None}
+        # The claim on r1 and its one retry are taken by the server, and their answers never arrive.
+        lost = [2]
+        ran = []
+
+        def tools(name, args):
+            if name == "inbox_list":
+                if args.get("cursor") == "page-2":
+                    return {"outcome": "ok", "value": {"requests": [dict(second)], "nextCursor": None}}
+                return {"outcome": "ok", "value": {"requests": [dict(first)], "nextCursor": "page-2"}}
+            if name == "reply_claim":
+                item = first if args["requestId"] == "r1" else second
+                item["status"] = "claimed"
+                if item is first and lost[0] > 0:
+                    lost[0] -= 1
+                    raise ConnectionError("the connection dropped")
+                return request(args["requestId"], "go")
+            return {"outcome": "ok", "value": {}}
+
+        runner = aw.Runner(
+            "https://example.test/mcp", "test-token", "custom", lambda context: ran.append(context.request_id),
+            transport=FakeMcp(tools), opener=FakeEvents(stream=False), on_error=lambda error: None,
+            reconcile_seconds=0.01, claim_retry_delays=(0.001,),
+        )
+        stop = threading.Event()
+        thread = threading.Thread(target=runner.connect, args=(stop,))
+        thread.start()
+        deadline = time.time() + 5
+        while time.time() < deadline and len(ran) < 2:
+            time.sleep(0.005)
+        time.sleep(0.08)
+        stop.set()
+        thread.join(5)
+        self.assertEqual(sorted(ran), ["r1", "r2"], "both ran, each once")
+
     def test_an_error_releases_the_request(self):
         fake = FakeMcp(lambda name, args: request("r1", "go") if name == "reply_claim" else {"outcome": "ok", "value": {}})
         errors = []
@@ -388,6 +508,48 @@ class ChannelTests(unittest.TestCase):
             self.assertIn("cursor=" + self.CURSOR, url)
         self.assertIn("streaming" if stream else "polling", states)
         self.assertEqual(states[-1], "closed")
+
+    def test_a_handler_that_raises_is_tried_again_and_a_failed_event_is_handled_when_it_comes_again(self):
+        errors = []
+        channel = aw.WorkspaceChannel(
+            "https://aw.example", "test-token", None, retry_delays=(0.001,), on_error=errors.append
+        )
+        counts = {"flaky": 0, "broken": 0, "healthy": 0}
+
+        def flaky(event):
+            counts["flaky"] += 1
+            if counts["flaky"] == 1:
+                raise RuntimeError("not yet")
+
+        def broken(event):
+            counts["broken"] += 1
+            if counts["broken"] <= 2:
+                raise RuntimeError("still down")
+
+        def healthy(event):
+            counts["healthy"] += 1
+
+        channel.on("reply.requested", flaky).on("message.mentioned", broken).on("message.created", healthy)
+
+        # Raised once: tried again, handled, and a repeat is ignored.
+        asked = json.loads(event_body("reply.requested", "r1", "evt-1"))
+        channel.deliver(asked)
+        channel.deliver(asked)
+        self.assertEqual(counts["flaky"], 2)
+
+        # Every try raises: the channel reads on, and the same event coming
+        # again is handled then.
+        mention = json.loads(event_body("message.mentioned", "m1", "evt-2"))
+        channel.deliver(mention)
+        self.assertEqual(counts["broken"], 2)
+        self.assertEqual(channel.cursor, mention["cursor"])
+        channel.deliver(json.loads(event_body("message.created", "m2", "evt-3")))
+        self.assertEqual(counts["healthy"], 1)
+        channel.deliver({**mention, "cursor": None})
+        self.assertEqual(counts["broken"], 3, "run again, since it never succeeded")
+        channel.deliver({**mention, "cursor": None})
+        self.assertEqual(counts["broken"], 3, "and once it has, a repeat is ignored")
+        self.assertEqual(len(errors), 3)
 
     def test_reads_a_stream_once_each_and_keeps_its_place(self):
         self.read_with(stream=True)

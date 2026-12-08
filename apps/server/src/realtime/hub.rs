@@ -405,6 +405,73 @@ mod tests {
     }
 
     #[test]
+    fn a_signal_reaches_its_space_naming_no_more_than_a_notice_would() {
+        // Every signal is a catalogue event, so a renamed one fails here.
+        for (name, _) in crate::realtime::frame::SIGNALS {
+            assert!(
+                crate::events::catalog::get(name).is_some(),
+                "{name} is not in the catalogue"
+            );
+        }
+        let sheet = Uuid::now_v7();
+        let event = logged(
+            "sheet.ranges_changed",
+            "space",
+            serde_json::json!({ "sheetId": sheet }),
+        );
+        let delivery = delivered(&event).expect("a frame");
+        let frame = wire(&delivery);
+        assert_eq!(frame["type"], "sheet.ranges_changed", "{frame}");
+        assert_eq!(frame["payload"], serde_json::json!({ "sheetId": sheet }));
+        assert_eq!(delivery.frame.recipient, None);
+
+        // The Docs tree's signal names nothing: what changed may be kept to
+        // a few people, and the screen reads the tree again as itself.
+        let mut tree = logged("doc.tree_changed", "space", serde_json::json!({}));
+        tree.thing_id = Some(Uuid::now_v7());
+        tree.thing_kind = Some("folder".to_owned());
+        let frame = wire(&delivered(&tree).expect("a frame"));
+        assert_eq!(frame["payload"], serde_json::json!({}), "{frame}");
+        assert!(
+            !frame
+                .to_string()
+                .contains(&tree.thing_id.expect("thing").to_string())
+        );
+
+        // Nor do outside data's: an unshared query or a connection is not
+        // everyone's in the space to know of, and nothing else logged with
+        // a signal rides along either.
+        for (name, key) in [
+            ("data_query.changed", "queryId"),
+            ("data_connection.changed", "connectionId"),
+        ] {
+            let id = Uuid::now_v7();
+            let frame = wire(
+                &delivered(&logged(name, "space", serde_json::json!({ key: id })))
+                    .expect("a frame"),
+            );
+            assert_eq!(frame["payload"], serde_json::json!({}), "{frame}");
+            assert!(!frame.to_string().contains(&id.to_string()), "{frame}");
+        }
+        let extra = logged(
+            "sheet.charts_changed",
+            "space",
+            serde_json::json!({ "sheetId": sheet, "chartId": Uuid::now_v7() }),
+        );
+        let frame = wire(&delivered(&extra).expect("a frame"));
+        assert_eq!(frame["payload"], serde_json::json!({ "sheetId": sheet }));
+
+        // Not one account's, and no other fact rides along.
+        let alone = for_account(
+            logged("doc.tree_changed", "account", serde_json::json!({})),
+            Uuid::now_v7(),
+        );
+        assert!(delivered(&alone).is_none());
+        let other = logged("whiteboard.purged", "space", serde_json::json!({}));
+        assert!(delivered(&other).is_none());
+    }
+
+    #[test]
     fn a_logged_notice_reaches_sockets_under_its_catalogue_name() {
         let conversation = Uuid::now_v7();
         let event = in_conversation(

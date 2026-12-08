@@ -143,6 +143,11 @@ export class Deduper {
     }
     return true
   }
+
+  /** Forgets an id, so the next time it comes it counts as the first. */
+  forget(id: string) {
+    this.seen.delete(id)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -217,6 +222,11 @@ export type ChannelOptions = {
   fetch?: typeof fetch
   onState?: (state: ChannelState) => void
   onError?: (error: unknown) => void
+  /**
+   * How long to wait, in milliseconds, before each further try of a handler
+   * that threw. Default `[250, 1000]` (three tries in all); `[]` tries once.
+   */
+  retryDelays?: number[]
 }
 
 type Handler = (event: WorkspaceEvent) => unknown | Promise<unknown>
@@ -267,20 +277,41 @@ export class WorkspaceChannel {
     this.options.cursor?.save(cursor)
   }
 
-  /** Hands one event to its handlers, once, then moves the cursor past it. */
+  /**
+   * Hands one event to its handlers, then moves the cursor past it. An event
+   * that comes twice (a push and the stream both carry it) is handled once.
+   * A handler that throws is tried again after a short wait; if it keeps
+   * throwing, the error is reported and the channel reads on, so one bad
+   * event can't hold up the rest, but the event isn't remembered as handled:
+   * if it comes again, every handler for it runs again. So a handler should
+   * be safe to run twice for the same event.
+   */
   async deliver(event: WorkspaceEvent): Promise<void> {
     this.delivered++
     if (this.deduper.first(event.id)) {
+      let handled = true
       for (const { pattern, handler } of this.handlers) {
         if (!matches(pattern, event.type)) continue
-        try {
-          await handler(event)
-        } catch (error) {
-          this.report(error)
-        }
+        handled = (await this.handle(handler, event)) && handled
       }
+      if (!handled) this.deduper.forget(event.id)
     }
     this.ack(event.cursor)
+  }
+
+  /** Runs one handler, trying again after each of `retryDelays`. False when every try threw. */
+  private async handle(handler: Handler, event: WorkspaceEvent): Promise<boolean> {
+    const delays = this.options.retryDelays ?? [250, 1000]
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await handler(event)
+        return true
+      } catch (error) {
+        this.report(error)
+        if (attempt >= delays.length) return false
+        await sleep(delays[attempt])
+      }
+    }
   }
 
   /**
