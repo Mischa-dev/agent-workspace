@@ -888,6 +888,10 @@ async fn transfer_ownership(
         SET role = CASE WHEN actor_id = $2 THEN $4 ELSE $5 END, role_id = NULL,
             -- An owner's membership lasts.
             expires_at = CASE WHEN actor_id = $2 THEN NULL ELSE expires_at END,
+            -- Nobody manages an owner, so a cap someone set on their apps
+            -- would be one no one could lift. Their own cap stays.
+            managed_agent_limit = CASE WHEN actor_id = $2 THEN NULL
+                                       ELSE managed_agent_limit END,
             role_explicit = true, version = version + 1, updated_at = now()
         WHERE organization_id = $1 AND actor_id IN ($2, $3)
         "#,

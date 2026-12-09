@@ -1214,12 +1214,17 @@ async fn rename_role(
         )
         .into());
     }
-    sqlx::query("UPDATE workspace_roles SET name = $2, updated_at = now() WHERE id = $1")
-        .bind(role)
-        .bind(name)
-        .execute(&mut **tx)
-        .await
-        .map_err(|error| OpError::logged("package_upgrade", &error.into()))?;
+    // The version moves with the name, as any other change to a role's: an
+    // edit made against the role under its old name is a conflict.
+    sqlx::query(
+        "UPDATE workspace_roles SET name = $2, version = version + 1, updated_at = now() \
+         WHERE id = $1",
+    )
+    .bind(role)
+    .bind(name)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| OpError::logged("package_upgrade", &error.into()))?;
     Ok(())
 }
 

@@ -151,7 +151,9 @@ export function parseLeadingWhen(text: string, now = new Date()): { at: Date; le
   const date = /^(\d{4})-(\d{2})-(\d{2})(?=\s|$|[,.!?])/.exec(lower)
   if (date) {
     const base = new Date(Number(date[1]), Number(date[2]) - 1, Number(date[3]))
-    if (!Number.isNaN(base.getTime()) && base.getDate() === Number(date[3])) {
+    // A day or month past the end rolls over into the next one (month 13 is
+    // next January): that isn't the date that was typed.
+    if (!Number.isNaN(base.getTime()) && base.getDate() === Number(date[3]) && base.getMonth() === Number(date[2]) - 1) {
       return day(date[0], base, 9)
     }
   }
@@ -179,6 +181,9 @@ export function parseTrailingWhen(text: string, now = new Date()): { at: Date; r
     if (parsed && suffix.slice(parsed.length).replace(/[.!?]+$/, '').trim() === '') {
       return { at: parsed.at, rest: trimmed.slice(0, start).trim() }
     }
+    // A date that doesn't exist fails with the time after it: "on 2026-13-02
+    // at 3pm" isn't 3pm today.
+    if (!parsed && /^\d{4}-\d{2}-\d{2}(?=\s|$|[,.!?])/.test(suffix)) return null
   }
   return null
 }

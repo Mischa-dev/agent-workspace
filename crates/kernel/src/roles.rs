@@ -131,9 +131,47 @@ impl RoleGrant {
     }
 }
 
+/// What holding a role comes to in a space, for judging one role against
+/// another: what it lets its holder do there, and what it holds back.
+#[derive(Clone, Copy, Debug)]
+pub struct Reach<'a> {
+    /// What its holder may do.
+    pub permissions: PermissionSet,
+    /// The most apps acting for its holder may do; everything when the
+    /// role sets no limit.
+    pub app_limit: PermissionSet,
+    /// The modules it turns off for its holder.
+    pub modules_off: &'a [String],
+    /// Whether an agent holding it is held to what whoever asked may do.
+    pub within_requester: bool,
+}
+
+impl Reach<'_> {
+    /// What apps acting for its holder may do: what the holder may, within
+    /// the role's limit.
+    pub const fn for_apps(&self) -> PermissionSet {
+        self.permissions.intersect(self.app_limit)
+    }
+
+    /// Whether changing someone from `current` to this role only restricts
+    /// them: they gain no permission, their apps gain none, every module
+    /// `current` turns off stays off, and an agent held to who asked stays
+    /// held. Someone who may restrict a member and nothing more (a space's
+    /// own owner) may make exactly these changes.
+    pub fn restricts(&self, current: &Reach<'_>) -> bool {
+        self.permissions.is_subset_of(current.permissions)
+            && self.for_apps().is_subset_of(current.for_apps())
+            && current
+                .modules_off
+                .iter()
+                .all(|module| self.modules_off.contains(module))
+            && (self.within_requester || !current.within_requester)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{MembershipRole, RoleGrant};
+    use super::{MembershipRole, Reach, RoleGrant};
     use crate::permissions::{PERMISSIONS, Permission, PermissionSet};
 
     #[test]
@@ -201,5 +239,53 @@ mod tests {
         assert_eq!(viewer.role(), MembershipRole::Viewer);
         let worker = RoleGrant::built_in(MembershipRole::Worker).with_groups(groups);
         assert_eq!(worker.permissions(), PermissionSet::EMPTY);
+    }
+
+    #[test]
+    fn a_restriction_gives_nothing_more_and_lifts_nothing() {
+        let read = PermissionSet::EMPTY.with(Permission::TasksView);
+        let write = read.with(Permission::TasksEdit);
+        let all = PermissionSet::all();
+        let none: [String; 0] = [];
+        let runs = ["runs".to_owned()];
+        let plain = Reach {
+            permissions: write,
+            app_limit: all,
+            modules_off: &none,
+            within_requester: false,
+        };
+        let reader = Reach {
+            permissions: read,
+            ..plain
+        };
+        assert!(plain.restricts(&plain));
+        assert!(reader.restricts(&plain));
+        assert!(!plain.restricts(&reader));
+
+        // The same permissions with the limit on apps lifted is more.
+        let limited = Reach {
+            app_limit: read,
+            ..plain
+        };
+        assert_eq!(limited.for_apps(), read);
+        assert!(limited.restricts(&plain));
+        assert!(!plain.restricts(&limited));
+        // A role with no limit whose apps could do no more is still less.
+        assert!(reader.restricts(&limited));
+
+        // A module turned off stays off, and an agent held to who asked
+        // stays held.
+        let no_runs = Reach {
+            modules_off: &runs,
+            ..plain
+        };
+        assert!(no_runs.restricts(&plain));
+        assert!(!plain.restricts(&no_runs));
+        let held = Reach {
+            within_requester: true,
+            ..plain
+        };
+        assert!(held.restricts(&plain));
+        assert!(!plain.restricts(&held));
     }
 }

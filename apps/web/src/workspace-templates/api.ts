@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 
-import { callOp, opPrefix, ranOrThrow } from '../api/ops'
+import { callOp, opPrefix } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
 import { refreshLayouts } from '../experience/api'
 import { onboardingKeys } from '../onboarding/api'
@@ -49,28 +49,22 @@ export async function saveTemplate(
   organizationId: string,
   input: { name: string; description: string; projectId?: string },
 ): Promise<WorkspaceTemplate> {
-  const saved = ranOrThrow(
-    await callOp(
-      'workspace_template_save',
-      {
-        projectId: input.projectId ?? 'workspace',
-        includeProject: Boolean(input.projectId),
-        name: input.name,
-        description: input.description,
-      },
-      { workspaceId: organizationId },
-    ),
-    'Saving the template',
+  const saved = await callOp(
+    'workspace_template_save',
+    {
+      projectId: input.projectId ?? 'workspace',
+      includeProject: Boolean(input.projectId),
+      name: input.name,
+      description: input.description,
+    },
+    { workspaceId: organizationId },
   )
   if (!saved.template) throw new Error('The template wasn’t saved.')
   return saved.template as WorkspaceTemplate
 }
 
 export async function removeTemplate(organizationId: string, templateId: string) {
-  ranOrThrow(
-    await callOp('workspace_template_save', { projectId: 'workspace', remove: templateId }, { workspaceId: organizationId }),
-    'Removing the template',
-  )
+  await callOp('workspace_template_save', { projectId: 'workspace', remove: templateId }, { workspaceId: organizationId })
 }
 
 /** After a template is used: everything it can touch reads again. */

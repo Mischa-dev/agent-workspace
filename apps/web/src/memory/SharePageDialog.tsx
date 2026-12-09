@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { publicPageUrl } from '../app/href'
 import { useWorkspaceId } from '../app/workspace'
-import { callOp, newRequestId, ranOrThrow } from '../api/ops'
+import { callOp, newRequestId } from '../api/ops'
 import { projectLocationHref } from '../projects/locations'
 import { Banner, Button, Checkbox, Dialog, SelectField, TextField, describeError, formatDateTime, showToast } from '../ui'
 import type { ShareLevel } from './api'
@@ -73,10 +73,7 @@ export function SharePageDialog({ onClose, page }: { onClose: () => void; page: 
       `share-${accountId}`,
       async () => {
         changed(
-          ranOrThrow(
-            await callOp('thing_share_add', { kind: 'page', id: page.id, account: accountId, level: as, ...(expiresAt ? { expiresAt } : {}) }, { requestId: newRequestId() }),
-            'Sharing it',
-          ),
+          await callOp('thing_share_add', { kind: 'page', id: page.id, account: accountId, level: as, ...(expiresAt ? { expiresAt } : {}) }, { requestId: newRequestId() }),
         )
         if (changing) return
         setQuery('')
@@ -87,14 +84,14 @@ export function SharePageDialog({ onClose, page }: { onClose: () => void; page: 
   const unshare = (input: { account?: string; link?: string }) =>
     run(
       `remove-${input.account ?? input.link}`,
-      async () => changed(ranOrThrow(await callOp('thing_share_remove', { kind: 'page', id: page.id, ...input }, { requestId: newRequestId() }), 'Stopping it')),
+      async () => changed(await callOp('thing_share_remove', { kind: 'page', id: page.id, ...input }, { requestId: newRequestId() })),
       'It wasn’t stopped.',
     )
   const makeLink = () =>
     run(
       'link',
       async () => {
-        const link = ranOrThrow(await callOp('thing_link_create', { kind: 'page', id: page.id, public: publicLink }, { requestId: newRequestId() }), 'The link')
+        const link = await callOp('thing_link_create', { kind: 'page', id: page.id, public: publicLink }, { requestId: newRequestId() })
         if (link.token) setMade({ url: publicPageUrl(link.token), public: publicLink })
         await queryClient.invalidateQueries({ queryKey: sharesKey(page.id) })
       },

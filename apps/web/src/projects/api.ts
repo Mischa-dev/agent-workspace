@@ -1,6 +1,6 @@
 import { requestJson } from '../api/client'
 import { isApiError } from '../api/errors'
-import { callOp, heldForReview, ranOrThrow } from '../api/ops'
+import { callOp } from '../api/ops'
 import { normalizeLocation, safeProjectHref } from './locations'
 import type {
   Project,
@@ -143,11 +143,6 @@ export async function createProject(input: {
     },
     { workspaceId: input.organizationId, requestId: input.idempotencyKey },
   )
-  // A workspace guard can hold it for a reviewer: nothing is made yet, and
-  // sending the same form again (same request id) once they allow it makes it.
-  if (heldForReview(space)) {
-    throw new Error('This project waits for a reviewer to allow it. Once they have, create it again.')
-  }
   // It's made: a failed read afterwards doesn't undo that.
   return getProject(space.id).catch(() => normalizeProject({ ...space, organizationId: input.organizationId }))
 }
@@ -203,7 +198,7 @@ export async function placeProject(
   change: { parentId?: string | null; people?: 'parent' | 'own' },
   expectedVersion: number,
 ): Promise<Project> {
-  const answer = await callOp(
+  await callOp(
     'space_update',
     {
       spaceId: projectId,
@@ -213,8 +208,6 @@ export async function placeProject(
     },
     { expectedVersion },
   )
-  // A workspace guard can hold it for a reviewer: nothing moved yet.
-  ranOrThrow(answer, 'Moving this project')
   return getProject(projectId)
 }
 

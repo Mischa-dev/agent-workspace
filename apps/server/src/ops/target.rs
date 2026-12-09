@@ -473,7 +473,8 @@ pub async fn workspace_named(connection: &mut PgConnection, name: &str) -> Resul
 }
 
 /// Kinds read by who may see them, not only by the space they are in:
-/// conversations and what is said in them, pages, files and documents.
+/// conversations and what is said in them, pages, files and documents, and a
+/// run, which is seen by who sees its thread.
 const PRIVATE_KINDS: &[&str] = &[
     "conversation",
     "message",
@@ -487,6 +488,7 @@ const PRIVATE_KINDS: &[&str] = &[
     "whiteboard",
     "thing",
     "file",
+    "run",
 ];
 
 async fn thing(

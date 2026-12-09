@@ -43,7 +43,6 @@ import {
   formatDateTime,
   formatFullDate,
   formatRelative,
-  plainPreview,
   showToast,
   type MenuEntry,
 } from '../ui'
@@ -69,6 +68,7 @@ import {
   workspacePagesSpace,
 } from './api'
 import { discussionKey, getDiscussion, type CommentAnchor } from './discussion/api'
+import { excerptText } from './excerpt'
 import { PageEmbed } from './embeds/PageEmbed'
 import { pageDownloadItems } from './pageDownloads'
 import { PageImportButton } from './PageTransfer'
@@ -106,24 +106,6 @@ function When({ at }: { at: string }) {
       {formatRelative(at)}
     </time>
   )
-}
-
-/**
- * A page's excerpt as plain words. The server sends the start of the page on
- * one line, so the breaks go back in where a Markdown block starts (a
- * heading, list item or quote) for the markers to drop out, and a link the
- * cut ended inside keeps its words. A page that opens with its own title as
- * a heading doesn't say it twice.
- */
-function excerptText(excerpt: string, title = '') {
-  const whole = excerpt.replace(/\[([^\]]*)\]\([^)]*$/, '$1').replace(/\[([^\]]*)$/, '$1')
-  const blocks = whole
-    .split(/\s+(?=(?:#{1,6}|[-*+]|\d+[.)]|>)\s)/)
-    .map((block) => plainPreview(block))
-    .filter(Boolean)
-  const name = title.trim().toLowerCase()
-  if (name && blocks[0]?.toLowerCase().startsWith(name)) blocks[0] = blocks[0].slice(name.length).trimStart()
-  return plainPreview(blocks.filter(Boolean).join(' · '), 240)
 }
 
 /** Loads the project and renders its frame, or the loading and error states, remembering `place` as where the person is. */

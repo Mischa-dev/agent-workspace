@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { requestJson } from '../api/client'
-import { callOp, ranOrThrow } from '../api/ops'
+import { callOp } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
 import { normalizeField, type FieldDefinition, type StatusCategory } from './fieldModel'
 
@@ -73,7 +73,7 @@ export async function createField(
       { projectId: scope.projectId, name, type, description, options, target },
       { requestId: idempotencyKey },
     )
-    const result = ranOrThrow(written, 'Adding the field')
+    const result = written
     // field_create answers with the field already called that, unchanged.
     if (!result.created) throw new Error(result.note ?? `A field is already called “${name}”.`)
     return normalizeField(result.field)
@@ -110,7 +110,7 @@ export async function updateField(
       { projectId: scope.projectId, field: fieldId, name, description, options, position, archived },
       { requestId: idempotencyKey, expectedVersion },
     )
-    return normalizeField(ranOrThrow(written, 'Changing the field').field)
+    return normalizeField(written.field)
   }
   return normalizeField(
     await requestJson<unknown>(`${scopePath(scope)}/${encodeURIComponent(fieldId)}`, { method: 'PATCH', idempotencyKey, json }),
