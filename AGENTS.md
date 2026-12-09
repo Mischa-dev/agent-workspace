@@ -5,8 +5,7 @@ threads), plan (pages, sheets, whiteboards, collections) and ship (tasks,
 agent runs, code). It is one Rust server on PostgreSQL with a React web app.
 This file is for anyone changing it, person or agent, whatever tool they use.
 
-Three decisions shape most of the rules below, and a change doesn't reopen
-them:
+Three ideas explain most of the rules below:
 
 - **People, agents and connected apps are the same kind of account.** They
   differ in how they sign in and how they're told things, never in what a
@@ -93,7 +92,9 @@ Rust, Node and pnpm versions are pinned (`rust-toolchain.toml`,
   and a `Caller` that runs one operation as each kind of account) instead
   of copying another file's setup.
 - **Replace old code directly.** No alias, flag or side-by-side mode kept
-  for old data or old clients: convert the data once in a migration.
+  for old data or old clients: convert the data once in a migration. If
+  someone running the app has to do something by hand when they upgrade,
+  say so in `CHANGELOG.md`.
 - **The pull request** says what changes for someone using the app, and
   lists what a deploy needs: new migrations, settings, anything to install
   or set afterwards. `main` requires an up-to-date branch: merge
