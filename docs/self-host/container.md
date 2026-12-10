@@ -45,7 +45,11 @@ docker build -f deploy/container/Containerfile -t agent-workspace .
 ```
 
 from the repository root. The image carries the server, the built web app,
-`/app/NOTICE`, `/app/THIRD-PARTY-NOTICES` (Rust crates) and
-`/app/THIRD-PARTY-NOTICES-WEB` (web packages), each with its licence. The `Image` workflow builds it
+its licence (`/app/LICENSE`), `/app/NOTICE`, `/app/THIRD-PARTY-NOTICES`
+(Rust crates) and `/app/THIRD-PARTY-NOTICES-WEB` (web packages), each with
+its licence. Its labels name the repository and commit it was built from,
+when the build passes them (`AGENT_WORKSPACE_SOURCE_URL`,
+`AGENT_WORKSPACE_BUILD_COMMIT`); if you publish an image of a changed copy,
+pass your own repository, so the people you give it to can find your source. The `Image` workflow builds it
 for amd64 and arm64 on a release tag (and on demand), starts it with this
 Compose file to check it gets ready, and on a tag publishes it.

@@ -1,20 +1,21 @@
 # Contributing
 
-## Before the licence
+## Licence
 
-The project hasn't chosen its licence yet. Until a `LICENSE` file is here,
-the code is published to read and run, and pull requests from outside the
-project wait: once a licence is chosen, contributions open under it.
-Issues and security reports (see [`SECURITY.md`](SECURITY.md)) are welcome
-now.
+A contribution is made under the licence of what it changes: the GNU Affero
+General Public License, version 3 ([`LICENSE`](LICENSE)) for everything
+except the folders that carry their own `LICENSE`, which are under the
+Apache License 2.0 (`sdks/`, `examples/`, `crates/host-protocol`,
+`crates/tls`). An Apache-licensed crate depends on no AGPL-licensed one; a
+check holds that.
 
 ## Sign-off (DCO)
 
-Every commit from outside the project will carry a sign-off,
+Every commit from outside the project carries a sign-off,
 `Signed-off-by: Your Name <you@example.com>` (`git commit -s`), certifying
 the [Developer Certificate of Origin](https://developercertificate.org/):
 that you wrote the change or have the right to submit it under the
-project's licence. There is no separate contributor agreement, so changing
+licence above. There is no separate contributor agreement, so changing
 the licence later would need every contributor's agreement.
 
 ## How changes are made

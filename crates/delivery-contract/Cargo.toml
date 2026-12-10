@@ -2,6 +2,7 @@
 name = "agent-workspace-delivery-contract"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish = false
 description = "The contract for what agents are told: fixtures, webhook verification, and a suite run against a server (A2.7)."

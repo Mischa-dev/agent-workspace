@@ -2,6 +2,7 @@
 name = "agent-workspace-agent-os-connector"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish = false
 description = "Runs Agent OS agents as a host on Agent Workspace's host protocol, bridged through the Agent OS controller (A2.25)."

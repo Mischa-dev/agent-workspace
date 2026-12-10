@@ -2,6 +2,7 @@
 name = "agent-workspace-tls"
 version.workspace = true
 edition.workspace = true
+license = "Apache-2.0"
 rust-version.workspace = true
 publish = false
 description = "The TLS every outbound connection uses: rustls on aws-lc-rs, offering the hybrid post-quantum key exchange first (shared by the server, the hosts and the test tools)."

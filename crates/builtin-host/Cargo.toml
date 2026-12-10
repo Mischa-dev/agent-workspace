@@ -2,6 +2,7 @@
 name = "agent-workspace-builtin-host"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish = false
 description = "The built-in host: the harness adapters, run worktrees and account homes that run agents on this machine."

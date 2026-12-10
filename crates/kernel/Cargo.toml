@@ -2,6 +2,7 @@
 name = "agent-workspace-kernel"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish = false
 description = "The server's decisions that touch no database: permissions and roles, the access decision, what a holding is narrowed to, request receipts, job leases and run states. Proved and model-checked here."

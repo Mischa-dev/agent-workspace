@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "The runner side of Agent Workspace's agent runner contract: verify wakeups, claim, bind sessions, report progress, reply, and stop.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "private": true,
   "engines": {
     "node": ">=22.18"

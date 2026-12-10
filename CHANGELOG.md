@@ -7,7 +7,13 @@ server). Read the section for every release between yours and the new one.
 
 ## 0.1.0 (not released yet)
 
-The first numbered release: the rebuilt foundations.
+The first numbered release: the rebuilt foundations, and the first under
+an open source licence.
+
+- **Licence.** Agent Workspace is under the GNU Affero General Public
+  License, version 3; the SDKs, the examples and the host protocol crates
+  are under the Apache License 2.0 (`README.md`, "Licence"). The image
+  carries `/app/LICENSE`.
 
 - **Upgrading from an earlier build** needs the steps on the deploy notes
   ("At the deploy"): let the old server drain before stopping it, then

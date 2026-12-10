@@ -2,6 +2,7 @@
 name = "agent-workspace-host-conformance"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish = false
 description = "Checks a host against the host protocol, and a server against it (A1.23)."
