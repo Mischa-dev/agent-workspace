@@ -74,11 +74,9 @@ a proposal. Every change still passes the checks above before it's pushed.
 
 ## The pull request
 
-- Title `<slice id>: <name>` (`K1.3: …`), or `Build <n>: <name>` for a
-  whole build; one branch and one PR each.
+- The title is a plain sentence saying what changes, with the task's key
+  when it has one (`Keep a restricted thing's live updates to who can open
+  it (AWD-259)`). One branch and one PR for a piece of work.
 - The description lists deploy requirements: new migrations, environment
   variables, permissions, anything to install or set after deploying. The
   deploy checklist in `docs/operations/alpha-deploy.md` collects them.
-- Say in the description which slices of the workstream plan's slice table
-  (`docs/plans/master/plans/`, and `SLICES.md`) the PR builds, and record any
-  interface it changes in `docs/plans/master/interfaces.md`, in the same PR.

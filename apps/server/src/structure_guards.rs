@@ -1,6 +1,6 @@
-//! Structure guards (P0.0, P0.26): rules from `AGENTS.md` ("Rules while the
-//! foundations are rebuilt") checked over the server's source, with a
-//! per-file allowance for today's code in `structure_guards/allowances.json`.
+//! Structure guards (P0.0, P0.26): rules from `AGENTS.md` ("The rules")
+//! checked over the server's source, with a per-file allowance for today's
+//! code in `structure_guards/allowances.json`.
 //!
 //! A rule fails when the whole tree has more offenders than its allowances
 //! add up to. Moving code between files needs no change here; fewer
@@ -188,7 +188,7 @@ pub(crate) const ACCESS_RULES: &[&str] = &[
 ];
 
 /// The heading in `AGENTS.md` the rules sit under.
-const AGENTS_HEADING: &str = "Rules while the foundations are rebuilt";
+const AGENTS_HEADING: &str = "The rules";
 
 /// Files the guards never read: the guards themselves and the scanner, whose
 /// samples would count against them.
