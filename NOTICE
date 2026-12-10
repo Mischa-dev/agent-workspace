@@ -1,4 +1,9 @@
 Agent Workspace
+Copyright 2026 the Agent Workspace authors.
+
+Licensed under the GNU Affero General Public License, version 3 (LICENSE).
+The SDKs, the examples and the host protocol crates are licensed under the
+Apache License 2.0 (the LICENSE file in each of their folders).
 
 Picture thumbnails are encoded with jpeg-encoder: this software is based in
 part on the work of the Independent JPEG Group.

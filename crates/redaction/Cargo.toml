@@ -2,6 +2,7 @@
 name = "agent-workspace-redaction"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 rust-version.workspace = true
 publish = false
 description = "Removing secrets from text a run reports, and a secret's plaintext that is never printed (shared by the server and the built-in host)."

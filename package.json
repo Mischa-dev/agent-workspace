@@ -1,5 +1,6 @@
 {
   "name": "agent-workspace",
+  "license": "AGPL-3.0-only",
   "private": true,
   "version": "0.0.1",
   "packageManager": "pnpm@11.18.0",
