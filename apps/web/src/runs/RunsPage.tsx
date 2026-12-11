@@ -1,6 +1,7 @@
 import { here } from '../app/href'
 import { useWorkspaceId } from '../app/workspace'
 import { useInfiniteQuery } from '@tanstack/react-query'
+import { useRef } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 
 import { useHomeExperience, useProjectExperience } from '../experience/layout'
@@ -19,6 +20,7 @@ import {
   ListSkeleton,
   PageHeader,
   Row,
+  RowLabel,
   RowList,
   SegmentedControl,
   SelectField,
@@ -27,6 +29,7 @@ import {
   formatFullDate,
   formatRelative,
 } from '../ui'
+import { useListKeys } from '../ui/listKeys'
 import { listRuns, runKeys, type RunLine, type RunListFilter, type RunStatusFilter } from './api'
 import { RunUsage } from './RunUsage'
 import { causeLabel, costText, formatTokens, hostLabel, isLiveRun, livenessLabel, runStatus, runTitle, totalTokens, WAITING_STATES } from './runModel'
@@ -101,6 +104,8 @@ export function ProjectRunsPage() {
  */
 export function RunsPage({ project }: { project?: Project } = {}) {
   const [params, setParams] = useSearchParams()
+  const rows = useRef<HTMLUListElement>(null)
+  useListKeys(rows, '.aw-row__link')
   const status = statusParam(params.get('status'))
   const mine = params.get('mine') === '1'
   const projectId = project?.id ?? params.get('project') ?? undefined
@@ -201,7 +206,7 @@ export function RunsPage({ project }: { project?: Project } = {}) {
           </EmptyState>
         ) : null}
         {list.length > 0 ? (
-          <RowList label="Runs">
+          <RowList className="aw-runs__list" flat label="Runs" ref={rows}>
             {list.map((run) => (
               <RunRow key={run.id} run={run} usage={usage} />
             ))}
@@ -225,9 +230,15 @@ function RunRow({ run, usage }: { run: RunLine; usage: boolean }) {
   const quiet = livenessLabel(run)
   const cost = usage ? costText(run.cost, run.currency, run.costConfidence) : null
   const tokens = usage ? totalTokens(run) : 0
+  const title = runTitle(run)
+  const update = isLiveRun(run.state) ? run.statusLine : run.failureReason ?? run.outcomeSummary
+  const cause = causeLabel(run)
+  const detail = run.waitingOnTitle ? (
+    <span className="aw-runs__waiting">Waiting on: {run.waitingOnTitle}</span>
+  ) : update
   return (
     <Row
-      actions={
+      aside={
         <span className="aw-runs__chips">
           {quiet ? <StatusChip tone={quiet.tone}>{quiet.label}</StatusChip> : null}
           <StatusChip icon={status.icon} spin={status.spin} tone={status.tone}>
@@ -235,15 +246,13 @@ function RunRow({ run, usage }: { run: RunLine; usage: boolean }) {
           </StatusChip>
         </span>
       }
-      className="aw-runs__row"
+      className="aw-row--link aw-runs__row"
       meta={
         <>
-          {run.projectName ? <span>{run.projectName}</span> : null}
-          <span>{causeLabel(run)}</span>
           <span>{run.agentName}</span>
+          {run.projectName ? <span>{run.projectName}</span> : null}
+          {cause !== run.taskKey || !run.taskTitle ? <span>{cause}</span> : null}
           <span>{hostLabel(run)}</span>
-          {run.waitingOnTitle ? <span className="aw-runs__waiting">Waiting on: {run.waitingOnTitle}</span> : null}
-          {!run.waitingOnTitle && run.statusLine && isLiveRun(run.state) ? <span>{run.statusLine}</span> : null}
           {tokens > 0 ? <span>{formatTokens(tokens)} tokens</span> : null}
           {cost ? <span title={cost.hint ?? undefined}>{cost.text}</span> : null}
           <time dateTime={run.createdAt} title={formatFullDate(run.createdAt)}>
@@ -252,9 +261,11 @@ function RunRow({ run, usage }: { run: RunLine; usage: boolean }) {
         </>
       }
       title={
-        <Link className="aw-runs__link" to={here(`/runs/${encodeURIComponent(run.id)}`)}>
-          {runTitle(run)}
-        </Link>
+        <RowLabel
+          detail={detail === title ? null : detail}
+          title={<Link className="aw-row__link" to={here(`/runs/${encodeURIComponent(run.id)}`)}>{title}</Link>}
+          wrap
+        />
       }
     />
   )

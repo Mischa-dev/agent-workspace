@@ -8,6 +8,7 @@ import { useTheme } from '../theme/themeContext'
 import {
   Avatar,
   ActorTag,
+  ActivityRow,
   Badge,
   Banner,
   Button,
@@ -216,6 +217,8 @@ export function DesignSystemPage() {
       </Section>
 
       <Section title="Decisions">
+        <ActivityRow actor="Finch" icon="checklist" tone="success">Checked 42 invoices against the ledger.</ActivityRow>
+        <ActivityRow compact icon="terminal"><code>import --dry-run</code> · No new rows</ActivityRow>
         <Decision
           attention={!answer}
           context="Finch · Approval"
@@ -223,7 +226,7 @@ export function DesignSystemPage() {
           status={answer ? null : <StatusChip icon="shield-check" tone="warning">Needs you</StatusChip>}
           title="Move the import to Ready?"
         >
-          <span>All 42 invoices match the ledger. Replaying the file added no rows.</span>
+          <span>The totals match. The import is ready for review.</span>
           {answer ? (
             <Banner action={<Button onClick={() => setAnswer(null)} size="sm" variant="ghost">Reset example</Button>} tone="info">
               {answer}

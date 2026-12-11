@@ -525,6 +525,10 @@
       "label": "A banner"
     },
     {
+      "class": "aw-event",
+      "label": "A conversation event or run step"
+    },
+    {
       "class": "aw-decision",
       "label": "A question or proposed change"
     },

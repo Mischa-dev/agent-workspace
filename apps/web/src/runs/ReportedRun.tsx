@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { toastError } from '../app/mutations'
 import { threadHref } from '../launch/launchModel'
-import { Banner, Button, DetailList, Icon, PageHeader, Section, StatusChip, formatDateTime, formatFullDate, formatTime, showToast } from '../ui'
-import { workItemHref } from '../work-items/links'
+import { ActivityRow, Banner, Button, ButtonLink, Decision, Icon, PageHeader, Section, StatusChip, eventLabel, showToast } from '../ui'
+import { RunContext } from './RunContext'
 import { RunDiff } from './RunDiff'
 import { cancelRun, listRunActivities, markRunNotStarted, runKeys, type RunActivity, type RunView } from './api'
 import {
@@ -82,23 +82,13 @@ export function ReportedRun({
   const cost = usage ? costText(run.cost, run.currency, run.costConfidence) : null
   const summary = [run.agentName, hostLabel(run), duration ? (live ? `${duration} so far` : duration) : null, cost?.text].filter(Boolean)
 
-  const details: { label: string; value: ReactNode }[] = []
-  if (run.projectName) details.push({ label: 'Project', value: run.projectName })
-  details.push({ label: 'Agent', value: run.agentName })
-  details.push({ label: 'Runs on', value: hostLabel(run) })
-  details.push({ label: 'Why', value: causeLabel(run) })
-  if (run.taskId && run.projectId) {
-    details.push({ label: 'Task', value: <Link to={workItemHref(run.projectId, run.taskId)}>{runTitle({ ...run, threadName: null })}</Link> })
-  }
-  if (run.conversationId && run.projectId) {
-    details.push({ label: 'Thread', value: <Link to={threadHref(run.projectId, run.conversationId)}>{run.threadName ?? 'Open the thread'}</Link> })
-  }
-  if (run.requestedByName) details.push({ label: 'Requested by', value: run.requestedByName })
-  details.push({ label: 'Requested', value: <time dateTime={run.createdAt} title={formatFullDate(run.createdAt)}>{formatDateTime(run.createdAt)}</time> })
-  if (run.finishedAt) {
-    details.push({ label: 'Finished', value: <time dateTime={run.finishedAt} title={formatFullDate(run.finishedAt)}>{formatDateTime(run.finishedAt)}</time> })
-  }
-
+  const pending = run.requests.filter((request) => request.status === 'open')
+  const settled = run.requests.filter((request) => request.status !== 'open')
+  const waiting = run.waitingOnTitle && !pending.some((request) =>
+    request.id === run.waitingOnRequestId || request.title === run.waitingOnTitle,
+  )
+  const statusLine = live ? run.statusLine : run.outcomeSummary
+  const repeated = statusLine === run.waitingOnTitle || statusLine === run.failureReason || pending.some((request) => request.title === statusLine)
   const stoppable = live && run.state !== 'cancel_requested'
   return (
     <>
@@ -145,11 +135,23 @@ export function ReportedRun({
           If it never started, mark it so it can be started again.
         </Banner>
       ) : null}
-      {run.waitingOnTitle ? (
-        <Banner tone="warning" title="Waiting on an answer:">
-          {run.waitingOnTitle}
-        </Banner>
-      ) : null}
+      {pending.map((request) => (
+        <Decision
+          context={eventLabel(request.kind)}
+          key={request.id}
+          status={<StatusChip tone="warning">Open</StatusChip>}
+          title={request.title}
+        >
+          {request.conversationId && run.projectId ? (
+            <div className="aw-runs__actions">
+              <ButtonLink icon="message" size="sm" to={threadHref(run.projectId, request.conversationId)}>
+                Open request in thread
+              </ButtonLink>
+            </div>
+          ) : null}
+        </Decision>
+      ))}
+      {waiting && run.waitingOnTitle ? <Decision context="Waiting on an answer" title={run.waitingOnTitle} /> : null}
       {run.failureReason ? (
         <Banner tone={STOP_TITLE[run.state] ? 'danger' : 'warning'} title={STOP_TITLE[run.state] ?? 'The run hit a problem.'}>
           {run.failureReason}
@@ -160,45 +162,12 @@ export function ReportedRun({
           {run.gapCount === 1 ? 'One stretch of this run wasn’t reported' : `${run.gapCount} stretches of this run weren’t reported`}, so its timeline has gaps.
         </Banner>
       ) : null}
-      {live && run.statusLine ? <p className="aw-runs__status">{run.statusLine}</p> : null}
-      {!live && run.outcomeSummary ? <p className="aw-runs__status">{run.outcomeSummary}</p> : null}
-      <div className="aw-runs__details">
-        <DetailList items={details} />
-      </div>
-      {run.plan?.length ? (
-        <Section id="run-plan" title="Plan">
-          <ol className="aw-runs__plan">
-            {run.plan.map((item, index) => {
-              const mark = planMark(item.status)
-              return (
-                <li className={`aw-runs__planitem aw-runs__planitem--${item.status ?? 'pending'}`} key={`${index}-${item.title}`}>
-                  <Icon label={mark.label} name={mark.icon} size={14} />
-                  <span>{item.title}</span>
-                </li>
-              )
-            })}
-          </ol>
-        </Section>
-      ) : null}
-      <Section id="run-activity" title="What it did">
-        <Timeline run={run} />
-      </Section>
-      {run.requests.length ? (
-        <Section id="run-requests" title="Requests">
-          <ul className="aw-runs__requests">
-            {run.requests.map((request) => (
-              <li key={request.id}>
-                <StatusChip tone={request.status === 'open' ? 'warning' : 'muted'}>{request.status === 'open' ? 'Open' : request.status === 'answered' ? 'Answered' : 'Closed'}</StatusChip>{' '}
-                {request.conversationId && run.projectId ? (
-                  <Link to={threadHref(run.projectId, request.conversationId)}>{request.title}</Link>
-                ) : (
-                  request.title
-                )}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
+      {statusLine && !repeated ? <p className="aw-runs__status">{statusLine}</p> : null}
+      <RunContext
+        details={[{ label: 'Why', value: causeLabel(run) }]}
+        run={run}
+        showThread={!pending.some((request) => request.conversationId === run.conversationId)}
+      />
       {run.pullRequests.length ? (
         <Section id="run-pull-requests" title="Pull requests">
           <ul className="aw-runs__results">
@@ -213,7 +182,7 @@ export function ReportedRun({
           </ul>
         </Section>
       ) : null}
-      {files && run.files !== null ? (
+      {files && run.files !== null && (!live || run.files.length > 0 || run.changesTruncated) ? (
         <Section id="run-files" title="Files changed">
           <RunDiff
             live={live}
@@ -249,6 +218,40 @@ export function ReportedRun({
           </ul>
         </Section>
       ) : null}
+      {run.plan?.length ? (
+        <Section id="run-plan" title="Plan">
+          <ol className="aw-runs__plan">
+            {run.plan.map((item, index) => {
+              const mark = planMark(item.status)
+              return (
+                <li className={`aw-runs__planitem aw-runs__planitem--${item.status ?? 'pending'}`} key={`${index}-${item.title}`}>
+                  <Icon label={mark.label} name={mark.icon} size={14} />
+                  <span>{item.title}</span>
+                </li>
+              )
+            })}
+          </ol>
+        </Section>
+      ) : null}
+      {settled.length ? (
+        <Section id="run-requests" title="Past requests">
+          <ul className="aw-runs__requests">
+            {settled.map((request) => (
+              <li key={request.id}>
+                <StatusChip tone="muted">{eventLabel(request.status)}</StatusChip>{' '}
+                {request.conversationId && run.projectId ? (
+                  <Link to={threadHref(run.projectId, request.conversationId)}>{request.title}</Link>
+                ) : (
+                  request.title
+                )}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ) : null}
+      <Section id="run-activity" title="What it did">
+        <Timeline run={run} />
+      </Section>
       {usage ? (
         <Section id="run-usage" title="Tokens and cost">
           <UsageTable live={live} run={run} />
@@ -262,15 +265,17 @@ export function ReportedRun({
 function Timeline({ run }: { run: RunView }) {
   const [earlier, setEarlier] = useState<RunActivity[]>([])
   const [loading, setLoading] = useState(false)
+  const [failed, setFailed] = useState(false)
   const firstShown = run.activities[0]?.seq ?? Number.MAX_SAFE_INTEGER
   const hidden = Math.max(0, run.hiddenActivities - earlier.length)
   const loadEarlier = async () => {
     setLoading(true)
+    setFailed(false)
     try {
       const page = await listRunActivities(run.id, earlier.at(-1)?.seq ?? 0)
       setEarlier((loaded) => [...loaded, ...page.activities.filter((activity) => activity.seq < firstShown)])
-    } catch (error) {
-      toastError('Earlier activities didn’t load', error)
+    } catch {
+      setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -279,7 +284,9 @@ function Timeline({ run }: { run: RunView }) {
   if (activities.length === 0) return <p className="aw-runs__quiet">The run hasn’t reported anything yet.</p>
   return (
     <>
-      {hidden > 0 ? (
+      {failed ? (
+        <Banner onRetry={() => void loadEarlier()} title="Earlier activities didn’t load." tone="danger" />
+      ) : hidden > 0 ? (
         <p className="aw-runs__quiet">
           {hidden === 1 ? 'One earlier activity isn’t shown.' : `${hidden.toLocaleString()} earlier activities aren’t shown.`}{' '}
           <Button busy={loading} onClick={() => void loadEarlier()} size="sm" variant="ghost">
@@ -291,18 +298,10 @@ function Timeline({ run }: { run: RunView }) {
         {activities.map((activity) => {
           const view = activityView(activity)
           return (
-            <li className={`aw-runsteps__item aw-runsteps__item--${view.tone}`} key={activity.seq}>
-              <span aria-hidden className="aw-runsteps__icon">
-                <Icon name={view.icon} size={14} />
-              </span>
-              <div className="aw-runsteps__body">
-                <div className="aw-runsteps__head">
-                  <span className="aw-runsteps__title">{view.title}</span>
-                  <time className="aw-runsteps__time" dateTime={activity.occurredAt}>
-                    {formatTime(activity.occurredAt)}
-                  </time>
-                </div>
-              </div>
+            <li key={activity.seq}>
+              <ActivityRow createdAt={activity.occurredAt} icon={view.icon} tone={view.tone}>
+                {view.title}
+              </ActivityRow>
             </li>
           )
         })}

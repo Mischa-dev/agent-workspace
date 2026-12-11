@@ -540,6 +540,81 @@
   color: var(--content-fg-muted);
 }
 
+/* The same visual language for tools, status and supporting evidence. */
+.aw-event {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: var(--space-2);
+  padding-block: var(--space-2);
+  color: var(--content-fg);
+  overflow-wrap: anywhere;
+}
+
+.aw-event__icon {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  color: var(--content-fg-muted);
+}
+
+.aw-event.is-agent .aw-event__icon {
+  color: var(--agent);
+}
+
+.aw-event.is-success .aw-event__icon {
+  color: var(--success);
+}
+
+.aw-event.is-warning .aw-event__icon {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.aw-event.is-danger .aw-event__icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.aw-event__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.aw-event__line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font: var(--t-ui);
+}
+
+.aw-event__line time {
+  flex: none;
+  color: var(--content-fg-muted);
+  font: var(--t-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-event__line code {
+  color: var(--content-fg);
+  font: var(--t-code-sm);
+  white-space: pre-wrap;
+}
+
+.aw-event--compact .aw-event__line {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-event__line strong {
+  color: var(--content-fg);
+  font-weight: var(--weight-semibold);
+}
+
 /* A decision keeps its question, evidence and actions in reading order. */
 .aw-decision {
   display: grid;

@@ -514,78 +514,11 @@ a.aw-workref:hover {
   background: currentColor;
 }
 
-/* Activity rows */
-.aw-event {
-  display: grid;
+/* Worker and system events share the message avatar column. */
+.aw-timeline .aw-event {
   grid-template-columns: var(--size-avatar) minmax(0, 1fr);
   column-gap: var(--space-3);
-  padding: 3px var(--space-4);
-}
-
-.aw-event__icon {
-  justify-self: center;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  margin-top: -1px;
-  border-radius: var(--radius-full);
-  background: var(--surface-sunken);
-  color: var(--content-fg-muted);
-}
-
-.aw-event.is-danger .aw-event__icon {
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.aw-event.is-success .aw-event__icon {
-  background: var(--success-soft);
-  color: var(--success);
-}
-
-.aw-event.is-warning .aw-event__icon {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.aw-event__main {
-  min-width: 0;
-}
-
-.aw-event__line {
-  margin: 0;
-  font: var(--t-small);
-  line-height: 20px;
-  color: var(--content-fg-muted);
-  overflow-wrap: anywhere;
-}
-
-.aw-event__line strong,
-.aw-event__kind {
-  font-weight: var(--weight-bold);
-  color: var(--content-fg);
-}
-
-.aw-event__line time {
-  font-variant-numeric: tabular-nums;
-}
-
-.aw-event__line code {
-  padding: var(--space-half) var(--space-1-5);
-  border-radius: var(--radius-xs);
-  background: var(--surface-sunken);
-  color: var(--content-fg);
-  font: var(--t-code-sm); line-height: 1;
-}
-
-.aw-event__toggle {
-  margin-left: var(--space-2);
-  font-weight: var(--weight-semibold);
-}
-
-.aw-event .aw-code {
-  margin-top: var(--space-1-5);
+  padding: var(--space-1) var(--space-4);
 }
 
 /* Working notes (AWD-220): a run of notes folded to one line */
@@ -1309,7 +1242,7 @@ h2.aw-card__title {
   }
 
   .aw-msg,
-  .aw-event {
+  .aw-timeline .aw-event {
     padding-left: var(--space-3);
     padding-right: var(--space-3);
   }

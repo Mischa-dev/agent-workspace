@@ -232,6 +232,7 @@ The core set, with what each one is for. Their variants and states are all on
 | `RowLabel` | single line or `wrap`, optional two-line preview | inherits selection and unread state | Use for names in navigation, notifications, conversations and settings. Show the name once, then context a reader can act on. |
 | `.aw-card` | — | — | A single raised box (a form, a one-time token). |
 | `StatusChip`, `Badge`, `ActorTag` | chip tones muted, agent, warning, success, danger; badge mention or neutral | — | Chips name a state; badges count; tags mark who (Agent, App). |
+| `ActivityRow` | summary, time, optional evidence | quiet, agent, success, warning, failure | Use in the timeline and runs. Let the result lead and keep command output behind a disclosure. |
 | `Decision` | context, title, evidence, actions | waiting, actionable, settled | Use for questions, approvals and suggested edits. Mark attention only when the reader can act. Show the change and its reason before the buttons. |
 | `Banner`, `EmptyState`, `ErrorState`, skeletons | banner tones info, success, warning, danger, agent, offline | — | Loading is a skeleton shaped like the page; empty names the next step; errors say the cause and offer Try again. |
 | `Dialog`, `ConfirmDialog`, `Menu`, `Popover`, `Tooltip`, toasts | `Dialog detail` for reviewing a linked item | open, focus trapped and restored | Escape closes one layer. A detail supplies a pinned bar and returns to the initiating link without moving the timeline. |

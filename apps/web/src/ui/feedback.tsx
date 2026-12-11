@@ -3,6 +3,41 @@ import { forwardRef, useId, type ComponentPropsWithoutRef, type ReactNode } from
 import { Button } from './controls'
 import { describeLoadError } from './errorText'
 import { Icon, type IconName } from './icons'
+import { formatFullDate, formatTime } from './time'
+
+/** A single event. Its short summary stays visible above any supporting evidence. */
+export function ActivityRow({
+  actor,
+  children,
+  compact,
+  createdAt,
+  evidence,
+  icon,
+  tone = 'muted',
+}: {
+  actor?: string
+  children: ReactNode
+  compact?: boolean
+  createdAt?: string
+  evidence?: ReactNode
+  icon: IconName
+  tone?: 'muted' | 'agent' | 'danger' | 'success' | 'warning'
+}) {
+  return (
+    <div className={`aw-event is-${tone}${compact ? ' aw-event--compact' : ''}`}>
+      <span aria-hidden className="aw-event__icon">
+        <Icon name={icon} size={14} />
+      </span>
+      <div className="aw-event__main">
+        <div className="aw-event__line">
+          <span>{actor ? <strong>{actor} </strong> : null}{children}</span>
+          {createdAt ? <time dateTime={createdAt} title={formatFullDate(createdAt)}>{formatTime(createdAt)}</time> : null}
+        </div>
+        {evidence}
+      </div>
+    </div>
+  )
+}
 
 /** A question or proposed change. Only mark it for attention when this reader can act. */
 export function Decision({

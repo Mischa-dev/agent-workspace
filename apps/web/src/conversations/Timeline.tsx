@@ -5,7 +5,7 @@ import { currentWorkspaceSlug } from '../app/href'
 import { WorkspaceContext } from '../app/workspace'
 import { ThingDetail } from '../pieces/ThingDetail'
 import BackCloses from '../shell/BackCloses'
-import { ActorTag, Avatar, Button, Dialog, DocumentSkeleton, Dots, Icon, IconButton, Sheet, actorKind, countLabel, type IconName } from '../ui'
+import { ActivityRow, ActorTag, Avatar, Button, Dialog, DocumentSkeleton, Dots, Icon, IconButton, Sheet, actorKind, countLabel, type IconName } from '../ui'
 import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { Markdown } from '../ui/markdown/Markdown'
 import { Attachments, LinkPreviews } from '../files/Attachments'
@@ -551,44 +551,6 @@ export function MessageRow({
   )
 }
 
-export function ActivityRow({
-  actor,
-  children,
-  detail,
-  icon = 'terminal',
-  time,
-  tone,
-}: {
-  actor?: string
-  children: ReactNode
-  detail?: string
-  icon?: IconName
-  time?: string
-  tone?: 'danger' | 'success' | 'warning'
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className={tone ? `aw-event is-${tone}` : 'aw-event'}>
-      <span className="aw-event__icon">
-        <Icon name={icon} size={14} />
-      </span>
-      <div className="aw-event__main">
-        <p className="aw-event__line">
-          {actor ? <strong>{actor} </strong> : null}
-          {children}
-          {time ? <time> · {time}</time> : null}
-          {detail ? (
-            <button aria-expanded={open} className="aw-linkbtn aw-event__toggle" onClick={() => setOpen(!open)} type="button">
-              {open ? 'Hide details' : 'Details'}
-            </button>
-          ) : null}
-        </p>
-        {open && detail ? <pre className="aw-code">{detail}</pre> : null}
-      </div>
-    </div>
-  )
-}
-
 function eventIcon(kind: string): IconName {
   if (kind.includes('approval') || kind.includes('question')) return 'circle-help'
   if (kind.includes('failed')) return 'triangle-alert'
@@ -608,9 +570,11 @@ function eventTone(kind: string) {
 }
 
 export function WorkerEventRow({ actor = 'Agent', createdAt, event }: { actor?: string; createdAt: string; event: ConversationWorkerEvent }) {
+  const label = eventLabel(event.kind)
+  const summary = event.summary.trim().replace(/\.$/, '').toLowerCase() === label.toLowerCase() ? '' : event.summary
   return (
-    <ActivityRow actor={actor} icon={eventIcon(event.kind)} time={formatTime(createdAt)} tone={eventTone(event.kind)}>
-      <span className="aw-event__kind">{eventLabel(event.kind)}.</span> {event.summary}
+    <ActivityRow actor={actor} compact createdAt={createdAt} icon={eventIcon(event.kind)} tone={eventTone(event.kind)}>
+      <strong>{label}.</strong>{summary ? ` ${summary}` : null}
     </ActivityRow>
   )
 }
@@ -619,7 +583,7 @@ export function SystemRow({ createdAt, event }: { createdAt: string; event?: Con
   if (event?.type === 'made_into') {
     const word = event.thingKind.replace(/_/g, ' ')
     return (
-      <ActivityRow actor={event.actorName ?? 'Someone'} icon="link" time={formatTime(createdAt)}>
+      <ActivityRow actor={event.actorName ?? 'Someone'} compact createdAt={createdAt} icon="link">
         made {event.messageId ? 'a message here' : 'this'} into{' '}
         <Suspense fallback={`a ${word}`}>
           <MadeThing id={event.thingId} kind={event.thingKind} />
@@ -628,7 +592,7 @@ export function SystemRow({ createdAt, event }: { createdAt: string; event?: Con
     )
   }
   return (
-    <ActivityRow icon="info" time={formatTime(createdAt)}>
+    <ActivityRow compact createdAt={createdAt} icon="info">
       The conversation settings changed.
     </ActivityRow>
   )

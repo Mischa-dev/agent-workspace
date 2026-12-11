@@ -20,6 +20,7 @@ export { ButtonLink, DetailList, PageHeader, PageTabs, Row, RowLabel, RowList, S
 export { PageIconContext } from './pageIcon'
 export { ConfirmDialog } from './confirm'
 export {
+  ActivityRow,
   Banner,
   ConversationIntro,
   Decision,
