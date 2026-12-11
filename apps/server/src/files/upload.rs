@@ -23,9 +23,9 @@ use sqlx::{FromRow, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{
-    Destination, FileRow, FileStore, NewFile, Upload, abandon_staged, clean_name, delete_objects,
-    file_content_type, hold_room, image, insert_file, organization_of, prepare_upload,
-    stage_prepared, store_prepared,
+    Destination, FileRow, FileStore, NewFile, Room, Upload, abandon_staged, clean_name,
+    delete_objects, file_content_type, hold_room_for, image, insert_file, organization_of,
+    prepare_upload, stage_prepared, store_prepared,
 };
 use crate::{
     AppState,
@@ -160,8 +160,10 @@ pub(crate) async fn start(
     let store =
         FileStore::for_uploads(state, transaction, organization_id, destination.readers()).await?;
     // Unfinished uploads hold their declared size until they finish or are
-    // swept, so starts can't outrun the quota by never finishing. Read
-    // under the quota lock `hold_room` takes (taken here first; it stacks).
+    // swept, so starts can't outrun the quota by never finishing: the
+    // workspace's limit is asked for this one with its others, and the
+    // server's watermark counts every workspace's itself. Read under the
+    // quota lock `hold_room_for` takes (taken here first; it stacks).
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(format!("files-quota:{organization_id}"))
         .execute(&mut **transaction)
@@ -176,7 +178,17 @@ pub(crate) async fn start(
     let reserving = declared
         .size
         .saturating_add(u64::try_from(reserved).unwrap_or(0));
-    hold_room(state, transaction, organization_id, reserving, 0).await?;
+    hold_room_for(
+        state,
+        transaction,
+        organization_id,
+        Room {
+            metered: reserving,
+            incoming: declared.size,
+            already_written: 0,
+        },
+    )
+    .await?;
     let content_type = file_content_type(&name, declared.content_type.as_deref(), &[]);
     let id = Uuid::now_v7();
     let storage_key = upload_key(organization_id, id);
@@ -392,12 +404,17 @@ pub(crate) async fn finish(
     if let Some(file_id) = claim(&mut transaction, upload.id).await? {
         return Ok(file_id);
     }
-    hold_room(
+    // The upload's row has held these bytes against the watermark since
+    // its start; only the workspace's limit is asked again.
+    hold_room_for(
         state,
         &mut transaction,
         upload.workspace_id,
-        declared,
-        declared,
+        Room {
+            metered: declared,
+            incoming: 0,
+            already_written: 0,
+        },
     )
     .await?;
     let row = insert_file(

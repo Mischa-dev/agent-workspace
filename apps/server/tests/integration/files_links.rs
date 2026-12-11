@@ -292,13 +292,18 @@ async fn start_fake() -> (Fake, String) {
 /// The app on `setup`'s database with this test's configuration, and its
 /// state for running jobs directly.
 fn app_with(setup: &Setup, values: &[(&str, String)]) -> (Router, AppState) {
+    app_with_quota(setup, values, u64::MAX)
+}
+
+/// [`app_with`], on a server whose data may grow to `quota` bytes.
+fn app_with_quota(setup: &Setup, values: &[(&str, String)], quota: u64) -> (Router, AppState) {
     let database_url = std::env::var("AGENT_WORKSPACE_DATABASE_URL").expect("database URL");
     let mut all = BTreeMap::from([("AGENT_WORKSPACE_DATABASE_URL".to_owned(), database_url)]);
     for (key, value) in values {
         all.insert((*key).to_owned(), value.clone());
     }
     let mut config = AppConfig::from_values(&all).expect("configuration");
-    config.data_quota_bytes = u64::MAX;
+    config.data_quota_bytes = quota;
     config.minimum_free_bytes = 0;
     let state = AppState {
         supervisors: SupervisorRegistry::new(&config).expect("supervisors"),
@@ -1259,16 +1264,16 @@ async fn agents_upload_by_link_to_a_server_that_keeps_files_itself() {
     };
     let root = tempfile::tempdir().expect("data root");
     let keys = tempfile::tempdir().expect("keys");
-    let (app, _state) = app_with(
-        &setup,
-        &[
-            (
-                "AGENT_WORKSPACE_DATA_ROOT",
-                root.path().to_string_lossy().into_owned(),
-            ),
-            ("AGENT_WORKSPACE_SECRETS_KEY_PATH", keyring(keys.path())),
-        ],
-    );
+    let values = [
+        (
+            "AGENT_WORKSPACE_DATA_ROOT",
+            root.path().to_string_lossy().into_owned(),
+        ),
+        ("AGENT_WORKSPACE_SECRETS_KEY_PATH", keyring(keys.path())),
+    ];
+    let (app, _state) = app_with(&setup, &values);
+    // The same server, allowed 8 MiB of data in all.
+    let (tight, _state) = app_with_quota(&setup, &values, 8 * 1024 * 1024);
     let setup = Setup { app, ..setup };
     let app = &setup.app;
     let work = create_project(&setup, "WORK", "Work").await;
@@ -1490,6 +1495,59 @@ async fn agents_upload_by_link_to_a_server_that_keeps_files_itself() {
     .expect("age");
     let (status, expired) = put_here(app, &started, report.clone()).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{expired}");
+
+    // An upload not finished yet holds its size against the server's
+    // storage limit, for every other upload too. Here 3 MiB are kept or
+    // held (two reports and the upload above); a start of 4 MiB still
+    // fits under 8, and then 2 MiB more by any road don't, while a little
+    // does.
+    let tight = Setup {
+        app: tight,
+        ..setup
+    };
+    let (_, four) = chunks(4, 1024 * 1024);
+    let (status, held) = op(
+        &tight,
+        "file_upload_start",
+        json!({"conversationId": channel, "name": "four.bin", "size": four.len(),
+               "sha256": sha256_hex(&four)}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{held}");
+    let (_, two) = chunks(2, 1024 * 1024);
+    let (status, refused) = op(
+        &tight,
+        "file_upload_start",
+        json!({"conversationId": channel, "name": "two.bin", "size": two.len(),
+               "sha256": sha256_hex(&two)}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    let through = async |name: &str, size: usize| {
+        let (body, _) = chunks(1, size);
+        let uri = format!("/api/v1/conversations/{channel}/files?name={name}");
+        upload(&tight.app, &tight.browser, &uri, body).await.0
+    };
+    assert_eq!(
+        through("two.txt", 2 * 1024 * 1024).await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(through("small.txt", 64 * 1024).await, StatusCode::CREATED);
+    // Its bytes sent and the upload finished, it is counted once, as a file.
+    let (status, kept) = put_here(&tight.app, &held, four).await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    let (status, file) = op(
+        &tight,
+        "file_upload_finish",
+        json!({"uploadId": held["uploadId"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{file}");
+    assert_eq!(through("more.txt", 64 * 1024).await, StatusCode::CREATED);
+    assert_eq!(
+        through("two.txt", 2 * 1024 * 1024).await,
+        StatusCode::CONFLICT
+    );
 }
 
 /// K5.20: a workspace's own bucket takes its new uploads, through the

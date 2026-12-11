@@ -1025,18 +1025,50 @@ async fn hold_room(
     incoming: u64,
     already_written: u64,
 ) -> Result<(), AppError> {
+    hold_room_for(
+        state,
+        transaction,
+        organization_id,
+        Room::of(incoming, already_written),
+    )
+    .await
+}
+
+/// [`hold_room`] for a write whose bytes the database already counts in
+/// part (an upload by link, whose row holds its size from its start).
+async fn hold_room_for(
+    state: &AppState,
+    transaction: &mut Transaction<'_, Postgres>,
+    organization_id: Uuid,
+    room: Room,
+) -> Result<(), AppError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(format!("files-quota:{organization_id}"))
         .execute(&mut **transaction)
         .await?;
-    require_room(
-        state,
-        transaction,
-        organization_id,
-        incoming,
-        already_written,
-    )
-    .await
+    require_room_for(state, transaction, organization_id, room).await
+}
+
+/// The room a write asks for.
+#[derive(Clone, Copy, Debug)]
+struct Room {
+    /// Bytes the workspace's storage limit is asked for.
+    metered: u64,
+    /// Bytes about to be stored that no row counts yet, for the server's
+    /// watermark.
+    incoming: u64,
+    /// Of `incoming`, the bytes already on disk.
+    already_written: u64,
+}
+
+impl Room {
+    fn of(incoming: u64, already_written: u64) -> Self {
+        Self {
+            metered: incoming,
+            incoming,
+            already_written,
+        }
+    }
 }
 
 /// Notes keys about to be written, so the sweep deletes their bytes if no
@@ -1573,10 +1605,33 @@ pub(crate) async fn require_room(
     incoming: u64,
     already_written: u64,
 ) -> Result<(), AppError> {
-    let incoming_i64 = i64::try_from(incoming).unwrap_or(i64::MAX);
+    require_room_for(
+        state,
+        connection,
+        organization_id,
+        Room::of(incoming, already_written),
+    )
+    .await
+}
+
+async fn require_room_for(
+    state: &AppState,
+    connection: &mut sqlx::PgConnection,
+    organization_id: Uuid,
+    room: Room,
+) -> Result<(), AppError> {
+    let Room {
+        metered,
+        incoming,
+        already_written,
+    } = room;
     crate::metering::admit(
         &mut *connection,
-        crate::metering::Ask::new(organization_id, "storage_bytes", incoming_i64),
+        crate::metering::Ask::new(
+            organization_id,
+            "storage_bytes",
+            i64::try_from(metered).unwrap_or(i64::MAX),
+        ),
     )
     .await?;
     // The watermark is the server's, so it counts every workspace's files:
@@ -1598,6 +1653,12 @@ pub(crate) async fn require_room(
             UNION ALL
             -- Staged bytes no row holds yet.
             SELECT byte_size FROM file_objects_pending WHERE byte_size IS NOT NULL
+            UNION ALL
+            -- Uploads by link not finished yet, in any workspace: their
+            -- bytes are on the way or already here, and nothing above
+            -- counts them until they finish or are swept.
+            SELECT byte_size FROM file_uploads
+            WHERE finished_at IS NULL AND file_id IS NULL
         ) stored
         "#,
     )
