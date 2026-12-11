@@ -566,5 +566,34 @@ async fn a_rate_limited_call_waits_as_long_as_it_was_asked_to() {
     .await
     .expect("connection");
     assert!(!waiting);
+
+    // A wait belongs to the receiver that asked for it: pointing the
+    // connection somewhere else as a signed webhook ends it too.
+    sqlx::query(
+        "UPDATE agent_connections SET push_wait_until = now() + interval '1 hour' WHERE id = $1",
+    )
+    .bind(connection)
+    .execute(world.pool())
+    .await
+    .expect("a wait");
+    let (status, signed) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "webhookShape": "signed",
+            "webhookUrl": "https://hooks.example.test/in",
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{signed}");
+    let waiting = sqlx::query_scalar::<_, bool>(
+        "SELECT push_wait_until IS NOT NULL FROM agent_connections WHERE id = $1",
+    )
+    .bind(connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("connection");
+    assert!(!waiting);
     world.finish().await;
 }

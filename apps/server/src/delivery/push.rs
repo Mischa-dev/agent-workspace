@@ -161,7 +161,8 @@ impl crate::events::Consumer for Pusher {
             JOIN unnest($1::uuid[], $2::uuid[]) AS e (workspace_id, audience) ON true
             WHERE c.state = 'active' AND c.webhook_url IS NOT NULL
               AND (c.expires_at IS NULL OR c.expires_at > now())
-              AND (c.push_wait_until IS NULL OR c.push_wait_until <= now())
+              AND (c.push_shape <> 'call' OR c.push_wait_until IS NULL
+                   OR c.push_wait_until <= now())
               AND (e.audience = c.account_id
                    OR (e.audience IS NULL
                        AND (c.reaches_all OR c.home_workspace_id = e.workspace_id)
@@ -215,7 +216,8 @@ pub async fn sweep(pool: &sqlx::PgPool) -> Result<(), AppError> {
         WHERE c.state = 'active' AND c.webhook_url IS NOT NULL
           AND (c.expires_at IS NULL OR c.expires_at > now())
           -- A receiver that asked for calls to wait is come back to after.
-          AND (c.push_wait_until IS NULL OR c.push_wait_until <= now())
+          AND (c.push_shape <> 'call' OR c.push_wait_until IS NULL
+               OR c.push_wait_until <= now())
           AND (due.retry_due
                OR c.push_cursor < (SELECT next_position - 1 FROM event_position_counter))
         -- Retries first, then the connections furthest behind.
@@ -1082,11 +1084,16 @@ async fn record(state: &AppState, claimed: &Claimed, results: Vec<Sent>) -> Resu
             .error
             .and(sent.retry_after)
             .map(|asked| asked.min(MAX_RETRY_AFTER) as f64);
+        // Only while the call is still the one that was made: a wait asked
+        // of settings saved since belongs to the receiver they replaced.
         sqlx::query(
-            "UPDATE agent_connections              SET push_wait_until = now() + make_interval(secs => $2::float8) WHERE id = $1",
+            "UPDATE agent_connections \
+             SET push_wait_until = now() + make_interval(secs => $2::float8) \
+             WHERE id = $1 AND version = $3 AND push_shape = 'call'",
         )
         .bind(claimed.connection.id)
         .bind(wait)
+        .bind(claimed.connection.version)
         .execute(&mut *transaction)
         .await?;
     }

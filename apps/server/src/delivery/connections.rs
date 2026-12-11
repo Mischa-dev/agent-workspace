@@ -605,6 +605,13 @@ pub async fn clear_signing_secrets(
     connection_id: Uuid,
     state: Option<&str>,
 ) -> Result<(), AppError> {
+    // The connection's row first, then its secrets: a push takes them in
+    // that order (`load_shared`, then reading the secret), so a save that
+    // went the other way round could wait on a push that waits on it.
+    sqlx::query("SELECT 1 FROM agent_connections WHERE id = $1 FOR UPDATE")
+        .bind(connection_id)
+        .execute(&mut *connection)
+        .await?;
     let removed = sqlx::query_scalar::<_, Uuid>(
         "DELETE FROM connection_signing_secrets \
          WHERE connection_id = $1 AND ($2::text IS NULL OR state = $2) RETURNING secret_id",
@@ -665,7 +672,8 @@ pub async fn set_webhook(
             push_shape = 'signed', call_auth_header = NULL, call_headers = '{}'::jsonb,
             state = CASE WHEN state = 'push_disabled' THEN 'active' ELSE state END,
             disabled_reason = NULL, consecutive_failures = 0, first_failure_at = NULL,
-            last_error = NULL, version = version + 1, updated_at = now()
+            last_error = NULL, push_wait_until = NULL, version = version + 1,
+            updated_at = now()
         WHERE id = $1
         "#,
     )

@@ -367,6 +367,7 @@ function WebhookDialog({
       reasons: webhook?.subscriptions[0]?.reasons ?? null,
     },
   ]
+  const hearsChanged = spaceId !== initialSpace || [...events].sort().join('\n') !== [...initialEvents].sort().join('\n')
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!name.trim() || !url.trim() || !events.length) return
@@ -377,7 +378,10 @@ function WebhookDialog({
           connectionId: webhook.id,
           name: name.trim(),
           webhookUrl: url.trim(),
-          subscriptions: subscriptions(),
+          // What it hears is replaced only when this form changed it, so a
+          // new name or address keeps subscriptions set over the API as
+          // they are (several of them, each with its own filter).
+          ...(hearsChanged ? { subscriptions: subscriptions() } : {}),
           expectedVersion: webhook.version,
         },
         { onError },
