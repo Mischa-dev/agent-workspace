@@ -1,0 +1,483 @@
+//! AWD-273: a connection can wake what it tells with a start call, for a
+//! service that starts work when it gets an authenticated POST. Where a bug
+//! would be silent and costly: the secret is kept encrypted and never comes
+//! back, it is never sent to an address it wasn't given for, the call
+//! carries ids and no text, and only what names the account outright wakes
+//! it (each call usually starts something that costs).
+
+use std::sync::{Arc, Mutex};
+
+use axum::http::{HeaderMap, StatusCode};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::support::{
+    app::send,
+    callers::{Call, Caller},
+    world::{Workspace, WorldBuilder},
+};
+
+/// Text no call may carry.
+const SECRET_WORD: &str = "pangolin";
+/// The receiver's secret, as its owner pastes it.
+const TOKEN: &str = "tok_start_7f3a9c";
+
+type Received = Arc<Mutex<Vec<(HeaderMap, String)>>>;
+
+/// A receiver on this machine that keeps what it is sent and answers
+/// `answer` (with `Retry-After` when given). Returns its origin.
+async fn receiver(answer: StatusCode, retry_after: Option<&'static str>) -> (String, Received) {
+    let received = Received::default();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let origin = format!("http://{}", listener.local_addr().expect("address"));
+    let sink = Arc::clone(&received);
+    tokio::spawn(async move {
+        let app = axum::Router::new().route(
+            "/start",
+            axum::routing::post(move |headers: HeaderMap, body: String| {
+                let sink = Arc::clone(&sink);
+                async move {
+                    sink.lock().expect("lock").push((headers, body));
+                    let mut response = axum::response::Response::new(axum::body::Body::empty());
+                    *response.status_mut() = answer;
+                    if let Some(seconds) = retry_after {
+                        response
+                            .headers_mut()
+                            .insert("retry-after", axum::http::HeaderValue::from_static(seconds));
+                    }
+                    response
+                }
+            }),
+        );
+        axum::serve(listener, app).await.expect("serve");
+    });
+    (origin, received)
+}
+
+fn mention(text: &str, actor: Uuid) -> Value {
+    json!({ "version": 1, "nodes": [
+        { "type": "text", "text": text },
+        { "type": "mention", "actorId": actor }
+    ]})
+}
+
+async fn post(world: &Workspace, conversation: &str, key: &str, content: Value) {
+    let (status, sent) = send(
+        &world.app,
+        world.owner.browser.request(
+            "POST",
+            &format!("/api/v1/conversations/{conversation}/messages"),
+            Some(key),
+            json!({ "content": content }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sent}");
+}
+
+async fn channel(world: &Workspace, name: &str) -> String {
+    let (status, made) = send(
+        &world.app,
+        world.owner.browser.request(
+            "POST",
+            &format!("/api/v1/projects/{}/channels", world.project("WORK")),
+            Some(&format!("channel-{name}")),
+            json!({ "name": name }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    made["conversation"]["id"]
+        .as_str()
+        .or_else(|| made["id"].as_str())
+        .expect("channel")
+        .to_owned()
+}
+
+/// One operation as the workspace's owner; its status and answer.
+async fn owner_op(world: &Workspace, name: &str, input: Value) -> (StatusCode, Value) {
+    send(
+        &world.app,
+        world.owner.browser.request(
+            "POST",
+            &format!("/api/v2/w/{}/ops/{name}", world.organization),
+            Some(&Uuid::now_v7().to_string()),
+            input,
+        ),
+    )
+    .await
+}
+
+/// Points a connection at the local receiver, which only an origin the
+/// operator trusts reaches, and returns a state that trusts it.
+async fn point_at(
+    world: &Workspace,
+    connection: Uuid,
+    origin: &str,
+) -> agent_workspace_server::AppState {
+    sqlx::query("UPDATE agent_connections SET webhook_url = $2 WHERE id = $1")
+        .bind(connection)
+        .bind(format!("{origin}/start"))
+        .execute(world.pool())
+        .await
+        .expect("local receiver");
+    let mut config = (*world.state.config).clone();
+    config.webhook_trusted_origins = vec![origin.to_owned()];
+    agent_workspace_server::AppState {
+        config: Arc::new(config),
+        ..world.state.clone()
+    }
+}
+
+async fn push(state: &agent_workspace_server::AppState, world: &Workspace, connection: Uuid) {
+    agent_workspace_server::events::catch_up(world.pool())
+        .await
+        .expect("sequence events");
+    agent_workspace_server::tenancy::system(
+        "events.log",
+        agent_workspace_server::delivery::push::push(state, connection),
+    )
+    .await
+    .expect("push");
+}
+
+/// A start call for `account`, made by the owner; its answer.
+async fn start_call_for(world: &Workspace, account: Uuid) -> Value {
+    let (status, made) = owner_op(
+        world,
+        "connection_create",
+        json!({
+            "account": account,
+            "name": "Builder",
+            "webhookUrl": "https://start.example.test/run",
+            "startCall": {
+                "auth": TOKEN,
+                "headers": { "X-Api-Version": "2026-10-21" },
+            },
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    made["value"].clone()
+}
+
+fn id_of(written: &Value) -> Uuid {
+    written["connection"]["id"]
+        .as_str()
+        .expect("connection")
+        .parse()
+        .expect("UUID")
+}
+
+#[tokio::test]
+async fn a_start_call_sends_its_secret_in_a_header_and_ids_only() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("start_call_push")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let (origin, received) = receiver(StatusCode::OK, None).await;
+
+    let written = start_call_for(&world, rook.actor).await;
+    let connection = id_of(&written);
+    // What comes back says how the call is made and never its secret.
+    assert_eq!(written["connection"]["webhookShape"], "call", "{written}");
+    assert_eq!(
+        written["connection"]["startCall"],
+        json!({ "authHeader": "authorization", "headers": { "x-api-version": "2026-10-21" } }),
+        "{written}"
+    );
+    assert!(written.get("webhookSecret").is_none(), "{written}");
+    assert!(!written.to_string().contains(TOKEN), "{written}");
+    // Left to itself, it hears only what names the account outright.
+    assert_eq!(
+        written["connection"]["subscriptions"][0]["reasons"],
+        json!(["reply_required", "mentioned", "assigned"]),
+        "{written}"
+    );
+    // The secret is in no column of the connection.
+    let row = sqlx::query_scalar::<_, String>(
+        "SELECT row_to_json(c)::text FROM agent_connections c WHERE id = $1",
+    )
+    .bind(connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("row");
+    assert!(!row.contains(TOKEN), "{row}");
+
+    // Narrowed to mentions, it isn't called for the reply a mention asks
+    // for as well.
+    let (status, narrowed) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [{ "reasons": ["mentioned"] }],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{narrowed}");
+    let (_, unknown) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [{ "reasons": ["whenever"] }],
+        }),
+    )
+    .await;
+    assert_eq!(unknown["outcome"], "invalid_request", "{unknown}");
+
+    let state = point_at(&world, connection, &origin).await;
+    let general = channel(&world, "general").await;
+    // Two mentions before the pusher runs: one call carries both.
+    for key in ["call-1", "call-2"] {
+        post(
+            &world,
+            &general,
+            key,
+            mention(&format!("{SECRET_WORD} for "), rook.actor),
+        )
+        .await;
+    }
+    push(&state, &world, connection).await;
+
+    let calls = received.lock().expect("lock").clone();
+    assert_eq!(calls.len(), 1, "one call for what came together: {calls:?}");
+    let (headers, body) = &calls[0];
+    let header = |name: &str| {
+        headers
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    // A bare token under Authorization goes as a Bearer token.
+    assert_eq!(header("authorization"), format!("Bearer {TOKEN}"));
+    assert_eq!(header("x-api-version"), "2026-10-21");
+    assert_eq!(header("content-type"), "application/json");
+    // Not a signed webhook: the receiver knows the caller by the secret.
+    assert!(headers.get("webhook-signature").is_none(), "{headers:?}");
+    let body: Value = serde_json::from_str(body).expect("JSON");
+    assert_eq!(
+        body.as_object().map(|fields| fields.len()),
+        Some(1),
+        "the body is the text alone: {body}"
+    );
+    let text = body["text"].as_str().expect("text");
+    assert!(!text.contains(SECRET_WORD), "ids only: {text}");
+    let events: Value = serde_json::from_str(text).expect("the text is JSON");
+    let events = events["events"].as_array().expect("events").clone();
+    let heard = events
+        .iter()
+        .map(|event| {
+            (
+                event["type"].as_str().unwrap_or_default(),
+                event["reason"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(heard, [("message.mentioned", "mentioned"); 2], "{events:?}");
+    for event in &events {
+        assert_eq!(event["recipient"]["accountId"], rook.actor.to_string());
+    }
+    // The reply those mentions ask for didn't go in the call, though Rook's
+    // own reads still hear it.
+    let (_, page) = rook
+        .call(
+            &world.app,
+            Call::Tool {
+                name: "event_list",
+                arguments: json!({}),
+            },
+        )
+        .await;
+    assert!(
+        page["value"]["events"]
+            .as_array()
+            .expect("events")
+            .iter()
+            .any(|event| event["type"] == "reply.requested"),
+        "{page}"
+    );
+    let delivered = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM deliveries WHERE connection_id = $1 AND state = 'delivered'",
+    )
+    .bind(connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("deliveries");
+    assert_eq!(delivered, 2);
+
+    // Listing it later shows no secret either.
+    let (_, listed) = owner_op(&world, "connection_list", json!({ "account": rook.actor })).await;
+    assert!(!listed.to_string().contains(TOKEN), "{listed}");
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn a_kept_secret_is_never_sent_to_a_new_address() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("start_call_address")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let written = start_call_for(&world, rook.actor).await;
+    let connection = id_of(&written);
+    let secrets = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM connection_signing_secrets WHERE connection_id = $1",
+        )
+        .bind(connection)
+        .fetch_one(world.pool())
+        .await
+        .expect("secrets")
+    };
+    assert_eq!(secrets().await, 1);
+
+    // Someone who manages the connection but never knew the secret can't
+    // have it sent somewhere of their own: a new address needs it again.
+    let (_, refused) = owner_op(
+        &world,
+        "connection_update",
+        json!({ "connectionId": connection, "webhookUrl": "https://elsewhere.example.test/take" }),
+    )
+    .await;
+    assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+    assert_eq!(refused["field"], "startCall.auth", "{refused}");
+    let address = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT webhook_url FROM agent_connections WHERE id = $1",
+    )
+    .bind(connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("address");
+    assert_eq!(address.as_deref(), Some("https://start.example.test/run"));
+
+    // The same address again keeps the secret (this is how stopped pushes
+    // are turned back on), and so does a change of its plain headers.
+    let (status, same) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "webhookUrl": "https://start.example.test/run",
+            "startCall": { "headers": { "x-api-version": "2027-01-01" } },
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{same}");
+    assert_eq!(
+        same["value"]["connection"]["startCall"]["headers"]["x-api-version"], "2027-01-01",
+        "{same}"
+    );
+    assert_eq!(secrets().await, 1);
+
+    // With the secret, the address moves, and the old secret is gone.
+    let (status, moved) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "webhookUrl": "https://elsewhere.example.test/run",
+            "startCall": { "auth": "Token other" },
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(secrets().await, 1);
+
+    // A start call has no signing secret to rotate.
+    let (_, no_rotate) = owner_op(
+        &world,
+        "connection_secret_rotate",
+        json!({ "connectionId": connection }),
+    )
+    .await;
+    assert_eq!(no_rotate["outcome"], "invalid_request", "{no_rotate}");
+
+    // A header can't smuggle a second line, and can't be one the call sets.
+    for headers in [
+        json!({ "x-one": "a\r\nx-two: b" }),
+        json!({ "content-type": "text/plain" }),
+        json!({ "authorization": "Bearer other" }),
+    ] {
+        let (_, bad) = owner_op(
+            &world,
+            "connection_update",
+            json!({ "connectionId": connection, "startCall": { "headers": headers } }),
+        )
+        .await;
+        assert_eq!(bad["outcome"], "invalid_request", "{bad}");
+        assert_eq!(bad["field"], "startCall.headers", "{bad}");
+    }
+
+    // Back to signed posts: a signing secret is made and shown once, and
+    // the call's secret is deleted with its headers.
+    let (status, signed) = owner_op(
+        &world,
+        "connection_update",
+        json!({ "connectionId": connection, "webhookShape": "signed" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{signed}");
+    assert_eq!(signed["value"]["connection"]["webhookShape"], "signed");
+    assert!(signed["value"]["connection"].get("startCall").is_none());
+    assert!(
+        signed["value"]["webhookSecret"]
+            .as_str()
+            .is_some_and(|secret| secret.starts_with("whsec_")),
+        "{signed}"
+    );
+    assert_eq!(secrets().await, 1);
+
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn a_rate_limited_call_waits_as_long_as_it_was_asked_to() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("start_call_limit")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let (origin, received) = receiver(StatusCode::TOO_MANY_REQUESTS, Some("1200")).await;
+    let written = start_call_for(&world, rook.actor).await;
+    let connection = id_of(&written);
+    let state = point_at(&world, connection, &origin).await;
+    let general = channel(&world, "general").await;
+    post(&world, &general, "limited-1", mention("for ", rook.actor)).await;
+    push(&state, &world, connection).await;
+
+    assert_eq!(received.lock().expect("lock").len(), 1);
+    let (state_now, wait, error) = sqlx::query_as::<_, (String, f64, Option<String>)>(
+        "SELECT state, extract(epoch FROM next_attempt_at - now())::float8, last_error \
+         FROM deliveries WHERE connection_id = $1",
+    )
+    .bind(connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("delivery");
+    assert_eq!(state_now, "pending");
+    // The schedule alone would try again in five seconds.
+    assert!((1_100.0..=1_200.0).contains(&wait), "waits {wait} s");
+    assert_eq!(
+        error.as_deref(),
+        Some("the receiver answered the call with an error status")
+    );
+    world.finish().await;
+}
