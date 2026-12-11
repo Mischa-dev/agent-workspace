@@ -763,6 +763,7 @@ mod tests {
             "name": "Team host",
             "token": "abc123",
             "auth": {"apiKey": "k", "headers": [{"Authorization": "Bearer x"}]},
+            "startCall": {"secret": "tok_start", "authHeader": "x-api-key"},
             "clientSecret": null,
         }));
         assert_eq!(
@@ -771,6 +772,7 @@ mod tests {
                 "name": "Team host",
                 "token": "(hidden)",
                 "auth": {"apiKey": "(hidden)", "headers": [{"Authorization": "(hidden)"}]},
+                "startCall": {"secret": "(hidden)", "authHeader": "x-api-key"},
                 "clientSecret": null,
             })
         );

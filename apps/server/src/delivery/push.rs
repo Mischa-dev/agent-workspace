@@ -161,6 +161,8 @@ impl crate::events::Consumer for Pusher {
             JOIN unnest($1::uuid[], $2::uuid[]) AS e (workspace_id, audience) ON true
             WHERE c.state = 'active' AND c.webhook_url IS NOT NULL
               AND (c.expires_at IS NULL OR c.expires_at > now())
+              AND (c.push_shape <> 'call' OR c.push_wait_until IS NULL
+                   OR c.push_wait_until <= now())
               AND (e.audience = c.account_id
                    OR (e.audience IS NULL
                        AND (c.reaches_all OR c.home_workspace_id = e.workspace_id)
@@ -213,6 +215,9 @@ pub async fn sweep(pool: &sqlx::PgPool) -> Result<(), AppError> {
         ) due
         WHERE c.state = 'active' AND c.webhook_url IS NOT NULL
           AND (c.expires_at IS NULL OR c.expires_at > now())
+          -- A receiver that asked for calls to wait is come back to after.
+          AND (c.push_shape <> 'call' OR c.push_wait_until IS NULL
+               OR c.push_wait_until <= now())
           AND (due.retry_due
                OR c.push_cursor < (SELECT next_position - 1 FROM event_position_counter))
         -- Retries first, then the connections furthest behind.
@@ -281,7 +286,10 @@ pub(crate) async fn queue_ping(
 async fn ping(state: &AppState, connection_id: Uuid) -> Result<(), AppError> {
     let (delivery, secrets) = {
         let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-        let Some(delivery) = connections::load_any(&mut transaction, connection_id).await? else {
+        // Held while its secrets are read, so the address and the secret
+        // sent to it belong together.
+        let Some(delivery) = connections::load_shared(&mut transaction, connection_id).await?
+        else {
             return Ok(());
         };
         if delivery.state == "removed" || delivery.webhook_url.is_none() {
@@ -334,6 +342,12 @@ pub async fn push(state: &AppState, connection_id: Uuid) -> Result<(), AppError>
         let claimed = claim(state, connection_id).await?;
         if claimed.posts.is_empty() && !queued.has_more {
             return Ok(());
+        }
+        if claimed.posts.is_empty() {
+            // Nothing to send this round (all skipped, or held by a
+            // budget): there is more of the log to scan, and a start call
+            // with no events would still start its receiver.
+            continue;
         }
         let trusted = &state.config.webhook_trusted_origins;
         let results = if claimed.connection.is_call() {
@@ -544,9 +558,23 @@ struct DueRow {
 /// skipped, the rest are pushed a minute ahead so no other job posts them.
 async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppError> {
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-    let delivery = connections::load_any(&mut transaction, connection_id)
+    // Held until the claim commits, so the address and the secrets read
+    // below belong together (`connections::load_shared`).
+    let delivery = connections::load_shared(&mut transaction, connection_id)
         .await?
         .ok_or(AppError::NotFound("connection"))?;
+    if delivery.is_call() && delivery.cooling() {
+        // Its receiver said when to call again: nothing is claimed, so no
+        // attempt is spent, until then. The sweep comes back for it.
+        transaction.commit().await?;
+        return Ok(Claimed {
+            url: String::new(),
+            headers: Vec::new(),
+            connection: delivery,
+            secrets: Vec::new(),
+            posts: Vec::new(),
+        });
+    }
     let columns = crate::events::LOGGED_EVENT_COLUMNS
         .split(", ")
         .map(|column| format!("e.{}", column.trim()))
@@ -758,7 +786,13 @@ async fn send(post: &Post, target: Target<'_>, trusted: &[String]) -> Sent {
 /// One start call carrying `bodies` (each an envelope, as JSON).
 async fn send_call(bodies: &[&str], target: Target<'_>, trusted: &[String]) -> Sent {
     let started = std::time::Instant::now();
-    let outcome = post_call(target, bodies, trusted).await;
+    let outcome = if bodies.is_empty() {
+        // A call starts its receiver whatever it carries, so none is made
+        // for nothing.
+        Err("there was nothing to call for")
+    } else {
+        post_call(target, bodies, trusted).await
+    };
     sent(
         outcome,
         started,
@@ -829,10 +863,13 @@ async fn post_call(
     let Some(call) = target.call else {
         return Err("the connection is not set up for a start call");
     };
-    let Some(auth) = target.secrets.first() else {
+    let Some(secret) = target.secrets.first() else {
         return Err("the call's secret couldn't be read: save it again");
     };
-    let mut auth = reqwest::header::HeaderValue::from_str(auth)
+    // Shaped for the header it goes in now, whichever it was saved under.
+    let auth = connections::auth_value(call.auth_header, secret)
+        .ok_or("the call's secret can't be sent in a header: save it again")?;
+    let mut auth = reqwest::header::HeaderValue::from_str(&auth)
         .map_err(|_| "the call's secret can't be sent in a header: save it again")?;
     auth.set_sensitive(true);
     let (url, client) = crate::outbound::call_client(target.url, trusted).await?;
@@ -1039,7 +1076,28 @@ async fn record(state: &AppState, claimed: &Claimed, results: Vec<Sent>) -> Resu
         return Ok(());
     }
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-    for (post, sent) in claimed.posts.iter().zip(results) {
+    // One start call carries every post, so its answer counts once for the
+    // receiver's health, and a wait it asked for holds the whole connection.
+    let one_call = claimed.connection.is_call();
+    if one_call && let Some(sent) = results.first() {
+        let wait = sent
+            .error
+            .and(sent.retry_after)
+            .map(|asked| asked.min(MAX_RETRY_AFTER) as f64);
+        // Only while the call is still the one that was made: a wait asked
+        // of settings saved since belongs to the receiver they replaced.
+        sqlx::query(
+            "UPDATE agent_connections \
+             SET push_wait_until = now() + make_interval(secs => $2::float8) \
+             WHERE id = $1 AND version = $3 AND push_shape = 'call'",
+        )
+        .bind(claimed.connection.id)
+        .bind(wait)
+        .bind(claimed.connection.version)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    for (index, (post, sent)) in claimed.posts.iter().zip(results).enumerate() {
         let attempts = post.attempts + 1;
         let retry_after = wait_before_retry(attempts, sent.retry_after);
         // An app's receiver that answers 410 or 413 has taken the post and
@@ -1074,7 +1132,7 @@ async fn record(state: &AppState, claimed: &Claimed, results: Vec<Sent>) -> Resu
         .bind(declined)
         .execute(&mut *transaction)
         .await?;
-        if declined {
+        if declined || (one_call && index > 0) {
             continue;
         }
         sqlx::query(
@@ -1249,6 +1307,24 @@ mod tests {
         let two = call_text(&[r#"{"id":"evt_1"}"#, r#"{"id":"evt_2"}"#]);
         let parsed: serde_json::Value = serde_json::from_str(&two).expect("JSON");
         assert_eq!(parsed["events"].as_array().map(Vec::len), Some(2));
+    }
+
+    #[tokio::test]
+    async fn no_start_call_is_made_with_nothing_to_carry() {
+        let secrets = ["tok".to_owned()];
+        let target = Target {
+            // Nothing listens here; an attempt would say so, not this.
+            url: "https://start.example.test/run",
+            secrets: &secrets,
+            subscription: None,
+            call: Some(Call {
+                auth_header: "authorization",
+                headers: &[],
+            }),
+        };
+        let sent = send_call(&[], target, &[]).await;
+        assert_eq!(sent.status, None);
+        assert_eq!(sent.error, Some("there was nothing to call for"));
     }
 
     #[test]

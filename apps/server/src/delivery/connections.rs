@@ -64,6 +64,9 @@ pub struct Connection {
     pub call_auth_header: Option<String>,
     /// For a start call: the plain headers sent with it, by name.
     pub call_headers: serde_json::Value,
+    /// A start call's receiver asked not to be called before this (a rate
+    /// limit's `Retry-After`): nothing is claimed for it until then.
+    pub push_wait_until: Option<DateTime<Utc>>,
 }
 
 impl Connection {
@@ -74,6 +77,11 @@ impl Connection {
     }
 
     /// Whether its address is woken with a start call.
+    /// Whether its receiver asked for calls to wait and the wait isn't over.
+    pub fn cooling(&self) -> bool {
+        self.push_wait_until.is_some_and(|until| until > Utc::now())
+    }
+
     pub fn is_call(&self) -> bool {
         self.push_shape == SHAPE_CALL
     }
@@ -109,7 +117,7 @@ pub(crate) const COLUMNS: &str = "id, home_workspace_id, account_id, reaches_all
     last_seen_at, last_delivered_at, last_error, version, created_at, updated_at, \
     made_through_app, via_grant_id, last_test_at, last_test_status, last_test_error, \
     subscription_key, expires_at, via_credential_id, callback_verified_at, \
-    push_shape, call_auth_header, call_headers";
+    push_shape, call_auth_header, call_headers, push_wait_until";
 
 /// What a subscription asks for.
 #[derive(Clone, Debug, FromRow, Serialize, JsonSchema)]
@@ -184,6 +192,23 @@ pub async fn load_any(
 ) -> Result<Option<Connection>, AppError> {
     Ok(sqlx::query_as::<_, Connection>(&format!(
         "SELECT {COLUMNS} FROM agent_connections WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_optional(&mut *connection)
+    .await?)
+}
+
+/// A connection as it stands, held against change until this transaction
+/// ends. What sends a connection's secret reads the connection this way and
+/// its secrets in the same transaction: a change of address commits its new
+/// secret and its new address together, so the two read here always belong
+/// to each other, and a secret can't go to the address it replaced.
+pub async fn load_shared(
+    connection: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<Connection>, AppError> {
+    Ok(sqlx::query_as::<_, Connection>(&format!(
+        "SELECT {COLUMNS} FROM agent_connections WHERE id = $1 FOR SHARE"
     ))
     .bind(id)
     .fetch_optional(&mut *connection)
@@ -580,6 +605,13 @@ pub async fn clear_signing_secrets(
     connection_id: Uuid,
     state: Option<&str>,
 ) -> Result<(), AppError> {
+    // The connection's row first, then its secrets: a push takes them in
+    // that order (`load_shared`, then reading the secret), so a save that
+    // went the other way round could wait on a push that waits on it.
+    sqlx::query("SELECT 1 FROM agent_connections WHERE id = $1 FOR UPDATE")
+        .bind(connection_id)
+        .execute(&mut *connection)
+        .await?;
     let removed = sqlx::query_scalar::<_, Uuid>(
         "DELETE FROM connection_signing_secrets \
          WHERE connection_id = $1 AND ($2::text IS NULL OR state = $2) RETURNING secret_id",
@@ -640,7 +672,8 @@ pub async fn set_webhook(
             push_shape = 'signed', call_auth_header = NULL, call_headers = '{}'::jsonb,
             state = CASE WHEN state = 'push_disabled' THEN 'active' ELSE state END,
             disabled_reason = NULL, consecutive_failures = 0, first_failure_at = NULL,
-            last_error = NULL, version = version + 1, updated_at = now()
+            last_error = NULL, push_wait_until = NULL, version = version + 1,
+            updated_at = now()
         WHERE id = $1
         "#,
     )
@@ -657,9 +690,9 @@ pub struct StartCall {
     /// The header that carries the secret; left out, the one the connection
     /// has, else `authorization`.
     pub auth_header: Option<String>,
-    /// The secret header's value. Left out, the one already kept, which is
-    /// only possible while the address stays the same.
-    pub auth: Option<String>,
+    /// The secret, as it was given. Left out, the one already kept, which
+    /// is only possible while the address stays the same.
+    pub secret: Option<String>,
     /// The plain headers to send; left out, the ones the connection has.
     pub headers: Option<Vec<(String, String)>>,
 }
@@ -716,8 +749,9 @@ fn header_value(value: &str, longest: usize) -> Option<&str> {
 
 /// A secret header's value as it is sent. Under `authorization` a value
 /// with no scheme is a bearer token, which is what nearly every such
-/// address wants and what people paste.
-fn auth_value(header: &str, value: &str) -> Option<String> {
+/// address wants and what people paste. The secret is kept as it was given
+/// and shaped here when it is sent, so it follows a change of header.
+pub fn auth_value(header: &str, value: &str) -> Option<String> {
     let value = header_value(value, MAX_AUTH)?;
     Some(if header == DEFAULT_AUTH_HEADER && !value.contains(' ') {
         format!("Bearer {value}")
@@ -727,7 +761,7 @@ fn auth_value(header: &str, value: &str) -> Option<String> {
 }
 
 /// Point a connection's pushes at `url` as start calls: a POST with one
-/// secret header (`call.auth`, kept encrypted and never shown again) and the
+/// secret header (`call.secret`, kept encrypted and never shown again) and the
 /// plain headers named. Pushes start from now, not from history.
 ///
 /// The kept secret belongs to the address it was given for. Whoever changes
@@ -784,15 +818,17 @@ pub async fn set_start_call(
     .await
     .map_err(AppError::from)?;
     let same_place = delivery.is_call() && delivery.webhook_url.as_deref() == Some(url);
-    match &call.auth {
-        Some(auth) => {
-            let auth = auth_value(&auth_header, auth).ok_or(CallRefusal::Auth)?;
+    match &call.secret {
+        Some(secret) => {
+            // Kept as given: the header's scheme is added when it is sent.
+            auth_value(&auth_header, secret).ok_or(CallRefusal::Auth)?;
+            let secret = secret.trim();
             // The one it replaces goes now: one secret, one address.
             keep_secret(
                 connection,
                 config,
                 delivery,
-                &auth,
+                secret,
                 None,
                 "Sent in the secret header of this connection's start call.",
             )
@@ -810,7 +846,8 @@ pub async fn set_start_call(
             webhook_url = $2, push_shape = 'call', call_auth_header = $3, call_headers = $4,
             state = CASE WHEN state = 'push_disabled' THEN 'active' ELSE state END,
             disabled_reason = NULL, consecutive_failures = 0, first_failure_at = NULL,
-            last_error = NULL, version = version + 1, updated_at = now()
+            last_error = NULL, push_wait_until = NULL, version = version + 1,
+            updated_at = now()
         WHERE id = $1
         "#,
     )
