@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { useAuthenticatedSession } from '../auth/session'
@@ -71,6 +71,7 @@ export function DesignSystemPage() {
   const [draft, setDraft] = useState(SAMPLE_MARKDOWN)
   const [checked, setChecked] = useState(true)
   const [answer, setAnswer] = useState<string | null>(null)
+  const exampleAction = useRef<HTMLButtonElement>(null)
   const [view, setView] = useState<'list' | 'board'>('list')
   const [times] = useState(() => {
     const now = Date.now()
@@ -83,8 +84,7 @@ export function DesignSystemPage() {
   return (
     <div className="aw-page aw-page--full aw-ds">
       <PageHeader icon="palette" title="Design system">
-        The tokens and shared components every page is built from, in the current theme. Pick a theme to preview each one here; nothing
-        is saved, and your own choice stays on <Link to="/settings/appearance">Appearance</Link>.
+        Preview the shared components in any theme. Your saved choice stays in <Link to="/settings/appearance">Appearance</Link>.
       </PageHeader>
       <div aria-label="Theme" className="aw-ds__themes" role="group">
         <Button
@@ -107,6 +107,55 @@ export function DesignSystemPage() {
           </Button>
         ))}
       </div>
+
+      <Section id="work-example" title="Review a change">
+        <RowList flat label="Conversation previews">
+          <Row
+            className="aw-row--link is-unread"
+            leading={<Avatar kind="agent" name="Finch" seed="finch" size={28} />}
+            title={
+              <a className="aw-row__link" href="#review-example">
+                <RowLabel detail="Can you review the invoice import before the handoff?" title="Finch" />
+              </a>
+            }
+          />
+        </RowList>
+        <div>
+          <ActivityRow actor="Finch" icon="checklist" tone="success">Matched all 42 invoices against the ledger.</ActivityRow>
+          <ActivityRow compact icon="terminal"><code>import --dry-run</code> · No new rows</ActivityRow>
+        </div>
+        <Decision
+          attention={!answer}
+          context="Finch · Approval"
+          id="review-example"
+          status={
+            <span role="status">
+              {answer ? <StatusChip tone={answer === 'Approved' ? 'success' : 'muted'}>{answer}</StatusChip> :
+                <StatusChip icon="shield-check" tone="warning">Needs you</StatusChip>}
+            </span>
+          }
+          tabIndex={-1}
+          title="Move the import to Ready?"
+        >
+          <span>The next shift can then pick it up for release.</span>
+          <div className="aw-ds__actions">
+            <Button onClick={() => setAnswer(answer ? null : 'Approved')} ref={exampleAction} size="sm" variant={answer ? 'ghost' : 'primary'}>
+              {answer ? 'Reset example' : 'Approve'}
+            </Button>
+            {!answer ? (
+              <Button
+                onClick={() => {
+                  exampleAction.current?.focus()
+                  setAnswer('Declined')
+                }}
+                size="sm"
+              >
+                Decline
+              </Button>
+            ) : null}
+          </div>
+        </Decision>
+      </Section>
 
       <TokenSpecimens />
 
@@ -197,47 +246,12 @@ export function DesignSystemPage() {
           />
           <Row leading={<Avatar kind="agent" name="Muse" seed="muse" size={32} />} meta="Writes release notes" title={<>Muse <ActorTag kind="agent" /></>} />
         </RowList>
-        <RowList flat label="Conversation previews">
-          <Row
-            className="aw-row--link is-unread"
-            leading={<Avatar kind="agent" name="Finch" seed="finch" size={28} />}
-            title={
-              <a className="aw-row__link" href="#review-example">
-                <RowLabel detail="Both imports match the ledger. Can you check the suggested change?" title="Finch" />
-              </a>
-            }
-          />
-        </RowList>
         <DetailList
           items={[
             { label: 'Key', value: <code>SMK</code> },
             { label: 'Your role', value: 'Owner' },
           ]}
         />
-      </Section>
-
-      <Section title="Decisions">
-        <ActivityRow actor="Finch" icon="checklist" tone="success">Checked 42 invoices against the ledger.</ActivityRow>
-        <ActivityRow compact icon="terminal"><code>import --dry-run</code> · No new rows</ActivityRow>
-        <Decision
-          attention={!answer}
-          context="Finch · Approval"
-          id="review-example"
-          status={answer ? null : <StatusChip icon="shield-check" tone="warning">Needs you</StatusChip>}
-          title="Move the import to Ready?"
-        >
-          <span>The totals match. The import is ready for review.</span>
-          {answer ? (
-            <Banner action={<Button onClick={() => setAnswer(null)} size="sm" variant="ghost">Reset example</Button>} tone="info">
-              {answer}
-            </Banner>
-          ) : (
-            <div className="aw-ds__specimen">
-              <Button onClick={() => setAnswer('Approved')} size="sm" variant="primary">Approve</Button>
-              <Button onClick={() => setAnswer('Declined')} size="sm">Decline</Button>
-            </div>
-          )}
-        </Decision>
       </Section>
 
       <Section title="Toasts">
