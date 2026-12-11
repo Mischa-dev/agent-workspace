@@ -21,12 +21,12 @@ function subscribeTo(media: string) {
 const subscribeWidth = subscribeTo(MOBILE_QUERY)
 const subscribePanel = subscribeTo(PANEL_QUERY)
 
+export function isPanelOverlay() {
+  return typeof window.matchMedia === 'function' && window.matchMedia(PANEL_QUERY).matches
+}
+
 export function usePanelOverlay() {
-  return useSyncExternalStore(
-    subscribePanel,
-    () => typeof window.matchMedia === 'function' && window.matchMedia(PANEL_QUERY).matches,
-    () => false,
-  )
+  return useSyncExternalStore(subscribePanel, isPanelOverlay, () => false)
 }
 
 /** Whether the window is phone width now, following it as it changes. */

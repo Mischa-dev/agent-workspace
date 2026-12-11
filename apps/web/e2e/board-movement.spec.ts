@@ -1,0 +1,82 @@
+import { expect, test, type Page } from '@playwright/test'
+
+import { spaceHref } from '../src/app/href'
+import { storageStatePath } from './environment'
+import { freshSpace } from './support/review'
+
+test.use({ storageState: storageStatePath, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } })
+
+/** One task, two known columns, no earlier moves or saved filters from the other input method. */
+async function resetBoard(page: Page) {
+  const { op, projectId } = await freshSpace(page, 'Reconciliation')
+  const title = 'Compare the ledger with the November export'
+  const task = await op('task_create', { projectId, status: 'Backlog', title })
+  await page.goto(spaceHref(projectId, '/work-items?view=board', 'smoke-org'))
+  const board = page.getByRole('region', { name: 'Task board' })
+  const column = (name: string) => board.getByRole('region', { name, exact: true })
+  const card = (name: string) => column(name).getByRole('listitem', { name: title })
+  const original = card('Backlog')
+  const moved = card('Ready')
+  await expect(original).toBeVisible()
+  await expect(moved).toHaveCount(0)
+  const key = task.key ?? (await original.getAttribute('aria-label'))?.split(' ')[0]
+  if (!key) throw new Error('The task has no key')
+  const saves: number[] = []
+  page.on('response', (response) => {
+    if (response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/ops/task_update')) {
+      saves.push(response.status())
+    }
+  })
+  const verify = async () => {
+    await expect(moved).toBeVisible()
+    await expect(original).toHaveCount(0)
+    await expect.poll(() => saves).toEqual([200])
+    await page.reload()
+    await expect(moved).toBeVisible()
+    await expect(original).toHaveCount(0)
+  }
+  return { key, original, moved, ready: column('Ready'), saves, verify }
+}
+
+test('keyboard pickup can be canceled, then dropped with focus on the moved card', async ({ page }) => {
+  const { original, moved, key, saves, verify } = await resetBoard(page)
+  await original.focus()
+  for (const finish of ['Escape', 'Space']) {
+    await page.keyboard.press('Space')
+    await expect(page.getByText(`Picked up ${key}. Arrow keys move it, Space drops it, Escape puts it back.`, { exact: true })).toBeAttached()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByText('Ready, position 1.', { exact: true })).toBeAttached()
+    await expect(moved).toBeFocused()
+    await page.keyboard.press(finish)
+    if (finish === 'Escape') {
+      await expect(original).toBeFocused()
+      await expect(moved).toHaveCount(0)
+      expect(saves).toEqual([])
+    }
+  }
+  await expect(moved).toBeFocused()
+  await verify()
+})
+
+test('pointer drag from Backlog to an empty Ready column persists independently', async ({ page }) => {
+  const { original, ready, verify } = await resetBoard(page)
+  await original.dragTo(ready, { steps: 12 })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await verify()
+})
+
+test('a rejected drop restores the original card and its keyboard focus', async ({ page }) => {
+  const { original, moved, key, saves } = await resetBoard(page)
+  await page.route('**/ops/task_update', (route) => route.fulfill({
+    status: 409, json: { outcome: 'conflict', code: 'version_conflict', message: 'The task changed.' },
+  }))
+  await original.focus()
+  await page.keyboard.press('Space')
+  await page.keyboard.press('ArrowRight')
+  await expect(moved).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(page.getByText(`${key} went back: the move didn’t save.`, { exact: true })).toBeAttached()
+  await expect(original).toBeFocused()
+  await expect(moved).toHaveCount(0)
+  expect(saves).toEqual([409])
+})

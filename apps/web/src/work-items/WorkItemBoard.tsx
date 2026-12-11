@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { queryKeys } from '../api/queryKeys'
@@ -88,6 +88,7 @@ export function WorkItemBoard({
   const scrollerRef = useRef<HTMLDivElement>(null)
   const ghostRef = useRef<HTMLDivElement>(null)
   const [focusedId, setFocusedId] = useState<string | null>(null)
+  const focusAfterDrop = useRef<string | null>(null)
   const [held, setHeld] = useState<{ dragId: string; target: DropTarget } | null>(null)
   const [announcement, setAnnouncement] = useState('')
   // A card's moves save in order, each with the version the last one left.
@@ -106,6 +107,8 @@ export function WorkItemBoard({
     setShownQuery(queryKey)
     setSelection(emptySelection)
     setComposing(null)
+    setHeld(null)
+    setFocusedId(null)
   }
 
   const columnsBy = board.data?.columnsBy ?? state.columnsBy
@@ -179,7 +182,7 @@ export function WorkItemBoard({
       const from = data.columns.find((column) => column.key === fromKey)
       const to = data.columns.find((column) => column.key === target.columnKey)
       const card = from?.items.find((item) => item.id === cardId)
-      if (!from || !to || !card) return
+      if (!from || !to || !card || !canMove || !card.capabilities.edit || card.archivedAt) return
       const lane = laneOf(card, state.lanes)
       const laneChanged = state.lanes !== 'none' && lane.key !== target.laneKey
       const sameColumn = from.key === to.key
@@ -274,15 +277,21 @@ export function WorkItemBoard({
           notify({ tone: 'danger', title: `${card.key} moved to ${to.label} but stayed in ${lane.label}`, description: editErrorMessage(laneError, 'The lane change') })
         })
         .catch((error) => {
+          const destination = dragIdFor(to.key, cardId)
+          if (document.activeElement?.getAttribute('data-drag-id') === destination || focusAfterDrop.current === destination) {
+            focusAfterDrop.current = dragId
+            setFocusedId(dragId)
+          }
           setAnnouncement(`${card.key} went back: the move didn’t save.`)
           notify({ tone: 'danger', title: `${card.key} went back to ${from.label}`, description: editErrorMessage(error, 'The move') })
         })
         .finally(() => void invalidate(projectId))
+      return dragIdFor(to.key, cardId)
     },
-    [boardKey, columnsBy, invalidate, laneDroppable, lanes, notify, projectId, queryClient, queueSave, state.lanes, workflow],
+    [boardKey, canMove, columnsBy, invalidate, laneDroppable, lanes, notify, projectId, queryClient, queueSave, state.lanes, workflow],
   )
 
-  const drag = useBoardDrag({ enabled: canMove, ghostRef, onDrop: performMove, scrollerRef })
+  const drag = useBoardDrag({ enabled: canMove && !held, ghostRef, onDrop: performMove, scrollerRef })
   const activeDrag = useMemo(
     () => (drag.drag ? { dragId: drag.drag.cardId, target: drag.drag.target, keyboard: false } : held ? { ...held, keyboard: true } : null),
     [drag.drag, held],
@@ -293,19 +302,28 @@ export function WorkItemBoard({
     return columns.find((column) => column.key === columnKey)?.items.find((item) => item.id === cardId) ?? null
   }, [activeDrag, columns])
 
+  // Skip unavailable destinations when carrying a card. A historical column
+  // can still receive the card it started with on the way back.
+  const source = activeDrag ? splitDragId(activeDrag.dragId).columnKey : null
+  const sourceLane = draggedCard ? laneOf(draggedCard, state.lanes).key : null
+  const allowed = columnsBy === 'status' && draggedCard ? allowedStatuses(workflow, draggedCard.status.id) : null
+  const acceptsColumn = (column: BoardColumn) =>
+    column.key === source || (column.droppable && (!allowed || allowed.some((status) => status.id === column.key)))
+  const acceptsLane = (key: string) => key === sourceLane || laneDroppable(key)
+  const targetColumn = activeDrag?.target && columns.find((column) => column.key === activeDrag.target?.columnKey)
+  const validTarget = targetColumn && activeDrag?.target && acceptsColumn(targetColumn) && acceptsLane(activeDrag.target.laneKey)
+  if (held && (!canMove || !draggedCard?.capabilities.edit || draggedCard.archivedAt || !validTarget)) {
+    setHeld(null)
+    setAnnouncement('The board changed. The move was canceled.')
+  }
+
   /** The cards of a cell as drawn, with the held card or a drop slot where it would land. */
   const entriesFor = (column: BoardColumn, laneKey: string): Entry[] => {
     const cards: Entry[] = cellCards(column, laneKey).map((card) => ({ card, dragId: dragIdFor(column.key, card.id) }))
-    if (!activeDrag) return cards
+    if (!activeDrag || !validTarget) return cards
     const without = cards.filter((entry) => !('card' in entry) || entry.dragId !== activeDrag.dragId)
     const target = activeDrag.target
-    const { columnKey: fromKey } = splitDragId(activeDrag.dragId)
-    const fromLane = draggedCard && state.lanes !== 'none' ? laneOf(draggedCard, state.lanes).key : laneKey
-    const blocked = (column.key !== fromKey && !column.droppable) || (laneKey !== fromLane && !laneDroppable(laneKey))
-    if (!target || target.columnKey !== column.key || target.laneKey !== laneKey || blocked) {
-      // Keep the held card visible in place while the pointer is outside every cell.
-      return activeDrag.keyboard || target ? without : cards
-    }
+    if (!target || target.columnKey !== column.key || target.laneKey !== laneKey) return without
     // Only a status board keeps the spot a card is dropped on; elsewhere the slot shows where it will land.
     const ordered = columnsBy !== 'status' && draggedCard
     const at = ordered
@@ -363,13 +381,20 @@ export function WorkItemBoard({
     return null
   }
 
-  useEffect(() => {
-    if (!held) return
-    const element = scrollerRef.current?.querySelector<HTMLElement>(`[data-drag-id="${CSS.escape(held.dragId)}"]`)
-    if (element && document.activeElement !== element) element.focus({ preventScroll: false })
-  })
+  // A crossing remounts the card. The optimistic update may land a render
+  // after the key press, so wait for the actual destination to appear.
+  useLayoutEffect(() => {
+    const id = held?.dragId ?? focusAfterDrop.current
+    if (!id) return
+    const element = scrollerRef.current?.querySelector<HTMLElement>(`[data-drag-id="${CSS.escape(id)}"]`)
+    if (!element) return
+    focusAfterDrop.current = null
+    if (document.activeElement !== element) element.focus({ preventScroll: true })
+    element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [held, readingOrder, focusedId])
 
   const focusCard = (dragId: string) => {
+    focusAfterDrop.current = null
     setFocusedId(dragId)
     window.requestAnimationFrame(() => scrollerRef.current?.querySelector<HTMLElement>(`[data-drag-id="${CSS.escape(dragId)}"]`)?.focus())
   }
@@ -394,16 +419,23 @@ export function WorkItemBoard({
     if (key === 'ArrowUp' || key === 'ArrowDown') {
       const index = target.index + (key === 'ArrowDown' ? 1 : -1)
       const laneIndex = lanes.findIndex((lane) => lane.key === target.laneKey)
-      if (index < 0 && laneIndex > 0) {
-        const lane = lanes[laneIndex - 1]
-        next = { ...target, laneKey: lane.key, index: cellCards(column, lane.key).length }
-      } else if (index > size && laneIndex < lanes.length - 1) {
-        next = { ...target, laneKey: lanes[laneIndex + 1].key, index: 0 }
+      if (index < 0 || index > size) {
+        const step = index < 0 ? -1 : 1
+        let at = laneIndex + step
+        while (lanes[at] && !acceptsLane(lanes[at].key)) at += step
+        const lane = lanes[at]
+        if (!lane) return
+        const count = cellCards(column, lane.key).filter((item) => dragIdFor(column.key, item.id) !== held.dragId).length
+        next = { ...target, laneKey: lane.key, index: step < 0 ? count : 0 }
       } else next = { ...target, index: Math.max(0, Math.min(size, index)) }
     } else {
-      const other = columns[columnIndex + (key === 'ArrowRight' ? 1 : -1)]
+      const step = key === 'ArrowRight' ? 1 : -1
+      let at = columnIndex + step
+      while (columns[at] && !acceptsColumn(columns[at])) at += step
+      const other = columns[at]
       if (!other) return
-      next = { columnKey: other.key, laneKey: target.laneKey, index: Math.min(target.index, cellCards(other, target.laneKey).length) }
+      const others = cellCards(other, target.laneKey).filter((item) => dragIdFor(other.key, item.id) !== held.dragId)
+      next = { columnKey: other.key, laneKey: target.laneKey, index: Math.min(target.index, others.length) }
     }
     const label = columns.find((entry) => entry.key === next.columnKey)?.label ?? ''
     const laneLabel = lanes.find((lane) => lane.key === next.laneKey)?.label
@@ -414,7 +446,7 @@ export function WorkItemBoard({
   const onCardKeyDown = (event: KeyboardEvent<HTMLElement>, card: WorkItemCard, dragId: string) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const arrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
-    if (held) return
+    if (held || drag.drag || event.isDefaultPrevented() || event.nativeEvent.isComposing) return
     if (arrows.includes(event.key)) {
       event.preventDefault()
       const target = navigate(dragId, event.key)
@@ -437,6 +469,8 @@ export function WorkItemBoard({
     }
     if (event.key === ' ' && canMove && card.capabilities.edit && !card.archivedAt) {
       event.preventDefault()
+      if (event.repeat) return
+      following.cancel()
       // React commits the pick-up while this event is still bubbling, so the
       // window listener for a held card would see this same Space and drop it.
       event.stopPropagation()
@@ -462,27 +496,41 @@ export function WorkItemBoard({
   useEffect(() => {
     if (!held) return undefined
     const current = held
+    const cancel = () => {
+      setHeld(null)
+      setAnnouncement(`${draggedCard?.key ?? 'The card'} put back.`)
+    }
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      const { cardId } = splitDragId(current.dragId)
-      const card = columns.flatMap((column) => column.items).find((item) => item.id === cardId)
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
+      if (event.key === 'Tab' || !scrollerRef.current?.contains(document.activeElement)) {
+        cancel()
+        return
+      }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
         event.preventDefault()
         moveHeld(event.key)
       } else if (event.key === ' ' || event.key === 'Enter') {
         event.preventDefault()
-        performMove(current.dragId, current.target)
+        if (event.repeat) return
+        const moved = performMove(current.dragId, current.target)
+        focusAfterDrop.current = moved ?? current.dragId
+        setFocusedId(focusAfterDrop.current)
         setHeld(null)
-        focusCard(dragIdFor(current.target.columnKey, cardId))
+        if (!moved) setAnnouncement(`${draggedCard?.key ?? 'The card'} put back.`)
       } else if (event.key === 'Escape') {
         event.preventDefault()
-        setHeld(null)
-        setAnnouncement(`${card?.key ?? 'The card'} put back.`)
-        focusCard(current.dragId)
+        focusAfterDrop.current = current.dragId
+        cancel()
       }
     }
+    window.addEventListener('pointerdown', cancel, true)
+    window.addEventListener('blur', cancel)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', cancel, true)
+      window.removeEventListener('blur', cancel)
+      window.removeEventListener('keydown', onKey)
+    }
   })
 
   /** Opens a picker for the card, or for the selection it's part of. False when there's nothing it could change. */
@@ -501,9 +549,12 @@ export function WorkItemBoard({
   const onSelect = (card: WorkItemCard, range: boolean) => setSelection(pick(selection, card.id, order, { shift: range, toggle: !range }))
 
   // The card J, K, X and the picker letters act on: the focused one, or the last one focused.
-  const current = focusedId ? (readingOrder.find((entry) => entry.dragId === focusedId) ?? null) : null
+  const focusedCardId = focusedId ? splitDragId(focusedId).cardId : null
+  const current = focusedId
+    ? readingOrder.find((entry) => entry.dragId === focusedId) ?? readingOrder.find((entry) => entry.card.id === focusedCardId)
+    : null
 
-  useTaskShortcuts(!picker && !held, (event) => {
+  useTaskShortcuts(!picker && !held && !drag.drag, (event) => {
     const key = event.key.toLowerCase()
     if (canMove && (event.metaKey || event.ctrlKey) && key === 'a' && scrollerRef.current?.contains(document.activeElement)) {
       setSelection(selectAll(order))
@@ -598,8 +649,7 @@ export function WorkItemBoard({
   if (board.isPending) return <BoardSkeleton />
   if (board.isError && !board.data) return <ErrorState error={board.error} onRetry={() => void board.refetch()} title="The board didn’t load" />
 
-  const firstCard = columns.flatMap((column) => column.items.map((card) => dragIdFor(column.key, card.id)))[0] ?? null
-  const tabStop = focusedId ?? firstCard
+  const tabStop = held?.dragId ?? current?.dragId ?? readingOrder[0]?.dragId
   const columnCount = Math.max(1, columns.length)
   const doneToggle =
     tucked && (doneCount > 0 || state.showDone) ? (
@@ -663,7 +713,7 @@ export function WorkItemBoard({
             <LaneRows key={lane.key} label={state.lanes === 'none' ? null : lane.label || 'None'}>
               {columns.map((column) => {
                 const entries = entriesFor(column, lane.key)
-                const isTarget = activeDrag?.target?.columnKey === column.key && activeDrag.target.laneKey === lane.key
+                const isTarget = validTarget && activeDrag?.target?.columnKey === column.key && activeDrag.target.laneKey === lane.key
                 return (
                   <section
                     aria-label={`${column.label || 'None'}${state.lanes === 'none' ? '' : `, ${lane.label || 'None'}`}`}

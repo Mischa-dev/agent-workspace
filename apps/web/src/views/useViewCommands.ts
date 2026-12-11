@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 
 import { openShortcutSheet, usePageCommands, type PageCommand } from '../shell/commandStore'
 import { describeError, showToast } from '../ui'
-import { isTypingTarget } from '../work-items/shortcutKeys'
+import { belongsElsewhere, overlayOpen } from '../ui/focusRule'
 import { undoLast, useLastChange } from './saveQueue'
 import { isUndoKey } from './viewKeys'
 
@@ -29,8 +29,7 @@ export function useUndo() {
 function useUndoKey(run: () => Promise<void>) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !isUndoKey(event) || isTypingTarget(event.target)) return
-      if (document.querySelector('.aw-dialog-layer, .aw-popover')) return
+      if (event.defaultPrevented || event.isComposing || !isUndoKey(event) || belongsElsewhere(event.target) || overlayOpen()) return
       event.preventDefault()
       void run()
     }

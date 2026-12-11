@@ -104,7 +104,8 @@ export function Table({
   const root = useRef<HTMLDivElement>(null)
   const narrow = useNarrow(root)
   const focusable = rows.filter((row) => !row.inert)
-  const current = activeKey ?? focusable[0]?.key ?? null
+  // A windowed table may no longer render the last focused row after scrolling.
+  const current = activeKey && focusable.some((row) => row.key === activeKey) ? activeKey : focusable[0]?.key ?? null
 
   const move = (event: KeyboardEvent<HTMLDivElement>, key: string) => {
     const position = focusable.findIndex((row) => row.key === key)

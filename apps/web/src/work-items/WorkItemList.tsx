@@ -8,9 +8,8 @@ import { FieldValueView } from '../fields/FieldValueView'
 import { fieldIdOf } from '../fields/fieldModel'
 import { FieldPicker, type PickerField, type PickResult } from './FieldPicker'
 import { pickerShown, useCardFields, type CardFields } from './cardFields'
-import { AssigneeMark, DoneToggle, DueDate, GroupHeader, PickerCell, TaskBadges } from './ListCells'
+import { AssigneeMark, DoneToggle, DueDate, GroupHeader, PickerCell, TaskBadges, TaskCheck, TaskLink } from './ListCells'
 import { LIST_COLUMNS } from './taskDisplay'
-import { workItemHref } from './links'
 import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 import { useCoarsePointer, usePhoneWidth } from '../ui/useCoarsePointer'
 import { tucksDone, withoutDone } from './doneModel'
@@ -67,23 +66,7 @@ function taskCells({
   const pick = (field: PickerField, anchor: HTMLElement) => onPick(card, field, anchor)
   return {
     // A read-only list (archived project, viewer or worker role) has nothing to select for.
-    select: disabled ? null : (
-      // The whole cell is the hit area; the box is the kit checkbox.
-      <label className="aw-tasks__check">
-        <input
-          aria-label={`Select ${card.key}`}
-          checked={selected}
-          className="aw-check__input"
-          onChange={() => undefined}
-          onClick={(event) => onSelect(card, event)}
-          tabIndex={-1}
-          type="checkbox"
-        />
-        <span aria-hidden="true" className="aw-check__box">
-          <Icon name="check" size={12} />
-        </span>
-      </label>
-    ),
+    select: disabled ? null : <TaskCheck card={card} onClick={(event) => onSelect(card, event)} selected={selected} />,
     priority: editable ? (
       <PickerCell field="priority" label={`Priority of ${card.key}, change`} onPick={pick}>
         <PriorityIcon priority={card.priority} />
@@ -101,17 +84,7 @@ function taskCells({
     ),
     title: (
       <>
-        {twoLine ? (
-          <a className="aw-tasks__title is-twoline" href={workItemHref(card.projectId, card.id)} onClick={(event) => onOpen(card, event)} tabIndex={-1}>
-            <span className="aw-tasks__titletext">{card.title}</span>
-            <span className="aw-tasks__subline">{[fields.keys ? card.key : null, card.status.name].filter(Boolean).join(' · ')}</span>
-          </a>
-        ) : (
-          <a className="aw-tasks__title" href={workItemHref(card.projectId, card.id)} onClick={(event) => onOpen(card, event)} tabIndex={-1}>
-            {fields.keys ? <span className="aw-tasks__phonekey">{card.key} </span> : null}
-            {card.title}
-          </a>
-        )}
+        <TaskLink card={card} fields={fields} layout={twoLine ? 'phone' : 'row'} onClick={(event) => onOpen(card, event)} />
         {card.archivedAt ? <span className="aw-worklist__tag">Archived</span> : null}
       </>
     ),
@@ -212,8 +185,8 @@ export function WorkItemList({
   const selection = useMemo(() => keepLoaded(selectionState, new Set(cardsById.keys())), [cardsById, selectionState])
   const phone = usePhoneWidth()
   const rowHeight = coarse ? 44 : 36
-  // Tasks take two lines on phones; group and loading rows keep one.
-  const taskRowHeight = phone ? 56 : rowHeight
+  // Allow a second title line and one status line without upsetting the virtual offsets.
+  const taskRowHeight = phone ? 68 : rowHeight
   const heights = useMemo(() => rows.map((row) => (row.kind === 'task' ? taskRowHeight : rowHeight)), [rowHeight, rows, taskRowHeight])
   const windowed = useWindowedRows(bodyRef, heights)
   const statusCategories = useMemo(() => new Map(workflow.statuses.map((status) => [status.id, status.semanticCategory])), [workflow.statuses])
@@ -349,7 +322,7 @@ export function WorkItemList({
       setSelection(toggleOne(selection, row.item.id))
       return true
     }
-    if (key === 'enter' && row) {
+    if (key === 'enter' && row && pageHasFocus()) {
       if (row.kind === 'task') openNow(row.item.id)
       else if (row.kind === 'group') toggleGroup(row.groupKey)
       return true
@@ -492,7 +465,7 @@ export function WorkItemList({
               !(column.id === 'priority' && !fields.priority) &&
               !(column.id === 'key' && !fields.keys) &&
               !(column.id === 'due' && !fields.dates),
-          ),
+          ).map((column) => coarse && ['select', 'priority', 'status', 'assignee'].includes(column.id) ? { ...column, width: '44px' } : column),
           customColumns.map(({ key, field }) => ({ id: key, header: field.name, width: 'minmax(0, 120px)', hideOnPhone: true })),
         )}
         label="Tasks"

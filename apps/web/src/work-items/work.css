@@ -241,6 +241,10 @@
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+.aw-tasks__table .aw-table__cell:has(> .aw-tasks__check) {
+  align-self: stretch;
+}
+
 .aw-tasks__check {
   position: relative;
   display: grid;
@@ -281,60 +285,60 @@
   background: var(--surface-sunken);
 }
 
-/* Touch: a 44px target around the same small mark, without moving the row's layout. */
+/* A coarse pointer gets a separate track per control, including beside the title. */
 @media (pointer: coarse) {
+  .aw-tasks__table .aw-table__cell:has(> .aw-tasks__cellbtn) {
+    justify-content: center;
+    padding: 0;
+  }
+
   .aw-tasks__cellbtn {
     min-width: 44px;
     min-height: 44px;
-    margin: -9px; /* design-exception: grows the 26px mark to 44px without moving the row */
   }
 }
 
 .aw-tasks__key {
   overflow: hidden;
-  font: var(--t-code);
-  font-size: calc(12px * var(--text-scale));
+  font: var(--t-code-sm);
   color: var(--content-fg-muted);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .aw-tasks__title {
+  flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--content-fg);
-  font: var(--t-ui);
-  font-weight: var(--weight-semibold);
+  font: var(--t-ui-strong);
   text-decoration: none;
+}
+
+.aw-tasks__title:hover .aw-rowlabel__title,
+.aw-tcard__title:hover .aw-rowlabel__title {
+  text-decoration: underline;
+}
+
+.aw-tasks__title.is-twoline .aw-rowlabel__title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.aw-tasks__title.is-twoline .aw-rowlabel__detail {
+  display: block;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.aw-tasks__title:hover {
-  text-decoration: underline;
-}
-
-.aw-tasks__title.is-twoline {
-  display: grid;
-  gap: var(--space-half);
-}
-
-.aw-tasks__titletext {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.aw-tasks__subline {
-  overflow: hidden;
-  font: var(--t-small);
-  color: var(--content-fg-muted);
-  text-overflow: ellipsis;
+.aw-tasks__blocked {
+  color: var(--danger);
 }
 
 .aw-tasks__phonekey {
   display: none;
-  font: var(--t-code);
-  font-size: calc(12px * var(--text-scale));
-  font-weight: var(--weight-regular);
+  font: var(--t-code-sm);
   color: var(--content-fg-muted);
 }
 
@@ -546,8 +550,8 @@
 /* Board */
 .aw-tboard-skel {
   display: grid;
-  grid-template-columns: repeat(4, minmax(220px, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(4, minmax(248px, 1fr));
+  gap: var(--space-2);
   overflow: hidden;
   padding: 0;
 }
