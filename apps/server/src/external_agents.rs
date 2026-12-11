@@ -783,6 +783,11 @@ async fn test_webhook(
     .ok_or(AppError::NotFound("external agent connection"))?;
     let delivery =
         crate::delivery::connections::for_source(&mut transaction, account, connection_id).await?;
+    // Held while its secrets are read, so the address and what is sent to
+    // it belong together.
+    let delivery = crate::delivery::connections::load_shared(&mut transaction, delivery.id)
+        .await?
+        .ok_or(AppError::NotFound("external agent connection"))?;
     let Some(url) = delivery.webhook_url.clone() else {
         return Err(AppError::Conflict(
             "webhook_missing",

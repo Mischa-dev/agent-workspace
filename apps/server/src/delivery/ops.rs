@@ -441,12 +441,12 @@ pub struct SubscriptionInput {
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct StartCallInput {
-    /// The value of the call's secret header, kept encrypted and never
-    /// shown again. Under Authorization a value with no scheme is sent as a
-    /// Bearer token. Needed when the call is first set and whenever its
-    /// address changes; left out otherwise, the one kept stays.
+    /// The call's secret, kept encrypted and never shown again. Under
+    /// Authorization a secret with no scheme is sent as a Bearer token.
+    /// Needed when the call is first set and whenever its address changes;
+    /// left out otherwise, the one kept stays.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub auth: Option<String>,
+    pub secret: Option<String>,
     /// The header the secret goes in (default Authorization).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_header: Option<String>,
@@ -787,7 +787,7 @@ async fn write(
             let settings = input.start_call.as_ref();
             let start = connections::StartCall {
                 auth_header: settings.and_then(|call| call.auth_header.clone()),
-                auth: settings.and_then(|call| call.auth.clone()),
+                secret: settings.and_then(|call| call.secret.clone()),
                 headers: settings
                     .and_then(|call| call.headers.as_ref())
                     .map(|headers| headers.clone().into_iter().collect()),
@@ -908,12 +908,12 @@ fn call_refused(outcome: connections::CallOutcome) -> OpError {
     match refusal {
         CallRefusal::Address => OpError::invalid("webhookUrl", "Use a public https address."),
         CallRefusal::AuthNeeded => OpError::invalid(
-            "startCall.auth",
-            "Give the call's secret (startCall.auth). It is needed the first time and whenever \
+            "startCall.secret",
+            "Give the call's secret (startCall.secret). It is needed the first time and whenever \
              the address changes: a kept secret is never sent to a new address.",
         ),
         CallRefusal::Auth => OpError::invalid(
-            "startCall.auth",
+            "startCall.secret",
             "The secret must be one line of up to 4,096 visible characters.",
         ),
         CallRefusal::AuthHeader => OpError::invalid(
@@ -1063,7 +1063,7 @@ impl Operation for ConnectionSecretRotate {
             return Err(OpError::invalid(
                 "connectionId",
                 "A start call has no signing secret. Give its new secret with \
-                 connection_update (startCall.auth).",
+                 connection_update (startCall.secret).",
             ));
         }
         let config = std::sync::Arc::clone(&call.state.config);

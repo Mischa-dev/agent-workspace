@@ -80,7 +80,7 @@
   "web": { "folder": "agents" },
   "slots": {
     "pages": ["/messages/agents", "/assistant"],
-    "parts": ["area.agents", "talk.agent_mentions", "workspace.hosts", "workspace.budgets", "workspace.assistant"],
+    "parts": ["area.agents", "talk.agent_mentions", "workspace.hosts", "workspace.budgets", "workspace.start_calls", "workspace.assistant"],
     "sidebar": [],
     "home": [],
     "settings": ["project/agents", "workspace/hosts", "account/hosts", "account/webhooks"],

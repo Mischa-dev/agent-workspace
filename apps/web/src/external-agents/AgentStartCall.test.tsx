@@ -73,7 +73,7 @@ describe('AgentStartCall', () => {
           name: 'Start call',
           webhookUrl: 'https://start.example.test/run',
           webhookShape: 'call',
-          startCall: { authHeader: 'Authorization', headers: { 'X-Api-Version': '2026-10-21' }, auth: 'tok_start' },
+          startCall: { authHeader: 'Authorization', headers: { 'X-Api-Version': '2026-10-21' }, secret: 'tok_start' },
         },
       ]),
     )
@@ -108,7 +108,7 @@ describe('AgentStartCall', () => {
           connectionId,
           expectedVersion: 3,
           webhookUrl: 'https://elsewhere.example.test/run',
-          startCall: { authHeader: 'Authorization', headers: { 'x-api-version': '2026-10-21' }, auth: 'tok_again' },
+          startCall: { authHeader: 'Authorization', headers: { 'x-api-version': '2026-10-21' }, secret: 'tok_again' },
         },
       ]),
     )
