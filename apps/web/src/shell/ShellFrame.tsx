@@ -61,6 +61,8 @@ export type ShellFrameProps = {
    * thread. On narrow screens the panel is a drawer, so it opens then.
    */
   contextKey?: string
+  /** A routed panel with its own parent, or a pasted link that needs a temporary Back entry. */
+  contextHistory?: 'route' | 'temporary'
   /** Show the Messages sidebar (DMs and groups) instead of a project's. */
   direct?: boolean
   /** Show the Home sidebar (Inbox, My work, Later, Runs, Whiteboards). */
@@ -107,6 +109,7 @@ function useNavigationDrawer() {
 export function ShellFrame({
   children,
   context,
+  contextHistory,
   contextKey,
   direct = false,
   home = false,
@@ -170,10 +173,14 @@ export function ShellFrame({
 
   const dismiss = useCallback(() => {
     const trigger = navOpen ? navTriggerRef.current : null
-    if (contextOpen) onContextDismiss?.()
+    if (contextOpen && onContextDismiss) {
+      onContextDismiss()
+      // Keep listening for Back until a routed panel leaves the address.
+      if (contextHistory) return
+    }
     closeDrawers()
     if (trigger) window.requestAnimationFrame(() => trigger.focus({ preventScroll: true }))
-  }, [closeDrawers, contextOpen, navOpen, onContextDismiss])
+  }, [closeDrawers, contextHistory, contextOpen, navOpen, onContextDismiss])
 
   const openNavigation = useCallback(
     (trigger: HTMLElement | null) => {
@@ -188,10 +195,11 @@ export function ShellFrame({
 
   const shellHeader = useMemo(() => ({ openNavigation, navigationOpen: navOpen }), [navOpen, openNavigation])
 
-  // A drawer can close from its own bar, the backdrop, Escape or Back. The
-  // main column is already inert at mount, so remember its last focus before that.
+  // Keep the opener across resizes between a drawer and a docked thread.
+  // The main column is already inert at mount, so remember its last focus before that.
+  const rememberOpener = Boolean(context && (contextOpen || contextHistory))
   useEffect(() => {
-    if (!contextOpen) return undefined
+    if (!rememberOpener) return undefined
     const trigger = contextTriggerRef.current
     return () => {
       window.requestAnimationFrame(() => {
@@ -200,7 +208,7 @@ export function ShellFrame({
         }
       })
     }
-  }, [contextOpen])
+  }, [rememberOpener])
 
   // Navigation is a column again before there is room to dock details.
   useEffect(() => {
@@ -416,7 +424,7 @@ export function ShellFrame({
         {/* Back closes an open drawer or details sheet first. */}
         {panelOverlay ? (
           <Suspense fallback={null}>
-            <BackCloses alsoOnDesktop close={dismiss} open={anyDrawerOpen} />
+            <BackCloses alsoOnDesktop close={dismiss} open={navOpen || (contextOpen && contextHistory !== 'route')} />
           </Suspense>
         ) : null}
         {hasSidebar && context && !panelOverlay ? (

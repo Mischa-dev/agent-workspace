@@ -1,0 +1,57 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
+import { afterEach, expect, it } from 'vitest'
+
+import { useConversationPanel } from './useConversationPanel'
+
+afterEach(cleanup)
+
+function Conversation() {
+  const { contextHistory, showPanel } = useConversationPanel()
+  const { pathname, search } = useLocation()
+  const navigate = useNavigate()
+  return (
+    <>
+      <output aria-label="Address">{pathname}{search}</output>
+      <output aria-label="Panel">{contextHistory}</output>
+      <button onClick={() => showPanel('threads', 'all')} type="button">Threads</button>
+      <button onClick={() => showPanel('thread', 't1')} type="button">Read thread</button>
+      <button onClick={() => showPanel('thread', null)} type="button">Close</button>
+      <button onClick={() => navigate(-1)} type="button">Back</button>
+    </>
+  )
+}
+
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+const address = () => screen.getByLabelText('Address')
+
+it('keeps one entry from list to thread and avoids reopening on Back after Close', () => {
+  render(
+    <MemoryRouter initialEntries={['/list', '/conversation?tab=notes']}>
+      <Conversation />
+    </MemoryRouter>,
+  )
+  click('Close')
+  click('Threads')
+  expect(screen.getByLabelText('Panel')).toHaveTextContent('route')
+  click('Read thread')
+  expect(address()).toHaveTextContent('/conversation?tab=notes&thread=t1')
+  expect(address()).not.toHaveTextContent('threads=all')
+  click('Close')
+  expect(address()).toHaveTextContent(/^\/conversation\?tab=notes$/)
+  click('Back')
+  expect(address()).toHaveTextContent('/list')
+})
+
+it('closes a pasted link in place without leaving the conversation or discarding its other parameters', () => {
+  render(
+    <MemoryRouter initialEntries={['/list', '/conversation?thread=t1&tab=notes']}>
+      <Conversation />
+    </MemoryRouter>,
+  )
+  expect(screen.getByLabelText('Panel')).toHaveTextContent('temporary')
+  click('Close')
+  expect(address()).toHaveTextContent(/^\/conversation\?tab=notes$/)
+  click('Back')
+  expect(address()).toHaveTextContent('/list')
+})

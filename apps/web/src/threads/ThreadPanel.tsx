@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
 import { requestJson } from '../api/client'
@@ -30,6 +30,7 @@ import { useProjectExperience } from '../experience/layout'
 import { useConversationTools } from '../later/useConversationTools'
 import { useStream } from '../realtime/realtimeContext'
 import { Banner, ErrorState, Icon, IconButton, MessageSkeleton } from '../ui'
+import { inOwnControl, overlayOpen } from '../ui/focusRule'
 import { uploadFile } from '../files/api'
 import { ApprovalCard, RunBadge } from './ThreadPresentation'
 import { runAgent } from './runAgent'
@@ -75,6 +76,7 @@ export function ThreadPanel({
   viewer: { actorId: string; displayName: string }
 }) {
   const location = useLocation()
+  const closeButton = useRef<HTMLButtonElement>(null)
   const thread = useThread(projectId, threadId, false)
   const typingShown = useProjectExperience(projectId).shows('talk.typing')
   const refreshThreads = useRefreshThreads()
@@ -190,9 +192,24 @@ export function ThreadPanel({
   const conversation = timeline?.conversation ?? null
   const streaming = Object.entries(stream)
   return (
-    <aside aria-label="Thread" className="context-drawer aw-threadpanel">
+    <aside
+      aria-label="Thread"
+      className="context-drawer aw-threadpanel"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || overlayOpen()) return
+        // First leave the editor, with the draft intact. Escape in a
+        // suggestion list or a quoted reply has already been handled.
+        if (event.target instanceof HTMLTextAreaElement && event.target.closest('[data-composer]')) {
+          event.preventDefault()
+          closeButton.current?.focus({ preventScroll: true })
+        } else if (!inOwnControl(event.target)) {
+          event.preventDefault()
+          onClose()
+        }
+      }}
+    >
       <div className="aw-threadpanel__head">
-        <h2 className="aw-threadpanel__title">{conversation?.name ?? 'Thread'}</h2>
+        <h2 className="aw-threadpanel__title" title={conversation?.name ?? undefined}>{conversation?.name ?? 'Thread'}</h2>
         <RunBadge run={activeRun} />
         {conversation ? (
           <ThreadStatusButton
@@ -214,7 +231,7 @@ export function ThreadPanel({
             <Icon name="external" size={16} />
           </Link>
         ) : null}
-        <IconButton className="aw-panelclose" icon="x" label="Close thread" onClick={onClose} size="sm" />
+        <IconButton className="aw-panelclose" icon="x" label="Close thread" onClick={onClose} ref={closeButton} size="sm" />
       </div>
       {conversation?.threadOutcome ? <p className="aw-threadpanel__outcome">{conversation.threadOutcome}</p> : null}
       <ConversationTimeline

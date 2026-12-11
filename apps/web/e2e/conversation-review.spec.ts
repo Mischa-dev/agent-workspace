@@ -131,12 +131,12 @@ for (const phone of [true, false]) {
       }
       await expect(messages.getByText(reply, { exact: true })).toBeInViewport()
       await expect(composer).toHaveValue('')
+      const thread = page.getByRole('log', { name: 'Thread messages' })
       if (phone) {
         await page.getByRole('link', { name: 'Back to messages' }).tap()
         await expect(page.getByRole('navigation', { name: 'Main' })).toBeInViewport()
 
         await page.goto(await review.startThread())
-        const thread = page.getByRole('log', { name: 'Thread messages' })
         const nested = thread.getByRole('link', { name: 'the import', exact: true })
         await expect(nested).toBeVisible()
         for (const [width, height] of [[320, 640], [768, 1024], [1024, 768]]) {
@@ -158,7 +158,28 @@ for (const phone of [true, false]) {
         await expect(thread).toBeInViewport()
         await expect(messages).toBeInViewport()
         await look(page, 'thread-docked')
+        await page.setViewportSize({ width: 390, height: 844 })
+        await expect(page.getByRole('dialog', { name: 'Details' })).toBeVisible()
+        await expect.poll(() => page.evaluate(() => Boolean(window.history.state?.awSheet))).toBe(true)
+        await page.goBack()
+      } else {
+        await page.goto(await review.startThread())
+        const editor = page.getByRole('combobox', { name: 'Reply in thread' })
+        const unfinished = 'Check the final credit before posting.'
+        await editor.fill(unfinished)
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('button', { name: 'Close thread', exact: true })).toBeFocused()
+        await page.keyboard.press('Escape')
+        await expect(thread).toHaveCount(0)
+        await expect(page).toHaveURL(address)
+        await page.getByRole('button', { name: 'Threads', exact: true }).press('Enter')
+        await page.getByRole('button', { name: /November ledger handoff/ }).press('Enter')
+        await expect(editor).toHaveValue(unfinished)
+        await page.goBack()
       }
+      await expect(thread).toHaveCount(0)
+      await expect(page).toHaveURL(address)
+      await expect(messages).toBeInViewport()
     })
   })
 }

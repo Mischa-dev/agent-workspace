@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
 import { callOp } from '../api/ops'
@@ -28,6 +28,7 @@ import { ChannelTabs } from './ChannelTabs'
 import { ChannelTopicDialog } from './ChannelTopicDialog'
 import { ConversationHeader } from './ConversationHeader'
 import { useProjectConversationSidebar } from './hooks'
+import { useConversationPanel } from './useConversationPanel'
 import { useConversationTimeline } from './useConversationTimeline'
 import { ReplyStatusList } from './ReplyStatus'
 import { groupReplyRequests } from './replyStatusModel'
@@ -63,7 +64,7 @@ export function ChannelPage() {
   const session = useAuthenticatedSession()
   const viewer = { actorId: session.user.actorId, displayName: session.user.displayName }
   const { projectId = '', channelId = '' } = useParams()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const { contextHistory, searchParams, setSearchParams, showPanel } = useConversationPanel()
   const includeArchived = searchParams.get('includeArchived') === 'true'
   const boardOpen = searchParams.get('threads') === 'all'
   // The details panel (C2.8) on one of its tabs; ?members=1 is the older address for its Members tab.
@@ -77,36 +78,9 @@ export function ChannelPage() {
     else next.delete('tab')
     setSearchParams(next)
   }
-  const setBoardOpen = (open: boolean) => {
-    const next = new URLSearchParams(searchParams)
-    // The board, the details and an open thread share the side panel: showing one closes the others.
-    next.delete('members')
-    next.delete('details')
-    if (open) {
-      next.set('threads', 'all')
-      next.delete('thread')
-    } else next.delete('threads')
-    setSearchParams(next, { replace: true })
-  }
-  const setDetailsTab = (tab: ChannelDetailsTab | null) => {
-    const next = new URLSearchParams(searchParams)
-    next.delete('threads')
-    next.delete('thread')
-    next.delete('members')
-    if (tab) next.set('details', tab)
-    else next.delete('details')
-    setSearchParams(next, { replace: true })
-  }
-  // Threads open beside the channel, so you keep your place in it.
-  const openThread = (threadId: string | null) => {
-    const next = new URLSearchParams(searchParams)
-    next.delete('threads')
-    next.delete('members')
-    next.delete('details')
-    if (threadId) next.set('thread', threadId)
-    else next.delete('thread')
-    setSearchParams(next)
-  }
+  const setBoardOpen = (open: boolean) => showPanel('threads', open ? 'all' : null)
+  const setDetailsTab = (tab: ChannelDetailsTab | null) => showPanel('details', tab)
+  const openThread = (threadId: string | null) => showPanel('thread', threadId)
   const threadStatuses = useThreads(projectId, channelId)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -354,6 +328,7 @@ export function ChannelPage() {
               />
             ) : undefined,
           contextKey: openThreadId ?? (detailsOpen ? 'details' : membersOpen ? 'members' : boardOpen ? 'threads' : undefined),
+          contextHistory,
           mainClassName: 'aw-main--conversation',
           onContextDismiss: () =>
             openThreadId ? openThread(null) : detailsOpen || membersOpen ? setDetailsTab(null) : setBoardOpen(false),

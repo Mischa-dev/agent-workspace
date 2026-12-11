@@ -1399,6 +1399,13 @@ h2.aw-card__title {
   border-bottom: 1px solid var(--content-border);
 }
 
+@media (pointer: coarse) {
+  .aw-threadpanel__head .aw-iconbtn {
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
+  }
+}
+
 .aw-threadpanel .aw-msg,
 .aw-threadpanel .aw-event {
   padding-left: var(--space-3);
