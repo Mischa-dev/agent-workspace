@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 12066)
+Total output lines: 1358
+
 //! Webhook pushes (A2 3.5), on the job queue so no transaction is held
 //! across a post.
 //!
@@ -434,6 +437,7 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
         workspaces: connections::reach(&mut transaction, &delivery).await?,
         space: None,
         limits,
+        start_call: delivery.is_call(),
     };
     let subscriptions = connections::subscriptions(&mut transaction, &delivery).await?;
     let batch = read::read_batch(
@@ -552,7 +556,6 @@ struct DueRow {
     attempts: i32,
     reason: String,
     deliverable: bool,
-    direct: bool,
 }
 
 /// Claims up to four due deliveries: what is no longer visible or true is
@@ -581,12 +584,10 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
         .map(|column| format!("e.{}", column.trim()))
         .collect::<Vec<_>>()
         .join(", ");
-    let direct = read::DIRECT_CONVERSATION_SQL;
     let due = sqlx::query_as::<_, DueRow>(&format!(
         r#"
         SELECT {columns}, d.attempts, d.reason,
-               (delivery_visible($2, e) AND delivery_still_relevant($2, e)) AS deliverable,
-               CASE WHEN $4 THEN {direct} ELSE false END AS direct
+               (delivery_visible($2, e) AND delivery_still_relevant($2, e)) AS deliverable
         FROM deliveries d
         JOIN events e ON e.position = d.event_position
         WHERE d.connection_id = $1 AND d.state = 'pending' AND d.next_attempt_at <= now()
@@ -598,7 +599,6 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
     .bind(delivery.id)
     .bind(delivery.account_id)
     .bind(IN_FLIGHT)
-    .bind(delivery.is_call())
     .fetch_all(&mut *transaction)
     .await?;
     // A person's app set it up: what is sent again (a retry, a redelivery)
@@ -640,7 +640,7 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
                 .as_ref()
                 .is_some_and(|(workspaces, subscriptions)| {
                     !workspaces.contains(&row.event.workspace_id)
-                        || !read::subscriptions_want(subscriptions, &row.event, row.direct, reason)
+                        || !read::start_call_wants(subscriptions, &row.event, reason)
                 });
         let next = if skip { None } else { Some(CLAIM_SECONDS) };
         sqlx::query(
@@ -671,13 +671,7 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
         let delivered = items
             .iter()
             .map(|(_, item)| item.clone())
-            .collect::<Vec<_>>();
-        let lookups = Lookups::for_batch(&mut transaction, &delivered).await?;
-        for (attempts, item) in items {
-            posts.push((
-                item.event.clone(),
-                Post {
-                    position: item.event.position,
+            .c…66 tokens truncated…position,
                     attempts,
                     message_id: envelope::event_id(item.event.id),
                     body: match &delivery.subscription_key {

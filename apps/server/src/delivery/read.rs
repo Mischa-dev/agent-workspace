@@ -27,15 +27,6 @@ pub const SCAN: i64 = 500;
 /// The most events one read returns.
 pub const MAX_LIMIT: i64 = 100;
 
-// The log row is joined as `e`. Queueing and retries must use the same
-// definition of direct conversations for the includes_dms filter.
-pub(super) const DIRECT_CONVERSATION_SQL: &str = r#"
-    -- visibility: only the kind for the event's already authorised conversation
-    COALESCE(e.conversation_id IS NOT NULL AND EXISTS (
-        SELECT 1 FROM conversations c
-        WHERE c.id = e.conversation_id AND c.kind IN ('dm', 'group')), false)
-"#;
-
 /// Where a read looks.
 #[derive(Clone, Debug)]
 pub struct Scope {
@@ -46,6 +37,8 @@ pub struct Scope {
     /// The delegation limit of an app reading for a person: an event is
     /// heard only where the app may read what it is about.
     pub limits: Option<AgentLimits>,
+    /// Apply start-call filters even when reading the events by cursor.
+    pub start_call: bool,
 }
 
 /// One event for the connection, and why.
@@ -145,7 +138,10 @@ pub async fn read_batch(
                COALESCE(e.type = 'request.raised'
                    AND request_answerable_by(e.thing_id, $1), false) AS for_you,
                COALESCE(e.payload ->> 'required' = 'true', false) AS required,
-               {DIRECT_CONVERSATION_SQL} AS direct
+               -- visibility: only the kind is read, to honour includes_dms
+               COALESCE(e.conversation_id IS NOT NULL AND EXISTS (
+                   SELECT 1 FROM conversations c
+                   WHERE c.id = e.conversation_id AND c.kind IN ('dm', 'group')), false) AS direct
         FROM events e
         WHERE e.position > $2
           AND e.workspace_id = ANY($3)
@@ -185,7 +181,7 @@ pub async fn read_batch(
     for (index, row) in rows.into_iter().enumerate() {
         let before = batch.next;
         batch.next = row.event.position;
-        if let Some(reason) = accept(&row, subscriptions)
+        if let Some(reason) = accept(&row, subscriptions, scope.start_call)
             && scope
                 .limits
                 .as_ref()
@@ -308,7 +304,7 @@ pub(crate) async fn within_limits_at(
 }
 
 /// Whether any subscription wants the row, and why.
-fn accept(row: &Row, subscriptions: &[Subscription]) -> Option<Reason> {
+fn accept(row: &Row, subscriptions: &[Subscription], start_call: bool) -> Option<Reason> {
     if !row.visible || !row.relevant {
         return None;
     }
@@ -325,12 +321,31 @@ fn accept(row: &Row, subscriptions: &[Subscription]) -> Option<Reason> {
             required: row.required,
         },
     );
-    subscriptions_want(subscriptions, &row.event, row.direct, reason).then_some(reason)
+    let wanted = if start_call {
+        start_call_wants(subscriptions, &row.event, reason)
+    } else {
+        subscriptions_want(subscriptions, &row.event, row.direct, reason)
+    };
+    wanted.then_some(reason)
 }
 
-/// Applies a connection's filters to an event that has already passed its
-/// access and relevance checks. Also used before claiming pending start calls.
-pub(super) fn subscriptions_want(
+/// Uses the same filters when selecting events and when claiming queued calls.
+pub(super) fn start_call_wants(
+    subscriptions: &[Subscription],
+    event: &LoggedEvent,
+    reason: Reason,
+) -> bool {
+    // DMs, groups and their threads all have the direct workspace, even
+    // when an account-addressed event has no conversation audience.
+    subscriptions_want(
+        subscriptions,
+        event,
+        event.workspace_id == crate::spaces::DIRECT,
+        reason,
+    )
+}
+
+fn subscriptions_want(
     subscriptions: &[Subscription],
     event: &LoggedEvent,
     direct: bool,
