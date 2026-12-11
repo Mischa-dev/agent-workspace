@@ -1,9 +1,24 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { screenshotDir, storageStatePath, webOrigin } from './environment'
 import { evidence, reason, seedReview } from './support/review'
 
 test.use({ storageState: storageStatePath, reducedMotion: 'reduce' })
+
+async function tabTo(page: Page, target: Locator, backwards = false) {
+  for (let step = 0; step < 12 && !(await target.evaluate((node) => node === document.activeElement)); step++) {
+    await page.keyboard.press(backwards ? 'Shift+Tab' : 'Tab')
+  }
+  await expect(target).toBeFocused()
+}
+
+/** Simulate a resizes-content keyboard. This cannot reproduce a native IME or a panning visual viewport. */
+async function shrinkForTyping(page: Page, input: Locator) {
+  await expect(input).toBeFocused()
+  await page.setViewportSize({ width: 390, height: 482 })
+  await expect(page.locator('html')).toHaveAttribute('data-keyboard', 'open')
+  await expect(input).toBeInViewport({ ratio: 1 })
+}
 
 /** Capture the visible area, including the bars and the point in the conversation, without scrolling the page. */
 async function look(page: Page, name: string) {
@@ -55,15 +70,38 @@ for (const phone of [true, false]) {
       await expect(accept).toBeEnabled()
       await expect(page).toHaveURL(address)
       await look(page, 'suggestion')
+      const jump = detail.getByRole('button', { name: 'Jump to comment box' })
+      const comment = detail.getByRole('combobox', { name: 'Add a comment' })
+      await expect(jump).toBeInViewport()
+      if (phone) await jump.tap()
+      else {
+        await tabTo(page, accept)
+        await tabTo(page, jump, true)
+        await page.keyboard.press('Enter')
+      }
+      await expect(comment).toBeFocused()
+      if (phone) await shrinkForTyping(page, comment)
+      const note = 'I reviewed the retry log. The resumed import starts at row 29 and the ledger total matches.'
+      await page.keyboard.insertText(note)
+      await expect(comment).toHaveValue(note)
       if (phone) {
-        await detail.locator('.aw-dialog__body').evaluate((node) => node.scrollTo(0, node.scrollHeight))
-        await expect(detail.getByRole('button', { name: 'Back', exact: true })).toBeInViewport()
+        const post = detail.getByRole('button', { name: 'Comment', exact: true })
+        await expect(post).toBeInViewport({ ratio: 1 })
+        await expect(detail.getByRole('button', { name: 'Back', exact: true })).toBeInViewport({ ratio: 1 })
+        await look(page, 'comment')
+        await post.tap()
+        await page.setViewportSize({ width: 390, height: 844 })
+      } else {
+        await page.keyboard.press('Enter')
+      }
+      await expect(detail.getByText(note, { exact: true })).toBeVisible()
+      await expect(comment).toHaveValue('')
+      if (phone) {
         await page.goBack()
       } else {
-        for (let tab = 0; tab < 12 && !(await accept.evaluate((button) => button === document.activeElement)); tab++) {
-          await page.keyboard.press('Tab')
-        }
-        await expect(accept).toBeFocused()
+        await expect(comment).toBeFocused()
+        await page.keyboard.press('Escape')
+        await expect(jump).toBeFocused()
         await page.keyboard.press('Escape')
       }
       await expect(detail).toHaveCount(0)
@@ -73,11 +111,8 @@ for (const phone of [true, false]) {
       await look(page, 'return')
       if (phone) {
         await composer.tap()
-        // Emulate a resizes-content keyboard by shrinking the viewport while the field is focused.
-        await page.setViewportSize({ width: 390, height: 482 })
-        await expect(page.locator('html')).toHaveAttribute('data-keyboard', 'open')
+        await shrinkForTyping(page, composer)
         await expect(page.getByRole('link', { name: 'Back to messages' })).toBeInViewport()
-        await expect(composer).toBeInViewport({ ratio: 1 })
       } else {
         await composer.focus()
       }

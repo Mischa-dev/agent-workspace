@@ -180,6 +180,14 @@
       "default": true
     },
     {
+      "id": "task.quick_comment",
+      "group": "task",
+      "label": "Comment shortcut",
+      "description": "Jump to the comment box from the top of a task.",
+      "within": ["area.tasks"],
+      "default": true
+    },
+    {
       "id": "task.board_columns",
       "group": "task",
       "label": "Board column picker",
@@ -653,6 +661,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
         "task.board_columns",
@@ -715,6 +724,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
         "task.board_columns",
@@ -793,6 +803,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
         "task.board_columns",
@@ -828,6 +839,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.docs",
         "area.pages",
@@ -886,6 +898,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.docs",
         "area.pages",
@@ -950,6 +963,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
         "task.board_columns",
@@ -1008,6 +1022,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
         "task.board_columns",
@@ -1072,6 +1087,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
         "task.board_columns",
@@ -1130,6 +1146,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
         "task.board_columns",
@@ -1202,6 +1219,7 @@
       "tone": "Planning work: scope, order and dates. Plan the tasks, don't start doing them.",
       "only": [
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
         "task.board_columns",
@@ -1256,6 +1274,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.timeline",
         "area.milestones",

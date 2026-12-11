@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -74,6 +75,8 @@ type StructuredComposerProps = {
   /** Replaces the text box, for example "This channel is archived." */
   disabledReason?: ReactNode
   label?: string
+  /** Let a pinned action focus this box, only while the composer is available. */
+  onInputRef?: (input: HTMLTextAreaElement | null) => void
   onSubmit: (submission: ComposerSubmission) => Promise<void>
   placeholder?: string
   searchActors: (query: string) => Promise<ConversationActor[]>
@@ -206,6 +209,7 @@ function ComposerBox({
   disabled = false,
   disabledReason,
   label = 'Message',
+  onInputRef,
   onSubmit,
   placeholder = 'Message',
   searchActors,
@@ -232,6 +236,10 @@ function ComposerBox({
   focusOnOpen = false,
 }: StructuredComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const attachInput = useCallback((input: HTMLTextAreaElement | null) => {
+    textareaRef.current = input
+    onInputRef?.(input)
+  }, [onInputRef])
   // Choosing Reply on a message puts the cursor here, ready to answer it.
   const replyingToId = replyTo?.messageId
   useEffect(() => {
@@ -274,6 +282,15 @@ function ComposerBox({
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [sending, setBusy] = useState(false)
+  const returnAfterSend = useRef(false)
+  useLayoutEffect(() => {
+    if (sending || disabled || !returnAfterSend.current) return
+    returnAfterSend.current = false
+    // A comment can be disabled until the refreshed activity arrives.
+    // Leave the reader alone if they already moved to another control.
+    const active = document.activeElement
+    if (active === document.body || wrapRef.current?.contains(active)) textareaRef.current?.focus()
+  }, [disabled, sending])
   const [scheduling, setScheduling] = useState(false)
   const busy = sending || scheduling
   const [error, setError] = useState<ComposerError | null>(null)
@@ -686,8 +703,8 @@ function ComposerBox({
         setError({ kind: 'send', text: sendFailure(reason) })
       })
       .finally(() => {
+        returnAfterSend.current = true
         setBusy(false)
-        queueMicrotask(() => textareaRef.current?.focus())
       })
   }
 
@@ -994,7 +1011,7 @@ function ComposerBox({
             if (trigger) updateTrigger(element.value, element.selectionStart ?? element.value.length)
           }}
           placeholder={placeholder}
-          ref={textareaRef}
+          ref={attachInput}
           role="combobox"
           rows={1}
           value={text}

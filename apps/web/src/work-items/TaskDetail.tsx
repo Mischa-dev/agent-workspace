@@ -207,6 +207,26 @@ function TaskDetailBody({
   const disabled = !changeable || !item.capabilities.edit
   const fieldsLocked = disabled && !suggesting
   const root = useRef<HTMLDivElement>(null)
+  const commentAction = useRef<HTMLButtonElement>(null)
+  const [commentBox, setCommentBox] = useState<HTMLTextAreaElement | null>(null)
+  // This box scrolls with the task. Keep the send row in reach as the
+  // keyboard comes up or a long comment wraps onto a new line.
+  useEffect(() => {
+    const form = commentBox?.form
+    const scroller = form?.closest('.aw-dialog__body, .aw-panel, .aw-main')
+    if (!commentBox || !form || !scroller) return
+    const reveal = () => {
+      if (document.activeElement === commentBox) form.scrollIntoView?.({ block: 'nearest' })
+    }
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(reveal) : null
+    observer?.observe(form)
+    observer?.observe(scroller)
+    commentBox.addEventListener('focus', reveal)
+    return () => {
+      commentBox.removeEventListener('focus', reveal)
+      observer?.disconnect()
+    }
+  }, [commentBox])
   const wide = useWide(root, layout === 'page')
   const editDescription = useRef<(() => void) | null>(null)
   const files = useRef<TaskFilesHandle | null>(null)
@@ -238,7 +258,7 @@ function TaskDetailBody({
   const [boardDialog, setBoardDialog] = useState<'new' | 'link' | null>(null)
   const [managingLabels, setManagingLabels] = useState(false)
   const [dropping, setDropping] = useState(false)
-  useEditShortcut(!fieldsLocked, editDescription, layout)
+  useEditShortcut(!fieldsLocked, editDescription, layout, root)
 
   // The layout decides which sections a task shows; hidden ones stay as they are, just out of sight.
   const experience = useProjectExperience(item.projectId)
@@ -342,6 +362,15 @@ function TaskDetailBody({
           </>
         ) : null}
       </span>
+      {commentBox && experience.shows('task.quick_comment') ? (
+        <IconButton
+          icon="message"
+          label="Jump to comment box"
+          onClick={() => commentBox.focus()}
+          ref={commentAction}
+          side="bottom"
+        />
+      ) : null}
       {layout === 'panel' ? (
         <Tooltip label="Open full page" side="bottom">
           <Link aria-label="Open full page" className="aw-iconbtn aw-iconbtn--md" replace={replaceOnExpand} to={workItemHref(item.projectId, item.id)}>
@@ -519,6 +548,13 @@ function TaskDetailBody({
         }}
         onDragOver={onDragOver}
         onDrop={onDrop}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+          if (event.target !== commentBox || !commentAction.current) return
+          event.preventDefault()
+          event.stopPropagation()
+          commentAction.current.focus({ preventScroll: true })
+        }}
         ref={root}
       >
         <div className="aw-task__column">
@@ -587,7 +623,7 @@ function TaskDetailBody({
             </Suspense>
           ) : null}
           <Suspense fallback={<MessageSkeleton label="Loading activity" rows={2} />}>
-            <TaskActivity item={item} projectArchived={projectArchived} />
+            <TaskActivity item={item} onCommentBox={setCommentBox} projectArchived={projectArchived} />
           </Suspense>
         </div>
         {wide ? (

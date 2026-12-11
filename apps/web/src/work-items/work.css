@@ -693,11 +693,13 @@
 
 .aw-task__head {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
 .aw-task__text {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -777,6 +779,7 @@
 
 .aw-task__notices {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
@@ -1580,26 +1583,23 @@ span.aw-taskstart__fix {
   }
 }
 
-/* On touch screens the small pills and Add links take a fingertip without looking bigger. */
+/* Give wrapped actions their own hit area. An invisible extension can
+   otherwise select the next line of fields by mistake. */
 @media (pointer: coarse) {
-  .aw-taskprops .aw-pill,
+  .aw-taskprops button.aw-pill,
   .aw-taskadd__item {
-    position: relative;
+    min-width: var(--size-control-lg);
+    min-height: var(--size-control-lg);
   }
 
-  .aw-taskprops .aw-pill::after,
-  .aw-taskadd__item::after {
-    content: "";
-    position: absolute;
-    inset: -8px -3px;
+  .aw-taskprops--pills {
+    align-items: center;
   }
 
-  .aw-taskadd {
-    row-gap: var(--space-3);
-  }
-
-  .aw-taskadd__item {
-    padding-block: var(--space-1-5);
+  .aw-task__saving:not(:empty) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
