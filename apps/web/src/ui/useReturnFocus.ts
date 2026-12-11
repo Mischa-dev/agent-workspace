@@ -11,7 +11,7 @@ export function useReturnFocus(ref: RefObject<HTMLElement | null>) {
     return () => {
       const active = document.activeElement
       const lost = !active || active === document.body || (element !== null && element.contains(active))
-      if (lost && before?.isConnected) before.focus()
+      if (lost && before?.isConnected) before.focus({ preventScroll: true })
     }
   }, [ref])
 }

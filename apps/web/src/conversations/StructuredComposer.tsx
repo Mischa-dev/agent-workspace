@@ -383,13 +383,39 @@ function ComposerBox({
     textRef.current = text
   })
   const slashMatches = commands && onCommand && !trigger && !slashClosed ? suggestSlashCommands(text, commands) : []
+  const listId = `${id}-suggestions`
+  const activeOption = slashMatches.length ? `${listId}-${slashActive}` : trigger && suggestions.length ? `${listId}-${active}` : undefined
+  useLayoutEffect(() => {
+    if (!activeOption) return
+    const item = document.getElementById(activeOption)
+    const list = item?.parentElement
+    if (!item || !list) return
+    // Keep the active choice visible without scrolling the conversation behind it.
+    if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop
+    else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight
+    }
+  }, [activeOption])
 
   useLayoutEffect(() => {
     const element = textareaRef.current
     if (!element) return
-    element.style.height = 'auto'
-    element.style.height = `${Math.min(element.scrollHeight, 280)}px`
-  }, [text])
+    const resize = () => {
+      element.style.height = 'auto'
+      element.style.height = `${element.scrollHeight}px`
+    }
+    resize()
+    // A panel edge, orientation change or sidebar can rewrap an unchanged draft.
+    if (typeof ResizeObserver === 'undefined') return undefined
+    let width = element.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (!element.clientWidth || element.clientWidth === width) return
+      width = element.clientWidth
+      resize()
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [text, disabledReason])
 
   // An editor opens with the caret after the text; a conversation, with the
   // cursor in its box (with a mouse or trackpad).
@@ -726,6 +752,7 @@ function ComposerBox({
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return
     const format = shortcutAction(event)
     if (format) {
       event.preventDefault()
@@ -791,7 +818,7 @@ function ComposerBox({
       return
     }
     // On a touch screen Enter makes a new line, as in Slack's apps; the button sends.
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !coarsePointer()) {
+    if (event.key === 'Enter' && !event.shiftKey && !coarsePointer()) {
       event.preventDefault()
       submit()
     }
@@ -808,7 +835,6 @@ function ComposerBox({
     )
   }
 
-  const listId = `${id}-suggestions`
   const remaining = MAX_MESSAGE_SCALAR_VALUES - scalarValues
 
   return (
@@ -946,9 +972,7 @@ function ComposerBox({
           {label}
         </label>
         <textarea
-          aria-activedescendant={
-            slashMatches.length ? `${listId}-${slashActive}` : trigger && suggestions.length ? `${listId}-${active}` : undefined
-          }
+          aria-activedescendant={activeOption}
           aria-autocomplete="list"
           aria-controls={trigger || slashMatches.length ? listId : undefined}
           aria-expanded={Boolean(trigger) || slashMatches.length > 0}

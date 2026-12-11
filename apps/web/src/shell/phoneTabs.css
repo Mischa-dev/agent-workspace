@@ -76,7 +76,7 @@
 
 /* Toasts sit above the bar rather than over it. */
 @media (max-width: 860px) {
-  :root:has(.aw-phonetabs) {
+  :root:not([data-keyboard='open']):has(.aw-shell:not([data-drawer]) > .aw-phonetabs) {
     --toast-offset: var(--size-phonetabs);
   }
 }

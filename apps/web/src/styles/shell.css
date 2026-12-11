@@ -613,6 +613,40 @@ button.aw-sidebar__title[aria-expanded="true"] {
   display: none;
 }
 
+/* Keep navigation docked on a tablet. A fourth column would leave just
+   105px for the central pane at the narrow end of this range. */
+@media (min-width: 861px) and (max-width: 1119px) {
+  .aw-shell[data-has-sidebar="true"][data-has-context="true"][data-drawer="context"] {
+    grid-template-columns: var(--size-rail) var(--shell-sidebar) minmax(0, 1fr);
+  }
+
+  .aw-panel[data-mobile-open="true"] {
+    position: absolute;
+    inset: env(safe-area-inset-top) 0 0 auto;
+    z-index: var(--layer-modal);
+    width: min(60vw, max(480px, var(--panel-width, var(--size-thread))));
+    padding-inline-end: env(safe-area-inset-right);
+    padding-block-end: var(--inset-bottom);
+    box-shadow: var(--shadow-dialog);
+  }
+
+  .aw-panel:has(.aw-detail--panel, .aw-panelclose) .aw-panel__close {
+    display: none;
+  }
+}
+
+@media (max-width: 1119px) {
+  .aw-drawer-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: var(--layer-backdrop);
+    border: 0;
+    background: var(--scrim);
+    animation: aw-fade var(--duration-slow) var(--ease-out);
+  }
+}
+
 @media (max-width: 860px) {
   .aw-shell,
   .aw-shell[data-has-sidebar="true"],
@@ -671,16 +705,6 @@ button.aw-sidebar__title[aria-expanded="true"] {
   .aw-panel[data-mobile-open="true"] {
     visibility: visible;
     transform: none;
-  }
-
-  .aw-drawer-backdrop {
-    display: block;
-    position: fixed;
-    inset: 0;
-    z-index: var(--layer-backdrop);
-    border: 0;
-    background: var(--scrim);
-    animation: aw-fade var(--duration-slow) var(--ease-out);
   }
 
   /* The top bar is solid and starts at the very top edge, under the status
@@ -759,9 +783,9 @@ button.aw-sidebar__title[aria-expanded="true"] {
     display: inline-grid;
     place-items: center;
     flex: none;
-    width: 40px;
+    width: 44px;
     min-width: 0;
-    height: 40px;
+    height: 44px;
     min-height: 0;
     margin-right: calc(var(--space-1) - var(--space-3));
     padding: 0;
@@ -796,12 +820,9 @@ button.aw-sidebar__title[aria-expanded="true"] {
     translate: 0 var(--app-top, 0px);
   }
 
-  .aw-item {
-    height: 40px;
-  }
-
+  .aw-item,
   .aw-item--nested {
-    height: 36px;
+    height: 44px;
   }
 
   .aw-section__head {

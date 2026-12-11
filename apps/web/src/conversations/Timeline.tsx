@@ -58,6 +58,17 @@ function prefersReducedMotion() {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
+/** Sample a single visible row, without measuring the history on every scroll.
+ * A pointer over a sheet or the jump bar must never become our anchor. */
+function readingPosition(list: HTMLElement) {
+  const box = list.getBoundingClientRect()
+  const hit = document.elementFromPoint?.(box.left + box.width / 2, box.top + Math.min(40, box.height / 2))
+  if (!hit || hit === list || !list.contains(hit)) return null
+  let row = hit
+  while (row.parentElement && row.parentElement !== list) row = row.parentElement
+  return { row, offset: row.getBoundingClientRect().top - box.top }
+}
+
 export function DayDivider({ label }: { label: string }) {
   return (
     <div aria-label={label} className="aw-day" role="separator">
@@ -129,6 +140,7 @@ export function ConversationTimeline({
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  const reading = useRef<ReturnType<typeof readingPosition>>(null)
   const workspace = useContext(WorkspaceContext)
   const location = useLocation()
   const navigate = useNavigate()
@@ -174,28 +186,37 @@ export function ConversationTimeline({
     setShowLatest(false)
   }, [stickKey])
 
-  // Stay on the newest message when the pane resizes (a banner appears, the composer grows).
+  // Stay on the newest message, or hold the visible row still when resizing,
+  // rewrapping text or loading a preview above the reader's place.
   useEffect(() => {
     const element = scroller.current
     if (!element || typeof ResizeObserver === 'undefined') return undefined
     const stick = () => {
-      if (pinned.current && !window.location.hash.startsWith('#message-')) element.scrollTop = element.scrollHeight
+      if (pinned.current) {
+        if (!window.location.hash.startsWith('#message-')) element.scrollTop = element.scrollHeight
+      } else {
+        const anchor = reading.current
+        if (anchor && anchor.row.parentElement === element && element.clientHeight) {
+          const offset = anchor.row.getBoundingClientRect().top - element.getBoundingClientRect().top
+          if (Math.abs(offset - anchor.offset) >= 1) element.scrollTop += offset - anchor.offset
+        }
+      }
       last.current = { ...last.current, height: element.scrollHeight, top: element.scrollTop }
     }
     const observer = new ResizeObserver(stick)
-    const watchChildren = () => {
-      for (const child of Array.from(element.children)) observer.observe(child)
-    }
     observer.observe(element)
-    watchChildren()
+    for (const child of element.children) observer.observe(child)
     // Parts that arrive on their own (a thread's first message loads
     // separately) are new children: watch them too, or the list stays at the
     // top while they push the newest message out of sight.
     const added =
       typeof MutationObserver === 'undefined'
         ? null
-        : new MutationObserver(() => {
-            watchChildren()
+        : new MutationObserver((changes) => {
+            for (const change of changes) {
+              for (const node of change.removedNodes) if (node instanceof Element) observer.unobserve(node)
+              for (const node of change.addedNodes) if (node instanceof Element) observer.observe(node)
+            }
             stick()
           })
     added?.observe(element, { childList: true })
@@ -203,7 +224,7 @@ export function ConversationTimeline({
       observer.disconnect()
       added?.disconnect()
     }
-  }, [revision, olderKey])
+  }, [])
 
   // A copied message link scrolls to that message and highlights it, loading
   // earlier pages until it's there. The link then leaves the address, so new
@@ -221,6 +242,7 @@ export function ConversationTimeline({
       return
     }
     pinned.current = false
+    reading.current = null
     target.scrollIntoView({ block: 'center' })
     target.classList.add('is-linked')
     window.setTimeout(() => target.classList.remove('is-linked'), 2600)
@@ -282,6 +304,7 @@ export function ConversationTimeline({
         onScroll={(event) => {
           const element = event.currentTarget
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < PINNED_SLACK
+          reading.current = pinned.current ? null : readingPosition(element)
           if (pinned.current) setShowLatest(false)
           const movingUp = element.scrollTop < lastTop.current
           lastTop.current = element.scrollTop

@@ -847,6 +847,7 @@ function NotificationRow({
       aria-current={selected ? 'true' : undefined}
       className={`aw-inbox__row${item.read ? '' : ' is-unread'}${selected ? ' is-selected' : ''}${picked ? ' is-picked' : ''}`}
       data-notification={item.id}
+      data-swipe-row=""
       data-swipe={swipe.outcome ?? undefined}
       role="listitem"
       style={swipe.shift ? { transform: `translateX(${swipe.shift}px)` } : undefined}

@@ -510,8 +510,8 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  max-height: 85dvh;
-  padding-bottom: env(safe-area-inset-bottom);
+  max-height: calc(var(--app-height, 100dvh) * 0.85);
+  padding: 0 env(safe-area-inset-right) var(--app-inset-bottom, env(safe-area-inset-bottom)) env(safe-area-inset-left);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--content-bg);
   box-shadow: var(--shadow-dialog);
@@ -539,12 +539,15 @@
 
 .aw-k-sheet__title {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   font: var(--t-ui-strong);
 }
 
 .aw-k-sheet__body {
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0 var(--space-4) var(--space-4);
 }
 

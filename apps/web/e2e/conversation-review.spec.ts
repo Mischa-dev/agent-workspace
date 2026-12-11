@@ -99,6 +99,30 @@ for (const phone of [true, false]) {
       if (phone) {
         await page.getByRole('link', { name: 'Back to messages' }).tap()
         await expect(page.getByRole('navigation', { name: 'Main' })).toBeInViewport()
+
+        await page.goto(await review.startThread())
+        const thread = page.getByRole('log', { name: 'Thread messages' })
+        const nested = thread.getByRole('link', { name: 'the import', exact: true })
+        await expect(nested).toBeVisible()
+        for (const [width, height] of [[320, 640], [768, 1024], [1024, 768]]) {
+          await page.setViewportSize({ width, height })
+          await expect(nested).toBeInViewport()
+          await expect(page.getByRole('dialog', { name: 'Details' })).toBeVisible()
+          await expect(page.locator('#main-workspace')).toHaveAttribute('inert', '')
+          await expect.poll(() => thread.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
+          await look(page, 'thread')
+        }
+        await nested.tap()
+        await expect(detail.getByText(reason, { exact: true })).toBeInViewport()
+        await page.goBack()
+        await expect(detail).toHaveCount(0)
+        await expect(nested).toBeFocused()
+        await expect(thread).toBeInViewport()
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await expect(page.locator('#main-workspace')).not.toHaveAttribute('inert')
+        await expect(thread).toBeInViewport()
+        await expect(messages).toBeInViewport()
+        await look(page, 'thread-docked')
       }
     })
   })

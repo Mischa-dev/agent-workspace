@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 import { IconButton } from './controls'
-import { inOwnControl } from './focusRule'
+import { canTabTo, inOwnControl } from './focusRule'
 import { useReturnFocus } from './useReturnFocus'
 
 const FOCUSABLE =
@@ -31,7 +31,9 @@ export function Sheet({
     const sheet = ref.current
     if (!sheet) return
     if (!sheet.contains(document.activeElement)) {
-      ;(sheet.querySelector<HTMLElement>(FOCUSABLE) ?? sheet).focus()
+      const first = [...sheet.querySelectorAll<HTMLElement>(FOCUSABLE)].find(canTabTo)
+      const target = first ?? sheet
+      target.focus({ preventScroll: true })
     }
   }, [])
   return (
@@ -43,13 +45,14 @@ export function Sheet({
         aria-modal="true"
         className="aw-k-sheet"
         onKeyDown={(event) => {
+          if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return
           if (event.key === 'Escape' && !inOwnControl(event.target)) {
             event.stopPropagation()
             onClose()
             return
           }
           if (event.key !== 'Tab') return
-          const focusable = [...(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])]
+          const focusable = [...(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter(canTabTo)
           if (!focusable.length) return
           const first = focusable[0]
           const last = focusable[focusable.length - 1]

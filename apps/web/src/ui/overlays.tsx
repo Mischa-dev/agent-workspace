@@ -3,7 +3,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -18,10 +17,10 @@ import { createPortal } from 'react-dom'
 import { canTabTo, inOwnControl } from './focusRule'
 import { Icon, type IconGlyph } from './icons'
 import { Badge } from './identity'
+import type { Placement } from './popoverModel'
+import { useAnchoredPosition } from './useAnchoredPosition'
 
-export type Placement = 'top' | 'bottom' | 'right' | 'bottom-start' | 'bottom-end' | 'top-start' | 'right-start'
-
-const GAP = 6
+export type { Placement } from './popoverModel'
 
 /** `element.matches`, treating a selector the browser can't parse as a match. */
 function safeMatches(element: Element, selector: string) {
@@ -30,54 +29,6 @@ function safeMatches(element: Element, selector: string) {
   } catch {
     return true
   }
-}
-
-function place(anchor: HTMLElement, floating: HTMLElement | null, placement: Placement) {
-  const a = anchor.getBoundingClientRect()
-  const f = floating?.getBoundingClientRect()
-  const width = f?.width ?? 0
-  const height = f?.height ?? 0
-  let top = a.bottom + GAP
-  let left = a.left
-  if (placement === 'top' || placement === 'top-start') top = a.top - height - GAP
-  if (placement === 'right' || placement === 'right-start') {
-    left = a.right + GAP + 4
-    top = placement === 'right' ? a.top + a.height / 2 - height / 2 : a.top
-  }
-  if (placement === 'top' || placement === 'bottom') left = a.left + a.width / 2 - width / 2
-  if (placement === 'bottom-end') left = a.right - width
-  // Flip below an anchor near the top, and above one near the bottom.
-  if ((placement === 'top' || placement === 'top-start') && top < 4) top = a.bottom + GAP
-  if (placement.startsWith('bottom') && top + height > window.innerHeight - 4 && a.top - height - GAP > 4) {
-    top = a.top - height - GAP
-  }
-  left = Math.max(4, Math.min(left, window.innerWidth - width - 4))
-  top = Math.max(4, Math.min(top, window.innerHeight - height - 4))
-  return { top, left }
-}
-
-/** Fixed-position coordinates next to an anchor, kept in the viewport and updated on scroll. */
-function useAnchoredPosition(
-  anchor: HTMLElement | null,
-  floating: RefObject<HTMLElement | null>,
-  open: boolean,
-  placement: Placement,
-) {
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
-  useLayoutEffect(() => {
-    if (!open || !anchor) return undefined
-    const update = () => setPosition(place(anchor, floating.current, placement))
-    // Measure after the floating element has rendered once, so its size is known.
-    const frame = window.requestAnimationFrame(update)
-    window.addEventListener('resize', update)
-    window.addEventListener('scroll', update, true)
-    return () => {
-      window.cancelAnimationFrame(frame)
-      window.removeEventListener('resize', update)
-      window.removeEventListener('scroll', update, true)
-    }
-  }, [anchor, floating, open, placement])
-  return open ? position : null
 }
 
 type TriggerProps = {
@@ -194,7 +145,7 @@ export function Menu({
   const close = useCallback(
     (returnFocus = true) => {
       setOpen(false)
-      if (returnFocus) window.requestAnimationFrame(() => anchor?.focus())
+      if (returnFocus) window.requestAnimationFrame(() => anchor?.focus({ preventScroll: true }))
     },
     [anchor],
   )
@@ -237,7 +188,11 @@ export function Menu({
       event.preventDefault()
       event.stopPropagation()
       close()
-    } else if (event.key === 'Tab') close(false)
+    } else if (event.key === 'Tab') {
+      // Resume the page's tab order at the trigger instead of the end of the portal.
+      anchor?.focus({ preventScroll: true })
+      close(false)
+    }
   }
 
   const triggerElement = cloneElement(trigger, {
@@ -290,7 +245,7 @@ export function Menu({
                       // Focus goes back to the trigger before the action runs, so a
                       // dialog it opens remembers the trigger and returns focus there.
                       setOpen(false)
-                      anchor?.focus()
+                      anchor?.focus({ preventScroll: true })
                       item.onSelect()
                     }}
                     role={checkable ? 'menuitemcheckbox' : 'menuitem'}
@@ -381,7 +336,7 @@ export function Dialog({
       // A picker or another dialog above us owns this key. A single Escape
       // must never dismiss the task along with the editor it opened.
       if (!dialog || event.defaultPrevented || dialog.closest('[inert]')) return
-      if (event.target instanceof Element && event.target.closest('.aw-popover, [role="menu"]')) return
+      if (event.target instanceof Element && event.target.closest('.aw-popover, .aw-k-sheet, [role="menu"]')) return
       if (event.key === 'Escape') {
         if (detail && inOwnControl(event.target)) return
         event.preventDefault()

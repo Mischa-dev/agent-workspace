@@ -212,6 +212,11 @@ there are unsaved edits.
 
 ## Components
 
+Below 1120px, details open over the workspace so the conversation keeps a readable width.
+At 860px and below, navigation also becomes a drawer. A resize can dock an open panel
+without changing its contents or the user's saved width. Menus, pickers, sheets and
+composers follow the visible viewport when the keyboard is open.
+
 The core set, with what each one is for. Their variants and states are all on
 `/design-system`.
 

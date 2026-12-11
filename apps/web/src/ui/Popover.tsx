@@ -1,8 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
 import './pickers.css'
-import { popoverPosition, type PopoverPlacement } from './popoverModel'
+import type { PopoverPlacement } from './popoverModel'
+import { useAnchoredPosition } from './useAnchoredPosition'
 
 const fields = 'input:not([disabled]), textarea:not([disabled]), select:not([disabled])'
 const focusable = `${fields}, button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])`
@@ -40,40 +41,12 @@ export function Popover({
   width?: number
 }) {
   const panel = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
+  const position = useAnchoredPosition(anchor, panel, open, placement)
   const closeRef = useRef(onClose)
   const id = useId()
   useEffect(() => {
     closeRef.current = onClose
   }, [onClose])
-
-  useLayoutEffect(() => {
-    if (!open || !anchor) return undefined
-    const update = () => {
-      const element = panel.current
-      if (!element) return
-      setPosition(
-        popoverPosition(
-          anchor.getBoundingClientRect(),
-          { width: element.offsetWidth, height: element.offsetHeight },
-          placement,
-          { width: window.innerWidth, height: window.innerHeight },
-        ),
-      )
-    }
-    update()
-    const frame = window.requestAnimationFrame(update)
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
-    if (panel.current) observer?.observe(panel.current)
-    window.addEventListener('resize', update)
-    window.addEventListener('scroll', update, true)
-    return () => {
-      window.cancelAnimationFrame(frame)
-      observer?.disconnect()
-      window.removeEventListener('resize', update)
-      window.removeEventListener('scroll', update, true)
-    }
-  }, [anchor, open, placement])
 
   // Focus moves in once per opening, when the panel has its place: until then
   // it's hidden, and a hidden panel can't take focus.

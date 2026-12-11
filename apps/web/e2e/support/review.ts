@@ -83,5 +83,14 @@ export async function seedReview(page: Page, bare: APIRequestContext) {
   if (proposal.outcome !== 'ok' || !(proposal.value as Operations['task_update']['output'])?.proposalId) {
     throw new Error(`The agent did not create a proposal: ${proposal.message ?? proposal.outcome}`)
   }
-  return { address: at(`/messages/${conversationId}`), title }
+  const address = at(`/messages/${conversationId}`)
+  const startThread = async () => {
+    const thread = await op('thread_start', {
+      conversationId,
+      name: 'November ledger handoff and reconciliation across the four regions',
+      text: `One final check of [the import](${href}) before handoff.`,
+    })
+    return `${address}?thread=${encodeURIComponent(thread.id)}`
+  }
+  return { address, startThread, title }
 }

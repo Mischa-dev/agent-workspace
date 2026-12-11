@@ -369,10 +369,21 @@
 
 .aw-composer__formats {
   display: flex;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
   gap: var(--space-half);
   padding: var(--space-1) var(--space-1-5) 0;
   border-bottom: 1px solid var(--content-border);
+}
+
+.aw-composer__formats > * {
+  flex: none;
+}
+
+.aw-composer .aw-uploads {
+  max-height: min(140px, calc(var(--app-height, 100dvh) * 0.18));
+  overflow-y: auto;
 }
 
 .aw-composer.is-dropping,

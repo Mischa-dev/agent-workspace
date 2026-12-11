@@ -12,7 +12,7 @@ export function inOwnControl(target: EventTarget | null) {
 
 /** A dialog or popover is open above the page: it has the keys. */
 export function overlayOpen() {
-  return Boolean(document.querySelector('.aw-dialog-layer, .aw-popover'))
+  return Boolean(document.querySelector('.aw-dialog-layer, .aw-popover, .aw-k-sheet-layer, [role="menu"]'))
 }
 
 /** Exclude responsive controls hidden by an ancestor as well as disabled or hidden controls. */

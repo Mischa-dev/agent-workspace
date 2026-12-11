@@ -9,10 +9,10 @@ import type { Project } from '../projects/types'
 import { useOptionalRealtime } from '../realtime/realtimeContext'
 import { syncThemeColor } from '../theme/themeColor'
 import { Banner, Icon } from '../ui'
-import { canTabTo, overlayOpen } from '../ui/focusRule'
+import { canTabTo, inOwnControl, overlayOpen } from '../ui/focusRule'
 import { loadShellLazy } from './loadShellLazy'
 import { MenuButton } from './MenuButton'
-import { MOBILE_QUERY, ShellHeaderContext, isMobileWidth, useMobileWidth } from './mobileNavigation'
+import { MOBILE_QUERY, ShellHeaderContext, isMobileWidth, useMobileWidth, usePanelOverlay } from './mobileNavigation'
 import { ProjectRail } from './ProjectRail'
 import { ProjectSidebar } from './ProjectSidebar'
 import { useKeyboardViewport } from './useKeyboardViewport'
@@ -125,9 +125,10 @@ export function ShellFrame({
   const navigation = useNavigationDrawer()
   const navOpen = navigation.open
   const setNavOpen = navigation.setOpen
+  const panelOverlay = usePanelOverlay()
   const [contextOpenState, setContextOpen] = useState(false)
   // A panel closed from inside (a thread's close button) closes its drawer too.
-  const contextOpen = contextOpenState && Boolean(context)
+  const contextOpen = panelOverlay && contextOpenState && Boolean(context)
   const shellRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const navTriggerRef = useRef<HTMLElement | null>(null)
@@ -151,12 +152,13 @@ export function ShellFrame({
   // the drawer on narrow screens. Adjusting state while rendering, not in an
   // effect, avoids a second render pass.
   const [shownContextKey, setShownContextKey] = useState<string | undefined>(undefined)
-  if (contextKey !== shownContextKey) {
-    setShownContextKey(contextKey)
-    if (contextKey && isMobileWidth()) {
+  const drawerKey = panelOverlay ? contextKey : undefined
+  if (drawerKey !== shownContextKey) {
+    setShownContextKey(drawerKey)
+    if (drawerKey) {
       if (navOpen) setNavOpen(false)
       setContextOpen(true)
-    }
+    } else setContextOpen(false)
   }
   const realtime = useOptionalRealtime()
   const hasSidebar = Boolean(project) || direct || home
@@ -167,10 +169,10 @@ export function ShellFrame({
   }, [setNavOpen])
 
   const dismiss = useCallback(() => {
-    const trigger = navOpen ? navTriggerRef.current : contextTriggerRef.current
+    const trigger = navOpen ? navTriggerRef.current : null
     if (contextOpen) onContextDismiss?.()
     closeDrawers()
-    window.requestAnimationFrame(() => trigger?.focus())
+    if (trigger) window.requestAnimationFrame(() => trigger.focus({ preventScroll: true }))
   }, [closeDrawers, contextOpen, navOpen, onContextDismiss])
 
   const openNavigation = useCallback(
@@ -186,23 +188,30 @@ export function ShellFrame({
 
   const shellHeader = useMemo(() => ({ openNavigation, navigationOpen: navOpen }), [navOpen, openNavigation])
 
-  // The details panel's trigger lives in the page header; remember what had
-  // focus when it opened (before focus moves into the drawer, below) so
-  // closing the drawer can return there.
+  // A drawer can close from its own bar, the backdrop, Escape or Back. The
+  // main column is already inert at mount, so remember its last focus before that.
   useEffect(() => {
-    if (contextOpen) contextTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    if (!contextOpen) return undefined
+    const trigger = contextTriggerRef.current
+    return () => {
+      window.requestAnimationFrame(() => {
+        if (trigger?.isConnected && document.activeElement === document.body && canTabTo(trigger)) {
+          trigger.focus({ preventScroll: true })
+        }
+      })
+    }
   }, [contextOpen])
 
-  // Widening past the phone layout shows everything in place, so drop the drawers.
+  // Navigation is a column again before there is room to dock details.
   useEffect(() => {
-    if (!anyDrawerOpen || typeof window.matchMedia !== 'function') return undefined
+    if (!navOpen || typeof window.matchMedia !== 'function') return undefined
     const query = window.matchMedia(MOBILE_QUERY)
     const onChange = () => {
-      if (!query.matches) closeDrawers()
+      if (!query.matches) setNavOpen(false)
     }
     query.addEventListener?.('change', onChange)
     return () => query.removeEventListener?.('change', onChange)
-  }, [anyDrawerOpen, closeDrawers])
+  }, [navOpen, setNavOpen])
 
   useEffect(() => {
     const root = document.documentElement
@@ -220,6 +229,8 @@ export function ShellFrame({
       if (event.defaultPrevented || overlayOpen()) return
       if (event.target instanceof Element && event.target.closest('.aw-k-sheet, [role="menu"]')) return
       if (event.key === 'Escape') {
+        if (inOwnControl(event.target)) return
+        event.preventDefault()
         dismiss()
         return
       }
@@ -228,7 +239,7 @@ export function ShellFrame({
       const drawerControls = drawers
         .flatMap((drawer) => Array.from(drawer.querySelectorAll<HTMLElement>(drawerFocusableSelector)))
         .filter(canTabTo)
-      const focusable = closeButtonRef.current ? [...drawerControls, closeButtonRef.current] : drawerControls
+      const focusable = navOpen && closeButtonRef.current ? [...drawerControls, closeButtonRef.current] : drawerControls
       if (!focusable.length) return
 
       const currentIndex = focusable.indexOf(document.activeElement as HTMLElement)
@@ -349,7 +360,7 @@ export function ShellFrame({
             </Suspense>
           </div>
         ) : null}
-        {hasSidebar ? (
+        {hasSidebar && !contextOpen ? (
           <Suspense fallback={null}>
             <ResizeEdge edge="sidebar" />
           </Suspense>
@@ -359,6 +370,9 @@ export function ShellFrame({
           data-region="content"
           id="main-workspace"
           inert={anyDrawerOpen}
+          onFocusCapture={(event) => {
+            if (event.currentTarget.contains(event.target)) contextTriggerRef.current = event.target
+          }}
           ref={mainRef}
           tabIndex={-1}
         >
@@ -399,13 +413,13 @@ export function ShellFrame({
             <PhoneTabs spaceId={project?.id ?? null} />
           </Suspense>
         ) : null}
-        {/* On a phone, back closes an open drawer or details sheet first. */}
-        {phone ? (
+        {/* Back closes an open drawer or details sheet first. */}
+        {panelOverlay ? (
           <Suspense fallback={null}>
-            <BackCloses close={dismiss} open={anyDrawerOpen} />
+            <BackCloses alsoOnDesktop close={dismiss} open={anyDrawerOpen} />
           </Suspense>
         ) : null}
-        {hasSidebar && context ? (
+        {hasSidebar && context && !panelOverlay ? (
           <Suspense fallback={null}>
             <ResizeEdge edge="panel" />
           </Suspense>
@@ -441,6 +455,7 @@ export function ShellFrame({
             className="aw-drawer-backdrop"
             onClick={dismiss}
             ref={closeButtonRef}
+            tabIndex={contextOpen ? -1 : undefined}
             type="button"
           />
         )}
