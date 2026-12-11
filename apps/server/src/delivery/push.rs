@@ -434,6 +434,7 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
         workspaces: connections::reach(&mut transaction, &delivery).await?,
         space: None,
         limits,
+        start_call: delivery.is_call(),
     };
     let subscriptions = connections::subscriptions(&mut transaction, &delivery).await?;
     let batch = read::read_batch(
@@ -610,17 +611,34 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
         && (delivery.state == "removed"
             || delivery.lapsed()
             || !still_stands(&mut transaction, &delivery).await?);
+    // A start call already in the queue may have been selected before its
+    // scope was narrowed. Read the current filters under the connection lock.
+    let call_scope = if delivery.is_call() && !due.is_empty() && !ended {
+        Some((
+            connections::reach(&mut transaction, &delivery).await?,
+            connections::subscriptions(&mut transaction, &delivery).await?,
+        ))
+    } else {
+        None
+    };
     let mut posts = Vec::new();
     let mut items = Vec::new();
     for mut row in due {
+        let reason = Reason::parse(&row.reason).unwrap_or(Reason::Visible);
         if let Some(limits) = &limits {
             row.deliverable = row.deliverable
                 && limits
                     .as_ref()
                     .is_some_and(|limits| read::within_limits(limits, &row.event));
         }
-        row.deliverable = row.deliverable && !ended;
-        let skip = !row.deliverable;
+        let skip = ended
+            || !row.deliverable
+            || call_scope
+                .as_ref()
+                .is_some_and(|(workspaces, subscriptions)| {
+                    !workspaces.contains(&row.event.workspace_id)
+                        || !read::start_call_wants(subscriptions, &row.event, reason)
+                });
         let next = if skip { None } else { Some(CLAIM_SECONDS) };
         sqlx::query(
             r#"
@@ -638,7 +656,6 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
         if skip {
             continue;
         }
-        let reason = Reason::parse(&row.reason).unwrap_or(Reason::Visible);
         items.push((
             row.attempts,
             Delivered {

@@ -335,6 +335,336 @@ async fn a_start_call_sends_its_secret_in_a_header_and_ids_only() {
     world.finish().await;
 }
 
+/// Assigns a task through the same operation a person uses in the workspace.
+async fn assign(world: &Workspace, project: &str, account: Uuid, title: &str) -> String {
+    let (status, made) = owner_op(
+        world,
+        "task_create",
+        json!({
+            "projectId": world.project(project),
+            "title": title,
+            "assignee": account,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    made["value"]["workItemId"]
+        .as_str()
+        .expect("task")
+        .to_owned()
+}
+
+#[tokio::test]
+async fn a_start_call_hears_addressed_events_only_where_it_asked() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("MORE")
+        .agent("rook", "member")
+        .build("start_call_scope")
+        .await
+    else {
+        return;
+    };
+    let rook = world.agents["rook"].actor;
+    let (origin, received) = receiver(StatusCode::OK, None).await;
+    let connection = id_of(&start_call_for(&world, rook).await);
+    let selected_channel = channel(&world, "selected").await;
+    let other_channel = channel(&world, "other").await;
+    let (status, dm) = send(
+        &world.app,
+        world.owner.browser.request(
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": rook }),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{dm}");
+    let dm = dm["conversation"]["id"].as_str().expect("DM");
+    let (status, scoped) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [
+                {
+                    "kinds": ["task.assigned"],
+                    "reasons": ["assigned"],
+                    "workspaceIds": [world.organization],
+                    "spaceIds": [world.project("WORK")],
+                    "includesDms": false,
+                },
+                {
+                    "kinds": ["message.mentioned"],
+                    "reasons": ["mentioned"],
+                    "conversationIds": [selected_channel],
+                },
+                {
+                    "kinds": ["reply.requested"],
+                    "reasons": ["reply_required"],
+                    "conversationIds": [dm],
+                },
+            ],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{scoped}");
+    let state = point_at(&world, connection, &origin).await;
+    let assigned = assign(&world, "WORK", rook, "In scope").await;
+    let other = assign(&world, "MORE", rook, "Outside scope").await;
+    post(&world, &selected_channel, "selected", mention("For ", rook)).await;
+    post(&world, &other_channel, "other", mention("For ", rook)).await;
+    post(&world, dm, "dm", mention("For ", rook)).await;
+    push(&state, &world, connection).await;
+
+    let calls = received.lock().expect("lock").clone();
+    let events = calls
+        .iter()
+        .flat_map(|(_, body)| {
+            let body: Value = serde_json::from_str(body).expect("call JSON");
+            let text: Value =
+                serde_json::from_str(body["text"].as_str().expect("text")).expect("events JSON");
+            text["events"].as_array().expect("events").clone()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 3, "{events:?}");
+    assert!(events.iter().any(|event| {
+        event["type"] == "task.assigned" && event["data"]["thing"]["id"] == assigned
+    }));
+    assert!(
+        !events
+            .iter()
+            .any(|event| event["data"]["thing"]["id"] == other)
+    );
+    assert!(events.iter().any(|event| {
+        event["type"] == "message.mentioned" && event["data"]["conversationId"] == selected_channel
+    }));
+    assert!(events.iter().any(|event| {
+        event["type"] == "reply.requested"
+            && event["reason"] == "reply_required"
+            && event["data"]["conversationId"] == dm
+    }));
+    world.finish().await;
+}
+
+async fn direct_dm(world: &Workspace, account: Uuid) -> String {
+    let (status, dm) = send(
+        &world.app,
+        world.owner.browser.request(
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": account }),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{dm}");
+    dm["conversation"]["id"].as_str().expect("DM").to_owned()
+}
+
+async fn thread(world: &Workspace, conversation: &str) -> String {
+    let (status, made) = send(
+        &world.app,
+        world.owner.browser.request(
+            "POST",
+            &format!("/api/v1/conversations/{conversation}/threads"),
+            Some(&format!("thread-{conversation}")),
+            json!({ "name": "Follow up" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    made["conversation"]["id"]
+        .as_str()
+        .expect("thread")
+        .to_owned()
+}
+
+#[tokio::test]
+async fn a_start_call_can_exclude_dms_groups_and_their_threads() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .agent("rook", "member")
+        .private_group("group", &["lena", "rook"])
+        .build("start_call_without_direct")
+        .await
+    else {
+        return;
+    };
+    let rook = world.agents["rook"].actor;
+    let (origin, received) = receiver(StatusCode::OK, None).await;
+    let connection = id_of(&start_call_for(&world, rook).await);
+    let (status, scoped) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [{
+                "kinds": ["message.mentioned", "reply.requested"],
+                "reasons": ["mentioned", "reply_required"],
+                "includesDms": false,
+            }],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{scoped}");
+    let state = point_at(&world, connection, &origin).await;
+    let dm = direct_dm(&world, rook).await;
+    let group = &world.conversations["group"];
+    let dm_thread = thread(&world, &dm).await;
+    let group_thread = thread(&world, group).await;
+    let channel = channel(&world, "team").await;
+    for (key, conversation) in [
+        ("direct", &dm),
+        ("direct-thread", &dm_thread),
+        ("group", group),
+        ("group-thread", &group_thread),
+        ("channel", &channel),
+    ] {
+        post(&world, conversation, key, mention("Check in ", rook)).await;
+    }
+    push(&state, &world, connection).await;
+
+    let calls = received.lock().expect("lock").clone();
+    let events = calls
+        .iter()
+        .flat_map(|(_, body)| {
+            let body: Value = serde_json::from_str(body).expect("call JSON");
+            let text: Value =
+                serde_json::from_str(body["text"].as_str().expect("text")).expect("events JSON");
+            text["events"].as_array().expect("events").clone()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(
+        events
+            .iter()
+            .all(|event| event["data"]["conversationId"] == channel)
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event["type"] == "message.mentioned")
+    );
+    assert!(
+        events
+            .iter()
+            .any(|event| event["type"] == "reply.requested")
+    );
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn a_start_call_does_not_retry_a_direct_thread_after_dms_are_disabled() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("start_call_retry_without_direct")
+        .await
+    else {
+        return;
+    };
+    let rook = world.agents["rook"].actor;
+    let (origin, received) = receiver(StatusCode::SERVICE_UNAVAILABLE, None).await;
+    let connection = id_of(&start_call_for(&world, rook).await);
+    let state = point_at(&world, connection, &origin).await;
+    let subscription = |includes_dms| {
+        json!({
+            "connectionId": connection,
+            "subscriptions": [{
+                "kinds": ["message.mentioned"],
+                "reasons": ["mentioned"],
+                "includesDms": includes_dms,
+            }],
+        })
+    };
+    let (status, scoped) = owner_op(&world, "connection_update", subscription(true)).await;
+    assert_eq!(status, StatusCode::OK, "{scoped}");
+    let dm = direct_dm(&world, rook).await;
+    let thread = thread(&world, &dm).await;
+    post(&world, &thread, "direct-thread", mention("Check in ", rook)).await;
+    push(&state, &world, connection).await;
+    assert_eq!(received.lock().expect("lock").len(), 1);
+
+    let (status, scoped) = owner_op(&world, "connection_update", subscription(false)).await;
+    assert_eq!(status, StatusCode::OK, "{scoped}");
+    let made_due = sqlx::query(
+        "UPDATE deliveries SET next_attempt_at = now() WHERE connection_id = $1 AND state = 'pending'",
+    )
+    .bind(connection)
+    .execute(world.pool())
+    .await
+    .expect("make retry due");
+    assert_eq!(made_due.rows_affected(), 1);
+    push(&state, &world, connection).await;
+    assert_eq!(received.lock().expect("lock").len(), 1, "no second call");
+    let state_now = sqlx::query_scalar::<_, String>(
+        "SELECT state FROM deliveries WHERE connection_id = $1 AND event_type = 'message.mentioned'",
+    )
+    .bind(connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("direct delivery state");
+    assert_eq!(state_now, "skipped");
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn a_start_call_does_not_retry_an_assignment_outside_its_new_scope() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("MORE")
+        .agent("rook", "member")
+        .build("start_call_retry_scope")
+        .await
+    else {
+        return;
+    };
+    let rook = world.agents["rook"].actor;
+    let (origin, received) = receiver(StatusCode::SERVICE_UNAVAILABLE, None).await;
+    let connection = id_of(&start_call_for(&world, rook).await);
+    let state = point_at(&world, connection, &origin).await;
+    assign(&world, "WORK", rook, "Originally in scope").await;
+    push(&state, &world, connection).await;
+    assert_eq!(received.lock().expect("lock").len(), 1);
+
+    let (status, scoped) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [{
+                "spaceIds": [world.project("MORE")],
+                "kinds": ["task.assigned"],
+                "reasons": ["assigned"],
+            }],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{scoped}");
+    let made_due = sqlx::query(
+        "UPDATE deliveries SET next_attempt_at = now() WHERE connection_id = $1 AND state = 'pending'",
+    )
+    .bind(connection)
+    .execute(world.pool())
+    .await
+    .expect("make retry due");
+    assert_eq!(made_due.rows_affected(), 1);
+    push(&state, &world, connection).await;
+    assert_eq!(received.lock().expect("lock").len(), 1, "no second call");
+    let state_now = sqlx::query_scalar::<_, String>(
+        "SELECT state FROM deliveries WHERE connection_id = $1 AND event_type = 'task.assigned'",
+    )
+    .bind(connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("assignment delivery state");
+    assert_eq!(state_now, "skipped");
+    world.finish().await;
+}
+
 #[tokio::test]
 async fn a_kept_secret_is_never_sent_to_a_new_address() {
     let Some(world) = WorldBuilder::default()

@@ -37,6 +37,8 @@ pub struct Scope {
     /// The delegation limit of an app reading for a person: an event is
     /// heard only where the app may read what it is about.
     pub limits: Option<AgentLimits>,
+    /// Apply start-call filters even when reading the events by cursor.
+    pub start_call: bool,
 }
 
 /// One event for the connection, and why.
@@ -179,7 +181,7 @@ pub async fn read_batch(
     for (index, row) in rows.into_iter().enumerate() {
         let before = batch.next;
         batch.next = row.event.position;
-        if let Some(reason) = accept(&row, subscriptions)
+        if let Some(reason) = accept(&row, subscriptions, scope.start_call)
             && scope
                 .limits
                 .as_ref()
@@ -302,7 +304,7 @@ pub(crate) async fn within_limits_at(
 }
 
 /// Whether any subscription wants the row, and why.
-fn accept(row: &Row, subscriptions: &[Subscription]) -> Option<Reason> {
+fn accept(row: &Row, subscriptions: &[Subscription], start_call: bool) -> Option<Reason> {
     if !row.visible || !row.relevant {
         return None;
     }
@@ -319,14 +321,42 @@ fn accept(row: &Row, subscriptions: &[Subscription]) -> Option<Reason> {
             required: row.required,
         },
     );
-    subscriptions
-        .iter()
-        .any(|subscription| wants(subscription, row, reason))
-        .then_some(reason)
+    let wanted = if start_call {
+        start_call_wants(subscriptions, &row.event, reason)
+    } else {
+        subscriptions_want(subscriptions, &row.event, row.direct, reason)
+    };
+    wanted.then_some(reason)
 }
 
-fn wants(subscription: &Subscription, row: &Row, reason: Reason) -> bool {
-    let event = &row.event;
+/// Uses the same filters when selecting events and when claiming queued calls.
+pub(super) fn start_call_wants(
+    subscriptions: &[Subscription],
+    event: &LoggedEvent,
+    reason: Reason,
+) -> bool {
+    // DMs, groups and their threads all have the direct workspace, even
+    // when an account-addressed event has no conversation audience.
+    subscriptions_want(
+        subscriptions,
+        event,
+        event.workspace_id == crate::spaces::DIRECT,
+        reason,
+    )
+}
+
+fn subscriptions_want(
+    subscriptions: &[Subscription],
+    event: &LoggedEvent,
+    direct: bool,
+    reason: Reason,
+) -> bool {
+    subscriptions
+        .iter()
+        .any(|subscription| wants(subscription, event, direct, reason))
+}
+
+fn wants(subscription: &Subscription, event: &LoggedEvent, direct: bool, reason: Reason) -> bool {
     // A subscription that names its reasons hears nothing for any other,
     // addressed or not: a start call that wakes only for what names the
     // account outright doesn't run for every optional reply in a group.
@@ -342,9 +372,8 @@ fn wants(subscription: &Subscription, row: &Row, reason: Reason) -> bool {
             return false;
         }
     } else if reason.level() == Level::Addressed && !subscription.exact {
-        // What is addressed to the account is always heard, except by a
-        // subscription that names exactly what it wants (an app's event
-        // subscription): that one hears a kind only where it asked for it.
+        // Ordinary subscriptions still hear what is addressed to the
+        // account. An exact subscription only hears what it asked for.
         return true;
     }
     if subscription
@@ -354,7 +383,7 @@ fn wants(subscription: &Subscription, row: &Row, reason: Reason) -> bool {
     {
         return false;
     }
-    if row.direct && !subscription.includes_dms {
+    if direct && !subscription.includes_dms {
         return false;
     }
     if !subscription
