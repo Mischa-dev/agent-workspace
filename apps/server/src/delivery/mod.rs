@@ -131,6 +131,7 @@ pub async fn poll(
                 workspaces: connections::reach(connection, &delivery).await?,
                 space: caller.confined_space,
                 limits: caller.limits.clone(),
+                start_call: delivery.is_call(),
             };
             let subscriptions = connections::subscriptions(connection, &delivery).await?;
             let batch =

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { Button, Dots, Icon, StatusChip, describeError } from '../ui'
+import { Button, Dots, Icon, describeError } from '../ui'
 import { describeReplyRequest, REPLY_ICONS } from './replyStatusModel'
 import type { ReplyRequest } from './types'
 import '../styles/conversation.css'
@@ -44,13 +44,14 @@ export function ReplyStatusList({
   return (
     <ul aria-label="Replies" className="aw-replies">
       {visible.map((request) => (
-        <li className={`aw-reply aw-reply--${request.status}`} key={request.id} role="status">
+        <li className={`aw-reply aw-reply--${request.status}`} key={request.id}>
           {request.status === 'claimed' ? <Dots /> : <Icon className="aw-reply__icon" name={REPLY_ICONS[request.status] ?? 'check'} size={14} />}
-          <span className="aw-reply__text">{describeReplyRequest(request)}</span>
+          <span className="aw-reply__text" role="status">
+            {describeReplyRequest(request)}
+          </span>
           {request.reason && SHOWS_REASON.has(request.status) ? (
             <span className="aw-reply__reason">{request.status === 'cancelled' ? request.reason : `“${request.reason}”`}</span>
           ) : null}
-          {request.required && request.status === 'pending' ? <StatusChip tone="agent">Needs a reply</StatusChip> : null}
           {onStop && CAN_STOP.has(request.status) ? (
             <Button
               aria-label={`Stop ${request.agent.displayName}`}

@@ -818,13 +818,7 @@ async fn write(
             .fetch_one(&mut **tx)
             .await
             .map_err(AppError::from)?;
-            (!has_any).then(|| {
-                vec![Subscription {
-                    reasons: Some(connections::CALL_REASONS.map(str::to_owned).to_vec()),
-                    min_reason: "addressed".to_owned(),
-                    ..Subscription::default_for(delivery.id)
-                }]
-            })
+            (!has_any).then(|| vec![Subscription::start_call_default(delivery.id)])
         }
         None => None,
     };

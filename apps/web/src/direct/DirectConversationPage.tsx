@@ -270,6 +270,7 @@ export function DirectConversationPage() {
     contextKey: openThreadId ?? panel ?? undefined,
     direct: true,
     mainClassName: 'aw-main--conversation',
+    nested: true,
     onContextDismiss: () => {
         if (openThreadId) openThread(null)
         setSide(null)
@@ -297,6 +298,8 @@ export function DirectConversationPage() {
   )
 
   const otherStatus = shownStatus(statuses.data ?? [], other?.id ?? '')
+  // On a phone an open conversation leads with a way back to the list, not the menu.
+  const back = { label: 'Back to messages', to: here('/messages') }
   const header = isGroup ? (
     <ConversationHeader
       actions={
@@ -317,6 +320,7 @@ export function DirectConversationPage() {
           </button>
         </>
       }
+      back={back}
       icon="users"
       menu={[
         ...placement.menu,
@@ -330,6 +334,7 @@ export function DirectConversationPage() {
   ) : (
     <ConversationHeader
       actions={threadsButton}
+      back={back}
       lead={other ? <Avatar kind={otherKind} name={other.displayName} seed={other.id} showPresence size={24} /> : undefined}
       menu={[...placement.menu, ...tools.levelMenu]}
       subtitle={
@@ -355,7 +360,9 @@ export function DirectConversationPage() {
       A group with {listNames(othersNames.length ? ['you', ...othersNames] : ['you'])}. Agents answer when they’re asked or mentioned, and can pass when
       they have nothing to add.
     </ConversationIntro>
-  ) : other ? (
+  ) : other && otherKind !== 'agent' ? (
+    // An agent's DM needs no introduction: the header already names it, and
+    // the line under each message says when it picks a reply up.
     <ConversationIntro
       mark={<Avatar kind={otherKind} name={other.displayName} seed={other.id} size={64} />}
       title={
@@ -365,9 +372,7 @@ export function DirectConversationPage() {
         </>
       }
     >
-      {otherKind === 'agent'
-        ? `Messages here ask ${other.displayName} for a reply. You’ll see when it picks one up, and it can pass if it has nothing to add.`
-        : `This is the beginning of your conversation with ${other.displayName}. Only the two of you can see it.`}
+      {`This is the beginning of your conversation with ${other.displayName}. Only the two of you can see it.`}
     </ConversationIntro>
   ) : null
 

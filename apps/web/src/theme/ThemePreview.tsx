@@ -31,8 +31,8 @@ function todayAt(hours: number, minutes: number) {
 /** A small, real rendering of the shell so the sidebar and rail colors show on this page too. */
 export function ThemePreview({ name, seed }: { name: string; seed: string }) {
   return (
-    <div aria-hidden="true" className="aw-preview">
-      <div className="aw-preview__rail" data-region="rail">
+    <div aria-hidden="true" className="aw-themepreview">
+      <div className="aw-themepreview__rail" data-region="rail">
         <span className="aw-tile aw-tile--utility is-active">
           <span className="aw-tile__indicator" />
           <span className="aw-tile__face">
@@ -52,8 +52,8 @@ export function ThemePreview({ name, seed }: { name: string; seed: string }) {
           </span>
         </span>
       </div>
-      <div className="aw-preview__side" data-region="sidebar">
-        <div className="aw-preview__title">Agent Workspace</div>
+      <div className="aw-themepreview__side" data-region="sidebar">
+        <div className="aw-themepreview__title">Agent Workspace</div>
         <span className="aw-item">
           <span className="aw-item__lead">
             <Icon name="hash" />
@@ -85,20 +85,20 @@ export function ThemePreview({ name, seed }: { name: string; seed: string }) {
           </span>
         </span>
       </div>
-      <div className="aw-preview__main" data-region="content">
-        <div className="aw-preview__msg">
+      <div className="aw-themepreview__main" data-region="content">
+        <div className="aw-themepreview__msg">
           <Avatar name={name} seed={seed} size={28} />
           <div>
             <div className="aw-msg__meta">
               <span className="aw-msg__author">{name}</span>
               <span className="aw-msg__time">{todayAt(10, 24)}</span>
             </div>
-            <p className="aw-preview__text">
+            <p className="aw-themepreview__text">
               <span className="aw-mention">@Muse</span> can you check the new colors? <a href="#preview">Link</a>
             </p>
           </div>
         </div>
-        <div className="aw-preview__msg is-highlighted">
+        <div className="aw-themepreview__msg is-highlighted">
           <Avatar kind="agent" name="Muse" size={28} />
           <div>
             <div className="aw-msg__meta">
@@ -106,12 +106,12 @@ export function ThemePreview({ name, seed }: { name: string; seed: string }) {
               <ActorTag kind="agent" />
               <span className="aw-msg__time">{todayAt(10, 27)}</span>
             </div>
-            <p className="aw-preview__text">
+            <p className="aw-themepreview__text">
               Looks good. <span className="aw-mention is-you">@you</span>, the unread badge reads clearly.
             </p>
           </div>
         </div>
-        <div className="aw-preview__composer">
+        <div className="aw-themepreview__composer">
           <span>Message #design</span>
           <span className="aw-composer__send">
             <Icon name="send" />

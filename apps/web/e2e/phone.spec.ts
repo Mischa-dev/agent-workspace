@@ -78,23 +78,11 @@ test('every bottom-bar destination opens', async ({ page }) => {
     await tab.click()
     await expect(page).toHaveURL((url) => url.pathname === to)
     await expect(page.locator('#main-workspace')).toBeVisible()
-    // A chat (a new message, a DM) gives the bottom of the screen to its box,
-    // with no bar; everywhere else the bar marks where you are. The bar leaves
-    // a moment before the screen is marked as a chat, so the read of the tab
-    // has its own short limit: without one it waits for a tab that has gone
-    // until the whole check runs out.
-    await expect
-      .poll(
-        async () =>
-          (await page.locator('html').getAttribute('data-chrome')) === 'conversation'
-            ? (await bar.isVisible())
-              ? 'chat with a bar'
-              : 'chat'
-            : await tab.getAttribute('aria-current', { timeout: 500 }).catch(() => null),
-        { message: `${name} (${to}) marks where you are` },
-      )
-      .toMatch(/^(chat|page)$/)
-    if (!(await bar.isVisible())) await page.goto(at('/home'))
+    // Every tab opens a screen that keeps the bar and marks where you are,
+    // chats included (AWD-271): only a screen opened from a list, such as one
+    // DM, gives the bar up, and it has a back arrow instead.
+    await expect(bar, `${name} (${to}) keeps the bar`).toBeVisible()
+    await expect(tab, `${name} (${to}) marks where you are`).toHaveAttribute('aria-current', 'page')
   }
 })
 
