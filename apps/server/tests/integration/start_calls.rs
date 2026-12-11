@@ -341,14 +341,14 @@ async fn assign(world: &Workspace, project: &str, account: Uuid, title: &str) ->
         world,
         "task_create",
         json!({
-            "spaceId": world.project(project),
+            "projectId": world.project(project),
             "title": title,
             "assignee": account,
         }),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{made}");
-    made["value"]["taskId"].as_str().expect("task").to_owned()
+    made["value"]["workItemId"].as_str().expect("task").to_owned()
 }
 
 #[tokio::test]
