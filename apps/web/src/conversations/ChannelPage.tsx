@@ -418,6 +418,7 @@ export function ChannelPage() {
         ]}
         subtitle={topic ?? undefined}
         tag={tools.levelMark}
+        taskJumpLabel={tools.taskJumpLabel}
         title={name}
       />
       {placement.dialog}
@@ -477,6 +478,7 @@ export function ChannelPage() {
         onLoadOlder={() => void loadOlder()}
         revision={`${page?.highestSequence ?? 0}:${sender.pending.length}`}
         stickKey={sender.sent}
+        taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
       >
         {olderCursor ? <OlderMessagesButton busy={older.loading} onClick={() => void loadOlder()} /> : null}

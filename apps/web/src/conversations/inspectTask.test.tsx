@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { spaceHref, workspaceHref } from '../app/href'
-import { taskTarget } from './inspectTask'
+import { latestTaskLink, taskTarget } from './inspectTask'
 
 const space = '73000000-0000-4000-8000-000000000001'
 const id = '73000000-0000-4000-8000-000000000002'
@@ -28,6 +28,28 @@ function open(href: string, click: MouseEventInit = {}, props: { target?: string
 }
 
 describe('task links in a conversation', () => {
+  it('jumps only to the most recent resolved task in the requested timeline', () => {
+    render(
+      <>
+        <div role="log">
+          <article className="aw-msg">
+            <a data-linked-kind="task" href={task}>Earlier mention</a>
+            <a data-linked-kind="task" href={task}>Latest preview</a>
+          </article>
+          <article className="aw-msg">
+            <a data-linked-kind="page" href="#page">Page</a>
+            <a href={task}>Link without a visible preview</a>
+          </article>
+        </div>
+        <aside className="aw-msg"><a data-linked-kind="task" href={task}>Thread</a></aside>
+      </>,
+    )
+    const messages = screen.getByRole('log')
+    expect(latestTaskLink(messages)).toBe(screen.getByText('Latest preview'))
+    expect(latestTaskLink(messages.lastElementChild)).toBeNull()
+    expect(latestTaskLink(null)).toBeNull()
+  })
+
   it('follows a normal click on the title or its icon in place, including server and short addresses', () => {
     expect(open(task)).toHaveBeenCalledWith({ kind: 'task', projectId: space, id, path: task })
     const permanent = workspaceHref('workspace-id', `/t/task/${id}`)

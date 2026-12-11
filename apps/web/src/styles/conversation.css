@@ -141,6 +141,26 @@ button.aw-convhead__title[aria-expanded="true"] {
   overflow-anchor: none;
 }
 
+/* Shift+Tab from the composer can reach the most recent task without
+   visiting every action in the history. Keep the skip link local to its log. */
+.aw-timeline-wrap:not(:has(.aw-msg a[data-linked-kind="task"])) > .aw-taskjump {
+  display: none;
+}
+
+.aw-skip-link.aw-taskjump {
+  position: absolute;
+  top: auto;
+  bottom: var(--space-2);
+  max-width: calc(100% - var(--space-4));
+  border: 0;
+  clip-path: inset(50%);
+  transform: none;
+}
+
+.aw-taskjump:focus {
+  clip-path: none;
+}
+
 .aw-latest {
   position: absolute;
   bottom: var(--space-3);
@@ -846,6 +866,7 @@ h2.aw-card__title {
 }
 
 @media (pointer: coarse) {
+  button.aw-convhead__title,
   .aw-latest,
   .aw-mentions .aw-mentions__item {
     min-height: 44px;

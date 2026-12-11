@@ -217,6 +217,14 @@ At 860px and below, navigation also becomes a drawer. A resize can dock an open 
 without changing its contents or the user's saved width. Menus, pickers, sheets and
 composers follow the visible viewport when the keyboard is open.
 
+The conversation title menu can jump to the latest linked task in the loaded
+messages. From the message box, Shift+Tab reaches the same action when there
+is a task preview. Focus lands on the link with the original message in view.
+Enter opens the details. Back or Escape returns to that link, even if another
+message has arrived. End on a message or link returns to the message box.
+Keep task links usable in a new tab and honor the current layout and the
+linked space’s layout.
+
 The core set, with what each one is for. Their variants and states are all on
 `/design-system`.
 

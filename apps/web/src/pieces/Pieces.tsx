@@ -103,7 +103,7 @@ function ThingTitle({ thing, row = false }: { thing: Thing; row?: boolean }) {
   )
   const className = row ? 'aw-piece__title aw-row__link' : 'aw-piece__title'
   return thing.href.startsWith('/') ? (
-    <Link className={className} to={thing.href}>
+    <Link className={className} data-linked-kind={thing.kind} to={thing.href}>
       {title}
     </Link>
   ) : (

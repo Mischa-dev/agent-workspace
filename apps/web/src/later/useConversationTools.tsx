@@ -2,6 +2,7 @@ import { BellOff } from 'lucide-react'
 import { useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
+import partClaims from 'virtual:modules/slots/parts'
 import slashClaims from 'virtual:modules/slots/slash'
 
 import type { ConversationKind, MessageContentV1 } from '../conversations/types'
@@ -31,6 +32,8 @@ const LEVELS: { level: NotificationLevel; label: string }[] = [
   { level: 'mentions', label: 'Only when mentioned' },
   { level: 'nothing', label: 'Nothing' },
 ]
+
+const previewOwner = ownerOf(partClaims, 'talk.task_preview')
 
 /**
  * What a conversation adds to its page for W21: slash commands and Schedule
@@ -235,6 +238,9 @@ export function useConversationTools({
   return {
     composer,
     banner,
+    taskJumpLabel: previewOwner && experience.moduleOn(previewOwner) && experience.shows('talk.task_preview')
+      ? `Jump to latest linked ${experience.word('task')}`
+      : undefined,
     levelMenu,
     levelMark: muted,
   }

@@ -9,6 +9,20 @@ export type TaskTarget = { path: string } & (
   | { kind: 'task'; id: string; projectId: string | null }
 )
 
+/** Only resolved references in this timeline participate. A plain link
+ * whose preview the reader cannot access doesn't offer a jump. */
+export function latestTaskLink(scope: Element | null) {
+  const links = scope?.querySelectorAll<HTMLAnchorElement>('.aw-msg a[data-linked-kind="task"]')
+  return links?.item(links.length - 1) ?? null
+}
+
+export function jumpToTask(scope: Element | null) {
+  const link = latestTaskLink(scope)
+  if (!link) return
+  link.focus({ preventScroll: true })
+  link.scrollIntoView({ block: 'center', inline: 'nearest' })
+}
+
 /** Leave deep links, downloads, new tabs, other workspaces and modified clicks to the original link. */
 export function taskTarget(event: MouseEvent<HTMLElement>, workspace: string, workspaceId?: string): { link: HTMLAnchorElement; target: TaskTarget } | null {
   if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return null

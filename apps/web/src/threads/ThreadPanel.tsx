@@ -244,6 +244,7 @@ export function ThreadPanel({
         onLoadOlder={() => void older.loadOlder()}
         revision={`${timeline?.highestSequence ?? 0}:${sender.pending.length}:${streaming.map(([, text]) => text).join('').length}:${pendingApproval?.id ?? ''}`}
         stickKey={sender.sent}
+        taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
       >
         {thread.timeline.isPending ? <MessageSkeleton label="Loading thread" rows={2} /> : null}

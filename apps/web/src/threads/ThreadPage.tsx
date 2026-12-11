@@ -423,6 +423,7 @@ export function ThreadPage() {
             </Link>
           ) : undefined
         }
+        taskJumpLabel={tools.taskJumpLabel}
         title={threadName}
       />
       {verifiedTimeline ? <PinnedBar canEdit={canMessage} conversationId={threadId} projectId={projectId} /> : null}
@@ -436,6 +437,7 @@ export function ThreadPage() {
         onLoadOlder={() => void older.loadOlder()}
         revision={`${verifiedTimeline?.highestSequence ?? 0}:${sender.pending.length}:${streaming.map(([, text]) => text).join('').length}:${pendingApproval?.id ?? ''}:${runForCard?.state ?? ''}`}
         stickKey={sender.sent}
+        taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
       >
         {olderCursor ? <OlderMessagesButton busy={older.loading} onClick={() => void older.loadOlder()} /> : null}

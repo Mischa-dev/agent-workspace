@@ -326,6 +326,7 @@ export function DirectConversationPage() {
       ]}
       subtitle={othersNames.length ? `With ${listNames(othersNames)}` : undefined}
       tag={tools.levelMark}
+      taskJumpLabel={tools.taskJumpLabel}
       title={title}
     />
   ) : (
@@ -348,6 +349,7 @@ export function DirectConversationPage() {
           {tools.levelMark}
         </>
       }
+      taskJumpLabel={tools.taskJumpLabel}
       title={title}
     />
   )
@@ -390,6 +392,7 @@ export function DirectConversationPage() {
         onLoadOlder={() => void older.loadOlder()}
         revision={`${page?.highestSequence ?? 0}:${sender.pending.length}:${page?.replyRequests.map((request) => request.status).join(',') ?? ''}`}
         stickKey={sender.sent}
+        taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
       >
         {olderCursor ? <OlderMessagesButton busy={older.loading} onClick={() => void older.loadOlder()} /> : null}

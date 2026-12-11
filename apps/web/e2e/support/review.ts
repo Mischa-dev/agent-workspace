@@ -104,5 +104,5 @@ export async function seedReview(page: Page, bare: APIRequestContext) {
     })
     return `${address}?thread=${encodeURIComponent(thread.id)}`
   }
-  return { address, startThread, title }
+  return { address, reply, startThread, title }
 }

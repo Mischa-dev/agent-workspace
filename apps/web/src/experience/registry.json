@@ -311,7 +311,7 @@
       "id": "talk.task_preview",
       "group": "talk",
       "label": "Linked task details",
-      "description": "Open a linked task over the conversation and return to the same message.",
+      "description": "Jump to a linked task, open its details over the conversation and return to the same message.",
       "within": ["area.tasks"],
       "default": true
     },

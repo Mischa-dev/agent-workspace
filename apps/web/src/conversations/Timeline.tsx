@@ -16,7 +16,7 @@ import type { ComposerSubmission } from './composerModel'
 import { ForwardedQuote } from './ForwardedQuote'
 import { ReplyQuote } from './ReplyQuote'
 import { useLongPress } from './useLongPress'
-import { taskTarget, type TaskTarget } from './inspectTask'
+import { jumpToTask, taskTarget, type TaskTarget } from './inspectTask'
 import { useTyping } from '../realtime/realtimeContext'
 import { MessageContent } from './MessageContent'
 import { parseMessageContent } from './messageContentModel'
@@ -69,6 +69,12 @@ function readingPosition(list: HTMLElement) {
   return { row, offset: row.getBoundingClientRect().top - box.top }
 }
 
+function restorePosition(list: HTMLElement, anchor: ReturnType<typeof readingPosition>) {
+  if (!anchor || !list.contains(anchor.row) || !list.clientHeight) return
+  const offset = anchor.row.getBoundingClientRect().top - list.getBoundingClientRect().top
+  if (Math.abs(offset - anchor.offset) >= 1) list.scrollTop += offset - anchor.offset
+}
+
 export function DayDivider({ label }: { label: string }) {
   return (
     <div aria-label={label} className="aw-day" role="separator">
@@ -118,6 +124,7 @@ export function ConversationTimeline({
   onLoadOlder,
   revision,
   stickKey,
+  taskJumpLabel,
   unread = null,
 }: {
   busy?: boolean
@@ -135,6 +142,8 @@ export function ConversationTimeline({
   revision: string | number
   /** Changes when you send: the list goes back to the newest message. */
   stickKey?: string | number
+  /** The current layout can omit the task preview and its jump commands. */
+  taskJumpLabel?: string
   /** Unread when the conversation opened; shows a bar to jump up to the New line while it's out of sight. */
   unread?: UnreadSummary | null
 }) {
@@ -148,7 +157,14 @@ export function ConversationTimeline({
   const [jumpHidden, setJumpHidden] = useState(false)
   const [newlineAbove, setNewlineAbove] = useState(false)
   const [inspection, setInspection] = useState<{ link: HTMLAnchorElement; target: TaskTarget } | null>(null)
-  const closeTask = () => setInspection(null)
+  const closeTask = () => {
+    const list = scroller.current
+    if (list) {
+      restorePosition(list, reading.current)
+      pinned.current = !showLatest && list.scrollHeight - list.scrollTop - list.clientHeight < PINNED_SLACK
+    }
+    setInspection(null)
+  }
   // Where the list stood after the last render, to keep your place when older messages load.
   const last = useRef({ height: 0, top: 0, olderKey })
   const lastTop = useRef(0)
@@ -195,11 +211,7 @@ export function ConversationTimeline({
       if (pinned.current) {
         if (!window.location.hash.startsWith('#message-')) element.scrollTop = element.scrollHeight
       } else {
-        const anchor = reading.current
-        if (anchor && anchor.row.parentElement === element && element.clientHeight) {
-          const offset = anchor.row.getBoundingClientRect().top - element.getBoundingClientRect().top
-          if (Math.abs(offset - anchor.offset) >= 1) element.scrollTop += offset - anchor.offset
-        }
+        restorePosition(element, reading.current)
       }
       last.current = { ...last.current, height: element.scrollHeight, top: element.scrollTop }
     }
@@ -296,12 +308,30 @@ export function ConversationTimeline({
         aria-label={label}
         className="aw-timeline"
         onClickCapture={(event) => {
+          if (!taskJumpLabel) return
           const selected = taskTarget(event, workspace?.slug ?? currentWorkspaceSlug(), workspace?.id)
           if (!selected) return
           event.preventDefault()
+          // Keep the link itself in place through reflow and new messages.
+          // A hit test while the sheet is up would find the sheet instead.
+          const offset = selected.link.getBoundingClientRect().top - event.currentTarget.getBoundingClientRect().top
+          reading.current = { row: selected.link, offset }
+          pinned.current = false
           setInspection(selected)
         }}
+        onKeyDown={(event) => {
+          if (event.key !== 'End' || event.defaultPrevented || event.nativeEvent.isComposing) return
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+          if (!(event.target instanceof Element) || !event.target.matches('.aw-msg, .aw-msg a')) return
+          const scope = event.currentTarget.closest('.aw-threadpanel, main')
+          const box = scope?.querySelector<HTMLTextAreaElement>('[data-composer="conversation"] textarea:enabled')
+          if (!box) return
+          event.preventDefault()
+          event.currentTarget.scrollTop = event.currentTarget.scrollHeight
+          box.focus({ preventScroll: true })
+        }}
         onScroll={(event) => {
+          if (inspection) return
           const element = event.currentTarget
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < PINNED_SLACK
           reading.current = pinned.current ? null : readingPosition(element)
@@ -345,6 +375,11 @@ export function ConversationTimeline({
         >
           <Icon name="arrow-down" size={14} />
           New messages
+        </button>
+      ) : null}
+      {taskJumpLabel ? (
+        <button className="aw-skip-link aw-taskjump" onClick={() => jumpToTask(scroller.current)} type="button">
+          {taskJumpLabel}
         </button>
       ) : null}
     </div>

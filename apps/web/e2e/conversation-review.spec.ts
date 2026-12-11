@@ -33,7 +33,9 @@ for (const phone of [true, false]) {
       await expect(messages.getByText(/No further imports are queued/)).toBeVisible()
       const composer = page.getByRole('combobox', { name: 'Message Finch' })
       const draft = 'I checked both passes.'
-      await composer.fill(draft)
+      if (phone) await composer.tap()
+      await expect(composer).toBeFocused()
+      await page.keyboard.insertText(draft)
       const link = messages.getByRole('link').filter({ hasText: review.title })
       await expect(link).toBeVisible()
       const preview = messages.getByRole('list', { name: 'Linked here' }).filter({ hasText: review.title })
@@ -41,17 +43,23 @@ for (const phone of [true, false]) {
       await expect(messages.getByRole('link', { name: 'the retry change', exact: true })).toHaveCount(1)
       const key = await preview.locator('.aw-piece__key').innerText()
       expect((await preview.innerText()).split(key)).toHaveLength(2)
-      await link.evaluate((node) => node.scrollIntoView({ block: 'center' }))
+      const jumpLabel = 'Jump to latest linked task'
+      if (phone) {
+        await page.getByRole('heading', { level: 1, name: /Finch/ }).getByRole('button').tap()
+        await page.getByRole('menuitem', { name: jumpLabel }).tap()
+      } else {
+        await page.keyboard.press('Shift+Tab')
+        await expect(page.getByRole('button', { name: jumpLabel })).toBeFocused()
+        await page.keyboard.press('Enter')
+      }
+      await expect(link).toBeFocused()
       await expect(link).toBeInViewport()
       if (phone) await expect(page.getByRole('link', { name: 'Back to messages' })).toBeInViewport()
       await look(page, 'dm')
       const before = await link.evaluate((node) => node.getBoundingClientRect().top)
       const address = page.url()
       if (phone) await link.tap()
-      else {
-        await link.focus()
-        await page.keyboard.press('Enter')
-      }
+      else await page.keyboard.press('Enter')
       const detail = page.getByRole('dialog', { name: 'Linked task' })
       await expect(detail.getByText(reason, { exact: true })).toBeInViewport()
       await expect(detail.getByText(evidence, { exact: true })).toBeVisible()
@@ -60,6 +68,16 @@ for (const phone of [true, false]) {
       if (phone) expect((await accept.boundingBox())?.height).toBeGreaterThanOrEqual(44)
       await expect(page).toHaveURL(address)
       await look(page, 'suggestion')
+      // A second client posts while the conversation is inert. Reflow the
+      // messages behind the sheet twice before checking the return point.
+      const update = 'The archive now includes a checksum for every region.'
+      await review.reply(update)
+      await expect(page.locator('.aw-timeline').getByText(update, { exact: true })).toBeAttached()
+      const initial = page.viewportSize()
+      if (!initial) throw new Error('This flow needs a fixed viewport')
+      await page.setViewportSize(phone ? { width: 768, height: 1024 } : { width: 1024, height: 768 })
+      await expect(detail.getByText(reason, { exact: true })).toBeInViewport()
+      await page.setViewportSize(initial)
       const jump = detail.getByRole('button', { name: 'Jump to comment box' })
       const comment = detail.getByRole('combobox', { name: 'Add a comment' })
       await expect(jump).toBeInViewport()
@@ -98,13 +116,16 @@ for (const phone of [true, false]) {
       await expect(link).toBeFocused()
       await expect.poll(() => link.evaluate((node, top) => Math.abs(node.getBoundingClientRect().top - top), before)).toBeLessThan(3)
       await expect(composer).toHaveValue(draft)
+      await expect(page.getByRole('button', { name: 'New messages', exact: true })).toBeInViewport()
       await look(page, 'return')
       if (phone) {
         await composer.tap()
         await shrinkForTyping(page, composer)
         await expect(page.getByRole('link', { name: 'Back to messages' })).toBeInViewport()
       } else {
-        await composer.focus()
+        await page.keyboard.press('End')
+        await expect(composer).toBeFocused()
+        await expect(messages.getByText(update, { exact: true })).toBeInViewport()
       }
       const reply = `${draft} Leave the schedule unchanged until the morning handoff.`
       await page.keyboard.press('End')

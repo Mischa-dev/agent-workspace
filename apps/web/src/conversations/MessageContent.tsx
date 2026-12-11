@@ -96,6 +96,7 @@ export function MessageContent({ actors, content, fallbackPlainText, previews, w
           aria-label={item.title ? `${item.key}: ${item.title}` : item.key}
           className="aw-workref"
           data-archived={Boolean(item.archivedAt)}
+          data-linked-kind="task"
           key={`chip-${index}`}
           title={item.title ?? item.key}
           to={item.href}
