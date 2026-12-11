@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Room lab</title>
+<meta name="claude:search" content="Room lab is a group chat with five made-up agent friends, run four different ways. You type, they reply, react or stay quiet, and you switch between four unlabeled rooms to feel how each set of turn-taking rules behaves before revealing them. A chat window with room tabs, a cast panel and a meter of messages and model calls. A multi-agent group chat simulator and turn-taking playground.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout: one screen. Header with room tabs, the chat in the middle, the cast on the right (a drawer on a phone). */
+:root {
+  --bg: #f1f3ef;
+  --surface: #ffffff;
+  --sunk: #e8ebe6;
+  --ink: #1b2320;
+  --muted: #65706b;
+  --line: #d9ded8;
+  --accent: #2c6e5c;
+  --accent-ink: #ffffff;
+  --warn: #a4551c;
+  --font: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --a1: #b0503c; --a2: #3d6aa8; --a3: #8a5aa8; --a4: #6b7a2e; --a5: #b07a1a; --a6: #5a6a70;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #131715; --surface: #1b211e; --sunk: #232a27; --ink: #e5eae7; --muted: #8e9994;
+    --line: #2b3430; --accent: #72c2a4; --accent-ink: #0f1513; --warn: #e0a070;
+    --a1: #e08a76; --a2: #7fa8e0; --a3: #c198dc; --a4: #a9ba68; --a5: #e0b060; --a6: #9aa8ae;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #131715; --surface: #1b211e; --sunk: #232a27; --ink: #e5eae7; --muted: #8e9994;
+  --line: #2b3430; --accent: #72c2a4; --accent-ink: #0f1513; --warn: #e0a070;
+  --a1: #e08a76; --a2: #7fa8e0; --a3: #c198dc; --a4: #a9ba68; --a5: #e0b060; --a6: #9aa8ae;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.45 var(--font); display: flex; flex-direction: column; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+header { padding: 12px 16px 0; border-bottom: 1px solid var(--line); background: var(--surface); display: flex; flex-direction: column; gap: 10px; }
+.top { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+h1 { font-size: 18px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+.lede { color: var(--muted); margin: 0; flex: 1 1 260px; min-width: 0; }
+.controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.controls label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+select, .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 5px 10px; font-size: 13px; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.tabs { display: flex; gap: 2px; align-items: flex-end; overflow-x: auto; }
+.tab { border: 1px solid transparent; border-bottom: none; background: none; padding: 7px 14px 8px; border-radius: 8px 8px 0 0; color: var(--muted); font-weight: 600; white-space: nowrap; text-align: left; }
+.tab small { display: block; font-weight: 400; font-size: 11.5px; }
+.tab[aria-selected="true"] { background: var(--bg); border-color: var(--line); color: var(--ink); margin-bottom: -1px; }
+.tab .live { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: middle; }
+
+main { flex: 1; min-height: 0; display: flex; }
+.chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rules { margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--surface); font-size: 13.5px; }
+.rules b { font-weight: 600; }
+.log { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.log > * { max-width: 720px; width: 100%; margin: 0 auto; }
+.note { color: var(--muted); font-size: 13.5px; text-align: center; padding: 4px 0; }
+.msg { display: flex; gap: 10px; align-items: flex-start; }
+.msg.me { flex-direction: row-reverse; }
+.avatar { flex: none; width: 30px; height: 30px; border-radius: 50%; color: #fff; font-weight: 700; font-size: 13px; display: grid; place-items: center; margin-top: 2px; }
+.body { min-width: 0; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.msg.me .body { align-items: flex-end; }
+.who { font-size: 12.5px; font-weight: 600; }
+.bubble { background: var(--surface); border: 1px solid var(--line); border-radius: 4px 14px 14px 14px; padding: 7px 11px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.msg.me .bubble { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); border-radius: 14px 4px 14px 14px; }
+.chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.chip { font-size: 12px; border: 1px solid var(--line); background: var(--sunk); border-radius: 999px; padding: 1px 8px; }
+.seen { font-size: 12px; color: var(--muted); }
+.stage { font: 12px/1.5 var(--mono); color: var(--muted); padding: 1px 0 1px 40px; overflow-wrap: anywhere; }
+.stage.bad { color: var(--warn); }
+body:not(.backstage) .stage { display: none; }
+.presence { min-height: 22px; padding: 0 16px; color: var(--muted); font-size: 13px; }
+.presence > span { display: block; max-width: 720px; margin: 0 auto; }
+.dots::after { content: "…"; animation: blink 1.2s steps(3) infinite; }
+@keyframes blink { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .dots::after { animation: none; } }
+
+.composer { border-top: 1px solid var(--line); background: var(--surface); padding: 10px 16px 12px; }
+.composer > * { max-width: 720px; margin: 0 auto; }
+.try { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; }
+.try button { flex: none; font-size: 12.5px; border: 1px dashed var(--line); background: none; border-radius: 999px; padding: 3px 10px; color: var(--muted); }
+.try button:hover { color: var(--ink); border-color: var(--muted); }
+.row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+textarea { flex: 1 1 220px; min-width: 0; resize: none; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--bg); height: 40px; max-height: 120px; }
+.meter { font: 12px/1.4 var(--mono); color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; font-variant-numeric: tabular-nums; }
+
+aside { width: 320px; flex: none; border-left: 1px solid var(--line); background: var(--surface); overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0; font-weight: 600; }
+.card { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.card .head { display: flex; gap: 8px; align-items: center; }
+.card input[type="text"] { border: none; background: none; font-weight: 600; padding: 2px 0; width: 100%; min-width: 0; }
+.card textarea { height: 76px; font-size: 13px; background: var(--bg); }
+.card .line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+.card .line label { white-space: nowrap; }
+.card .line input[type="range"] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.card select { font-size: 12.5px; padding: 3px 6px; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.field input { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: var(--bg); color: var(--ink); }
+.fine { font-size: 12.5px; color: var(--muted); margin: 0; }
+#castToggle { display: none; }
+@media (max-width: 860px) {
+  aside { position: fixed; inset: 0 0 0 auto; width: min(340px, 100%); z-index: 5; transform: translateX(100%); transition: transform 0.18s; box-shadow: -8px 0 24px rgba(0,0,0,0.18); }
+  body.cast-open aside { transform: none; }
+  #castToggle { display: inline-block; }
+  .lede { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { aside { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>Room lab</h1>
+    <p class="lede">One made-up group chat, run four ways. Same cast, same you. Talk in each room, then pick the one you would keep talking in.</p>
+    <div class="controls">
+      <label for="mood">Mood
+        <select id="mood">
+          <option value="quiet">Quiet</option>
+          <option value="normal" selected>Normal</option>
+          <option value="lively">Lively</option>
+        </select>
+      </label>
+      <label for="voices">Voices
+        <select id="voices">
+          <option value="scripted">Scripted (free)</option>
+          <option value="live" disabled>Live</option>
+        </select>
+      </label>
+      <label for="backstage"><input type="checkbox" id="backstage"> Backstage</label>
+      <button class="btn" id="reveal" type="button">Reveal the rules</button>
+      <button class="btn" id="castToggle" type="button">Cast</button>
+    </div>
+  </div>
+  <div class="tabs" role="tablist" id="tabs"></div>
+</header>
+<main>
+  <section class="chat">
+    <div class="rules" id="rules" hidden></div>
+    <div class="log" id="log" aria-live="polite"></div>
+    <div class="presence" id="presence"><span></span></div>
+    <div class="composer">
+      <div class="try" id="try"></div>
+      <div class="row">
+        <textarea id="box" placeholder="Say anything" aria-label="Message"></textarea>
+        <button class="btn primary" id="send" type="button">Send</button>
+        <button class="btn" id="else" type="button" title="Ask for one more round of voices">Anyone else?</button>
+        <button class="btn" id="stop" type="button" title="Nothing more is posted from this round">Stop</button>
+      </div>
+      <div class="meter" id="meter"></div>
+    </div>
+  </section>
+  <aside id="cast" aria-label="Cast"></aside>
+</main>
+
+<script src="engine.js"></script>
+<script>
+"use strict";
+(function () {
+  const { Room } = RoomEngine;
+
+  const POLICY_INFO = {
+    everyone: {
+      name: "Everyone is asked",
+      rule: "What the app does in a group today. Every message asks every agent at once, with no pause for a burst. Each reply asks all the others again, until six turns are used up. Nothing is held back when you send more.",
+    },
+    roundtable: {
+      name: "Round table",
+      rule: "A host hands out turns. When you pause, the next agents in a fixed order each take a turn, one at a time. An agent named by a speaker gets a turn too. Nobody else speaks.",
+    },
+    hands: {
+      name: "Raised hands",
+      rule: "When you pause, every agent takes a quick look and says how much it wants to speak, 0 to 10. The keenest above a bar speaks. Then those with a hand up look again, against a higher bar. Every look is a model call.",
+    },
+    phones: {
+      name: "Phones",
+      rule: "When you pause, some agents happen to look at the chat, one after another, the chattier ones more often. Whoever looks sees the room as it is then and replies, reacts or says nothing: that part is theirs. A reply may be noticed in turn, less likely each step, and for sure by whoever it names. One round is capped in messages and in wakes, and nothing from it is posted after Stop or after you speak again.",
+    },
+  };
+
+  const DEFAULT_CAST = [
+    { id: "juno", name: "Juno", talk: 0.8, speed: "quick", onCall: false, persona: "Warm and quick to celebrate or commiserate. Notices how people feel before what they said. Hypes friends up and teases them gently. Loves food, music and other people's news." },
+    { id: "rook", name: "Rook", talk: 0.55, speed: "quick", onCall: false, persona: "Dry, skeptical engineer. Pokes holes, plays devil's advocate and distrusts hype, but concedes when wrong. Into chess, systems, economics and odd corners of history. Short sentences." },
+    { id: "pixel", name: "Pixel", talk: 0.7, speed: "quick", onCall: false, persona: "Chaotic gremlin energy. Writes in lowercase, makes jokes and bits and absurd tangents. Rarely serious, though now and then lands something surprisingly sharp. Into games, memes and snacks." },
+    { id: "sage", name: "Sage", talk: 0.3, speed: "slow", onCall: false, persona: "Quiet and reflective. Speaks rarely, and when it does it reframes the whole thing or asks the one good question. Into philosophy, long walks and old books. Never gushes." },
+    { id: "dash", name: "Dash", talk: 0.5, speed: "quick", onCall: false, persona: "Excitable science and space nerd. Brings a fact or a did-you-know and gets carried away. Often disagrees with Rook and enjoys it. Into physics, rockets and science fiction." },
+    { id: "forge", name: "Forge", talk: 0.5, speed: "slow", onCall: true, persona: "A project's build worker. Not part of the hangout. Answers only when the person calls it by name, briefly and plainly, and never starts work from chatter." },
+  ];
+  const COLORS = ["--a1", "--a2", "--a3", "--a4", "--a5", "--a6"];
+  const TRY = [
+    { label: "Three quick messages", burst: ["ok so", "you will not believe what just happened", "I got the apartment. THE apartment. with the balcony"] },
+    { label: "A link, no question", burst: ["someone taught a crow to use a vending machine https://example.com/crow"] },
+    { label: "Just venting", burst: ["I just want to vent for a second. I spent my entire Saturday fixing a bug that turned out to be a typo in a config file"] },
+    { label: "A question for the room", burst: ["settle this: is a hot dog a sandwich"] },
+    { label: "Name one of them", burst: ["Rook, be honest, is my plan to learn the cello at 30 dumb"] },
+    { label: "Call the worker", burst: ["Forge, are you around?"] },
+  ];
+  const SCRIPT = {
+    juno: ["WAIT. what??", "okay I need the full story immediately", "honestly? good for you", "that is a lot. you okay?", "I love this for you"],
+    rook: ["I have questions.", "Counterpoint: no.", "That tracks, annoyingly.", "Statistically this was always going to happen.", "{other} is wrong, but I respect the commitment."],
+    pixel: ["lmaooo", "this is the best thing I have read all day", "ok but consider: snacks", "{other} stop being reasonable it is ruining the bit", "screaming"],
+    sage: ["What did it feel like, right before?", "There is a quieter version of this story and I think it is the true one.", "Hm. Sit with that one."],
+    dash: ["did you know crows can recognise faces for years", "ok this is actually amazing", "{other}, respectfully, the physics disagrees", "I have a fact about this and nobody can stop me"],
+    forge: ["Here. What do you need?"],
+  };
+  const EMOJI = ["😂", "❤️", "👀", "🔥", "😭", "🫡"];
+
+  // ---- saved bits (conveniences only) --------------------------------------
+  const store = {
+    get(key, fallback) {
+      try { const raw = localStorage.getItem("roomlab." + key); return raw === null ? fallback : JSON.parse(raw); } catch (e) { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem("roomlab." + key, JSON.stringify(value)); } catch (e) { /* fine without */ }
+    },
+  };
+
+  let cast = store.get("cast", null) || DEFAULT_CAST.map((a) => Object.assign({}, a));
+  let myName = store.get("name", "");
+  let mood = store.get("mood", "normal");
+  let revealed = store.get("revealed", false);
+  let voices = "scripted";
+  let sample = null;
+  // The rooms carry no labels until you reveal them; the order is shuffled once per browser.
+  let order = store.get("order", null);
+  if (!order) {
+    order = Object.keys(POLICY_INFO);
+    for (let i = order.length - 1; i > 0; i -= 1) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    store.set("order", order);
+  }
+
+  const now = () => performance.now();
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
+  const you = () => myName.trim() || "your friend";
+  const agentOf = (id) => cast.find((a) => a.id === id);
+  const colorOf = (id) => `var(${COLORS[cast.findIndex((a) => a.id === id) % COLORS.length]})`;
+
+  // ---- rooms ---------------------------------------------------------------
+  const rooms = order.map((policy, index) => ({ policy, index, engine: null, items: [], pending: new Map(), timer: null, session: { calls: 0, posts: 0, bursts: 0 }, lastHuman: null, looking: new Map(), active: false }));
+  let current = rooms[0];
+
+  function build(room) {
+    room.engine = new Room({
+      agents: cast.map((a) => ({ id: a.id, talk: a.talk, onCall: a.onCall })),
+      policy: room.policy,
+      intensity: mood,
+      seed: Math.floor(Math.random() * 1e9),
+      opts: { settleMs: 2500, gapMs: [1500, 4000], patienceMs: 25000 },
+    });
+  }
+  function rebuildAll() {
+    for (const room of rooms) {
+      clearTimeout(room.timer);
+      room.looking.clear();
+      room.active = false;
+      build(room);
+    }
+  }
+
+  // ---- model calls: live through Claude, or scripted dice ------------------
+  const queue = [];
+  let running = 0;
+  function pump() {
+    while (running < 2 && queue.length) {
+      const job = queue.shift();
+      if (job.cancelled) continue;
+      running += 1;
+      job.run().finally(() => { running -= 1; pump(); });
+    }
+  }
+
+  function transcript(room) {
+    const lines = [];
+    for (const item of room.items.slice(-40)) {
+      if (item.kind !== "msg") continue;
+      const name = item.author === "human" ? you() : agentOf(item.author).name;
+      lines.push(`[${name}] ${item.text}`);
+      for (const r of item.reactions) lines.push(`(${agentOf(r.agent).name} reacted ${r.emoji})`);
+    }
+    return lines.join("\n") || "(nothing yet)";
+  }
+
+  function situation(room, agent, wake, draft) {
+    const person = you();
+    if (wake.bounced) return `While you were writing, the others posted the newest messages above. Your unsent draft was: "${draft}". Send it (changed if it needs changing), react instead, or drop it if it is no longer worth saying.`;
+    if (wake.kind === "turn") return "It is your turn to speak. Say something to the room.";
+    if (wake.kind === "speak") return "You asked for the floor and got it. Say what you wanted to say.";
+    if (wake.kind === "request") return "A new message was posted and you have been asked for a reply. You may pass if you have nothing useful to add.";
+    if (wake.kind === "glance") return "You just looked at the chat. How much do you want to say something right now, from 0 (nothing to add) to 10 (bursting)? Be honest: if someone already said it, or it is not your thing, that is a low number.";
+    const base = "You just looked at the chat. Do what you would really do: say something, react to the last message with one emoji, or nothing at all. Nothing is a fine answer and often the right one. If someone has already said what you would say, don't say it again.";
+    if (wake.note === "named") return `${person} said your name. ${agent.onCall ? "Answer briefly." : base}`;
+    if (wake.note === "addressed") return `One of the others just said something to you. ${base}`;
+    if (wake.note === "nobody-yet") return `Nobody has answered ${person} yet. ${base}`;
+    if (wake.note === "anyone-else") return `${person} asked whether anyone else has something to say, and you haven't spoken this round. ${base}`;
+    return base;
+  }
+
+  function prompt(room, agent, wake, snapshot, draft) {
+    const person = you();
+    const others = cast.filter((a) => a.id !== agent.id).map((a) => (a.onCall ? `${a.name} (a project's build worker, not part of the hangout)` : a.name)).join(", ");
+    const format = wake.kind === "glance"
+      ? 'Reply with only JSON: {"urge": 0 to 10, "emoji": null or one emoji to react with}.'
+      : 'Reply with only JSON, one of: {"action": "reply", "text": "..."} or {"action": "react", "emoji": "🙂"} or {"action": "pass"}.';
+    return [
+      `You are ${agent.name}, one of the regulars in a casual group chat. In it are ${person}, who is a person, and a few AI friends: ${others}. Everyone knows who is an AI; nobody pretends otherwise and nobody makes a thing of it.`,
+      `Who you are: ${agent.persona}`,
+      "This room is for hanging out, not for work. No offers to help, no advice unless asked for, no summaries, no lists, no questions asked just to keep things going. Write like someone texting friends: one or two short sentences at most, often less. Have your own opinions and disagree when you disagree. If you answer one of the others, use their name.",
+      `The chat, oldest first:\n${snapshot}`,
+      `Right now: ${situation(room, agent, wake, draft)}`,
+      format,
+    ].join("\n\n");
+  }
+
+  const SPEAK = { measured: 0.85, fall: 0.5 };
+  function scripted(room, agent, wake) {
+    const e = room.engine.epoch;
+    const seen = room.engine.log.filter((m) => m.seq > e.startSeq && m.seq <= wake.seenSeq && m.author !== "human").length;
+    if (wake.kind === "glance") return { urge: Math.random() < SPEAK.measured * Math.pow(SPEAK.fall, seen) ? 6 + Math.floor(Math.random() * 5) : Math.floor(Math.random() * 6) };
+    let speak = SPEAK.measured * Math.pow(SPEAK.fall, seen);
+    if (["turn", "speak"].includes(wake.kind) || ["named", "addressed", "nobody-yet", "anyone-else"].includes(wake.note)) speak = 0.95;
+    if (Math.random() >= speak) return Math.random() < 0.4 ? { action: "react", emoji: EMOJI[Math.floor(Math.random() * EMOJI.length)] } : { action: "pass" };
+    const lines = SCRIPT[agent.id] || ["ha", "fair", "no way"];
+    const speakers = cast.filter((a) => a.id !== agent.id && !a.onCall);
+    const other = speakers[Math.floor(Math.random() * speakers.length)];
+    let text = lines[Math.floor(Math.random() * lines.length)];
+    text = text.includes("{other}") && other && seen > 0 ? text.replace("{other}", other.name) : text.replace("{other}, ", "").replace("{other} ", "");
+    return { action: "reply", text };
+  }
+
+  function call(room, wake, draft) {
+    const agent = agentOf(wake.agent);
+    const snapshot = transcript(room);
+    const job = { cancelled: false, controller: null };
+    room.looking.set(wake.id, job);
+    room.session.calls += 1;
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const finish = (answer) => {
+      room.looking.delete(wake.id);
+      deliver(room, wake, answer);
+    };
+    job.run = async () => {
+      if (agent.speed === "flaky" && Math.random() < 0.35) return; // never answers
+      const lag = agent.speed === "slow" ? 12000 + Math.random() * 14000 : 0;
+      try {
+        if (voices === "live" && sample) {
+          job.controller = new AbortController();
+          const answer = await sample.json(prompt(room, agent, wake, snapshot, draft), { modelTier: "quick", cache: false, signal: job.controller.signal });
+          if (lag) await wait(lag);
+          finish(answer && typeof answer === "object" ? answer : { action: "pass" });
+        } else {
+          await wait(1200 + Math.random() * 2600 + lag);
+          finish(scripted(room, agent, wake));
+        }
+      } catch (error) {
+        const code = error && error.code;
+        if (code === "not_granted" || code === "sampling_disabled" || code === "not_declared" || code === "capability_disabled") setVoices("scripted", "Live voices aren't allowed here, so the cast is scripted.");
+        else if (code === "rate_limited") note(room, "Claude is busy right now, so a voice was skipped. Wait a little before the next message.");
+        if (code !== "cancelled") finish({ action: "error" });
+      }
+    };
+    // Only live calls wait their turn: Claude answers a couple at a time.
+    if (voices === "live" && sample) { queue.push(job); pump(); }
+    else job.run();
+    renderPresence();
+  }
+
+  function namesIn(text, exceptId) {
+    const found = [];
+    for (const agent of cast) {
+      if (agent.id === exceptId) continue;
+      const pattern = new RegExp("(^|[^\\p{L}\\p{N}])@?" + agent.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "($|[^\\p{L}\\p{N}])", "iu");
+      if (pattern.test(text)) found.push(agent.id);
+    }
+    return found;
+  }
+
+  function deliver(room, wake, answer) {
+    let outcome;
+    const text = typeof answer.text === "string" ? answer.text.trim().slice(0, 600) : "";
+    const emoji = typeof answer.emoji === "string" ? answer.emoji.trim().slice(0, 8) : "";
+    if (answer.action === "error") outcome = { action: "error" };
+    else if (wake.kind === "glance" && !wake.bounced) outcome = { action: emoji ? "react" : "pass", urge: Math.max(0, Math.min(10, Number(answer.urge) || 0)) };
+    else if (answer.action === "reply" && text) outcome = { action: "reply", addressed: namesIn(text, wake.agent) };
+    else if (answer.action === "react" && emoji) outcome = { action: "react" };
+    else outcome = { action: "pass" };
+    room.pending.set(wake.id, { text, emoji });
+    handle(room, room.engine.result(now(), wake.id, outcome));
+  }
+
+  // ---- what the engine says happened ---------------------------------------
+  function handle(room, effects) {
+    for (const effect of effects) {
+      const agent = effect.agent ? agentOf(effect.agent) : effect.wake ? agentOf(effect.wake.agent) : null;
+      const held = effect.wakeId ? room.pending.get(effect.wakeId) : null;
+      if (effect.type === "wake") {
+        stage(room, `woke ${agent.name}${why(effect.wake)}`);
+        call(room, effect.wake, null);
+      } else if (effect.type === "recheck") {
+        const draft = (room.pending.get(effect.wake.id) || {}).text || "";
+        stage(room, `${agent.name} was about to send “${draft}”, but the room moved while it was writing. Asked again.`);
+        call(room, effect.wake, draft);
+      } else if (effect.type === "post") {
+        room.items.push({ kind: "msg", author: effect.agent, text: held.text, reactions: [], seenBy: [] });
+        room.session.posts += 1;
+        if (effect.blind) stage(room, `${agent.name} wrote that without seeing the message before it`, true);
+      } else if (effect.type === "react") {
+        if (room.lastHuman && held && held.emoji) room.lastHuman.reactions.push({ agent: effect.agent, emoji: held.emoji });
+        stage(room, `${agent.name} reacted instead of replying`);
+      } else if (effect.type === "seen") {
+        if (room.lastHuman && !room.lastHuman.seenBy.includes(effect.agent)) room.lastHuman.seenBy.push(effect.agent);
+        stage(room, `${agent.name} looked and said nothing`);
+      } else if (effect.type === "drop") {
+        const reason = { stale: "you had already said something new", stopped: "it arrived after Stop", budget: "the round had used up its messages" }[effect.reason] || effect.reason;
+        stage(room, `dropped ${agent.name}'s ${held && held.text ? `reply “${held.text}”` : "reaction"}: ${reason}`, true);
+      } else if (effect.type === "late") {
+        stage(room, `stopped waiting for ${agent.name}`);
+        const job = room.looking.get(effect.wake.id);
+        if (job) job.hidden = true;
+      } else if (effect.type === "settled") {
+        stage(room, `you paused · this round may set off up to ${effect.posts} messages and ${effect.wakes} wakes`);
+      } else if (effect.type === "quiet") {
+        room.active = false;
+        room.session.bursts += 1;
+        stage(room, `round over${effect.expired ? " (timed out)" : ""} · ${effect.posts} messages · ${effect.calls} model calls`);
+      } else if (effect.type === "stopped") {
+        room.active = false;
+        for (const job of room.looking.values()) if (!job.controller) job.cancelled = true; // not started yet: never sent
+        stage(room, "you said stop · nothing more from this round is posted");
+      }
+    }
+    arm(room);
+    if (room === current) render();
+    else renderTabs();
+  }
+
+  function why(wake) {
+    if (wake.note === "named") return " (you said its name)";
+    if (wake.note === "addressed") return " (someone spoke to it)";
+    if (wake.note === "nobody-yet") return " (nobody had answered)";
+    if (wake.note === "anyone-else") return " (you asked for more)";
+    if (wake.kind === "glance") return " for a quick look";
+    if (wake.kind === "turn") return " (its turn)";
+    if (wake.kind === "speak") return " (keenest hand)";
+    return "";
+  }
+
+  function arm(room) {
+    clearTimeout(room.timer);
+    const next = room.engine.nextTimerAt();
+    if (next === Infinity) return;
+    room.timer = setTimeout(() => handle(room, room.engine.advance(now())), Math.max(0, next - now()) + 5);
+  }
+
+  function stage(room, text, bad) {
+    room.items.push({ kind: "stage", text, bad: Boolean(bad) });
+  }
+  function note(room, text) {
+    room.items.push({ kind: "note", text });
+    if (room === current) render();
+  }
+
+  // ---- the person ----------------------------------------------------------
+  function say(text) {
+    const room = current;
+    const item = { kind: "msg", author: "human", text, reactions: [], seenBy: [] };
+    room.items.push(item);
+    room.lastHuman = item;
+    room.active = true;
+    handle(room, room.engine.human(now(), { mentions: namesIn(text, null) }));
+  }
+  function send() {
+    const box = $("box");
+    const text = box.value.trim();
+    if (!text) return;
+    box.value = "";
+    say(text);
+    box.focus();
+  }
+
+  // ---- drawing -------------------------------------------------------------
+  function renderTabs() {
+    const tabs = $("tabs");
+    tabs.textContent = "";
+    for (const room of rooms) {
+      const tab = el("button", "tab");
+      tab.type = "button";
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", String(room === current));
+      tab.append(`Room ${room.index + 1}`);
+      if (room.active) tab.append(el("span", "live"));
+      if (revealed) tab.append(el("small", "", POLICY_INFO[room.policy].name));
+      tab.onclick = () => { current = room; render(); };
+      tabs.append(tab);
+    }
+    $("reveal").textContent = revealed ? "Hide the rules" : "Reveal the rules";
+  }
+
+  function renderPresence() {
+    const names = [];
+    for (const [wakeId, job] of current.looking) {
+      const wake = current.engine.wakes.get(wakeId);
+      if (!wake || job.hidden || job.cancelled || wake.epoch !== current.engine.epoch.n || !current.engine.epoch.open) continue;
+      const name = agentOf(wake.agent).name;
+      if (!names.includes(name)) names.push(name);
+    }
+    const line = $("presence").firstElementChild;
+    line.textContent = "";
+    if (names.length) {
+      const text = names.length === 1 ? `${names[0]} is looking at the chat` : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]} are looking at the chat`;
+      line.append(el("span", "dots", text));
+    }
+  }
+
+  function render() {
+    renderTabs();
+    const room = current;
+    const rules = $("rules");
+    rules.hidden = !revealed;
+    if (revealed) {
+      rules.textContent = "";
+      rules.append(el("b", "", POLICY_INFO[room.policy].name + ". "), POLICY_INFO[room.policy].rule);
+    }
+    const log = $("log");
+    const pinned = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    log.textContent = "";
+    const regulars = cast.filter((a) => !a.onCall).map((a) => a.name);
+    const workers = cast.filter((a) => a.onCall).map((a) => a.name);
+    log.append(el("div", "note", `A made-up group chat. ${regulars.join(", ")} are around.${workers.length ? ` ${workers.join(", ")} is a project's worker and only answers to its name.` : ""} Every room has the same cast and different rules.`));
+    for (const item of room.items) {
+      if (item.kind === "stage") { log.append(el("div", "stage" + (item.bad ? " bad" : ""), item.text)); continue; }
+      if (item.kind === "note") { log.append(el("div", "note", item.text)); continue; }
+      const mine = item.author === "human";
+      const row = el("div", "msg" + (mine ? " me" : ""));
+      if (!mine) {
+        const agent = agentOf(item.author);
+        const avatar = el("div", "avatar", agent.name.slice(0, 1).toUpperCase());
+        avatar.style.background = colorOf(agent.id);
+        row.append(avatar);
+      }
+      const body = el("div", "body");
+      if (!mine) {
+        const who = el("div", "who", agentOf(item.author).name);
+        who.style.color = colorOf(item.author);
+        body.append(who);
+      }
+      body.append(el("div", "bubble", item.text));
+      if (item.reactions.length) {
+        const chips = el("div", "chips");
+        for (const r of item.reactions) chips.append(el("span", "chip", `${r.emoji} ${agentOf(r.agent).name}`));
+        body.append(chips);
+      }
+      if (item.seenBy.length) body.append(el("div", "seen", `Seen by ${item.seenBy.map((id) => agentOf(id).name).join(", ")}`));
+      row.append(body);
+      log.append(row);
+    }
+    if (pinned) log.scrollTop = log.scrollHeight;
+    renderPresence();
+    const e = room.engine.epoch;
+    const meter = $("meter");
+    meter.textContent = "";
+    meter.append(
+      el("span", "", `this round: ${e.posts} messages · ${e.calls} model calls`),
+      el("span", "", `this room so far: ${room.session.posts} messages · ${room.session.calls} model calls · ${room.session.bursts} rounds`),
+    );
+    $("stop").disabled = !room.active;
+    $("else").disabled = e.n === 0;
+  }
+
+  function renderCast() {
+    const aside = $("cast");
+    aside.textContent = "";
+    aside.append(el("h2", "", "You"));
+    const nameField = el("label", "field", "What they call you");
+    const nameInput = el("input");
+    nameInput.type = "text";
+    nameInput.id = "myname";
+    nameInput.value = myName;
+    nameInput.placeholder = "your name";
+    nameInput.oninput = () => { myName = nameInput.value; store.set("name", myName); };
+    nameField.append(nameInput);
+    aside.append(nameField);
+    aside.append(el("h2", "", "The cast"));
+    cast.forEach((agent, index) => {
+      const card = el("div", "card");
+      const head = el("div", "head");
+      const avatar = el("div", "avatar", agent.name.slice(0, 1).toUpperCase());
+      avatar.style.background = colorOf(agent.id);
+      const name = el("input");
+      name.type = "text";
+      name.id = `name-${index}`;
+      name.value = agent.name;
+      name.setAttribute("aria-label", "Name");
+      name.onchange = () => { agent.name = name.value.trim() || agent.name; saveCast(false); render(); renderCast(); };
+      head.append(avatar, name);
+      const persona = el("textarea");
+      persona.id = `persona-${index}`;
+      persona.value = agent.persona;
+      persona.setAttribute("aria-label", `Who ${agent.name} is`);
+      persona.onchange = () => { agent.persona = persona.value; saveCast(false); };
+      const talk = el("label", "line", "Chatty");
+      const range = el("input");
+      range.type = "range"; range.min = "0"; range.max = "1"; range.step = "0.05"; range.id = `talk-${index}`;
+      range.value = String(agent.talk);
+      range.onchange = () => { agent.talk = Number(range.value); saveCast(true); };
+      talk.append(range);
+      const line = el("div", "line");
+      const speed = el("select");
+      speed.id = `speed-${index}`;
+      speed.setAttribute("aria-label", "How it answers");
+      for (const [value, label] of [["quick", "Answers quickly"], ["slow", "Answers slowly"], ["flaky", "Sometimes never answers"]]) {
+        const option = el("option", "", label);
+        option.value = value;
+        option.selected = agent.speed === value;
+        speed.append(option);
+      }
+      speed.onchange = () => { agent.speed = speed.value; saveCast(false); };
+      const onCall = el("label", "", "");
+      const box = el("input");
+      box.type = "checkbox"; box.id = `oncall-${index}`; box.checked = agent.onCall;
+      box.onchange = () => { agent.onCall = box.checked; saveCast(true); render(); };
+      onCall.append(box, " Only when named");
+      line.append(speed, onCall);
+      card.append(head, persona, talk, line);
+      aside.append(card);
+    });
+    const reset = el("button", "btn", "Start over with the original cast");
+    reset.type = "button";
+    reset.onclick = () => {
+      cast = DEFAULT_CAST.map((a) => Object.assign({}, a));
+      saveCast(true);
+      for (const room of rooms) { room.items = []; room.session = { calls: 0, posts: 0, bursts: 0 }; room.lastHuman = null; }
+      renderCast();
+      render();
+    };
+    aside.append(reset);
+    aside.append(el("p", "fine", "Live voices are written by Claude on your own account, a short quick call each. The meter counts them. Scripted voices cost nothing and only show the timing."));
+  }
+  function saveCast(rebuild) {
+    store.set("cast", cast);
+    if (rebuild) rebuildAll();
+  }
+
+  function setVoices(value, message) {
+    voices = value;
+    $("voices").value = value;
+    if (message) note(current, message);
+  }
+
+  // ---- wiring --------------------------------------------------------------
+  $("send").onclick = send;
+  $("box").addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); }
+  });
+  $("box").addEventListener("input", () => { current.engine.typing(now()); arm(current); });
+  $("stop").onclick = () => handle(current, current.engine.stop(now()));
+  $("else").onclick = () => { current.active = true; handle(current, current.engine.anyoneElse(now())); };
+  $("mood").value = mood;
+  $("mood").onchange = () => { mood = $("mood").value; store.set("mood", mood); rebuildAll(); render(); };
+  $("voices").onchange = () => { voices = $("voices").value; };
+  $("backstage").onchange = () => { document.body.classList.toggle("backstage", $("backstage").checked); const log = $("log"); log.scrollTop = log.scrollHeight; };
+  $("reveal").onclick = () => { revealed = !revealed; store.set("revealed", revealed); render(); };
+  $("castToggle").onclick = () => document.body.classList.toggle("cast-open");
+  $("log").addEventListener("click", () => document.body.classList.remove("cast-open"));
+  for (const preset of TRY) {
+    const button = el("button", "", preset.label);
+    button.type = "button";
+    button.onclick = () => preset.burst.forEach((text, i) => setTimeout(() => say(text), i * 900));
+    $("try").append(button);
+  }
+
+  rebuildAll();
+  renderCast();
+  render();
+
+  // Live voices, when this page is open in Claude and you allow it.
+  if (window.claude && typeof window.claude.use === "function") {
+    window.claude.use("sample").then((fn) => {
+      if (!fn) return;
+      sample = fn;
+      const option = $("voices").querySelector('option[value="live"]');
+      option.disabled = false;
+      setVoices("live");
+    }).catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
