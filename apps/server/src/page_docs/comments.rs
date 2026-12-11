@@ -377,6 +377,7 @@ async fn thread_of(
 ) -> Result<Option<(Uuid, Uuid)>, AppError> {
     Ok(sqlx::query_as::<_, (Uuid, Uuid)>(
         r#"
+        -- not null: project_id: a page's comment threads are in the page's space
         -- visibility: a thread under a page's comments; the caller checked the page
         SELECT thread.id, thread.project_id
         FROM conversations comments
@@ -505,7 +506,8 @@ pub(crate) async fn create(
         set_resolved(&mut transaction, actor_id, thread_id, false).await?;
     }
     let project_id = sqlx::query_scalar::<_, Uuid>(
-        "-- visibility: the thread just posted to\nSELECT project_id FROM conversations WHERE id = $1",
+        "-- not null: project_id: a page's comment threads are in the page's space\n \
+        -- visibility: the thread just posted to\nSELECT project_id FROM conversations WHERE id = $1",
     )
     .bind(thread_id)
     .fetch_one(&mut *transaction)

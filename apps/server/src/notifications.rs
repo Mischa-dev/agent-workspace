@@ -1302,6 +1302,7 @@ async fn thing_comments(
     let Some((project_id, conversation_id, comments_id, author, subject_kind, subject_id, href)) =
         sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, String, Uuid, Option<String>)>(
             r#"
+            -- not null: project_id: comments on a thing are in the thing's space
             -- visibility: a worker reading the message it was told of; recipients are
             -- filtered by conversation_visible_to below
             SELECT message.project_id, message.conversation_id,

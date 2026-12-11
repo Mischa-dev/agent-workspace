@@ -295,6 +295,7 @@ async fn attribute_window_usage_here(pool: &PgPool) -> Result<u64, AppError> {
     let mut transaction = crate::db::scoped_tx(pool).await?;
     let reports = sqlx::query_as::<_, WindowReport>(
         r#"
+        -- not null: window_start: a report with no run has its window (usage_reports_check)
         SELECT id, workspace_id, account_id, host_id, model, window_start, window_end,
                input_tokens, output_tokens, cached_input_tokens, reported_cost, reported_currency
         FROM usage_reports report

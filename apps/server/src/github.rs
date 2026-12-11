@@ -1684,6 +1684,7 @@ pub(crate) async fn queue_publish_in(
 
     if let Some(existing) = sqlx::query_as::<_, PublishJobView>(
         r#"
+        -- not null: agent_run_id: a workspace_publish job names its run (github_jobs_workspace_publish_shape_check)
         SELECT id AS job_id, agent_run_id, repository_workspace_id,
                intended_commit, state, failure_category
         FROM github_jobs
@@ -1960,6 +1961,7 @@ pub(crate) async fn queue_refresh_in(
     .ok_or(AppError::NotFound("github_pull_request"))?;
     if let Some(existing) = sqlx::query_as::<_, PullRequestRefreshView>(
         r#"
+        -- not null: pull_request_id: only jobs for this pull request are read
         SELECT id AS job_id, github_pull_request_id AS pull_request_id,
                state, failure_category
         FROM github_jobs

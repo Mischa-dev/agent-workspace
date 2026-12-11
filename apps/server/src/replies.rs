@@ -1523,7 +1523,9 @@ async fn mark_unresponsive_here(pool: &PgPool) -> Result<(), AppError> {
             LIMIT 200
             FOR UPDATE SKIP LOCKED
         )
-        RETURNING project_id, conversation_id, message_id, agent_actor_id
+        -- A DM or group is in no space: its scope is the direct one.
+        RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, message_id,
+                  agent_actor_id
         "#,
     )
     .fetch_all(&mut *transaction)
@@ -1535,7 +1537,8 @@ async fn mark_unresponsive_here(pool: &PgPool) -> Result<(), AppError> {
             notify(&mut transaction, project_id, conversation_id).await?;
         }
         // Its owner and named managers who are in the space and can see
-        // the conversation.
+        // the conversation. A DM or group is in no space, so there it is
+        // the ones who can see it: those taking part.
         let managers = sqlx::query_scalar::<_, Uuid>(
             r#"
             SELECT DISTINCT manager.id
@@ -1546,10 +1549,11 @@ async fn mark_unresponsive_here(pool: &PgPool) -> Result<(), AppError> {
                   SELECT manager_account_id FROM account_managers
                   WHERE account_id = agent.id
               )
-            JOIN project_memberships membership
-              ON membership.project_id = $2 AND membership.actor_id = manager.id
-             AND membership.enabled
             WHERE agent.id = $1 AND manager.status = 'active'
+              AND ($2 = direct_scope_id() OR EXISTS (
+                  SELECT 1 FROM project_memberships membership
+                  WHERE membership.project_id = $2 AND membership.actor_id = manager.id
+                    AND membership.enabled))
               AND conversation_visible_to($3, manager.id)
             "#,
         )

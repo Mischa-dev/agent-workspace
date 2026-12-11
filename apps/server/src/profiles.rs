@@ -58,6 +58,7 @@ async fn avatar(
     let (content_type, bytes) = crate::db::scoped_one(&state.pool, async |connection| {
         sqlx::query_as::<_, (String, Vec<u8>)>(
             r#"
+            -- not null: avatar_type: an avatar has its type (account_profiles_check)
             SELECT profile.avatar_type, profile.avatar
             FROM account_profiles profile
             WHERE profile.account_id = $1

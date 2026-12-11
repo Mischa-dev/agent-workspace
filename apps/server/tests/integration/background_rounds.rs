@@ -1,0 +1,170 @@
+//! The server's background rounds (the sweeps that run every few seconds
+//! for every workspace at once) against rows of every kind of place. A
+//! round reads rows nobody is looking at, so one it can't read fails
+//! silently and, because the round takes the oldest rows first, fails
+//! again on every pass: the row is never dealt with and neither is
+//! anything queued behind it.
+
+use serde_json::json;
+
+use crate::support::{app::send, callers::drain_events, run_due_jobs, world::WorldBuilder};
+
+/// AWD-276: a DM is in no space, so its reply request has no `project_id`.
+/// The sweep that marks unanswered requests read that column as always
+/// there, failed on the first DM request an agent left unclaimed, and
+/// failed again every three seconds from then on, for every workspace.
+#[tokio::test]
+async fn the_reply_sweep_handles_a_request_in_a_dm() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .agent("rook", "member")
+        .dm("lena", "rook")
+        .build("rounds_reply_sweep_dm")
+        .await
+    else {
+        return;
+    };
+    let pool = world.pool();
+    let rook = &world.agents["rook"];
+    let dm = &world.conversations["lena+rook"];
+
+    // Lena writes to the agent in their DM, and in a channel: two asks.
+    let (status, sent) = world.people["lena"]
+        .browser
+        .op_in(
+            &world.app,
+            world.organization,
+            "message_send",
+            json!({"conversationId": dm, "text": "are you there?"}),
+        )
+        .await;
+    assert!(status.is_success(), "{sent}");
+    drain_events(&world.state).await;
+    let asked = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM reply_requests \
+         WHERE agent_actor_id = $1 AND status = 'pending' AND project_id IS NULL",
+    )
+    .bind(rook.actor)
+    .fetch_one(pool)
+    .await
+    .expect("requests");
+    assert_eq!(asked, 1, "the DM message asks the agent for a reply");
+
+    // Nobody picks it up within the claim window.
+    sqlx::query(
+        "UPDATE reply_requests SET claim_due_at = now() - interval '1 second' \
+         WHERE agent_actor_id = $1",
+    )
+    .bind(rook.actor)
+    .execute(pool)
+    .await
+    .expect("past due");
+    agent_workspace_server::replies::mark_unresponsive(pool)
+        .await
+        .expect("the sweep reads a request that is in no space");
+    let marked = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM reply_requests \
+         WHERE agent_actor_id = $1 AND unresponsive_at IS NOT NULL",
+    )
+    .bind(rook.actor)
+    .fetch_one(pool)
+    .await
+    .expect("marked");
+    assert_eq!(marked, 1, "the request is marked as unanswered");
+
+    // The agent's owner writes to it in a DM of their own. They take part,
+    // so they are the one told that it never answered.
+    let (status, opened) = send(
+        &world.app,
+        world.owner.browser.request(
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({"actorId": rook.actor}),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{opened}");
+    let own_dm = opened["conversation"]["id"].as_str().expect("DM");
+    let (status, sent) = world
+        .owner
+        .browser
+        .op_in(
+            &world.app,
+            world.organization,
+            "message_send",
+            json!({"conversationId": own_dm, "text": "and now?"}),
+        )
+        .await;
+    assert!(status.is_success(), "{sent}");
+    drain_events(&world.state).await;
+    sqlx::query(
+        "UPDATE reply_requests SET claim_due_at = now() - interval '1 second' \
+         WHERE agent_actor_id = $1 AND unresponsive_at IS NULL",
+    )
+    .bind(rook.actor)
+    .execute(pool)
+    .await
+    .expect("past due");
+    agent_workspace_server::replies::mark_unresponsive(pool)
+        .await
+        .expect("sweep");
+    let told = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM notifications \
+         WHERE recipient_actor_id = $1 AND kind = 'agent_unresponsive'",
+    )
+    .bind(world.owner.actor)
+    .fetch_one(pool)
+    .await
+    .expect("notifications");
+    assert_eq!(told, 1, "the owner hears once, for their own DM only");
+    world.finish().await;
+}
+
+/// A link in a DM. Once its preview is fetched, the job tells the open
+/// timelines that show it; it read the message's space as required, so
+/// for a DM the job failed after the fetch and was retried until it gave
+/// up, and nobody with the DM open was told.
+#[tokio::test]
+async fn a_link_in_a_dm_gets_its_preview_without_a_failed_job() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("mara", "member")
+        .dm("lena", "mara")
+        .build("rounds_dm_link_preview")
+        .await
+    else {
+        return;
+    };
+    let pool = world.pool();
+    let (status, sent) = world.people["lena"]
+        .browser
+        .op_in(
+            &world.app,
+            world.organization,
+            "message_send",
+            json!({
+                "conversationId": world.conversations["lena+mara"],
+                "text": "see https://example.com/post",
+            }),
+        )
+        .await;
+    assert!(status.is_success(), "{sent}");
+    drain_events(&world.state).await;
+    run_due_jobs(&world.state).await;
+    let previews = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM link_previews")
+        .fetch_one(pool)
+        .await
+        .expect("previews");
+    assert_eq!(previews, 1, "the link has a preview row");
+    let failed = sqlx::query_as::<_, (String, String, Option<String>)>(
+        "SELECT kind, state, last_error FROM background_jobs WHERE last_error IS NOT NULL",
+    )
+    .fetch_all(pool)
+    .await
+    .expect("jobs");
+    assert!(failed.is_empty(), "jobs failed: {failed:?}");
+    world.finish().await;
+}

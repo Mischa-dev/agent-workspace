@@ -893,6 +893,7 @@ pub async fn graph(
     let suggested = crate::db::scoped_one(pool, async |connection| {
         sqlx::query_as::<_, SuggestedEdge>(
             r#"
+        -- not null: other_work_item_id: a 'blocks' suggestion names its other task (ai_suggestions_check1)
         SELECT suggestion.id, suggestion.work_item_id, suggestion.other_work_item_id,
                suggestion.confidence, suggestion.reason
         FROM ai_suggestions suggestion

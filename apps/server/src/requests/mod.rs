@@ -1210,7 +1210,7 @@ async fn settle_only(
         r#"
         UPDATE notifications SET read_at = now(), updated_at = now()
          WHERE subject_kind = 'request' AND subject_id = $1 AND read_at IS NULL
-        RETURNING project_id, recipient_actor_id
+        RETURNING COALESCE(project_id, direct_scope_id()), recipient_actor_id
         "#,
     )
     .bind(row.id)

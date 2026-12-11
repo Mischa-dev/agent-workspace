@@ -969,7 +969,8 @@ pub async fn update_page(
     let mut note = normalize_note(input.note.as_deref())?;
     if let Some(restore) = input.restore_version {
         let revision = sqlx::query_as::<_, (String, String)>(
-            "SELECT title, body FROM project_page_revisions WHERE page_id = $1 AND version = $2",
+            "-- not null: body: history::cold::warm_page put an old version's body back before this read\n \
+            SELECT title, body FROM project_page_revisions WHERE page_id = $1 AND version = $2",
         )
         .bind(page_id)
         .bind(restore)

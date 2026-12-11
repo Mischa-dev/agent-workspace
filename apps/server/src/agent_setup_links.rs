@@ -121,6 +121,7 @@ pub async fn close_for_connection(
 ) -> Result<(), AppError> {
     let secrets = sqlx::query_scalar::<_, Uuid>(
         r#"
+        -- not null: secret_id: `open` holds only links that still have a secret
         WITH open AS (
             SELECT id, secret_id FROM agent_setup_links
             WHERE connection_id = $1 AND secret_id IS NOT NULL
