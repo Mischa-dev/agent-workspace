@@ -20,7 +20,7 @@ import { priorityLabel } from './constants'
 import { useAssignableActors } from './hooks'
 import { useBoard, useInvalidateWorkItems, useMilestones } from './planningHooks'
 import { SelectionBar } from './SelectionBar'
-import { emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent, pickerTargets, selectAll, toggleOne, type Selection } from './selectionModel'
+import { editableCard, emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent, pickerTargets, selectableCard, selectAll, toggleOne, type Selection } from './selectionModel'
 import { pageHasFocus, useOpenAsYouGo, useTaskShortcuts } from './shortcutKeys'
 import { useDoneCount } from './useDoneWork'
 import { TaskGlyph } from './TaskGlyph'
@@ -51,6 +51,7 @@ function splitDragId(dragId: string) {
  * selected for bulk changes, browsed with J and K, and added in place.
  */
 export function WorkItemBoard({
+  canCreate,
   disabled,
   notify,
   onClosePanel,
@@ -63,10 +64,11 @@ export function WorkItemBoard({
   state,
   workflow,
 }: {
+  canCreate: boolean
   disabled: boolean
   notify: (notice: Notice) => void
   onClosePanel: () => void
-  onManageLabels: () => void
+  onManageLabels?: () => void
   onOpenTask: (id: string) => void
   onToggleDone: () => void
   openTaskId: string | null
@@ -175,9 +177,9 @@ export function WorkItemBoard({
     [cellCards, columns, lanes],
   )
   // A task shown in two label columns is one selection.
-  const order = useMemo(() => [...new Set(readingOrder.map((entry) => entry.card.id))], [readingOrder])
   const cardsById = useMemo(() => new Map(readingOrder.map((entry) => [entry.card.id, entry.card])), [readingOrder])
-  const selection = useMemo(() => keepLoaded(selectionState, new Set(cardsById.keys())), [cardsById, selectionState])
+  const order = useMemo(() => disabled ? [] : [...cardsById.values()].filter(selectableCard).map((card) => card.id), [cardsById, disabled])
+  const selection = useMemo(() => keepLoaded(selectionState, new Set(order)), [order, selectionState])
   const selectedCards = useMemo(() => [...selection.ids].flatMap((id) => cardsById.get(id) ?? []), [cardsById, selection])
 
   const performMove = useCallback(
@@ -188,7 +190,7 @@ export function WorkItemBoard({
       const from = data.columns.find((column) => column.key === fromKey)
       const to = data.columns.find((column) => column.key === target.columnKey)
       const card = from?.items.find((item) => item.id === cardId)
-      if (!from || !to || !card || !canMove || !card.capabilities.edit || card.archivedAt) return
+      if (!from || !to || !card || !canMove || !editableCard(card)) return
       const lane = laneOf(card, state.lanes)
       const laneChanged = state.lanes !== 'none' && lane.key !== target.laneKey
       const sameColumn = from.key === to.key
@@ -318,7 +320,7 @@ export function WorkItemBoard({
   const acceptsLane = (key: string) => key === sourceLane || laneDroppable(key)
   const targetColumn = activeDrag?.target && columns.find((column) => column.key === activeDrag.target?.columnKey)
   const validTarget = targetColumn && activeDrag?.target && acceptsColumn(targetColumn) && acceptsLane(activeDrag.target.laneKey)
-  if (held && (!canMove || !draggedCard?.capabilities.edit || draggedCard.archivedAt || !validTarget)) {
+  if (held && (!canMove || !draggedCard || !editableCard(draggedCard) || !validTarget)) {
     setHeld(null)
     setAnnouncement('The board changed. The move was canceled.')
   }
@@ -473,7 +475,7 @@ export function WorkItemBoard({
       if (column && next) browseTo(dragIdFor(column.key, next.id))
       return
     }
-    if (event.key === ' ' && canMove && card.capabilities.edit && !card.archivedAt) {
+    if (event.key === ' ' && canMove && editableCard(card)) {
       event.preventDefault()
       if (event.repeat) return
       following.cancel()
@@ -562,7 +564,7 @@ export function WorkItemBoard({
 
   useTaskShortcuts(!picker && !held && !drag.drag, (event) => {
     const key = event.key.toLowerCase()
-    if (canMove && (event.metaKey || event.ctrlKey) && key === 'a' && scrollerRef.current?.contains(document.activeElement)) {
+    if (order.length && (event.metaKey || event.ctrlKey) && key === 'a' && scrollerRef.current?.contains(document.activeElement)) {
       setSelection(selectAll(order))
       if (order.length > MAX_BULK) notify({ tone: 'info', title: `Selected the first ${countLabel(MAX_BULK, 'task')}`, description: `Bulk changes take up to ${MAX_BULK} at a time.` })
       return true
@@ -586,7 +588,7 @@ export function WorkItemBoard({
       browseTo(next.dragId)
       return true
     }
-    if (key === 'x' && current && canMove) {
+    if (key === 'x' && current && canMove && selectableCard(current.card)) {
       setSelection(toggleOne(selection, current.card.id))
       return true
     }
@@ -618,7 +620,7 @@ export function WorkItemBoard({
     )
   }
 
-  const canAdd = (column: BoardColumn) => canMove && column.droppable
+  const canAdd = (column: BoardColumn) => canCreate && column.droppable
 
   const closeComposer = (columnKey: string, refocus: boolean) => {
     setComposing(null)
@@ -703,7 +705,7 @@ export function WorkItemBoard({
                   />
                 ) : null}
               </div>
-              {composing === column.key ? (
+              {canAdd(column) && composing === column.key ? (
                 <ColumnComposer
                   column={column}
                   columnsBy={columnsBy}
@@ -738,7 +740,7 @@ export function WorkItemBoard({
                           <BoardCard
                             card={entry.card}
                             dragId={entry.dragId}
-                            draggable={canMove && entry.card.capabilities.edit && !entry.card.archivedAt}
+                            draggable={canMove && editableCard(entry.card)}
                             fields={fields}
                             focused={entry.dragId === tabStop}
                             held={held?.dragId === entry.dragId}
@@ -752,7 +754,7 @@ export function WorkItemBoard({
                             }}
                             onPick={(card, field, anchor) => openPicker(field, anchor, card)}
                             onPointerDown={drag.onPointerDown}
-                            onSelect={canMove ? onSelect : undefined}
+                            onSelect={canMove && selectableCard(entry.card) ? onSelect : undefined}
                             open={entry.card.id === openTaskId}
                             selected={selection.ids.has(entry.card.id)}
                             showStatus={columnsBy !== 'status'}

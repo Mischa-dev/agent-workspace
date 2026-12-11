@@ -19,7 +19,7 @@ import type { Notice } from './notice'
 import { useWorkItemGroups, useWorkItemPages } from './planningHooks'
 import { SelectionBar } from './SelectionBar'
 import { useDoneCount, useDoneItems } from './useDoneWork'
-import { emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent, pickerTargets, selectAll, toggleOne, type Selection } from './selectionModel'
+import { editableCard, emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent, pickerTargets, selectableCard, selectAll, toggleOne, type Selection } from './selectionModel'
 import { pageHasFocus, useOpenAsYouGo, useTaskShortcuts } from './shortcutKeys'
 import { editErrorMessage, useApplyPick } from './taskEdits'
 import type { WorkItemCard, WorkItemWorkflow } from './types'
@@ -62,11 +62,10 @@ function taskCells({
   onSelect: (card: WorkItemCard, event: MouseEvent<HTMLInputElement>) => void
   selected: boolean
 }): Record<string, ReactNode> {
-  const editable = !disabled && card.capabilities.edit && !card.archivedAt
+  const editable = !disabled && editableCard(card)
   const pick = (field: PickerField, anchor: HTMLElement) => onPick(card, field, anchor)
   return {
-    // A read-only list (archived project, viewer or worker role) has nothing to select for.
-    select: disabled ? null : <TaskCheck card={card} onClick={(event) => onSelect(card, event)} selected={selected} />,
+    select: disabled || !selectableCard(card) ? null : <TaskCheck card={card} onClick={(event) => onSelect(card, event)} selected={selected} />,
     priority: editable ? (
       <PickerCell field="priority" label={`Priority of ${card.key}, change`} onPick={pick}>
         <PriorityIcon priority={card.priority} />
@@ -126,7 +125,7 @@ export function WorkItemList({
   notify: (notice: Notice) => void
   onClearFilters: () => void
   onClosePanel: () => void
-  onManageLabels: () => void
+  onManageLabels?: () => void
   onOpenTask: (id: string) => void
   onToggleDone: () => void
   openTaskId: string | null
@@ -181,8 +180,9 @@ export function WorkItemList({
     [collapsed, done.hasMore, done.items, doneCount, groups.data, openItems, pages.hasNextPage, state.groupBy, state.showDone, tucked],
   )
   const cardsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
-  const order = useMemo(() => visibleTaskIds(rows), [rows])
-  const selection = useMemo(() => keepLoaded(selectionState, new Set(cardsById.keys())), [cardsById, selectionState])
+  const selectable = useMemo(() => new Set(disabled ? [] : items.filter(selectableCard).map((card) => card.id)), [disabled, items])
+  const order = useMemo(() => visibleTaskIds(rows).filter((id) => selectable.has(id)), [rows, selectable])
+  const selection = useMemo(() => keepLoaded(selectionState, selectable), [selectable, selectionState])
   const phone = usePhoneWidth()
   const rowHeight = coarse ? 44 : 36
   // Allow a second title line and one status line without upsetting the virtual offsets.
@@ -286,13 +286,13 @@ export function WorkItemList({
   }
 
   const onRowSelect = (card: WorkItemCard, event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
-    if (disabled) return
+    if (!selectable.has(card.id)) return
     setSelection(pick(selection, card.id, order, { shift: event.shiftKey, toggle: event.metaKey || event.ctrlKey }))
   }
 
   useTaskShortcuts(!picker, (event) => {
     const key = event.key.toLowerCase()
-    if (!disabled && (event.metaKey || event.ctrlKey) && key === 'a' && bodyRef.current?.contains(document.activeElement)) {
+    if (order.length && (event.metaKey || event.ctrlKey) && key === 'a' && bodyRef.current?.contains(document.activeElement)) {
       setSelection(selectAll(order))
       if (order.length > MAX_BULK) notify({ tone: 'info', title: `Selected the first ${countLabel(MAX_BULK, 'task')}`, description: `Bulk changes take up to ${MAX_BULK} at a time.` })
       return true
@@ -318,7 +318,7 @@ export function WorkItemList({
       return true
     }
     const row = currentKey ? rowByKey(currentKey) : undefined
-    if (key === 'x' && row?.kind === 'task' && !disabled) {
+    if (key === 'x' && row?.kind === 'task' && selectable.has(row.item.id)) {
       setSelection(toggleOne(selection, row.item.id))
       return true
     }
@@ -409,7 +409,7 @@ export function WorkItemList({
       key: row.key,
       index,
       height: taskRowHeight,
-      selected,
+      selected: selectable.has(card.id) ? selected : undefined,
       className: card.id === openTaskId ? 'is-open' : undefined,
       label: `${card.key} ${card.title}`,
       cells: {
@@ -454,12 +454,13 @@ export function WorkItemList({
       </p>
       <Table
         activeKey={currentKey}
-        ariaMultiselectable
+        ariaMultiselectable={selectable.size > 0}
         bodyRef={bodyRef}
         className="aw-tasks__table"
         columns={withCustomColumns(
           LIST_COLUMNS.filter(
             (column) =>
+              (column.id !== 'select' || selectable.size > 0) &&
               (column.id === 'select' || column.id === 'title' || !state.fields || state.fields.includes(column.id)) &&
               // The layout's hidden fields stay out whatever the view asks for.
               !(column.id === 'priority' && !fields.priority) &&

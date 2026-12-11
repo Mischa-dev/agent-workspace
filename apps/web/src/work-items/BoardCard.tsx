@@ -47,7 +47,7 @@ export const BoardCard = memo(function BoardCard({
   selected: boolean
   showStatus: boolean
 }) {
-  const editable = draggable && card.capabilities.edit && !card.archivedAt
+  const editable = draggable
   const pick = (field: PickerField, anchor: HTMLElement) => onPick(card, field, anchor)
   return (
     <li

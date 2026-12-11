@@ -503,6 +503,7 @@
   display: flex;
   flex: 1;
   flex-wrap: wrap;
+  min-width: 0;
   gap: var(--space-1);
 }
 
@@ -510,6 +511,39 @@
   border-color: var(--control-border);
   min-height: var(--size-control-sm);
   font: var(--t-small);
+}
+
+/* A wrapping set of actions can cover most of a phone board. Keep the
+   selection count and Clear fixed while the actions scroll below them. */
+@media (max-width: 860px) {
+  .aw-bulkbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .aw-bulkbar__actions {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    padding: var(--space-1);
+    scroll-padding-inline: var(--space-1);
+  }
+
+  .aw-bulkbar__actions > * {
+    flex: none;
+    max-width: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .aw-bulkbar .aw-btn,
+  .aw-bulkbar__date {
+    min-height: var(--size-control-lg);
+  }
 }
 
 .aw-shortcuts {
