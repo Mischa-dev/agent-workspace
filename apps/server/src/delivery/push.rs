@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 12066)
-Total output lines: 1358
-
 //! Webhook pushes (A2 3.5), on the job queue so no transaction is held
 //! across a post.
 //!
@@ -671,7 +668,13 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
         let delivered = items
             .iter()
             .map(|(_, item)| item.clone())
-            .c…66 tokens truncated…position,
+            .collect::<Vec<_>>();
+        let lookups = Lookups::for_batch(&mut transaction, &delivered).await?;
+        for (attempts, item) in items {
+            posts.push((
+                item.event.clone(),
+                Post {
+                    position: item.event.position,
                     attempts,
                     message_id: envelope::event_id(item.event.id),
                     body: match &delivery.subscription_key {
