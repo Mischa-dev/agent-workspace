@@ -19,6 +19,15 @@
     padding-bottom: calc(var(--size-phonetabs) + var(--inset-bottom, 0px));
   }
 
+  /* While typing, the keyboard needs the room; the tabs come back when it closes. */
+  :root[data-keyboard='open'] .aw-phonetabs {
+    display: none;
+  }
+
+  :root[data-keyboard='open'] .aw-shell:has(> .aw-phonetabs) > .aw-main {
+    padding-bottom: 0;
+  }
+
   :root {
     /* A 44px touch target with room for the label under the icon. */
     --size-phonetabs: calc(var(--space-12) + var(--space-2));
