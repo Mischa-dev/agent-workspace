@@ -19,6 +19,14 @@
 //! Every push posts the envelope with Standard Webhooks headers
 //! (`webhook-id`, `webhook-timestamp`, `webhook-signature`).
 //!
+//! A connection whose shape is a start call (AWD-273) is pushed to the same
+//! way, with three differences: what it posts is `{"text": "<JSON>"}`, the
+//! JSON being `{"events": [envelope, ...]}`, with the connection's secret in
+//! its own header and no signature; the events claimed together go in one
+//! call, because each call usually starts something that costs; and its
+//! receiver gets longer to answer, because a call that times out after the
+//! receiver started is a second start when it is sent again.
+//!
 //! A subscription an app set up through the events protocol
 //! (`mcp_events`) is pushed the same way, with three differences: its body
 //! is the protocol's (`envelope::occurrence`) and names the subscription in
@@ -56,6 +64,8 @@ pub const PING_KIND: &str = "delivery.ping";
 pub const MAX_ATTEMPTS: i32 = 8;
 /// Seconds to wait after each failed attempt, by attempts made so far.
 const RETRY_AFTER: [i64; 7] = [5, 300, 1_800, 7_200, 18_000, 36_000, 36_000];
+/// The longest a receiver's `Retry-After` is honoured for, in seconds.
+const MAX_RETRY_AFTER: i64 = 3_600;
 /// Posts in flight for one connection.
 const IN_FLIGHT: i64 = 4;
 /// Events queued per read.
@@ -326,16 +336,40 @@ pub async fn push(state: &AppState, connection_id: Uuid) -> Result<(), AppError>
             return Ok(());
         }
         let trusted = &state.config.webhook_trusted_origins;
-        let results = futures_util::future::join_all(
-            claimed
+        let results = if claimed.connection.is_call() {
+            // One call carries what was claimed together, and its answer is
+            // each event's.
+            let bodies = claimed
                 .posts
                 .iter()
-                .map(|post| send(post, claimed.target(), trusted)),
-        )
-        .await;
+                .map(|post| post.body.as_str())
+                .collect::<Vec<_>>();
+            let sent = send_call(&bodies, claimed.target(), trusted).await;
+            vec![sent; claimed.posts.len()]
+        } else {
+            futures_util::future::join_all(
+                claimed
+                    .posts
+                    .iter()
+                    .map(|post| send(post, claimed.target(), trusted)),
+            )
+            .await
+        };
         record(state, &claimed, results).await?;
     }
     Ok(())
+}
+
+/// Seconds before a failed delivery is tried again after `attempts`: the
+/// schedule's wait, or longer when the receiver asked for longer (a rate
+/// limit that says when its window ends), up to an hour.
+fn wait_before_retry(attempts: i32, asked: Option<i64>) -> i64 {
+    let scheduled = usize::try_from(attempts - 1)
+        .ok()
+        .and_then(|index| RETRY_AFTER.get(index))
+        .copied()
+        .unwrap_or(36_000);
+    scheduled.max(asked.unwrap_or(0).min(MAX_RETRY_AFTER))
 }
 
 /// What queueing found.
@@ -443,16 +477,14 @@ struct Claimed {
     url: String,
     /// Active first, then any retiring one.
     secrets: Vec<String>,
+    /// A start call's plain headers.
+    headers: Vec<(String, String)>,
     posts: Vec<Post>,
 }
 
 impl Claimed {
     fn target(&self) -> Target<'_> {
-        Target {
-            url: &self.url,
-            secrets: &self.secrets,
-            subscription: self.connection.subscription_key.as_deref(),
-        }
+        Target::of(&self.connection, &self.url, &self.secrets, &self.headers)
     }
 }
 
@@ -460,10 +492,43 @@ impl Claimed {
 #[derive(Clone, Copy)]
 struct Target<'a> {
     url: &'a str,
-    /// Active first, then any retiring one.
+    /// Active first, then any retiring one. A start call has one: the value
+    /// of its secret header.
     secrets: &'a [String],
     /// The id of the subscription an app set up, named on every post to it.
     subscription: Option<&'a str>,
+    /// Set when the address is woken with a start call.
+    call: Option<Call<'a>>,
+}
+
+/// What a start call sends beside its body.
+#[derive(Clone, Copy)]
+struct Call<'a> {
+    /// The header the secret goes in.
+    auth_header: &'a str,
+    headers: &'a [(String, String)],
+}
+
+impl<'a> Target<'a> {
+    fn of(
+        connection: &'a Connection,
+        url: &'a str,
+        secrets: &'a [String],
+        headers: &'a [(String, String)],
+    ) -> Self {
+        Self {
+            url,
+            secrets,
+            subscription: connection.subscription_key.as_deref(),
+            call: connection.is_call().then(|| Call {
+                auth_header: connection
+                    .call_auth_header
+                    .as_deref()
+                    .unwrap_or(connections::DEFAULT_AUTH_HEADER),
+                headers,
+            }),
+        }
+    }
 }
 
 #[derive(FromRow)]
@@ -620,6 +685,7 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
     let posts = admitted;
     Ok(Claimed {
         url: delivery.webhook_url.clone().unwrap_or_default(),
+        headers: delivery.plain_headers(),
         connection: delivery,
         secrets,
         posts,
@@ -657,13 +723,20 @@ pub async fn signing_secrets(
 }
 
 /// What one post came to.
+#[derive(Clone, Copy)]
 struct Sent {
     status: Option<u16>,
     error: Option<&'static str>,
     elapsed_ms: i32,
+    /// How long the receiver asked to be left alone (`Retry-After`), in
+    /// seconds.
+    retry_after: Option<i64>,
 }
 
 async fn send(post: &Post, target: Target<'_>, trusted: &[String]) -> Sent {
+    if target.call.is_some() {
+        return send_call(&[post.body.as_str()], target, trusted).await;
+    }
     let started = std::time::Instant::now();
     let outcome = post_signed(
         target,
@@ -674,31 +747,123 @@ async fn send(post: &Post, target: Target<'_>, trusted: &[String]) -> Sent {
         0,
     )
     .await;
+    sent(
+        outcome,
+        started,
+        "the webhook returned an error status",
+        "the webhook returned an error status",
+    )
+}
+
+/// One start call carrying `bodies` (each an envelope, as JSON).
+async fn send_call(bodies: &[&str], target: Target<'_>, trusted: &[String]) -> Sent {
+    let started = std::time::Instant::now();
+    let outcome = post_call(target, bodies, trusted).await;
+    sent(
+        outcome,
+        started,
+        "the receiver refused the call: check its secret header",
+        "the receiver answered the call with an error status",
+    )
+}
+
+/// What an answer, or the lack of one, comes to. `refused` is said of a 401
+/// or 403, `failed` of any other status that isn't a success.
+fn sent(
+    outcome: Result<Answer, &'static str>,
+    started: std::time::Instant,
+    refused: &'static str,
+    failed: &'static str,
+) -> Sent {
     let elapsed_ms = i32::try_from(started.elapsed().as_millis()).unwrap_or(i32::MAX);
     match outcome {
         Ok(answer) if (200..300).contains(&answer.status) => Sent {
             status: Some(answer.status),
             error: None,
             elapsed_ms,
+            retry_after: None,
         },
         Ok(answer) => Sent {
             status: Some(answer.status),
-            error: Some("the webhook returned an error status"),
+            error: Some(if matches!(answer.status, 401 | 403) {
+                refused
+            } else {
+                failed
+            }),
             elapsed_ms,
+            retry_after: answer.retry_after,
         },
         Err(error) => Sent {
             status: None,
             error: Some(error),
             elapsed_ms,
+            retry_after: None,
         },
     }
 }
 
-/// What a receiver answered to one signed post.
+/// What a receiver answered to one post.
 pub(crate) struct Answer {
     pub status: u16,
     /// The start of its body, when the caller asked to read it.
     pub body: Vec<u8>,
+    /// Its `Retry-After`, when it gave one in seconds.
+    pub retry_after: Option<i64>,
+}
+
+/// The text a start call carries: the envelopes, in one JSON document.
+fn call_text(bodies: &[&str]) -> String {
+    format!("{{\"events\":[{}]}}", bodies.join(","))
+}
+
+/// One start call, following no redirect, to an address resolved, checked
+/// and pinned by `outbound`: a POST of `{"text": "<the events>"}` with the
+/// connection's secret in its header and the plain headers it names. It is
+/// not signed: the receiver knows the caller by the secret. An error is why
+/// nothing answered.
+async fn post_call(
+    target: Target<'_>,
+    bodies: &[&str],
+    trusted: &[String],
+) -> Result<Answer, &'static str> {
+    let Some(call) = target.call else {
+        return Err("the connection is not set up for a start call");
+    };
+    let Some(auth) = target.secrets.first() else {
+        return Err("the call's secret couldn't be read: save it again");
+    };
+    let mut auth = reqwest::header::HeaderValue::from_str(auth)
+        .map_err(|_| "the call's secret can't be sent in a header: save it again")?;
+    auth.set_sensitive(true);
+    let (url, client) = crate::outbound::call_client(target.url, trusted).await?;
+    let mut request = client.post(url).header("content-type", "application/json");
+    for (name, value) in call.headers {
+        request = request.header(name.as_str(), value.as_str());
+    }
+    let response = request
+        .header(call.auth_header, auth)
+        .body(json!({ "text": call_text(bodies) }).to_string())
+        .send()
+        .await
+        .map_err(|error| why_unanswered(&error))?;
+    Ok(Answer {
+        status: response.status().as_u16(),
+        body: Vec::new(),
+        retry_after: retry_after(&response),
+    })
+}
+
+/// A response's `Retry-After`, when it is a number of seconds.
+fn retry_after(response: &reqwest::Response) -> Option<i64> {
+    response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|seconds| *seconds >= 0)
 }
 
 /// One signed post (Standard Webhooks headers), following no redirect, to
@@ -738,6 +903,7 @@ async fn post_signed(
         .await
         .map_err(|error| why_unanswered(&error))?;
     let status = response.status().as_u16();
+    let retry_after = retry_after(&response);
     let mut kept = Vec::new();
     while kept.len() < keep {
         match response.chunk().await {
@@ -748,7 +914,11 @@ async fn post_signed(
             Ok(None) | Err(_) => break,
         }
     }
-    Ok(Answer { status, body: kept })
+    Ok(Answer {
+        status,
+        body: kept,
+        retry_after,
+    })
 }
 
 /// The header that names an app's subscription on every post to it.
@@ -785,6 +955,7 @@ pub(crate) async fn post_to_callback(
             url,
             secrets: &secrets,
             subscription: Some(subscription),
+            call: None,
         },
         message_id,
         body,
@@ -835,18 +1006,16 @@ pub async fn send_test(
         message_id,
         body,
     };
+    let headers = connection.plain_headers();
     let sent = send(
         &post,
-        Target {
-            url,
-            secrets,
-            subscription: connection.subscription_key.as_deref(),
-        },
+        Target::of(connection, url, secrets, &headers),
         trusted,
     )
     .await;
     let elapsed_ms = u64::try_from(sent.elapsed_ms).unwrap_or_default();
     let error = sent.error.map(|error| match sent.status {
+        Some(401 | 403) if connection.is_call() => error.to_owned(),
         Some(401 | 403) => {
             "the receiver refused the signature: check it uses this connection's current secret"
                 .to_owned()
@@ -872,11 +1041,7 @@ async fn record(state: &AppState, claimed: &Claimed, results: Vec<Sent>) -> Resu
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     for (post, sent) in claimed.posts.iter().zip(results) {
         let attempts = post.attempts + 1;
-        let retry_after = usize::try_from(attempts - 1)
-            .ok()
-            .and_then(|index| RETRY_AFTER.get(index))
-            .copied()
-            .unwrap_or(36_000);
+        let retry_after = wait_before_retry(attempts, sent.retry_after);
         // An app's receiver that answers 410 or 413 has taken the post and
         // refused this one event: it is not sent again, and the answer says
         // nothing against the receiver's health.
@@ -1070,4 +1235,31 @@ async fn app_limit(
             .await?
             .limits,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_call_carries_its_events_as_one_document() {
+        let one = call_text(&[r#"{"type":"task.assigned","id":"evt_1"}"#]);
+        let parsed: serde_json::Value = serde_json::from_str(&one).expect("JSON");
+        assert_eq!(parsed["events"][0]["id"], "evt_1");
+        let two = call_text(&[r#"{"id":"evt_1"}"#, r#"{"id":"evt_2"}"#]);
+        let parsed: serde_json::Value = serde_json::from_str(&two).expect("JSON");
+        assert_eq!(parsed["events"].as_array().map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn a_retry_waits_as_long_as_the_receiver_asked_up_to_an_hour() {
+        // The schedule alone.
+        assert_eq!(wait_before_retry(1, None), 5);
+        assert_eq!(wait_before_retry(2, None), 300);
+        // A rate limit that says when its window ends is believed.
+        assert_eq!(wait_before_retry(1, Some(1_200)), 1_200);
+        // Never sooner than the schedule, never held for more than an hour.
+        assert_eq!(wait_before_retry(3, Some(10)), 1_800);
+        assert_eq!(wait_before_retry(1, Some(86_400)), 3_600);
+    }
 }

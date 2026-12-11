@@ -153,6 +153,9 @@ export default function WebhooksPage() {
                   // An app's own subscription: the app keeps its address and
                   // secret, so here it can only be looked at and deleted.
                   const kept = webhook.eventSubscription
+                  // A start call hears a few named reasons and has no signing
+                  // secret: the form here would widen it, so it isn't offered.
+                  const call = webhook.webhookShape === 'call'
                   return (
                     <Row
                       actions={
@@ -165,7 +168,7 @@ export default function WebhooksPage() {
                               ...(kept
                                 ? []
                                 : [
-                                    { label: 'Edit', icon: 'pencil' as const, onSelect: () => setEditing(webhook) },
+                                    ...(call ? [] : [{ label: 'Edit', icon: 'pencil' as const, onSelect: () => setEditing(webhook) }]),
                                     {
                                       label: 'Send a test',
                                       icon: 'send' as const,
@@ -192,11 +195,15 @@ export default function WebhooksPage() {
                                               ),
                                           },
                                         ]),
-                                    {
-                                      label: 'Replace the secret',
-                                      icon: 'key' as const,
-                                      onSelect: () => setReplacing(webhook),
-                                    },
+                                    ...(call
+                                      ? []
+                                      : [
+                                          {
+                                            label: 'Replace the secret',
+                                            icon: 'key' as const,
+                                            onSelect: () => setReplacing(webhook),
+                                          },
+                                        ]),
                                     { separator: true as const },
                                   ]),
                               { label: 'Delete', icon: 'trash', danger: true, onSelect: () => setDeleting(webhook) },
@@ -238,6 +245,7 @@ export default function WebhooksPage() {
                           ) : (
                             webhook.madeThroughApp && <span>Set up by an app</span>
                           )}
+                          {call && <span>A start call, changed over the API</span>}
                           {webhook.disabledReason && <span>{webhook.disabledReason}</span>}
                         </span>
                       }

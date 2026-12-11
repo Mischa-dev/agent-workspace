@@ -33,6 +33,10 @@ an open source licence.
   an agent can attach a picture without writing its bytes into a tool call.
   A proxy in front of the server must pass a `PUT` body up to the upload
   limit on that path.
+- Start calls: a connection can wake an agent that isn't running by
+  posting to an address with a kept secret in a header, instead of a signed
+  webhook (`docs/public-api.md`, "Start calls"; a project's Agents
+  settings). One migration, nothing to do by hand.
 - Post-quantum readiness
   ([cryptography.md](docs/operations/cryptography.md)): every outbound TLS
   connection (model providers, GitHub, email, push, webhooks, the database,

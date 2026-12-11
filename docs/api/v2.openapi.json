@@ -3053,6 +3053,17 @@
             "description": "Reaches every workspace the account is in; else only its home.",
             "type": "boolean"
           },
+          "startCall": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartCallView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a start call: its secret's header and its plain headers. The\nsecret itself is never shown."
+          },
           "state": {
             "description": "active, push_disabled (pushes stopped after failing; saving the\nwebhook again turns them back on) or removed.",
             "type": "string"
@@ -3066,6 +3077,10 @@
           "version": {
             "format": "int64",
             "type": "integer"
+          },
+          "webhookShape": {
+            "description": "How the address is posted to: signed (a Standard Webhooks post) or\ncall (a start call: one secret header, a small body).",
+            "type": "string"
           },
           "webhookUrl": {
             "type": [
@@ -3082,6 +3097,7 @@
           "homeWorkspaceId",
           "isDefault",
           "forCredential",
+          "webhookShape",
           "state",
           "consecutiveFailures",
           "subscriptions",
@@ -15979,6 +15995,58 @@
           }
         ]
       },
+      "StartCallInput": {
+        "additionalProperties": false,
+        "description": "How a start call is made.",
+        "properties": {
+          "auth": {
+            "description": "The value of the call's secret header, kept encrypted and never\nshown again. Under Authorization a value with no scheme is sent as a\nBearer token. Needed when the call is first set and whenever its\naddress changes; left out otherwise, the one kept stays.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authHeader": {
+            "description": "The header the secret goes in (default Authorization).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Other headers the receiver asks for, by name (at most 8). They hold\nno secret: whoever manages the connection sees them.",
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "StartCallView": {
+        "description": "How a start call is made, without its secret.",
+        "properties": {
+          "authHeader": {
+            "description": "The header that carries the kept secret.",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The plain headers sent with it, by name.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "authHeader",
+          "headers"
+        ],
+        "type": "object"
+      },
       "StartingPoint": {
         "description": "A ready-made custom role to start from.",
         "properties": {
@@ -16189,6 +16257,16 @@
           "minReason": {
             "type": "string"
           },
+          "reasons": {
+            "description": "Only events heard for one of these reasons (reply_required,\nmentioned, assigned and so on). Left out: any reason.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "spaceIds": {
             "items": {
               "type": "string"
@@ -16262,6 +16340,16 @@
             "description": "The least a reason must be: addressed (only what names you),\nfollowing (default: also what you follow) or visible (everything you\ncan see).",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "reasons": {
+            "description": "Only events heard for one of these reasons, even of what names you:\nreply_required (a reply you must give, as in a DM), reply_welcome\n(an optional one, as in a group), mentioned, assigned, and the rest\nan event's reason can be. Left out: any reason.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },
@@ -47972,7 +48060,7 @@
     },
     "/api/v2/w/{workspace}/ops/connection_create": {
       "post": {
-        "description": "Create a connection to be told through: its name, the webhook events are pushed to (Standard Webhooks), whether it reaches every workspace, and what it subscribes to. For your own account, or an agent or app you manage (account). A webhook gets a signing secret, shown once: a retry of the same call doesn't show it again (rotate it if it was lost).",
+        "description": "Create a connection to be told through: its name, the webhook events are pushed to (Standard Webhooks), whether it reaches every workspace, and what it subscribes to. For your own account, or an agent or app you manage (account). A webhook gets a signing secret, shown once: a retry of the same call doesn't show it again (rotate it if it was lost). With startCall the address is woken with a start call instead, for a service that starts work on an authenticated POST: the body is {\"text\": \"{\\\"events\\\": [...]}\"} (ids only), the secret goes in its own header, events that come together go in one call, and unless subscriptions say otherwise it hears only what names the account outright. A call that got no answer is sent again, so what it starts should claim the task or reply first.",
         "operationId": "connection_create",
         "parameters": [
           {
@@ -48023,13 +48111,31 @@
                       "null"
                     ]
                   },
+                  "startCall": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/StartCallInput"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "For a start call: its secret and headers. Giving it makes the shape\ncall."
+                  },
                   "subscriptions": {
-                    "description": "What to hear; left out, what concerns the account (following and\nabove).",
+                    "description": "What to hear; left out, what concerns the account (following and\nabove), or for a start call only what names it outright (a reply it\nmust give, a mention, a task assigned or handed to it).",
                     "items": {
                       "$ref": "#/components/schemas/SubscriptionInput"
                     },
                     "type": [
                       "array",
+                      "null"
+                    ]
+                  },
+                  "webhookShape": {
+                    "description": "How the address is posted to: signed (default: a Standard Webhooks\npost the receiver checks) or call (a start call, for a service that\nstarts work on an authenticated POST; give startCall).",
+                    "type": [
+                      "string",
                       "null"
                     ]
                   },
@@ -49690,6 +49796,17 @@
                               "description": "Reaches every workspace the account is in; else only its home.",
                               "type": "boolean"
                             },
+                            "startCall": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/StartCallView"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "For a start call: its secret's header and its plain headers. The\nsecret itself is never shown."
+                            },
                             "state": {
                               "description": "active, push_disabled (pushes stopped after failing; saving the\nwebhook again turns them back on) or removed.",
                               "type": "string"
@@ -49703,6 +49820,10 @@
                             "version": {
                               "format": "int64",
                               "type": "integer"
+                            },
+                            "webhookShape": {
+                              "description": "How the address is posted to: signed (a Standard Webhooks post) or\ncall (a start call: one secret header, a small body).",
+                              "type": "string"
                             },
                             "webhookUrl": {
                               "type": [
@@ -49719,6 +49840,7 @@
                             "homeWorkspaceId",
                             "isDefault",
                             "forCredential",
+                            "webhookShape",
                             "state",
                             "consecutiveFailures",
                             "subscriptions",
@@ -49939,6 +50061,17 @@
                               "description": "Reaches every workspace the account is in; else only its home.",
                               "type": "boolean"
                             },
+                            "startCall": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/StartCallView"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "For a start call: its secret's header and its plain headers. The\nsecret itself is never shown."
+                            },
                             "state": {
                               "description": "active, push_disabled (pushes stopped after failing; saving the\nwebhook again turns them back on) or removed.",
                               "type": "string"
@@ -49952,6 +50085,10 @@
                             "version": {
                               "format": "int64",
                               "type": "integer"
+                            },
+                            "webhookShape": {
+                              "description": "How the address is posted to: signed (a Standard Webhooks post) or\ncall (a start call: one secret header, a small body).",
+                              "type": "string"
                             },
                             "webhookUrl": {
                               "type": [
@@ -49968,6 +50105,7 @@
                             "homeWorkspaceId",
                             "isDefault",
                             "forCredential",
+                            "webhookShape",
                             "state",
                             "consecutiveFailures",
                             "subscriptions",
@@ -50443,7 +50581,7 @@
     },
     "/api/v2/w/{workspace}/ops/connection_test": {
       "post": {
-        "description": "Send a connection's webhook a signed test ping (type ping, nothing to act on), the way a real push is signed and sent. It goes out in a few seconds; connection_list then shows what the receiver answered as lastTest.",
+        "description": "Send a connection's webhook a signed test ping (type ping, nothing to act on), the way a real push is signed and sent. It goes out in a few seconds; connection_list then shows what the receiver answered as lastTest. For a start call the test is a real call carrying the ping, so its receiver starts once.",
         "operationId": "connection_test",
         "parameters": [
           {
@@ -50785,7 +50923,7 @@
     },
     "/api/v2/w/{workspace}/ops/connection_update": {
       "post": {
-        "description": "Change a connection: its name, the webhook events are pushed to (\"\" stops pushes), whether it reaches every workspace, and what it subscribes to (the list replaces the old one). Yours, or one of an agent or app you manage. A new webhook address gets a signing secret, shown once; saving a webhook whose pushes stopped turns them back on.",
+        "description": "Change a connection: its name, the webhook events are pushed to (\"\" stops pushes), whether it reaches every workspace, and what it subscribes to (the list replaces the old one). Yours, or one of an agent or app you manage. A new webhook address gets a signing secret, shown once; saving a webhook whose pushes stopped turns them back on. startCall makes or changes a start call (see connection_create); its secret is given again whenever its address changes, and webhookShape signed goes back to signed posts.",
         "operationId": "connection_update",
         "parameters": [
           {
@@ -50840,6 +50978,17 @@
                       "null"
                     ]
                   },
+                  "startCall": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/StartCallInput"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "For a start call: its secret and headers. A new address needs the\nsecret again."
+                  },
                   "subscriptions": {
                     "description": "Replaces the connection's subscriptions.",
                     "items": {
@@ -50847,6 +50996,13 @@
                     },
                     "type": [
                       "array",
+                      "null"
+                    ]
+                  },
+                  "webhookShape": {
+                    "description": "signed or call; left out, the shape it has.",
+                    "type": [
+                      "string",
                       "null"
                     ]
                   },
