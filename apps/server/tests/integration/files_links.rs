@@ -1555,6 +1555,12 @@ async fn agents_upload_by_link_to_a_server_that_keeps_files_itself() {
     // Its bytes sent and the upload finished, it is counted once, as a file.
     let (status, kept) = put_here(&tight.app, &held, four).await;
     assert_eq!(status, StatusCode::OK, "{kept}");
+    // A repeat before the finish is told so even where the disk is full:
+    // it asks for no room.
+    let (_, again) = chunks(4, 1024 * 1024);
+    let (status, used) = put_here(&full, &held, again).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{used}");
+    assert_eq!(used["error"]["code"], "upload_link_used", "{used}");
     let (status, file) = op(
         &tight,
         "file_upload_finish",

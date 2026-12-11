@@ -152,10 +152,14 @@ async fn receive(
     if announced.is_some_and(|length| length != size) {
         return Err(mismatch("size"));
     }
+    let store = FileStore::resolve(&state, &awaited.store_id).await?;
+    // A repeat of a request that kept its bytes asks for no room.
+    if store.head(&awaited.storage_key).await?.is_some() {
+        return Ok(used());
+    }
     // The start held room under the watermark; whether the disk has it is
     // asked now, when the bytes are here to be written.
     crate::files::require_free_space(&state, size)?;
-    let store = FileStore::resolve(&state, &awaited.store_id).await?;
     match store
         .put_declared(
             &awaited.storage_key,
