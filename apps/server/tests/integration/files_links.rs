@@ -297,6 +297,17 @@ fn app_with(setup: &Setup, values: &[(&str, String)]) -> (Router, AppState) {
 
 /// [`app_with`], on a server whose data may grow to `quota` bytes.
 fn app_with_quota(setup: &Setup, values: &[(&str, String)], quota: u64) -> (Router, AppState) {
+    app_with_room(setup, values, quota, 0)
+}
+
+/// [`app_with_quota`], on a server that keeps `minimum_free` bytes of its
+/// disk free.
+fn app_with_room(
+    setup: &Setup,
+    values: &[(&str, String)],
+    quota: u64,
+    minimum_free: u64,
+) -> (Router, AppState) {
     let database_url = std::env::var("AGENT_WORKSPACE_DATABASE_URL").expect("database URL");
     let mut all = BTreeMap::from([("AGENT_WORKSPACE_DATABASE_URL".to_owned(), database_url)]);
     for (key, value) in values {
@@ -304,7 +315,7 @@ fn app_with_quota(setup: &Setup, values: &[(&str, String)], quota: u64) -> (Rout
     }
     let mut config = AppConfig::from_values(&all).expect("configuration");
     config.data_quota_bytes = quota;
-    config.minimum_free_bytes = 0;
+    config.minimum_free_bytes = minimum_free;
     let state = AppState {
         supervisors: SupervisorRegistry::new(&config).expect("supervisors"),
         config: Arc::new(config),
@@ -1274,6 +1285,8 @@ async fn agents_upload_by_link_to_a_server_that_keeps_files_itself() {
     let (app, _state) = app_with(&setup, &values);
     // The same server, allowed 8 MiB of data in all.
     let (tight, _state) = app_with_quota(&setup, &values, 8 * 1024 * 1024);
+    // And with a disk that has less free than it keeps.
+    let (full, _state) = app_with_room(&setup, &values, u64::MAX, u64::MAX);
     let setup = Setup { app, ..setup };
     let app = &setup.app;
     let work = create_project(&setup, "WORK", "Work").await;
@@ -1533,6 +1546,12 @@ async fn agents_upload_by_link_to_a_server_that_keeps_files_itself() {
         StatusCode::CONFLICT
     );
     assert_eq!(through("small.txt", 64 * 1024).await, StatusCode::CREATED);
+    // Free disk space is asked again when the bytes arrive (uploads started
+    // side by side each saw the same): a disk without it takes none, and
+    // the link still works where there is room.
+    let (status, no_room) = put_here(&full, &held, four.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{no_room}");
+    assert_ne!(no_room["error"]["code"], "upload_link_used", "{no_room}");
     // Its bytes sent and the upload finished, it is counted once, as a file.
     let (status, kept) = put_here(&tight.app, &held, four).await;
     assert_eq!(status, StatusCode::OK, "{kept}");

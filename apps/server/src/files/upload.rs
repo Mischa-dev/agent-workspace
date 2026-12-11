@@ -25,7 +25,7 @@ use uuid::Uuid;
 use super::{
     Destination, FileRow, FileStore, NewFile, Room, Upload, abandon_staged, clean_name,
     delete_objects, file_content_type, hold_room_for, image, insert_file, organization_of,
-    prepare_upload, stage_prepared, store_prepared,
+    prepare_upload, stage_prepared_replacing, store_prepared,
 };
 use crate::{
     AppState,
@@ -186,6 +186,7 @@ pub(crate) async fn start(
             metered: reserving,
             incoming: declared.size,
             already_written: 0,
+            replacing: 0,
         },
     )
     .await?;
@@ -414,6 +415,7 @@ pub(crate) async fn finish(
             metered: declared,
             incoming: 0,
             already_written: 0,
+            replacing: 0,
         },
     )
     .await?;
@@ -472,7 +474,9 @@ async fn finish_picture(
     };
     // The stripped picture goes into the store before the transaction that
     // records it opens.
-    let staged = stage_prepared(state, destination, prepared).await?;
+    // Its bytes take the place of the original's, which this upload's row
+    // has held against the watermark since its start.
+    let staged = stage_prepared_replacing(state, destination, prepared, declared).await?;
     let claimed = async {
         let mut transaction = crate::db::scoped_tx(&state.pool).await?;
         let claimed = claim(&mut transaction, upload.id).await?;
