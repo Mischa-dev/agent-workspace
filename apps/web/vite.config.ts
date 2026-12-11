@@ -192,6 +192,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
+    // Keep the root check command usable on a single-worker test host.
+    ...(process.env.AW_WEB_SINGLE_WORKER === '1' ? { fileParallelism: false, maxWorkers: 1, maxConcurrency: 1 } : {}),
     // Playwright owns e2e/*.spec.ts; vitest would try to run them otherwise.
     exclude: [...configDefaults.exclude, 'e2e/**'],
     // Full-App tests take 0.1 to 2.5 seconds on an idle machine (W1.34

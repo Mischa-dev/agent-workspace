@@ -74,6 +74,7 @@ test.describe('phone preview', () => {
     const requestId = (raised.value as { id: string }).id
     await page.goto(at('/inbox'))
     const row = page.locator('.aw-inbox__row-main').filter({ hasText: title })
+    await expect(row).toHaveAccessibleName(/Unread:/)
     await row.tap()
     const preview = page.getByRole('complementary', { name: 'Preview' })
     const decision = preview.getByRole('region', { name: title })
@@ -84,6 +85,7 @@ test.describe('phone preview', () => {
     await look(page, 'inbox-approval')
     await preview.getByRole('button', { name: 'Inbox', exact: true }).tap()
     await expect(row).toBeFocused()
+    await expect(row).not.toHaveAccessibleName(/Unread:/)
     await page.keyboard.press('a')
     await expect(approve).toBeVisible()
     expect((await op('request_get', { requestId })).request.status).toBe('open')
