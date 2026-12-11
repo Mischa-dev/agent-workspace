@@ -15,6 +15,12 @@ export function overlayOpen() {
   return Boolean(document.querySelector('.aw-dialog-layer, .aw-popover'))
 }
 
+/** Exclude responsive controls hidden by an ancestor as well as disabled or hidden controls. */
+export function canTabTo(element: HTMLElement) {
+  if (element.tabIndex < 0 || element.closest('[inert], [hidden], [aria-hidden="true"]') || element.matches(':disabled')) return false
+  return element.checkVisibility?.({ visibilityProperty: true }) ?? getComputedStyle(element).display !== 'none'
+}
+
 /** For page-wide keys (a list's j and k): a side panel and dialogs keep theirs too. */
 export function belongsElsewhere(target: EventTarget | null) {
   if (inOwnControl(target)) return true

@@ -15,6 +15,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import { canTabTo, inOwnControl } from './focusRule'
 import { Icon, type IconGlyph } from './icons'
 import { Badge } from './identity'
 
@@ -314,12 +315,13 @@ export function Menu({
 }
 
 const focusableSelector =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
 
 /** A modal for one short task. Traps focus, closes on Escape, restores focus on close. */
 export function Dialog({
   children,
   description,
+  detail = false,
   dirty = false,
   footer,
   onClose,
@@ -331,6 +333,8 @@ export function Dialog({
 }: {
   children?: ReactNode
   description?: ReactNode
+  /** A side sheet whose detail view supplies its own pinned bar and Close or Back button. */
+  detail?: boolean
   /** Something typed would be lost: a click outside doesn't close it (Escape, Cancel and ✕ still do). */
   dirty?: boolean
   footer?: ReactNode
@@ -357,32 +361,47 @@ export function Dialog({
   }, [dirty, onClose, returnFocus])
 
   useEffect(() => {
-    if (!open) return undefined
+    if (!open || !panel.current) return undefined
     restore.current = document.activeElement as HTMLElement | null
-    const root = document.querySelector<HTMLElement>('#root')
+    // A pointer press needn't focus the button it clicked. Find the previous
+    // surface in portal order even when the browser left focus on the body.
+    const dialogs = Array.from(document.querySelectorAll<HTMLElement>('.aw-dialog-layer > .aw-dialog'))
+    const root = dialogs[dialogs.indexOf(panel.current) - 1] ?? document.querySelector<HTMLElement>('#root')
     const rootWasInert = root?.hasAttribute('inert') ?? false
     root?.setAttribute('inert', '')
-    const first =
-      panel.current?.querySelector<HTMLElement>('[data-autofocus]') ??
-      panel.current?.querySelector<HTMLElement>('.aw-dialog__body input:not([type="hidden"]):not([disabled]), .aw-dialog__body textarea:not([disabled]), .aw-dialog__body select:not([disabled])') ??
-      panel.current?.querySelector<HTMLElement>('.aw-dialog__foot .aw-btn:not(.aw-btn--danger):not([disabled])') ??
-      panel.current?.querySelector<HTMLElement>(focusableSelector)
-    first?.focus()
+    const first = detail
+      ? panel.current
+      : panel.current?.querySelector<HTMLElement>('[data-autofocus]') ??
+        panel.current?.querySelector<HTMLElement>('.aw-dialog__body input:not([type="hidden"]):not([disabled]), .aw-dialog__body textarea:not([disabled]), .aw-dialog__body select:not([disabled])') ??
+        panel.current?.querySelector<HTMLElement>('.aw-dialog__foot .aw-btn:not(.aw-btn--danger):not([disabled])') ??
+        panel.current?.querySelector<HTMLElement>(focusableSelector)
+    first?.focus({ preventScroll: true })
     const onKey = (event: KeyboardEvent) => {
+      const dialog = panel.current
+      // A picker or another dialog above us owns this key. A single Escape
+      // must never dismiss the task along with the editor it opened.
+      if (!dialog || event.defaultPrevented || dialog.closest('[inert]')) return
+      if (event.target instanceof Element && event.target.closest('.aw-popover, [role="menu"]')) return
       if (event.key === 'Escape') {
+        if (detail && inOwnControl(event.target)) return
         event.preventDefault()
         closeRef.current()
         return
       }
-      if (event.key !== 'Tab' || !panel.current) return
-      const controls = [...panel.current.querySelectorAll<HTMLElement>(focusableSelector)]
-      if (!controls.length) return
+      if (event.key !== 'Tab') return
+      const controls = [...dialog.querySelectorAll<HTMLElement>(focusableSelector)].filter(canTabTo)
+      if (!controls.length) {
+        event.preventDefault()
+        dialog.focus()
+        return
+      }
       const firstControl = controls[0]
       const lastControl = controls[controls.length - 1]
-      if (event.shiftKey && document.activeElement === firstControl) {
+      const outside = document.activeElement === dialog || !dialog.contains(document.activeElement)
+      if (event.shiftKey && (document.activeElement === firstControl || outside)) {
         event.preventDefault()
         lastControl.focus()
-      } else if (!event.shiftKey && document.activeElement === lastControl) {
+      } else if (!event.shiftKey && (document.activeElement === lastControl || outside)) {
         event.preventDefault()
         firstControl.focus()
       }
@@ -392,13 +411,15 @@ export function Dialog({
       document.removeEventListener('keydown', onKey)
       if (!rootWasInert) root?.removeAttribute('inert')
       const target = returnRef.current?.current ?? restore.current
-      window.requestAnimationFrame(() => target?.focus())
+      window.requestAnimationFrame(() => {
+        if (target?.isConnected && !target.closest('[inert]')) target.focus({ preventScroll: true })
+      })
     }
-  }, [open])
+  }, [detail, open])
 
   if (!open) return null
   return createPortal(
-    <div className="aw-dialog-layer">
+    <div className={detail ? 'aw-dialog-layer aw-dialog-layer--detail' : 'aw-dialog-layer'}>
       <div
         className="aw-scrim"
         onMouseDown={() => {
@@ -407,21 +428,26 @@ export function Dialog({
       />
       <div
         aria-describedby={description ? descriptionId : undefined}
-        aria-labelledby={titleId}
+        aria-label={detail ? title : undefined}
+        aria-labelledby={detail ? undefined : titleId}
         aria-modal="true"
-        className="aw-dialog"
+        className={detail ? 'aw-dialog aw-dialog--detail' : 'aw-dialog'}
+        data-region="content"
         ref={panel}
         role="dialog"
-        style={{ width }}
+        style={detail ? undefined : { width }}
+        tabIndex={-1}
       >
-        <header className="aw-dialog__head">
-          <h2 className="aw-dialog__title" id={titleId}>
-            {title}
-          </h2>
-          <button aria-label="Close" className="aw-iconbtn aw-iconbtn--sm" onClick={() => closeRef.current()} type="button">
-            <Icon name="x" />
-          </button>
-        </header>
+        {detail ? null : (
+          <header className="aw-dialog__head">
+            <h2 className="aw-dialog__title" id={titleId}>
+              {title}
+            </h2>
+            <button aria-label="Close" className="aw-iconbtn aw-iconbtn--sm" onClick={() => closeRef.current()} type="button">
+              <Icon name="x" />
+            </button>
+          </header>
+        )}
         {description ? (
           <p className="aw-dialog__desc" id={descriptionId}>
             {description}

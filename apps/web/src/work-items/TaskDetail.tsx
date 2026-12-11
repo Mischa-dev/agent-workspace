@@ -78,6 +78,7 @@ export function TaskDetail({
   onOpenTask,
   projectArchived,
   projectId,
+  replaceOnExpand,
   taskId,
 }: {
   layout: TaskLayout
@@ -85,6 +86,8 @@ export function TaskDetail({
   onOpenTask: OpenTask
   projectArchived: boolean
   projectId: string
+  /** The preview has its own Back entry. A full page takes its place. */
+  replaceOnExpand?: boolean
   taskId: string
 }) {
   const item = useWorkItem(projectId, taskId)
@@ -119,6 +122,7 @@ export function TaskDetail({
       onClose={onClose}
       onOpenTask={onOpenTask}
       projectArchived={projectArchived}
+      replaceOnExpand={replaceOnExpand}
       workflow={workflow.data}
     />
   )
@@ -185,6 +189,7 @@ function TaskDetailBody({
   onClose,
   onOpenTask,
   projectArchived,
+  replaceOnExpand,
   workflow,
 }: {
   item: WorkItem
@@ -192,6 +197,7 @@ function TaskDetailBody({
   onClose?: () => void
   onOpenTask: OpenTask
   projectArchived: boolean
+  replaceOnExpand?: boolean
   workflow: WorkItemWorkflow
 }) {
   const changeable = !projectArchived && !item.archivedAt
@@ -338,7 +344,7 @@ function TaskDetailBody({
       </span>
       {layout === 'panel' ? (
         <Tooltip label="Open full page" side="bottom">
-          <Link aria-label="Open full page" className="aw-iconbtn aw-iconbtn--md" to={workItemHref(item.projectId, item.id)}>
+          <Link aria-label="Open full page" className="aw-iconbtn aw-iconbtn--md" replace={replaceOnExpand} to={workItemHref(item.projectId, item.id)}>
             <Icon name={Maximize2} size={16} />
           </Link>
         </Tooltip>
@@ -522,9 +528,10 @@ function TaskDetailBody({
             </h1>
             {item.parent ? <ParentLine keys={keys} onOpenTask={onOpenTask} parent={item.parent} /> : null}
             <TitleField disabled={fieldsLocked} item={item} save={save} />
+            {layout === 'panel' ? notices : null}
             {wide ? null : properties}
           </div>
-          {notices}
+          {layout === 'page' ? notices : null}
           <div className="aw-task__text">
             <TaskDescription disabled={fieldsLocked} editRef={editDescription} item={item} save={save} />
             {addRow}

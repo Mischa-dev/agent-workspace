@@ -41,6 +41,7 @@ const PATHS = [
 ]
 /** A space itself: /projects/<id>, /w/<ws>/s/<id>. */
 const SPACE = new RegExp(`^(?:/projects|/w/[^/]+/s)/(${UUID})/?$`)
+const PERMANENT_TASK = new RegExp(`^/w/[^/]+/t/task/(${UUID})/?$`)
 
 export type ThingAddress = { kind: string; id: string; path: string }
 
@@ -54,6 +55,8 @@ export function thingAt(href: string, origin = window.location.origin): ThingAdd
   }
   if (url.origin !== origin) return null
   const path = `${url.pathname}${url.search}${url.hash}`
+  const task = PERMANENT_TASK.exec(url.pathname)
+  if (task) return { kind: 'task', id: task[1].toLowerCase(), path }
   const space = SPACE.exec(url.pathname)
   if (space) return { kind: 'project', id: space[1].toLowerCase(), path }
   const match = PATHS.map((pattern) => pattern.exec(url.pathname)).find(Boolean)

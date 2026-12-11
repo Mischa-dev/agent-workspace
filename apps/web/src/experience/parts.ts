@@ -41,6 +41,7 @@ export const PART_IDS = [
   'talk.slash_commands',
   'talk.scheduling',
   'talk.agent_mentions',
+  'talk.task_preview',
   'talk.threads',
   'channel.browse',
   'channel.tabs',

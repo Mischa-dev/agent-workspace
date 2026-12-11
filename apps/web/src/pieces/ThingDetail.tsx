@@ -1,7 +1,7 @@
 import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 
+import { useMobileWidth } from '../shell/mobileNavigation'
 import { IconButton } from '../ui'
-import { usePhoneWidth } from '../ui/useCoarsePointer'
 import './detail.css'
 
 // The detail view (W1.21): one thing beside its list (a panel) or on its
@@ -41,7 +41,7 @@ export function ThingDetail({
   onClose?: () => void
   tabs?: readonly ThingDetailTab[]
 }) {
-  const phone = usePhoneWidth()
+  const phone = useMobileWidth()
   const sheet = as === 'panel' && phone
   const Box = as === 'panel' ? 'aside' : 'article'
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {

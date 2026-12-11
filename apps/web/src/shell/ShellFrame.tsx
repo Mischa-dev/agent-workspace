@@ -9,6 +9,7 @@ import type { Project } from '../projects/types'
 import { useOptionalRealtime } from '../realtime/realtimeContext'
 import { syncThemeColor } from '../theme/themeColor'
 import { Banner, Icon } from '../ui'
+import { canTabTo, overlayOpen } from '../ui/focusRule'
 import { loadShellLazy } from './loadShellLazy'
 import { MenuButton } from './MenuButton'
 import { MOBILE_QUERY, ShellHeaderContext, isMobileWidth, useMobileWidth } from './mobileNavigation'
@@ -216,6 +217,8 @@ export function ShellFrame({
     )
 
     const handleDrawerKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || overlayOpen()) return
+      if (event.target instanceof Element && event.target.closest('.aw-k-sheet, [role="menu"]')) return
       if (event.key === 'Escape') {
         dismiss()
         return
@@ -224,7 +227,7 @@ export function ShellFrame({
       if (event.key !== 'Tab') return
       const drawerControls = drawers
         .flatMap((drawer) => Array.from(drawer.querySelectorAll<HTMLElement>(drawerFocusableSelector)))
-        .filter((element) => element.tabIndex >= 0 && !element.closest('[inert], [aria-hidden="true"]'))
+        .filter(canTabTo)
       const focusable = closeButtonRef.current ? [...drawerControls, closeButtonRef.current] : drawerControls
       if (!focusable.length) return
 
@@ -266,6 +269,7 @@ export function ShellFrame({
   useEffect(() => {
     if (!navOpen && !contextOpen) return
     const focusTimer = window.setTimeout(() => {
+      if (overlayOpen()) return
       if (navOpen) {
         // Start where you are: the current channel or conversation, else the first destination.
         const target =
@@ -275,8 +279,11 @@ export function ShellFrame({
         target?.focus()
       } else if (contextOpen) {
         const contextRegion = document.querySelector<HTMLElement>('#context-region')
-        const focusTarget = contextCloseButtonRef.current ?? contextRegion
-        focusTarget?.focus()
+        const close = contextCloseButtonRef.current
+        const focusTarget = close && canTabTo(close)
+          ? close
+          : Array.from(contextRegion?.querySelectorAll<HTMLElement>(drawerFocusableSelector) ?? []).find(canTabTo) ?? contextRegion
+        focusTarget?.focus({ preventScroll: true })
       }
     }, 50)
     return () => window.clearTimeout(focusTimer)
@@ -284,9 +291,11 @@ export function ShellFrame({
 
   useSwipe(shellRef, {
     onSwipeLeft: () => {
+      if (overlayOpen()) return
       if (navOpen) dismiss()
     },
     onSwipeRight: (target) => {
+      if (overlayOpen()) return
       if (contextOpen) dismiss()
       else if (!navOpen && isMobileWidth() && target.closest('#main-workspace')) openNavigation(null)
     },

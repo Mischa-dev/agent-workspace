@@ -27,24 +27,74 @@ for (const phone of [true, false]) {
       await page.goto(review.address)
       const messages = page.getByRole('log', { name: /Messages with Finch/ })
       await expect(messages.getByText(/No further imports are queued/)).toBeVisible()
+      const composer = page.getByRole('combobox', { name: 'Message Finch' })
+      const draft = 'I checked both passes.'
+      await composer.fill(draft)
       const link = messages.getByRole('link').filter({ hasText: review.title })
       await expect(link).toBeVisible()
       await link.evaluate((node) => node.scrollIntoView({ block: 'center' }))
       await expect(link).toBeInViewport()
       if (phone) await expect(page.getByRole('link', { name: 'Back to messages' })).toBeInViewport()
       await look(page, 'dm')
+      const before = await link.evaluate((node) => node.getBoundingClientRect().top)
+      const address = page.url()
       if (phone) await link.tap()
       else {
         await link.focus()
         await page.keyboard.press('Enter')
       }
-      await expect(page.getByText(reason, { exact: true })).toBeVisible()
-      await expect(page.getByText(evidence, { exact: true })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Accept', exact: true })).toBeEnabled()
+      const detail = page.getByRole('dialog', { name: 'Linked task' })
+      await expect(detail.getByText(reason, { exact: true })).toBeInViewport()
+      await expect(detail.getByText(evidence, { exact: true })).toBeVisible()
+      const accept = detail.getByRole('button', { name: 'Accept', exact: true })
+      await expect(accept).toBeEnabled()
+      await expect(page).toHaveURL(address)
       await look(page, 'suggestion')
-      await page.goBack()
-      await expect(messages).toBeVisible()
+      if (phone) {
+        await detail.locator('.aw-dialog__body').evaluate((node) => node.scrollTo(0, node.scrollHeight))
+        await expect(detail.getByRole('button', { name: 'Back', exact: true })).toBeInViewport()
+        await page.goBack()
+      } else {
+        for (let tab = 0; tab < 12 && !(await accept.evaluate((button) => button === document.activeElement)); tab++) {
+          await page.keyboard.press('Tab')
+        }
+        await expect(accept).toBeFocused()
+        await page.keyboard.press('Escape')
+      }
+      await expect(detail).toHaveCount(0)
+      await expect(link).toBeFocused()
+      await expect.poll(() => link.evaluate((node, top) => Math.abs(node.getBoundingClientRect().top - top), before)).toBeLessThan(3)
+      await expect(composer).toHaveValue(draft)
       await look(page, 'return')
+      if (phone) {
+        await composer.tap()
+        // Emulate a resizes-content keyboard by shrinking the viewport while the field is focused.
+        await page.setViewportSize({ width: 390, height: 482 })
+        await expect(page.locator('html')).toHaveAttribute('data-keyboard', 'open')
+        await expect(page.getByRole('link', { name: 'Back to messages' })).toBeInViewport()
+        await expect(composer).toBeInViewport({ ratio: 1 })
+      } else {
+        await composer.focus()
+      }
+      const reply = `${draft} Leave the schedule unchanged until the morning handoff.`
+      await page.keyboard.press('End')
+      await page.keyboard.insertText(reply.slice(draft.length))
+      await expect(composer).toHaveValue(reply)
+      if (phone) {
+        const send = page.getByRole('button', { name: 'Send message', exact: true })
+        await expect(send).toBeInViewport({ ratio: 1 })
+        await look(page, 'typing')
+        await send.tap()
+        await page.setViewportSize({ width: 390, height: 844 })
+      } else {
+        await page.keyboard.press('Enter')
+      }
+      await expect(messages.getByText(reply, { exact: true })).toBeInViewport()
+      await expect(composer).toHaveValue('')
+      if (phone) {
+        await page.getByRole('link', { name: 'Back to messages' }).tap()
+        await expect(page.getByRole('navigation', { name: 'Main' })).toBeInViewport()
+      }
     })
   })
 }

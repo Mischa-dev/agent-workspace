@@ -1,7 +1,11 @@
-import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
-import { ActorTag, Avatar, Button, Dots, Icon, IconButton, Sheet, actorKind, countLabel, type IconName } from '../ui'
+import { currentWorkspaceSlug } from '../app/href'
+import { WorkspaceContext } from '../app/workspace'
+import { ThingDetail } from '../pieces/ThingDetail'
+import BackCloses from '../shell/BackCloses'
+import { ActorTag, Avatar, Button, Dialog, DocumentSkeleton, Dots, Icon, IconButton, Sheet, actorKind, countLabel, type IconName } from '../ui'
 import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { Markdown } from '../ui/markdown/Markdown'
 import { Attachments, LinkPreviews } from '../files/Attachments'
@@ -12,6 +16,7 @@ import type { ComposerSubmission } from './composerModel'
 import { ForwardedQuote } from './ForwardedQuote'
 import { ReplyQuote } from './ReplyQuote'
 import { useLongPress } from './useLongPress'
+import { taskTarget, type TaskTarget } from './inspectTask'
 import { useTyping } from '../realtime/realtimeContext'
 import { MessageContent } from './MessageContent'
 import { parseMessageContent } from './messageContentModel'
@@ -37,6 +42,7 @@ const PINNED_SLACK = 120
 const NEAR_TOP = 300
 
 const ProfileDialog = lazy(() => import('../profiles/ProfileDialog'))
+const LinkedTask = lazy(() => import('./LinkedTask'))
 const LinkCards = lazy(() => import('../modules/references/LinkCards'))
 const MadeThing = lazy(() => import('../modules/references/MadeThing'))
 const MadeIntoChips = lazy(() => import('../modules/references/MadeThing').then((module) => ({ default: module.MadeIntoChips })))
@@ -123,11 +129,14 @@ export function ConversationTimeline({
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  const workspace = useContext(WorkspaceContext)
   const location = useLocation()
   const navigate = useNavigate()
   const [showLatest, setShowLatest] = useState(false)
   const [jumpHidden, setJumpHidden] = useState(false)
   const [newlineAbove, setNewlineAbove] = useState(false)
+  const [inspection, setInspection] = useState<{ link: HTMLAnchorElement; target: TaskTarget } | null>(null)
+  const closeTask = () => setInspection(null)
   // Where the list stood after the last render, to keep your place when older messages load.
   const last = useRef({ height: 0, top: 0, olderKey })
   const lastTop = useRef(0)
@@ -264,6 +273,12 @@ export function ConversationTimeline({
         aria-busy={busy}
         aria-label={label}
         className="aw-timeline"
+        onClickCapture={(event) => {
+          const selected = taskTarget(event, workspace?.slug ?? currentWorkspaceSlug(), workspace?.id)
+          if (!selected) return
+          event.preventDefault()
+          setInspection(selected)
+        }}
         onScroll={(event) => {
           const element = event.currentTarget
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < PINNED_SLACK
@@ -279,6 +294,20 @@ export function ConversationTimeline({
       >
         {children}
       </div>
+      {inspection ? (
+        <Dialog detail onClose={closeTask} open returnFocus={{ current: inspection.link }} title="Linked task">
+          <BackCloses alsoOnDesktop close={closeTask} open />
+          <Suspense
+            fallback={
+              <ThingDetail busy label="Opening task" onClose={closeTask}>
+                <DocumentSkeleton label="Opening task" paragraphs={2} />
+              </ThingDetail>
+            }
+          >
+            <LinkedTask onClose={closeTask} target={inspection.target} />
+          </Suspense>
+        </Dialog>
+      ) : null}
       {showLatest ? (
         <button
           className="aw-latest"

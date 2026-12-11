@@ -587,30 +587,23 @@
   min-height: 100%;
 }
 
-.aw-task {
+.aw-task.aw-detail {
   --aw-task-bar: 48px;
   position: relative;
-  min-height: 100%;
+  gap: 0;
+  padding: 0;
 }
 
-.aw-task__bar {
-  position: sticky;
-  top: var(--aw-sticky-top, 0);
-  z-index: var(--layer-sticky);
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+.aw-task > .aw-detail__bar {
   height: var(--aw-task-bar);
-  padding: 0 var(--space-2) 0 var(--space-4);
-  border-bottom: 1px solid var(--content-border);
-  background: var(--content-bg);
+  margin: 0;
 }
 
-.aw-task--page .aw-task__bar {
+.aw-task--page > .aw-detail__bar {
   padding-left: var(--space-6);
 }
 
-.aw-task__bar .aw-crumbs {
+.aw-task .aw-detail__bar .aw-crumbs {
   min-width: 0;
   margin: 0;
 }
@@ -620,21 +613,14 @@
   color: var(--content-fg-muted);
 }
 
-.aw-task__spacer {
-  flex: 1;
-}
-
 .aw-task__saving {
   font: var(--t-small);
   color: var(--content-fg-muted);
+  white-space: nowrap;
 }
 
 .aw-task__saving:not(:empty) {
   margin-right: var(--space-2);
-}
-
-.aw-task__saving {
-  white-space: nowrap;
 }
 
 /* On a phone the note keeps to "Saved offline"; the rest is still read out. */
@@ -666,9 +652,14 @@
 
 .aw-task__column {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-6);
   min-width: 0;
+}
+
+.aw-task--panel .aw-task__column {
+  gap: var(--space-4);
 }
 
 .aw-task--page .aw-task__column {
@@ -1832,15 +1823,10 @@ span.aw-taskstart__fix {
   .aw-panel:has(.aw-taskpanel) .aw-panel__close {
     display: none;
   }
-
-  /* The page's bar sits under the phone's menu bar. */
-  .aw-task--page .aw-task__bar {
-    top: var(--size-header);
-  }
 }
 
 @media (max-width: 640px) {
-  .aw-task--page .aw-task__bar {
+  .aw-task--page > .aw-detail__bar {
     padding-left: var(--space-4);
   }
 
