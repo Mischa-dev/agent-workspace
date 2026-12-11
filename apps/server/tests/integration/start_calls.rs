@@ -348,7 +348,10 @@ async fn assign(world: &Workspace, project: &str, account: Uuid, title: &str) ->
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{made}");
-    made["value"]["workItemId"].as_str().expect("task").to_owned()
+    made["value"]["workItemId"]
+        .as_str()
+        .expect("task")
+        .to_owned()
 }
 
 #[tokio::test]
