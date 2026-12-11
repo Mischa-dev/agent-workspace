@@ -7,6 +7,7 @@ import { HostOfferList } from './HostOfferList'
 import { JoinAgentList } from './JoinAgentList'
 import { WorkOsAgentSettings } from './WorkOsAgentSettings'
 import { AgentBudgets } from './AgentBudgets'
+import { AgentStartCall } from './AgentStartCall'
 import { useProjectExperience } from '../experience/layout'
 import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
@@ -708,6 +709,7 @@ function AgentCard({
             onSecret={setSecret}
             projectId={projectId}
           />
+          <AgentStartCall accountId={connection.actorId} name={connection.displayName} />
           <WorkOsAgentSettings connection={connection} />
           {budgetsShown ? <AgentBudgets accountId={connection.actorId} name={connection.displayName} /> : null}
         </div>

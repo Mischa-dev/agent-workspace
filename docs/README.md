@@ -27,8 +27,9 @@
 - [`contracts/live.md`](contracts/live.md): the live (realtime) contract.
 - [`compatibility/`](compatibility/): notes on MCP clients, GitHub, git
   worktrees and the harnesses tested against.
-- [`local-codex-mcp.md`](local-codex-mcp.md) and
-  [`workos-agent-auth.md`](workos-agent-auth.md): two specific setups.
+- [`local-codex-mcp.md`](local-codex-mcp.md),
+  [`claude-code-projects.md`](claude-code-projects.md) and
+  [`workos-agent-auth.md`](workos-agent-auth.md): three specific setups.
 
 ## Building it
 
