@@ -278,6 +278,28 @@ pub(crate) async fn webhook_client(
     value: &str,
     trusted_origins: &[String],
 ) -> Result<(Url, reqwest::Client), &'static str> {
+    push_client(value, trusted_origins, WEBHOOK_TIMEOUT).await
+}
+
+/// How long a start call's receiver has to answer. Longer than a webhook's:
+/// it answers once it has started something, and a call that times out
+/// after that is a second start when it is sent again.
+const CALL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A client for one start call to a connection's address: checked and
+/// pinned exactly as a webhook's is, with longer to answer.
+pub(crate) async fn call_client(
+    value: &str,
+    trusted_origins: &[String],
+) -> Result<(Url, reqwest::Client), &'static str> {
+    push_client(value, trusted_origins, CALL_TIMEOUT).await
+}
+
+async fn push_client(
+    value: &str,
+    trusted_origins: &[String],
+    total: Duration,
+) -> Result<(Url, reqwest::Client), &'static str> {
     let url =
         validate_webhook_url(value, trusted_origins).map_err(|_| "the webhook URL is unsafe")?;
     let trusted = is_trusted_origin(&url, trusted_origins);
@@ -286,7 +308,7 @@ pub(crate) async fn webhook_client(
         trusted,
         Timeouts {
             connect: WEBHOOK_TIMEOUT,
-            total: Some(WEBHOOK_TIMEOUT),
+            total: Some(total),
         },
         None,
     )

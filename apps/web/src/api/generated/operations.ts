@@ -154,7 +154,7 @@ export type ConnectedModuleView = { accountId: string; accountName: string; appr
 
 export type ConnectionEntry = { address: string; id: string; kind: string; name: string; queries: number; updatedAt: string; version: number }
 
-export type ConnectionView = { accountId: string; consecutiveFailures: number; disabledReason?: string | null; eventSubscription?: EventSubscription | null; forCredential: boolean; homeWorkspaceId: string; id: string; isDefault: boolean; lastDeliveredAt?: string | null; lastError?: string | null; lastSeenAt?: string | null; lastTest?: LastTest | null; madeThroughApp: boolean; name: string; reachesAll: boolean; state: string; subscriptions: Subscription[]; version: number; webhookUrl?: string | null }
+export type ConnectionView = { accountId: string; consecutiveFailures: number; disabledReason?: string | null; eventSubscription?: EventSubscription | null; forCredential: boolean; homeWorkspaceId: string; id: string; isDefault: boolean; lastDeliveredAt?: string | null; lastError?: string | null; lastSeenAt?: string | null; lastTest?: LastTest | null; madeThroughApp: boolean; name: string; reachesAll: boolean; startCall?: StartCallView | null; state: string; subscriptions: Subscription[]; version: number; webhookShape: string; webhookUrl?: string | null }
 
 export type Content = { body?: Record<string, unknown> | null; key: string; kind: ContentKind; path?: string | null }
 
@@ -800,6 +800,10 @@ export type SpaceView = { archived: boolean; description: string; icon?: string 
 
 export type SpaceVisibility = "members" | "workspace"
 
+export type StartCallInput = { auth?: string | null; authHeader?: string | null; headers?: Record<string, string> | null }
+
+export type StartCallView = { authHeader: string; headers: Record<string, string> }
+
 export type StartingPoint = { agentLimit?: string[] | null; baseRole: string; defaults: RoleDefaults; description: string; key: string; name: string; permissions: string[] }
 
 export type StatusCount = { category: string; count: number; status: string }
@@ -814,9 +818,9 @@ export type StoredKind = SpaceKind
 
 export type SubjectKind = "page" | "sheet" | "whiteboard" | "record" | "task"
 
-export type Subscription = { conversationIds?: string[] | null; echoes: boolean; exact: boolean; id: string; includesDms: boolean; kinds: string[]; minReason: string; spaceIds?: string[] | null; workspaceIds?: string[] | null }
+export type Subscription = { conversationIds?: string[] | null; echoes: boolean; exact: boolean; id: string; includesDms: boolean; kinds: string[]; minReason: string; reasons?: string[] | null; spaceIds?: string[] | null; workspaceIds?: string[] | null }
 
-export type SubscriptionInput = { conversationIds?: string[] | null; echoes?: boolean | null; includesDms?: boolean | null; kinds?: string[] | null; minReason?: string | null; spaceIds?: string[] | null; workspaceIds?: string[] | null }
+export type SubscriptionInput = { conversationIds?: string[] | null; echoes?: boolean | null; includesDms?: boolean | null; kinds?: string[] | null; minReason?: string | null; reasons?: string[] | null; spaceIds?: string[] | null; workspaceIds?: string[] | null }
 
 export type SuggestedEdit = { before?: string | null; blockId?: string | null; markdown?: string | null; op: string }
 
@@ -1238,7 +1242,7 @@ export type ConnectedModuleTestInput = { moduleId: string }
 
 export type ConnectedModuleTestOutput = { moduleId: string; problems: Problem[] }
 
-export type ConnectionCreateInput = { account?: string | null; name?: string | null; reachesAll?: boolean | null; subscriptions?: SubscriptionInput[] | null; webhookUrl?: string | null }
+export type ConnectionCreateInput = { account?: string | null; name?: string | null; reachesAll?: boolean | null; startCall?: StartCallInput | null; subscriptions?: SubscriptionInput[] | null; webhookShape?: string | null; webhookUrl?: string | null }
 
 export type ConnectionCreateOutput = { connection: ConnectionView; webhookSecret?: string | null }
 
@@ -1256,7 +1260,7 @@ export type ConnectionRedeliverOutput = { attempts: number; createdAt: string; d
 
 export type ConnectionRemoveInput = { connectionId: string }
 
-export type ConnectionRemoveOutput = { accountId: string; consecutiveFailures: number; disabledReason?: string | null; eventSubscription?: EventSubscription | null; forCredential: boolean; homeWorkspaceId: string; id: string; isDefault: boolean; lastDeliveredAt?: string | null; lastError?: string | null; lastSeenAt?: string | null; lastTest?: LastTest | null; madeThroughApp: boolean; name: string; reachesAll: boolean; state: string; subscriptions: Subscription[]; version: number; webhookUrl?: string | null }
+export type ConnectionRemoveOutput = { accountId: string; consecutiveFailures: number; disabledReason?: string | null; eventSubscription?: EventSubscription | null; forCredential: boolean; homeWorkspaceId: string; id: string; isDefault: boolean; lastDeliveredAt?: string | null; lastError?: string | null; lastSeenAt?: string | null; lastTest?: LastTest | null; madeThroughApp: boolean; name: string; reachesAll: boolean; startCall?: StartCallView | null; state: string; subscriptions: Subscription[]; version: number; webhookShape: string; webhookUrl?: string | null }
 
 export type ConnectionSecretRotateInput = { connectionId: string }
 
@@ -1266,7 +1270,7 @@ export type ConnectionTestInput = { connectionId: string }
 
 export type ConnectionTestOutput = { queued: boolean }
 
-export type ConnectionUpdateInput = { connectionId: string; expectedVersion?: number | null; name?: string | null; reachesAll?: boolean | null; subscriptions?: SubscriptionInput[] | null; webhookUrl?: string | null }
+export type ConnectionUpdateInput = { connectionId: string; expectedVersion?: number | null; name?: string | null; reachesAll?: boolean | null; startCall?: StartCallInput | null; subscriptions?: SubscriptionInput[] | null; webhookShape?: string | null; webhookUrl?: string | null }
 
 export type ConnectionUpdateOutput = { connection: ConnectionView; webhookSecret?: string | null }
 

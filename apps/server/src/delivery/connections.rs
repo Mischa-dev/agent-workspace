@@ -57,6 +57,13 @@ pub struct Connection {
     pub via_credential_id: Option<Uuid>,
     /// When its callback last echoed a challenge.
     pub callback_verified_at: Option<DateTime<Utc>>,
+    /// How its address is posted to: `signed` (a Standard Webhooks post) or
+    /// `call` (a start call: one secret header, a small body).
+    pub push_shape: String,
+    /// For a start call: the header that carries its secret, lower case.
+    pub call_auth_header: Option<String>,
+    /// For a start call: the plain headers sent with it, by name.
+    pub call_headers: serde_json::Value,
 }
 
 impl Connection {
@@ -65,14 +72,44 @@ impl Connection {
     pub fn lapsed(&self) -> bool {
         self.expires_at.is_some_and(|at| at <= Utc::now())
     }
+
+    /// Whether its address is woken with a start call.
+    pub fn is_call(&self) -> bool {
+        self.push_shape == SHAPE_CALL
+    }
+
+    /// A start call's plain headers, as name and value.
+    pub fn plain_headers(&self) -> Vec<(String, String)> {
+        self.call_headers
+            .as_object()
+            .map(|headers| {
+                headers
+                    .iter()
+                    .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
 }
+
+/// A Standard Webhooks post, signed with the connection's secret.
+pub const SHAPE_SIGNED: &str = "signed";
+/// A start call: a POST with one secret header and a small body.
+pub const SHAPE_CALL: &str = "call";
+/// The header a start call's secret goes in unless another is named.
+pub const DEFAULT_AUTH_HEADER: &str = "authorization";
+/// The reasons a start call hears an event for unless its subscriptions say
+/// otherwise: what names the account outright. Not an optional reply (every
+/// message of a group it is in), nor what it only follows.
+pub const CALL_REASONS: [&str; 3] = ["reply_required", "mentioned", "assigned"];
 
 pub(crate) const COLUMNS: &str = "id, home_workspace_id, account_id, reaches_all, \
     source_connection_id, is_default, name, webhook_url, cursor_key, \
     push_cursor, read_cursor, state, disabled_reason, consecutive_failures, first_failure_at, \
     last_seen_at, last_delivered_at, last_error, version, created_at, updated_at, \
     made_through_app, via_grant_id, last_test_at, last_test_status, last_test_error, \
-    subscription_key, expires_at, via_credential_id, callback_verified_at";
+    subscription_key, expires_at, via_credential_id, callback_verified_at, \
+    push_shape, call_auth_header, call_headers";
 
 /// What a subscription asks for.
 #[derive(Clone, Debug, FromRow, Serialize, JsonSchema)]
@@ -94,6 +131,10 @@ pub struct Subscription {
     /// addressed to the account (which any other subscription always
     /// hears). An app's event subscription is one.
     pub exact: bool,
+    /// Only events heard for one of these reasons (reply_required,
+    /// mentioned, assigned and so on). Left out: any reason.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reasons: Option<Vec<String>>,
 }
 
 impl Subscription {
@@ -110,6 +151,7 @@ impl Subscription {
             echoes: false,
             min_reason: "following".to_owned(),
             exact: false,
+            reasons: None,
         }
     }
 }
@@ -291,7 +333,7 @@ pub async fn subscriptions(
     let found = sqlx::query_as::<_, Subscription>(
         r#"
         SELECT id, kinds, workspace_ids, space_ids, conversation_ids, includes_dms, echoes,
-               min_reason, exact
+               min_reason, exact, reasons
         FROM event_subscriptions WHERE connection_id = $1 ORDER BY created_at, id
         "#,
     )
@@ -358,6 +400,27 @@ pub(crate) async fn keep_signing_secret(
     secret: &str,
     overlap: Option<f64>,
 ) -> Result<(), AppError> {
+    keep_secret(
+        connection,
+        config,
+        delivery,
+        secret,
+        overlap,
+        "Signs what is pushed to this connection's webhook.",
+    )
+    .await
+}
+
+/// Keep `secret` as the connection's active one: what signs a webhook's
+/// posts, or what a start call sends in its secret header.
+async fn keep_secret(
+    connection: &mut PgConnection,
+    config: &crate::config::AppConfig,
+    delivery: &Connection,
+    secret: &str,
+    overlap: Option<f64>,
+    description: &str,
+) -> Result<(), AppError> {
     let keys = crate::secrets::keyring(config)?;
     let stored = crate::secrets::put(
         connection,
@@ -368,7 +431,7 @@ pub(crate) async fn keep_signing_secret(
                 actor_id: delivery.account_id,
             },
             name: &format!("webhook:{}:{}", delivery.id, Uuid::now_v7().simple()),
-            description: Some("Signs what is pushed to this connection's webhook."),
+            description: Some(description),
             value: &crate::secrets::SecretValue::new(secret.to_owned()),
             actor_id: None,
             system_managed: true,
@@ -552,7 +615,13 @@ pub async fn set_webhook(
     .fetch_one(&mut *connection)
     .await?;
     let secret = match url {
-        Some(url) if delivery.webhook_url.as_deref() != Some(url) || !has_secret => {
+        // A start call's secret is not a signing secret: a connection that
+        // goes back to signed posts gets a new one.
+        Some(url)
+            if delivery.webhook_url.as_deref() != Some(url)
+                || !has_secret
+                || delivery.is_call() =>
+        {
             Some(new_signing_secret(connection, config, delivery, false).await?)
         }
         Some(_) => None,
@@ -568,6 +637,7 @@ pub async fn set_webhook(
                                THEN (SELECT next_position - 1 FROM event_position_counter)
                                ELSE push_cursor END,
             webhook_url = $2,
+            push_shape = 'signed', call_auth_header = NULL, call_headers = '{}'::jsonb,
             state = CASE WHEN state = 'push_disabled' THEN 'active' ELSE state END,
             disabled_reason = NULL, consecutive_failures = 0, first_failure_at = NULL,
             last_error = NULL, version = version + 1, updated_at = now()
@@ -579,4 +649,245 @@ pub async fn set_webhook(
     .execute(&mut *connection)
     .await?;
     Ok(secret)
+}
+
+/// What a start call sends beside its body.
+#[derive(Clone, Debug, Default)]
+pub struct StartCall {
+    /// The header that carries the secret; left out, the one the connection
+    /// has, else `authorization`.
+    pub auth_header: Option<String>,
+    /// The secret header's value. Left out, the one already kept, which is
+    /// only possible while the address stays the same.
+    pub auth: Option<String>,
+    /// The plain headers to send; left out, the ones the connection has.
+    pub headers: Option<Vec<(String, String)>>,
+}
+
+/// Why a start call's settings were refused.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CallRefusal {
+    Address,
+    /// The secret has to be given: there is none yet, or the address
+    /// changed, and a kept secret is never sent to a new address.
+    AuthNeeded,
+    Auth,
+    AuthHeader,
+    Headers,
+}
+
+/// Headers a start call may not set: the client and the body decide them,
+/// or they would change where the call goes.
+const RESERVED_HEADERS: [&str; 9] = [
+    "host",
+    "content-length",
+    "content-type",
+    "transfer-encoding",
+    "connection",
+    "upgrade",
+    "te",
+    "trailer",
+    "proxy-authorization",
+];
+const MAX_CALL_HEADERS: usize = 8;
+const MAX_HEADER_VALUE: usize = 500;
+const MAX_AUTH: usize = 4_096;
+
+/// A header name as it is kept: lower case, of the characters a name may
+/// have, and not one the call sets itself.
+fn header_name(value: &str) -> Option<String> {
+    let name = value.trim().to_ascii_lowercase();
+    let fits = (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+    (fits && !RESERVED_HEADERS.contains(&name.as_str())).then_some(name)
+}
+
+/// A header value that can be sent: one line of visible characters.
+fn header_value(value: &str, longest: usize) -> Option<&str> {
+    let value = value.trim();
+    let fits = (1..=longest).contains(&value.len())
+        && value
+            .chars()
+            .all(|character| character == ' ' || character.is_ascii_graphic());
+    fits.then_some(value)
+}
+
+/// A secret header's value as it is sent. Under `authorization` a value
+/// with no scheme is a bearer token, which is what nearly every such
+/// address wants and what people paste.
+fn auth_value(header: &str, value: &str) -> Option<String> {
+    let value = header_value(value, MAX_AUTH)?;
+    Some(if header == DEFAULT_AUTH_HEADER && !value.contains(' ') {
+        format!("Bearer {value}")
+    } else {
+        value.to_owned()
+    })
+}
+
+/// Point a connection's pushes at `url` as start calls: a POST with one
+/// secret header (`call.auth`, kept encrypted and never shown again) and the
+/// plain headers named. Pushes start from now, not from history.
+///
+/// The kept secret belongs to the address it was given for. Whoever changes
+/// the address gives the secret again, so someone who manages the
+/// connection but never knew the secret can't have it sent somewhere of
+/// their own.
+pub async fn set_start_call(
+    connection: &mut PgConnection,
+    config: &crate::config::AppConfig,
+    delivery: &Connection,
+    url: &str,
+    call: &StartCall,
+) -> Result<(), CallOutcome> {
+    crate::outbound::validate_webhook_url(url, &config.webhook_trusted_origins)
+        .map_err(|_| CallRefusal::Address)?;
+    let auth_header = match &call.auth_header {
+        Some(name) => header_name(name).ok_or(CallRefusal::AuthHeader)?,
+        None => delivery
+            .call_auth_header
+            .clone()
+            .unwrap_or_else(|| DEFAULT_AUTH_HEADER.to_owned()),
+    };
+    let headers = match &call.headers {
+        Some(headers) => {
+            if headers.len() > MAX_CALL_HEADERS {
+                return Err(CallRefusal::Headers.into());
+            }
+            let mut kept = serde_json::Map::new();
+            for (name, value) in headers {
+                let name = header_name(name).ok_or(CallRefusal::Headers)?;
+                let value = header_value(value, MAX_HEADER_VALUE).ok_or(CallRefusal::Headers)?;
+                if name == auth_header || kept.contains_key(&name) {
+                    return Err(CallRefusal::Headers.into());
+                }
+                kept.insert(name, serde_json::Value::String(value.to_owned()));
+            }
+            serde_json::Value::Object(kept)
+        }
+        None if delivery.is_call() => delivery.call_headers.clone(),
+        None => serde_json::json!({}),
+    };
+    if headers
+        .as_object()
+        .is_some_and(|headers| headers.contains_key(&auth_header))
+    {
+        return Err(CallRefusal::Headers.into());
+    }
+    let has_secret = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM connection_signing_secrets \
+         WHERE connection_id = $1 AND state = 'active')",
+    )
+    .bind(delivery.id)
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(AppError::from)?;
+    let same_place = delivery.is_call() && delivery.webhook_url.as_deref() == Some(url);
+    match &call.auth {
+        Some(auth) => {
+            let auth = auth_value(&auth_header, auth).ok_or(CallRefusal::Auth)?;
+            // The one it replaces goes now: one secret, one address.
+            keep_secret(
+                connection,
+                config,
+                delivery,
+                &auth,
+                None,
+                "Sent in the secret header of this connection's start call.",
+            )
+            .await?;
+        }
+        None if same_place && has_secret => {}
+        None => return Err(CallRefusal::AuthNeeded.into()),
+    }
+    sqlx::query(
+        r#"
+        UPDATE agent_connections
+        SET push_cursor = CASE WHEN webhook_url IS NULL
+                               THEN (SELECT next_position - 1 FROM event_position_counter)
+                               ELSE push_cursor END,
+            webhook_url = $2, push_shape = 'call', call_auth_header = $3, call_headers = $4,
+            state = CASE WHEN state = 'push_disabled' THEN 'active' ELSE state END,
+            disabled_reason = NULL, consecutive_failures = 0, first_failure_at = NULL,
+            last_error = NULL, version = version + 1, updated_at = now()
+        WHERE id = $1
+        "#,
+    )
+    .bind(delivery.id)
+    .bind(url)
+    .bind(&auth_header)
+    .bind(&headers)
+    .execute(&mut *connection)
+    .await
+    .map_err(AppError::from)?;
+    Ok(())
+}
+
+/// Why setting a start call failed: its settings were refused, or something
+/// else went wrong.
+#[derive(Debug)]
+pub enum CallOutcome {
+    Refused(CallRefusal),
+    Failed(AppError),
+}
+
+impl From<CallRefusal> for CallOutcome {
+    fn from(refusal: CallRefusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+impl From<AppError> for CallOutcome {
+    fn from(error: AppError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_header_name_is_kept_lower_case_and_never_one_the_call_sets() {
+        assert_eq!(
+            header_name(" X-Api-Version "),
+            Some("x-api-version".to_owned())
+        );
+        for refused in [
+            "",
+            "Host",
+            "content-type",
+            "a b",
+            "naïve",
+            "x:y",
+            &"x".repeat(65),
+        ] {
+            assert_eq!(header_name(refused), None, "accepted {refused:?}");
+        }
+    }
+
+    #[test]
+    fn a_header_value_is_one_visible_line() {
+        assert_eq!(header_value(" 2026-10-21 ", 500), Some("2026-10-21"));
+        for refused in ["", "a\r\nx-injected: 1", "tab\there", "é"] {
+            assert_eq!(header_value(refused, 500), None, "accepted {refused:?}");
+        }
+        assert_eq!(header_value(&"x".repeat(501), 500), None);
+    }
+
+    #[test]
+    fn a_bare_authorization_value_is_a_bearer_token() {
+        assert_eq!(
+            auth_value("authorization", "abc123").as_deref(),
+            Some("Bearer abc123")
+        );
+        assert_eq!(
+            auth_value("authorization", "Basic abc123").as_deref(),
+            Some("Basic abc123")
+        );
+        // Another header carries its value as given.
+        assert_eq!(auth_value("x-api-key", "abc123").as_deref(), Some("abc123"));
+        assert_eq!(auth_value("authorization", "two\nlines"), None);
+    }
 }

@@ -327,6 +327,16 @@ fn accept(row: &Row, subscriptions: &[Subscription]) -> Option<Reason> {
 
 fn wants(subscription: &Subscription, row: &Row, reason: Reason) -> bool {
     let event = &row.event;
+    // A subscription that names its reasons hears nothing for any other,
+    // addressed or not: a start call that wakes only for what names the
+    // account outright doesn't run for every optional reply in a group.
+    if subscription
+        .reasons
+        .as_ref()
+        .is_some_and(|reasons| !reasons.iter().any(|wanted| wanted == reason.key()))
+    {
+        return false;
+    }
     if reason == Reason::Own {
         if !subscription.echoes {
             return false;
