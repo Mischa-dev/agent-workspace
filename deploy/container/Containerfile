@@ -52,6 +52,9 @@ COPY --from=server /src/target/release/agent-workspace-server /usr/local/bin/age
 COPY --from=server /src/target/release/agent-workspace-host /usr/local/bin/agent-workspace-host
 COPY --from=web /src/apps/web/dist /app/web
 COPY NOTICE LICENSE /app/
+# The host protocol and TLS crates are built into the server under
+# Apache-2.0; every Apache folder carries the same text, so one copy does.
+COPY crates/host-protocol/LICENSE /app/LICENSE-APACHE-2.0
 COPY --from=server /src/THIRD-PARTY-NOTICES /app/THIRD-PARTY-NOTICES
 COPY --from=web /src/WEB-NOTICES /app/THIRD-PARTY-NOTICES-WEB
 ENV AGENT_WORKSPACE_ENV=production \
