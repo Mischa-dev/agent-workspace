@@ -12,6 +12,38 @@ use uuid::Uuid;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // Help, the version and "that isn't a command" are answered before any
+    // setting is read or anything connects: every command below migrates the
+    // database first, so a mistyped one must not get that far.
+    {
+        use agent_workspace_server::cli::{self, FirstStep};
+        let mut arguments = std::env::args().skip(1);
+        let first = arguments.next();
+        match cli::first_step(first.as_deref()) {
+            FirstStep::Run => {}
+            FirstStep::Help => {
+                match arguments.next() {
+                    Some(name) => match cli::command_help(&name) {
+                        Some(text) => print!("{text}"),
+                        None => {
+                            eprint!("{}", cli::unknown_text(&name));
+                            std::process::exit(2);
+                        }
+                    },
+                    None => print!("{}", cli::help_text()),
+                }
+                return Ok(());
+            }
+            FirstStep::Version => {
+                println!("{}", cli::version_line());
+                return Ok(());
+            }
+            FirstStep::Unknown(name) => {
+                eprint!("{}", cli::unknown_text(&name));
+                std::process::exit(2);
+            }
+        }
+    }
     // Every TLS connection this process opens offers the post-quantum key
     // exchange first; a policy it can't read stops it here, before anything
     // connects.
@@ -50,7 +82,10 @@ async fn main() -> anyhow::Result<()> {
 
     // Before anything that changes the database: the release script runs this
     // with a new build to see whether it can take over.
-    if std::env::args().nth(1).as_deref() == Some("preflight") {
+    // `doctor` is the same check under the name people try first.
+    let checking = std::env::args().nth(1).as_deref() == Some("preflight")
+        || std::env::args().nth(1).as_deref() == Some("doctor");
+    if checking {
         // Host-only, across every workspace (its mail transports and more).
         let rehearsing = !std::env::args().any(|argument| argument == "--no-rehearsal");
         let report = agent_workspace_server::tenancy::system(
@@ -62,7 +97,7 @@ async fn main() -> anyhow::Result<()> {
         .await?;
         report.print();
         if report.failed() {
-            bail!("preflight found problems; the release was not switched");
+            bail!("the checks found problems (the lines marked FAIL above)");
         }
         return Ok(());
     }
