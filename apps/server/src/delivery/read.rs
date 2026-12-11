@@ -27,6 +27,15 @@ pub const SCAN: i64 = 500;
 /// The most events one read returns.
 pub const MAX_LIMIT: i64 = 100;
 
+// The log row is joined as `e`. Queueing and retries must use the same
+// definition of direct conversations for the includes_dms filter.
+pub(super) const DIRECT_CONVERSATION_SQL: &str = r#"
+    -- visibility: only the kind for the event's already authorised conversation
+    COALESCE(e.conversation_id IS NOT NULL AND EXISTS (
+        SELECT 1 FROM conversations c
+        WHERE c.id = e.conversation_id AND c.kind IN ('dm', 'group')), false)
+"#;
+
 /// Where a read looks.
 #[derive(Clone, Debug)]
 pub struct Scope {
@@ -136,10 +145,7 @@ pub async fn read_batch(
                COALESCE(e.type = 'request.raised'
                    AND request_answerable_by(e.thing_id, $1), false) AS for_you,
                COALESCE(e.payload ->> 'required' = 'true', false) AS required,
-               -- visibility: only the kind is read, to honour includes_dms
-               COALESCE(e.conversation_id IS NOT NULL AND EXISTS (
-                   SELECT 1 FROM conversations c
-                   WHERE c.id = e.conversation_id AND c.kind IN ('dm', 'group')), false) AS direct
+               {DIRECT_CONVERSATION_SQL} AS direct
         FROM events e
         WHERE e.position > $2
           AND e.workspace_id = ANY($3)
@@ -319,14 +325,23 @@ fn accept(row: &Row, subscriptions: &[Subscription]) -> Option<Reason> {
             required: row.required,
         },
     );
-    subscriptions
-        .iter()
-        .any(|subscription| wants(subscription, row, reason))
-        .then_some(reason)
+    subscriptions_want(subscriptions, &row.event, row.direct, reason).then_some(reason)
 }
 
-fn wants(subscription: &Subscription, row: &Row, reason: Reason) -> bool {
-    let event = &row.event;
+/// Applies a connection's filters to an event that has already passed its
+/// access and relevance checks. Also used before claiming pending start calls.
+pub(super) fn subscriptions_want(
+    subscriptions: &[Subscription],
+    event: &LoggedEvent,
+    direct: bool,
+    reason: Reason,
+) -> bool {
+    subscriptions
+        .iter()
+        .any(|subscription| wants(subscription, event, direct, reason))
+}
+
+fn wants(subscription: &Subscription, event: &LoggedEvent, direct: bool, reason: Reason) -> bool {
     // A subscription that names its reasons hears nothing for any other,
     // addressed or not: a start call that wakes only for what names the
     // account outright doesn't run for every optional reply in a group.
@@ -342,9 +357,8 @@ fn wants(subscription: &Subscription, row: &Row, reason: Reason) -> bool {
             return false;
         }
     } else if reason.level() == Level::Addressed && !subscription.exact {
-        // What is addressed to the account is always heard, except by a
-        // subscription that names exactly what it wants (an app's event
-        // subscription): that one hears a kind only where it asked for it.
+        // Ordinary subscriptions still hear what is addressed to the
+        // account. An exact subscription only hears what it asked for.
         return true;
     }
     if subscription
@@ -354,7 +368,7 @@ fn wants(subscription: &Subscription, row: &Row, reason: Reason) -> bool {
     {
         return false;
     }
-    if row.direct && !subscription.includes_dms {
+    if direct && !subscription.includes_dms {
         return false;
     }
     if !subscription

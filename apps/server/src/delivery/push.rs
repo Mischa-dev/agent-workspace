@@ -552,6 +552,7 @@ struct DueRow {
     attempts: i32,
     reason: String,
     deliverable: bool,
+    direct: bool,
 }
 
 /// Claims up to four due deliveries: what is no longer visible or true is
@@ -580,10 +581,12 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
         .map(|column| format!("e.{}", column.trim()))
         .collect::<Vec<_>>()
         .join(", ");
+    let direct = read::DIRECT_CONVERSATION_SQL;
     let due = sqlx::query_as::<_, DueRow>(&format!(
         r#"
         SELECT {columns}, d.attempts, d.reason,
-               (delivery_visible($2, e) AND delivery_still_relevant($2, e)) AS deliverable
+               (delivery_visible($2, e) AND delivery_still_relevant($2, e)) AS deliverable,
+               CASE WHEN $4 THEN {direct} ELSE false END AS direct
         FROM deliveries d
         JOIN events e ON e.position = d.event_position
         WHERE d.connection_id = $1 AND d.state = 'pending' AND d.next_attempt_at <= now()
@@ -595,6 +598,7 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
     .bind(delivery.id)
     .bind(delivery.account_id)
     .bind(IN_FLIGHT)
+    .bind(delivery.is_call())
     .fetch_all(&mut *transaction)
     .await?;
     // A person's app set it up: what is sent again (a retry, a redelivery)
@@ -610,17 +614,34 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
         && (delivery.state == "removed"
             || delivery.lapsed()
             || !still_stands(&mut transaction, &delivery).await?);
+    // A start call already in the queue may have been selected before its
+    // scope was narrowed. Read the current filters under the connection lock.
+    let call_scope = if delivery.is_call() && !due.is_empty() && !ended {
+        Some((
+            connections::reach(&mut transaction, &delivery).await?,
+            connections::subscriptions(&mut transaction, &delivery).await?,
+        ))
+    } else {
+        None
+    };
     let mut posts = Vec::new();
     let mut items = Vec::new();
     for mut row in due {
+        let reason = Reason::parse(&row.reason).unwrap_or(Reason::Visible);
         if let Some(limits) = &limits {
             row.deliverable = row.deliverable
                 && limits
                     .as_ref()
                     .is_some_and(|limits| read::within_limits(limits, &row.event));
         }
-        row.deliverable = row.deliverable && !ended;
-        let skip = !row.deliverable;
+        let skip = ended
+            || !row.deliverable
+            || call_scope
+                .as_ref()
+                .is_some_and(|(workspaces, subscriptions)| {
+                    !workspaces.contains(&row.event.workspace_id)
+                        || !read::subscriptions_want(subscriptions, &row.event, row.direct, reason)
+                });
         let next = if skip { None } else { Some(CLAIM_SECONDS) };
         sqlx::query(
             r#"
@@ -638,7 +659,6 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
         if skip {
             continue;
         }
-        let reason = Reason::parse(&row.reason).unwrap_or(Reason::Visible);
         items.push((
             row.attempts,
             Delivered {

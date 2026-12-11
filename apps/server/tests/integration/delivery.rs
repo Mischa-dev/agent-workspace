@@ -627,6 +627,9 @@ async fn pushes_are_signed_the_standard_way_and_carry_no_text() {
                 arguments: json!({
                     "name": "Runner",
                     "webhookUrl": "https://hooks.example.test/rook",
+                    // Legacy signed subscriptions still hear direct mentions
+                    // even if they asked for other event kinds.
+                    "subscriptions": [{ "kinds": ["task.assigned"] }],
                     "clientRequestId": "rook-runner",
                 }),
             },

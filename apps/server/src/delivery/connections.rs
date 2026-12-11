@@ -162,6 +162,16 @@ impl Subscription {
             reasons: None,
         }
     }
+
+    /// With no filters, a start call hears what names the account outright.
+    pub(super) fn start_call_default(connection_id: Uuid) -> Self {
+        Self {
+            exact: true,
+            reasons: Some(CALL_REASONS.map(str::to_owned).to_vec()),
+            min_reason: "addressed".to_owned(),
+            ..Self::default_for(connection_id)
+        }
+    }
 }
 
 /// The log's newest position.
@@ -358,14 +368,19 @@ pub async fn subscriptions(
     let found = sqlx::query_as::<_, Subscription>(
         r#"
         SELECT id, kinds, workspace_ids, space_ids, conversation_ids, includes_dms, echoes,
-               min_reason, exact, reasons
+               min_reason, ($2 OR exact) AS exact, reasons
         FROM event_subscriptions WHERE connection_id = $1 ORDER BY created_at, id
         "#,
     )
     .bind(delivery.id)
+    // A start call starts external work: each of its subscription filters
+    // applies, even to events that name the account outright.
+    .bind(delivery.is_call())
     .fetch_all(&mut *connection)
     .await?;
-    Ok(if found.is_empty() {
+    Ok(if found.is_empty() && delivery.is_call() {
+        vec![Subscription::start_call_default(delivery.id)]
+    } else if found.is_empty() {
         vec![Subscription::default_for(delivery.id)]
     } else {
         found
