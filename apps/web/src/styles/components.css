@@ -540,6 +540,57 @@
   color: var(--content-fg-muted);
 }
 
+/* A decision keeps its question, evidence and actions in reading order. */
+.aw-decision {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  padding-block: var(--space-1);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--content-border);
+  color: var(--content-fg);
+  font: var(--t-ui);
+  overflow-wrap: anywhere;
+}
+
+.aw-decision[data-attention] {
+  border-inline-start-color: var(--warning);
+}
+
+.aw-decision__context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-decision__title {
+  margin: 0;
+  font: var(--t-ui-strong);
+  white-space: pre-wrap;
+}
+
+.aw-decision .aw-btn {
+  max-width: 100%;
+  min-height: var(--size-control);
+  height: auto;
+  padding-block: var(--space-1);
+  white-space: normal;
+}
+
+.aw-decision .aw-btn--sm {
+  min-height: var(--size-control-sm);
+}
+
+.aw-decision .aw-btn__label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* Dialog */
 .aw-dialog-layer {
   position: fixed;

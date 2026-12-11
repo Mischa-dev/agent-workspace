@@ -1,8 +1,8 @@
 /* Links to things (AWD-58): a chip with the thing's title and status, and
    the "Referenced in" list on a task, page or whiteboard. */
 
-.aw-md .aw-thingchip,
-.aw-thingchip {
+.aw-md .aw-thingchip--reference,
+.aw-thingchip--reference {
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-half);
@@ -16,8 +16,8 @@
   vertical-align: baseline;
 }
 
-.aw-md .aw-thingchip:hover,
-.aw-thingchip:hover {
+.aw-md .aw-thingchip--reference:hover,
+.aw-thingchip--reference:hover {
   background: var(--content-hover);
   text-decoration: none;
 }
@@ -28,7 +28,7 @@
   color: var(--content-fg-muted);
 }
 
-.aw-thingchip__title {
+.aw-thingchip--reference .aw-thingchip__title {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -36,7 +36,11 @@
 }
 
 .aw-thingchip__status {
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--content-fg-muted);
   font: var(--t-small);
 }
@@ -48,7 +52,8 @@
 /* Internal link cards (C2.23): under a message, one per linked thing. */
 .aw-linkcards {
   display: grid;
-  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
   max-width: 480px;
   margin: var(--space-2) 0 0;
   padding: 0;
@@ -60,5 +65,57 @@
 }
 
 .aw-linkcards__item .aw-piece__card--alone {
-  border-left: 3px solid var(--content-border);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-half) var(--space-2);
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-sunken);
+  border: 0;
+  border-inline-start: 2px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  box-shadow: none;
+}
+
+.aw-linkcards__item .aw-piece__kind {
+  grid-area: 1 / 2;
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-linkcards__item .aw-piece__title {
+  grid-area: 1 / 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.aw-linkcards__item .aw-piece__title::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.aw-linkcards__item .aw-piece__meta {
+  grid-column: 1 / -1;
+  gap: var(--space-half) var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.aw-linkcards__item .aw-piece__meta:empty {
+  display: none;
+}
+
+/* Metadata can contain its own link, which stays above the title's hit area. */
+.aw-linkcards__item .aw-piece__meta a {
+  position: relative;
+}
+
+.aw-linkcards__item .aw-piece__card--alone:is(:hover, :focus-within) {
+  border-inline-start-color: var(--accent);
+  background: var(--content-hover);
 }

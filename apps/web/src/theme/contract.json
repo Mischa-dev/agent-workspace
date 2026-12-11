@@ -525,6 +525,10 @@
       "label": "A banner"
     },
     {
+      "class": "aw-decision",
+      "label": "A question or proposed change"
+    },
+    {
       "class": "aw-toast",
       "label": "A toast"
     },

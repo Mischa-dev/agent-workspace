@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { callOp } from '../api/ops'
-import { Banner, Button, describeError, formatFullDate, formatRelative } from '../ui'
+import { Banner, Button, Decision, describeError, formatFullDate, formatRelative } from '../ui'
 import { proposalsKey, useFieldProposals, type FieldProposal, type ProposableKind } from './proposedChanges'
 import './proposed.css'
 
@@ -31,9 +31,17 @@ export function ProposedChanges({
   viewerId: string
 }) {
   const client = useQueryClient()
-  const proposals = useFieldProposals(kind, thingId, enabled)
+  const { proposals, query } = useFieldProposals(kind, thingId, enabled)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  if (!enabled) return null
+  if (query.isError) {
+    return (
+      <Banner onRetry={() => void query.refetch()} title="Suggested changes didn’t load." tone="warning">
+        {describeError(query.error).message}
+      </Banner>
+    )
+  }
   if (!proposals.length) return null
 
   const decide = async (proposal: FieldProposal, decision: 'accept' | 'reject' | 'withdraw') => {
@@ -51,29 +59,34 @@ export function ProposedChanges({
   }
 
   return (
-    <section aria-labelledby={`proposed-${thingId}`} className="aw-proposed">
-      <h3 className="aw-proposed__heading" id={`proposed-${thingId}`}>
-        {proposals.length === 1 ? 'Suggested change' : `${proposals.length} suggested changes`}
-      </h3>
+    <Decision
+      aria-busy={busy !== null}
+      attention={canDecide}
+      className="aw-proposed"
+      title={proposals.length === 1 ? 'Suggested change' : `${proposals.length} suggested changes`}
+    >
       {problem ? <Banner tone="danger">{problem}</Banner> : null}
       {proposals.map((proposal) => {
         const mine = proposal.authorId === viewerId
         return (
           <article aria-label={`Suggestion from ${proposal.author ?? 'someone'}`} className="aw-proposed__item" key={proposal.id}>
             <p className="aw-proposed__by">
-              <strong>{mine ? 'You' : (proposal.author ?? 'Someone')}</strong> suggested ·{' '}
+              <strong>{mine ? 'You' : (proposal.author ?? 'Someone')}</strong> ·{' '}
               <time dateTime={proposal.createdAt} title={formatFullDate(proposal.createdAt)}>
                 {formatRelative(proposal.createdAt)}
               </time>
             </p>
-            {proposal.note ? <p className="aw-proposed__note">{proposal.note}</p> : null}
             <ul className="aw-proposed__fields">
               {proposal.fields.map((field) => (
                 <li key={field.field || field.name}>
-                  <span className="aw-proposed__name">{field.name}</span> <del>{field.before}</del> <span aria-hidden="true">→</span> <ins>{field.after}</ins>
+                  <span className="aw-proposed__name">{field.name}</span>{' '}
+                  <span className="visually-hidden">From </span><del>{field.before}</del>{' '}
+                  <span aria-hidden="true">→</span>
+                  <span className="visually-hidden"> to </span> <ins>{field.after}</ins>
                 </li>
               ))}
             </ul>
+            {proposal.note ? <p className="aw-proposed__note">{proposal.note}</p> : null}
             {canDecide || mine ? (
               <div className="aw-proposed__actions">
                 {canDecide ? (
@@ -96,6 +109,6 @@ export function ProposedChanges({
           </article>
         )
       })}
-    </section>
+    </Decision>
   )
 }

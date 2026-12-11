@@ -12,6 +12,7 @@ import {
   Banner,
   Button,
   Checkbox,
+  Decision,
   DetailList,
   DocumentSkeleton,
   EmptyState,
@@ -67,6 +68,7 @@ export function DesignSystemPage() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [draft, setDraft] = useState(SAMPLE_MARKDOWN)
   const [checked, setChecked] = useState(true)
+  const [answer, setAnswer] = useState<string | null>(null)
   const [view, setView] = useState<'list' | 'board'>('list')
   const [times] = useState(() => {
     const now = Date.now()
@@ -199,6 +201,27 @@ export function DesignSystemPage() {
             { label: 'Your role', value: 'Owner' },
           ]}
         />
+      </Section>
+
+      <Section title="Decisions">
+        <Decision
+          attention={!answer}
+          context="Muse · Approval"
+          status={answer ? null : <StatusChip icon="shield-check" tone="warning">Needs you</StatusChip>}
+          title="Move the import to Ready?"
+        >
+          <span>All 42 invoices match the ledger. Replaying the file added no rows.</span>
+          {answer ? (
+            <Banner action={<Button onClick={() => setAnswer(null)} size="sm" variant="ghost">Reset example</Button>} tone="info">
+              {answer}
+            </Banner>
+          ) : (
+            <div className="aw-ds__specimen">
+              <Button onClick={() => setAnswer('Approved')} size="sm" variant="primary">Approve</Button>
+              <Button onClick={() => setAnswer('Declined')} size="sm">Decline</Button>
+            </div>
+          )}
+        </Decision>
       </Section>
 
       <Section title="Toasts">

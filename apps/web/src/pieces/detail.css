@@ -79,7 +79,7 @@
   max-width: 100%;
 }
 
-.aw-thingchip {
+.aw-thingchip__wrap .aw-thingchip {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -92,8 +92,7 @@
   text-decoration: none;
 }
 
-.aw-thingchip:hover,
-.aw-thingchip:focus-visible {
+.aw-thingchip__wrap .aw-thingchip:is(:hover, :focus-visible) {
   background: var(--accent-soft);
 }
 
@@ -127,6 +126,6 @@
   color: var(--content-fg-muted);
 }
 
-.aw-thingchip__title {
+.aw-thingchip__card .aw-thingchip__title {
   font: var(--t-ui-strong);
 }

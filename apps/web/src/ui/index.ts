@@ -22,6 +22,7 @@ export { ConfirmDialog } from './confirm'
 export {
   Banner,
   ConversationIntro,
+  Decision,
   EmptyState,
   ErrorState,
   MessageSkeleton,

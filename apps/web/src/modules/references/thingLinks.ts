@@ -72,9 +72,11 @@ export function thingAt(href: string, origin = window.location.origin): ThingAdd
 }
 
 /** For `Markdown`'s `renderLink`: a chip for a link to a thing, null for any other link. */
-export function thingLink(href: string, children: ReactNode, bare: boolean): ReactNode {
+export function thingLink(href: string, children: ReactNode, bare: boolean, previews?: readonly ThingAddress[]): ReactNode {
   const address = thingAt(href)
-  return address ? createElement(ThingLink, { address, bare, children }) : null
+  if (!address) return null
+  const previewed = previews?.some((item) => item.kind === address.kind && item.id === address.id)
+  return createElement(ThingLink, { address, bare, children, previewed })
 }
 
 /** Absolute links, Markdown link targets and bare paths into the app. */
@@ -86,7 +88,7 @@ export function thingsLinkedIn(text: string, limit = 3, origin = window.location
   for (const match of text.matchAll(CANDIDATES)) {
     const href = (match[1] ?? match[2] ?? match[0]).replace(/[.,;:!?]+$/, '')
     const address = thingAt(href, origin)
-    if (address && !found.some((seen) => seen.id === address.id)) found.push(address)
+    if (address && !found.some((seen) => seen.kind === address.kind && seen.id === address.id)) found.push(address)
     if (found.length >= limit) break
   }
   return found

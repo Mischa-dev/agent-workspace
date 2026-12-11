@@ -1,8 +1,43 @@
-import { forwardRef, type ReactNode } from 'react'
+import { forwardRef, useId, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 
 import { Button } from './controls'
 import { describeLoadError } from './errorText'
 import { Icon, type IconName } from './icons'
+
+/** A question or proposed change. Only mark it for attention when this reader can act. */
+export function Decision({
+  attention = false,
+  children,
+  className,
+  context,
+  status,
+  title,
+  ...props
+}: ComponentPropsWithoutRef<'section'> & {
+  attention?: boolean
+  context?: ReactNode
+  status?: ReactNode
+  title: string
+}) {
+  const titleId = useId()
+  return (
+    <section
+      {...props}
+      aria-labelledby={titleId}
+      className={['aw-decision', className].filter(Boolean).join(' ')}
+      data-attention={attention || undefined}
+    >
+      {context || status ? (
+        <header className="aw-decision__context">
+          {context}
+          {status}
+        </header>
+      ) : null}
+      <h3 className="aw-decision__title" id={titleId}>{title}</h3>
+      {children}
+    </section>
+  )
+}
 
 export type BannerTone = 'info' | 'warning' | 'danger' | 'success' | 'agent' | 'offline'
 

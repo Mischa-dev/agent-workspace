@@ -461,6 +461,7 @@ export function MessageRow({
               actors={message.mentionedActors ?? []}
               content={message.content}
               fallbackPlainText={message.plainText}
+              previews={linked}
               viewerId={viewerId}
               workItems={message.referencedWorkItems ?? []}
             />

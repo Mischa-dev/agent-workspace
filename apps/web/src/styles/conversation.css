@@ -779,28 +779,6 @@ a.aw-workref:hover {
   margin-top: var(--space-half);
 }
 
-.aw-approval.is-open {
-  border-color: var(--warning);
-}
-
-.aw-approval__summary {
-  margin: 0;
-  font: var(--t-body);
-  color: var(--content-fg);
-  white-space: pre-wrap;
-}
-
-.aw-approval__answer-form {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.aw-approval__note {
-  margin: 0;
-  font: var(--t-small);
-  color: var(--content-fg-muted);
-}
-
 h2.aw-card__title {
   margin: 0;
 }

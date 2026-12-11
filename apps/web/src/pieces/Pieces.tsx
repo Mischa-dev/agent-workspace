@@ -122,6 +122,8 @@ function Meta({ decl, piece, thing, summaries = true }: { decl: ThingDecl; piece
   return (
     <dl className="aw-piece__meta">
       {shownFields(piece)
+        // ThingTitle already prints the key on lists, boards and cards.
+        .filter((id) => id !== 'key' || !thing.key)
         .filter((id) => summaries || !isSummary(decl, id))
         .map((id, index, ids) => {
           const field = fieldOf(decl, id)

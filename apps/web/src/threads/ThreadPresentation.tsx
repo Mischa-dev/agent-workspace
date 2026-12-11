@@ -159,7 +159,7 @@ export function ApprovalCard({
       heading={
         <span className="aw-request__asker">
           <Avatar kind="agent" name={agent.name} seed={agent.seed} size={24} />
-          <span className="aw-card__title">{question ? `${agent.name} has a question` : `${agent.name} needs your approval`}</span>
+          <span>{agent.name} · {question ? 'Question' : 'Approval'}</span>
         </span>
       }
       key={approval.id}
