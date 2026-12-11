@@ -41,5 +41,6 @@ pub mod permissions;
 mod proofs;
 pub mod receipts;
 pub mod roles;
+pub mod room;
 pub mod runs;
 pub mod visibility;
