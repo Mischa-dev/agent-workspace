@@ -25,6 +25,7 @@ import {
   Kbd,
   PageSkeleton,
   Row,
+  RowLabel,
   RowList,
   Section,
   SegmentedControl,
@@ -195,6 +196,17 @@ export function DesignSystemPage() {
           />
           <Row leading={<Avatar kind="agent" name="Muse" seed="muse" size={32} />} meta="Writes release notes" title={<>Muse <ActorTag kind="agent" /></>} />
         </RowList>
+        <RowList flat label="Conversation previews">
+          <Row
+            className="aw-row--link is-unread"
+            leading={<Avatar kind="agent" name="Finch" seed="finch" size={28} />}
+            title={
+              <a className="aw-row__link" href="#review-example">
+                <RowLabel detail="Both imports match the ledger. Can you check the suggested change?" title="Finch" />
+              </a>
+            }
+          />
+        </RowList>
         <DetailList
           items={[
             { label: 'Key', value: <code>SMK</code> },
@@ -206,7 +218,8 @@ export function DesignSystemPage() {
       <Section title="Decisions">
         <Decision
           attention={!answer}
-          context="Muse · Approval"
+          context="Finch · Approval"
+          id="review-example"
           status={answer ? null : <StatusChip icon="shield-check" tone="warning">Needs you</StatusChip>}
           title="Move the import to Ready?"
         >

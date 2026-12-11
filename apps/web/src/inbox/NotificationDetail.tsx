@@ -100,7 +100,7 @@ export function NotificationDetail({
       </Button>
       <p className="aw-inbox__card-meta">
         <StatusChip icon={KIND_ICON[item.kind] ?? 'info'}>{item.projectName}</StatusChip>
-        <span>{item.subject.title}</span>
+        {item.subject.title === item.title ? null : <span>{item.subject.title}</span>}
       </p>
       <h2 className="aw-inbox__card-title" id="inbox-detail-title">
         {item.title}
@@ -118,7 +118,7 @@ export function NotificationDetail({
       </p>
       {item.request ? (
         <RequestCard key={item.request.id} onAnswered={onAnswered} request={item.request} variant="inline" />
-      ) : preview ? (
+      ) : preview && preview !== item.title ? (
         <blockquote className="aw-inbox__quote">{preview}</blockquote>
       ) : null}
       {item.replyConversationId && !item.request && view !== 'archived' ? (

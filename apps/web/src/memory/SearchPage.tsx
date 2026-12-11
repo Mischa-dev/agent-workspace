@@ -20,6 +20,7 @@ import {
   RowList,
   StatusChip,
   TextField,
+  countLabel,
   showToast,
   describeLoadError,
   formatFullDate,
@@ -148,9 +149,18 @@ export function SearchPage() {
     next.set('q', draft.trim())
     setParams(next)
   }
-  // Down and Up (or J and K) step through the results once you leave the box.
+  // Down from the field skips the filters. Escape from a result resumes editing the query.
+  const input = useRef<HTMLInputElement>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
-  useListKeys(resultsRef, '.aw-row__link')
+  useListKeys(resultsRef, '.aw-row__link', {
+    onEscape: () => {
+      if (!resultsRef.current?.contains(document.activeElement)) return false
+      input.current?.focus()
+      return true
+    },
+  })
+  const hits = results.data?.hits ?? []
+  const oneProject = Boolean(projectId) || hits.every((hit) => hit.projectId === hits[0]?.projectId)
   useShellPage({ mainClassName: 'aw-main--page', project: scope })
   const filters = queryFilters(query)
   const savedSearches = useSavedSearches()
@@ -186,7 +196,15 @@ export function SearchPage() {
             id="search-query"
             maxLength={200}
             onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowDown' || event.nativeEvent.isComposing || draft.trim() !== query.trim()) return
+              const first = resultsRef.current?.querySelector<HTMLElement>('.aw-row__link')
+              if (!first) return
+              event.preventDefault()
+              first.focus()
+            }}
             placeholder="theming decision, AWD-12, “exact phrase”, from:@name…"
+            ref={input}
             value={draft}
           />
           <Button disabled={!draft.trim()} icon="search" type="submit" variant="primary">
@@ -239,7 +257,8 @@ export function SearchPage() {
             </ul>
           </section>
         ) : null}
-        <p className="aw-search__help">
+        <details className="aw-search__help" open={!query.trim()}>
+          <summary>Search tips</summary>
           Narrow with <code>from:@name</code>
           {channelsOn ? (
             <>
@@ -257,7 +276,7 @@ export function SearchPage() {
             </>
           )}
           .
-        </p>
+        </details>
         {projectId ? (
           <p className="aw-search__scope">
             <span>
@@ -268,7 +287,10 @@ export function SearchPage() {
             </Button>
           </p>
         ) : null}
-        <div className="aw-search__results" ref={resultsRef}>
+        <div aria-busy={results.isFetching} className="aw-search__results" ref={resultsRef}>
+          <span className="visually-hidden" role="status">
+            {results.isSuccess ? countLabel(hits.length, 'result') : ''}
+          </span>
           {wrong.length ? (
             <Banner role="note" title={`${wrong.join(', ')} isn’t a filter this search knows.`} tone="warning">
               Fix it or take it out to search. The filters are from:, in:, during:, on:, before:, after:, has:, is: and kind:.
@@ -297,27 +319,24 @@ export function SearchPage() {
           ) : null}
           {/* An answer needs words to answer, not only filters. */}
           {answers.shows('search.answers') && parseSearchQuery(query).text.trim() && results.data && results.data.hits.length > 0 ? <SearchAnswer key={`${workspaceId ?? ''}:${projectId}:${query}`} projectId={projectId} query={query} /> : null}
-          {results.data && results.data.hits.length > 0 ? (
-            <RowList label="Results">
-              {results.data.hits.map((hit, _index, hits) => {
-                // A project's name on every row says nothing when every hit is in it.
-                const oneProject = Boolean(projectId) || hits.every((other) => other.projectName === hits[0]?.projectName)
+          {hits.length > 0 ? (
+            <RowList flat label="Results">
+              {hits.map((hit) => {
                 const { status, title } = titleAndStatus(hit)
+                const context = new Set([oneProject ? null : hit.projectName, hit.conversationName, hit.author])
+                context.delete(title)
                 return (
                   <Row
                     className="aw-row--link"
                     key={`${hit.kind}:${hit.id}`}
                     meta={
                       <span className="aw-search__meta">
-                        <StatusChip tone={hit.kind === 'decision' || hit.kind === 'page' ? 'agent' : 'muted'}>{KIND_LABEL[hit.kind]}</StatusChip>
+                        <span>{KIND_LABEL[hit.kind]}</span>
                         {status ? <StatusChip tone="muted">{capitalized(status)}</StatusChip> : null}
-                        <span>
-                          {[oneProject ? null : hit.projectName, hit.conversationName, hit.author].filter(Boolean).join(' · ')}
-                          {oneProject && !hit.conversationName && !hit.author ? '' : ' · '}
-                          <time dateTime={hit.at} title={formatFullDate(hit.at)}>
-                            {formatRelative(hit.at)}
-                          </time>
-                        </span>
+                        {Array.from(context, (name) => name ? <span key={name}>{name}</span> : null)}
+                        <time dateTime={hit.at} title={formatFullDate(hit.at)}>
+                          {formatRelative(hit.at)}
+                        </time>
                       </span>
                     }
                     title={
@@ -326,7 +345,7 @@ export function SearchPage() {
                       </Link>
                     }
                   >
-                    {hit.snippet ? <Snippet text={hit.snippet} /> : null}
+                    {hit.snippet && hit.snippet.replaceAll('**', '').trim() !== title.trim() ? <Snippet text={hit.snippet} /> : null}
                   </Row>
                 )
               })}

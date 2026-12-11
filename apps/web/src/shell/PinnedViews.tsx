@@ -4,7 +4,7 @@ import { NavLink, useLocation } from 'react-router-dom'
 
 import { toastError } from '../app/toastError'
 import { useProjectExperience } from '../experience/layout'
-import { Icon } from '../ui'
+import { Icon, RowLabel } from '../ui'
 import { listProjectTaskViews, pinTaskView, taskViewHref, viewKeys, type TaskView } from '../views/api'
 import { viewName, viewShown } from '../views/layoutViews'
 import { orderAfterDrop } from './dragOrder'
@@ -90,7 +90,7 @@ export default function PinnedViews({ onNavigate, projectId }: { onNavigate: () 
             <span className="aw-item__lead">
               <Icon name={view.builtin === 'ready_for_agents' ? 'bot' : view.type === 'board' ? 'board' : 'list'} />
             </span>
-            <span className="aw-item__label">{viewName(view, experience)}</span>
+            <RowLabel title={viewName(view, experience)} />
           </NavLink>
         </li>
       ))}

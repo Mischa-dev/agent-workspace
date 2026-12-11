@@ -16,7 +16,7 @@ export {
   TextField,
   type ButtonVariant,
 } from './controls'
-export { ButtonLink, DetailList, PageHeader, PageTabs, Row, RowList, Section } from './page'
+export { ButtonLink, DetailList, PageHeader, PageTabs, Row, RowLabel, RowList, Section } from './page'
 export { PageIconContext } from './pageIcon'
 export { ConfirmDialog } from './confirm'
 export {

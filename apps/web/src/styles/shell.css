@@ -481,22 +481,19 @@ button.aw-sidebar__title[aria-expanded="true"] {
   color: var(--sidebar-fg-muted);
 }
 
-.aw-item__label {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .aw-item__trail {
   display: flex;
   align-items: center;
   gap: var(--space-1-5);
-  flex: none;
+  flex: 0 0 auto;
+  max-width: 58%;
 }
 
 .aw-item__meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: var(--t-caption);
   color: var(--sidebar-fg-muted);
   font-variant-numeric: tabular-nums;
@@ -1185,8 +1182,33 @@ button.aw-sidebar__title[aria-expanded="true"] {
 }
 
 /* Row lists: Projects, members, repositories, links */
+.aw-rowlabel {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-half);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.aw-rowlabel:not(.aw-rowlabel--wrap) .aw-rowlabel__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-rowlabel__detail {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--r-fg-muted);
+  font: var(--t-small);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .aw-rows {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   overflow: hidden;
@@ -1202,8 +1224,28 @@ button.aw-sidebar__title[aria-expanded="true"] {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  min-width: 0;
   min-height: 56px;
   padding: var(--space-2-5) var(--space-4);
+  scroll-margin-block: calc(var(--aw-sticky-top, 0px) + var(--space-2)) var(--space-2);
+}
+
+.aw-rows--flat {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.aw-rows--flat > .aw-row {
+  gap: var(--space-2-5);
+  min-height: 44px;
+  padding: var(--space-2);
+}
+
+.aw-rows--flat > .aw-row:has(.aw-row__lead) {
+  padding-inline-start: var(--space-1);
 }
 
 .aw-row + .aw-row {
@@ -1219,6 +1261,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
 
 .aw-row__main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-half);
   flex: 1;
   min-width: 0;
@@ -1334,6 +1377,11 @@ button.aw-sidebar__title[aria-expanded="true"] {
   content: '';
   position: absolute;
   inset: 0;
+}
+
+/* A second link such as a decision's source remains a separate target. */
+.aw-row--link .aw-row__meta :is(a, button) {
+  position: relative;
 }
 
 .aw-row--link .aw-row__link:hover {

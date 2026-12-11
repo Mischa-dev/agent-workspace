@@ -93,7 +93,7 @@ function FieldValueView({ decl, id, thing }: { decl: ThingDecl; id: string; thin
   return <span className="aw-piece__value">{text}</span>
 }
 
-function ThingTitle({ thing }: { thing: Thing }) {
+function ThingTitle({ thing, row = false }: { thing: Thing; row?: boolean }) {
   const title = thing.key ? (
     <>
       <span className="aw-piece__key">{thing.key}</span> {thing.title}
@@ -101,12 +101,13 @@ function ThingTitle({ thing }: { thing: Thing }) {
   ) : (
     thing.title
   )
+  const className = row ? 'aw-piece__title aw-row__link' : 'aw-piece__title'
   return thing.href.startsWith('/') ? (
-    <Link className="aw-piece__title" to={thing.href}>
+    <Link className={className} to={thing.href}>
       {title}
     </Link>
   ) : (
-    <a className="aw-piece__title" href={thing.href} rel="noreferrer" target="_blank">
+    <a className={className} href={thing.href} rel="noreferrer" target="_blank">
       {title}
     </a>
   )
@@ -188,6 +189,7 @@ function Empty({ decl }: { decl: ThingDecl }) {
 function ListPiece({ decl, label, piece, things }: PieceProps) {
   if (!things.length) return <Empty decl={decl} />
   const grouped = groups(piece, decl, things)
+  const metadata = piece.groupBy ? { ...piece, fields: shownFields(piece).filter((id) => id !== piece.groupBy) } : piece
   return (
     <section aria-label={label}>
       {grouped.map((group) => (
@@ -199,13 +201,14 @@ function ListPiece({ decl, label, piece, things }: PieceProps) {
             label={group.title || label}
             meta={(thing) => (
               <>
-                <Meta decl={decl} piece={piece} summaries={false} thing={thing} />
+                <Meta decl={decl} piece={metadata} summaries={false} thing={thing} />
                 <Summaries decl={decl} piece={piece} thing={thing} />
               </>
             )}
             // Each row can be linked to, as #<kind>-<id>.
             rowId={(thing) => `${thing.kind}-${thing.id}`}
-            title={(thing) => <ThingTitle thing={thing} />}
+            title={(thing) => <ThingTitle row thing={thing} />}
+            wholeRow
           />
         </div>
       ))}

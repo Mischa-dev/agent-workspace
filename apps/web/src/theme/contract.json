@@ -637,6 +637,10 @@
       "label": "A request to answer"
     },
     {
+      "class": "aw-rowlabel",
+      "label": "A row title and preview"
+    },
+    {
       "class": "aw-row",
       "label": "A list row"
     },

@@ -6,6 +6,8 @@ import { toastError } from '../app/mutations'
 import { useSignedInWorkspaceIds } from '../auth/session'
 import { useHomeExperience, type Experience } from '../experience/layout'
 import { atPhrase } from '../later/when'
+import BackCloses from '../shell/BackCloses'
+import { useMobileWidth } from '../shell/mobileNavigation'
 import { useShellPage } from '../shell/shellStore'
 import {
   Avatar,
@@ -18,6 +20,7 @@ import {
   ListSkeleton,
   Menu,
   PageHeader,
+  RowLabel,
   SegmentedControl,
   countLabel,
   formatFullDate,
@@ -74,8 +77,6 @@ const CATEGORIES: { value: InboxCategory; label: string; markRead: string; modul
   { value: 'pull_requests', label: 'Pull requests', markRead: 'Mark pull request updates read', module: 'code' },
   { value: 'usage', label: 'Usage', markRead: 'Mark usage alerts read', module: 'runs' },
 ]
-
-const PHONE = '(max-width: 860px)'
 
 function isView(value: string | null): value is InboxView {
   return VIEWS.some((view) => view.value === value)
@@ -196,12 +197,20 @@ export function InboxPage() {
 
   // On a phone the preview replaces the list: start it at the top, and come back to the same place in the list.
   const showingDetail = detailOpen && Boolean(selected)
+  const mobile = useMobileWidth()
+  const returning = useRef(false)
   useLayoutEffect(() => {
     const scroller = pageRef.current?.closest('main')
-    if (!scroller || !window.matchMedia(PHONE).matches) return
-    if (showingDetail) scroller.scrollTop = 0
-    else scroller.scrollTop = listScroll.current
-  }, [showingDetail])
+    if (!scroller || !mobile) return
+    if (showingDetail) {
+      scroller.scrollTop = 0
+      pageRef.current?.querySelector<HTMLElement>('.aw-inbox__back')?.focus({ preventScroll: true })
+    } else if (returning.current) {
+      scroller.scrollTop = listScroll.current
+      listRef.current?.querySelector<HTMLElement>('[aria-current="true"] .aw-inbox__row-main')?.focus({ preventScroll: true })
+    }
+    returning.current = showingDetail
+  }, [mobile, showingDetail])
 
   const resetSelection = () => {
     setSelectedId(null)
@@ -465,6 +474,9 @@ export function InboxPage() {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || typingTarget(event.target)) return
       if (document.querySelector('[role="dialog"], [role="menu"]')) return
       const key = event.key
+      // Enter on a focused action (including Approve or Back) belongs to that
+      // control. Keep the inbox shortcut when walking the notification list.
+      if (key === 'Enter' && event.target instanceof Element && event.target.closest('button:not(.aw-inbox__row-main), a')) return
       // The second key of a global "G then …" shortcut (G S, G A) is not ours.
       const afterG = Date.now() - lastG.current <= 1_200
       lastG.current = key === 'g' ? Date.now() : 0
@@ -557,6 +569,7 @@ export function InboxPage() {
   return (
     <>
       <div className="aw-page aw-page--full aw-inbox" data-density={density} data-detail-open={showingDetail ? 'true' : 'false'} ref={pageRef}>
+        <BackCloses close={() => setDetailOpen(false)} open={mobile && showingDetail} />
         <PageHeader
           actions={
             view === 'inbox' || view === 'unread' ? (
@@ -839,13 +852,15 @@ function NotificationRow({
       style={swipe.shift ? { transform: `translateX(${swipe.shift}px)` } : undefined}
       {...swipe.handlers}
     >
-      <input
-        aria-label={`Pick: ${item.title}`}
-        checked={picked}
-        className="aw-inbox__pick"
-        onChange={onPick}
-        type="checkbox"
-      />
+      <label className="aw-inbox__pick-target">
+        <input
+          aria-label={`Pick: ${item.title}`}
+          checked={picked}
+          className="aw-inbox__pick"
+          onChange={onPick}
+          type="checkbox"
+        />
+      </label>
       <button className="aw-inbox__row-main" onClick={onSelect} type="button">
         <span aria-hidden="true" className="aw-inbox__dot" />
         {item.actor ? (
@@ -855,14 +870,16 @@ function NotificationRow({
             <Icon name={KIND_ICON[item.kind] ?? 'info'} size={16} />
           </span>
         )}
-        <span className="aw-inbox__row-text">
-          <span className="aw-inbox__row-title">
-            {item.read ? null : <span className="visually-hidden">Unread: </span>}
-            {item.title}
-            {item.count > 1 ? <span className="aw-inbox__count"> ×{item.count}</span> : null}
-          </span>
-          {preview ? <span className="aw-inbox__row-preview">{preview}</span> : null}
-        </span>
+        <RowLabel
+          detail={preview !== item.title ? preview : null}
+          title={
+            <>
+              {item.read ? null : <span className="visually-hidden">Unread: </span>}
+              {item.title}
+              {item.count > 1 ? <span className="aw-inbox__count"> ×{item.count}</span> : null}
+            </>
+          }
+        />
         {item.snoozedUntil ? (
           <time className="aw-inbox__time" dateTime={item.snoozedUntil} title={`Back ${formatFullDate(item.snoozedUntil)}`}>
             <Icon name="clock" size={12} /> {backAt(item.snoozedUntil)}

@@ -223,7 +223,8 @@ The core set, with what each one is for. Their variants and states are all on
 | `Checkbox`, `Switch`, `SegmentedControl` | — | checked, focus, disabled | Checkbox saves with a form; Switch applies at once; SegmentedControl switches views (arrow keys move). |
 | `PageHeader` | `icon` tile or a `mark` (project, avatar) | — | Title and actions on the right; a sentence under it only on settings pages. Every page starts with one. |
 | `Section` | `description`, `actions` | — | A page's titled parts. `actions` are ghost `sm` buttons. |
-| `RowList` + `Row`, `DetailList` | — | hover when the row links somewhere | The card surface for lists. Never a card inside a card. |
+| `RowList` + `Row`, `DetailList` | `flat` for a work list, framed for a self-contained group | hover and focus when a row links somewhere | Keep the full row clickable and leave secondary actions individually reachable. |
+| `RowLabel` | single line or `wrap`, optional two-line preview | inherits selection and unread state | Use for names in navigation, notifications, conversations and settings. Show the name once, then context a reader can act on. |
 | `.aw-card` | — | — | A single raised box (a form, a one-time token). |
 | `StatusChip`, `Badge`, `ActorTag` | chip tones muted, agent, warning, success, danger; badge mention or neutral | — | Chips name a state; badges count; tags mark who (Agent, App). |
 | `Decision` | context, title, evidence, actions | waiting, actionable, settled | Use for questions, approvals and suggested edits. Mark attention only when the reader can act. Show the change and its reason before the buttons. |

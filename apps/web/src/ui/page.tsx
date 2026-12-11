@@ -120,10 +120,20 @@ export function DetailList({ items }: { items: { label: string; value: ReactNode
   )
 }
 
-/** A bordered group of rows: members, repositories, Projects. */
-export function RowList({ children, label }: { children: ReactNode; label?: string }) {
+/** A name and a preview inside a link or button, inheriting its region and selected/unread colors. */
+export function RowLabel({ title, detail, wrap = false }: { title: ReactNode; detail?: ReactNode; wrap?: boolean }) {
   return (
-    <ul aria-label={label} className="aw-rows">
+    <span className={wrap ? 'aw-rowlabel aw-rowlabel--wrap' : 'aw-rowlabel'}>
+      <span className="aw-rowlabel__title" title={typeof title === 'string' ? title : undefined}>{title}</span>
+      {detail && detail !== title ? <span className="aw-rowlabel__detail">{detail}</span> : null}
+    </span>
+  )
+}
+
+/** A work list (flat) or a framed group of related rows. */
+export function RowList({ children, className, flat, label, ...props }: ComponentProps<'ul'> & { flat?: boolean; label?: string }) {
+  return (
+    <ul {...props} aria-label={label} className={['aw-rows', flat ? 'aw-rows--flat' : '', className].filter(Boolean).join(' ')}>
       {children}
     </ul>
   )
@@ -131,16 +141,18 @@ export function RowList({ children, label }: { children: ReactNode; label?: stri
 
 export function Row({
   actions,
+  aside,
   children,
   className,
   heading = false,
   leading,
   meta,
   title,
-}: {
+  ...props
+}: Omit<ComponentProps<'li'>, 'title'> & {
   actions?: ReactNode
-  children?: ReactNode
-  className?: string
+  /** Values at the end of the row, before the actions. */
+  aside?: ReactNode
   /** Render the title as a heading, for rows that head their own details. */
   heading?: boolean
   leading?: ReactNode
@@ -149,13 +161,14 @@ export function Row({
 }) {
   const Title = heading ? 'h3' : 'div'
   return (
-    <li className={className ? `aw-row ${className}` : 'aw-row'}>
+    <li {...props} className={className ? `aw-row ${className}` : 'aw-row'}>
       {leading ? <span className="aw-row__lead">{leading}</span> : null}
       <div className="aw-row__main">
         <Title className="aw-row__title">{title}</Title>
         {meta ? <div className="aw-row__meta">{meta}</div> : null}
         {children}
       </div>
+      {aside}
       {actions ? <div className="aw-row__actions">{actions}</div> : null}
     </li>
   )

@@ -1,7 +1,7 @@
 import { Children, isValidElement, useId, useState, type LiHTMLAttributes, type ReactElement, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
-import { Avatar, Badge, Dots, Icon, IconButton, Menu, type ActorKind, type IconName, type MenuEntry } from '../ui'
+import { Avatar, Badge, Dots, Icon, IconButton, Menu, RowLabel, type ActorKind, type IconName, type MenuEntry } from '../ui'
 
 /** The sidebar column: a header with the space name and its menu, then the scrolling list. */
 export function SidebarFrame({
@@ -172,7 +172,7 @@ export function SidebarLink({
           {avatar ? <Avatar kind={avatar.kind} name={avatar.name} seed={avatar.seed} size={20} /> : icon ? <Icon name={icon} /> : null}
         </span>
       )}
-      <span className="aw-item__label">{label}</span>
+      <RowLabel title={label} />
       {attentionLabel ? <span className="visually-hidden">, {attentionLabel}</span> : null}
       {attention || badge || meta ? (
         <span className="aw-item__trail">
