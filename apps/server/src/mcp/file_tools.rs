@@ -650,7 +650,8 @@ pub(crate) async fn file_upload(
         }
         Err(AppError::PayloadTooLarge) => ToolResult::invalid(
             "dataBase64",
-            "The file is too large: agents upload up to 4 MiB, within the workspace's limit.",
+            "The file is too large for this call (4 MiB at most, within the workspace's limit): \
+             send it with file_upload_start.",
         ),
         Err(error) => ToolResult::from_error(error, "file_upload"),
     }

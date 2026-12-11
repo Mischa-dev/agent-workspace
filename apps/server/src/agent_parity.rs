@@ -428,6 +428,11 @@ mod tests {
         ),
         (
             Put,
+            "/api/v1/file-uploads/{token}",
+            Plumbing("where file_upload_start's link takes an upload's bytes"),
+        ),
+        (
+            Put,
             "/api/v1/notification-settings/channels",
             Person("a person's own notification preferences"),
         ),

@@ -1,4 +1,4 @@
-//! Files as operations (K5.20): direct upload to the store (start, then
+//! Files as operations (K5.20): upload by link (start, send the bytes, then
 //! finish), and a workspace's own bucket (see it, set it, stop using it).
 
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{
     FileView, Reader,
-    upload::{self, Declared, NotDirect, Place, Unfinished},
+    upload::{self, Declared, Place, Unfinished},
     workspace_store::{self, NewBucket, Refused, WorkspaceStoreView},
 };
 use crate::{
@@ -122,7 +122,7 @@ async fn destination(
     Ok(found)
 }
 
-/// Start a direct upload.
+/// Start an upload by link.
 pub struct FileUploadStart;
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -145,8 +145,8 @@ pub struct FileUploadStartInput {
     pub content_type: Option<String>,
     /// Its exact size in bytes.
     pub size: u64,
-    /// Its SHA-256, as 64 hex characters. The store refuses bytes that
-    /// don't match.
+    /// Its SHA-256, as 64 hex characters. Bytes that don't match are
+    /// refused.
     pub sha256: String,
 }
 
@@ -186,9 +186,10 @@ pub struct FileUploadStarted {
     pub upload_id: Uuid,
     /// Always PUT.
     pub method: &'static str,
-    /// Where to send the bytes, as the whole request body.
+    /// Where to send the bytes, as the whole request body. It needs no
+    /// credential, so don't share it.
     pub url: String,
-    /// Headers to send with them, exactly as given.
+    /// Headers to send with them, exactly as given (often none).
     pub headers: BTreeMap<String, String>,
     /// The link stops working then; start again for a new one.
     pub expires_at: DateTime<Utc>,
@@ -204,12 +205,14 @@ impl Operation for FileUploadStart {
     // another upload, and one never finished is swept after a day.
     const IDEMPOTENCY: Idempotency = Idempotency::Command;
     const EMITS: &'static [&'static str] = &["file.upload_started"];
-    const TITLE: &'static str = "Start a direct upload";
-    const DESCRIPTION: &'static str = "Upload a file of any size straight to the workspace's file \
-        store, without sending its bytes through this server. Give its name, exact size and \
-        SHA-256; send the bytes as the body of a PUT to the url, with the headers given, within \
-        15 minutes; then call file_upload_finish with the uploadId. Where the server keeps files \
-        itself this answers direct_upload_unavailable: use file_upload instead.";
+    const TITLE: &'static str = "Start an upload by link";
+    const DESCRIPTION: &'static str = "Upload a file of any size, such as a screenshot, without \
+        writing its bytes into a call: the way to attach pictures and anything that isn't small \
+        text. Give its name, exact size and SHA-256, and the conversation or task it is for; \
+        send the bytes as the body of a PUT to the url, with the headers given, within 15 \
+        minutes (from a shell: curl -T <file> \"<url>\", with -H for each header); then call \
+        file_upload_finish with the uploadId. The link takes exactly those bytes, once, and \
+        needs no credential.";
 
     type Input = FileUploadStartInput;
     type Output = FileUploadStarted;
@@ -238,20 +241,13 @@ impl Operation for FileUploadStart {
         )
         .await
         .map_err(|error| match error {
-            NotDirect::ThroughServer => OpError::Conflict {
-                reason: ConflictReason::State {
-                    code: "direct_upload_unavailable",
-                },
-                message: "This server keeps files itself: upload with file_upload instead.".into(),
-                current: None,
-            },
-            NotDirect::Refused(AppError::Validation("sha256")) => {
+            AppError::Validation("sha256") => {
                 OpError::invalid("sha256", "Give the file's SHA-256 as 64 hex characters.")
             }
-            NotDirect::Refused(AppError::Validation("size")) => {
+            AppError::Validation("size") => {
                 OpError::invalid("size", "Give the file's size in bytes; it can't be empty.")
             }
-            NotDirect::Refused(error) => error.into(),
+            error => error.into(),
         })?;
         let workspace = call.ctx.workspace_id;
         let tx = call.tx().await?;
@@ -280,7 +276,7 @@ impl Operation for FileUploadStart {
     }
 }
 
-/// Finish a direct upload.
+/// Finish an upload by link.
 pub struct FileUploadFinish;
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -305,7 +301,7 @@ impl Operation for FileUploadFinish {
     // A finished upload answers with its file again.
     const IDEMPOTENCY: Idempotency = Idempotency::Command;
     const EMITS: &'static [&'static str] = &["file.attached"];
-    const TITLE: &'static str = "Finish a direct upload";
+    const TITLE: &'static str = "Finish an upload by link";
     const DESCRIPTION: &'static str = "After sending a file's bytes to the link file_upload_start \
         gave, make it a file: the server checks what arrived is the size (and SHA-256) declared, \
         and refuses and deletes it otherwise. A picture loses its location data first. Returns \

@@ -30,6 +30,7 @@ pub mod ops;
 pub mod store;
 pub mod tool_ops;
 pub mod upload;
+pub mod upload_link;
 pub mod workspace_store;
 
 use std::collections::BTreeMap;
@@ -683,6 +684,8 @@ pub(crate) struct StagedUpload {
     thumbnail_key: Option<String>,
     store: FileStore,
     preview: Option<String>,
+    /// Bytes the database counts now that leave once this file is recorded.
+    replacing: u64,
 }
 
 impl StagedUpload {
@@ -706,6 +709,18 @@ pub(crate) async fn stage_prepared(
     destination: Destination,
     prepared: PreparedUpload,
 ) -> Result<StagedUpload, AppError> {
+    stage_prepared_replacing(state, destination, prepared, 0).await
+}
+
+/// [`stage_prepared`] for bytes that take the place of `replacing` bytes
+/// the server's watermark counts already (a picture sent by link, whose
+/// original goes once its stripped copy is recorded).
+pub(crate) async fn stage_prepared_replacing(
+    state: &AppState,
+    destination: Destination,
+    prepared: PreparedUpload,
+    replacing: u64,
+) -> Result<StagedUpload, AppError> {
     let organization_id =
         organization_of(crate::db::scoped(&state.pool), destination.project_id()).await?;
     let PreparedUpload {
@@ -722,12 +737,14 @@ pub(crate) async fn stage_prepared(
         .map(|thumbnail| u64::try_from(thumbnail.len()).unwrap_or(u64::MAX));
     let store = {
         let mut transaction = crate::db::scoped_tx(&state.pool).await?;
-        require_room(
+        require_room_for(
             state,
             &mut transaction,
             organization_id,
-            byte_size.saturating_add(thumbnail_bytes.unwrap_or(0)),
-            0,
+            Room {
+                replacing,
+                ..Room::of(byte_size.saturating_add(thumbnail_bytes.unwrap_or(0)), 0)
+            },
         )
         .await?;
         FileStore::for_uploads(
@@ -754,6 +771,7 @@ pub(crate) async fn stage_prepared(
         thumbnail_key,
         store,
         preview,
+        replacing,
     };
     begin_objects(state, &staged.store, organization_id, &staged.keys()).await?;
     let mut put = staged.store.put(&staged.storage_key, &bytes).await;
@@ -788,12 +806,14 @@ pub(crate) async fn store_prepared(
         if organization_of(&mut **transaction, project_id).await? != staged.organization_id {
             return Err(AppError::NotFound("project"));
         }
-        hold_room(
+        hold_room_for(
             state,
             transaction,
             staged.organization_id,
-            incoming,
-            incoming,
+            Room {
+                replacing: staged.replacing,
+                ..Room::of(incoming, incoming)
+            },
         )
         .await?;
         insert_file(
@@ -980,18 +1000,91 @@ async fn hold_room(
     incoming: u64,
     already_written: u64,
 ) -> Result<(), AppError> {
+    hold_room_for(
+        state,
+        transaction,
+        organization_id,
+        Room::of(incoming, already_written),
+    )
+    .await
+}
+
+/// [`hold_room`] for a write whose bytes the database already counts in
+/// part (an upload by link, whose row holds its size from its start).
+async fn hold_room_for(
+    state: &AppState,
+    transaction: &mut Transaction<'_, Postgres>,
+    organization_id: Uuid,
+    room: Room,
+) -> Result<(), AppError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(format!("files-quota:{organization_id}"))
         .execute(&mut **transaction)
         .await?;
-    require_room(
-        state,
-        transaction,
-        organization_id,
-        incoming,
-        already_written,
-    )
-    .await
+    require_room_for(state, transaction, organization_id, room).await
+}
+
+/// The room a write asks for.
+#[derive(Clone, Copy, Debug)]
+struct Room {
+    /// Bytes the workspace's storage limit is asked for.
+    metered: u64,
+    /// Bytes about to be stored that no row counts yet, for the server's
+    /// watermark.
+    incoming: u64,
+    /// Of `incoming`, the bytes already on disk.
+    already_written: u64,
+    /// Bytes the watermark counts now that this write takes the place of.
+    /// They leave the count, never the disk space asked for: both copies
+    /// are on disk until the old one goes.
+    replacing: u64,
+}
+
+impl Room {
+    fn of(incoming: u64, already_written: u64) -> Self {
+        Self {
+            metered: incoming,
+            incoming,
+            already_written,
+            replacing: 0,
+        }
+    }
+
+    /// Whether the server's watermark refuses this write: `counted` bytes
+    /// are stored or held already, of `quota` at most, and `available`
+    /// bytes are free on a disk that keeps `minimum_free` of them.
+    fn over_watermark(self, counted: u64, quota: u64, available: u64, minimum_free: u64) -> bool {
+        let allocated = counted
+            .saturating_add(self.incoming)
+            .saturating_sub(self.replacing);
+        allocated >= quota || leaves_too_little(available, self.to_write(), minimum_free)
+    }
+
+    /// The bytes this write still puts on disk.
+    fn to_write(self) -> u64 {
+        self.incoming.saturating_sub(self.already_written)
+    }
+}
+
+/// Whether writing `incoming` bytes leaves the disk less free than it keeps.
+fn leaves_too_little(available: u64, incoming: u64, minimum_free: u64) -> bool {
+    available.saturating_sub(incoming) <= minimum_free
+}
+
+/// Refuses bytes about to be written to this server's disk that would
+/// leave it less free space than it keeps. A write that held room earlier
+/// (an upload by link, at its start) asks again here: free space is only
+/// known when the bytes arrive, and uploads started side by side each saw
+/// the same.
+pub(crate) fn require_free_space(state: &AppState, incoming: u64) -> Result<(), AppError> {
+    let available = storage_admission::available_bytes(&state.config.data_root)?;
+    if leaves_too_little(available, incoming, state.config.minimum_free_bytes) {
+        return Err(AppError::Conflict(
+            "storage",
+            "disk growth is blocked by the configured watermark",
+        ));
+    }
+    Ok(())
 }
 
 /// Notes keys about to be written, so the sweep deletes their bytes if no
@@ -1528,10 +1621,28 @@ pub(crate) async fn require_room(
     incoming: u64,
     already_written: u64,
 ) -> Result<(), AppError> {
-    let incoming_i64 = i64::try_from(incoming).unwrap_or(i64::MAX);
+    require_room_for(
+        state,
+        connection,
+        organization_id,
+        Room::of(incoming, already_written),
+    )
+    .await
+}
+
+async fn require_room_for(
+    state: &AppState,
+    connection: &mut sqlx::PgConnection,
+    organization_id: Uuid,
+    room: Room,
+) -> Result<(), AppError> {
     crate::metering::admit(
         &mut *connection,
-        crate::metering::Ask::new(organization_id, "storage_bytes", incoming_i64),
+        crate::metering::Ask::new(
+            organization_id,
+            "storage_bytes",
+            i64::try_from(room.metered).unwrap_or(i64::MAX),
+        ),
     )
     .await?;
     // The watermark is the server's, so it counts every workspace's files:
@@ -1553,6 +1664,12 @@ pub(crate) async fn require_room(
             UNION ALL
             -- Staged bytes no row holds yet.
             SELECT byte_size FROM file_objects_pending WHERE byte_size IS NOT NULL
+            UNION ALL
+            -- Uploads by link not finished yet, in any workspace: their
+            -- bytes are on the way or already here, and nothing above
+            -- counts them until they finish or are swept.
+            SELECT byte_size FROM file_uploads
+            WHERE finished_at IS NULL AND file_id IS NULL
         ) stored
         "#,
     )
@@ -1569,16 +1686,15 @@ pub(crate) async fn require_room(
         config.data_quota_bytes,
         config.minimum_free_bytes,
     )?;
-    let allocated = report
+    let counted = report
         .allocated_bytes
-        .saturating_add(u64::try_from(all_bytes).unwrap_or(0))
-        .saturating_add(incoming);
-    if allocated >= config.data_quota_bytes
-        || report
-            .available_bytes
-            .saturating_sub(incoming.saturating_sub(already_written))
-            <= config.minimum_free_bytes
-    {
+        .saturating_add(u64::try_from(all_bytes).unwrap_or(0));
+    if room.over_watermark(
+        counted,
+        config.data_quota_bytes,
+        report.available_bytes,
+        config.minimum_free_bytes,
+    ) {
         return Err(AppError::Conflict(
             "storage",
             "disk growth is blocked by the configured watermark",
@@ -2151,6 +2267,42 @@ fn is_content_key(workspace: Uuid, key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The watermark's sums: bytes a write takes the place of leave the
+    /// count but still need their disk space, and bytes already on disk
+    /// need none.
+    #[test]
+    fn the_watermark_counts_a_replaced_copy_once_and_keeps_the_free_reserve() {
+        const MB: u64 = 1024 * 1024;
+        let plenty = 1024 * MB;
+        // 96 of 100 counted, 8 of them a picture's original: its 7 MiB
+        // stripped copy fits in its place, and wouldn't beside it.
+        let beside = Room::of(7 * MB, 0);
+        let in_place = Room {
+            replacing: 8 * MB,
+            ..beside
+        };
+        assert!(beside.over_watermark(96 * MB, 100 * MB, plenty, 0));
+        assert!(!in_place.over_watermark(96 * MB, 100 * MB, plenty, 0));
+        // The count still has to fit: 13 in place of 8 doesn't.
+        let larger = Room {
+            replacing: 8 * MB,
+            ..Room::of(13 * MB, 0)
+        };
+        assert!(larger.over_watermark(96 * MB, 100 * MB, plenty, 0));
+        // Both copies are on disk for a moment, so the free space kept is
+        // asked for the new one in full.
+        assert!(in_place.over_watermark(96 * MB, 100 * MB, 12 * MB, 5 * MB));
+        assert!(!in_place.over_watermark(96 * MB, 100 * MB, 13 * MB, 5 * MB));
+        // Bytes written already ask for no more disk.
+        let written = Room::of(7 * MB, 7 * MB);
+        assert!(!written.over_watermark(0, 100 * MB, 6 * MB, 5 * MB));
+        assert!(written.over_watermark(0, 100 * MB, 5 * MB, 5 * MB));
+        // Two uploads of 10 with 15 free above the 5 kept: each fits when
+        // it starts, and the second doesn't once the first is on disk.
+        assert!(!leaves_too_little(20 * MB, 10 * MB, 5 * MB));
+        assert!(leaves_too_little(10 * MB, 10 * MB, 5 * MB));
+    }
 
     #[test]
     fn names_lose_folders_and_control_characters() {

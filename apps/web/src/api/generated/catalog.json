@@ -2344,7 +2344,7 @@
     "permission": null,
     "preview": false,
     "proposable": false,
-    "title": "Finish a direct upload"
+    "title": "Finish an upload by link"
   },
   {
     "automation": true,
@@ -2360,7 +2360,7 @@
     "permission": null,
     "preview": false,
     "proposable": false,
-    "title": "Start a direct upload"
+    "title": "Start an upload by link"
   },
   {
     "automation": false,
