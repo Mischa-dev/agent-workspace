@@ -79567,7 +79567,7 @@
     },
     "/api/v2/w/{workspace}/ops/file_upload": {
       "post": {
-        "description": "Upload a file (text or base64, up to 4 MiB) to a conversation, then send it by passing the returned fileId in message_send's or reply_send's attachmentIds; or keep it on a task (taskId; forComment: true holds it for task_comment_create's attachmentIds), such as a run's output, report or screenshot, or on a record you can edit (thing). Larger files go by file_upload_start.",
+        "description": "Upload a small file by writing its content into this call (text, or base64 up to 4 MiB) to a conversation, then send it by passing the returned fileId in message_send's or reply_send's attachmentIds; or keep it on a task (taskId; forComment: true holds it for task_comment_create's attachmentIds), such as a run's output or report, or on a record you can edit (thing). For a picture, or anything else you would have to write out as base64, use file_upload_start instead: it gives a link to send the file's bytes to (from a shell, say), whatever its size.",
         "operationId": "file_upload",
         "parameters": [
           {
@@ -80481,7 +80481,7 @@
             "description": "Refused or failed: the outcome says why, and the status follows it."
           }
         },
-        "summary": "Finish a direct upload",
+        "summary": "Finish an upload by link",
         "tags": [
           "workspace"
         ],
@@ -80490,7 +80490,7 @@
     },
     "/api/v2/w/{workspace}/ops/file_upload_start": {
       "post": {
-        "description": "Upload a file of any size straight to the workspace's file store, without sending its bytes through this server. Give its name, exact size and SHA-256; send the bytes as the body of a PUT to the url, with the headers given, within 15 minutes; then call file_upload_finish with the uploadId. Where the server keeps files itself this answers direct_upload_unavailable: use file_upload instead.",
+        "description": "Upload a file of any size, such as a screenshot, without writing its bytes into a call: the way to attach pictures and anything that isn't small text. Give its name, exact size and SHA-256, and the conversation or task it is for; send the bytes as the body of a PUT to the url, with the headers given, within 15 minutes (from a shell: curl -T <file> \"<url>\", with -H for each header); then call file_upload_finish with the uploadId. The link takes exactly those bytes, once, and needs no credential.",
         "operationId": "file_upload_start",
         "parameters": [
           {
@@ -80546,7 +80546,7 @@
                     "type": "string"
                   },
                   "sha256": {
-                    "description": "Its SHA-256, as 64 hex characters. The store refuses bytes that\ndon't match.",
+                    "description": "Its SHA-256, as 64 hex characters. Bytes that don't match are\nrefused.",
                     "type": "string"
                   },
                   "size": {
@@ -80617,7 +80617,7 @@
                               "additionalProperties": {
                                 "type": "string"
                               },
-                              "description": "Headers to send with them, exactly as given.",
+                              "description": "Headers to send with them, exactly as given (often none).",
                               "type": "object"
                             },
                             "method": {
@@ -80629,7 +80629,7 @@
                               "type": "string"
                             },
                             "url": {
-                              "description": "Where to send the bytes, as the whole request body.",
+                              "description": "Where to send the bytes, as the whole request body. It needs no\ncredential, so don't share it.",
                               "type": "string"
                             }
                           },
@@ -80784,7 +80784,7 @@
                               "additionalProperties": {
                                 "type": "string"
                               },
-                              "description": "Headers to send with them, exactly as given.",
+                              "description": "Headers to send with them, exactly as given (often none).",
                               "type": "object"
                             },
                             "method": {
@@ -80796,7 +80796,7 @@
                               "type": "string"
                             },
                             "url": {
-                              "description": "Where to send the bytes, as the whole request body.",
+                              "description": "Where to send the bytes, as the whole request body. It needs no\ncredential, so don't share it.",
                               "type": "string"
                             }
                           },
@@ -80913,7 +80913,7 @@
             "description": "Refused or failed: the outcome says why, and the status follows it."
           }
         },
-        "summary": "Start a direct upload",
+        "summary": "Start an upload by link",
         "tags": [
           "workspace"
         ],

@@ -61,6 +61,16 @@ pub struct Written {
     pub sha256: String,
 }
 
+/// Why a once-only write of declared bytes kept nothing.
+#[derive(Debug)]
+pub enum NotKept {
+    /// Bytes are already under the key.
+    Taken,
+    /// What arrived isn't the declared size or SHA-256 (which one).
+    Mismatch(&'static str),
+    Failed(AppError),
+}
+
 /// Bytes read back from the store.
 pub struct StoredBytes {
     pub body: Body,
@@ -298,6 +308,29 @@ impl FileStore {
         }
     }
 
+    /// Streams bytes under `key` only when they are exactly `length` bytes
+    /// with that SHA-256 (lowercase hex) and nothing is under the key yet:
+    /// the bytes of an upload sent to this server's own link
+    /// (`upload_link`). Anything else keeps nothing. Disk only: a bucket
+    /// takes its uploads itself, through its own signed link.
+    pub async fn put_declared<S, E>(
+        &self,
+        key: &str,
+        chunks: S,
+        length: u64,
+        sha256: &str,
+    ) -> Result<(), NotKept>
+    where
+        S: Stream<Item = Result<Bytes, E>> + Send + Unpin,
+    {
+        match self {
+            Self::Local(disk) => disk.put_declared(key, chunks, length, sha256).await,
+            Self::Object(_) => Err(NotKept::Failed(AppError::Internal(
+                "a bucket takes its uploads itself",
+            ))),
+        }
+    }
+
     /// Stores bytes under a key that isn't in use yet.
     pub async fn put(&self, key: &str, bytes: &[u8]) -> Result<(), AppError> {
         match self {
@@ -475,6 +508,69 @@ impl LocalDisk {
         result
     }
 
+    async fn put_declared<S, E>(
+        &self,
+        key: &str,
+        mut chunks: S,
+        length: u64,
+        sha256: &str,
+    ) -> Result<(), NotKept>
+    where
+        S: Stream<Item = Result<Bytes, E>> + Send + Unpin,
+    {
+        const WRITE: AppError = AppError::Internal("write file to the file store");
+        let path = self.path(key).map_err(NotKept::Failed)?;
+        // Refused before any of the body is read.
+        if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            return Err(NotKept::Taken);
+        }
+        let parent = path.parent().ok_or(NotKept::Failed(AppError::Internal(
+            "file store key has no folder",
+        )))?;
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|_| NotKept::Failed(AppError::Internal("create file store folder")))?;
+        let partial = partial_path(&path);
+        let result: Result<(), NotKept> = async {
+            let mut file = tokio::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&partial)
+                .await
+                .map_err(|_| NotKept::Failed(WRITE))?;
+            let mut hasher = Sha256::new();
+            let mut arrived = 0_u64;
+            while let Some(chunk) = chunks.next().await {
+                let chunk = chunk.map_err(|_| NotKept::Failed(AppError::Validation("body")))?;
+                arrived = arrived.saturating_add(chunk.len() as u64);
+                if arrived > length {
+                    return Err(NotKept::Mismatch("size"));
+                }
+                hasher.update(&chunk);
+                file.write_all(&chunk)
+                    .await
+                    .map_err(|_| NotKept::Failed(WRITE))?;
+            }
+            if arrived != length {
+                return Err(NotKept::Mismatch("size"));
+            }
+            if hex::encode(hasher.finalize()) != sha256 {
+                return Err(NotKept::Mismatch("sha256"));
+            }
+            file.sync_all().await.map_err(|_| NotKept::Failed(WRITE))?;
+            // A hard link never replaces what is there, so of two writers
+            // at once exactly one keeps its bytes under the key.
+            match tokio::fs::hard_link(&partial, &path).await {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(NotKept::Taken),
+                Err(_) => Err(NotKept::Failed(WRITE)),
+            }
+        }
+        .await;
+        let _ = tokio::fs::remove_file(&partial).await;
+        result
+    }
+
     async fn get(&self, key: &str) -> Result<StoredBytes, AppError> {
         let path = self.path(key)?;
         let file = tokio::fs::File::open(&path).await.map_err(not_found)?;
@@ -580,5 +676,53 @@ mod tests {
             store.read_all("aa/bb", 10).await,
             Err(AppError::NotFound(_))
         ));
+    }
+
+    /// An upload's bytes are kept only when they are the ones declared,
+    /// and only once.
+    #[tokio::test]
+    async fn declared_bytes_are_kept_once_and_only_as_declared() {
+        let root = TempDir::new().expect("root");
+        let store = FileStore::Local(LocalDisk {
+            root: root.path().to_path_buf(),
+        });
+        let chunks = |pieces: &'static [&'static str]| {
+            futures_util::stream::iter(
+                pieces
+                    .iter()
+                    .map(|piece| Ok::<_, std::io::Error>(Bytes::from(*piece))),
+            )
+        };
+        let hello = hex::encode(Sha256::digest(b"hello"));
+        for (pieces, length, refused) in [
+            (&["hel"][..], 5, "size"),
+            (&["hel", "lo!"][..], 5, "size"),
+            (&["jello"][..], 5, "sha256"),
+        ] {
+            let kept = store
+                .put_declared("aa/ee", chunks(pieces), length, &hello)
+                .await;
+            assert!(
+                matches!(kept, Err(NotKept::Mismatch(field)) if field == refused),
+                "{pieces:?}: {kept:?}"
+            );
+            assert!(matches!(
+                store.read_all("aa/ee", 10).await,
+                Err(AppError::NotFound(_))
+            ));
+        }
+        store
+            .put_declared("aa/ee", chunks(&["hel", "lo"]), 5, &hello)
+            .await
+            .expect("kept");
+        assert_eq!(store.read_all("aa/ee", 10).await.expect("read"), b"hello");
+        assert!(matches!(
+            store
+                .put_declared("aa/ee", chunks(&["hello"]), 5, &hello)
+                .await,
+            Err(NotKept::Taken)
+        ));
+        let folder = std::fs::read_dir(root.path().join("aa")).expect("folder");
+        assert_eq!(folder.count(), 1, "no partial file is left behind");
     }
 }

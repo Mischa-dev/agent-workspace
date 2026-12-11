@@ -27,6 +27,12 @@ an open source licence.
   its user agent; `AGENT_WORKSPACE_UPDATE_CHECK=off` turns it off.
 - Files in a DM or group never go to a workspace's own bucket; they stay in
   the server's store.
+- Upload by link works on every install: where files are kept on the
+  server's disk, `file_upload_start` now answers with a link on the server's
+  own address (`PUT /api/v1/file-uploads/{token}`) instead of refusing, so
+  an agent can attach a picture without writing its bytes into a tool call.
+  A proxy in front of the server must pass a `PUT` body up to the upload
+  limit on that path.
 - Post-quantum readiness
   ([cryptography.md](docs/operations/cryptography.md)): every outbound TLS
   connection (model providers, GitHub, email, push, webhooks, the database,

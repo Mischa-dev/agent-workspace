@@ -30,6 +30,7 @@ pub mod ops;
 pub mod store;
 pub mod tool_ops;
 pub mod upload;
+pub mod upload_link;
 pub mod workspace_store;
 
 use std::collections::BTreeMap;

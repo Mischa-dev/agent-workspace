@@ -1209,6 +1209,289 @@ async fn direct_uploads_skip_the_server() {
     assert_eq!(pending, 0, "deleted bytes leave no pending entry");
 }
 
+/// A PNG of about `size` bytes: the 1x1 picture with a text chunk (the kind
+/// a camera or a screenshot tool writes) making up the rest.
+fn large_png(size: usize) -> Vec<u8> {
+    use base64::Engine as _;
+    let tiny = base64::engine::general_purpose::STANDARD
+        .decode(TINY_PNG)
+        .expect("png");
+    // IEND is the last 12 bytes.
+    let (picture, end) = tiny.split_at(tiny.len() - 12);
+    let mut body = b"tEXt".to_vec();
+    body.extend_from_slice(b"Comment\0");
+    body.resize(size.saturating_sub(tiny.len() + 8), b'.');
+    let mut png = picture.to_vec();
+    png.extend_from_slice(&u32::try_from(body.len() - 4).expect("length").to_be_bytes());
+    png.extend_from_slice(&body);
+    png.extend_from_slice(&crc32fast::hash(&body).to_be_bytes());
+    png.extend_from_slice(end);
+    png
+}
+
+/// Sends bytes to this server's own upload link, with nothing but the link.
+async fn put_here(app: &Router, started: &Value, bytes: Vec<u8>) -> (StatusCode, Value) {
+    let url = find(started, "url").unwrap_or_else(|| panic!("a link to send to: {started}"));
+    let path = url
+        .split_once("/api/")
+        .map(|(_, path)| format!("/api/{path}"))
+        .expect("a link to this server");
+    put_at(app, &path, bytes).await
+}
+
+async fn put_at(app: &Router, path: &str, bytes: Vec<u8>) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method("PUT")
+        .uri(path)
+        .body(Body::from(bytes))
+        .expect("put");
+    send(app, request).await
+}
+
+/// AWD-274: where the server keeps files on its own disk, an agent still
+/// uploads by link: start, `PUT` the bytes to this server with nothing but
+/// the link, finish, attach. The link takes only the declared bytes, once,
+/// for fifteen minutes, and only its own account makes a file of them.
+#[tokio::test]
+async fn agents_upload_by_link_to_a_server_that_keeps_files_itself() {
+    let Some(setup) = setup("files_by_link").await else {
+        return;
+    };
+    let root = tempfile::tempdir().expect("data root");
+    let keys = tempfile::tempdir().expect("keys");
+    let (app, _state) = app_with(
+        &setup,
+        &[
+            (
+                "AGENT_WORKSPACE_DATA_ROOT",
+                root.path().to_string_lossy().into_owned(),
+            ),
+            ("AGENT_WORKSPACE_SECRETS_KEY_PATH", keyring(keys.path())),
+        ],
+    );
+    let setup = Setup { app, ..setup };
+    let app = &setup.app;
+    let work = create_project(&setup, "WORK", "Work").await;
+    let space = space(&setup).await;
+    let (rook, token) = create_agent(app, &setup.browser, &space, "Rook", "rook").await;
+    add_member(&setup, &work, rook, "member").await;
+    let (crow, crow_token) = create_agent(app, &setup.browser, &space, "Crow", "crow").await;
+    add_member(&setup, &work, crow, "member").await;
+    let session = initialize(app, &token).await.expect("MCP session");
+    let crow_session = initialize(app, &crow_token).await.expect("MCP session");
+    let channel = create_channel(&setup, &work, "general").await;
+    let rook_calls = |name: &'static str, arguments: Value| {
+        let (app, token, session) = (app.clone(), token.clone(), session.clone());
+        async move { tool(&app, &token, &session, name, arguments).await }
+    };
+    let stored = || {
+        // Whole files under the data root (not ones still arriving).
+        fn count(folder: &std::path::Path) -> usize {
+            std::fs::read_dir(folder).map_or(0, |entries| {
+                entries
+                    .flatten()
+                    .map(|entry| match entry.file_type() {
+                        Ok(kind) if kind.is_dir() => count(&entry.path()),
+                        _ => 1,
+                    })
+                    .sum()
+            })
+        }
+        count(&root.path().join("files"))
+    };
+
+    // A screenshot of about a megabyte, for a message. None of it is in a call.
+    let shot = large_png(1024 * 1024);
+    let started = rook_calls(
+        "file_upload_start",
+        json!({"conversationId": channel, "name": "shot.png", "size": shot.len(),
+               "sha256": sha256_hex(&shot)}),
+    )
+    .await;
+    assert_eq!(started["outcome"], "ok", "{started}");
+    assert_eq!(started["value"]["method"], "PUT", "{started}");
+    assert!(
+        started["value"]["url"]
+            .as_str()
+            .is_some_and(|url| url.contains("/api/v1/file-uploads/")),
+        "{started}"
+    );
+    let upload_id = started["value"]["uploadId"]
+        .as_str()
+        .expect("upload")
+        .to_owned();
+    let early = rook_calls("file_upload_finish", json!({"uploadId": upload_id})).await;
+    assert_eq!(
+        find(&early, "code").as_deref(),
+        Some("upload_not_arrived"),
+        "{early}"
+    );
+
+    // Only the declared bytes are kept: not others of the same size, not
+    // fewer, not more; and nothing at a link changed anywhere.
+    let mut other = shot.clone();
+    *other.last_mut().expect("bytes") ^= 1;
+    for (bytes, field) in [
+        (other, "sha256"),
+        (shot[..shot.len() - 1].to_vec(), "size"),
+        ([shot.clone(), vec![0]].concat(), "size"),
+    ] {
+        let (status, refused) = put_here(app, &started, bytes).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{field}: {refused}");
+        let said = find(&refused, "message").unwrap_or_default();
+        let named = if field == "size" {
+            "the size"
+        } else {
+            "the SHA-256"
+        };
+        assert!(said.contains(named), "{field}: {refused}");
+    }
+    let url = find(&started, "url").expect("url");
+    let path = format!("/api/{}", url.split_once("/api/").expect("path").1);
+    let token_at = path.rfind('/').expect("token") + 1;
+    for index in [token_at + 3, token_at + 20, path.len() - 2] {
+        let mut tampered = path.clone().into_bytes();
+        tampered[index] = if tampered[index] == b'A' { b'B' } else { b'A' };
+        let tampered = String::from_utf8(tampered).expect("value");
+        let (status, _) = put_at(app, &tampered, shot.clone()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{tampered}");
+    }
+    assert_eq!(stored(), 0, "nothing refused was kept");
+
+    // The bytes themselves, once.
+    let (status, kept) = put_here(app, &started, shot.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(kept["uploadId"], upload_id.as_str(), "{kept}");
+    let (status, again) = put_here(app, &started, shot.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{again}");
+    assert_eq!(again["error"]["code"], "upload_link_used", "{again}");
+
+    // Nothing is a file until Rook finishes it, and only Rook can.
+    let response = get(
+        app,
+        Some(&setup.browser),
+        &format!("/api/v1/files/{upload_id}/content"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let stolen = tool(
+        app,
+        &crow_token,
+        &crow_session,
+        "file_upload_finish",
+        json!({"uploadId": upload_id}),
+    )
+    .await;
+    assert_eq!(stolen["outcome"], "not_found", "{stolen}");
+    let finished = rook_calls("file_upload_finish", json!({"uploadId": upload_id})).await;
+    assert_eq!(finished["outcome"], "ok", "{finished}");
+    let picture = &finished["value"];
+    assert_eq!(picture["width"], 1, "{finished}");
+    assert!(
+        picture["size"].as_u64().expect("size") < 1024,
+        "the picture lost its text chunk: {finished}"
+    );
+    let picture_id = picture["id"].as_str().expect("file").to_owned();
+    assert_eq!(stored(), 1, "only the stripped picture is kept");
+    // The link is used up, whatever is sent to it.
+    let (status, late) = put_here(app, &started, shot.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{late}");
+    assert_eq!(stored(), 1);
+    let again = rook_calls("file_upload_finish", json!({"uploadId": upload_id})).await;
+    assert_eq!(again["value"]["id"], picture_id.as_str(), "{again}");
+
+    // Sent with a message, people see it.
+    let sent = rook_calls(
+        "message_send",
+        json!({"conversationId": channel, "text": "The new board",
+               "attachmentIds": [picture_id]}),
+    )
+    .await;
+    assert_eq!(sent["outcome"], "ok", "{sent}");
+    let response = get(
+        app,
+        Some(&setup.browser),
+        &format!("/api/v1/files/{picture_id}/content"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(bytes_of(response).await.len() < 1024);
+
+    // The same for a task's own file and for a comment's.
+    let created = rook_calls("task_create", json!({"spaceId": "WORK", "title": "Board"})).await;
+    assert_eq!(created["outcome"], "ok", "{created}");
+    let task = created["value"]["taskId"]
+        .as_str()
+        .expect("task")
+        .to_owned();
+    let report = chunks(1, 1024 * 1024).1;
+    let mut files = Vec::new();
+    for for_comment in [false, true] {
+        let started = rook_calls(
+            "file_upload_start",
+            json!({"taskId": task, "forComment": for_comment, "name": "report.bin",
+                   "size": report.len(), "sha256": sha256_hex(&report)}),
+        )
+        .await;
+        assert_eq!(started["outcome"], "ok", "{started}");
+        let (status, kept) = put_here(app, &started, report.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{kept}");
+        let finished = rook_calls(
+            "file_upload_finish",
+            json!({"uploadId": started["value"]["uploadId"]}),
+        )
+        .await;
+        assert_eq!(finished["outcome"], "ok", "{finished}");
+        assert_eq!(finished["value"]["size"], report.len(), "{finished}");
+        files.push(finished["value"]["id"].as_str().expect("file").to_owned());
+    }
+    let (status, listed) = send(
+        app,
+        setup.browser.request(
+            "GET",
+            &format!("/api/v1/projects/{work}/work-items/{task}/files"),
+            None,
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(
+        listed["files"]
+            .as_array()
+            .expect("files")
+            .iter()
+            .map(|file| file["id"].as_str().expect("id"))
+            .collect::<Vec<_>>(),
+        [files[0].as_str()],
+        "the task's own file, not the one held for a comment"
+    );
+    let commented = rook_calls(
+        "task_comment_create",
+        json!({"taskId": task, "text": "The run's report", "attachmentIds": [files[1]]}),
+    )
+    .await;
+    assert_eq!(commented["outcome"], "ok", "{commented}");
+
+    // A link stops taking bytes fifteen minutes after its start.
+    let started = rook_calls(
+        "file_upload_start",
+        json!({"conversationId": channel, "name": "late.bin", "size": report.len(),
+               "sha256": sha256_hex(&report)}),
+    )
+    .await;
+    assert_eq!(started["outcome"], "ok", "{started}");
+    sqlx::query(
+        "UPDATE file_uploads SET created_at = now() - interval '16 minutes' WHERE id = $1::uuid",
+    )
+    .bind(started["value"]["uploadId"].as_str().expect("upload"))
+    .execute(&setup.pool)
+    .await
+    .expect("age");
+    let (status, expired) = put_here(app, &started, report.clone()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{expired}");
+}
+
 /// K5.20: a workspace's own bucket takes its new uploads, through the
 /// server or straight, once a probe there passed; its keys never appear in
 /// an answer or in a row as written.

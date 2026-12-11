@@ -58,6 +58,11 @@ pub enum MutationAction {
     /// the link's maker, through the task tools, after checking that they
     /// can still add tasks in the project.
     BugReportLinkToken,
+    /// The bytes of an upload its account started with `file_upload_start`
+    /// (AWD-274), sent to the signed link that start answered with. The
+    /// start checked the account may put a file there, and the finish
+    /// checks it again before anything is a file.
+    FileUploadLinkToken,
     /// An agent trading its own credential (its agent token, or a refresh
     /// token bound to it) for a short-lived token from the sign-in
     /// provider. No person's session is involved; the credential decides
@@ -581,6 +586,13 @@ pub const MUTATING_ENTRY_POINTS: &[MutatingEntryPoint] = &[
         Post,
         "/api/v1/things/{kind}/{id}/files",
         PageEdit
+    ),
+    // An upload's bytes, to this server's own link (AWD-274).
+    boundary_route!(
+        "files/upload_link",
+        Put,
+        "/api/v1/file-uploads/{token}",
+        FileUploadLinkToken
     ),
     // Hiding a link preview follows the rule for removing the message: its
     // author, or a person who may moderate.

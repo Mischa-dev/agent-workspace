@@ -101,11 +101,13 @@ tool_op!(FileUpload {
     permission: None,
     idempotency: Command,
     title: "Upload file",
-    description: "Upload a file (text or base64, up to 4 MiB) to a conversation, then send it by \
-        passing the returned fileId in message_send's or reply_send's attachmentIds; or keep it \
-        on a task (taskId; forComment: true holds it for task_comment_create's attachmentIds), such as \
-        a run's output, report or screenshot, or on a record you can edit (thing). Larger files \
-        go by file_upload_start.",
+    description: "Upload a small file by writing its content into this call (text, or base64 up \
+        to 4 MiB) to a conversation, then send it by passing the returned fileId in \
+        message_send's or reply_send's attachmentIds; or keep it on a task (taskId; forComment: \
+        true holds it for task_comment_create's attachmentIds), such as a run's output or \
+        report, or on a record you can edit (thing). For a picture, or anything else you would \
+        have to write out as base64, use file_upload_start instead: it gives a link to send \
+        the file's bytes to (from a shell, say), whatever its size.",
     emits: ["file.attached"],
     input: file_tools::FileUploadArguments,
     output: file_tools::FileSummary,
