@@ -228,12 +228,7 @@
   color: var(--content-fg-muted);
 }
 
-.aw-tasks__table .aw-table__head {
-  top: var(--aw-sticky-top, 0);
-}
-
-.aw-tasks__table .aw-table__row {
-  min-height: 0;
+.aw-tasks__table .aw-table__body .aw-table__row {
   cursor: default;
 }
 

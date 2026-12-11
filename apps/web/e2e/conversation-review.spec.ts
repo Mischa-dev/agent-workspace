@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-import { screenshotDir, storageStatePath, webOrigin } from './environment'
-import { evidence, reason, seedReview } from './support/review'
+import { storageStatePath, webOrigin } from './environment'
+import { evidence, look, reason, seedReview } from './support/review'
 
 test.use({ storageState: storageStatePath, reducedMotion: 'reduce' })
 
@@ -18,17 +18,6 @@ async function shrinkForTyping(page: Page, input: Locator) {
   await page.setViewportSize({ width: 390, height: 482 })
   await expect(page.locator('html')).toHaveAttribute('data-keyboard', 'open')
   await expect(input).toBeInViewport({ ratio: 1 })
-}
-
-/** Capture the visible area, including the bars and the point in the conversation, without scrolling the page. */
-async function look(page: Page, name: string) {
-  await page.evaluate(() => document.fonts.ready)
-  for (const scheme of ['light', 'dark'] as const) {
-    await page.emulateMedia({ colorScheme: scheme })
-    await expect(page.locator('html')).toHaveAttribute('data-theme', scheme === 'dark' ? 'quiet-dark' : 'quiet')
-    await page.screenshot({ path: `${screenshotDir}/review/${name}-${page.viewportSize()?.width}-${scheme}.png`, animations: 'disabled' })
-  }
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
 }
 
 for (const phone of [true, false]) {
@@ -68,6 +57,7 @@ for (const phone of [true, false]) {
       await expect(detail.getByText(evidence, { exact: true })).toBeVisible()
       const accept = detail.getByRole('button', { name: 'Accept', exact: true })
       await expect(accept).toBeEnabled()
+      if (phone) expect((await accept.boundingBox())?.height).toBeGreaterThanOrEqual(44)
       await expect(page).toHaveURL(address)
       await look(page, 'suggestion')
       const jump = detail.getByRole('button', { name: 'Jump to comment box' })

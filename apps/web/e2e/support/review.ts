@@ -1,11 +1,23 @@
 import { randomUUID } from 'node:crypto'
 
-import type { APIRequestContext, Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Page } from '@playwright/test'
 
 import type { Envelope, Operations, OpName } from '../../src/api/generated/operations'
 import { spaceHref } from '../../src/app/href'
 import { at } from '../addresses'
+import { screenshotDir } from '../environment'
 import { asAgent, workspaceId, writer } from './done'
+
+/** Preserve scroll, focus and the visible bars across both color schemes. */
+export async function look(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready)
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scheme === 'dark' ? 'quiet-dark' : 'quiet')
+    await page.screenshot({ path: `${screenshotDir}/review/${name}-${page.viewportSize()?.width}-${scheme}.png`, animations: 'disabled' })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+  }
+}
 
 /** Each walk starts from its own space, so earlier edits, roles and board moves can't affect it. */
 export async function freshSpace(page: Page, name: string) {

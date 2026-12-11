@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 import { spaceHref } from '../src/app/href'
 import { storageStatePath } from './environment'
-import { freshSpace } from './support/review'
+import { freshSpace, look } from './support/review'
 
 test.use({ storageState: storageStatePath, reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } })
 
@@ -41,6 +41,7 @@ async function resetBoard(page: Page) {
 test('keyboard pickup can be canceled, then dropped with focus on the moved card', async ({ page }) => {
   const { original, moved, key, saves, verify } = await resetBoard(page)
   await original.focus()
+  await look(page, 'board')
   for (const finish of ['Escape', 'Space']) {
     await page.keyboard.press('Space')
     await expect(page.getByText(`Picked up ${key}. Arrow keys move it, Space drops it, Escape puts it back.`, { exact: true })).toBeAttached()
@@ -87,6 +88,7 @@ test.describe('narrow touch board', () => {
   test('the column chooser follows horizontal scrolling and keeps the task untouched', async ({ page }) => {
     const { board, original, ready, saves } = await resetBoard(page)
     const picker = page.getByRole('combobox', { name: 'Column', exact: true })
+    await look(page, 'board')
     const before = await board.evaluate((node) => node.getBoundingClientRect().top)
     await picker.selectOption({ label: 'Ready (0)' })
     await expect(ready).toBeInViewport({ ratio: 0.8 })
@@ -97,6 +99,17 @@ test.describe('narrow touch board', () => {
     const box = await original.getByRole('checkbox').boundingBox()
     expect(box?.width).toBeGreaterThanOrEqual(44)
     expect(box?.height).toBeGreaterThanOrEqual(44)
+    // At this width two columns fit. The last one hits the scroll limit
+    // before its left edge can reach the start of the board.
+    await page.setViewportSize({ width: 620, height: 844 })
+    const last = board.locator('[data-board-column]').last()
+    const lastKey = await last.getAttribute('data-board-column')
+    if (!lastKey) throw new Error('The final board column is missing')
+    await picker.selectOption(lastKey)
+    await expect(last).toBeInViewport({ ratio: 0.95 })
+    await expect(picker).toHaveValue(lastKey)
+    await board.evaluate((node) => { node.scrollLeft = 0 })
+    await expect(picker.locator('option:checked')).toHaveText('Backlog (1)')
     expect(saves).toEqual([])
   })
 })

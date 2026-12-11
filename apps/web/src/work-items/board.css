@@ -371,7 +371,7 @@
   }
 
   .aw-tboard__grid {
-    grid-template-columns: repeat(var(--aw-board-columns), 84vw);
+    grid-template-columns: repeat(var(--aw-board-columns), min(84vw, 280px));
   }
 
   .aw-tboard__cell,

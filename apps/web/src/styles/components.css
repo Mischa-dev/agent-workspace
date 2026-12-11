@@ -661,6 +661,12 @@
   min-height: var(--size-control-sm);
 }
 
+@media (pointer: coarse) {
+  .aw-decision .aw-btn {
+    min-height: var(--size-control-lg);
+  }
+}
+
 .aw-decision .aw-btn__label {
   white-space: normal;
   overflow-wrap: anywhere;

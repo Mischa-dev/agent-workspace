@@ -10,6 +10,8 @@ export type TableColumn = {
   align?: 'start' | 'end'
   /** Hidden when the table is narrow (on a phone, or beside a wide side panel), so the rest keep their room. */
   hideOnPhone?: boolean
+  /** Give the title at least three touch targets of space on the smallest screens. */
+  hideWhenTight?: boolean
   /** Hides the header text (the column still has a name for screen readers). */
   quietHeader?: boolean
 }
@@ -31,33 +33,30 @@ export type TableRow = {
 
 const track = (column: TableColumn) => column.width ?? 'minmax(0, 1fr)'
 
-/** Narrower than this, a table shows only the columns phones get. */
-const NARROW_BELOW = 600
+function tableSize(width: number) {
+  return width < 328 ? 'tight' : width <= 640 ? 'narrow' : 'wide'
+}
 
 /** Whether the table itself is narrow, wherever it sits: the side panel and the sidebar take part of the window. */
-function useNarrow(root: RefObject<HTMLElement | null>) {
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 640)
+function useTableSize(root: RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState(() => tableSize(typeof window !== 'undefined' ? window.innerWidth : 1024))
   useLayoutEffect(() => {
     const element = root.current
     if (!element || typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(([entry]) => setNarrow(entry.contentRect.width < NARROW_BELOW))
+    const observer = new ResizeObserver(([entry]) => setSize(tableSize(entry.contentRect.width)))
     observer.observe(element)
     return () => observer.disconnect()
   }, [root])
-  return narrow
+  return size
 }
 
-const columnsStyle = (columns: TableColumn[]) =>
-  ({
-    '--aw-table-columns': columns.map(track).join(' '),
-    '--aw-table-columns-phone': columns.filter((column) => !column.hideOnPhone).map(track).join(' '),
-  }) as CSSProperties
+const columnsStyle = (columns: TableColumn[]) => ({ '--aw-table-columns': columns.map(track).join(' ') }) as CSSProperties
 
 /**
  * A data grid with a sticky header and keyboard row movement: Up and Down,
  * Home, End, Page Up and Page Down move between rows and Enter activates one.
- * Rows can be windowed: pass only the rows in view, with `rowCount`, `index`
- * and the space above and below.
+ * Windowed tables pass the rows in view, their indices, the space above
+ * and below, and the keys of all loaded rows for keyboard movement.
  */
 export function Table({
   activeKey,
@@ -73,6 +72,7 @@ export function Table({
   onRowClick,
   onRowKeyDown,
   rowCount,
+  rowKeys,
   rows,
   spaceAfter = 0,
   spaceBefore = 0,
@@ -95,6 +95,8 @@ export function Table({
   /** Keys the table doesn't handle itself, for shortcuts on the focused row. */
   onRowKeyDown?: (event: KeyboardEvent<HTMLDivElement>, key: string) => void
   rowCount?: number
+  /** Keys in display order, including unmounted rows. Use null for inert rows. */
+  rowKeys?: readonly (string | null)[]
   rows: TableRow[]
   spaceAfter?: number
   spaceBefore?: number
@@ -102,25 +104,31 @@ export function Table({
   const ownBody = useRef<HTMLDivElement>(null)
   const body = bodyRef ?? ownBody
   const root = useRef<HTMLDivElement>(null)
-  const narrow = useNarrow(root)
+  const size = useTableSize(root)
+  const narrow = size !== 'wide'
+  const visible = columns.filter((column) => !(narrow && column.hideOnPhone) && !(size === 'tight' && column.hideWhenTight))
+  const count = rowKeys?.length ?? rowCount
   const focusable = rows.filter((row) => !row.inert)
   // A windowed table may no longer render the last focused row after scrolling.
   const current = activeKey && focusable.some((row) => row.key === activeKey) ? activeKey : focusable[0]?.key ?? null
 
   const move = (event: KeyboardEvent<HTMLDivElement>, key: string) => {
-    const position = focusable.findIndex((row) => row.key === key)
     const steps: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }
-    let next: number | null = null
-    if (event.key in steps) next = position + steps[event.key]
-    else if (event.key === 'Home') next = 0
-    else if (event.key === 'End') next = focusable.length - 1
-    if (next === null) return false
+    if (!Object.hasOwn(steps, event.key) && event.key !== 'Home' && event.key !== 'End') return false
+    const keys = rowKeys ? rowKeys.filter((value) => value !== null) : focusable.map((row) => row.key)
+    const position = keys.indexOf(key)
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? keys.length - 1 : position + steps[event.key]
     event.preventDefault()
-    const target = focusable[Math.max(0, Math.min(next, focusable.length - 1))]
+    const target = keys[Math.max(0, Math.min(next, keys.length - 1))]
     if (!target) return true
-    onActiveKeyChange?.(target.key)
-    onMove?.(target.key)
-    window.requestAnimationFrame(() => body.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(target.key)}"]`)?.focus())
+    const source = event.currentTarget
+    onActiveKeyChange?.(target)
+    onMove?.(target)
+    // Scrolling to an unloaded part of the DOM may unmount the source.
+    window.requestAnimationFrame(() => {
+      if (document.activeElement !== source && document.activeElement !== document.body) return
+      body.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(target)}"]`)?.focus()
+    })
     return true
   }
 
@@ -128,17 +136,17 @@ export function Table({
     <div
       aria-label={label}
       aria-multiselectable={ariaMultiselectable || undefined}
-      aria-rowcount={rowCount !== undefined ? rowCount + 1 : undefined}
+      aria-rowcount={count !== undefined ? count + 1 : undefined}
       className={['aw-table', narrow ? 'is-narrow' : '', className].filter(Boolean).join(' ')}
       ref={root}
       role="grid"
-      style={columnsStyle(columns)}
+      style={columnsStyle(visible)}
     >
       <div className="aw-table__head" role="rowgroup">
-        <div aria-rowindex={rowCount !== undefined ? 1 : undefined} className="aw-table__row aw-table__row--head" role="row">
-          {columns.map((column) => (
+        <div aria-rowindex={count !== undefined ? 1 : undefined} className="aw-table__row aw-table__row--head" role="row">
+          {visible.map((column) => (
             <div
-              className={['aw-table__cell', column.align === 'end' ? 'is-end' : '', column.hideOnPhone ? 'is-wide-only' : ''].filter(Boolean).join(' ')}
+              className={column.align === 'end' ? 'aw-table__cell is-end' : 'aw-table__cell'}
               key={column.id}
               role="columnheader"
             >
@@ -167,6 +175,7 @@ export function Table({
             }}
             onKeyDown={(event) => {
               if (event.target !== event.currentTarget || row.inert) return
+              if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey) return
               if (move(event, row.key)) return
               if (event.key === 'Enter' && onActivate) {
                 event.preventDefault()
@@ -184,9 +193,9 @@ export function Table({
                 {row.full}
               </div>
             ) : (
-              columns.map((column) => (
+              visible.map((column) => (
                 <div
-                  className={['aw-table__cell', column.align === 'end' ? 'is-end' : '', column.hideOnPhone ? 'is-wide-only' : ''].filter(Boolean).join(' ')}
+                  className={column.align === 'end' ? 'aw-table__cell is-end' : 'aw-table__cell'}
                   key={column.id}
                   role="gridcell"
                 >

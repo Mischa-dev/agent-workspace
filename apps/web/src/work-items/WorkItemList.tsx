@@ -213,6 +213,7 @@ export function WorkItemList({
   }, [doneLoadingVisible, fetchMoreDone])
 
   const focusable = useMemo(() => rows.filter((row) => row.kind !== 'loading'), [rows])
+  const rowKeys = useMemo(() => rows.map((row) => row.kind === 'loading' ? null : row.key), [rows])
   const currentKey = activeKey && rows.some((row) => row.key === activeKey) ? activeKey : null
 
   useEffect(() => {
@@ -352,7 +353,7 @@ export function WorkItemList({
     )
   }
 
-  const tableRows: TableRow[] = rows.slice(windowed.start, windowed.end).map((row, offset) => toTableRow(row, windowed.start + offset))
+  const tableRows: TableRow[] = rows.slice(windowed.start, windowed.end).map((row, offset) => toTableRow(row, windowed.start + offset + 1))
 
   function toTableRow(row: ListRow, index: number): TableRow {
     if (row.kind === 'loading') {
@@ -486,7 +487,7 @@ export function WorkItemList({
             else openNow(row.item.id)
           }
         }}
-        rowCount={rows.length}
+        rowKeys={rowKeys}
         rows={tableRows}
         spaceAfter={windowed.after}
         spaceBefore={windowed.before}

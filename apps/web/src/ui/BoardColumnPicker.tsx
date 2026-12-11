@@ -26,11 +26,16 @@ export function BoardColumnPicker({ columns, scroller, startAtContent = false }:
     const choose = () => jump(input.value)
     const sync = () => {
       const left = board.getBoundingClientRect().left
+      const end = board.scrollWidth - board.clientWidth
       let closest = Infinity
       let key = input.value
       for (const marker of markers) {
-        const delta = Math.abs(marker.getBoundingClientRect().left - left)
-        if (delta >= closest) break
+        // The last columns can be fully visible without ever reaching the
+        // left edge. Compare reachable stops and keep the chosen one on ties.
+        const stop = Math.min(end, board.scrollLeft + marker.getBoundingClientRect().left - left)
+        const delta = Math.abs(stop - board.scrollLeft)
+        if (delta > closest) break
+        if (delta === closest && marker.dataset.boardColumn !== input.value) continue
         closest = delta
         key = marker.dataset.boardColumn ?? ''
       }
@@ -38,7 +43,10 @@ export function BoardColumnPicker({ columns, scroller, startAtContent = false }:
     }
     if (!opened.current && startAtContent && board.scrollLeft === 0) {
       const first = columns.find((column) => column.count > 0)
-      if (first) jump(first.key)
+      if (first) {
+        input.value = first.key
+        jump(first.key)
+      }
     }
     opened.current = true
     sync()
