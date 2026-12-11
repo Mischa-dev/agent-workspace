@@ -268,6 +268,13 @@
   }
 }
 
+/* On a phone a preview stays a footnote to the message, not a poster. */
+@media (max-width: 640px) {
+  .aw-preview__image {
+    max-height: 140px;
+  }
+}
+
 /* Files waiting in a composer (W20) */
 .aw-uploads {
   display: flex;

@@ -19,6 +19,7 @@ export function useKeyboardViewport() {
       root.style.removeProperty('--app-height')
       root.style.removeProperty('--app-top')
       root.style.removeProperty('--app-inset-bottom')
+      delete root.dataset.keyboard
     }
     const update = () => {
       window.cancelAnimationFrame(frame)
@@ -34,6 +35,9 @@ export function useKeyboardViewport() {
         const keyboardOpen = root.clientHeight - viewport.height > 120
         if (keyboardOpen) root.style.setProperty('--app-inset-bottom', '0px')
         else root.style.removeProperty('--app-inset-bottom')
+        // The phone tabs step aside while the keyboard is up (phoneTabs.css).
+        if (keyboardOpen) root.dataset.keyboard = 'open'
+        else delete root.dataset.keyboard
       })
     }
     update()

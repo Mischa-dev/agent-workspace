@@ -275,6 +275,7 @@ export function ThreadPage() {
           context: details,
           contextKey: details ? 'details' : undefined,
           mainClassName: 'aw-main--conversation',
+          nested: true,
           onContextDismiss: () => setDetailsOpen(false),
           project: project.data,
           selectedChannelId: parentId ?? undefined,

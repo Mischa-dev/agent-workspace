@@ -133,15 +133,6 @@ export function ConversationTimeline({
   const lastTop = useRef(0)
   const linking = followLinks && location.hash.startsWith('#message-')
 
-  // Another conversation opens with its header showing (C2.31).
-  useEffect(() => {
-    const page = followLinks ? scroller.current?.closest('main') : null
-    if (page) delete page.dataset.headFolded
-    return () => {
-      if (page) delete page.dataset.headFolded
-    }
-  }, [followLinks, label])
-
   // Earlier messages went in above: move down by what they added, so the
   // message you were reading stays put.
   useLayoutEffect(() => {
@@ -278,9 +269,6 @@ export function ConversationTimeline({
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < PINNED_SLACK
           if (pinned.current) setShowLatest(false)
           const movingUp = element.scrollTop < lastTop.current
-          // C2.31: on a phone the conversation's header folds away while you read back, and returns as you come down.
-          const page = followLinks ? element.closest('main') : null
-          if (page && element.scrollTop !== lastTop.current) page.dataset.headFolded = movingUp && !pinned.current ? 'true' : 'false'
           lastTop.current = element.scrollTop
           last.current = { ...last.current, top: element.scrollTop }
           if (movingUp && element.scrollTop < NEAR_TOP && hasOlder && onLoadOlder) onLoadOlder()

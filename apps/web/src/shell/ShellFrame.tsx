@@ -66,6 +66,11 @@ export type ShellFrameProps = {
   home?: boolean
   mainClassName?: string
   /**
+   * A screen opened from a list (one DM, one thread). On a phone it has a back
+   * arrow in its header and no tab bar; every other screen keeps the tab bar.
+   */
+  nested?: boolean
+  /**
    * Called when the person closes the details drawer on a narrow screen, so the
    * page can forget the panel and its own toggle opens it again in one tap.
    */
@@ -105,6 +110,7 @@ export function ShellFrame({
   direct = false,
   home = false,
   mainClassName,
+  nested = false,
   onContextDismiss,
   project = null,
   selectedChannelId,
@@ -379,7 +385,7 @@ export function ShellFrame({
           ) : null}
           {children}
         </main>
-        {phone && !conversationLayout ? (
+        {phone && !nested ? (
           <Suspense fallback={null}>
             <PhoneTabs spaceId={project?.id ?? null} />
           </Suspense>

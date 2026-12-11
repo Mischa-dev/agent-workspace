@@ -686,6 +686,13 @@ button.aw-sidebar__title[aria-expanded="true"] {
     animation: aw-fade var(--duration-slow) var(--ease-out);
   }
 
+  /* The top bar is solid and starts at the very top edge, under the status
+     bar. Without a solid bar there, an iPhone Home Screen app draws its own
+     fade over the page (AWD-271). The inset is 0 where there is no status bar. */
+  .aw-shell {
+    --inset-top: env(safe-area-inset-top, 0px);
+  }
+
   .aw-mobilebar {
     position: sticky;
     top: 0;
@@ -694,8 +701,8 @@ button.aw-sidebar__title[aria-expanded="true"] {
     display: flex;
     align-items: center;
     flex: none;
-    min-height: var(--size-header);
-    padding: 0 var(--space-2);
+    min-height: calc(var(--size-header) + var(--inset-top));
+    padding: var(--inset-top) var(--space-2) 0;
     background: var(--sidebar-bg);
     color: var(--sidebar-fg-strong);
     --r-focus: var(--sidebar-fg-strong);
@@ -705,7 +712,21 @@ button.aw-sidebar__title[aria-expanded="true"] {
      stops just below it rather than sliding over it (AWD-82). Sticky rules
      read this as `top: var(--aw-sticky-top, 0)`. */
   .aw-main:has(> .aw-mobilebar) {
-    --aw-sticky-top: var(--size-header);
+    --aw-sticky-top: calc(var(--size-header) + var(--inset-top));
+  }
+
+  /* A conversation's own header is its top bar, so it takes the inset. It
+     never scrolls or folds away: the way out is always on screen. */
+  .aw-main--conversation .aw-convhead {
+    min-height: calc(var(--size-header) + var(--inset-top));
+    padding-top: var(--inset-top);
+  }
+
+  /* Drawers open below the status bar. */
+  .aw-rail,
+  .aw-sidebar,
+  .aw-panel {
+    top: var(--inset-top);
   }
 
   .aw-menubutton {

@@ -1805,28 +1805,6 @@ a.aw-forward__meta:hover .aw-forward__author {
   }
 }
 
-/* C2.31: on a phone the conversation's header folds away while reading
-   back through the timeline, giving the messages the room. */
-@media (max-width: 640px) {
-  .aw-convhead {
-    overflow: hidden;
-    max-height: 120px;
-    transition: max-height var(--duration-fast) var(--ease-out), min-height var(--duration-fast) var(--ease-out);
-  }
-
-  main[data-head-folded='true'] .aw-convhead {
-    min-height: 0;
-    max-height: 0;
-    border-bottom-width: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .aw-convhead {
-    transition: none;
-  }
-}
-
 /* C2.35: more than one agent at work, with Stop all */
 .aw-agents-at-work {
   display: flex;
