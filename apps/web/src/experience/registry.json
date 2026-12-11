@@ -594,6 +594,13 @@
       "default": true
     },
     {
+      "id": "workspace.start_calls",
+      "group": "workspace",
+      "label": "Start calls",
+      "description": "An address that starts an agent when someone names it, on its card in settings.",
+      "default": true
+    },
+    {
       "id": "workspace.spend_limits",
       "group": "workspace",
       "label": "Spending limits",

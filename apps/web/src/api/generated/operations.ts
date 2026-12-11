@@ -800,7 +800,7 @@ export type SpaceView = { archived: boolean; description: string; icon?: string 
 
 export type SpaceVisibility = "members" | "workspace"
 
-export type StartCallInput = { auth?: string | null; authHeader?: string | null; headers?: Record<string, string> | null }
+export type StartCallInput = { authHeader?: string | null; headers?: Record<string, string> | null; secret?: string | null }
 
 export type StartCallView = { authHeader: string; headers: Record<string, string> }
 

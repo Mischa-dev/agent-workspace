@@ -362,6 +362,9 @@ function WebhookDialog({
       includesDms: true,
       echoes: true,
       minReason: 'visible',
+      // A filter by reason is set over the API; this form has no field for
+      // it, so an edit here keeps it.
+      reasons: webhook?.subscriptions[0]?.reasons ?? null,
     },
   ]
   const submit = (event: FormEvent<HTMLFormElement>) => {

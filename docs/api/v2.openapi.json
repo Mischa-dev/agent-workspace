@@ -15999,13 +15999,6 @@
         "additionalProperties": false,
         "description": "How a start call is made.",
         "properties": {
-          "auth": {
-            "description": "The value of the call's secret header, kept encrypted and never\nshown again. Under Authorization a value with no scheme is sent as a\nBearer token. Needed when the call is first set and whenever its\naddress changes; left out otherwise, the one kept stays.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "authHeader": {
             "description": "The header the secret goes in (default Authorization).",
             "type": [
@@ -16020,6 +16013,13 @@
             "description": "Other headers the receiver asks for, by name (at most 8). They hold\nno secret: whoever manages the connection sees them.",
             "type": [
               "object",
+              "null"
+            ]
+          },
+          "secret": {
+            "description": "The call's secret, kept encrypted and never shown again. Under\nAuthorization a secret with no scheme is sent as a Bearer token.\nNeeded when the call is first set and whenever its address changes;\nleft out otherwise, the one kept stays.",
+            "type": [
+              "string",
               "null"
             ]
           }

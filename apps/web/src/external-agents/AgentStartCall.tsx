@@ -162,7 +162,7 @@ function StartCallForm({ accountId, call, onClose }: { accountId: string; call: 
     if (!ready || !headers) return
     setError(null)
     const onError = (reason: unknown) => setError(`The start call wasn’t saved. ${describeError(reason).message}`)
-    const startCall = { authHeader: header.trim(), headers, ...(secret.trim() ? { auth: secret.trim() } : {}) }
+    const startCall = { authHeader: header.trim(), headers, ...(secret.trim() ? { secret: secret.trim() } : {}) }
     if (call) {
       update.mutate({ connectionId: call.id, expectedVersion: call.version, webhookUrl: url.trim(), startCall }, { onError })
     } else {

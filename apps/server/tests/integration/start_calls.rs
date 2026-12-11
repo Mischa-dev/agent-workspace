@@ -153,7 +153,7 @@ async fn start_call_for(world: &Workspace, account: Uuid) -> Value {
             "name": "Builder",
             "webhookUrl": "https://start.example.test/run",
             "startCall": {
-                "auth": TOKEN,
+                "secret": TOKEN,
                 "headers": { "X-Api-Version": "2026-10-21" },
             },
         }),
@@ -211,6 +211,20 @@ async fn a_start_call_sends_its_secret_in_a_header_and_ids_only() {
     .expect("row");
     assert!(!row.contains(TOKEN), "{row}");
 
+    // The header changes and the kept secret follows it: under a header of
+    // its own it is sent as it was given, with no scheme added.
+    let (status, moved) = owner_op(
+        &world,
+        "connection_update",
+        json!({ "connectionId": connection, "startCall": { "authHeader": "X-Api-Key" } }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(
+        moved["value"]["connection"]["startCall"]["authHeader"], "x-api-key",
+        "{moved}"
+    );
+
     // Narrowed to mentions, it isn't called for the reply a mention asks
     // for as well.
     let (status, narrowed) = owner_op(
@@ -258,8 +272,8 @@ async fn a_start_call_sends_its_secret_in_a_header_and_ids_only() {
             .unwrap_or_default()
             .to_owned()
     };
-    // A bare token under Authorization goes as a Bearer token.
-    assert_eq!(header("authorization"), format!("Bearer {TOKEN}"));
+    assert_eq!(header("x-api-key"), TOKEN);
+    assert!(headers.get("authorization").is_none(), "{headers:?}");
     assert_eq!(header("x-api-version"), "2026-10-21");
     assert_eq!(header("content-type"), "application/json");
     // Not a signed webhook: the receiver knows the caller by the secret.
@@ -354,7 +368,7 @@ async fn a_kept_secret_is_never_sent_to_a_new_address() {
     )
     .await;
     assert_eq!(refused["outcome"], "invalid_request", "{refused}");
-    assert_eq!(refused["field"], "startCall.auth", "{refused}");
+    assert_eq!(refused["field"], "startCall.secret", "{refused}");
     let address = sqlx::query_scalar::<_, Option<String>>(
         "SELECT webhook_url FROM agent_connections WHERE id = $1",
     )
@@ -390,7 +404,7 @@ async fn a_kept_secret_is_never_sent_to_a_new_address() {
         json!({
             "connectionId": connection,
             "webhookUrl": "https://elsewhere.example.test/run",
-            "startCall": { "auth": "Token other" },
+            "startCall": { "secret": "Token other" },
         }),
     )
     .await;
@@ -458,12 +472,34 @@ async fn a_rate_limited_call_waits_as_long_as_it_was_asked_to() {
     let (origin, received) = receiver(StatusCode::TOO_MANY_REQUESTS, Some("1200")).await;
     let written = start_call_for(&world, rook.actor).await;
     let connection = id_of(&written);
+    // To a header of its own and back: the kept secret is shaped for the
+    // header it goes in when it is sent.
+    for header in ["x-api-key", "authorization"] {
+        let (status, changed) = owner_op(
+            &world,
+            "connection_update",
+            json!({ "connectionId": connection, "startCall": { "authHeader": header } }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+    }
     let state = point_at(&world, connection, &origin).await;
     let general = channel(&world, "general").await;
     post(&world, &general, "limited-1", mention("for ", rook.actor)).await;
     push(&state, &world, connection).await;
 
-    assert_eq!(received.lock().expect("lock").len(), 1);
+    {
+        let calls = received.lock().expect("lock");
+        assert_eq!(calls.len(), 1);
+        // A bare token under Authorization goes as a Bearer token.
+        assert_eq!(
+            calls[0]
+                .0
+                .get("authorization")
+                .and_then(|value| value.to_str().ok()),
+            Some(format!("Bearer {TOKEN}").as_str())
+        );
+    }
     let (state_now, wait, error) = sqlx::query_as::<_, (String, f64, Option<String>)>(
         "SELECT state, extract(epoch FROM next_attempt_at - now())::float8, last_error \
          FROM deliveries WHERE connection_id = $1",
@@ -479,5 +515,56 @@ async fn a_rate_limited_call_waits_as_long_as_it_was_asked_to() {
         error.as_deref(),
         Some("the receiver answered the call with an error status")
     );
+
+    // The limit is the receiver's, not one call's: what comes next waits
+    // with it, spends no attempt, and one failed call counts once against
+    // the receiver however many events it carried.
+    post(
+        &world,
+        &general,
+        "limited-2",
+        mention("again for ", rook.actor),
+    )
+    .await;
+    push(&state, &world, connection).await;
+    assert_eq!(received.lock().expect("lock").len(), 1);
+    let (failures, waiting) = sqlx::query_as::<_, (i32, bool)>(
+        "SELECT consecutive_failures, push_wait_until > now() + interval '1000 seconds'          FROM agent_connections WHERE id = $1",
+    )
+    .bind(connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("connection");
+    assert_eq!(failures, 1);
+    assert!(waiting);
+    let untried = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM deliveries          WHERE connection_id = $1 AND state = 'pending' AND attempts = 0",
+    )
+    .bind(connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("deliveries");
+    assert!(untried >= 1, "what came during the wait is still to send");
+
+    // Saving the call again (its owner fixed the receiver) ends the wait.
+    let (status, saved) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "webhookUrl": "https://start.example.test/run",
+            "startCall": { "secret": TOKEN },
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let waiting = sqlx::query_scalar::<_, bool>(
+        "SELECT push_wait_until IS NOT NULL FROM agent_connections WHERE id = $1",
+    )
+    .bind(connection)
+    .fetch_one(world.pool())
+    .await
+    .expect("connection");
+    assert!(!waiting);
     world.finish().await;
 }

@@ -161,6 +161,9 @@ mod tests {
             "credential_create",
             "credential_rotate",
             "connection_secret_rotate",
+            // A start call's secret (startCall.secret).
+            "connection_create",
+            "connection_update",
             "host_enrolment_create",
         ] {
             assert!(registry.get(secret).is_some(), "{secret} is registered");
