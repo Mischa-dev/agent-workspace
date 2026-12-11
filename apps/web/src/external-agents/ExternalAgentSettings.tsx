@@ -640,7 +640,9 @@ function AgentCard({
     onSuccess: () => showToast({ title: `${connection.displayName} resumed`, description: 'What it missed arrives now, in order.' }),
   })
   const pausing = pause.isPending || resume.isPending
-  const budgetsShown = useProjectExperience(projectId).shows('workspace.budgets')
+  const experience = useProjectExperience(projectId)
+  const budgetsShown = experience.shows('workspace.budgets')
+  const startCallShown = experience.shows('workspace.start_calls')
   const menu: MenuEntry[] = [
     ...(active
       ? [
@@ -709,7 +711,7 @@ function AgentCard({
             onSecret={setSecret}
             projectId={projectId}
           />
-          <AgentStartCall accountId={connection.actorId} name={connection.displayName} />
+          {startCallShown ? <AgentStartCall accountId={connection.actorId} name={connection.displayName} /> : null}
           <WorkOsAgentSettings connection={connection} />
           {budgetsShown ? <AgentBudgets accountId={connection.actorId} name={connection.displayName} /> : null}
         </div>
