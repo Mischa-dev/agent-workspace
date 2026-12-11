@@ -4,6 +4,10 @@
   min-width: 0;
 }
 
+.aw-tboard-wrap > .aw-columnpicker {
+  margin-bottom: var(--space-1);
+}
+
 .aw-tboard {
   max-width: 100%;
   overflow-x: auto;

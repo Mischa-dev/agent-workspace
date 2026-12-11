@@ -35,7 +35,7 @@ async function resetBoard(page: Page) {
     await expect(moved).toBeVisible()
     await expect(original).toHaveCount(0)
   }
-  return { key, original, moved, ready: column('Ready'), saves, verify }
+  return { board, key, original, moved, ready: column('Ready'), saves, verify }
 }
 
 test('keyboard pickup can be canceled, then dropped with focus on the moved card', async ({ page }) => {
@@ -79,4 +79,24 @@ test('a rejected drop restores the original card and its keyboard focus', async 
   await expect(original).toBeFocused()
   await expect(moved).toHaveCount(0)
   expect(saves).toEqual([409])
+})
+
+test.describe('narrow touch board', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('the column chooser follows horizontal scrolling and keeps the task untouched', async ({ page }) => {
+    const { board, original, ready, saves } = await resetBoard(page)
+    const picker = page.getByRole('combobox', { name: 'Column', exact: true })
+    const before = await board.evaluate((node) => node.getBoundingClientRect().top)
+    await picker.selectOption({ label: 'Ready (0)' })
+    await expect(ready).toBeInViewport({ ratio: 0.8 })
+    expect(await board.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(before, 0)
+    await board.evaluate((node) => { node.scrollLeft = 0 })
+    await expect(picker.locator('option:checked')).toHaveText('Backlog (1)')
+    await expect(original).toBeInViewport({ ratio: 0.8 })
+    const box = await original.getByRole('checkbox').boundingBox()
+    expect(box?.width).toBeGreaterThanOrEqual(44)
+    expect(box?.height).toBeGreaterThanOrEqual(44)
+    expect(saves).toEqual([])
+  })
 })

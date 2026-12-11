@@ -613,6 +613,10 @@
       "label": "A list piece: rows of things"
     },
     {
+      "class": "aw-columnpicker",
+      "label": "A board’s column picker"
+    },
+    {
       "class": "aw-pboard",
       "label": "A board piece: columns of cards"
     },

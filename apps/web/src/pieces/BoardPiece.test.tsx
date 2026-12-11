@@ -93,6 +93,7 @@ describe('BoardPiece', () => {
     expect(column('Doing')).toHaveClass('is-target')
     fireEvent.keyDown(link, { key: ' ' })
     expect(onMove).toHaveBeenCalledWith(data.cards[1], 'doing')
+    expect(within(column('Doing')).getByRole('link', { name: 'Book the room' })).toHaveFocus()
 
     // Escape puts a picked-up card back without moving it.
     onMove.mockClear()

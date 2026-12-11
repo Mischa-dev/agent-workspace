@@ -783,6 +783,25 @@
   min-width: 0;
 }
 
+.aw-field.aw-columnpicker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  max-width: 100%;
+  min-width: min(100%, 14rem);
+}
+
+.aw-columnpicker .aw-field__control--select {
+  min-width: 0;
+}
+
+.aw-columnpicker.aw-field--compact .aw-field__control--select select {
+  height: calc(var(--size-control-lg) - 2px);
+  text-overflow: ellipsis;
+}
+
 .aw-field__label {
   font: var(--t-ui-strong);
   color: var(--content-fg);

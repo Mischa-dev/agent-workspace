@@ -14,10 +14,6 @@
   margin-bottom: var(--space-2);
 }
 
-.aw-pboard__switcher {
-  min-width: 12rem;
-}
-
 .aw-pboard {
   display: grid;
   grid-template-columns: repeat(var(--aw-board-columns), minmax(260px, 1fr));
@@ -31,6 +27,9 @@
 
 .aw-pboard-wrap.is-narrow .aw-pboard {
   grid-template-columns: repeat(var(--aw-board-columns), 100%);
+}
+
+.aw-pboard-wrap.is-narrow .aw-pboard:not(.is-dragging) {
   scroll-snap-type: x mandatory;
 }
 

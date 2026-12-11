@@ -186,6 +186,7 @@
       "area.bug_reports",
       "area.files",
       "task.type",
+      "task.board_columns",
       "task.priority",
       "task.delegate",
       "task.estimate",

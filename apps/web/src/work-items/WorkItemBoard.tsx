@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useQueryClient } from '@tanstack/react-query'
 
 import { queryKeys } from '../api/queryKeys'
+import { BoardColumnPicker } from '../ui/BoardColumnPicker'
+import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { Button, ErrorState, Icon, IconButton, actorKind, Avatar, countLabel } from '../ui'
 import { ASSIGNEE_PAGE, listWorkItems, moveWorkItem, updateWorkItem } from './api'
 import { BoardCard } from './BoardCard'
@@ -57,6 +59,7 @@ export function WorkItemBoard({
   onToggleDone,
   openTaskId,
   projectId,
+  showColumnPicker,
   state,
   workflow,
 }: {
@@ -68,6 +71,7 @@ export function WorkItemBoard({
   onToggleDone: () => void
   openTaskId: string | null
   projectId: string
+  showColumnPicker: boolean
   state: ListState
   workflow: WorkItemWorkflow
 }) {
@@ -120,6 +124,8 @@ export function WorkItemBoard({
     [board.data, columnsBy, state.filters.includeDone, state.showDone, tucked, workflow],
   )
   const columns = useMemo(() => statusColumns?.visible ?? board.data?.columns ?? [], [board.data, statusColumns])
+  const phone = usePhoneWidth()
+  const choices = useMemo(() => columns.map(({ key, label, total }) => ({ key, label: label || 'None', count: total })), [columns])
   const otherDoneCount = useDoneCount(projectId, state.filters, workflow, tucked && state.columnsBy !== 'status')
   const doneCount = statusColumns ? statusColumns.doneTotal : otherDoneCount
   const milestones = useMilestones(projectId)
@@ -662,6 +668,7 @@ export function WorkItemBoard({
 
   return (
     <div className="aw-tboard-wrap">
+      {phone && showColumnPicker && choices.length > 1 ? <BoardColumnPicker columns={choices} scroller={scrollerRef} /> : null}
       <p className="visually-hidden" id="board-drag-help">
         Press Space to pick up, arrow keys to move, Space to drop. Enter opens it, X selects it.
       </p>
@@ -679,7 +686,7 @@ export function WorkItemBoard({
         <div className="aw-tboard__body">
         <div className={state.lanes === 'none' ? 'aw-tboard__grid aw-tboard__grid--fill' : 'aw-tboard__grid'}>
           {columns.map((column) => (
-            <header className="aw-tboard__head" key={column.key}>
+            <header className="aw-tboard__head" data-board-column={column.key} key={column.key}>
               <div className="aw-tboard__headrow">
                 <ColumnMark assigneeKinds={assigneeKinds} column={column} columnsBy={columnsBy} />
                 <h2 className="aw-tboard__title">{column.label || 'None'}</h2>

@@ -234,6 +234,7 @@ export function WorkItemsPage() {
               onToggleDone={toggleDone}
               openTaskId={state.task}
               projectId={projectId}
+              showColumnPicker={experience.shows('task.board_columns')}
               state={state}
               workflow={workflow.data}
             />
