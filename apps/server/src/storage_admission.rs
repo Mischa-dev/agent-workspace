@@ -101,14 +101,19 @@ fn inspect_with_metadata(
             ));
         }
     }
-    let filesystem = rustix::fs::statvfs(&data_root)
-        .map_err(|_| AppError::Internal("inspect storage filesystem"))?;
-    let available_bytes = filesystem.f_bavail.saturating_mul(filesystem.f_frsize);
+    let available_bytes = available_bytes(&data_root)?;
     Ok(StorageAdmission {
         allocated_bytes,
         available_bytes,
         admitted: allocated_bytes < quota_bytes && available_bytes > minimum_free_bytes,
     })
+}
+
+/// The bytes free on the disk that holds `data_root`, without the walk.
+pub fn available_bytes(data_root: &Path) -> Result<u64, AppError> {
+    let filesystem = rustix::fs::statvfs(data_root)
+        .map_err(|_| AppError::Internal("inspect storage filesystem"))?;
+    Ok(filesystem.f_bavail.saturating_mul(filesystem.f_frsize))
 }
 
 pub fn require_growth(

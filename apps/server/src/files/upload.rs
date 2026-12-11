@@ -1,19 +1,19 @@
-//! Direct upload (K5.20, ruling R24 rule 2): when the store can sign, a
-//! client uploads straight to it and the server never carries the bytes.
+//! Upload by link (K5.20, ruling R24 rule 2; AWD-274): a client starts an
+//! upload, sends the bytes to a link with a plain `PUT`, and finishes it.
+//! When the store can sign, the link is the store's own and the server
+//! never carries the bytes; on disk it is this server's (`upload_link`).
+//! Either way no tool call or JSON body holds the file.
 //!
 //! - `start` checks the destination and the workspace's room for the
 //!   declared size, notes the upload (`file_uploads`) and hands out a
-//!   signed `PUT` link for 15 minutes, fixed to that size, type and
-//!   SHA-256, so the store refuses anything else.
+//!   signed `PUT` link for 15 minutes, fixed to that size and SHA-256, so
+//!   anything else is refused.
 //! - `finish` asks the store what arrived: a wrong size (or checksum) is
 //!   refused and the bytes deleted. A picture is read back, loses its
 //!   location data and is written as a new object, so only the stripped copy
 //!   is ever served; anything else becomes a file where it lies.
 //! - Nothing serves an upload's bytes before its finish: no file row names
 //!   them. One never finished is swept with its bytes after a day.
-//!
-//! On disk there is nothing to sign, so `start` answers that the upload goes
-//! through the server (the upload route, or `file_upload` for agents).
 
 use std::time::Duration;
 
@@ -23,9 +23,9 @@ use sqlx::{FromRow, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::{
-    Destination, FileRow, FileStore, NewFile, Upload, abandon_staged, clean_name, delete_objects,
-    file_content_type, hold_room, image, insert_file, organization_of, prepare_upload,
-    stage_prepared, store_prepared,
+    Destination, FileRow, FileStore, NewFile, Room, Upload, abandon_staged, clean_name,
+    delete_objects, file_content_type, hold_room_for, image, insert_file, organization_of,
+    prepare_upload, stage_prepared_replacing, store_prepared,
 };
 use crate::{
     AppState,
@@ -138,20 +138,7 @@ pub(crate) struct Started {
     pub expires_at: DateTime<Utc>,
 }
 
-/// Why an upload can't go straight to the store.
-pub(crate) enum NotDirect {
-    /// The store is this server's disk: upload through the server.
-    ThroughServer,
-    Refused(AppError),
-}
-
-impl From<AppError> for NotDirect {
-    fn from(error: AppError) -> Self {
-        Self::Refused(error)
-    }
-}
-
-/// Starts a direct upload into `destination`, which the caller checked.
+/// Starts an upload into `destination`, which the caller checked.
 pub(crate) async fn start(
     state: &AppState,
     transaction: &mut Transaction<'_, Postgres>,
@@ -159,51 +146,63 @@ pub(crate) async fn start(
     destination: Destination,
     limit: usize,
     declared: Declared,
-) -> Result<Started, NotDirect> {
+) -> Result<Started, AppError> {
     let name = clean_name(&declared.name);
     let sha256 = parse_sha256(&declared.sha256).ok_or(AppError::Validation("sha256"))?;
     if declared.size == 0 {
-        return Err(AppError::Validation("size").into());
+        return Err(AppError::Validation("size"));
     }
     if declared.size > u64::try_from(limit).unwrap_or(u64::MAX) {
-        return Err(AppError::PayloadTooLarge.into());
+        return Err(AppError::PayloadTooLarge);
     }
     let project_id = destination.project_id();
     let organization_id = organization_of(&mut **transaction, project_id).await?;
     let store =
         FileStore::for_uploads(state, transaction, organization_id, destination.readers()).await?;
     // Unfinished uploads hold their declared size until they finish or are
-    // swept, so starts can't outrun the quota by never finishing. Read
-    // under the quota lock `hold_room` takes (taken here first; it stacks).
+    // swept, so starts can't outrun the quota by never finishing: the
+    // workspace's limit is asked for this one with its others, and the
+    // server's watermark counts every workspace's itself. Read under the
+    // quota lock `hold_room_for` takes (taken here first; it stacks).
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(format!("files-quota:{organization_id}"))
         .execute(&mut **transaction)
-        .await
-        .map_err(AppError::from)?;
+        .await?;
     let reserved = sqlx::query_scalar::<_, i64>(
         "SELECT COALESCE(sum(byte_size), 0)::bigint FROM file_uploads \
          WHERE workspace_id = $1 AND finished_at IS NULL AND file_id IS NULL",
     )
     .bind(organization_id)
     .fetch_one(&mut **transaction)
-    .await
-    .map_err(AppError::from)?;
+    .await?;
     let reserving = declared
         .size
         .saturating_add(u64::try_from(reserved).unwrap_or(0));
-    hold_room(state, transaction, organization_id, reserving, 0).await?;
+    hold_room_for(
+        state,
+        transaction,
+        organization_id,
+        Room {
+            metered: reserving,
+            incoming: declared.size,
+            already_written: 0,
+            replacing: 0,
+        },
+    )
+    .await?;
     let content_type = file_content_type(&name, declared.content_type.as_deref(), &[]);
     let id = Uuid::now_v7();
     let storage_key = upload_key(organization_id, id);
-    let Some(link) = store.presign_put(
+    let link = match store.presign_put(
         &storage_key,
         LINK_TTL,
         &content_type,
         declared.size,
         &sha256,
-    )?
-    else {
-        return Err(NotDirect::ThroughServer);
+    )? {
+        Some(link) => link,
+        // Disk signs nothing: the bytes come to this server's own link.
+        None => super::upload_link::link(state, id, uploader)?,
     };
     let (conversation_id, work_item_id, for_comment) = places(destination);
     let expires_at = sqlx::query_scalar::<_, DateTime<Utc>>(
@@ -231,8 +230,7 @@ pub(crate) async fn start(
     .bind(store.id())
     .bind(LINK_TTL.as_secs_f64())
     .fetch_one(&mut **transaction)
-    .await
-    .map_err(AppError::from)?;
+    .await?;
     Ok(Started {
         upload_id: id,
         url: link.url,
@@ -299,6 +297,53 @@ pub(crate) async fn upload_of(
     .ok_or(AppError::NotFound("upload"))
 }
 
+/// An upload whose bytes this server's own link may still take.
+#[derive(Debug, FromRow)]
+pub(crate) struct Awaited {
+    pub size: i64,
+    /// Lowercase hex.
+    pub sha256: String,
+    pub storage_key: String,
+    pub store_id: String,
+    /// It already made its file (or its file was since removed).
+    pub finished: bool,
+}
+
+/// `uploader`'s own upload while its link works: `LINK_TTL` from its start.
+pub(crate) async fn awaited(
+    state: &AppState,
+    uploader: Uuid,
+    upload_id: Uuid,
+) -> Result<Option<Awaited>, AppError> {
+    Ok(sqlx::query_as::<_, Awaited>(
+        r#"
+        SELECT byte_size AS size, sha256, storage_key, store_id,
+               (finished_at IS NOT NULL OR file_id IS NOT NULL) AS finished
+        FROM file_uploads
+        WHERE id = $1 AND uploaded_by_actor_id = $2
+          AND created_at > now() - make_interval(secs => $3)
+        "#,
+    )
+    .bind(upload_id)
+    .bind(uploader)
+    .bind(LINK_TTL.as_secs_f64())
+    .fetch_optional(crate::db::scoped(&state.pool))
+    .await?)
+}
+
+/// Whether bytes under the upload's key still belong to something: an
+/// upload not finished yet, or the file it became where it lay.
+pub(crate) async fn still_awaits(state: &AppState, upload_id: Uuid) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT finished_at IS NULL OR COALESCE(file_id = id, false) \
+         FROM file_uploads WHERE id = $1",
+    )
+    .bind(upload_id)
+    .fetch_optional(crate::db::scoped(&state.pool))
+    .await?
+    .unwrap_or(false))
+}
+
 /// Why a finish was refused.
 pub(crate) enum Unfinished {
     /// Nothing is stored yet: the client should send the bytes first.
@@ -360,12 +405,18 @@ pub(crate) async fn finish(
     if let Some(file_id) = claim(&mut transaction, upload.id).await? {
         return Ok(file_id);
     }
-    hold_room(
+    // The upload's row has held these bytes against the watermark since
+    // its start; only the workspace's limit is asked again.
+    hold_room_for(
         state,
         &mut transaction,
         upload.workspace_id,
-        declared,
-        declared,
+        Room {
+            metered: declared,
+            incoming: 0,
+            already_written: 0,
+            replacing: 0,
+        },
     )
     .await?;
     let row = insert_file(
@@ -423,7 +474,9 @@ async fn finish_picture(
     };
     // The stripped picture goes into the store before the transaction that
     // records it opens.
-    let staged = stage_prepared(state, destination, prepared).await?;
+    // Its bytes take the place of the original's, which this upload's row
+    // has held against the watermark since its start.
+    let staged = stage_prepared_replacing(state, destination, prepared, declared).await?;
     let claimed = async {
         let mut transaction = crate::db::scoped_tx(&state.pool).await?;
         let claimed = claim(&mut transaction, upload.id).await?;

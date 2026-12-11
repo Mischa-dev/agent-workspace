@@ -56,6 +56,7 @@ impl CoreModule for Module {
         module.operations(crate::ops::long::register_ops);
         module.operations(crate::files::link::register_ops);
         module.routes(crate::files::link::router);
+        module.routes(crate::files::upload_link::router);
         // The workspace's own settings (its invitations, default layout and
         // layout presets) are set in its own space, where Projects isn't on.
         module.filter(ModuleFilter::AlsoServes(&[

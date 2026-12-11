@@ -6388,8 +6388,8 @@ async fn commenting_follows_comment_on_tasks_and_moderating_follows_the_role() {
     assert_eq!(status, StatusCode::CREATED, "{attached}");
     let (status, refused) = send(app, upload("")).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
-    // A direct upload asks the same: this server has no direct store, so a
-    // start Alex may make answers that, and one Alex may not make is refused.
+    // An upload by link asks the same: a start Alex may make gets its link,
+    // and one Alex may not make is refused.
     let start = |for_comment: bool| {
         alex_browser.op(
             app,
@@ -6398,8 +6398,9 @@ async fn commenting_follows_comment_on_tasks_and_moderating_follows_the_role() {
                    "size": 5, "sha256": "0".repeat(64)}),
         )
     };
-    let (_, started) = start(true).await;
-    assert_eq!(started["code"], "direct_upload_unavailable", "{started}");
+    let (status, started) = start(true).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    assert_eq!(started["method"], "PUT", "{started}");
     let (status, refused) = start(false).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
     assert_eq!(refused["details"]["permission"], "tasks.edit", "{refused}");

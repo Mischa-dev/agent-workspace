@@ -337,6 +337,12 @@ const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
     ("POST /api/v1/auth/workos/start", SIGN_IN),
     ("POST /api/v1/bug-reports/{token}", CAPABILITY),
     (
+        "PUT /api/v1/file-uploads/{token}",
+        "the signed token in the address is the permission and names one upload its own \
+         account started; file_upload_start's case covers where an upload may start, and \
+         files_links.rs the link",
+    ),
+    (
         "POST /api/v1/client-errors",
         "browser error reports: counted in process metrics, never stored with a \
          workspace, and takes no ID",
@@ -6760,7 +6766,7 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
             vec![json!({"from": b.page, "to": b.whiteboard, "kind": "about"})],
         )
         .rejecting(vec![json!({"from": a.page, "to": b.whiteboard, "kind": "about"})]),
-        // K5.20: direct uploads go only where the caller may post, and a
+        // K5.20: uploads by link go only where the caller may post, and a
         // workspace's own bucket is set only in the caller's workspace.
         mcp_case(
             "file_upload_start",
@@ -6772,14 +6778,13 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
                 json!({"taskId": b.task, "name": "a.txt", "size": 1,
                        "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"}),
             ],
-        )
-        .without_own("files are kept on disk here, so a direct upload is unavailable; files_links.rs covers it"),
+        ),
         mcp_case(
             "file_upload_finish",
             json!({}),
             vec![json!({"uploadId": b.task})],
         )
-        .without_own("needs an object store; files_links.rs covers finishing"),
+        .without_own("needs an upload whose bytes arrived; files_links.rs covers finishing"),
         mcp_case(
             "workspace_store_set",
             json!({}),
