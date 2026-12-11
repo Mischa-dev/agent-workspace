@@ -40,3 +40,8 @@ an open source licence.
   upgrading with encrypted backups:** the backup tools now refuse classical
   age keys. Make new keys with `age-keygen -pq` (age 1.3 or later), or set
   `BACKUP_CLASSICAL_RECIPIENTS=allow` / pass `--classical-recipients allow`.
+  Under `require`, a database across the network needs a URL that insists
+  on TLS (`sslmode=require`, `verify-ca` or `verify-full`), and that now
+  holds for a separate `AGENT_WORKSPACE_DATABASE_LISTEN_URL` and for
+  backups, restores and drills too: **before upgrading**, set the sslmode
+  on those URLs or they refuse to start.
