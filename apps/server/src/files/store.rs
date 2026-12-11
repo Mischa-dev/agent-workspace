@@ -66,6 +66,8 @@ pub struct Written {
 pub enum NotKept {
     /// Bytes are already under the key.
     Taken,
+    /// Another request is sending the key's bytes now.
+    Arriving,
     /// What arrived isn't the declared size or SHA-256 (which one).
     Mismatch(&'static str),
     Failed(AppError),
@@ -311,8 +313,10 @@ impl FileStore {
     /// Streams bytes under `key` only when they are exactly `length` bytes
     /// with that SHA-256 (lowercase hex) and nothing is under the key yet:
     /// the bytes of an upload sent to this server's own link
-    /// (`upload_link`). Anything else keeps nothing. Disk only: a bucket
-    /// takes its uploads itself, through its own signed link.
+    /// (`upload_link`). Anything else keeps nothing. One request at a time
+    /// sends a key's bytes, so requests side by side never hold more than
+    /// `length` bytes between them. Disk only: a bucket takes its uploads
+    /// itself, through its own signed link.
     pub async fn put_declared<S, E>(
         &self,
         key: &str,
@@ -530,45 +534,42 @@ impl LocalDisk {
         tokio::fs::create_dir_all(parent)
             .await
             .map_err(|_| NotKept::Failed(AppError::Internal("create file store folder")))?;
-        let partial = partial_path(&path);
-        let result: Result<(), NotKept> = async {
-            let mut file = tokio::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&partial)
-                .await
-                .map_err(|_| NotKept::Failed(WRITE))?;
-            let mut hasher = Sha256::new();
-            let mut arrived = 0_u64;
-            while let Some(chunk) = chunks.next().await {
-                let chunk = chunk.map_err(|_| NotKept::Failed(AppError::Validation("body")))?;
-                arrived = arrived.saturating_add(chunk.len() as u64);
-                if arrived > length {
-                    return Err(NotKept::Mismatch("size"));
-                }
-                hasher.update(&chunk);
-                file.write_all(&chunk)
-                    .await
-                    .map_err(|_| NotKept::Failed(WRITE))?;
-            }
-            if arrived != length {
+        // The bytes arrive under one fixed name, made only if it isn't
+        // there: that is the claim, and it goes when this request ends,
+        // however it ends.
+        let arriving = arriving_path(&path);
+        let mut file = claim_arriving(&arriving).await?;
+        let _claim = RemoveOnDrop(arriving.clone());
+        // A request that kept its bytes and let go since the first look.
+        if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            return Err(NotKept::Taken);
+        }
+        let mut hasher = Sha256::new();
+        let mut arrived = 0_u64;
+        while let Some(chunk) = chunks.next().await {
+            let chunk = chunk.map_err(|_| NotKept::Failed(AppError::Validation("body")))?;
+            arrived = arrived.saturating_add(chunk.len() as u64);
+            if arrived > length {
                 return Err(NotKept::Mismatch("size"));
             }
-            if hex::encode(hasher.finalize()) != sha256 {
-                return Err(NotKept::Mismatch("sha256"));
-            }
-            file.sync_all().await.map_err(|_| NotKept::Failed(WRITE))?;
-            // A hard link never replaces what is there, so of two writers
-            // at once exactly one keeps its bytes under the key.
-            match tokio::fs::hard_link(&partial, &path).await {
-                Ok(()) => Ok(()),
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(NotKept::Taken),
-                Err(_) => Err(NotKept::Failed(WRITE)),
-            }
+            hasher.update(&chunk);
+            file.write_all(&chunk)
+                .await
+                .map_err(|_| NotKept::Failed(WRITE))?;
         }
-        .await;
-        let _ = tokio::fs::remove_file(&partial).await;
-        result
+        if arrived != length {
+            return Err(NotKept::Mismatch("size"));
+        }
+        if hex::encode(hasher.finalize()) != sha256 {
+            return Err(NotKept::Mismatch("sha256"));
+        }
+        file.sync_all().await.map_err(|_| NotKept::Failed(WRITE))?;
+        // A hard link never replaces what is there.
+        match tokio::fs::hard_link(&arriving, &path).await {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(NotKept::Taken),
+            Err(_) => Err(NotKept::Failed(WRITE)),
+        }
     }
 
     async fn get(&self, key: &str) -> Result<StoredBytes, AppError> {
@@ -596,11 +597,66 @@ impl LocalDisk {
 
     async fn delete(&self, key: &str) -> Result<(), AppError> {
         let path = self.path(key)?;
+        // Bytes still arriving under the key, or left by a process that
+        // died as they arrived, go with it.
+        let _ = tokio::fs::remove_file(arriving_path(&path)).await;
         match tokio::fs::remove_file(&path).await {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
             Err(_) => Err(AppError::Internal("delete file from the file store")),
         }
+    }
+}
+
+/// How long a key's arriving bytes may sit untouched before another request
+/// takes the claim over: their request's process died, or its client did.
+const ARRIVING_STALE: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Where a key's bytes arrive from this server's own upload link.
+fn arriving_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".arriving");
+    path.with_file_name(name)
+}
+
+/// Makes the file a key's bytes arrive in, for one request at a time.
+async fn claim_arriving(arriving: &Path) -> Result<tokio::fs::File, NotKept> {
+    const WRITE: AppError = AppError::Internal("write file to the file store");
+    let open = async || {
+        tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(arriving)
+            .await
+    };
+    match open().await {
+        Ok(file) => return Ok(file),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+        Err(_) => return Err(NotKept::Failed(WRITE)),
+    }
+    let untouched = tokio::fs::metadata(arriving)
+        .await
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok());
+    if untouched.is_none_or(|age| age < ARRIVING_STALE) {
+        return Err(NotKept::Arriving);
+    }
+    let _ = tokio::fs::remove_file(arriving).await;
+    match open().await {
+        Ok(file) => Ok(file),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(NotKept::Arriving),
+        Err(_) => Err(NotKept::Failed(WRITE)),
+    }
+}
+
+/// Removes a file when dropped, so it goes even when the request that made
+/// it is dropped mid-way (its client went away).
+struct RemoveOnDrop(PathBuf);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
     }
 }
 
@@ -724,5 +780,69 @@ mod tests {
         ));
         let folder = std::fs::read_dir(root.path().join("aa")).expect("folder");
         assert_eq!(folder.count(), 1, "no partial file is left behind");
+    }
+
+    /// One request at a time sends a key's bytes; a request dropped mid-way
+    /// leaves nothing, and one whose process died is taken over once its
+    /// bytes have sat untouched.
+    #[tokio::test]
+    async fn one_request_at_a_time_sends_a_keys_bytes() {
+        use std::time::{Duration, SystemTime};
+
+        let root = TempDir::new().expect("root");
+        let store = FileStore::Local(LocalDisk {
+            root: root.path().to_path_buf(),
+        });
+        let hello = hex::encode(Sha256::digest(b"hello"));
+        let whole =
+            || futures_util::stream::iter([Ok::<_, std::io::Error>(Bytes::from_static(b"hello"))]);
+        // The first request has sent three bytes and its client has stalled.
+        let stalled =
+            futures_util::stream::iter([Ok::<_, std::io::Error>(Bytes::from_static(b"hel"))])
+                .chain(futures_util::stream::pending());
+        let mut first = Box::pin(store.put_declared("aa/ff", stalled, 5, &hello));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(300), &mut first)
+                .await
+                .is_err(),
+            "still arriving"
+        );
+        let arriving = root.path().join("aa").join("ff.arriving");
+        assert!(arriving.exists());
+        assert!(matches!(
+            store.put_declared("aa/ff", whole(), 5, &hello).await,
+            Err(NotKept::Arriving)
+        ));
+        assert!(arriving.exists(), "a refused request leaves the claim");
+        // Its client gone, the request is dropped, and its bytes with it.
+        drop(first);
+        assert!(!arriving.exists());
+
+        // A claim left by a process that died: held while fresh, taken over
+        // once untouched for long enough.
+        std::fs::write(&arriving, b"he").expect("left behind");
+        assert!(matches!(
+            store.put_declared("aa/ff", whole(), 5, &hello).await,
+            Err(NotKept::Arriving)
+        ));
+        std::fs::File::options()
+            .write(true)
+            .open(&arriving)
+            .expect("open")
+            .set_modified(SystemTime::now() - ARRIVING_STALE - Duration::from_secs(1))
+            .expect("age");
+        store
+            .put_declared("aa/ff", whole(), 5, &hello)
+            .await
+            .expect("taken over");
+        assert_eq!(store.read_all("aa/ff", 10).await.expect("read"), b"hello");
+        let folder = std::fs::read_dir(root.path().join("aa")).expect("folder");
+        assert_eq!(folder.count(), 1);
+
+        // Deleting a key takes bytes still arriving under it too.
+        std::fs::write(&arriving, b"he").expect("left behind");
+        store.delete("aa/ff").await.expect("delete");
+        let folder = std::fs::read_dir(root.path().join("aa")).expect("folder");
+        assert_eq!(folder.count(), 0);
     }
 }

@@ -337,6 +337,12 @@ const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
     ("POST /api/v1/auth/workos/start", SIGN_IN),
     ("POST /api/v1/bug-reports/{token}", CAPABILITY),
     (
+        "PUT /api/v1/file-uploads/{token}",
+        "the signed token in the address is the permission and names one upload its own \
+         account started; file_upload_start's case covers where an upload may start, and \
+         files_links.rs the link",
+    ),
+    (
         "POST /api/v1/client-errors",
         "browser error reports: counted in process metrics, never stored with a \
          workspace, and takes no ID",

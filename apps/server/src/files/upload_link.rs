@@ -13,7 +13,8 @@
 //! - only for [`upload::LINK_TTL`] after the start, by the database's clock;
 //! - only bytes of the declared size and SHA-256: anything else keeps
 //!   nothing and the link can be tried again;
-//! - only once: bytes already kept, or an upload already finished, refuse
+//! - only once, and from one request at a time: bytes already kept, an
+//!   upload already finished, or bytes arriving from another request refuse
 //!   it;
 //! - nothing is a file, or served to anyone, until the account that started
 //!   the upload calls `file_upload_finish`, which checks again that it may
@@ -163,6 +164,7 @@ async fn receive(
     {
         Ok(()) => {}
         Err(NotKept::Taken) => return Ok(used()),
+        Err(NotKept::Arriving) => return Ok(arriving()),
         Err(NotKept::Mismatch(field)) => return Err(mismatch(field)),
         Err(NotKept::Failed(error)) => return Err(error),
     }
@@ -189,6 +191,19 @@ fn used() -> Response {
             "code": "upload_link_used",
             "message": "This upload link already took its bytes. Call file_upload_finish \
                         with its uploadId, or start another upload.",
+        }})),
+    )
+        .into_response()
+}
+
+/// Another request is sending this upload's bytes now.
+fn arriving() -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({ "error": {
+            "code": "upload_arriving",
+            "message": "Another request is sending this upload's bytes. Wait for it to end, \
+                        then call file_upload_finish or send them again.",
         }})),
     )
         .into_response()
