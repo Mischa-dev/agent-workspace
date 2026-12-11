@@ -37,8 +37,7 @@ export async function freshSpace(page: Page, name: string) {
 export const evidence = 'The second pass wrote zero extra rows. All 42 invoices match the ledger.'
 export const reason = 'Both dry runs matched. Move this to Ready for the morning handoff.'
 
-/** A real suggestion from an agent that can suggest but cannot edit the task. */
-export async function seedReview(page: Page, bare: APIRequestContext) {
+export async function reviewSpace(page: Page, bare: APIRequestContext) {
   const { headers, op, projectId, tag, workspace } = await freshSpace(page, 'Ledger review')
   const made = await page.request.post(`/api/v1/projects/${projectId}/external-agents`, {
     headers: headers(),
@@ -47,6 +46,12 @@ export async function seedReview(page: Page, bare: APIRequestContext) {
   if (!made.ok()) throw new Error(`Could not create the review agent (HTTP ${made.status()})`)
   const { connection, oneTimeCredential } = await made.json() as { connection: { actorId: string }; oneTimeCredential: { token: string } }
   const agent = asAgent(bare, oneTimeCredential.token)
+  return { agent, connection, op, projectId, tag, workspace }
+}
+
+/** A real suggestion from an agent that can suggest but cannot edit the task. */
+export async function seedReview(page: Page, bare: APIRequestContext) {
+  const { agent, connection, op, projectId, tag, workspace } = await reviewSpace(page, bare)
   const title = 'Make invoice imports safe to retry'
   const task = await op('task_create', {
     projectId, title, description: evidence, status: 'Backlog',

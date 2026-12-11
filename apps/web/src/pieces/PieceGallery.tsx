@@ -107,7 +107,7 @@ export function PieceGallery() {
           <div className="aw-piece-sample" data-sample={sample.id} key={sample.id}>
             <h3 className="aw-piece-sample__title">{sample.label}</h3>
             <div data-piece="request">
-              <RequestCard canAnswer={sample.canAnswer} request={sample.request} variant={sample.inline ? 'inline' : 'card'} />
+              <RequestCard canAnswer={sample.canAnswer ?? true} request={sample.request} variant={sample.inline ? 'inline' : 'card'} />
             </div>
           </div>
         ))}

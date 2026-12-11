@@ -2,8 +2,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
+import { queryKeys } from '../api/queryKeys'
 import { toastError } from '../app/mutations'
 import { threadHref } from '../launch/launchModel'
+import { RequestReview } from '../pieces/RequestReview'
 import { ActivityRow, Banner, Button, ButtonLink, Decision, Icon, PageHeader, Section, StatusChip, eventLabel, showToast } from '../ui'
 import { RunContext } from './RunContext'
 import { RunDiff } from './RunDiff'
@@ -84,8 +86,18 @@ export function ReportedRun({
 
   const pending = run.requests.filter((request) => request.status === 'open')
   const settled = run.requests.filter((request) => request.status !== 'open')
+  const primary = pending.find((request) => request.id === run.waitingOnRequestId) ?? pending.at(-1)
+  const prompts = primary ? [primary, ...pending.filter((request) => request !== primary)] : []
+  const answered = (threadId?: string | null) => {
+    showToast({ tone: 'success', title: 'Answer sent' })
+    refresh()
+    void queryClient.invalidateQueries({ queryKey: queryKeys.inbox })
+    if (threadId && run.projectId) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(run.projectId, threadId, false) })
+    }
+  }
   const waiting = run.waitingOnTitle && !pending.some((request) =>
-    request.id === run.waitingOnRequestId || request.title === run.waitingOnTitle,
+    run.waitingOnRequestId ? request.id === run.waitingOnRequestId : request.title === run.waitingOnTitle,
   )
   const statusLine = live ? run.statusLine : run.outcomeSummary
   const repeated = statusLine === run.waitingOnTitle || statusLine === run.failureReason || pending.some((request) => request.title === statusLine)
@@ -135,23 +147,36 @@ export function ReportedRun({
           If it never started, mark it so it can be started again.
         </Banner>
       ) : null}
-      {pending.map((request) => (
-        <Decision
-          context={eventLabel(request.kind)}
-          key={request.id}
-          status={<StatusChip tone="warning">Open</StatusChip>}
-          title={request.title}
-        >
-          {request.conversationId && run.projectId ? (
+      {waiting && run.waitingOnTitle ? (
+        run.waitingOnRequestId ? (
+          <RequestReview
+            heading="Waiting on an answer"
+            key={run.waitingOnRequestId}
+            onAnswered={() => answered(run.conversationId)}
+            summary={{ id: run.waitingOnRequestId, title: run.waitingOnTitle }}
+          />
+        ) : <Decision context="Waiting on an answer" title={run.waitingOnTitle} />
+      ) : null}
+      {/* A run can have a long history of requests. Read one set of options
+          on arrival, then others only when the reader expands them. */}
+      {prompts.map((request) => (
+        <RequestReview
+          defer={Boolean(waiting && run.waitingOnRequestId) || request !== primary}
+          heading={
             <div className="aw-runs__actions">
-              <ButtonLink icon="message" size="sm" to={threadHref(run.projectId, request.conversationId)}>
-                Open request in thread
-              </ButtonLink>
+              {eventLabel(request.kind)}
+              {request.conversationId && run.projectId ? (
+                <ButtonLink icon="message" size="sm" to={threadHref(run.projectId, request.conversationId)} variant="ghost">
+                  Open request in thread
+                </ButtonLink>
+              ) : null}
             </div>
-          ) : null}
-        </Decision>
+          }
+          key={request.id}
+          onAnswered={() => answered(request.conversationId)}
+          summary={request}
+        />
       ))}
-      {waiting && run.waitingOnTitle ? <Decision context="Waiting on an answer" title={run.waitingOnTitle} /> : null}
       {run.failureReason ? (
         <Banner tone={STOP_TITLE[run.state] ? 'danger' : 'warning'} title={STOP_TITLE[run.state] ?? 'The run hit a problem.'}>
           {run.failureReason}
@@ -282,6 +307,9 @@ function Timeline({ run }: { run: RunView }) {
   }
   const activities = [...earlier, ...run.activities]
   if (activities.length === 0) return <p className="aw-runs__quiet">The run hasn’t reported anything yet.</p>
+  // Keep the time of the interruption. Its full question is already above
+  // the log. A distinct summary supplied by the agent is still evidence.
+  const questions = new Map(run.requests.map((request) => [request.title, request.kind]))
   return (
     <>
       {failed ? (
@@ -297,10 +325,12 @@ function Timeline({ run }: { run: RunView }) {
       <ol className="aw-runsteps">
         {activities.map((activity) => {
           const view = activityView(activity)
+          const kind = activity.kind === 'interrupt' ? questions.get(view.title) : undefined
+          const label = kind === 'approval' ? 'Asked for approval' : kind === 'question' ? 'Asked a question' : null
           return (
             <li key={activity.seq}>
               <ActivityRow createdAt={activity.occurredAt} icon={view.icon} tone={view.tone}>
-                {view.title}
+                {label ?? view.title}
               </ActivityRow>
             </li>
           )

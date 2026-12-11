@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test'
 
 import { spaceHref } from '../src/app/href'
 import { at } from './addresses'
-import { storageStatePath } from './environment'
-import { freshSpace, look } from './support/review'
+import { storageStatePath, webOrigin } from './environment'
+import { freshSpace, look, reviewSpace } from './support/review'
 
 test.use({ storageState: storageStatePath, reducedMotion: 'reduce' })
 
@@ -54,6 +54,48 @@ test('Escape first clears settings search, then closes the phone list and restor
   await page.keyboard.press('Escape')
   await expect(picker).toBeFocused()
   await expect(picker).toHaveAttribute('aria-expanded', 'false')
+})
+
+test.describe('phone preview', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+
+  test('a hidden approval opens for review first and the visible action sends the note', async ({ page, playwright }) => {
+    const bare = await playwright.request.newContext({ baseURL: webOrigin, storageState: { cookies: [], origins: [] } })
+    const { agent, op, projectId, tag, workspace } = await reviewSpace(page, bare)
+    const me = ((await (await page.request.get('/api/v1/auth/session')).json()) as { user: { actorId: string } }).user.actorId
+    const title = `Accept ledger totals ${tag}?`
+    const raised = await agent.call('request_create', {
+      spaceId: projectId, title, kind: 'approval', detail: 'All four regions match.',
+      audience: { accounts: [me] },
+      options: [{ id: 'approve', label: 'Approve', style: 'approve' }, { id: 'deny', label: 'Decline', style: 'deny' }],
+      allowText: true,
+    }, workspace).finally(() => bare.dispose())
+    expect(raised.outcome, raised.message).toBe('ok')
+    const requestId = (raised.value as { id: string }).id
+    await page.goto(at('/inbox'))
+    const row = page.locator('.aw-inbox__row-main').filter({ hasText: title })
+    await row.tap()
+    const preview = page.getByRole('complementary', { name: 'Preview' })
+    const decision = preview.getByRole('region', { name: title })
+    const approve = decision.getByRole('button', { name: 'Approve' })
+    await expect(approve).toBeEnabled()
+    await expect(decision.getByText('All four regions match.')).toBeVisible()
+    await expect(preview.getByText(title, { exact: true })).toHaveCount(1)
+    await look(page, 'inbox-approval')
+    await preview.getByRole('button', { name: 'Inbox', exact: true }).tap()
+    await expect(row).toBeFocused()
+    await page.keyboard.press('a')
+    await expect(approve).toBeVisible()
+    expect((await op('request_get', { requestId })).request.status).toBe('open')
+    const note = 'Keep both exports for the handoff.'
+    const box = decision.getByRole('textbox', { name: 'Or answer in your own words' })
+    await box.fill(note)
+    await box.press('Tab')
+    await page.keyboard.press('a')
+    await expect(decision.getByText(`Answered: Approve: ${note}`)).toBeVisible()
+    await expect(approve).toHaveCount(0)
+    await expect.poll(async () => (await op('request_get', { requestId })).request.answer).toMatchObject({ optionId: 'approve', text: note })
+  })
 })
 
 test.describe('task list with a hardware keyboard and touch controls', () => {

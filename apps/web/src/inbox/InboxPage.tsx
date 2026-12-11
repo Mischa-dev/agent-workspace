@@ -39,8 +39,6 @@ import {
   noteWorkspaces,
   postUpdate,
   needsYou,
-  answerRequest,
-  approveOption,
   sectionsByNeed,
   snoozeMenu,
   unreadIds,
@@ -456,22 +454,10 @@ export function InboxPage() {
     }
   }
 
-  /** Answers a request card; the toast says it went back to whoever asked. */
-  const answerAsked = async (item: InboxNotification, reply: { optionId?: string; text?: string }) => {
-    if (!item.request) return
-    try {
-      await answerRequest(item.request.id, reply)
-      showToast({ tone: 'success', title: item.actor ? `Sent to ${item.actor.name}` : 'Answer sent' })
-      invalidateInbox(queryClient)
-    } catch (reason) {
-      toastError('Your answer wasn’t sent', reason)
-    }
-  }
-
   const lastG = useRef(0)
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || typingTarget(event.target)) return
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typingTarget(event.target)) return
       if (document.querySelector('[role="dialog"], [role="menu"]')) return
       const key = event.key
       // Enter on a focused action (including Approve or Back) belongs to that
@@ -549,9 +535,12 @@ export function InboxPage() {
       } else if (key === 'I' && event.shiftKey && canMarkAll && !marking) {
         event.preventDefault()
         void markAllRead()
-      } else if (key === 'a' && current?.request?.status === 'open' && approveOption(current.request)) {
+      } else if (key === 'a' && !event.repeat && current?.request?.status === 'open') {
         event.preventDefault()
-        void answerAsked(current, { optionId: approveOption(current.request) })
+        // Only the live request knows whether this reader can approve. Use
+        // the same control for a key and a click, including a typed note.
+        if (mobile && !showingDetail) select(current, true)
+        else pageRef.current?.querySelector<HTMLButtonElement>('.aw-inbox__detail [data-request-approve]:enabled')?.click()
       } else if (key === 'Escape' && detailOpen) {
         setDetailOpen(false)
       } else if (key === 'Escape' && selected) {
@@ -619,7 +608,7 @@ export function InboxPage() {
             <li><Kbd>s</Kbd> snooze: later today, tomorrow, next week or when something new happens</li>
             <li><Kbd>r</Kbd> reply to a mention or message</li>
             <li><Kbd>x</Kbd> pick, <Kbd>Shift</Kbd>+<Kbd>J</Kbd> <Kbd>Shift</Kbd>+<Kbd>K</Kbd> pick the next or previous too; then <Kbd>e</Kbd>, <Kbd>u</Kbd> or <Kbd>s</Kbd> act on all picked</li>
-            <li><Kbd>a</Kbd> approve</li>
+            <li><Kbd>a</Kbd> approve in the preview</li>
             <li><Kbd>Shift</Kbd>+<Kbd>I</Kbd> {filter.markRead.toLowerCase()}</li>
           </ul>
         ) : null}

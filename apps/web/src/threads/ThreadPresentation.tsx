@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 
 import type { ConversationWorkItemChip } from '../conversations/types'
 import { runSettingsFrom } from '../execution/api'
-import { Avatar, Button, Icon, IconButton, StatusChip, formatFullDate, formatRelative, type ChipTone, type IconName } from '../ui'
+import { Avatar, Button, Icon, IconButton, StatusChip, eventLabel, formatFullDate, formatRelative, type ChipTone, type IconName } from '../ui'
 import { RUN_STATUS } from '../runs/runModel'
 import { runAgent } from './runAgent'
 import type { Run, ThreadRequest } from './threadTypes'
@@ -141,29 +141,27 @@ export function RunCard({ actions, developerDetail = true, notes, run }: { actio
 /** A request the run raised: allow or deny, or answer a question. */
 export function ApprovalCard({
   approval,
-  canRespond,
-  onAnswered,
+  onRefresh,
   run,
 }: {
   approval: ThreadRequest
   /** The run asking, for its name. */
   run: Run | null
-  canRespond: boolean
-  onAnswered: () => void
+  onRefresh: () => Promise<void>
 }) {
-  const question = approval.kind !== 'approval'
   const agent = runAgent(run)
   return (
     <RequestCard
-      canAnswer={canRespond}
+      canAnswer={approval.mayAnswer}
       heading={
         <span className="aw-request__asker">
           <Avatar kind="agent" name={agent.name} seed={agent.seed} size={24} />
-          <span>{agent.name} · {question ? 'Question' : 'Approval'}</span>
+          <span>{agent.name} · {eventLabel(approval.kind)}</span>
         </span>
       }
       key={approval.id}
-      onAnswered={onAnswered}
+      onAnswered={onRefresh}
+      onRefresh={onRefresh}
       request={approval}
     />
   )

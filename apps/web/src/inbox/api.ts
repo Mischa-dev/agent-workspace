@@ -418,16 +418,6 @@ export async function unreadIds(category: InboxCategory, spaces: readonly string
   return ids
 }
 
-/** The option of a request that says yes (styled, or named, approve). */
-export function approveOption(request: InboxRequest): string | undefined {
-  return request.options.find((option) => (option.style ?? option.id) === 'approve')?.id
-}
-
-/** Answer a request asked of you or a role you hold: an option, words, or both. */
-export async function answerRequest(requestId: string, answer: { optionId?: string; text?: string }) {
-  return callOp('request_respond', { requestId, ...answer })
-}
-
 /**
  * Snooze choices, in the viewer's own time zone and by the same rules as
  * Later's reminders: "Later today" only while the day has some left, and the

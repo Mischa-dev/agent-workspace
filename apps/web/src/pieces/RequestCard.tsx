@@ -4,7 +4,7 @@ import { callOp, newRequestId } from '../api/ops'
 import type { RequestRespondOutput } from '../api/generated/operations'
 import { toastError } from '../app/toastError'
 import { Banner, Button, Decision, StatusChip, TextArea } from '../ui'
-import { settledText, type RequestAnswer, type RequestCardData } from './requestModel'
+import { requestChanged, settledText, type RequestAnswer, type RequestCardData } from './requestModel'
 import './request.css'
 
 export type { RequestAnswer, RequestCardData } from './requestModel'
@@ -25,15 +25,17 @@ const isDeny = (option: { id: string; style?: string | null }) => (option.style 
 export function RequestCard({
   request,
   heading,
-  canAnswer = true,
+  canAnswer,
   onAnswered,
+  onRefresh,
   variant = 'card',
   waitingNote = 'Waiting for a reply from the person or agent asked.',
 }: {
   request: RequestCardData
   heading?: ReactNode
-  canAnswer?: boolean
-  onAnswered?: (request: RequestRespondOutput) => void
+  canAnswer: boolean
+  onAnswered?: (request: RequestRespondOutput) => void | Promise<void>
+  onRefresh?: () => Promise<unknown>
   /** `card` stands on its own (a thread, a run); `inline` sits inside something that already frames it (an inbox item). */
   variant?: 'card' | 'inline'
   waitingNote?: string
@@ -41,23 +43,25 @@ export function RequestCard({
   const [text, setText] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   // One request id per answer, kept across a retry of the same answer.
-  const pending = useRef<{ key: string; id: string } | null>(null)
+  const pending = useRef<{ signature: string; id: string } | null>(null)
   const open = request.status === 'open'
   const question = request.kind !== 'approval'
   const typed = text.trim()
   const answerId = useId()
 
   const send = async (key: string, answer: RequestAnswer) => {
-    if (busy) return
-    if (pending.current?.key !== key) pending.current = { key, id: newRequestId() }
+    if (busy || !open || !canAnswer) return
+    const signature = JSON.stringify([request.id, answer.optionId, answer.text])
+    if (pending.current?.signature !== signature) pending.current = { signature, id: newRequestId() }
     setBusy(key)
     try {
       const answered = await callOp('request_respond', { requestId: request.id, ...answer }, { requestId: pending.current.id })
       pending.current = null
       setText('')
-      onAnswered?.(answered)
+      await onAnswered?.(answered)
     } catch (reason) {
       toastError('Your answer wasn’t sent', reason)
+      if (requestChanged(reason)) await onRefresh?.()
     } finally {
       setBusy(null)
     }
@@ -78,10 +82,11 @@ export function RequestCard({
             {/* An offered answer is an answer: it sends straight away, with any words typed. */}
             {request.options.map((option, index) => (
               <Button
-                busy={busy === option.id}
+                busy={busy === `option:${option.id}`}
+                data-request-approve={isApprove(option) || undefined}
                 disabled={busy !== null}
                 key={option.id}
-                onClick={() => void send(option.id, typed ? { optionId: option.id, text: typed } : { optionId: option.id })}
+                onClick={() => void send(`option:${option.id}`, typed ? { optionId: option.id, text: typed } : { optionId: option.id })}
                 type="button"
                 variant={isDeny(option) ? 'danger' : isApprove(option) || index === 0 ? 'primary' : 'secondary'}
               >
@@ -100,7 +105,7 @@ export function RequestCard({
               maxLength={4000}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && typed) {
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && typed && !event.nativeEvent.isComposing && !event.repeat) {
                   event.preventDefault()
                   void send('text', { text: typed })
                 }

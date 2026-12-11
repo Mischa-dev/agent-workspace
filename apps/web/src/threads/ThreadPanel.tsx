@@ -34,7 +34,7 @@ import { inOwnControl, overlayOpen } from '../ui/focusRule'
 import { uploadFile } from '../files/api'
 import { ApprovalCard, RunBadge } from './ThreadPresentation'
 import { runAgent } from './runAgent'
-import { normalizeTimeline, useThread } from './threadTimeline'
+import { normalizeTimeline, pendingRunRequest, useThread } from './threadTimeline'
 import { useThreadRunActions } from './useThreadRunActions'
 import { useRevealInThread } from './useRevealInThread'
 import '../styles/conversation.css'
@@ -169,7 +169,7 @@ export function ThreadPanel({
   const runActions = useThreadRunActions({ entries, includeArchived: false, projectId, threadId, timeline })
   const activeRun = timeline?.activeRun ?? null
   const latestTerminalRun = timeline?.latestTerminalRun ?? null
-  const pendingApproval = timeline?.requests.find((request) => request.status === 'open' && Boolean(request.runId))
+  const pendingApproval = pendingRunRequest(timeline?.requests)
   const writer = runAgent(activeRun)
 
   const requestsByMessage = useMemo(() => groupReplyRequests(timeline?.replyRequests ?? []), [timeline?.replyRequests])
@@ -298,8 +298,7 @@ export function ThreadPanel({
           <div className="aw-timeline__card">
             <ApprovalCard
               approval={pendingApproval}
-              canRespond={pendingApproval.mayAnswer}
-              onAnswered={runActions.answered}
+              onRefresh={runActions.refreshRequests}
               run={[activeRun, latestTerminalRun].find((run) => run?.id === pendingApproval.runId) ?? activeRun}
             />
           </div>
