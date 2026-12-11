@@ -389,8 +389,8 @@ export function ShellFrame({
             </div>
           )}
           {realtime?.connection === 'retrying' && (
-            <Banner className="aw-shell__banner" title="Reconnecting." tone="offline">
-              Live updates are paused for a moment. Anything you send still goes through.
+            <Banner className="aw-shell__banner" tone="offline">
+              Live updates paused. Reconnecting…
             </Banner>
           )}
           {/* Settings › General says the same with the date, so the shell stays quiet there (AWD-198). */}

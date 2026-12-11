@@ -22,6 +22,7 @@ import { whenChoices } from '../later/when'
 import {
   ActorTag,
   Avatar,
+  Banner,
   Button,
   Icon,
   IconButton,
@@ -77,7 +78,7 @@ type StructuredComposerProps = {
   label?: string
   /** Let a pinned action focus this box, only while the composer is available. */
   onInputRef?: (input: HTMLTextAreaElement | null) => void
-  onSubmit: (submission: ComposerSubmission) => Promise<void>
+  onSubmit: (submission: ComposerSubmission, source?: 'queue') => Promise<void>
   placeholder?: string
   searchActors: (query: string) => Promise<ConversationActor[]>
   searchWorkItems?: (query: string) => Promise<ConversationWorkItemReference[]>
@@ -262,6 +263,7 @@ function ComposerBox({
   const [workItems, setWorkItems] = useState<ConversationWorkItemChip[]>(initialDraft?.workItems ?? saved?.workItems ?? [])
   const [queued, setQueued] = useState<QueuedSend[]>(() => (draftKey ? (readLocal<QueuedSend[]>(`unsent:${draftKey}`) ?? []) : []))
   const flushing = useRef(false)
+  const [retrying, setRetrying] = useState(false)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -350,6 +352,7 @@ function ComposerBox({
   const flush = async () => {
     if (flushing.current) return
     flushing.current = true
+    setRetrying(true)
     try {
       for (const item of [...queuedRef.current]) {
         try {
@@ -361,7 +364,7 @@ function ComposerBox({
             // Still a reply: the same key with the same request, so a send
             // that did reach the server replays instead of conflicting.
             replyTo: item.replyTo,
-          })
+          }, 'queue')
           queue((current) => current.filter((entry) => entry.idempotencyKey !== item.idempotencyKey))
         } catch (reason) {
           if (isConnectionError(reason)) break
@@ -372,6 +375,7 @@ function ComposerBox({
       }
     } finally {
       flushing.current = false
+      setRetrying(false)
     }
   }
   const flushRef = useRef(flush)
@@ -868,24 +872,26 @@ function ComposerBox({
       ref={wrapRef}
     >
       {queued.length ? (
-        <div aria-label="Waiting to send" className="aw-composer__queued" role="list">
-          {queued.map((item) => (
-            <div className="aw-composer__queued-item" key={item.idempotencyKey} role="listitem">
-              <Icon name="clock" size={14} />
-              <span className="aw-composer__queued-text">
-                {item.text || (item.attachments?.length ? countLabel(item.attachments.length, 'file') : '')}
-              </span>
-              <Button onClick={() => editQueued(item)} size="sm" variant="ghost">
-                Edit
-              </Button>
-            </div>
-          ))}
-          <p aria-live="polite" className="aw-composer__queued-note">
-            {queued.length === 1 ? 'Not sent yet.' : `${countLabel(queued.length, 'message')} not sent yet.`} No connection. {queued.length === 1 ? 'It sends' : 'They send'} when you’re back online with this conversation open.{' '}
-            <Button onClick={() => void flush()} size="sm" variant="ghost">
-              Try now
-            </Button>
-          </p>
+        <div className="aw-composer__queued">
+          <Banner
+            action={<Button busy={retrying} onClick={() => void flush()} size="sm" variant="ghost">Try now</Button>}
+            title={queued.length === 1 ? 'Not sent yet.' : `${countLabel(queued.length, outbox?.kind === 'comment' ? 'comment' : 'message')} not sent yet.`}
+            tone="offline"
+          >
+            Retrying automatically.
+          </Banner>
+          <div aria-label="Waiting to send" className="aw-composer__waiting" role="list">
+            {queued.map((item) => (
+              <div className="aw-composer__queued-item" key={item.idempotencyKey} role="listitem">
+                <span className="aw-composer__queued-text">
+                  {item.text || (item.attachments?.length ? countLabel(item.attachments.length, 'file') : '')}
+                </span>
+                <Button disabled={retrying} onClick={() => editQueued(item)} size="sm" variant="ghost">
+                  Edit
+                </Button>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
       {toolbar ? <div className="aw-composer__toolbar">{toolbar}</div> : null}

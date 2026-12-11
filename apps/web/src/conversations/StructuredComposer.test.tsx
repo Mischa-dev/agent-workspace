@@ -189,7 +189,7 @@ describe('StructuredComposer', () => {
     // until the connection is back; otherwise the queue can empty before the
     // test sees it.
     let online = false
-    const onSubmit = vi.fn<(submission: { idempotencyKey: string }) => Promise<void>>(async () => {
+    const onSubmit = vi.fn<(submission: { idempotencyKey: string }, source?: 'queue') => Promise<void>>(async () => {
       if (!online) throw new TypeError('Failed to fetch')
     })
     const first = render(<StructuredComposer draftKey="channel-1" onSubmit={onSubmit} searchActors={vi.fn()} />)
@@ -200,6 +200,9 @@ describe('StructuredComposer', () => {
     expect(screen.getByLabelText('Message')).toHaveValue('Half written')
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
     expect(await screen.findByText('Half written', { selector: '.aw-composer__queued-text' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Not sent yet. Retrying automatically.')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try now' })).toBeEnabled())
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Half written' }), 'queue')
     expect(screen.getByLabelText('Message')).toHaveValue('')
 
     online = true

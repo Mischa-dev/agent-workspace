@@ -890,16 +890,30 @@ h2.aw-card__title {
 
 /* Messages that couldn't be sent for want of a connection (W18). */
 .aw-composer__queued {
-  display: flex;
-  flex-direction: column;
-  max-height: clamp(64px, calc(var(--app-height, 100dvh) * 0.18), 180px);
-  overflow-y: auto;
-  gap: var(--space-1);
   margin-bottom: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border: 1px dashed var(--content-border);
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
+}
+
+.aw-composer__queued .aw-banner {
+  flex-wrap: nowrap;
+  padding-block: var(--space-1);
+}
+
+.aw-composer__queued .aw-banner__text {
+  flex-basis: auto;
+}
+
+.aw-composer__queued .aw-btn {
+  flex: none;
+  margin-left: 0;
+}
+
+.aw-composer__waiting {
+  max-height: clamp(44px, calc(var(--app-height, 100dvh) * 0.12), 144px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline: var(--space-3) var(--space-2);
 }
 
 .aw-composer__queued-item {
@@ -907,6 +921,7 @@ h2.aw-card__title {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  border-top: 1px solid var(--content-border);
   color: var(--content-fg-muted);
   font: var(--t-ui);
 }
@@ -920,14 +935,10 @@ h2.aw-card__title {
   white-space: nowrap;
 }
 
-.aw-composer__queued-note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1);
-  margin: 0;
-  color: var(--content-fg-muted);
-  font: var(--t-caption);
+@media (pointer: coarse) {
+  .aw-composer__queued .aw-btn {
+    min-height: var(--size-control-lg);
+  }
 }
 
 .aw-composer.is-disabled {
