@@ -1,7 +1,8 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useRef, useState, type KeyboardEvent } from 'react'
 
 import { Button } from '../ui'
 import { Popover } from '../ui/pickers'
+import { useTextareaHeight } from '../ui/useTextareaHeight'
 import { formatEstimate } from './historyFormat'
 import { TaskGlyph } from './TaskGlyph'
 import type { EstimateUnit, WorkItem } from './types'
@@ -31,12 +32,7 @@ export function TitleField({ disabled, item, save }: { disabled: boolean; item: 
   const ref = useRef<HTMLTextAreaElement>(null)
   const base = useRef('')
   const before = useRef('')
-  useLayoutEffect(() => {
-    const element = ref.current
-    if (!element) return
-    element.style.height = 'auto'
-    element.style.height = `${element.scrollHeight}px`
-  }, [draft])
+  useTextareaHeight(ref, disabled ? null : draft)
 
   const commit = () => {
     setEditing(false)

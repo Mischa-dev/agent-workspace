@@ -36,6 +36,7 @@ import {
   type IconName,
 } from '../ui'
 import { applyEdit, formatEdit, type FormatAction } from '../ui/markdown/editing'
+import { useTextareaHeight } from '../ui/useTextareaHeight'
 import {
   activeTrigger,
   BLANK_MESSAGE_CONTENT,
@@ -418,25 +419,7 @@ function ComposerBox({
     }
   }, [activeOption])
 
-  useLayoutEffect(() => {
-    const element = textareaRef.current
-    if (!element) return
-    const resize = () => {
-      element.style.height = 'auto'
-      element.style.height = `${element.scrollHeight}px`
-    }
-    resize()
-    // A panel edge, orientation change or sidebar can rewrap an unchanged draft.
-    if (typeof ResizeObserver === 'undefined') return undefined
-    let width = element.clientWidth
-    const observer = new ResizeObserver(() => {
-      if (!element.clientWidth || element.clientWidth === width) return
-      width = element.clientWidth
-      resize()
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [text, disabledReason])
+  useTextareaHeight(textareaRef, disabledReason ? null : text)
 
   // An editor opens with the caret after the text; a conversation, with the
   // cursor in its box (with a mouse or trackpad).

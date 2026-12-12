@@ -178,6 +178,51 @@ test.describe('phone preview', () => {
 test.describe('task list with a hardware keyboard and touch controls', () => {
   test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true })
 
+  test('a wrapping title and checklist keep their place when editing a compact task', async ({ page }) => {
+    const { op, projectId } = await freshSpace(page, 'Handoff')
+    const title = 'Reconcile the credits in each regional ledger before releasing the November invoice summary to the import team'
+    const first = 'Replay the November export twice'
+    const second = 'Keep one row per invoice number'
+    const { workItemId } = await op('task_create', { projectId, title, acceptanceCriteria: [first, second] })
+    await page.setViewportSize({ width: 768, height: 1024 })
+    await page.goto(spaceHref(projectId, `/tasks/${workItemId}`, 'smoke-org'))
+    const heading = page.getByRole('textbox', { name: 'Title', exact: true })
+    await expect(heading).toHaveValue(title)
+    const height = () => heading.evaluate((node) => node.clientHeight)
+    const wide = await height()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect.poll(height).toBeGreaterThan(wide)
+    await expect.poll(() => heading.evaluate((node) => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1)
+
+    const fields = page.getByRole('group', { name: 'Task details' })
+    const more = fields.getByRole('button', { name: /^More fields: .*priority/ })
+    const priority = fields.getByRole('button', { name: /^Priority:/ })
+    await expect(priority).toHaveCount(0)
+    await expect(fields.getByRole('button', { name: /^Status:/ })).toBeVisible()
+    await more.press('Enter')
+    await expect(priority).toBeFocused()
+
+    const list = page.getByRole('region', { name: /Acceptance criteria/ })
+    const actions = list.getByRole('button', { name: `Actions for ${first}` })
+    const menu = page.getByRole('menu', { name: 'Criterion actions' })
+    await actions.tap()
+    await expect(menu.getByRole('menuitem', { name: 'Move up' })).toBeDisabled()
+    await menu.getByRole('menuitem', { name: 'Edit' }).tap()
+    const editor = list.getByRole('textbox', { name: 'Criterion text' })
+    await expect(editor).toBeFocused()
+    await editor.fill('Discard this draft')
+    await editor.dispatchEvent('keydown', { key: 'Escape', isComposing: true })
+    await expect(editor).toBeFocused()
+    await editor.press('Escape')
+    await expect(actions).toBeFocused()
+    await actions.press('Enter')
+    await menu.getByRole('menuitem', { name: 'Move down' }).press('Enter')
+    await expect(list.getByRole('listitem').first()).toContainText(second)
+    await expect(actions).toBeFocused()
+    await page.reload()
+    await expect(list.getByRole('listitem').last()).toContainText(first)
+  })
+
   test('End and Home reach the loaded edges beyond the visible rows and sticky headers', async ({ page }) => {
     const { op, projectId } = await freshSpace(page, 'Rollover')
     const tasks = Array.from({ length: 40 }, (_, index) => ({

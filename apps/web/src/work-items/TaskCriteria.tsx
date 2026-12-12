@@ -1,6 +1,6 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 
-import { Banner, Button, Checkbox, IconButton, TextField, describeError } from '../ui'
+import { Banner, Button, Checkbox, IconButton, Menu, TextField, describeError } from '../ui'
 import { useCreateAcceptanceCriterion, useRemoveAcceptanceCriterion, useUpdateAcceptanceCriterion } from './hooks'
 import { AddForm } from './TaskConnections'
 import { TaskSection } from './TaskSection'
@@ -29,6 +29,15 @@ export function AcceptanceCriteria({
   const busy = create.isPending || update.isPending || remove.isPending
   const total = item.acceptanceCriteria.length
   const done = item.acceptanceCriteria.filter((criterion) => criterion.completed).length
+  const list = useRef<HTMLOListElement>(null)
+  const returnTo = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (busy || editingId || !returnTo.current) return
+    const rows = Array.from(list.current?.querySelectorAll<HTMLButtonElement>('button[data-criterion]') ?? [])
+    const trigger = rows.find((button) => button.dataset.criterion === returnTo.current)
+    if (document.activeElement === document.body) trigger?.focus()
+    returnTo.current = null
+  }, [busy, editingId, item.acceptanceCriteria])
   if (!total && !(adding && !disabled)) return null
 
   const nextKey = () => {
@@ -37,6 +46,15 @@ export function AcceptanceCriteria({
     return key
   }
   const base = { projectId: item.projectId, workItemId: item.id, expectedVersion: item.version }
+  const move = (criterionId: string, position: number) => {
+    returnTo.current = criterionId
+    update.mutate({ ...base, criterionId, position, idempotencyKey: nextKey() })
+  }
+  const finishEditing = () => {
+    returnTo.current = editingId
+    setEditingId(null)
+    setEditingText('')
+  }
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!text.trim() || busy) return
@@ -51,7 +69,7 @@ export function AcceptanceCriteria({
       title="Acceptance criteria"
     >
       {total ? (
-        <ol className="aw-criteria">
+        <ol className="aw-criteria" ref={list}>
           {item.acceptanceCriteria.map((criterion, index) => (
             <li className="aw-criterion" key={criterion.id}>
               {editingId === criterion.id ? (
@@ -62,12 +80,7 @@ export function AcceptanceCriteria({
                     if (!editingText.trim() || busy) return
                     update.mutate(
                       { ...base, criterionId: criterion.id, text: editingText.trim(), idempotencyKey: nextKey() },
-                      {
-                        onSuccess: () => {
-                          setEditingId(null)
-                          setEditingText('')
-                        },
-                      },
+                      { onSuccess: finishEditing },
                     )
                   }}
                 >
@@ -77,17 +90,17 @@ export function AcceptanceCriteria({
                     maxLength={1000}
                     onChange={(event) => setEditingText(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key !== 'Escape') return
+                      if (event.nativeEvent.isComposing || event.key !== 'Escape') return
                       event.preventDefault()
                       event.stopPropagation()
-                      setEditingId(null)
+                      finishEditing()
                     }}
                     value={editingText}
                   />
                   <Button busy={update.isPending} disabled={!editingText.trim()} size="sm" type="submit" variant="primary">
                     Save
                   </Button>
-                  <Button disabled={busy} onClick={() => setEditingId(null)} size="sm" variant="ghost">
+                  <Button disabled={busy} onClick={finishEditing} size="sm" variant="ghost">
                     Cancel
                   </Button>
                 </form>
@@ -101,39 +114,43 @@ export function AcceptanceCriteria({
                     onChange={(completed) => update.mutate({ ...base, criterionId: criterion.id, completed, idempotencyKey: nextKey() })}
                   />
                   {!disabled ? (
-                    <div className="aw-criterion__actions">
-                      <IconButton
-                        disabled={busy}
-                        icon="pencil"
-                        label={`Edit ${criterion.text}`}
-                        onClick={() => {
-                          setEditingId(criterion.id)
-                          setEditingText(criterion.text)
-                        }}
-                        size="sm"
-                      />
-                      <IconButton
-                        disabled={busy || index === 0}
-                        icon="arrow-up"
-                        label={`Move ${criterion.text} up`}
-                        onClick={() => update.mutate({ ...base, criterionId: criterion.id, position: index, idempotencyKey: nextKey() })}
-                        size="sm"
-                      />
-                      <IconButton
-                        disabled={busy || index === total - 1}
-                        icon="arrow-down"
-                        label={`Move ${criterion.text} down`}
-                        onClick={() => update.mutate({ ...base, criterionId: criterion.id, position: index + 2, idempotencyKey: nextKey() })}
-                        size="sm"
-                      />
-                      <IconButton
-                        disabled={busy}
-                        icon="trash"
-                        label={`Remove ${criterion.text}`}
-                        onClick={() => remove.mutate({ ...base, criterionId: criterion.id, idempotencyKey: nextKey() })}
-                        size="sm"
-                      />
-                    </div>
+                    <Menu
+                      items={[
+                        {
+                          label: 'Edit',
+                          icon: 'pencil',
+                          onSelect: () => {
+                            setEditingId(criterion.id)
+                            setEditingText(criterion.text)
+                          },
+                        },
+                        { label: 'Move up', icon: 'arrow-up', disabled: index === 0, onSelect: () => move(criterion.id, index) },
+                        { label: 'Move down', icon: 'arrow-down', disabled: index === total - 1, onSelect: () => move(criterion.id, index + 2) },
+                        { separator: true },
+                        {
+                          label: 'Remove',
+                          icon: 'trash',
+                          danger: true,
+                          onSelect: () => {
+                            const next = item.acceptanceCriteria[index + 1] ?? item.acceptanceCriteria[index - 1]
+                            returnTo.current = next?.id ?? null
+                            remove.mutate({ ...base, criterionId: criterion.id, idempotencyKey: nextKey() })
+                          },
+                        },
+                      ]}
+                      label="Criterion actions"
+                      placement="bottom-end"
+                      trigger={
+                        <IconButton
+                          data-criterion={criterion.id}
+                          disabled={busy}
+                          icon="more"
+                          label={`Actions for ${criterion.text}`}
+                          size="sm"
+                          tooltip={false}
+                        />
+                      }
+                    />
                   ) : null}
                 </>
               )}

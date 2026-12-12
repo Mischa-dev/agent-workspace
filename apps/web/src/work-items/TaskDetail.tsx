@@ -1,4 +1,4 @@
-import { Children, Fragment, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
+import { Children, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
 import { Maximize2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -564,8 +564,8 @@ function TaskDetailBody({
             </h1>
             {item.parent ? <ParentLine keys={keys} onOpenTask={onOpenTask} parent={item.parent} /> : null}
             <TitleField disabled={fieldsLocked} item={item} save={save} />
-            {layout === 'panel' ? notices : null}
             {wide ? null : properties}
+            {layout === 'panel' ? notices : null}
           </div>
           {layout === 'page' ? notices : null}
           <div className="aw-task__text">
@@ -700,16 +700,7 @@ function AddRow({ children }: { children: ReactNode }) {
       <span aria-hidden="true" className="aw-taskadd__label">
         Add
       </span>
-      {items.map((child, index) => (
-        <Fragment key={index}>
-          {index ? (
-            <span aria-hidden="true" className="aw-taskadd__dot">
-              ·
-            </span>
-          ) : null}
-          {child}
-        </Fragment>
-      ))}
+      {items}
     </div>
   )
 }

@@ -135,7 +135,7 @@ samp {
 @media (pointer: coarse) {
   input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
   select,
-  textarea {
+  textarea:not(.aw-task__title) {
     font-size: 16px !important; /* design-exception: iOS zooms into smaller fields */
   }
 }

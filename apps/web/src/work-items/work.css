@@ -1084,10 +1084,6 @@
   padding: 0 var(--space-1) 0 var(--space-1-5);
 }
 
-.aw-taskadd__dot {
-  color: var(--control-border);
-}
-
 .aw-taskadd__item {
   padding: var(--space-half) var(--space-1-5);
   border: 0;
@@ -1283,7 +1279,8 @@
 }
 
 .aw-taskprops .aw-pill.is-empty {
-  border-style: dashed;
+  border-color: transparent;
+  background: transparent;
   color: var(--content-fg-muted);
 }
 
@@ -1584,21 +1581,11 @@ span.aw-taskstart__fix {
   color: var(--content-fg-muted);
 }
 
-.aw-criterion__actions {
-  display: flex;
-  gap: var(--space-half);
-  margin: calc(-1 * var(--space-1)) 0;
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-out);
-}
-
-.aw-criterion:hover .aw-criterion__actions,
-.aw-criterion:focus-within .aw-criterion__actions {
-  opacity: 1;
+.aw-criterion > .aw-iconbtn {
+  margin-block: calc(-1 * var(--space-1));
 }
 
 @media (hover: none) {
-  .aw-criterion__actions,
   .aw-taskdesc > .aw-tip {
     opacity: 1;
   }
@@ -1615,6 +1602,25 @@ span.aw-taskstart__fix {
 /* Give wrapped actions their own hit area. An invisible extension can
    otherwise select the next line of fields by mistake. */
 @media (pointer: coarse) {
+  .aw-criterion {
+    align-items: center;
+    min-height: var(--size-control-lg);
+    padding-block: 0;
+  }
+
+  .aw-criterion > .aw-check {
+    align-self: stretch;
+    align-items: center;
+    padding-block: var(--space-1);
+  }
+
+  .aw-criterion .aw-check__label::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .aw-criterion > .aw-iconbtn,
   .aw-taskprops button.aw-pill,
   .aw-taskadd__item {
     min-width: var(--size-control-lg);
