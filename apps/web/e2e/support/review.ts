@@ -109,5 +109,6 @@ export async function seedReview(page: Page, bare: APIRequestContext) {
     })
     return `${address}?thread=${encodeURIComponent(thread.id)}`
   }
-  return { address, reply, startThread, title }
+  const status = async () => (await op('task_get', { taskId: task.workItemId })).task.status.name
+  return { address, reply, startThread, status, title }
 }

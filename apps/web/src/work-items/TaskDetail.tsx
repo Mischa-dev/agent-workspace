@@ -98,7 +98,7 @@ export function TaskDetail({
   }, [])
   if (item.isPending || workflow.isPending) {
     return (
-      <TaskFrame layout={layout} onClose={onClose} projectId={projectId}>
+      <TaskFrame busy layout={layout} onClose={onClose} projectId={projectId}>
         <DocumentSkeleton label={`Loading ${experience.word('task')}`} paragraphs={2} />
       </TaskFrame>
     )
@@ -128,12 +128,12 @@ export function TaskDetail({
   )
 }
 
-function TaskFrame({ children, layout, onClose, projectId }: { children: ReactNode; layout: TaskLayout; onClose?: () => void; projectId: string }) {
+function TaskFrame({ busy, children, layout, onClose, projectId }: { busy?: boolean; children: ReactNode; layout: TaskLayout; onClose?: () => void; projectId: string }) {
   const experience = useProjectExperience(projectId)
   return (
     <ThingDetail
       as={layout}
-      busy
+      busy={busy}
       className={`aw-task aw-task--${layout}`}
       eyebrow={<TaskWhere layout={layout} projectId={projectId} />}
       label={experience.label('task')}
@@ -386,7 +386,7 @@ function TaskDetailBody({
 
   const notices = (
     <div className="aw-task__notices">
-      {projectArchived && layout === 'page' ? (
+      {projectArchived && (layout === 'page' || replaceOnExpand) ? (
         <TaskNotice icon="archive" title="This project is archived, so its tasks can’t change." tone="muted" />
       ) : null}
       {item.archivedAt ? (
