@@ -1072,3 +1072,80 @@ async fn a_let_go_claim_no_longer_takes_the_outcome() {
     assert_eq!(rooks[1]["outcome"]["state"], "released", "{rooks:?}");
     world.finish().await;
 }
+
+/// AWD-283: turning the switch off never leaves a start call with no
+/// subscription of its own, which would make it hear its wider default;
+/// and a task an agent gives itself is sent to its address with a receipt
+/// a claim can name.
+#[tokio::test]
+async fn the_switch_keeps_a_last_subscription_and_a_self_assignment_keeps_a_receipt() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("assignment_wakes_last_row")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let (origin, _received) = receiver(StatusCode::OK, None).await;
+    let connection = id_of(&start_call_for(&world, rook.actor).await);
+    pointed(&world, &[(connection, &origin)]).await;
+    let (status, saved) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [{
+                "kinds": ["task.assigned", "task.delegated"],
+                "reasons": ["assigned"],
+                "spaceIds": [world.project("WORK")],
+            }],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let rows = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM event_subscriptions WHERE connection_id = $1",
+        )
+        .bind(connection)
+        .fetch_one(world.pool())
+        .await
+        .expect("rows")
+    };
+    let (status, off) = assignments(&world, connection, "WORK", false).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{off}");
+    assert_eq!(rows().await, 1, "nothing changed");
+    assert_eq!(
+        setup_wakes(&world, rook.actor).await["assignments"],
+        true,
+        "still on"
+    );
+
+    // Rook gives itself a task: its address hears it, and the wake keeps
+    // a receipt its claim names.
+    let task = assign(&world, "WORK", world.owner.actor, "Rook's own").await;
+    let taken = as_agent(
+        &world,
+        rook,
+        "task_update",
+        json!({
+            "taskId": task,
+            "expectedVersion": version(&world, &task).await,
+            "assignee": rook.actor,
+        }),
+    )
+    .await;
+    assert_eq!(taken["outcome"], "ok", "{taken}");
+    let wake = wake_of(&world, &task, rook.actor).await;
+    let claimed = as_agent(
+        &world,
+        rook,
+        "task_claim",
+        json!({ "taskId": task, "wake": wake }),
+    )
+    .await;
+    assert_eq!(claimed["outcome"], "ok", "{claimed}");
+    world.finish().await;
+}

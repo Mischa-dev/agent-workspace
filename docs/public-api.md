@@ -121,7 +121,10 @@ agent's **Start call**).
   (`wasEverywhere`; `agent_setup_get` says so beforehand as
   `assignmentsEverywhere`). An app that turns it on binds the start call to its
   grant, as `connection_update` does.
-  Turning it on needs the account to be a member of the space.
+  Turning it on needs the account to be a member of the space. Turning it
+  off is refused where assigned tasks there are all the start call's own
+  subscriptions hear: with none left it would hear its default, replies
+  and mentions in every space.
 - A failed call that answers with `Retry-After` (a `429` or `503`) is
   waited out, up to an hour: nothing more is sent to the address, and no
   attempt is spent, until then. A call is never made with no events. The receiver may see the same events twice after a failed

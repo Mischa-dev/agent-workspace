@@ -63,8 +63,10 @@ impl Outcome {
 }
 
 /// Opens the receipt for `event_id`, which told `account` that `task_id`
-/// is theirs, in the transaction that emitted it. Someone who gave the
-/// task to themselves is told nothing, so there is nothing to keep.
+/// is theirs, in the transaction that emitted it. A task given to oneself
+/// is still sent to one's own address (it is addressed to the account), so
+/// it keeps a receipt where there is an address to send it to, and none
+/// for someone who only reads their feed.
 pub async fn open(
     connection: &mut PgConnection,
     space_id: Uuid,
@@ -74,9 +76,6 @@ pub async fn open(
     account: Uuid,
     asked_by: Uuid,
 ) -> Result<(), AppError> {
-    if account == asked_by {
-        return Ok(());
-    }
     sqlx::query(
         "INSERT INTO wake_receipts (id, workspace_id, space_id, task_id, event_id, kind, \
              account_id, asked_by_account_id, delivery_expected) \
@@ -85,6 +84,9 @@ pub async fn open(
                         WHERE pushed.account_id = $6 AND pushed.state = 'active' \
                           AND pushed.webhook_url IS NOT NULL) \
          FROM projects space WHERE space.id = $2 \
+           AND ($6 <> $7 OR EXISTS (SELECT 1 FROM agent_connections pushed \
+                                    WHERE pushed.account_id = $6 AND pushed.state = 'active' \
+                                      AND pushed.webhook_url IS NOT NULL)) \
          ON CONFLICT (event_id, account_id) DO NOTHING",
     )
     .bind(Uuid::now_v7())

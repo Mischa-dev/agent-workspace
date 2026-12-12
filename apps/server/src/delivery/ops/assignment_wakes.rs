@@ -216,6 +216,9 @@ pub enum Refused {
     OwnSubscriptions,
     /// A hundred spaces already.
     Full,
+    /// Turning it off would leave the start call no subscription of its
+    /// own, and so its default, which hears more.
+    LastSubscription,
 }
 
 /// What setting the switch did.
@@ -404,6 +407,19 @@ pub async fn set(
             .await?;
         }
     }
+    // A start call with no subscription of its own hears its default,
+    // replies and mentions in every space it reaches: more than it heard
+    // before, and more than an app that narrowed it may reach. The caller
+    // rolls back what was changed above.
+    let left = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM event_subscriptions WHERE connection_id = $1)",
+    )
+    .bind(delivery.id)
+    .fetch_one(&mut *connection)
+    .await?;
+    if !left {
+        return Ok(Err(Refused::LastSubscription));
+    }
     Ok(Ok(Switched {
         changed: true,
         was_everywhere,
@@ -515,6 +531,14 @@ impl Operation for StartCallAssignmentsSet {
                         "connectionId",
                         "This start call's own subscriptions hear every reason, assignments \
                      included. Change them with connection_update (reasons).",
+                    ));
+                }
+                Err(Refused::LastSubscription) => {
+                    return Err(OpError::invalid(
+                        "connectionId",
+                        "Assigned tasks here are all this start call's subscriptions hear, and \
+                         with none left it would hear its default: replies and mentions in \
+                         every space. Set what it hears with connection_update instead.",
                     ));
                 }
                 Err(Refused::Full) => {
