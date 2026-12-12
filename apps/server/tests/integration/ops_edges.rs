@@ -1051,9 +1051,11 @@ async fn a_failed_call_is_never_run_again() {
 
 /// A delete removes the thing its call names, so a retry has nothing to
 /// find. The caller whose first answer was lost is given it again, not "not
-/// found" for a delete that worked. The answer is theirs alone: another
-/// person with the same request id, the same id on another thing, and a new
-/// id on the thing that is gone all hear "not found".
+/// found" for a delete that worked. The answer is theirs alone, and only
+/// while they may still make the call where it was made: another person
+/// with the same request id, the same id on another thing, a new id on the
+/// thing that is gone, and the caller herself once her role no longer
+/// allows the delete all hear "not found".
 #[tokio::test]
 async fn a_retried_delete_is_answered_as_its_first_call_was() {
     use super::support::world::WorldBuilder;
@@ -1145,6 +1147,41 @@ async fn a_retried_delete_is_answered_as_its_first_call_was() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{never}");
+    // The answer is given again where the first call acted, to a caller
+    // still allowed to make the call there: as a viewer of the project she
+    // is not, and hears what she would hear without a kept answer.
+    let hers = board("board-3").await;
+    let (status, shared) = call(
+        "owner",
+        "whiteboard_update",
+        "trash-3",
+        json!({"whiteboardId": hers, "deleted": true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    let delete_hers = json!({"whiteboardId": hers});
+    let (status, first) = call("lena", "whiteboard_delete", "hers-1", delete_hers.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let (status, again) = call("lena", "whiteboard_delete", "hers-1", delete_hers.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["replayed"], true, "{again}");
+    let stands_as = |role: &'static str| {
+        sqlx::query(
+            "UPDATE project_memberships SET role = $3 WHERE project_id = $1 AND actor_id = $2",
+        )
+        .bind(world.project("WORK").parse::<Uuid>().expect("project"))
+        .bind(world.people["lena"].actor)
+        .bind(role)
+        .execute(world.pool())
+    };
+    stands_as("viewer").await.expect("viewer");
+    let (status, refused) = call("lena", "whiteboard_delete", "hers-1", delete_hers.clone()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+    stands_as("member").await.expect("member");
+    let (status, again) = call("lena", "whiteboard_delete", "hers-1", delete_hers).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["replayed"], true, "{again}");
+
     // A look at what the delete would do changes nothing and replays nothing.
     let route = format!(
         "/api/v2/w/{}/ops/whiteboard_delete?preview=true",
