@@ -10,7 +10,13 @@ export const authKeys = {
 }
 export function workOsStatus() { return requestJson<WorkOsStatus>('/api/v1/auth/workos') }
 /** `returnTo` is the app connect screen to come back to; the server keeps it with the sign-in. */
-export async function startWorkOs(options: { link?: boolean; username?: string; provider?: 'GoogleOAuth'; returnTo?: string } = {}) {
-  const result = await requestJson<{ url: string }>('/api/v1/auth/workos/start', { method: 'POST', json: options })
+export function startWorkOs(options: { link?: boolean; username?: string; provider?: 'GoogleOAuth'; returnTo?: string } = {}) {
+  return redirectToProvider('/api/v1/auth/workos/start', options)
+}
+export function startOidcLink() {
+  return redirectToProvider('/api/v1/auth/oidc/link')
+}
+async function redirectToProvider(path: '/api/v1/auth/workos/start' | '/api/v1/auth/oidc/link', options?: object) {
+  const result = await requestJson<{ url: string }>(path, { method: 'POST', json: options })
   window.location.assign(result.url)
 }
