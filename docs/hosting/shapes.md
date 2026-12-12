@@ -27,7 +27,11 @@ names a provider; this page names none either.
   `AGENT_WORKSPACE_DATABASE_LISTEN_URL=off` everything still happens, on
   polls. A transaction-mode pooler must keep prepared statements for its
   clients (PgBouncer 1.21 or later, `max_prepared_statements`); the
-  server's own statement cache stays on.
+  server's own statement cache stays on. PostgreSQL keeps a statement's
+  plan with the connection, so the server keeps its pooled connections for
+  a day; a pooler that replaces its PostgreSQL connections sooner
+  (PgBouncer's `server_lifetime` is an hour unless set) pays for the
+  planning again each time.
 - **The live contract** (`docs/contracts/live.md`, K5.19). Browsers' live
   connections can be served by any service that passes the contract's
   conformance suite. With `AGENT_WORKSPACE_LIVE_URL` set, one `work` process

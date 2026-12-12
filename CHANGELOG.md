@@ -49,6 +49,11 @@ an open source licence.
 - The usage ledger (one row per counted message and agent call) is trimmed
   to 35 days by the daily retention job; the day and month totals stay.
   Nothing to do by hand.
+- A pooled database connection is kept for a day (was 30 minutes).
+  PostgreSQL keeps a statement's plan with its connection, so a new
+  connection is slow until it has run each statement a few times, and on a
+  quiet server that was most of the time. Nothing to do by hand; count on
+  the server's connections staying open.
 - Post-quantum readiness
   ([cryptography.md](docs/operations/cryptography.md)): every outbound TLS
   connection (model providers, GitHub, email, push, webhooks, the database,
