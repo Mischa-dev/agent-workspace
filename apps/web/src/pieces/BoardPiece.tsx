@@ -14,7 +14,7 @@ import {
 } from 'react'
 
 import { Button, IconButton, ListSkeleton, Menu, showToast, type MenuEntry } from '../ui'
-import { BoardColumnPicker } from '../ui/BoardColumnPicker'
+import { useBoardColumnPicker } from '../ui/BoardColumnPicker'
 import { useBoardDrag, type DropTarget } from '../ui/useBoardDrag'
 import { boardNeighbor } from '../views/boardKeys'
 import './board.css'
@@ -115,6 +115,7 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
   const ghostRef = useRef<HTMLDivElement>(null)
   const restoreCard = useRef<string | null>(null)
   const narrow = useNarrow(rootRef)
+  const picker = useBoardColumnPicker({ columns: narrow ? columns : null, scroller: scrollerRef, startAtContent: true })
 
   // Each column's cards as it shows them, to find the one a drop names.
   const [shownCards, setShownCards] = useState<Record<string, readonly T[]>>({})
@@ -244,7 +245,7 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
       {summary || narrow ? (
         <div className="aw-pboard__top">
           {summary}
-          {narrow && columns.length > 1 ? <BoardColumnPicker columns={columns} scroller={scrollerRef} startAtContent /> : null}
+          {picker?.field}
         </div>
       ) : null}
       <p aria-live="polite" className="visually-hidden">

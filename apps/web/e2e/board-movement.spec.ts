@@ -85,14 +85,50 @@ test('a rejected drop restores the original card and its keyboard focus', async 
 test.describe('narrow touch board', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
+  test('a long press moves a card to the next column without opening it', async ({ page }) => {
+    const { board, original, ready, verify } = await resetBoard(page)
+    // Playwright's touchscreen.tap cannot hold a contact. Drive Chromium's
+    // touch input so a browser scroll can still cancel the pointer stream.
+    const input = await page.context().newCDPSession(page)
+    const start = await original.locator('.aw-tcard__key').boundingBox()
+    const target = await ready.boundingBox()
+    if (!start || !target) throw new Error('The card and its destination must be visible')
+    const point = { x: start.x + start.width / 2, y: start.y + start.height / 2 }
+    // Stay just inside the empty column, clear of the board's auto-scroll edge.
+    const end = { x: target.x + 16, y: target.y + target.height / 2 }
+    try {
+      await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+      await expect(board).toHaveClass(/is-dragging/)
+      await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [end] })
+      await expect(ready).toHaveClass(/is-target/)
+      await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await verify()
+    } finally {
+      await input.detach()
+    }
+  })
+
   test('the column chooser follows horizontal scrolling and keeps the task untouched', async ({ page }) => {
     const { board, original, ready, saves } = await resetBoard(page)
     const picker = page.getByRole('combobox', { name: 'Column', exact: true })
     await look(page, 'board')
     const before = await board.evaluate((node) => node.getBoundingClientRect().top)
-    await picker.selectOption({ label: 'Ready (0)' })
+    await expect(picker).toHaveCount(1)
+    await expect(board.locator('[data-board-column]').first().locator('option:checked')).toHaveText('Backlog (1)')
+    expect((await picker.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    await picker.focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(picker).toBeFocused()
+    await expect(picker.locator('option:checked')).toHaveText('Ready (0)')
+    await expect(picker).toBeInViewport({ ratio: 1 })
     await expect(ready).toBeInViewport({ ratio: 0.8 })
     expect(await board.evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(before, 0)
+    await page.keyboard.press('ArrowUp')
+    await expect(picker.locator('option:checked')).toHaveText('Backlog (1)')
+    await expect(picker).toBeFocused()
+    await picker.selectOption({ label: 'Ready (0)' })
+    await expect(ready).toBeInViewport({ ratio: 0.8 })
     await board.evaluate((node) => { node.scrollLeft = 0 })
     await expect(picker.locator('option:checked')).toHaveText('Backlog (1)')
     await expect(original).toBeInViewport({ ratio: 0.8 })

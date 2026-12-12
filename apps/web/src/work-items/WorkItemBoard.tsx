@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useQueryClient } from '@tanstack/react-query'
 
 import { queryKeys } from '../api/queryKeys'
-import { BoardColumnPicker } from '../ui/BoardColumnPicker'
+import { useBoardColumnPicker } from '../ui/BoardColumnPicker'
 import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { Button, ErrorState, Icon, IconButton, actorKind, Avatar, countLabel } from '../ui'
 import { ASSIGNEE_PAGE, listWorkItems, moveWorkItem, updateWorkItem } from './api'
@@ -129,6 +129,11 @@ export function WorkItemBoard({
   const columns = useMemo(() => statusColumns?.visible ?? board.data?.columns ?? [], [board.data, statusColumns])
   const phone = usePhoneWidth()
   const choices = useMemo(() => columns.map(({ key, label, total }) => ({ key, label: label || 'None', count: total })), [columns])
+  const columnPicker = useBoardColumnPicker({
+    columns: phone && showColumnPicker ? choices : null,
+    scroller: scrollerRef,
+    inHeading: true,
+  })
   const otherDoneCount = useDoneCount(projectId, state.filters, workflow, tucked && state.columnsBy !== 'status')
   const doneCount = statusColumns ? statusColumns.doneTotal : otherDoneCount
   const milestones = useMilestones(projectId)
@@ -643,7 +648,6 @@ export function WorkItemBoard({
 
   return (
     <div className="aw-tboard-wrap">
-      {phone && showColumnPicker && choices.length > 1 ? <BoardColumnPicker columns={choices} scroller={scrollerRef} /> : null}
       <p className="visually-hidden" id="board-drag-help">
         Press Space to pick up, arrow keys to move, Space to drop. Enter opens it, X selects it.
       </p>
@@ -664,8 +668,8 @@ export function WorkItemBoard({
             <header className="aw-tboard__head" data-board-column={column.key} key={column.key}>
               <div className="aw-tboard__headrow">
                 <ColumnMark assigneeKinds={assigneeKinds} column={column} columnsBy={columnsBy} />
-                <h2 className="aw-tboard__title">{column.label || 'None'}</h2>
-                <span className="aw-tboard__count">{column.total}</span>
+                <h2 className={columnPicker?.key === column.key ? 'visually-hidden' : 'aw-tboard__title'}>{column.label || 'None'}</h2>
+                {columnPicker?.key === column.key ? columnPicker.field : <span className="aw-tboard__count">{column.total}</span>}
                 {canAdd(column) ? (
                   <IconButton
                     aria-expanded={composing === column.key}

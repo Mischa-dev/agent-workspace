@@ -14,6 +14,7 @@ type Pending = {
   offsetY: number
   width: number
   timer: number | undefined
+  touchTarget?: EventTarget
 }
 
 const MOUSE_SLOP = 4
@@ -76,13 +77,21 @@ export function useBoardDrag({
     ghost.style.transform = `translate(${pointer.current.x - current.offsetX}px, ${pointer.current.y - current.offsetY}px)`
   }, [ghostRef])
 
+  // Touch events stay with the element under the finger at touchstart.
+  // Picking up the card replaces it with a drop slot, so those events can
+  // no longer bubble to the board. Block scrolling only after the hold.
+  const onTouchMove = useCallback((event: Event) => {
+    if (dragging.current && event.cancelable) event.preventDefault()
+  }, [])
+
   const finish = useCallback(() => {
     const current = pending.current
     if (current?.timer) window.clearTimeout(current.timer)
+    current?.touchTarget?.removeEventListener('touchmove', onTouchMove)
     pending.current = null
     dragging.current = null
     setDrag(null)
-  }, [])
+  }, [onTouchMove])
 
   const start = useCallback(() => {
     const current = pending.current
@@ -145,23 +154,17 @@ export function useBoardDrag({
         finish()
       }
     }
-    // Once a card is held, a finger moves it instead of scrolling the page.
-    const onTouchMove = (event: TouchEvent) => {
-      if (dragging.current) event.preventDefault()
-    }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
     window.addEventListener('blur', finish)
     window.addEventListener('keydown', onKey)
-    document.addEventListener('touchmove', onTouchMove, { passive: false })
     return () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
       window.removeEventListener('blur', finish)
       window.removeEventListener('keydown', onKey)
-      document.removeEventListener('touchmove', onTouchMove)
       if (pending.current) finish()
     }
   }, [enabled, finish, moveGhost, scrollerRef, start, updateTarget])
@@ -203,6 +206,8 @@ export function useBoardDrag({
         if (event.pointerType !== 'mouse' || !(event.target as HTMLElement).closest('a')) return
       }
       const rect = event.currentTarget.getBoundingClientRect()
+      const touchTarget = event.pointerType === 'touch' ? event.target : undefined
+      touchTarget?.addEventListener('touchmove', onTouchMove, { passive: false })
       pointer.current = { x: event.clientX, y: event.clientY }
       pending.current = {
         cardId,
@@ -213,10 +218,11 @@ export function useBoardDrag({
         offsetX: event.clientX - rect.left,
         offsetY: event.clientY - rect.top,
         width: rect.width,
-        timer: event.pointerType === 'touch' ? window.setTimeout(start, LONG_PRESS) : undefined,
+        touchTarget,
+        timer: touchTarget ? window.setTimeout(start, LONG_PRESS) : undefined,
       }
     },
-    [enabled, start],
+    [enabled, onTouchMove, start],
   )
 
   /** True right after a drag, so the click that ends it doesn't open the card. */

@@ -4,8 +4,14 @@
   min-width: 0;
 }
 
-.aw-tboard-wrap > .aw-columnpicker {
-  margin-bottom: var(--space-1);
+.aw-tboard__headrow .aw-columnpicker {
+  display: block;
+  min-width: 0;
+}
+
+.aw-tboard__headrow .aw-columnpicker select {
+  min-height: var(--size-control-lg);
+  font: var(--t-ui-strong);
 }
 
 .aw-tboard {
@@ -285,10 +291,19 @@
 }
 
 @media (hover: none), (pointer: coarse) {
+  /* The controls already provide the spacing above and below the title. */
+  .aw-tcard:has(.aw-tasks__check) {
+    padding-top: 0;
+  }
+
+  .aw-tcard:has(.aw-tcard__meta .aw-tasks__cellbtn) {
+    padding-bottom: 0;
+  }
+
   .aw-tcard .aw-tasks__check {
-    width: 44px;
-    height: 44px;
-    margin-block: 0;
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
+    margin: 0 0 0 auto;
     opacity: 1;
   }
 }
@@ -366,6 +381,20 @@
 }
 
 @media (max-width: 640px) {
+  .aw-tboard__head {
+    padding-block: 0;
+  }
+
+  .aw-tboard__headrow {
+    min-height: var(--size-control-lg);
+  }
+
+  .aw-tboard__headrow .aw-tboard__add {
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
+    margin: 0;
+  }
+
   .aw-tboard:not(.is-dragging) {
     scroll-snap-type: x mandatory;
   }
