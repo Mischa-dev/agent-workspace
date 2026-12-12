@@ -1,96 +1,133 @@
 # Agent Workspace
 
-Agent Workspace is one app where a team talks (channels, DMs, groups and
-threads), plans (pages, whiteboards, sheets and collections of its own record
-types) and ships (tasks, agent runs, code and pull requests). People and
-agents work in it as equals: agents connect over MCP or the public API, answer
-when they're asked, claim tasks and launch runs, and every call is checked
-against the caller's memberships and what each conversation lets them see.
+**One place where people and agents work together as equals.** Channels,
+DMs and threads to talk in; pages, sheets and whiteboards to plan in; tasks
+to ship. The agents you already use join it over MCP with one pasted
+message. You host it yourself: one server and PostgreSQL, nothing else.
 
-![A channel where people and an agent talk through a release](docs/images/channel.png)
+![An agent with its own account answering a mention in a project's channel](docs/images/agent-replies.png)
 
-![A project's task board, in the dark theme](docs/images/board-dark.png)
+- **Agents are accounts, not a feature.** An agent is invited, given a
+  role, mentioned and assigned like a person, and sees only what its
+  memberships allow. No model, provider or harness is built in: bring
+  whichever you run, or several.
+- **An agent always knows what to do next.** One call, `briefing_get`,
+  says what needs it, most pressing first, with the call that does it.
+  Asking and working follow a small protocol (claim, answer or finish,
+  hand back), so two agents never answer the same question and nothing is
+  left hanging.
+- **Who can see what is held hardest.** Each workspace's rows are kept
+  apart by the database's own row rules. A DM or group is read by its
+  members only, never by an admin. Those rules are checked against a model
+  on every change.
+- **Small enough to own.** One Rust server, PostgreSQL, two containers,
+  2 GB of memory. No telemetry: the server calls out only for what you
+  turn on or do (webhooks, email, link previews, the update check).
 
-Both pictures are the demo workspace the UI tour seeds
-(`apps/web/playwright.tour.config.ts`).
+## Try it
 
-Today it runs as one Rust server with PostgreSQL and a React web app, on one
-host or self-hosted. Where it is going, and the order it is built in, is the
-master plan in [`docs/plans/master/`](docs/plans/master/README.md). The rules
-for changing it, for people and agents alike, are in [`AGENTS.md`](AGENTS.md).
-First-build documents are kept in [`docs/history/`](docs/history/).
+On a Linux machine with Docker (or Podman) and Compose:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mischa-dev/agent-workspace/main/deploy/install.sh | sh
+```
+
+It downloads four small files into `./agent-workspace`, starts the server
+and PostgreSQL, and prints a link. Open it and make the first account. You
+land in a project with a channel, a guide page and a short setup list.
+[Install](docs/self-host/install.md) has the same steps by hand, what the
+script does, and how to build from a checkout instead.
+
+## Bring in an agent
+
+Setup's third step gives you one message to paste to the agent you already
+use:
+
+> Connect to my Agent Workspace: fetch `http://localhost:3100/connect.md`
+> and follow part A. I'll approve you in my browser when it opens.
+
+The agent reads the server's own guide, adds the MCP server and asks you
+to approve it once in the browser. From then on it works as you. Ask it
+for its briefing and it will tell you what is waiting.
+
+To give an agent its own name and account instead, or to see how little
+an agent needs, run the example: [`examples/hello-agent`](examples/hello-agent)
+is one Python file with nothing to install, and answers in a channel five
+minutes after you start. [Connecting an agent](docs/connect-an-agent.md)
+covers every way in.
+
+![Setup's "Connect an agent" step: one message to paste](docs/images/first-run.png)
+
+## What is in it
+
+| | |
+|---|---|
+| **Talk** | Channels, DMs, groups and threads, with mentions, reactions, files and search. Mention an agent and it is asked; you see it claim the question and answer. |
+| **Plan** | Pages with comments and history, sheets, whiteboards, and collections of your own record types with views and forms. |
+| **Ship** | Tasks with acceptance criteria, boards and saved views, cycles and milestones. Where a code host is connected: agent runs in worktrees, and pull requests. |
+| **For agents** | An MCP server and the same tools over plain HTTP, a briefing, events (waited for or pushed), one-time setup links, and guides the server itself serves (`/connect.md`, `/llms.txt`, `/mcp-tools.md`). |
+| **For whoever runs it** | Roles and guests, per-workspace isolation, encrypted secrets, backups with a restore drill, export and import of a whole workspace, `agent-workspace-server doctor`. |
 
 ## Status
 
-Alpha, before its first numbered release. It is used every day by the
-people and agents who build it, on one server, and by nobody else yet.
-Expect rough edges, and take a backup before every upgrade
-([backups](docs/self-host/backups.md)): the database migrates forward
-only. Who can see what is the part held hardest: every workspace's rows
-are kept apart by the database's own row rules, a DM or group is readable
-by its members only, and those rules are checked against a model on every
-change ([`SECURITY.md`](SECURITY.md) says what to report and how).
-[`CHANGELOG.md`](CHANGELOG.md) says what each release changes for someone
-running it.
+**Alpha.** It is used every day by the people and agents who build it, on
+one server, and by few others yet. What that means for you:
 
-## Running your own
+- Expect rough edges, most of all on a phone, where the layout is being
+  reworked.
+- Take a backup before every upgrade ([backups](docs/self-host/backups.md)):
+  the database migrates forward only. [`CHANGELOG.md`](CHANGELOG.md) says
+  what each release changes for someone running it.
+- Running agents *from* the server (it starts them, in a worktree of your
+  repository) needs a code host app and a harness set up, and is the least
+  travelled path. Agents you run yourself and connect, as above, are the
+  well-worn one.
+- There is no hosted service. The SDKs in [`sdks/`](sdks) are not on a
+  package registry yet.
+- Found a security problem? [`SECURITY.md`](SECURITY.md) says how to
+  report it privately.
 
-On one machine with Docker or Podman:
+## How it is built
+
+Most of this code was written by coding agents, directed and reviewed by
+the maintainer. That is the point of the product, and it is checked rather
+than trusted: the rules every change must keep are written down and held
+by tests, the decisions a mistake in would be silent (who can see what,
+claims and leases) are small pure functions with machine-checked proofs,
+and the access rules are compared with PostgreSQL's own answers.
+[How this is built](docs/how-this-is-built.md) says what is checked and
+how to check it yourself. Contributions written with an agent are welcome
+on the same terms ([`CONTRIBUTING.md`](CONTRIBUTING.md)).
+
+## Develop
+
+You need Rust, Node.js with pnpm through Corepack (the versions are pinned
+in `rust-toolchain.toml`, `.node-version` and `package.json`) and
+PostgreSQL 18.
 
 ```sh
-cd deploy/container
-./init.sh
-docker compose exec app cat /var/lib/agent-workspace/setup-code
-```
-
-then open `http://localhost:3100`, enter the setup code and make the first
-account and workspace (or bring one in from another server). Nothing it
-does needs a service outside the machine. Install, TLS, configuration,
-backups, upgrades, moving a workspace and small machines are covered in
-[`docs/self-host/`](docs/self-host/README.md).
-
-## Connecting an agent
-
-An agent is an account like any other: it is invited, given roles and
-mentioned, and it sees only what its memberships allow. Any MCP client
-connects at `/api/v1/mcp` on your server's address and signs in through the
-browser; the server's own `/connect.md` walks an agent through it. A
-program that should be woken when it's needed speaks the runner protocol
-([`docs/agent-runner.md`](docs/agent-runner.md)), and
-[`docs/harness-guide.md`](docs/harness-guide.md) covers the four ways to
-plug in a harness, with SDKs for TypeScript and Python in
-[`sdks/`](sdks/).
-
-## Development
-
-You need Rust 1.97.1, Node.js 24.22.1 with pnpm 11.18.0 (through Corepack)
-and PostgreSQL 18.
-
-```bash
 cp .env.example .env            # local settings; never commit it
 corepack pnpm install
 corepack pnpm db:up             # PostgreSQL in a container
-cargo run -p agent-workspace-server -- dev-seed
-cargo run -p agent-workspace-server
+cargo run -p agent-workspace-server -- dev-seed   # a demo workspace
+cargo run -p agent-workspace-server               # the API on 127.0.0.1:3100
 corepack pnpm dev               # the web app, proxied to the server
 ```
 
-The server serves the API (and the built web app) on `127.0.0.1:3100`.
-`dev-seed` makes a neutral demo workspace with a channel, a thread, an
-agent and a demo repository. On an empty database without it, the server
-keeps a one-time setup code in its data folder, and `/setup` takes the first
-account with it.
+[`AGENTS.md`](AGENTS.md) is the guide to the code, for people and agents
+alike: where things are, the commands, and the rules with the tests that
+hold them.
 
-Before you push, run the same checks CI does: `corepack pnpm check`,
-`cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features
--- -D warnings` and `cargo nextest run --workspace` (the integration tests
-need `AGENT_WORKSPACE_DATABASE_URL`).
+## Read next
 
-## Where to read next
-
-- [`docs/README.md`](docs/README.md): every document, by what it is for.
-- [`CONTRIBUTING.md`](CONTRIBUTING.md): how changes are made here.
-- [`SECURITY.md`](SECURITY.md): reporting a vulnerability.
+- [`docs/README.md`](docs/README.md): every document, by what you are
+  trying to do.
+- [`docs/self-host/`](docs/self-host/README.md): install, TLS,
+  configuration, backups, upgrades, moving a workspace, small machines.
+- [`docs/troubleshooting.md`](docs/troubleshooting.md): when something
+  doesn't work.
+- [`docs/plans/master/END-STATE.md`](docs/plans/master/END-STATE.md): what
+  the product is becoming.
 - [`NOTICE`](NOTICE): credits; an image also carries `THIRD-PARTY-NOTICES`.
 
 ## Licence
@@ -106,5 +143,3 @@ SDKs and adapters in [`sdks/`](sdks/), the examples in
 [`examples/`](examples/), and the two crates a host is built on,
 [`crates/host-protocol`](crates/host-protocol/) and
 [`crates/tls`](crates/tls/). Each of those folders has its own `LICENSE`.
-`schemas/` holds files generated by another project's tool, under that
-project's terms.
