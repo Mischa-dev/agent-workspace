@@ -1,7 +1,12 @@
-# Agent Workspace on one machine (H1.13): the server and PostgreSQL.
+# Agent Workspace on one machine: the server and PostgreSQL.
 #
-#   ./init.sh            # once: writes .env and the secret files, then starts
+#   ./init.sh            # once: writes .env and the secret files, starts,
+#                        # and prints the link that sets the server up
 #   docker compose up -d # afterwards (Podman Compose works the same)
+#
+# The image comes from the registry at the version .env pins (AW_VERSION).
+# To build it from a checkout instead: ./init.sh --build, which adds
+# compose.build.yml.
 #
 # The server connects as `aw_app`, a role that owns the schema and is not a
 # superuser (initdb/10-app-role.sql), so row security applies to it.
@@ -40,10 +45,7 @@ services:
     restart: unless-stopped
 
   app:
-    image: ${AW_IMAGE:-agent-workspace}:${AW_VERSION:-latest}
-    build:
-      context: ../..
-      dockerfile: deploy/container/Containerfile
+    image: ${AW_IMAGE:-ghcr.io/mischa-dev/agent-workspace}:${AW_VERSION:-latest}
     depends_on:
       db:
         condition: service_healthy
@@ -73,7 +75,7 @@ services:
   # and keeps its token there.
   host:
     profiles: [host]
-    image: ${AW_IMAGE:-agent-workspace}:${AW_VERSION:-latest}
+    image: ${AW_IMAGE:-ghcr.io/mischa-dev/agent-workspace}:${AW_VERSION:-latest}
     depends_on:
       app:
         condition: service_healthy
@@ -95,7 +97,7 @@ services:
   # in ./backups, kept 14 days (docs/self-host/backups.md).
   backup:
     profiles: [backup]
-    image: ${AW_IMAGE:-agent-workspace}:${AW_VERSION:-latest}
+    image: ${AW_IMAGE:-ghcr.io/mischa-dev/agent-workspace}:${AW_VERSION:-latest}
     depends_on:
       app:
         condition: service_healthy
