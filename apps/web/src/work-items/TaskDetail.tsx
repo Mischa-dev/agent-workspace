@@ -238,7 +238,7 @@ function TaskDetailBody({
   const [adding, setAdding] = useState<Adding>(null)
   // A first addition starts in the compact row. Once saved, its trigger
   // lives in the section header. Leave focus alone on a click or Tab away.
-  const toggleAdding = (kind: NonNullable<Adding>) => (on: boolean, restore = true) => {
+  const toggleAdding = (kind: NonNullable<Adding>, on: boolean, restore = true) => {
     setAdding(on ? kind : null)
     if (on || !restore) return
     window.requestAnimationFrame(() => {
@@ -585,14 +585,19 @@ function TaskDetailBody({
             adding={adding === 'subtask'}
             disabled={disabled}
             item={item}
-            onAdding={toggleAdding('subtask')}
+            onAdding={(on, restore) => toggleAdding('subtask', on, restore)}
             onOpen={onOpenTask}
           />
           {shown.dependencies ? (
             <TaskDependencies disabled={disabled} item={item} onOpen={onOpenTask} onRequest={setDependency} request={dependency} save={save} />
           ) : null}
           {shown.criteria ? (
-            <AcceptanceCriteria adding={adding === 'criterion'} disabled={disabled} item={item} onAdding={toggleAdding('criterion')} />
+            <AcceptanceCriteria
+              adding={adding === 'criterion'}
+              disabled={disabled}
+              item={item}
+              onAdding={(on, restore) => toggleAdding('criterion', on, restore)}
+            />
           ) : null}
           {hasLinks || (canLink && adding === 'link') ? (
             <Suspense fallback={null}>
@@ -601,7 +606,7 @@ function TaskDetailBody({
                 code={shown.codeLinks}
                 disabled={disabled}
                 item={item}
-                onAdding={toggleAdding('link')}
+                onAdding={(on) => toggleAdding('link', on)}
                 threads={shown.threadLinks}
               />
             </Suspense>
