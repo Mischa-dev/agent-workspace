@@ -217,3 +217,63 @@ async fn a_link_in_a_dm_gets_its_preview_without_a_failed_job() {
     assert!(failed.is_empty(), "jobs failed: {failed:?}");
     world.finish().await;
 }
+
+/// Every counted message and every call an agent makes adds a row to the
+/// usage ledger. Nothing reads a row more than an hour old (the totals are
+/// kept beside it), and nothing removed one, so the table only ever grew.
+#[tokio::test]
+async fn the_usage_ledger_is_trimmed_and_its_totals_stay() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("omar", "member")
+        .dm("lena", "omar")
+        .build("rounds_usage_ledger")
+        .await
+    else {
+        return;
+    };
+    let pool = world.pool();
+    let dm = &world.conversations["lena+omar"];
+    for text in ["first", "second"] {
+        let (status, sent) = world.people["lena"]
+            .browser
+            .op_in(
+                &world.app,
+                world.organization,
+                "message_send",
+                json!({"conversationId": dm, "text": text}),
+            )
+            .await;
+        assert!(status.is_success(), "{sent}");
+    }
+    let counted = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT count(*) FROM usage_events WHERE meter = 'messages'), \
+                    (SELECT COALESCE(sum(quantity), 0)::bigint FROM usage_counters \
+                     WHERE meter = 'messages' AND period = 'month' AND scope_kind = 'workspace')",
+        )
+        .fetch_one(pool)
+        .await
+        .expect("usage")
+    };
+    assert_eq!(counted().await, (2, 2), "each message is in the ledger");
+
+    // One of them is from last month and more.
+    sqlx::query(
+        "UPDATE usage_events SET created_at = now() - interval '36 days' \
+         WHERE id = (SELECT id FROM usage_events WHERE meter = 'messages' ORDER BY id LIMIT 1)",
+    )
+    .execute(pool)
+    .await
+    .expect("aged");
+    let removed = agent_workspace_server::retention::trim_usage_ledger(pool)
+        .await
+        .expect("the ledger is trimmed");
+    assert_eq!(removed, 1, "only the old row goes");
+    assert_eq!(
+        counted().await,
+        (1, 2),
+        "the recent row and the month's total stay"
+    );
+}

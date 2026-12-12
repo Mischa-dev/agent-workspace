@@ -115,7 +115,8 @@ pub fn register_jobs(registry: &mut crate::jobs::JobRegistry) {
     registry.every(DELIVERIES_JOB, std::time::Duration::from_secs(6 * 60 * 60));
     registry.register(DATABASE_WINDOWS_JOB, |context| async move {
         let removed = clean_database_windows(&context.state.pool).await?;
-        tracing::info!(removed, "trimmed rows past their retention windows");
+        let usage = trim_usage_ledger(&context.state.pool).await?;
+        tracing::info!(removed, usage, "trimmed rows past their retention windows");
         Ok(())
     });
     registry.every(
@@ -125,6 +126,37 @@ pub fn register_jobs(registry: &mut crate::jobs::JobRegistry) {
 }
 
 pub const DATABASE_WINDOWS_JOB: &str = "retention.database_windows";
+
+/// How long a usage ledger row (`usage_events`) is kept. Nothing reads one
+/// that old: a short budget looks back an hour at most, and every longer
+/// question is answered from the day's and month's totals in
+/// `usage_counters`, which stay.
+const LEDGER_KEEP_DAYS: i32 = 35;
+
+/// Deletes `usage_events` rows older than [`LEDGER_KEEP_DAYS`], a batch at a
+/// time, and returns how many. Every call an agent makes adds a row, so
+/// without this the ledger only grows; the totals it fed are untouched.
+pub async fn trim_usage_ledger(pool: &PgPool) -> Result<u64, AppError> {
+    crate::tenancy::system("retention", async move {
+        let mut removed = 0;
+        loop {
+            let batch = sqlx::query(
+                "DELETE FROM usage_events WHERE id IN ( \
+                     SELECT id FROM usage_events \
+                     WHERE created_at < now() - make_interval(days => $1) LIMIT 5000)",
+            )
+            .bind(LEDGER_KEEP_DAYS)
+            .execute(crate::db::scoped(pool))
+            .await?
+            .rows_affected();
+            removed += batch;
+            if batch < 5000 {
+                return Ok(removed);
+            }
+        }
+    })
+    .await
+}
 
 /// The fixed database windows of docs/operations/retention.md, the same
 /// statements `agent-workspace-host-maintenance retention-cleanup --apply
