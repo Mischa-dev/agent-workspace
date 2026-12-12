@@ -3,6 +3,7 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 
 import { screenshotDir, seededValue, storageStatePath } from './environment'
+import { look } from './support/review'
 
 test.use({ storageState: storageStatePath })
 
@@ -26,6 +27,7 @@ const PNG = Buffer.from(
 // A message with a picture, a file and Markdown, sent from the composer, as
 // someone on a phone and at a desk sees it.
 test('sends a picture and a file with formatted text, and opens the picture', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
   const channel = `/projects/${seededValue('E2E_PROJECT_ID')}/channels/${seededValue('E2E_CHANNEL_ID')}`
@@ -52,16 +54,25 @@ test('sends a picture and a file with formatted text, and opens the picture', as
   await expect(message.locator('li')).toHaveCount(2)
   await expect(message.locator('strong')).toHaveText('files')
   await expect(message.getByRole('link', { name: 'Download notes.md' })).toBeVisible()
+  await expect(message.locator('.aw-file').getByRole('link')).toHaveCount(1)
   const thumbnail = message.getByRole('button', { name: 'Open red.png' })
   await expect(thumbnail).toBeVisible()
   await expect(thumbnail.locator('img')).toHaveJSProperty('complete', true)
   await page.screenshot({ path: path.join(screenshotDir, 'files-message.png') })
+  await look(page, 'attachments')
 
   await thumbnail.click()
   const viewer = page.getByRole('dialog', { name: 'red.png' })
   await expect(viewer).toBeVisible()
+  const close = viewer.getByRole('button', { name: 'Close', exact: true })
+  await expect(close).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(viewer.getByRole('link', { name: 'Download red.png' })).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(close).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(viewer).toBeHidden()
+  await expect(thumbnail).toBeFocused()
 
   // The file opens for this session and downloads with its name.
   const fileLink = await message.getByRole('link', { name: 'Download notes.md' }).getAttribute('href')
@@ -86,14 +97,40 @@ test.describe('on a phone', () => {
     await expect(page.getByRole('list', { name: 'Attached files' }).locator('.aw-upload.is-done')).toHaveCount(2)
     await box.fill('From my phone')
     await page.screenshot({ path: path.join(screenshotDir, 'files-composer-phone.png') })
+    const send = page.getByRole('button', { name: 'Send message', exact: true })
+    // Emulate a shorter content viewport while the input is focused.
+    await page.setViewportSize({ width: 390, height: 482 })
+    await expect(page.locator('html')).toHaveAttribute('data-keyboard', 'open')
+    await expect(box).toBeInViewport({ ratio: 1 })
+    await expect(send).toBeInViewport({ ratio: 1 })
+    await look(page, 'attached-typing')
     // On a touch screen Enter makes a new line; the button sends.
-    await page.getByRole('button', { name: 'Send message' }).click()
+    await send.tap()
+    await page.setViewportSize({ width: 390, height: 844 })
     const message = page.locator('.aw-msg:not(.is-pending)', { hasText: 'From my phone' }).last()
-    await expect(message.getByRole('button', { name: 'Open phone.png' })).toBeVisible()
+    const image = message.getByRole('button', { name: 'Open phone.png' })
+    await expect(image).toBeVisible()
+    const download = message.getByRole('link', { name: 'Download a-report-with-a-long-name-from-the-phone.pdf' })
+    expect((await download.boundingBox())?.height).toBeGreaterThanOrEqual(44)
     await message.scrollIntoViewIfNeeded()
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
     expect(overflow).toBeLessThanOrEqual(0)
     await page.screenshot({ path: path.join(screenshotDir, 'files-message-phone.png') })
+    await look(page, 'attachments')
+    const address = page.url()
+    await image.tap()
+    const viewer = page.getByRole('dialog', { name: 'phone.png' })
+    const close = viewer.getByRole('button', { name: 'Close', exact: true })
+    await expect(close).toBeFocused()
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect(close).toBeInViewport({ ratio: 1 })
+    expect((await close.boundingBox())?.width).toBeGreaterThanOrEqual(44)
+    await expect(viewer.getByRole('link', { name: 'Download phone.png' })).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => page.evaluate(() => Boolean(window.history.state?.awSheet))).toBe(true)
+    await page.goBack()
+    await expect(viewer).toHaveCount(0)
+    await expect(image).toBeFocused()
+    await expect(page).toHaveURL(address)
   })
 })
 
@@ -120,7 +157,14 @@ for (const device of [
       await expect(dialog).toBeHidden()
 
       const filesSection = page.locator('section.aw-tsection', { has: page.getByRole('heading', { name: 'Files' }) })
-      await expect(filesSection.getByRole('button', { name: 'Open spec.png' })).toBeVisible()
+      const picture = filesSection.getByRole('button', { name: 'Open spec.png' })
+      await expect(picture).toBeVisible()
+      // Even a minimum-sized thumbnail has its own target beside Remove.
+      await picture.click()
+      const viewer = page.getByRole('dialog', { name: 'spec.png' })
+      await expect(viewer.getByRole('button', { name: 'Close' })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(picture).toBeFocused()
       await filesSection.locator('input[type="file"]').setInputFiles([
         { name: 'later.txt', mimeType: 'text/plain', buffer: Buffer.from('added later') },
       ])

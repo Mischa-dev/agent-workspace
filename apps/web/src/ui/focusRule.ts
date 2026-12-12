@@ -12,7 +12,7 @@ export function inOwnControl(target: EventTarget | null) {
 
 /** A dialog or popover is open above the page: it has the keys. */
 export function overlayOpen() {
-  return Boolean(document.querySelector('.aw-dialog-layer, .aw-popover, .aw-k-sheet-layer, [role="menu"]'))
+  return Boolean(document.querySelector('[data-focus-layer], .aw-dialog-layer, .aw-popover, .aw-k-sheet-layer, [role="menu"]'))
 }
 
 /** Programmatic focus may include a heading or a menu item with tabindex=-1. */

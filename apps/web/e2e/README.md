@@ -112,7 +112,7 @@ corepack pnpm --filter @agent-workspace/web exec playwright test \
   e2e/conversation-review.spec.ts e2e/reading.spec.ts e2e/board-movement.spec.ts \
   e2e/gallery.spec.ts e2e/offline.spec.ts e2e/phone.spec.ts \
   e2e/phone-conversation.spec.ts e2e/working-notes.spec.ts e2e/keyboard.spec.ts \
-  e2e/fields.spec.ts e2e/pieces.spec.ts e2e/smoke.spec.ts
+  e2e/fields.spec.ts e2e/files.spec.ts e2e/pieces.spec.ts e2e/smoke.spec.ts
 corepack pnpm --filter @agent-workspace/web exec playwright test \
   --project=desktop --project=phone --workers=1 --global-timeout=600000 \
   e2e/done/07-agents-at-a-glance.spec.ts e2e/done/08-modules.spec.ts
@@ -132,7 +132,7 @@ keeping each revision's PNGs separate. Leave session state and traces local.
 
 | Folder | What to inspect |
 | --- | --- |
-| `screenshots/review/` | Follow the ledger message, read the evidence and proposed change, comment, then return to the same line and send the draft. Check inbox and run requests, offline retry, thread widths, list and board. |
+| `screenshots/review/` | Follow the ledger message, read the evidence and proposed change, comment, then return to the same line and send the draft. Check attachments while typing, inbox and run requests, offline retry, thread widths, list and board. |
 | `screenshots/gallery/` | Check the same decision, tool output, labels and controls in every preset at compact density with large text. Compare the custom theme's light and dark token and CSS overrides before and after a preview. |
 | `tour/index.html` | Compare the busy workspace at 390×844 and 1440×900 in light and dark, including channels, pages, navigation, search and settings. |
 

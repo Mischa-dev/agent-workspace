@@ -16,7 +16,9 @@
 }
 
 .aw-files__image-wrap {
-  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1);
   /* A flex item won't shrink below its picture's width unless told to, so a
      wide picture in a narrow column (the thread panel) would spill out. */
   min-width: 0;
@@ -25,6 +27,7 @@
 
 .aw-files__image {
   display: block;
+  min-width: 0;
   max-width: 100%;
   /* Width and aspect ratio come from the picture; the height follows when the
      column is narrower than the thumbnail. */
@@ -49,12 +52,8 @@
   outline-offset: var(--focus-offset);
 }
 
-.aw-files__remove {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-popover);
+.aw-files__image-wrap > .aw-tip {
+  flex: none;
 }
 
 .aw-file {
@@ -62,6 +61,7 @@
   align-items: center;
   gap: var(--space-2);
   width: min(100%, 360px);
+  min-width: 0;
   min-height: 52px;
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border: 1px solid var(--content-border);
@@ -83,14 +83,27 @@
 
 .aw-file__main {
   display: flex;
-  flex: 1;
-  flex-direction: column;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-2);
   min-width: 0;
   color: var(--content-fg);
   text-decoration: none;
 }
 
-.aw-msg__body .aw-file__main {
+.aw-file__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.aw-file__main > .aw-icon {
+  flex: none;
+  color: var(--content-fg-muted);
+}
+
+.aw-msg__body a.aw-file__main {
   color: var(--content-fg);
 }
 
@@ -102,7 +115,7 @@
   white-space: nowrap;
 }
 
-.aw-file__main:hover .aw-file__name {
+.aw-file__main:is(:hover, :focus-visible) .aw-file__name {
   text-decoration: underline;
 }
 
@@ -114,30 +127,36 @@
 /* A picture full size */
 .aw-viewer {
   position: fixed;
-  inset: 0;
+  inset: var(--app-top, 0px) 0 auto;
+  height: var(--app-height, 100dvh);
   z-index: var(--layer-modal);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 56px var(--space-4) var(--space-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  place-items: center;
+  padding: env(safe-area-inset-top) max(var(--space-3), env(safe-area-inset-right))
+    max(var(--space-4), var(--app-inset-bottom, env(safe-area-inset-bottom))) max(var(--space-3), env(safe-area-inset-left));
+  --r-focus: currentColor;
   background: #0d0c1ae6; /* design-exception: the viewer is always dark, like a photo app */
 }
 
 .aw-viewer__bar {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  display: flex;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: var(--space-2);
-  min-height: 52px;
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  min-height: var(--size-header);
+  padding-block: var(--space-2);
   color: #fff; /* design-exception: the viewer is always dark, like a photo app */
 }
 
 .aw-viewer__bar .aw-iconbtn {
-  color: #fff; /* design-exception: the viewer is always dark, like a photo app */
+  color: inherit;
+}
+
+.aw-viewer__bar .aw-iconbtn:hover {
+  background: color-mix(in srgb, currentColor 16%, transparent);
 }
 
 .aw-viewer__name {
@@ -150,13 +169,14 @@
 }
 
 .aw-viewer__meta {
-  flex: 1;
   font: var(--t-caption);
   opacity: 0.75;
   white-space: nowrap;
 }
 
 .aw-viewer__image {
+  min-width: 0;
+  min-height: 0;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -169,8 +189,9 @@
   top: 50%;
   display: grid;
   place-items: center;
-  width: 44px;
-  height: 44px;
+  width: var(--size-tile);
+  height: var(--size-tile);
+  cursor: pointer;
   border: 0;
   border-radius: var(--radius-full);
   background: #ffffff26; /* design-exception: the viewer is always dark, like a photo app */
@@ -179,11 +200,11 @@
 }
 
 .aw-viewer__step.is-previous {
-  left: var(--space-3);
+  left: max(var(--space-3), env(safe-area-inset-left));
 }
 
 .aw-viewer__step.is-next {
-  right: var(--space-3);
+  right: max(var(--space-3), env(safe-area-inset-right));
 }
 
 .aw-viewer__step.is-next svg {
@@ -202,6 +223,7 @@
 .aw-preview {
   position: relative;
   max-width: min(100%, 440px);
+  overflow-wrap: anywhere;
   padding-left: var(--space-3);
   border-left: 3px solid var(--content-border);
 }
@@ -211,9 +233,12 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-half);
-  padding-right: 28px;
   color: var(--content-fg);
   text-decoration: none;
+}
+
+.aw-preview:has(.aw-preview__hide) .aw-preview__link {
+  padding-right: var(--size-control-sm);
 }
 
 .aw-preview__site {
@@ -250,10 +275,13 @@
   object-fit: cover;
 }
 
-.aw-preview__hide {
+.aw-preview > .aw-tip {
   position: absolute;
-  top: -4px;
+  top: 0;
   right: 0;
+}
+
+.aw-preview__hide {
   opacity: 0;
 }
 
@@ -263,6 +291,23 @@
 }
 
 @media (pointer: coarse) {
+  .aw-files .aw-iconbtn,
+  .aw-viewer__bar .aw-iconbtn,
+  .aw-uploads .aw-iconbtn,
+  .aw-preview .aw-preview__hide {
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
+  }
+
+  .aw-file__main,
+  .aw-preview__link {
+    min-height: var(--size-control-lg);
+  }
+
+  .aw-preview:has(.aw-preview__hide) .aw-preview__link {
+    padding-right: var(--size-control-lg);
+  }
+
   .aw-preview__hide {
     opacity: 1;
   }
@@ -270,6 +315,22 @@
 
 /* On a phone a preview stays a footnote to the message, not a poster. */
 @media (max-width: 640px) {
+  .aw-viewer__bar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    row-gap: 0;
+  }
+
+  .aw-viewer__meta {
+    grid-column: 1;
+    grid-row: 2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .aw-viewer__bar .aw-iconbtn {
+    grid-row: 1 / span 2;
+  }
+
   .aw-preview__image {
     max-height: 140px;
   }
@@ -427,6 +488,7 @@
 
 .aw-file__preview {
   flex-basis: 100%;
+  min-width: 0;
   max-height: 9em;
   margin: 0;
   padding: var(--space-2);
@@ -434,9 +496,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   color: var(--content-fg-muted);
-  font-family: var(--font-mono);
-  font-size: 0.8125em;
-  line-height: 1.45;
+  font: var(--t-code-sm);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

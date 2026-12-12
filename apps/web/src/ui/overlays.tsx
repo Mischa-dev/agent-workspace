@@ -14,11 +14,12 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import { canFocus, inOwnControl, resumeTab, tabStops } from './focusRule'
+import { canFocus, resumeTab } from './focusRule'
 import { Icon, type IconGlyph } from './icons'
 import { Badge } from './identity'
 import type { Placement } from './popoverModel'
 import { useAnchoredPosition } from './useAnchoredPosition'
+import { useModalFocus } from './useModalFocus'
 
 export type { Placement } from './popoverModel'
 
@@ -275,15 +276,6 @@ export function Menu({
   )
 }
 
-function initialControl(dialog: HTMLElement) {
-  const preferred = Array.from(dialog.querySelectorAll<HTMLElement>('[data-autofocus]')).find(canFocus)
-  if (preferred) return preferred
-  const controls = tabStops(dialog)
-  return controls.find((control) => control.matches('.aw-dialog__body :is(input, textarea, select)')) ??
-    controls.find((control) => control.matches('.aw-dialog__foot .aw-btn:not(.aw-btn--danger)')) ??
-    controls[0] ?? dialog
-}
-
 /** A modal for one short task. Traps focus, closes on Escape, restores focus on close. */
 export function Dialog({
   children,
@@ -314,70 +306,9 @@ export function Dialog({
   title: string
   width?: number
 }) {
-  const panel = useRef<HTMLDivElement>(null)
-  const restore = useRef<HTMLElement | null>(null)
-  const returnRef = useRef(returnFocus)
-  const closeRef = useRef(onClose)
-  const dirtyRef = useRef(dirty)
+  const panel = useModalFocus({ detail, onClose, open, returnFocus })
   const titleId = useId()
   const descriptionId = useId()
-  useEffect(() => {
-    closeRef.current = onClose
-    returnRef.current = returnFocus
-    dirtyRef.current = dirty
-  }, [dirty, onClose, returnFocus])
-
-  useEffect(() => {
-    if (!open || !panel.current) return undefined
-    restore.current = document.activeElement as HTMLElement | null
-    // A pointer press needn't focus the button it clicked. Find the previous
-    // surface in portal order even when the browser left focus on the body.
-    const dialogs = Array.from(document.querySelectorAll<HTMLElement>('.aw-dialog-layer > .aw-dialog'))
-    const root = dialogs[dialogs.indexOf(panel.current) - 1] ?? document.querySelector<HTMLElement>('#root')
-    const rootWasInert = root?.hasAttribute('inert') ?? false
-    root?.setAttribute('inert', '')
-    const first = detail ? panel.current : initialControl(panel.current)
-    first.focus({ preventScroll: true })
-    const onKey = (event: KeyboardEvent) => {
-      const dialog = panel.current
-      // A picker or another dialog above us owns this key. A single Escape
-      // must never dismiss the task along with the editor it opened.
-      if (!dialog || event.defaultPrevented || event.isComposing || dialog.closest('[inert]')) return
-      if (event.target instanceof Element && event.target.closest('.aw-popover, .aw-k-sheet, [role="menu"]')) return
-      if (event.key === 'Escape') {
-        if (detail && inOwnControl(event.target)) return
-        event.preventDefault()
-        closeRef.current()
-        return
-      }
-      if (event.key !== 'Tab') return
-      const controls = tabStops(dialog)
-      if (!controls.length) {
-        event.preventDefault()
-        dialog.focus()
-        return
-      }
-      const firstControl = controls[0]
-      const lastControl = controls[controls.length - 1]
-      const outside = document.activeElement === dialog || !dialog.contains(document.activeElement)
-      if (event.shiftKey && (document.activeElement === firstControl || outside)) {
-        event.preventDefault()
-        lastControl.focus()
-      } else if (!event.shiftKey && (document.activeElement === lastControl || outside)) {
-        event.preventDefault()
-        firstControl.focus()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      if (!rootWasInert) root?.removeAttribute('inert')
-      const target = returnRef.current?.current ?? restore.current
-      window.requestAnimationFrame(() => {
-        if (target?.isConnected && document.activeElement === document.body && canFocus(target)) target.focus({ preventScroll: true })
-      })
-    }
-  }, [detail, open])
 
   if (!open) return null
   return createPortal(
@@ -385,7 +316,7 @@ export function Dialog({
       <div
         className="aw-scrim"
         onMouseDown={() => {
-          if (!dirtyRef.current) closeRef.current()
+          if (!dirty) onClose()
         }}
       />
       <div
@@ -394,6 +325,7 @@ export function Dialog({
         aria-labelledby={detail ? undefined : titleId}
         aria-modal="true"
         className={detail ? 'aw-dialog aw-dialog--detail' : 'aw-dialog'}
+        data-focus-layer=""
         data-region="content"
         ref={panel}
         role="dialog"
@@ -405,7 +337,7 @@ export function Dialog({
             <h2 className="aw-dialog__title" id={titleId}>
               {title}
             </h2>
-            <button aria-label="Close" className="aw-iconbtn aw-iconbtn--sm" onClick={() => closeRef.current()} type="button">
+            <button aria-label="Close" className="aw-iconbtn aw-iconbtn--sm" onClick={() => onClose()} type="button">
               <Icon name="x" />
             </button>
           </header>

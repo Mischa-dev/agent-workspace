@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
 import { toastError } from '../app/mutations'
+import BackCloses from '../shell/BackCloses'
 import { Icon, IconButton, showToast, type IconGlyph } from '../ui'
+import { useModalFocus } from '../ui/useModalFocus'
 import {
   fileContentUrl,
   fileThumbnailUrl,
@@ -35,9 +37,11 @@ function thumbnailSize(file: FileAttachment, single: boolean) {
 
 /** A message's or comment's files: pictures as thumbnails that open full size, anything else as a card to download. */
 export function Attachments({ files, onRemove }: { files: FileAttachment[]; onRemove?: (file: FileAttachment) => void }) {
-  const [open, setOpen] = useState<FileAttachment | null>(null)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const opener = useRef<HTMLButtonElement>(null)
   if (files.length === 0) return null
   const images = files.filter(isInlineImage)
+  const open = images.find((file) => file.id === openId)
   const others = files.filter((file) => !isInlineImage(file))
   return (
     <div className="aw-files">
@@ -50,7 +54,10 @@ export function Attachments({ files, onRemove }: { files: FileAttachment[]; onRe
                 <button
                   aria-label={`Open ${file.name}`}
                   className="aw-files__image"
-                  onClick={() => setOpen(file)}
+                  onClick={(event) => {
+                    opener.current = event.currentTarget
+                    setOpenId(file.id)
+                  }}
                   style={{ width: size.width, aspectRatio: `${size.width} / ${size.height}` }}
                   type="button"
                 >
@@ -66,21 +73,27 @@ export function Attachments({ files, onRemove }: { files: FileAttachment[]; onRe
       ) : null}
       {others.map((file) => (
         <div className="aw-file" key={file.id}>
-          <span aria-hidden="true" className="aw-file__icon">
-            <Icon name={fileIcon(file)} size={20} />
-          </span>
-          <a className="aw-file__main" download={file.name} href={fileContentUrl(file.id, true)} title={`Download ${file.name}`}>
-            <span className="aw-file__name">{file.name}</span>
-            <span className="aw-file__meta">{formatBytes(file.size)}</span>
-          </a>
-          <a aria-label={`Download ${file.name}`} className="aw-iconbtn aw-iconbtn--sm" download={file.name} href={fileContentUrl(file.id, true)}>
+          <a
+            aria-label={`Download ${file.name}`}
+            className="aw-file__main"
+            download={file.name}
+            href={fileContentUrl(file.id, true)}
+            title={`Download ${file.name}`}
+          >
+            <span aria-hidden="true" className="aw-file__icon">
+              <Icon name={fileIcon(file)} size={20} />
+            </span>
+            <span className="aw-file__text">
+              <span className="aw-file__name">{file.name}</span>
+              <span className="aw-file__meta">{formatBytes(file.size)}</span>
+            </span>
             <Icon name={Download} />
           </a>
           {onRemove ? <IconButton icon="trash" label={`Remove ${file.name}`} onClick={() => onRemove(file)} size="sm" /> : null}
           {file.preview ? <pre className="aw-file__preview">{file.preview}</pre> : null}
         </div>
       ))}
-      {open ? <ImageViewer file={open} images={images} onClose={() => setOpen(null)} onShow={setOpen} /> : null}
+      {open ? <ImageViewer file={open} images={images} onClose={() => setOpenId(null)} onShow={setOpenId} opener={opener} /> : null}
     </div>
   )
 }
@@ -91,45 +104,41 @@ function ImageViewer({
   images,
   onClose,
   onShow,
+  opener,
 }: {
   file: FileAttachment
   images: FileAttachment[]
   onClose: () => void
-  onShow: (file: FileAttachment) => void
+  onShow: (fileId: string) => void
+  opener: RefObject<HTMLButtonElement | null>
 }) {
-  const closeButton = useRef<HTMLButtonElement>(null)
+  const panel = useModalFocus({ open: true, onClose, returnFocus: opener })
   const index = images.findIndex((image) => image.id === file.id)
   const step = (by: number) => {
     const next = images[(index + by + images.length) % images.length]
-    if (next) onShow(next)
+    if (next) onShow(next.id)
   }
-  const stepRef = useRef(step)
-  const closeRef = useRef(onClose)
-  useEffect(() => {
-    stepRef.current = step
-    closeRef.current = onClose
-  })
-  useEffect(() => {
-    const restore = document.activeElement as HTMLElement | null
-    closeButton.current?.focus()
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+  return createPortal(
+    <div
+      aria-label={file.name}
+      aria-modal="true"
+      className="aw-viewer"
+      data-focus-layer=""
+      onClick={onClose}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey) return
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
         event.preventDefault()
         event.stopPropagation()
-        closeRef.current()
-      } else if (event.key === 'ArrowRight') stepRef.current(1)
-      else if (event.key === 'ArrowLeft') stepRef.current(-1)
-    }
-    document.addEventListener('keydown', onKey, true)
-    return () => {
-      document.removeEventListener('keydown', onKey, true)
-      restore?.focus()
-    }
-  }, [])
-  return createPortal(
-    <div aria-label={file.name} aria-modal="true" className="aw-viewer" onClick={onClose} role="dialog">
+        step(event.key === 'ArrowRight' ? 1 : -1)
+      }}
+      ref={panel}
+      role="dialog"
+      tabIndex={-1}
+    >
+      <BackCloses alsoOnDesktop close={onClose} open />
       <div className="aw-viewer__bar" onClick={(event) => event.stopPropagation()}>
-        <span className="aw-viewer__name">{file.name}</span>
+        <span aria-live="polite" className="aw-viewer__name">{file.name}</span>
         <span className="aw-viewer__meta">
           {file.width && file.height ? `${file.width} × ${file.height} · ` : ''}
           {formatBytes(file.size)}
@@ -137,7 +146,7 @@ function ImageViewer({
         <a aria-label={`Download ${file.name}`} className="aw-iconbtn" download={file.name} href={fileContentUrl(file.id, true)}>
           <Icon name={Download} />
         </a>
-        <button aria-label="Close" className="aw-iconbtn" onClick={onClose} ref={closeButton} type="button">
+        <button aria-label="Close" className="aw-iconbtn" data-autofocus onClick={onClose} type="button">
           <Icon name="x" />
         </button>
       </div>

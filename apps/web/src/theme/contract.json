@@ -693,6 +693,18 @@
       "label": "Linked items under a message"
     },
     {
+      "class": "aw-preview",
+      "label": "A web link preview"
+    },
+    {
+      "class": "aw-file",
+      "label": "An attached file"
+    },
+    {
+      "class": "aw-viewer",
+      "label": "An open picture"
+    },
+    {
       "class": "aw-taskjump",
       "label": "The jump to an earlier task"
     },
