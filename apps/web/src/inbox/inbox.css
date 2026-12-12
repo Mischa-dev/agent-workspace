@@ -312,10 +312,8 @@
   overflow-wrap: anywhere;
 }
 
-.aw-btn.aw-inbox__back {
+.aw-inbox__return {
   display: none;
-  justify-self: start;
-  margin-left: calc(-1 * var(--space-2));
 }
 
 .aw-inbox__card-meta {
@@ -415,14 +413,18 @@
     display: none;
   }
 
-  .aw-btn.aw-inbox__back {
+  .aw-inbox__return {
     position: sticky;
     top: var(--aw-sticky-top, 0px);
     z-index: var(--layer-sticky);
-    display: inline-flex;
-    min-height: 44px;
+    display: block;
     background: var(--content-bg);
     box-shadow: 0 0 0 var(--space-1) var(--content-bg);
+  }
+
+  .aw-btn.aw-inbox__back {
+    min-height: 44px;
+    margin-left: calc(-1 * var(--space-2));
   }
 
   .aw-btn.aw-inbox__help-toggle {

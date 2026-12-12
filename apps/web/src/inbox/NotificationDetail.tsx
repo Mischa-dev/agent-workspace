@@ -97,9 +97,11 @@ export function NotificationDetail({
   const requestTitle = item.request?.title === item.title
   return (
     <article aria-label={requestTitle ? item.title : undefined} aria-labelledby={requestTitle ? undefined : 'inbox-detail-title'} className="aw-inbox__card">
-      <Button className="aw-inbox__back" icon="arrow-left" onClick={onBack} variant="ghost">
-        Inbox
-      </Button>
+      <div className="aw-inbox__return">
+        <Button className="aw-inbox__back" icon="arrow-left" onClick={onBack} variant="ghost">
+          Inbox
+        </Button>
+      </div>
       <p className="aw-inbox__card-meta">
         <StatusChip icon={KIND_ICON[item.kind] ?? 'info'}>{item.projectName}</StatusChip>
         {item.subject.title === item.title || item.subject.title === item.request?.title ? null : <span>{item.subject.title}</span>}

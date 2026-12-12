@@ -18,6 +18,7 @@ import {
   showToast,
   type MenuEntry,
 } from '../ui'
+import { keepReplyInView } from '../ui/keepReplyInView'
 import { queryKeys } from '../api/queryKeys'
 import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
@@ -209,24 +210,7 @@ function TaskDetailBody({
   const root = useRef<HTMLDivElement>(null)
   const commentAction = useRef<HTMLButtonElement>(null)
   const [commentBox, setCommentBox] = useState<HTMLTextAreaElement | null>(null)
-  // This box scrolls with the task. Keep the send row in reach as the
-  // keyboard comes up or a long comment wraps onto a new line.
-  useEffect(() => {
-    const form = commentBox?.form
-    const scroller = form?.closest('.aw-dialog__body, .aw-panel, .aw-main')
-    if (!commentBox || !form || !scroller) return
-    const reveal = () => {
-      if (document.activeElement === commentBox) form.scrollIntoView?.({ block: 'nearest' })
-    }
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(reveal) : null
-    observer?.observe(form)
-    observer?.observe(scroller)
-    commentBox.addEventListener('focus', reveal)
-    return () => {
-      commentBox.removeEventListener('focus', reveal)
-      observer?.disconnect()
-    }
-  }, [commentBox])
+  useEffect(() => keepReplyInView(commentBox), [commentBox])
   const wide = useWide(root, layout === 'page')
   const editDescription = useRef<(() => void) | null>(null)
   const files = useRef<TaskFilesHandle | null>(null)

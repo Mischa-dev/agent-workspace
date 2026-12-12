@@ -1,9 +1,11 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { callOp, newRequestId } from '../api/ops'
 import type { RequestRespondOutput } from '../api/generated/operations'
 import { toastError } from '../app/toastError'
 import { Avatar, Banner, Button, Decision, StatusChip, TextArea, eventLabel, type ActorKind } from '../ui'
+import { keepReplyInView } from '../ui/keepReplyInView'
+import { useTextareaHeight } from '../ui/useTextareaHeight'
 import { requestChanged, settledText, type RequestAnswer, type RequestCardData } from './requestModel'
 import './request.css'
 
@@ -79,7 +81,11 @@ export function RequestView<Receipt extends RequestCardData>({
   const open = request.status === 'open'
   const question = request.kind !== 'approval'
   const typed = text.trim()
-  const answerId = useId()
+  const reply = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const allowsText = open && canAnswer && (request.allowText || !request.options.length)
+  useTextareaHeight(input, allowsText ? text : null)
+  useEffect(() => keepReplyInView(input.current, reply.current), [allowsText])
 
   useLayoutEffect(() => {
     if (!sender.current || (busy && open)) return
@@ -150,12 +156,11 @@ export function RequestView<Receipt extends RequestCardData>({
             ))}
           </div>
         ) : null}
-        {request.allowText || !request.options.length ? (
-          <>
+        {allowsText ? (
+          <div className="aw-request__reply" ref={reply}>
             <TextArea
               disabled={busy !== null}
-              hint={request.options.length ? 'Choose an answer to include this note, or send it on its own.' : undefined}
-              id={answerId}
+              hint={request.options.length ? 'Choosing an answer sends your note too.' : undefined}
               label={request.options.length ? 'Or answer in your own words' : 'Your answer'}
               maxLength={4000}
               onChange={(event) => setText(event.target.value)}
@@ -165,15 +170,14 @@ export function RequestView<Receipt extends RequestCardData>({
                   void send('text', { text: typed })
                 }
               }}
-              rows={request.options.length ? 2 : 3}
+              ref={input}
+              rows={request.options.length ? 1 : 3}
               value={text}
             />
-            <div className="aw-request__send">
-              <Button busy={busy === 'text'} disabled={busy !== null || !typed} icon="send" type="submit" variant={request.options.length ? 'secondary' : 'primary'}>
-                Send
-              </Button>
-            </div>
-          </>
+            <Button busy={busy === 'text'} disabled={busy !== null || !typed} icon="send" type="submit" variant={request.options.length ? 'secondary' : 'primary'}>
+              Send
+            </Button>
+          </div>
         ) : null}
       </form>
     ) : (
