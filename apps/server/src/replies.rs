@@ -77,6 +77,12 @@ pub(crate) struct NewMessage<'a> {
     pub note: bool,
     /// The message this one answers, if any. A note addresses its author.
     pub reply_to_message_id: Option<Uuid>,
+    /// Sent from the account's own sign-in, not through a connected app, a
+    /// credential or a run. Only such a message opens a round in a casual
+    /// room (AWD-269): what an app sends for a person is in the room and
+    /// sets nobody going, so an agent that holds a person's connection
+    /// can't keep a room talking by answering as them.
+    pub by_hand: bool,
 }
 
 /// The loop limits that apply in a space: the deepest chain of asks
@@ -1092,6 +1098,7 @@ pub(crate) async fn continue_conversation_in(
                 mentioned_actor_ids: &[],
                 note: false,
                 reply_to_message_id: None,
+                by_hand: false,
             },
             false,
             0,

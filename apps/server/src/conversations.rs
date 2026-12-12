@@ -1982,6 +1982,9 @@ pub(crate) async fn append_message_command_with(
             mentioned_actor_ids: &mentioned_actor_ids,
             note,
             reply_to_message_id: extras.reply_to_message_id,
+            by_hand: actor.mcp_credential.is_none()
+                && actor.via_grant_id.is_none()
+                && actor.run_id.is_none(),
         },
     ))
     .await?;

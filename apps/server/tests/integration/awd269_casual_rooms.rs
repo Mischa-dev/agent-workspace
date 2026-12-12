@@ -322,10 +322,10 @@ async fn an_agents_own_message_wakes_nobody() {
         let sent = call(&world, juno, "message_send", arguments).await;
         assert_eq!(sent["outcome"], "ok", "{sent}");
     }
-    later(&world, 600).await;
+    assert!(!due(&world).await);
+    later(&world, 6).await;
     assert!(wakes(world.pool(), group(&world)).await.is_empty());
     assert_eq!(room_of(&world).await["open"], false);
-    assert!(!due(&world).await);
 
     // In the same group with the room off, the same message asks Rook.
     let (status, off) = world
@@ -351,6 +351,47 @@ async fn an_agents_own_message_wakes_nobody() {
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(asked[0].agent_actor_id, world.agents["rook"].actor);
     assert_eq!(asked[0].room_round, None);
+    world.finish().await;
+}
+
+/// What an app sends for a person is in the room and opens no round: an
+/// agent that holds the person's connection can't keep the room going by
+/// answering as them. The person's own message still does, and Continue is
+/// the app's explicit way to ask.
+#[tokio::test]
+async fn a_message_an_app_sends_for_a_person_opens_no_round() {
+    let Some(world) = WorldBuilder::default()
+        .agent("juno", "member")
+        .agent("rook", "member")
+        .connected_app("pocket")
+        .private_group(GROUP, &["juno", "rook"])
+        .build("rooms_app_sends")
+        .await
+    else {
+        return;
+    };
+    make_room(&world, "lively", &[("juno", 100), ("rook", 100)]).await;
+    let pocket = &world.apps["pocket"];
+    for text in ["posting this for you", "@juno and this"] {
+        let (_, sent) = pocket
+            .call(
+                &world.app,
+                Call::Tool {
+                    name: "message_send",
+                    arguments: json!({"conversationId": group(&world), "text": text}),
+                },
+            )
+            .await;
+        assert_eq!(sent["outcome"], "ok", "{sent}");
+    }
+    assert!(!due(&world).await);
+    later(&world, 6).await;
+    assert!(wakes(world.pool(), group(&world)).await.is_empty());
+    assert_eq!(room_of(&world).await["open"], false);
+
+    owner_says(&world, "by-hand", &[], "now it is me").await;
+    later(&world, 6).await;
+    assert_eq!(open_wakes(&world).await.len(), 1);
     world.finish().await;
 }
 

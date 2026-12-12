@@ -196,10 +196,12 @@ async fn members(
         .collect())
 }
 
-/// A message was written in a room. A person's opens a round, or joins the
-/// burst still settling. One of the room's own accounts' moves the round
-/// only when it answers a wake of that round; anything else it posts is in
-/// the room and asks nobody, so nothing an agent does starts the room going.
+/// A message was written in a room. One a member who is not one of the
+/// room's agents sent by hand opens a round, or joins the burst still
+/// settling. One of the room's agents' moves the round only when it answers
+/// a wake of that round. Anything else (an agent's own message, or one an
+/// app, a credential or a run sent for any account) is in the room and asks
+/// nobody, so nothing an agent does starts the room going.
 pub(super) async fn message_written(
     transaction: &mut Transaction<'_, Postgres>,
     message: &NewMessage<'_>,
@@ -209,6 +211,9 @@ pub(super) async fn message_written(
     let on_roster = |account: &Uuid| roster.iter().any(|member| member.account == *account);
     let mood = room.stored.mood;
     if !on_roster(&message.author_actor_id) {
+        if !message.by_hand {
+            return Ok(());
+        }
         let mut named: Vec<Uuid> = message
             .mentioned_actor_ids
             .iter()
