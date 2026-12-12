@@ -69,7 +69,7 @@ describe('pieces the app draws', () => {
               owner: { id: 'a', name: 'Ana' },
               fields: { tags: ['Guide', 'Not updated in months'], updatedAt: new Date().toISOString(), excerpt: 'How we work here.' },
             },
-            { id: 'p2', kind: 'page', module: 'pages', title: 'Notes', href: '/projects/x/pages/p2', fields: { tags: [], updatedAt: null, excerpt: '' } },
+            { id: 'p2', kind: 'page', module: 'pages', title: 'Notes', href: '/projects/x/pages/p2', owner: { id: 'b', name: 'Lee' }, fields: { tags: [], updatedAt: null, excerpt: '' } },
           ]}
         />
       </MemoryRouter>,
@@ -84,6 +84,7 @@ describe('pieces the app draws', () => {
     // No tags and no summary leave nothing behind.
     expect(second.querySelector('.aw-piece__chips')).toBeNull()
     expect(second.querySelector('.aw-piece__summary')).toBeNull()
+    expect(second.querySelector('dd')?.textContent).toBe('Lee')
     expect(await run(container)).toEqual([])
   })
 

@@ -126,15 +126,14 @@ function Meta({ decl, piece, thing, summaries = true }: { decl: ThingDecl; piece
         // ThingTitle already prints the key on lists, boards and cards.
         .filter((id) => id !== 'key' || !thing.key)
         .filter((id) => summaries || !isSummary(decl, id))
+        // Join people to dates only when the date is actually shown.
+        .filter((id) => fieldText(fieldOf(decl, id), rawValue(thing, id)) !== null)
         .map((id, index, ids) => {
           const field = fieldOf(decl, id)
           // A date or a link says what it is ("Edited 5 min ago", "In #design"); other values speak for themselves.
           const named = field.type === 'date' || field.type === 'link'
           // Who, right after when, reads "Edited 5 min ago by Ana".
           const by = field.type === 'person' && index > 0 && fieldOf(decl, ids[index - 1]).type === 'date'
-          const value = rawValue(thing, id)
-          // In a row or a card, a field with nothing to show leaves nothing behind (a table cell still says "None").
-          if (fieldText(field, value) === null) return null
           return (
             <div className={by ? 'aw-piece__meta-item aw-piece__meta-item--by' : 'aw-piece__meta-item'} key={id}>
               <dt className={named ? 'aw-piece__label' : 'visually-hidden'}>{field.label}</dt>
