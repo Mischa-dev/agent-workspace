@@ -726,6 +726,16 @@
   animation: aw-rise var(--duration-slow) var(--ease-out);
 }
 
+.aw-dialog-layer--top {
+  place-items: start center;
+}
+
+@media (min-width: 861px) {
+  .aw-dialog-layer--top {
+    padding-top: max(12vh, env(safe-area-inset-top));
+  }
+}
+
 .aw-dialog-layer--detail {
   place-items: stretch end;
   padding: 0;
