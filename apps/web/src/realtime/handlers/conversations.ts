@@ -9,6 +9,7 @@ import {
   payloadId,
   rail,
   references,
+  room,
   search,
   sidebar,
   sidebarSections,
@@ -68,6 +69,7 @@ const updated: Handler = (event, context) => {
     sidebarSections,
     conversationThing(id),
     inbox,
+    room(id),
     ...when(mayBeThread(event, context), threads(event.projectId)),
     ...when(mayBeDirect(event, context), direct),
   ]
@@ -75,8 +77,9 @@ const updated: Handler = (event, context) => {
 
 const archived: Handler = (event, context) => [...updated(event, context), rail]
 
-/** Who's been asked to reply: shown in the conversation's own timeline. */
-const replyRequests: Handler = (event) => (event.conversationId ? [conversation(event.projectId, event.conversationId)] : [])
+/** Who's been asked to reply: shown in the conversation's own timeline, and whether a group's round is still going. */
+const replyRequests: Handler = (event) =>
+  event.conversationId ? [conversation(event.projectId, event.conversationId), room(event.conversationId)] : []
 
 /** A new message: its timeline, unread marks, and a thread's reply count. */
 const messageCreated: Handler = (event, context) => {
@@ -138,7 +141,7 @@ const readState: Handler = (event, context) => [
 const memberRemoved: Handler = (event) => {
   const id = payloadId(event, 'conversationId', 'conversation_id')
   return [rail, direct, sidebar(event.projectId),
-    sidebarSections, ...(id ? [conversationThing(id)] : [])]
+    sidebarSections, ...(id ? [conversationThing(id), room(id)] : [])]
 }
 
 /**

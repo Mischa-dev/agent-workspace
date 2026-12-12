@@ -601,6 +601,7 @@ pub(crate) async fn reply_claim(
         run_id: run.id.to_string(),
         state: run.state,
     });
+    let room_wake = crate::replies::room::wake_of(&mut transaction, request_id).await;
     let mut memory = None;
     for place in thread_id.into_iter().chain([conversation_id]) {
         memory = crate::memory::memory_pages::pointer(
@@ -633,6 +634,8 @@ pub(crate) async fn reply_claim(
         request.required,
         thread_id.is_some(),
     ) {
+        _ if room_wake == Some(true) => crate::replies::room::NAMED_INSTRUCTIONS.to_owned(),
+        _ if room_wake == Some(false) => crate::replies::room::INSTRUCTIONS.to_owned(),
         (true, _, _) => FOLLOW_UP_INSTRUCTIONS.to_owned(),
         (false, true, true) => format!("{REQUIRED_INSTRUCTIONS}{THREAD_NOTE}"),
         (false, true, false) => REQUIRED_INSTRUCTIONS.to_owned(),
@@ -981,6 +984,12 @@ async fn resolve(
         Ok(value) => value,
         Err(failure) => return ReplyToolResult::from_failure(failure),
     };
+    // A casual room's wake: its conversation is locked first, and the room
+    // looks again once this one is out of the way (AWD-269).
+    let Ok(room) = crate::replies::room::lock_for_request(&mut transaction, request_id).await
+    else {
+        return ReplyToolResult::from_failure(ReadFailure::Database("reply_resolve_room"));
+    };
     let resolved = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
         r#"
         UPDATE reply_requests
@@ -1005,6 +1014,13 @@ async fn resolve(
         Ok(None) => return unusable(&mut *transaction, request_id, principal).await,
         Err(_) => return ReplyToolResult::from_failure(ReadFailure::Database("reply_resolve")),
     };
+    if let Some(room) = room
+        && crate::replies::room::after_resolve(&mut transaction, room)
+            .await
+            .is_err()
+    {
+        return ReplyToolResult::from_failure(ReadFailure::Database("reply_resolve_room"));
+    }
     launch_paths::follow_reply_best_effort(
         &mut transaction,
         principal.actor_id,

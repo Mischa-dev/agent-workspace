@@ -222,6 +222,12 @@
     "title": "Change members"
   },
   {
+    "kind": "change",
+    "module": "messages",
+    "name": "conversation_room_set",
+    "title": "Set a group's casual room"
+  },
+  {
     "kind": "create",
     "module": "messages",
     "name": "conversation_start",

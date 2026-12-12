@@ -35,6 +35,17 @@ export const conversation = (projectId: string, conversationId: string): Touch =
   filters: { queryKey: queryKeys.conversation(projectId, conversationId) },
 })
 
+/** How a group's agents join in (its room settings, and whether a round is going). */
+export const room = (conversationId: string): Touch => ({
+  id: `room:${conversationId}`,
+  filters: {
+    predicate: (query) => {
+      const [scope, , op, input] = query.queryKey
+      return scope === 'op' && op === 'conversation_room_get' && (input as { conversation?: unknown } | undefined)?.conversation === conversationId
+    },
+  },
+})
+
 /** A thread, channel or conversation embedded in a page as a card. */
 export const conversationThing = (conversationId: string): Touch => ({
   id: `thing:conversation:${conversationId}`,

@@ -44,6 +44,7 @@ mod awd243_doc_places_tree;
 mod awd243_visibility_oracle;
 mod awd244_seat_holding;
 mod awd245_claims_under_contention;
+mod awd269_casual_rooms;
 mod awd53_attribution;
 mod awd53_discussion;
 mod awd53_live_pages;

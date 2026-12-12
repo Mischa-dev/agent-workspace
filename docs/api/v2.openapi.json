@@ -13522,6 +13522,100 @@
         ],
         "type": "object"
       },
+      "RoomChattinessInput": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "A member of the group that takes reply requests.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "chattiness": {
+            "description": "0 to 100: how readily it joins in. 0: only when a person names it,\nand the room doesn't wait for its answer.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account",
+          "chattiness"
+        ],
+        "type": "object"
+      },
+      "RoomEnding": {
+        "description": "How a round ended.",
+        "oneOf": [
+          {
+            "const": "answered",
+            "description": "Someone answered.",
+            "type": "string"
+          },
+          {
+            "const": "passed",
+            "description": "Nobody answered, and at least one of those told looked and passed.",
+            "type": "string"
+          },
+          {
+            "const": "unreached",
+            "description": "Nobody who was told picked it up.",
+            "type": "string"
+          }
+        ]
+      },
+      "RoomMemberView": {
+        "properties": {
+          "accountId": {
+            "type": "string"
+          },
+          "chattiness": {
+            "description": "0 to 100: how readily it joins in. 0: only when a person names it.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accountId",
+          "displayName",
+          "handle",
+          "chattiness"
+        ],
+        "type": "object"
+      },
+      "RoomMood": {
+        "description": "How a group asks its agents.",
+        "oneOf": [
+          {
+            "const": "off",
+            "description": "Every agent is asked on every message, as in any group.",
+            "type": "string"
+          },
+          {
+            "const": "quiet",
+            "description": "A casual room: usually one answer, nobody answers an answer.",
+            "type": "string"
+          },
+          {
+            "const": "normal",
+            "description": "A casual room: a few answers, and answers to those.",
+            "type": "string"
+          },
+          {
+            "const": "lively",
+            "description": "A casual room: more join in, and they go on longer.",
+            "type": "string"
+          }
+        ]
+      },
       "RowLine": {
         "properties": {
           "row": {
@@ -54876,6 +54970,858 @@
           }
         },
         "summary": "Change members",
+        "tags": [
+          "messages"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/conversation_room_get": {
+      "post": {
+        "description": "Whether a group is a casual room (a few of its agents join in after a person speaks, instead of every agent being asked on every message), its mood, and how readily each agent joins in. Change them with conversation_room_set.",
+        "operationId": "conversation_room_get",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "conversation": {
+                    "description": "The group, or a link to it.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "conversation"
+                ],
+                "title": "ConversationRoomGetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "A group's room settings.",
+                          "properties": {
+                            "answers": {
+                              "description": "Nobody else is told once this many answers are in. 0 when off.",
+                              "format": "uint8",
+                              "maximum": 255,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lastRound": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/RoomEnding"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "How the last round ended, once it has. Absent while a round is\ngoing, before the first, and after a round someone stopped."
+                            },
+                            "members": {
+                              "description": "The accounts the room can tell to look: members who take reply\nrequests.",
+                              "items": {
+                                "$ref": "#/components/schemas/RoomMemberView"
+                              },
+                              "type": "array"
+                            },
+                            "mood": {
+                              "$ref": "#/components/schemas/RoomMood"
+                            },
+                            "open": {
+                              "description": "A round is going: someone may still be told to look.",
+                              "type": "boolean"
+                            },
+                            "wakes": {
+                              "description": "At most this many accounts are told to look after a person speaks.\n0 when the room is off.",
+                              "format": "uint8",
+                              "maximum": 255,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "mood",
+                            "open",
+                            "wakes",
+                            "answers",
+                            "members"
+                          ],
+                          "title": "RoomView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "A group's room settings.",
+                          "properties": {
+                            "answers": {
+                              "description": "Nobody else is told once this many answers are in. 0 when off.",
+                              "format": "uint8",
+                              "maximum": 255,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lastRound": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/RoomEnding"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "How the last round ended, once it has. Absent while a round is\ngoing, before the first, and after a round someone stopped."
+                            },
+                            "members": {
+                              "description": "The accounts the room can tell to look: members who take reply\nrequests.",
+                              "items": {
+                                "$ref": "#/components/schemas/RoomMemberView"
+                              },
+                              "type": "array"
+                            },
+                            "mood": {
+                              "$ref": "#/components/schemas/RoomMood"
+                            },
+                            "open": {
+                              "description": "A round is going: someone may still be told to look.",
+                              "type": "boolean"
+                            },
+                            "wakes": {
+                              "description": "At most this many accounts are told to look after a person speaks.\n0 when the room is off.",
+                              "format": "uint8",
+                              "maximum": 255,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "mood",
+                            "open",
+                            "wakes",
+                            "answers",
+                            "members"
+                          ],
+                          "title": "RoomView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "A group's casual room settings",
+        "tags": [
+          "messages"
+        ],
+        "x-operation-kind": "describe"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/conversation_room_set": {
+      "post": {
+        "description": "Make a group a casual room, or turn that off. In a casual room, after a person speaks a few of the agents notice, one at a time; each answers, reacts or lets it go, and an answer may draw a few more in, up to the mood's allowance. Only a person's message sets the agents going. Also sets how readily each agent joins in (0: only when a person names it). Needs \"Post messages\" where it acts.",
+        "operationId": "conversation_room_set",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "chattiness": {
+                    "description": "How readily each of these accounts joins in. Accounts left out keep\nwhat they had (50 at first).",
+                    "items": {
+                      "$ref": "#/components/schemas/RoomChattinessInput"
+                    },
+                    "type": "array"
+                  },
+                  "conversation": {
+                    "description": "The group, or a link to it.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "mood": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/RoomMood"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "off: every agent is asked on every message. quiet, normal or\nlively: a casual room. Left out: unchanged."
+                  }
+                },
+                "required": [
+                  "conversation"
+                ],
+                "title": "ConversationRoomSetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "A group's room settings.",
+                          "properties": {
+                            "answers": {
+                              "description": "Nobody else is told once this many answers are in. 0 when off.",
+                              "format": "uint8",
+                              "maximum": 255,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lastRound": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/RoomEnding"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "How the last round ended, once it has. Absent while a round is\ngoing, before the first, and after a round someone stopped."
+                            },
+                            "members": {
+                              "description": "The accounts the room can tell to look: members who take reply\nrequests.",
+                              "items": {
+                                "$ref": "#/components/schemas/RoomMemberView"
+                              },
+                              "type": "array"
+                            },
+                            "mood": {
+                              "$ref": "#/components/schemas/RoomMood"
+                            },
+                            "open": {
+                              "description": "A round is going: someone may still be told to look.",
+                              "type": "boolean"
+                            },
+                            "wakes": {
+                              "description": "At most this many accounts are told to look after a person speaks.\n0 when the room is off.",
+                              "format": "uint8",
+                              "maximum": 255,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "mood",
+                            "open",
+                            "wakes",
+                            "answers",
+                            "members"
+                          ],
+                          "title": "RoomView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "A group's room settings.",
+                          "properties": {
+                            "answers": {
+                              "description": "Nobody else is told once this many answers are in. 0 when off.",
+                              "format": "uint8",
+                              "maximum": 255,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lastRound": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/RoomEnding"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "How the last round ended, once it has. Absent while a round is\ngoing, before the first, and after a round someone stopped."
+                            },
+                            "members": {
+                              "description": "The accounts the room can tell to look: members who take reply\nrequests.",
+                              "items": {
+                                "$ref": "#/components/schemas/RoomMemberView"
+                              },
+                              "type": "array"
+                            },
+                            "mood": {
+                              "$ref": "#/components/schemas/RoomMood"
+                            },
+                            "open": {
+                              "description": "A round is going: someone may still be told to look.",
+                              "type": "boolean"
+                            },
+                            "wakes": {
+                              "description": "At most this many accounts are told to look after a person speaks.\n0 when the room is off.",
+                              "format": "uint8",
+                              "maximum": 255,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "mood",
+                            "open",
+                            "wakes",
+                            "answers",
+                            "members"
+                          ],
+                          "title": "RoomView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Set a group's casual room",
         "tags": [
           "messages"
         ],

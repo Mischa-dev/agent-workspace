@@ -674,6 +674,14 @@ export type RollupInput = { aggregate: string; field?: string | null; relation: 
 
 export type RollupView = { aggregate: Aggregate; relation: string; result: ResultType; target?: string | null }
 
+export type RoomChattinessInput = { account: string; chattiness: number }
+
+export type RoomEnding = "answered" | "passed" | "unreached"
+
+export type RoomMemberView = { accountId: string; chattiness: number; displayName: string; handle: string }
+
+export type RoomMood = "off" | "quiet" | "normal" | "lively"
+
 export type RowLine = { row: number; values: Record<string, unknown> }
 
 export type RowWrite = { keyColumn?: string | null; tab?: string | null; values: Record<string, unknown> }
@@ -1309,6 +1317,14 @@ export type ConversationMemberListOutput = { canManage: boolean; conversationId:
 export type ConversationMembersUpdateInput = { add?: string[] | null; conversationId: string; expectedVersion?: number | null; remove?: string[] | null }
 
 export type ConversationMembersUpdateOutput = { added?: MemberRef[]; conversationId: string; idempotentReplay?: boolean; left?: boolean; members: MemberRef[]; name: string; removed?: MemberRef[]; url: string; version: number }
+
+export type ConversationRoomGetInput = { conversation: string }
+
+export type ConversationRoomGetOutput = { answers: number; lastRound?: RoomEnding | null; members: RoomMemberView[]; mood: RoomMood; open: boolean; wakes: number }
+
+export type ConversationRoomSetInput = { chattiness?: RoomChattinessInput[]; conversation: string; mood?: RoomMood | null }
+
+export type ConversationRoomSetOutput = { answers: number; lastRound?: RoomEnding | null; members: RoomMemberView[]; mood: RoomMood; open: boolean; wakes: number }
 
 export type ConversationStartInput = { name?: string | null; note?: boolean | null; people: string[]; text?: string | null }
 
@@ -2985,6 +3001,8 @@ export type Operations = {
   conversation_mark_read: { input: ConversationMarkReadInput; output: ConversationMarkReadOutput }
   conversation_member_list: { input: ConversationMemberListInput; output: ConversationMemberListOutput }
   conversation_members_update: { input: ConversationMembersUpdateInput; output: ConversationMembersUpdateOutput }
+  conversation_room_get: { input: ConversationRoomGetInput; output: ConversationRoomGetOutput }
+  conversation_room_set: { input: ConversationRoomSetInput; output: ConversationRoomSetOutput }
   conversation_start: { input: ConversationStartInput; output: ConversationStartOutput }
   conversation_tab_list: { input: ConversationTabListInput; output: ConversationTabListOutput }
   conversation_tab_set: { input: ConversationTabSetInput; output: ConversationTabSetOutput }

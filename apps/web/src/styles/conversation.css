@@ -1237,6 +1237,35 @@ h2.aw-card__title {
   gap: var(--space-2);
 }
 
+/* AWD-269: how a group's agents join in, in its members panel */
+.aw-room {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.aw-room__agents {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-room__agent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 11rem);
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1);
+}
+
+.aw-room__name {
+  overflow: hidden;
+  font: var(--t-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .aw-details__state {
   display: flex;
 }
@@ -1814,6 +1843,11 @@ a.aw-forward__meta:hover .aw-forward__author {
   padding: var(--space-1) var(--space-4);
   font: var(--t-small);
   color: var(--content-fg-muted);
+}
+
+/* AWD-269: a casual group's one line, under the message text it follows */
+.aw-room-line {
+  padding-left: calc(var(--space-4) + var(--size-avatar) + var(--space-3));
 }
 
 .aw-agents-at-work__error {

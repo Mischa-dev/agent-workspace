@@ -636,6 +636,7 @@ pub(crate) async fn apply_edit(
             mentioned_actor_ids: &newly_mentioned,
             note,
             reply_to_message_id: None,
+            by_hand: false,
         },
     )
     .await?;
