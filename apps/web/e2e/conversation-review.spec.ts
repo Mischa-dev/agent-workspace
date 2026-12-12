@@ -47,13 +47,15 @@ for (const phone of [true, false]) {
       if (phone) await composer.tap()
       await expect(composer).toBeFocused()
       await page.keyboard.insertText(draft)
-      const link = messages.getByRole('link').filter({ hasText: review.title })
-      await expect(link).toBeVisible()
+      // A generic task preview gets its title and status from the thing.
+      // Both the author's words and the live preview must open this exact task.
       const preview = messages.getByRole('list', { name: 'Linked here' }).filter({ hasText: review.title })
+      const link = preview.getByRole('link', { name: review.title, exact: true })
+      await expect(link).toBeVisible()
+      await expect(link).toHaveAttribute('href', review.href)
+      await expect(preview.getByText(review.title, { exact: true })).toHaveCount(1)
       await expect(preview.getByText('Backlog', { exact: true })).toHaveCount(1)
-      await expect(messages.getByRole('link', { name: 'the retry change', exact: true })).toHaveCount(1)
-      const key = await preview.locator('.aw-piece__key').innerText()
-      expect((await preview.innerText()).split(key)).toHaveLength(2)
+      await expect(messages.getByRole('link', { name: 'the retry change', exact: true })).toHaveAttribute('href', review.href)
       const earlier = page.getByRole('button', { name: 'Jump to latest linked task' })
       await expect(link).not.toBeInViewport()
       await expect(earlier).toContainText(review.title)
@@ -80,6 +82,7 @@ for (const phone of [true, false]) {
       if (phone) await link.tap()
       else await page.keyboard.press('Enter')
       const detail = page.getByRole('dialog', { name: 'Linked task' })
+      await expect(detail.getByRole('heading', { level: 1 })).toContainText(review.title)
       await expect(detail.getByText(reason, { exact: true })).toBeInViewport()
       await expect(detail.getByText(evidence, { exact: true })).toBeInViewport({ ratio: 1 })
       const accept = detail.getByRole('button', { name: 'Accept', exact: true })
@@ -124,6 +127,7 @@ for (const phone of [true, false]) {
       }
       await expect(detail.getByText(note, { exact: true })).toBeVisible()
       await expect(comment).toHaveValue('')
+      await expect.poll(async () => (await review.readTask()).comments?.filter(({ text }) => text === note).length).toBe(1)
       if (phone) {
         await page.goBack()
       } else {
@@ -136,7 +140,7 @@ for (const phone of [true, false]) {
         await expect(receipt).toBeFocused()
         await expect(receipt).toBeInViewport()
         await expect(accept).toHaveCount(0)
-        await expect.poll(review.status).toBe('Ready')
+        await expect.poll(async () => (await review.readTask()).task.status.name).toBe('Ready')
         await look(page, 'accepted')
         await page.keyboard.press('Escape')
       }
