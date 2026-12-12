@@ -13544,6 +13544,26 @@
         ],
         "type": "object"
       },
+      "RoomEnding": {
+        "description": "How a round ended.",
+        "oneOf": [
+          {
+            "const": "answered",
+            "description": "Someone answered.",
+            "type": "string"
+          },
+          {
+            "const": "passed",
+            "description": "Nobody answered, and at least one of those told looked and passed.",
+            "type": "string"
+          },
+          {
+            "const": "unreached",
+            "description": "Nobody who was told picked it up.",
+            "type": "string"
+          }
+        ]
+      },
       "RoomMemberView": {
         "properties": {
           "accountId": {
@@ -55032,6 +55052,17 @@
                               "minimum": 0,
                               "type": "integer"
                             },
+                            "lastRound": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/RoomEnding"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "How the last round ended, once it has. Absent while a round is\ngoing, before the first, and after a round someone stopped."
+                            },
                             "members": {
                               "description": "The accounts the room can tell to look: members who take reply\nrequests.",
                               "items": {
@@ -55203,6 +55234,17 @@
                               "maximum": 255,
                               "minimum": 0,
                               "type": "integer"
+                            },
+                            "lastRound": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/RoomEnding"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "How the last round ended, once it has. Absent while a round is\ngoing, before the first, and after a round someone stopped."
                             },
                             "members": {
                               "description": "The accounts the room can tell to look: members who take reply\nrequests.",
@@ -55450,6 +55492,17 @@
                               "minimum": 0,
                               "type": "integer"
                             },
+                            "lastRound": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/RoomEnding"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "How the last round ended, once it has. Absent while a round is\ngoing, before the first, and after a round someone stopped."
+                            },
                             "members": {
                               "description": "The accounts the room can tell to look: members who take reply\nrequests.",
                               "items": {
@@ -55621,6 +55674,17 @@
                               "maximum": 255,
                               "minimum": 0,
                               "type": "integer"
+                            },
+                            "lastRound": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/RoomEnding"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "How the last round ended, once it has. Absent while a round is\ngoing, before the first, and after a round someone stopped."
                             },
                             "members": {
                               "description": "The accounts the room can tell to look: members who take reply\nrequests.",

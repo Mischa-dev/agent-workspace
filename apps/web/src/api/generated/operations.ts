@@ -676,6 +676,8 @@ export type RollupView = { aggregate: Aggregate; relation: string; result: Resul
 
 export type RoomChattinessInput = { account: string; chattiness: number }
 
+export type RoomEnding = "answered" | "passed" | "unreached"
+
 export type RoomMemberView = { accountId: string; chattiness: number; displayName: string; handle: string }
 
 export type RoomMood = "off" | "quiet" | "normal" | "lively"
@@ -1318,11 +1320,11 @@ export type ConversationMembersUpdateOutput = { added?: MemberRef[]; conversatio
 
 export type ConversationRoomGetInput = { conversation: string }
 
-export type ConversationRoomGetOutput = { answers: number; members: RoomMemberView[]; mood: RoomMood; open: boolean; wakes: number }
+export type ConversationRoomGetOutput = { answers: number; lastRound?: RoomEnding | null; members: RoomMemberView[]; mood: RoomMood; open: boolean; wakes: number }
 
 export type ConversationRoomSetInput = { chattiness?: RoomChattinessInput[]; conversation: string; mood?: RoomMood | null }
 
-export type ConversationRoomSetOutput = { answers: number; members: RoomMemberView[]; mood: RoomMood; open: boolean; wakes: number }
+export type ConversationRoomSetOutput = { answers: number; lastRound?: RoomEnding | null; members: RoomMemberView[]; mood: RoomMood; open: boolean; wakes: number }
 
 export type ConversationStartInput = { name?: string | null; note?: boolean | null; people: string[]; text?: string | null }
 

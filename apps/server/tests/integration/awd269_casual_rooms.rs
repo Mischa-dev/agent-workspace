@@ -688,8 +688,35 @@ async fn an_agent_that_never_comes_holds_nobody_up_for_long() {
         all.iter().all(|wake| wake.status == "superseded"),
         "{all:?}"
     );
-    assert_eq!(room_of(&world).await["open"], false);
+    let room = room_of(&world).await;
+    assert_eq!(room["open"], false);
+    // The room says nobody picked it up, not that they chose to stay quiet.
+    assert_eq!(room["lastRound"], "unreached", "{room}");
     assert!(!due(&world).await);
+
+    // Next time both look and have nothing to add; then one answers.
+    owner_says(&world, "two", &[], "anyone?").await;
+    later(&world, 6).await;
+    assert!(room_of(&world).await.get("lastRound").is_none());
+    for _ in 0..2 {
+        let open = open_wakes(&world).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        pass(&world, &open[0]).await;
+    }
+    let room = room_of(&world).await;
+    assert_eq!(room["open"], false, "{room}");
+    assert_eq!(room["lastRound"], "passed", "{room}");
+    owner_says(&world, "three", &[], "really nobody?").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    let said = answer(&world, &open[0], "ok ok, hi").await;
+    assert_eq!(said["outcome"], "ok", "{said}");
+    for wake in open_wakes(&world).await {
+        pass(&world, &wake).await;
+    }
+    let room = room_of(&world).await;
+    assert_eq!(room["open"], false, "{room}");
+    assert_eq!(room["lastRound"], "answered", "{room}");
     world.finish().await;
 }
 

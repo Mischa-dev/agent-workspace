@@ -636,9 +636,25 @@ pub struct RoomView {
     pub wakes: u8,
     /// Nobody else is told once this many answers are in. 0 when off.
     pub answers: u8,
+    /// How the last round ended, once it has. Absent while a round is
+    /// going, before the first, and after a round someone stopped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_round: Option<RoomEnding>,
     /// The accounts the room can tell to look: members who take reply
     /// requests.
     pub members: Vec<RoomMemberView>,
+}
+
+/// How a round ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomEnding {
+    /// Someone answered.
+    Answered,
+    /// Nobody answered, and at least one of those told looked and passed.
+    Passed,
+    /// Nobody who was told picked it up.
+    Unreached,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -697,6 +713,31 @@ async fn view(
     })
     .collect();
     let allowance = stored.as_ref().map(|stored| stored.mood.allowance());
+    let ended = stored
+        .as_ref()
+        .and_then(|stored| stored.round.as_ref())
+        .filter(|round| !round.open);
+    let last_round = match ended {
+        Some(round) if round.answered => Some(RoomEnding::Answered),
+        Some(round) => {
+            let (told, passed, stopped) = sqlx::query_as::<_, (i64, i64, i64)>(
+                "SELECT count(*), count(*) FILTER (WHERE status = 'passed'), \
+                        count(*) FILTER (WHERE status = 'cancelled') \
+                 FROM reply_requests WHERE conversation_id = $1 AND room_round = $2",
+            )
+            .bind(conversation_id)
+            .bind(i32::try_from(round.number).unwrap_or(i32::MAX))
+            .fetch_one(&mut **transaction)
+            .await?;
+            match (told, passed, stopped) {
+                (0, ..) => None,
+                (_, _, stopped) if stopped > 0 => None,
+                (_, 0, _) => Some(RoomEnding::Unreached),
+                _ => Some(RoomEnding::Passed),
+            }
+        }
+        None => None,
+    };
     Ok(RoomView {
         mood: stored
             .as_ref()
@@ -707,6 +748,7 @@ async fn view(
             .is_some_and(|round| round.open),
         wakes: allowance.map_or(0, |allowance| allowance.wakes),
         answers: allowance.map_or(0, |allowance| allowance.posts),
+        last_round,
         members,
     })
 }
