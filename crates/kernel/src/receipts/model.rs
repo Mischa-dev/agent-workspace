@@ -10,6 +10,11 @@
 //! "outcome unknown" after a failure). Each step here is one transaction
 //! there; the advisory lock in `reserve` is what makes an arrival one step.
 //!
+//! Before any of that the dispatcher finds what the call acts on (`admit`).
+//! A call whose thing is gone, because an earlier call with the same id
+//! removed it, takes no request-id step but one read (`answered_before`):
+//! the kept answer when there is one, "not found" otherwise.
+//!
 //! Not in the model: a different request under the same id (`Mismatch`),
 //! what a replayed answer contains, and whether a replay re-checks access.
 //! `.claude/skills/request-receipts/SKILL.md` says how to read a failure.
@@ -53,6 +58,18 @@ enum Refusals {
     AlsoAfterACommit,
 }
 
+/// What a call is answered when the command's write removed the thing the
+/// call names (a delete), so the dispatcher can't find it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum TargetGone {
+    /// The write leaves the thing in place: every call finds it.
+    Never,
+    /// As it was: "not found", whatever is kept under the id.
+    NotFound,
+    /// `answered_before`: the kept answer when there is one.
+    KeptAnswerFirst,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Receipts {
     calls: usize,
@@ -60,6 +77,7 @@ struct Receipts {
     unanswered_life: UnansweredLife,
     after_a_failure: AfterAFailure,
     refusals: Refusals,
+    target_gone: TargetGone,
     /// Whether time may run past the day an id is kept for.
     past_a_day: bool,
 }
@@ -92,6 +110,11 @@ struct Row {
 enum Call {
     NotSent,
     Arrived,
+    /// Arrived to find its thing gone. `done_kept`: whether a finished
+    /// call's answer was already kept under the id when it arrived.
+    Gone {
+        done_kept: bool,
+    },
     Reserved,
     Wrote,
     Refusing,
@@ -108,6 +131,10 @@ enum Answer {
     OutcomeUnknown,
     Refused,
     Failed,
+    /// The thing wasn't found. `done_kept` as in [`Call::Gone`].
+    NotFound {
+        done_kept: bool,
+    },
     /// The server stopped: the caller heard nothing.
     Lost,
 }
@@ -122,6 +149,8 @@ struct World {
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum Step {
     Arrives(usize),
+    ArrivesToNothing(usize),
+    ToldNotFound(usize),
     Reserves(usize),
     Replays(usize),
     ToldToWait(usize),
@@ -146,6 +175,14 @@ impl fmt::Display for Step {
         let call = |index: &usize| index + 1;
         match self {
             Self::Arrives(index) => write!(formatter, "call {} arrives", call(index)),
+            Self::ArrivesToNothing(index) => write!(
+                formatter,
+                "call {} arrives and can't find what it acts on",
+                call(index)
+            ),
+            Self::ToldNotFound(index) => {
+                write!(formatter, "call {} is told it wasn't found", call(index))
+            }
             Self::Reserves(index) => {
                 write!(
                     formatter,
@@ -294,11 +331,39 @@ impl Model for Receipts {
                     let earlier_sent = world.calls[..index]
                         .iter()
                         .all(|call| *call != Call::NotSent);
-                    if earlier_sent {
+                    let gone = self.target_gone != TargetGone::Never && world.writes > 0;
+                    if earlier_sent && gone {
+                        let done_kept =
+                            matches!(self.standing(world), Standing::Answered(Stored::Done));
+                        then(Step::ArrivesToNothing(index), &|next| {
+                            next.calls[index] = Call::Gone { done_kept }
+                        });
+                    } else if earlier_sent {
                         then(Step::Arrives(index), &|next| {
                             next.calls[index] = Call::Arrived
                         });
                     }
+                }
+                Call::Gone { done_kept } => {
+                    let not_found = Answer::NotFound {
+                        done_kept: *done_kept,
+                    };
+                    match (self.target_gone, self.standing(world)) {
+                        (TargetGone::KeptAnswerFirst, Standing::Answered(Stored::Done)) => {
+                            then(Step::Replays(index), &end(Answer::Replayed));
+                        }
+                        (
+                            TargetGone::KeptAnswerFirst,
+                            Standing::Answered(Stored::OutcomeUnknown),
+                        ) => {
+                            then(
+                                Step::ToldOutcomeUnknown(index),
+                                &end(Answer::OutcomeUnknown),
+                            );
+                        }
+                        _ => then(Step::ToldNotFound(index), &end(not_found)),
+                    }
+                    then(Step::Stops(index), &end(Answer::Lost));
                 }
                 Call::Arrived => {
                     match (self.standing(world), self.reserved) {
@@ -431,8 +496,21 @@ const TODAY: Receipts = Receipts {
     unanswered_life: UnansweredLife::ADay,
     after_a_failure: AfterAFailure::KeepsTheId,
     refusals: Refusals::OnlyBeforeACommit,
+    target_gone: TargetGone::Never,
     past_a_day: false,
 };
+
+/// A delete, today: its write removes the thing the call names.
+const A_DELETE: Receipts = Receipts {
+    target_gone: TargetGone::KeptAnswerFirst,
+    ..TODAY
+};
+
+fn told_not_found_though_done(world: &World) -> bool {
+    world
+        .calls
+        .contains(&Call::Ended(Answer::NotFound { done_kept: true }))
+}
 
 #[test]
 fn an_id_kept_with_the_write_is_written_once_and_never_seen_unanswered() {
@@ -481,6 +559,60 @@ fn a_call_whose_command_refused_can_run_again() {
         });
         assert!(retried.is_some(), "{reserved:?}: a refusal held its id");
     }
+}
+
+/// A delete leaves its retry nothing to find. A call that arrives once the
+/// first call's answer is kept is given that answer, never "not found";
+/// the write is still made once, and nobody is replayed a delete that
+/// wasn't made.
+#[test]
+fn a_retry_of_a_finished_delete_is_answered_with_the_kept_answer() {
+    for reserved in [Reserved::WithTheWrite, Reserved::Apart] {
+        let explored = explore(
+            &Receipts {
+                reserved,
+                ..A_DELETE
+            },
+            STATE_LIMIT,
+        );
+        never(explored.breaks(|world| world.writes <= 1));
+        never(explored.reaches(told_not_found_though_done));
+        let replayed_without_a_write = explored.reaches(|world| {
+            world.writes == 0 && world.calls.contains(&Call::Ended(Answer::Replayed))
+        });
+        never(replayed_without_a_write);
+        let retried = explored.reaches(|world| {
+            world.calls[0] == Call::Ended(Answer::Done)
+                && world.calls[1] == Call::Ended(Answer::Replayed)
+                && world.calls[2] == Call::Ended(Answer::Replayed)
+        });
+        assert!(retried.is_some(), "{reserved:?}: a delete's retries");
+    }
+}
+
+/// As it was: the dispatcher looked for the thing before it looked for a
+/// kept answer, so the retry of a delete that had worked was told "not
+/// found".
+#[test]
+fn a_retried_delete_was_told_not_found() {
+    let as_it_was = Receipts {
+        target_gone: TargetGone::NotFound,
+        ..TODAY
+    };
+    let path = explore(&as_it_was, STATE_LIMIT)
+        .reaches(told_not_found_though_done)
+        .expect("a finished delete's retry is told not found");
+    assert_eq!(
+        told(&path.steps),
+        [
+            "call 1 arrives",
+            "call 1 reserves the id and commits",
+            "call 1's command commits its write",
+            "call 1 keeps its answer under the id",
+            "call 2 arrives and can't find what it acts on",
+            "call 2 is told it wasn't found",
+        ]
+    );
 }
 
 /// The bug #358 fixed: `reserve_briefly` let an unanswered reservation

@@ -1048,3 +1048,180 @@ async fn a_failed_call_is_never_run_again() {
     assert!(status.is_success(), "{status}: {again}");
     assert_eq!(pages().await, 1);
 }
+
+/// A delete removes the thing its call names, so a retry has nothing to
+/// find. The caller whose first answer was lost is given it again, not "not
+/// found" for a delete that worked. The answer is theirs alone, and only
+/// while they may still make the call where it was made: another person
+/// with the same request id, the same id on another thing, a new id on the
+/// thing that is gone, and the caller herself once her role no longer
+/// allows the delete all hear "not found".
+#[tokio::test]
+async fn a_retried_delete_is_answered_as_its_first_call_was() {
+    use super::support::world::WorldBuilder;
+
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .build("k2_ops_retried_delete")
+        .await
+    else {
+        return;
+    };
+    let call = |who: &'static str, name: &'static str, key: &'static str, input: Value| {
+        let browser = match who {
+            "owner" => &world.owner.browser,
+            other => &world.people[other].browser,
+        };
+        let route = format!("/api/v2/w/{}/ops/{name}", world.organization);
+        super::support::app::send(
+            &world.app,
+            browser.request("POST", &route, Some(key), input),
+        )
+    };
+    let board = |key: &'static str| {
+        let made = call(
+            "owner",
+            "whiteboard_create",
+            key,
+            json!({"title": "Old plan", "projectId": world.project("WORK")}),
+        );
+        async move {
+            let (status, made) = made.await;
+            assert_eq!(status, StatusCode::OK, "{made}");
+            let id = made["value"]["whiteboard"]["id"].as_str().expect("board");
+            id.to_owned()
+        }
+    };
+    let (gone, other) = (board("board-1").await, board("board-2").await);
+    for (key, id) in [("trash-1", &gone), ("trash-2", &other)] {
+        let (status, trashed) = call(
+            "owner",
+            "whiteboard_update",
+            key,
+            json!({"whiteboardId": id, "deleted": true}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{trashed}");
+    }
+
+    let delete = json!({"whiteboardId": gone});
+    let (status, first) = call("owner", "whiteboard_delete", "gone-1", delete.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["replayed"], false, "{first}");
+    let boards = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM whiteboards")
+        .fetch_one(world.pool())
+        .await
+        .expect("boards");
+    assert_eq!(boards, 1, "the board is gone for good");
+
+    // The same call again: the first call's answer.
+    let (status, again) = call("owner", "whiteboard_delete", "gone-1", delete.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["replayed"], true, "{again}");
+    assert_eq!(again["value"], first["value"], "{again}");
+
+    // Somebody else with the same request id and input has no answer kept.
+    let (status, hers) = call("lena", "whiteboard_delete", "gone-1", delete.clone()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{hers}");
+    // Nor has a new request id on the board that is gone.
+    let (status, fresh) = call("owner", "whiteboard_delete", "gone-2", delete.clone()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{fresh}");
+    // The request id on another board runs there: it answers nothing kept.
+    let (status, there) = call(
+        "owner",
+        "whiteboard_delete",
+        "gone-1",
+        json!({"whiteboardId": other}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{there}");
+    assert_eq!(there["replayed"], false, "{there}");
+    assert_eq!(there["value"]["whiteboardId"], json!(other), "{there}");
+    // Nor on a thing that never was.
+    let (status, never) = call(
+        "owner",
+        "whiteboard_delete",
+        "gone-1",
+        json!({"whiteboardId": Uuid::now_v7()}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{never}");
+    // The answer is given again where the first call acted, to a caller
+    // still allowed to make the call there: as a viewer of the project she
+    // is not, and hears what she would hear without a kept answer.
+    let hers = board("board-3").await;
+    let (status, shared) = call(
+        "owner",
+        "whiteboard_update",
+        "trash-3",
+        json!({"whiteboardId": hers, "deleted": true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{shared}");
+    let delete_hers = json!({"whiteboardId": hers});
+    let (status, first) = call("lena", "whiteboard_delete", "hers-1", delete_hers.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let (status, again) = call("lena", "whiteboard_delete", "hers-1", delete_hers.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["replayed"], true, "{again}");
+    let stands_as = |role: &'static str| {
+        sqlx::query(
+            "UPDATE project_memberships SET role = $3 WHERE project_id = $1 AND actor_id = $2",
+        )
+        .bind(world.project("WORK").parse::<Uuid>().expect("project"))
+        .bind(world.people["lena"].actor)
+        .bind(role)
+        .execute(world.pool())
+    };
+    stands_as("viewer").await.expect("viewer");
+    let (status, refused) = call("lena", "whiteboard_delete", "hers-1", delete_hers.clone()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{refused}");
+    stands_as("member").await.expect("member");
+    let (status, again) = call("lena", "whiteboard_delete", "hers-1", delete_hers).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["replayed"], true, "{again}");
+
+    // Only a call that removed the thing itself is answered this way. Her
+    // rename of a board somebody else then deleted stays "not found": a
+    // kept answer never stands in for a look at the thing.
+    let renamed = board("board-4").await;
+    let rename = json!({"whiteboardId": renamed, "title": "New plan"});
+    let (status, first) = call("lena", "whiteboard_update", "rename-1", rename.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let (status, again) = call("lena", "whiteboard_update", "rename-1", rename.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["replayed"], true, "{again}");
+    for (name, key, input) in [
+        (
+            "whiteboard_update",
+            "trash-4",
+            json!({"whiteboardId": renamed, "deleted": true}),
+        ),
+        (
+            "whiteboard_delete",
+            "gone-4",
+            json!({"whiteboardId": renamed}),
+        ),
+    ] {
+        let (status, done) = call("owner", name, key, input).await;
+        assert_eq!(status, StatusCode::OK, "{done}");
+    }
+    let (status, after) = call("lena", "whiteboard_update", "rename-1", rename).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{after}");
+
+    // A look at what the delete would do changes nothing and replays nothing.
+    let route = format!(
+        "/api/v2/w/{}/ops/whiteboard_delete?preview=true",
+        world.organization
+    );
+    let (status, preview) = super::support::app::send(
+        &world.app,
+        world
+            .owner
+            .browser
+            .request("POST", &route, Some("gone-1"), delete),
+    )
+    .await;
+    assert_ne!(status, StatusCode::OK, "{preview}");
+}

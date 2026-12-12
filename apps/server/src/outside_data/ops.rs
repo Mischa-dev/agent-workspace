@@ -713,6 +713,7 @@ impl Operation for DataConnectionDelete {
     const MODULE: &'static str = MODULE;
     const PERMISSION: Option<Perm> = Some(Perm::DataConnect);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const REMOVES_TARGET: bool = true;
     const EMITS: &'static [&'static str] = &["data_connection.changed"];
     const DESTRUCTIVE: bool = true;
     const TITLE: &'static str = "Remove an outside data connection";
@@ -1344,6 +1345,7 @@ impl Operation for DataQueryDelete {
     const MODULE: &'static str = MODULE;
     const PERMISSION: Option<Perm> = Some(Perm::DataConnect);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const REMOVES_TARGET: bool = true;
     const EMITS: &'static [&'static str] = &["data_query.changed", "dashboard.updated"];
     const DESTRUCTIVE: bool = true;
     const TITLE: &'static str = "Remove a saved outside data query";

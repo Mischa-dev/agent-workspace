@@ -37,9 +37,12 @@ other Rust tests.
 | "keeps its answer under the id" | `idempotency::complete` |
 | "time passes" | `stalled` and `lapsed` in `row_for_key!`: 30 minutes (`STALLED_AFTER`) and the 24 hours a row is kept |
 | An arrival is one step | The advisory lock `reserve` takes first |
+| "arrives and can't find what it acts on" | `admit` answering `not_found` in `ops/dispatch.rs::pipeline`, before any request-id step: an earlier call with the same id removed the thing (an operation with `REMOVES_TARGET`) |
+| "is answered with the kept answer", after that | `answered_before`: one read with `idempotency::finished_at`, under the caller, the operation, the thing's id, the request id and the input, then admission (`admit_there`) to the place kept with the id (`reserve_at`) |
 
-Last confirmed against the code at commit `31ce8ffe`, with the change that
-made the dispatcher keep a failed call's id. When any file above
+Last confirmed against the code at commit `5c2ab68`, with the change on top
+of it that answers a call whose thing is gone from its kept answer. When
+any file above
 has changed since then, read the change against this table before trusting
 a pass, then move the commit here forward.
 
@@ -50,7 +53,8 @@ a pass, then move the commit here forward.
   its command fails before its commit or after it. A caller told done, or
   replayed, has its write. A call whose command refused can run again. The
   retry of a call whose command failed is told at once that the outcome
-  isn't known.
+  isn't known. A call that arrives after a delete with the same id has
+  finished is given that delete's answer, never "not found".
 - **The past bugs it replays:** before #358 an unanswered reservation lapsed
   after ten minutes (`reserve_briefly`), and the model finds the double
   write in seven steps (`the_ten_minute_lapse_ran_a_lost_call_twice`). The
@@ -59,6 +63,9 @@ a pass, then move the commit here forward.
   this one itself (`giving_back_a_failed_calls_id_ran_it_twice`).
   `mcp/memory_tools.rs::page_write` was one such command: it commits, then
   reads the page back, and a failed read-back becomes the call's error.
+  The dispatcher looked for the thing before it looked for a kept answer,
+  so the retry of a delete that had worked was told "not found"
+  (`a_retried_delete_was_told_not_found`).
 - **By contract, not checked:** a command refuses before it writes. One
   that commits and then refuses has its id freed and is run again by a
   retry (`a_command_that_refuses_after_its_commit_is_run_again`). Past the
@@ -95,7 +102,14 @@ in plain words, then the state it ends in:
 
 - A different request sent under a used id (`Mismatch`).
 - What a replayed answer contains, and whether a replay checks the caller's
-  access again.
+  access again. It does: `admit` runs first while the thing can be found.
+  Once it can't, only an operation that removes its target
+  (`REMOVES_TARGET`) is answered, since only there does a finished answer
+  mean the thing is gone and not hidden, and the retry is first admitted to
+  the workspace and space kept with the id (module, permission, the
+  credential's limits, as they are now). `tests/integration/ops_edges.rs::a_retried_delete_is_answered_as_its_first_call_was`
+  holds that nobody else, no other thing, no other id, no caller who lost
+  the role and no other kind of call gets the answer.
 - Commands that keep their own request id (`Idempotency::Command`): each
   reserves in its own transaction with its write, which is the "with the
   write" shape, but nothing here checks that each one does.
