@@ -1,5 +1,8 @@
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
+import type { ShellPresence } from '../shell/ShellFrame'
+import { sheetMarker } from '../shell/mobileNavigation'
+
 const panelKeys = ['thread', 'threads', 'details', 'members'] as const
 
 /**
@@ -12,12 +15,12 @@ export function useConversationPanel() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const active = panelKeys.some((key) => searchParams.has(key))
-  const state = location.state as { conversationPanel?: string } | null
+  const state = location.state as { conversationPanel?: string; conversationSheet?: string } | null
   const hasParent = active && state?.conversationPanel === location.pathname
 
   const showPanel = (key: (typeof panelKeys)[number], value: string | null) => {
     if (!value && !active) return
-    const sheet = (window.history.state as { awSheet?: string } | null)?.awSheet
+    const sheet = sheetMarker(window.history.state)
     // The shell dismisses a pasted link on popstate. At that point the
     // temporary entry is gone, and we can remove the query in place.
     if (!value && (hasParent || sheet)) {
@@ -28,15 +31,24 @@ export function useConversationPanel() {
     for (const param of panelKeys) next.delete(param)
     if (value) next.set(key, value)
     if (next.toString() === searchParams.toString()) return
-    // Changing tabs in a panel, or opening a thread from the phone's
-    // thread list, uses its existing slot in history.
+    // The entry below a pasted panel still has its original query. Keep
+    // the shell's Back handler when replacing a tab so it clears that
+    // query on pop. A thread opened from a local list has a real parent.
+    const nextState = { ...state }
+    delete nextState.conversationPanel
+    delete nextState.conversationSheet
+    if (value && (!active || hasParent)) nextState.conversationPanel = location.pathname
+    else if (value && sheet) nextState.conversationSheet = sheet
     setSearchParams(next, {
       replace: active || Boolean(sheet),
       preventScrollReset: true,
-      state: value && (!active || hasParent || sheet) ? { ...state, conversationPanel: location.pathname } : state,
+      state: nextState,
     })
   }
 
-  const contextHistory = active ? (hasParent ? 'route' as const : 'temporary' as const) : undefined
+  const contextHistory: ShellPresence['contextHistory'] = !active ? undefined
+    : hasParent ? 'route'
+    : state?.conversationSheet ? 'replaced'
+    : 'temporary'
   return { contextHistory, searchParams, setSearchParams, showPanel }
 }

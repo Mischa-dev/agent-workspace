@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { expect, test } from '@playwright/test'
 
+import { spaceHref } from '../src/app/href'
 import { at } from './addresses'
 import { screenshotDir, seededValue, storageStatePath } from './environment'
 import { workspaceId, writer } from './support/done'
@@ -97,6 +98,34 @@ test('an open DM keeps its way out and says things once', async ({ page, context
   await expect(page).toHaveURL(/\/messages$/)
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
   await page.screenshot({ path: `${screenshotDir}/awd271/messages-list.png` })
+})
+
+test('a pasted channel panel keeps one Back entry when changing tabs and docking', async ({ page }) => {
+  const channel = spaceHref(seededValue('E2E_PROJECT_ID'), `/channels/${seededValue('E2E_CHANNEL_ID')}`, 'smoke-org')
+  await page.goto(`${channel}?includeArchived=false&details=about`)
+  const details = page.getByRole('radiogroup', { name: 'Details' })
+  const pins = details.getByRole('radio', { name: 'Pins' })
+  await expect(details.getByRole('radio', { name: 'About' })).toHaveAttribute('aria-checked', 'true')
+  await expect.poll(() => page.evaluate(() => Boolean(window.history.state?.awSheet))).toBe(true)
+  const entries = await page.evaluate(() => history.length)
+  await pins.tap()
+  await expect(page).toHaveURL(/[?&]details=pins/)
+  await expect(pins).toHaveAttribute('aria-checked', 'true')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(page.locator('#main-workspace')).not.toHaveAttribute('inert')
+  await expect(pins).toHaveAttribute('aria-checked', 'true')
+  expect(await page.evaluate(() => history.length)).toBe(entries)
+  await page.getByRole('button', { name: 'Close details', exact: true }).click()
+  await expect(details).toHaveCount(0)
+  await expect(page).toHaveURL((url) => url.pathname === channel && url.search === '?includeArchived=false')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeInViewport()
+  await page.getByRole('button', { name: 'Details', exact: true }).tap()
+  await pins.tap()
+  await expect(pins).toHaveAttribute('aria-checked', 'true')
+  await page.goBack()
+  await expect(details).toHaveCount(0)
+  await expect(page).toHaveURL((url) => url.pathname === channel && url.search === '?includeArchived=false')
 })
 
 test('a channel keeps the bar and its header pinned to the top edge', async ({ page }) => {

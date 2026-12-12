@@ -61,8 +61,8 @@ export type ShellFrameProps = {
    * thread. On narrow screens the panel is a drawer, so it opens then.
    */
   contextKey?: string
-  /** A routed panel with its own parent, or a pasted link that needs a temporary Back entry. */
-  contextHistory?: 'route' | 'temporary'
+  /** A real parent route, or a pasted address whose temporary entry may have changed tabs. */
+  contextHistory?: 'route' | 'temporary' | 'replaced'
   /** Show the Messages sidebar (DMs and groups) instead of a project's. */
   direct?: boolean
   /** Show the Home sidebar (Inbox, My work, Later, Runs, Whiteboards). */
@@ -132,6 +132,9 @@ export function ShellFrame({
   const [contextOpenState, setContextOpen] = useState(false)
   // A panel closed from inside (a thread's close button) closes its drawer too.
   const contextOpen = panelOverlay && contextOpenState && Boolean(context)
+  // After a tab switch on a pasted link, dropping the temporary entry
+  // would restore the old tab. Keep it while docking until the panel closes.
+  const keepEntry = contextHistory === 'replaced' && Boolean(context)
   const shellRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const navTriggerRef = useRef<HTMLElement | null>(null)
@@ -173,14 +176,14 @@ export function ShellFrame({
 
   const dismiss = useCallback(() => {
     const trigger = navOpen ? navTriggerRef.current : null
-    if (contextOpen && onContextDismiss) {
+    if ((contextOpen || keepEntry) && onContextDismiss) {
       onContextDismiss()
       // Keep listening for Back until a routed panel leaves the address.
       if (contextHistory) return
     }
     closeDrawers()
     if (trigger) window.requestAnimationFrame(() => trigger.focus({ preventScroll: true }))
-  }, [closeDrawers, contextHistory, contextOpen, navOpen, onContextDismiss])
+  }, [closeDrawers, contextHistory, contextOpen, keepEntry, navOpen, onContextDismiss])
 
   const openNavigation = useCallback(
     (trigger: HTMLElement | null) => {
@@ -422,9 +425,9 @@ export function ShellFrame({
           </Suspense>
         ) : null}
         {/* Back closes an open drawer or details sheet first. */}
-        {panelOverlay ? (
+        {panelOverlay || keepEntry ? (
           <Suspense fallback={null}>
-            <BackCloses alsoOnDesktop close={dismiss} open={navOpen || (contextOpen && contextHistory !== 'route')} />
+            <BackCloses alsoOnDesktop close={dismiss} open={navOpen || keepEntry || (contextOpen && contextHistory !== 'route')} />
           </Suspense>
         ) : null}
         {hasSidebar && context && !panelOverlay ? (

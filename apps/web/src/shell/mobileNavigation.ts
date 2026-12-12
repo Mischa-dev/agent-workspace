@@ -2,6 +2,15 @@ import { createContext, useContext, useSyncExternalStore } from 'react'
 
 /** Phone widths, where the rail and sidebar become one drawer. Matches shell.css. */
 export const MOBILE_QUERY = '(max-width: 860px)'
+
+/** A temporary Back entry, including one a panel kept through a router
+ * replace. A second sheet over that panel has its own marker on top. */
+export function sheetMarker(state: unknown) {
+  const entry = state as { awSheet?: unknown; usr?: { conversationSheet?: unknown } } | null
+  const marker = entry?.awSheet ?? entry?.usr?.conversationSheet
+  return typeof marker === 'string' ? marker : undefined
+}
+
 // Four columns leave less than a readable conversation at small laptop and tablet widths.
 const PANEL_QUERY = '(max-width: 1119px)'
 
