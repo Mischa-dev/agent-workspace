@@ -11,19 +11,6 @@
   color: var(--content-fg-muted);
 }
 
-.aw-linkbtn {
-  border: 0;
-  background: none;
-  padding: 0;
-  font-weight: var(--weight-bold);
-  color: var(--link);
-  cursor: pointer;
-}
-
-.aw-linkbtn:hover {
-  text-decoration: underline;
-}
-
 /* Buttons */
 .aw-btn {
   display: inline-flex;
@@ -925,7 +912,6 @@
 /* Compact fields: toolbars, rows and inline forms. */
 .aw-field--inline .aw-field__control,
 .aw-field--compact .aw-field__control,
-.aw-worktools .aw-field__control,
 .aw-inline-add .aw-field__control {
   min-height: var(--size-control);
   padding: 0 var(--space-2-5);
@@ -935,8 +921,6 @@
 .aw-field--inline .aw-field__control select,
 .aw-field--compact .aw-field__control input,
 .aw-field--compact .aw-field__control select,
-.aw-worktools .aw-field__control input,
-.aw-worktools .aw-field__control select,
 .aw-inline-add .aw-field__control input,
 .aw-inline-add .aw-field__control select {
   height: calc(var(--size-control) - 2px);
@@ -945,14 +929,12 @@
 
 .aw-field--inline .aw-field__control--select select,
 .aw-field--compact .aw-field__control--select select,
-.aw-worktools .aw-field__control--select select,
 .aw-inline-add .aw-field__control--select select {
   padding-right: var(--space-5);
 }
 
 .aw-field--inline .aw-field__control--select > .aw-icon,
 .aw-field--compact .aw-field__control--select > .aw-icon,
-.aw-worktools .aw-field__control--select > .aw-icon,
 .aw-inline-add .aw-field__control--select > .aw-icon {
   right: 10px;
 }

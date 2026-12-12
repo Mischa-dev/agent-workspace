@@ -2,7 +2,7 @@ import { useRef, useState, type ComponentProps, type FormEvent, type ReactNode }
 import { useNavigate } from 'react-router-dom'
 
 import { useProjectExperience } from '../experience/layout'
-import { Avatar, Button, Checkbox, IconButton, Menu, TextField, actorKind } from '../ui'
+import { Avatar, Button, Checkbox, IconButton, Menu, StatusChip, TextField, actorKind } from '../ui'
 import { createWorkItem } from './api'
 import { useInvalidateWorkItems, useSetDependencies, useSetRelation } from './planningHooks'
 import { TaskSearchPicker } from './TaskSearchPicker'
@@ -35,7 +35,7 @@ function TaskRefRow({ actions, assignee, onOpen, task }: { actions?: ReactNode; 
       ) : (
         <span className="aw-taskref__title">{task.title}</span>
       )}
-      {task.archived ? <span className="aw-worklist__tag">Archived</span> : null}
+      {task.archived ? <StatusChip tone="muted">Archived</StatusChip> : null}
       {assignee ? <Avatar kind={actorKind(assignee.kind)} label name={assignee.displayName} seed={assignee.id} size={20} /> : null}
       {actions ? <span className="aw-taskref__actions">{actions}</span> : null}
     </li>

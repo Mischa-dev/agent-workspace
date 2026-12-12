@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 
 import { useProjectExperience } from '../experience/layout'
-import { Button, EmptyState, ErrorState, Icon, ListSkeleton, countLabel } from '../ui'
+import { Button, EmptyState, ErrorState, Icon, ListSkeleton, StatusChip, countLabel } from '../ui'
 import { Table, type TableColumn, type TableRow } from '../ui/pickers'
 import { useFields } from '../fields/api'
 import { FieldValueView } from '../fields/FieldValueView'
@@ -84,7 +84,7 @@ function taskCells({
     title: (
       <>
         <TaskLink card={card} fields={fields} layout={twoLine ? 'phone' : 'row'} onClick={(event) => onOpen(card, event)} />
-        {card.archivedAt ? <span className="aw-worklist__tag">Archived</span> : null}
+        {card.archivedAt ? <StatusChip tone="muted">Archived</StatusChip> : null}
       </>
     ),
     details: <TaskBadges card={card} fields={fields} />,

@@ -12,8 +12,8 @@ export type TableColumn = {
   hideOnPhone?: boolean
   /** Give the title at least three touch targets of space on the smallest screens. */
   hideWhenTight?: boolean
-  /** Hides the header text (the column still has a name for screen readers). */
-  quietHeader?: boolean
+  /** Keep a column name for screen readers, optionally just when the table narrows. */
+  quietHeader?: boolean | 'narrow'
 }
 
 export type TableRow = {
@@ -107,6 +107,7 @@ export function Table({
   const size = useTableSize(root)
   const narrow = size !== 'wide'
   const visible = columns.filter((column) => !(narrow && column.hideOnPhone) && !(size === 'tight' && column.hideWhenTight))
+  const quiet = (column: TableColumn) => column.quietHeader === true || (narrow && column.quietHeader === 'narrow')
   const count = rowKeys?.length ?? rowCount
   const focusable = rows.filter((row) => !row.inert)
   // A windowed table may no longer render the last focused row after scrolling.
@@ -142,15 +143,20 @@ export function Table({
       role="grid"
       style={columnsStyle(visible)}
     >
+      {/* Windowed rows read the sticky inset even when the header has no visible labels. */}
       <div className="aw-table__head" role="rowgroup">
-        <div aria-rowindex={count !== undefined ? 1 : undefined} className="aw-table__row aw-table__row--head" role="row">
+        <div
+          aria-rowindex={count !== undefined ? 1 : undefined}
+          className={visible.every(quiet) ? 'visually-hidden' : 'aw-table__row aw-table__row--head'}
+          role="row"
+        >
           {visible.map((column) => (
             <div
               className={column.align === 'end' ? 'aw-table__cell is-end' : 'aw-table__cell'}
               key={column.id}
               role="columnheader"
             >
-              {column.quietHeader ? <span className="visually-hidden">{column.header}</span> : column.header}
+              {quiet(column) ? <span className="visually-hidden">{column.header}</span> : column.header}
             </div>
           ))}
         </div>

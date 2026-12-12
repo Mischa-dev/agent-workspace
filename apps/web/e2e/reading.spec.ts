@@ -293,6 +293,9 @@ test.describe('task list with a hardware keyboard and touch controls', () => {
     await page.goto(spaceHref(projectId, '/work-items?view=list', 'smoke-org'))
     const grid = page.getByRole('grid', { name: 'Tasks' })
     await expect(grid).toHaveAttribute('aria-rowcount', String(tasks.length + 1))
+    // The redundant title band on a phone stays in the accessible grid.
+    const header = grid.getByRole('columnheader', { name: 'Title', exact: true })
+    await expect(header).toHaveCount(1)
     const first = grid.locator('[data-row-key][aria-rowindex="2"]')
     const last = grid.locator(`[data-row-key][aria-rowindex="${tasks.length + 1}"]`)
     await expect(last).toHaveCount(0)
@@ -314,5 +317,8 @@ test.describe('task list with a hardware keyboard and touch controls', () => {
     await expect(first.getByRole('button', { name: /Priority of/ })).toBeVisible()
     await expect(first).toBeFocused()
     await look(page, 'tasks')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(header).toBeInViewport()
+    await expect(first).toBeFocused()
   })
 })

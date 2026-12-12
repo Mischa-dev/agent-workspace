@@ -351,10 +351,6 @@
   list-style: none;
 }
 
-.aw-worksection .aw-uploads {
-  padding: 0 0 var(--space-2);
-}
-
 .aw-upload {
   position: relative;
   display: flex;
@@ -494,14 +490,9 @@
   }
 }
 
-.aw-composer.is-dropping,
-.aw-worksection.is-dropping {
+.aw-composer.is-dropping {
   border-color: var(--accent);
   box-shadow: 0 0 0 1px var(--accent);
-}
-
-.aw-worksection.is-dropping {
-  border-radius: var(--radius-md);
 }
 
 .aw-composer__drop {

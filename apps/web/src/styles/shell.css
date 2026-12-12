@@ -1105,6 +1105,13 @@ button.aw-sidebar__title[aria-expanded="true"] {
   }
 }
 
+/* On the smallest screens, keep the words and frequent actions together. */
+@media (max-width: 360px) {
+  .aw-pagehead:has(.aw-pagehead__actions) .aw-pagehead__icon {
+    display: none;
+  }
+}
+
 /* Tabs between the parts of a page */
 .aw-tabs {
   display: flex;
@@ -1148,7 +1155,9 @@ button.aw-sidebar__title[aria-expanded="true"] {
 }
 
 @media (pointer: coarse) {
-  .aw-tabs__tab {
+  .aw-tabs__tab,
+  .aw-pagehead__actions > .aw-btn,
+  .aw-pagesection__actions > .aw-btn {
     min-height: var(--size-control-lg);
   }
 }

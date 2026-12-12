@@ -188,12 +188,6 @@
   color: var(--content-fg-muted);
 }
 
-.aw-agents__empty {
-  margin: 0;
-  font: var(--t-small);
-  color: var(--content-fg-muted);
-}
-
 .aw-agents__list {
   display: grid;
   gap: var(--space-3);

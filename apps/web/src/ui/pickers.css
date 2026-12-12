@@ -276,6 +276,10 @@
   background: var(--surface-raised);
 }
 
+.aw-table__head:has(> .visually-hidden) {
+  border: 0;
+}
+
 .aw-table__row {
   display: grid;
   grid-template-columns: var(--aw-table-columns);
