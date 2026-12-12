@@ -520,6 +520,60 @@ pub(super) async fn run(
     }
 }
 
+/// What a request id is kept under: the operation and the thing or place
+/// it acts on (`Target::scope_id`), for the caller.
+fn receipt_scope(op: &Shape, id: Uuid) -> String {
+    format!("op.{}.{}", op.name, id.simple())
+}
+
+/// A kept answer, given again.
+fn replay(kept: idempotency::IdempotencyReplay) -> Answer {
+    let mut body = kept.response_body().clone();
+    body["replayed"] = true.into();
+    Answer::of(kept.status(), body)
+}
+
+/// The answer this caller's finished call left under the same request id,
+/// when the call's target can't be found any more. An operation that
+/// removes its own target (deleting a whiteboard, a saved query) leaves a
+/// retry nothing to find, and a caller whose first answer was lost would
+/// be told "not found" for a delete that worked. The answer is the
+/// caller's own: kept under their account, this operation, this thing,
+/// this request id and this input, for a day, and it says nothing about
+/// how things stand now. Anything else stays "not found": an id never
+/// used, one still running or of unknown outcome, another input, another
+/// thing, another caller.
+async fn answered_before(
+    op: &'static Shape,
+    state: &AppState,
+    request: &DispatchRequest,
+    target: &Target,
+    canonical: &Value,
+    refused: &OpError,
+) -> Option<Answer> {
+    if !matches!(refused, OpError::NotFound { .. })
+        || request.preview
+        || op.idempotency != Idempotency::Dispatcher
+    {
+        return None;
+    }
+    // A workspace's or an account's id is scoped to the workspace, which
+    // only a located target names.
+    let (Target::Thing { id, .. } | Target::Space(id)) = target else {
+        return None;
+    };
+    let key = request_id_for(op, request).ok()??;
+    let hash = RequestHash::for_value(canonical).ok()?;
+    let scope = receipt_scope(op, *id);
+    let account = request.caller.account_id;
+    crate::db::scoped_one(&state.pool, async |connection| {
+        idempotency::finished(connection, account, &scope, &key, hash).await
+    })
+    .await
+    .ok()?
+    .map(replay)
+}
+
 /// The request id a write is held to: the caller's, checked. A write
 /// without one is refused or runs once, as its edge says (R52).
 fn request_id_for(
@@ -787,11 +841,7 @@ async fn pipeline(
     let writes = op.kind.writes();
     let named_workspace = request.workspace;
 
-    let Admitted {
-        located,
-        paused,
-        spans,
-    } = admit(
+    let admitted = admit(
         op,
         state,
         &request.caller,
@@ -799,7 +849,20 @@ async fn pipeline(
         request.on_screen.as_deref(),
         &target,
     )
-    .await?;
+    .await;
+    let Admitted {
+        located,
+        paused,
+        spans,
+    } = match admitted {
+        Ok(admitted) => admitted,
+        Err(error) => {
+            return match answered_before(op, state, &request, &target, &canonical, &error).await {
+                Some(kept) => Ok(kept),
+                None => Err(error),
+            };
+        }
+    };
     // A2.10: a paused account's changes do nothing here; each answers ok,
     // saying so, so a client that retries doesn't loop on a refusal.
     if paused {
@@ -914,17 +977,12 @@ async fn pipeline(
         .as_ref()
         .filter(|_| op.idempotency == Idempotency::Dispatcher)
         .map(|key| {
-            let scope = format!("op.{}.{}", op.name, target.scope_id(&located).simple());
+            let scope = receipt_scope(op, target.scope_id(&located));
             RequestHash::for_value(&canonical)
                 .map(|hash| (key, scope, hash))
                 .map_err(|_| OpError::Unavailable)
         })
         .transpose()?;
-    let replay = |replay: idempotency::IdempotencyReplay| {
-        let mut body = replay.response_body().clone();
-        body["replayed"] = true.into();
-        Answer::of(replay.status(), body)
-    };
 
     // A2.27: the workspace's guards see every change before it runs: one
     // may stop it, or hold it for review (answered ok, saying so, with the
