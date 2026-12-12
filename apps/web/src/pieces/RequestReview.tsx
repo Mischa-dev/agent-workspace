@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 
+import { isUnavailable } from '../api/errors'
 import { opQuery } from '../api/ops'
 import { Banner, Button, Decision } from '../ui'
 import { RequestCard, type RequestCardData } from './RequestCard'
-import { requestUnavailable } from './requestModel'
 
 type ReviewProps = {
   summary: Pick<RequestCardData, 'id' | 'title'> | RequestCardData
@@ -62,7 +62,7 @@ function ResolvedRequest({ summary, heading, onAnswered, variant }: ReviewProps)
     <Decision aria-busy={query.isFetching} context={heading} title={summary.title}>
       {query.isPaused ? (
         <Banner title="Reconnect to load this request." tone="offline" />
-      ) : requestUnavailable(query.error) ? (
+      ) : isUnavailable(query.error) ? (
         <p className="aw-request__note">This request isn’t available.</p>
       ) : query.isError || (query.isFetchedAfterMount && data?.request.id !== summary.id) ? (
         <Banner onRetry={() => void query.refetch()} title="The request didn’t load." tone="warning" />

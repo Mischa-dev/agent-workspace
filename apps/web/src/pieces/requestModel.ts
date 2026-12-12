@@ -1,19 +1,12 @@
 // What a request card (W1.24) shows, apart from the piece so the shell can read it without drawing.
-import { isApiError } from '../api/errors'
-
-/** Refusals can arrive in a successful operation envelope or as an HTTP error. */
-export function requestUnavailable(error: unknown) {
-  return isApiError(error) && (
-    error.code === 'not_found' || error.code === 'permission_denied' || error.status === 403 || error.status === 404
-  )
-}
+import { isApiError, isUnavailable } from '../api/errors'
 
 export function requestChanged(error: unknown) {
   if (!isApiError(error)) return false
   // Losing the addressed role is a field error on requestId. Keep ordinary
   // text or option validation errors in the existing form.
   const details = error.details as { field?: string } | undefined
-  return requestUnavailable(error) || error.code === 'conflict' || error.status === 409 ||
+  return isUnavailable(error) || error.code === 'conflict' || error.status === 409 ||
     (error.code === 'invalid_request' && details?.field === 'requestId')
 }
 

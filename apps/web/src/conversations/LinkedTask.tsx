@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Navigate, useNavigate } from 'react-router-dom'
 
+import { isUnavailable } from '../api/errors'
 import { useWorkspaceId } from '../app/workspace'
 import { useProjectExperience } from '../experience/layout'
 import { moduleOfPath } from '../modules/pageOwners'
@@ -34,7 +35,7 @@ function Waiting({ onClose }: Pick<Props, 'onClose'>) {
 function ByKey({ onClose, target }: { onClose: () => void; target: Extract<TaskTarget, { kind: 'key' }> }) {
   const { loading, lookup, project } = useTaskByKey(target.key)
   if (loading) return <Waiting onClose={onClose} />
-  if (!project || !lookup.data) return <Navigate replace to={target.path} />
+  if (!project || !lookup.data || isUnavailable(lookup.error)) return <Navigate replace to={target.path} />
   return <InSpace id={lookup.data.id} onClose={onClose} path={target.path} projectId={project.id} />
 }
 
@@ -43,7 +44,7 @@ function Permanent({ onClose, target }: { onClose: () => void; target: Extract<T
   if (query.isPending) return <Waiting onClose={onClose} />
   const thing = query.data?.thing
   const projectId = thing?.spaceId ?? thing?.projectId
-  if (!projectId) return <Navigate replace to={target.path} />
+  if (!projectId || isUnavailable(query.error)) return <Navigate replace to={target.path} />
   return <InSpace id={target.id} onClose={onClose} path={target.path} projectId={projectId} />
 }
 

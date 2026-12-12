@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { requestJson } from '../../api/client'
-import { isApiError } from '../../api/errors'
+import { isApiError, isUnavailable } from '../../api/errors'
 import { queryKeys } from '../../api/queryKeys'
 import type { Thing, ThingLink } from '../contract'
 import { useReferenceShown } from './referenceModules'
@@ -23,7 +23,7 @@ export function thingQuery(kind: string, id: string) {
 export function useReferencedThing(kind: string, id: string) {
   const enabled = useReferenceShown(kind)
   const query = useQuery({ ...thingQuery(kind, id), enabled })
-  return enabled ? query.data?.thing : undefined
+  return enabled && !isUnavailable(query.error) ? query.data?.thing : undefined
 }
 
 const ICONS = {
