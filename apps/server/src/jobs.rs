@@ -706,6 +706,7 @@ async fn claim(
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         Ok(sqlx::query_as::<_, Job>(
             r#"
+            -- not null: lease_token: this statement sets it on every row it returns
             WITH due AS (
                 SELECT id FROM background_jobs
                 WHERE kind = ANY($1)

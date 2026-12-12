@@ -361,6 +361,7 @@ pub async fn take_api_key(
 ) -> Result<Option<zeroize::Zeroizing<String>>, AppError> {
     let Some(row) = sqlx::query_as::<_, SealedKey>(
         r#"
+        -- not null: api_key_ciphertext, api_key_nonce, api_key_wrapped_key, api_key_master_key_id: taken only while the key is held, and its parts are kept together (provider_login_ceremonies_api_key_whole)
         WITH taken AS (
             SELECT account_id, api_key_ciphertext, api_key_nonce, api_key_wrapped_key,
                    api_key_wrap_nonce, api_key_master_key_id

@@ -288,7 +288,8 @@ pub(crate) async fn conversation_update(
     }
     let result = async {
         let Some((kind, project_id)) = sqlx::query_as::<_, (String, Uuid)>(
-            "SELECT kind, project_id FROM conversations WHERE id = $1 AND conversation_visible_to(id, $2)",
+            "SELECT kind, COALESCE(project_id, direct_scope_id()) FROM conversations \
+             WHERE id = $1 AND conversation_visible_to(id, $2)",
         )
         .bind(conversation_id)
         .bind(principal.actor_id)
