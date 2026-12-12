@@ -144,6 +144,7 @@ pub async fn claim(
         SET actor_id = EXCLUDED.actor_id,
             note = COALESCE(EXCLUDED.note, work_item_claims.note),
             claimed_at = CASE WHEN work_item_claims.actor_id = EXCLUDED.actor_id
+                               AND work_item_claims.expires_at > now()
                               THEN work_item_claims.claimed_at ELSE now() END,
             expires_at = EXCLUDED.expires_at
         WHERE work_item_claims.actor_id = EXCLUDED.actor_id

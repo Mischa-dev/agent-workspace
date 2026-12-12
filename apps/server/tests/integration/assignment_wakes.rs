@@ -806,6 +806,34 @@ async fn a_failed_delivery_and_a_lapsed_claim_show_on_the_task() {
     .await;
     assert_eq!(taken["outcome"], "ok", "{taken}");
     assert_eq!(wakes(&world, &task).await[0]["claim"]["state"], "claimed");
+
+    // Pawn's claim lapses, and Pawn is given the task again: the new
+    // wake's claim replaces Pawn's own lapsed one and starts afresh, so
+    // the task reads as held by it, not as expired.
+    sqlx::query(
+        "UPDATE work_item_claims SET claimed_at = now() - interval '2 minutes', \
+                expires_at = now() - interval '1 minute' \
+         WHERE work_item_id = $1::uuid",
+    )
+    .bind(&task)
+    .execute(world.pool())
+    .await
+    .expect("lapsed again");
+    change(&world, &task, json!({ "assignee": rook.actor })).await;
+    change(&world, &task, json!({ "assignee": pawn.actor })).await;
+    let again = wake_of(&world, &task, pawn.actor).await;
+    assert_ne!(again, theirs, "a second assignment is a second wake");
+    let retaken = as_agent(
+        &world,
+        pawn,
+        "task_claim",
+        json!({ "taskId": task, "wake": again }),
+    )
+    .await;
+    assert_eq!(retaken["outcome"], "ok", "{retaken}");
+    let held = wakes(&world, &task).await;
+    assert_eq!(held[0]["claim"]["state"], "claimed", "{held:?}");
+    assert_eq!(held[0]["outcome"]["state"], "none", "{held:?}");
     world.finish().await;
 }
 
