@@ -177,6 +177,7 @@ function stubApi(board: unknown = { columnsBy: 'status', columns: [] }) {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       requests.push(url)
+      if (url.endsWith('/ops/proposal_list')) return json({ outcome: 'ok', value: { proposals: [] } })
       if (url.includes('/readiness')) return json({ ready: true, readyForAgents: true, checks: [] })
       if (url.endsWith('/ai')) return json({ configured: false, pendingSuggestions: 0, runs: [] })
       if (url.includes('/work-items/board')) return json(board)

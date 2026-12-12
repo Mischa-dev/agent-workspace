@@ -9,7 +9,7 @@ import { isApiError } from '../api/errors'
 import type { ProposalListOutput } from '../api/generated/operations'
 import { callOp, newRequestId } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
-import { Banner, Button, Decision, describeError, formatFullDate, formatRelative } from '../ui'
+import { Banner, Button, Decision, describeError, describeLoadError, formatFullDate, formatRelative } from '../ui'
 import { proposalsKey, useFieldProposals, type FieldProposal, type ProposableKind } from './proposedChanges'
 import './proposed.css'
 
@@ -50,7 +50,7 @@ export function ProposedChanges({
   if (!enabled) return null
   const failure = query.isError ? (
     <Banner onRetry={() => void query.refetch()} title="Suggested changes didn’t load." tone="warning">
-      {describeError(query.error).message}
+      {describeLoadError(query.error)}
     </Banner>
   ) : null
   const feedback = result ? <Banner ref={notice} tabIndex={-1} tone={result.tone}>{result.message}</Banner> : null

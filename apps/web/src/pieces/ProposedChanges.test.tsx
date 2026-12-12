@@ -34,6 +34,18 @@ function review() {
   return { applied, client, other, preview }
 }
 
+it('keeps a failed read separate from decisions and lets the reader try again', async () => {
+  send.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({ proposals: [pending] })
+  const { client, applied } = review()
+  expect(await screen.findByRole('status')).toHaveTextContent('You seem to be offline.')
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+  expect(await screen.findByRole('button', { name: 'Accept' })).toBeEnabled()
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(applied).not.toHaveBeenCalled()
+  expect(send.mock.calls.map(([name]) => name)).toEqual(['proposal_list', 'proposal_list'])
+  client.clear()
+})
+
 it('holds focus through a retry, then refreshes only the accepted task preview', async () => {
   send.mockResolvedValueOnce({ proposals: [pending] })
     .mockRejectedValueOnce(new Error('Try later.'))

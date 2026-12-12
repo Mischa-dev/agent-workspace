@@ -78,9 +78,9 @@ export function useModalFocus({
       document.removeEventListener('keydown', onKey)
       if (!rootWasInert) root?.removeAttribute('inert')
       const target = returnRef.current?.current ?? restore
-      window.requestAnimationFrame(() => {
-        if (target?.isConnected && document.activeElement === document.body && canFocus(target)) target.focus({ preventScroll: true })
-      })
+      // The parent can take focus as soon as it stops being inert. Waiting
+      // for a frame leaves the next keystroke on the document instead.
+      if (target?.isConnected && document.activeElement === document.body && canFocus(target)) target.focus({ preventScroll: true })
     }
   }, [detail, open])
 

@@ -57,9 +57,10 @@ vi.mock('./planningApi', async (importOriginal) => ({
   bulkUpdateWorkItems: vi.fn(async () => ({ items: [] })),
 }))
 
+const capabilities = { view: true, edit: true, archive: true }
 const cards = [
-  { id: 'task-a', key: 'AW-1', version: 3, archivedAt: null },
-  { id: 'task-b', key: 'AW-2', version: 5, archivedAt: null },
+  { id: 'task-a', key: 'AW-1', version: 3, archivedAt: null, capabilities },
+  { id: 'task-b', key: 'AW-2', version: 5, archivedAt: null, capabilities },
 ] as unknown as WorkItemCard[]
 
 function renderBar() {
