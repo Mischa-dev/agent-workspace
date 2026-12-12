@@ -84,6 +84,18 @@
     "title": "Resume agent"
   },
   {
+    "kind": "create",
+    "module": "agents",
+    "name": "agent_setup_report",
+    "title": "Report what you can reach from where you run"
+  },
+  {
+    "kind": "change",
+    "module": "agents",
+    "name": "agent_setup_set",
+    "title": "Name the repositories an agent's setup is checked against"
+  },
+  {
     "kind": "suggest",
     "module": "suggestions",
     "name": "ai_analyze",
@@ -1246,6 +1258,12 @@
     "module": "workspace",
     "name": "space_update",
     "title": "Change a space"
+  },
+  {
+    "kind": "change",
+    "module": "agents",
+    "name": "start_call_assignments_set",
+    "title": "Start a call when a task is assigned"
   },
   {
     "kind": "change",

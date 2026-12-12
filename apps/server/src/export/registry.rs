@@ -740,6 +740,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "agent_setup_links",
                 "a credential or one-time link; never exported (connections are listed in needs/connections.jsonl)",
             ),
+            (
+                "agent_setup_repositories",
+                "what an agent reported it could reach from where it ran; checked again after import",
+            ),
             ("deliveries", "a delivery log"),
             (
                 "external_agent_connections",
@@ -1161,6 +1165,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
             },
         ],
         not_exported: &[
+            (
+                "wake_receipts",
+                "what became of a wake on this server (its delivery and claim); not carried over",
+            ),
             (
                 "work_item_claims",
                 "runtime state of this server (queues, leases, retries)",

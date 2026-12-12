@@ -49,6 +49,7 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("sheet.charts_changed", &["sheetId"]),
     ("data_query.changed", &[]),
     ("data_connection.changed", &[]),
+    ("agent_setup.changed", &[]),
 ];
 
 /// What a signal's frame carries of the payload it was logged with; None

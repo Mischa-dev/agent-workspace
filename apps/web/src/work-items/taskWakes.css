@@ -1,0 +1,7 @@
+/* A task's wake-ups (AWD-283): one row per account a wake told. */
+.aw-taskwakes__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}

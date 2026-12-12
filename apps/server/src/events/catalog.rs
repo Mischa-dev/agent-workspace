@@ -952,6 +952,14 @@ pub static CONNECTION_CHANGED: EventType = signal(
     Some("connection"),
     "A connection of yours was added, changed or removed",
 );
+/// What an agent's setup in a space is checked against changed, or the
+/// agent reported what it can reach (AWD-284): ids only, for the space.
+pub static AGENT_SETUP_CHANGED: EventType = signal(
+    "agent_setup.changed",
+    "agents",
+    Some("agent_setup"),
+    "An agent's setup in a space was changed or checked",
+);
 pub static CONNECTED_APP_AGENTS_CHANGED: EventType = signal(
     "connected_app.agents_changed",
     "agents",
@@ -1155,6 +1163,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &SCHEDULE_CHANGED,
         &CONNECTION_PUSH_DISABLED,
         &CONNECTION_CHANGED,
+        &AGENT_SETUP_CHANGED,
         &CONNECTED_APP_AGENTS_CHANGED,
         &ACCOUNT_MANAGERS_CHANGED,
         &ACCOUNT_ACCESS_CHANGED,

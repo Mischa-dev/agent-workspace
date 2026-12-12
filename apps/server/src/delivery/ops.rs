@@ -1,6 +1,9 @@
 //! Delivery operations (A2.2, A2.3): reading events, and managing the
 //! connections an account is told through.
 
+pub mod assignment_wakes;
+pub mod project_setup;
+
 use std::time::Duration;
 
 use rmcp::schemars::{self, JsonSchema};
@@ -33,6 +36,10 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ConnectionDeliveryList>()
         .add::<ConnectionRedeliver>()
         .add::<ConnectionTest>()
+        .add::<assignment_wakes::StartCallAssignmentsSet>()
+        .add::<project_setup::AgentSetupSet>()
+        .add::<project_setup::AgentSetupReport>()
+        .add::<project_setup::AgentSetupGet>()
         .add::<super::consent::AppConsentSet>();
 }
 
@@ -217,7 +224,7 @@ pub struct EventSubscription {
 }
 
 /// The last test ping's answer.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LastTest {
     pub at: String,
@@ -499,8 +506,9 @@ pub struct ConnectionCreateInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_call: Option<StartCallInput>,
     /// What to hear; left out, what concerns the account (following and
-    /// above), or for a start call only what names it outright (a reply it
-    /// must give, a mention, a task assigned or handed to it).
+    /// above), or for a start call a reply it must give and a mention (a
+    /// task given to it starts the call only where
+    /// start_call_assignments_set turned that on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subscriptions: Option<Vec<SubscriptionInput>>,
 }
