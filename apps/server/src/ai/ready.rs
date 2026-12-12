@@ -175,13 +175,62 @@ struct Loaded {
     hidden_blockers: HashMap<Uuid, usize>,
 }
 
-async fn load(pool: &PgPool, reader: Reader, project_id: Uuid) -> Result<Loaded, AppError> {
-    let mut rows = crate::db::scoped_one(pool, async |connection| { sqlx::query_as::<_, Row>(&format!(
-        "{ROW_SELECT} WHERE item.project_id = $1 AND item.archived_at IS NULL ORDER BY item.number LIMIT $2"
-    ))
-    .bind(project_id)
-    .bind(MAX_TASKS)
-    .fetch_all(connection).await }).await?;
+/// The project's tasks and the dependencies between them. Unfinished tasks
+/// are read first, and finished ones only `with_finished` (the graph shows
+/// them; a ranking never does), so the `MAX_TASKS` cut falls on finished
+/// tasks. Read lowest number first whatever their status, a project with
+/// more than `MAX_TASKS` tasks loaded only its oldest, long finished, and
+/// the ready list came back empty however much was ready.
+///
+/// The unfinished statuses are named by ID, which lets PostgreSQL count how
+/// few tasks they hold instead of reading every task of the project.
+async fn load(
+    pool: &PgPool,
+    reader: Reader,
+    project_id: Uuid,
+    with_finished: bool,
+) -> Result<Loaded, AppError> {
+    let unfinished = crate::db::scoped_one(pool, async |connection| {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT id FROM work_item_statuses \
+             WHERE project_id = $1 AND semantic_category NOT IN ('completed', 'canceled')",
+        )
+        .bind(project_id)
+        .fetch_all(connection)
+        .await
+    })
+    .await?;
+    let mut rows = crate::db::scoped_one(pool, async |connection| {
+        sqlx::query_as::<_, Row>(&format!(
+            "{ROW_SELECT} WHERE item.project_id = $1 AND item.archived_at IS NULL \
+             AND item.status_id = ANY($3) ORDER BY item.number LIMIT $2"
+        ))
+        .bind(project_id)
+        .bind(MAX_TASKS)
+        .bind(&unfinished)
+        .fetch_all(connection)
+        .await
+    })
+    .await?;
+    let room = MAX_TASKS - i64::try_from(rows.len()).unwrap_or(MAX_TASKS);
+    if with_finished && room > 0 {
+        rows.extend(
+            crate::db::scoped_one(pool, async |connection| {
+                sqlx::query_as::<_, Row>(&format!(
+                    "{ROW_SELECT} WHERE item.project_id = $1 AND item.archived_at IS NULL \
+                     AND NOT (item.status_id = ANY($3)) ORDER BY item.number LIMIT $2"
+                ))
+                .bind(project_id)
+                .bind(room)
+                .bind(&unfinished)
+                .fetch_all(connection)
+                .await
+            })
+            .await?,
+        );
+        // As one list by number, the order they were always loaded in.
+        rows.sort_by_key(|row| natural_key(&row.key));
+    }
     let edges = crate::db::scoped_one(pool, async |connection| {
         sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, bool)>(
             r#"
@@ -526,7 +575,7 @@ pub async fn rank(
     project_id: Uuid,
     filter: &RankFilter,
 ) -> Result<Ranking, AppError> {
-    let loaded = load(pool, reader, project_id).await?;
+    let loaded = load(pool, reader, project_id, false).await?;
     let place = run_place(pool, project_id).await?;
     let by_id = loaded
         .rows
@@ -884,7 +933,7 @@ pub async fn graph(
     project_id: Uuid,
     filter: &GraphFilter,
 ) -> Result<Graph, AppError> {
-    let loaded = load(pool, reader, project_id).await?;
+    let loaded = load(pool, reader, project_id, true).await?;
     let by_id = loaded
         .rows
         .iter()

@@ -389,6 +389,17 @@ async fn ten_thousand_tasks_page_by_every_field_on_index_paths() {
                 "SELECT count(*) FROM task_rows item JOIN work_item_statuses status ON status.id = item.status_id WHERE item.project_id = '{project_id}' AND status.semantic_category = 'started' AND item.archived_at IS NULL"
             )),
         ),
+        (
+            "not finished",
+            filtered(
+                tasks::STATUS,
+                FieldOp::CategoryIsNot,
+                &["completed", "canceled"],
+            ),
+            Some(format!(
+                "SELECT count(*) FROM task_rows item JOIN work_item_statuses status ON status.id = item.status_id WHERE item.project_id = '{project_id}' AND status.semantic_category NOT IN ('completed', 'canceled') AND item.archived_at IS NULL"
+            )),
+        ),
     ] {
         agent_workspace_server::views::definition::check(&config, &definitions)
             .unwrap_or_else(|problem| panic!("{name}: {problem}"));
@@ -435,4 +446,46 @@ async fn ten_thousand_tasks_page_by_every_field_on_index_paths() {
         .expect("groups");
     assert_eq!(groups[0].label, "Ops");
     assert_eq!(groups[0].count, 2000);
+    drop(connection);
+
+    // A project that has run for years: its oldest tasks are finished, more
+    // of them than one ranking loads (5,000). What is ready is still found.
+    // The ranking once read the 5,000 lowest-numbered tasks whatever their
+    // status, so here it saw finished tasks only and answered with nothing.
+    sqlx::query(
+        "UPDATE work_items SET status_id = (SELECT id FROM work_item_statuses \
+           WHERE project_id = $1 AND semantic_category = 'completed' ORDER BY position LIMIT 1) \
+         WHERE project_id = $1 AND number <= 5200",
+    )
+    .bind(project_id)
+    .execute(pool)
+    .await
+    .expect("finish the oldest 5,200");
+    let waiting = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM task_rows item JOIN work_item_statuses status ON status.id = item.status_id \
+         WHERE item.project_id = $1 AND status.semantic_category IN ('backlog', 'unstarted') \
+           AND item.blocked_reason IS NULL AND item.archived_at IS NULL",
+    )
+    .bind(project_id)
+    .fetch_one(pool)
+    .await
+    .expect("not started");
+    assert!(waiting > 0);
+    let (status, ready) = send(
+        &setup.app,
+        setup.browser.request(
+            "GET",
+            &format!("/api/v1/projects/{project}/ai/ready?limit=200"),
+            None,
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ready}");
+    assert_eq!(
+        ready["total"], waiting,
+        "every task that can start is ranked"
+    );
+    let listed = ready["tasks"].as_array().expect("tasks");
+    assert_eq!(listed.len(), 200);
 }
