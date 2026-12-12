@@ -431,8 +431,9 @@ pub struct SubscriptionInput {
     pub min_reason: Option<String>,
     /// Only events heard for one of these reasons, even of what names you:
     /// reply_required (a reply you must give, as in a DM), reply_welcome
-    /// (an optional one, as in a group), mentioned, assigned, and the rest
-    /// an event's reason can be. Left out: any reason.
+    /// (an optional one, as in a group), mentioned, assigned, watched (a
+    /// watch you set, such as code_watch_set), and the rest an event's
+    /// reason can be. Left out: any reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasons: Option<Vec<String>>,
 }
@@ -979,8 +980,8 @@ fn check_subscriptions(inputs: &[SubscriptionInput]) -> Result<Vec<Subscription>
                             message: format!(
                                 "{unknown} isn't a reason an event is heard for. Use \
                                  reply_required, reply_welcome, mentioned, assigned, \
-                                 request_for_you, request_answered, host_command, lifecycle, \
-                                 ambient, following or visible."
+                                 request_for_you, request_answered, host_command, watched, \
+                                 lifecycle, ambient, following or visible."
                             )
                             .into(),
                         });

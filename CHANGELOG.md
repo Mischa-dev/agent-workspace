@@ -37,6 +37,14 @@ an open source licence.
   posting to an address with a kept secret in a header, instead of a signed
   webhook (`docs/public-api.md`, "Start calls"; a project's Agents
   settings). Two migrations, nothing to do by hand.
+- Repository watches: an account can ask to be woken, without a mention,
+  when the checks of a linked pull request change and when a workflow it
+  names finishes (`code_watch_set`; `docs/public-api.md`, "Repository
+  watches"). One migration. Check changes need nothing by hand. To hear
+  finished workflow runs, give the GitHub App the "Actions: read-only"
+  permission and the "Workflow run" event, accept the permission on each
+  installation, and link the installation again in the space's GitHub
+  settings (`docs/compatibility/github-app.md`, "Webhook boundary").
 - Database connections keep 500 prepared statements each (was 100; a
   request runs more than that, so PostgreSQL planned the same queries again
   on every request). **If you set

@@ -16,5 +16,6 @@ impl CoreModule for Module {
         module.routes(crate::repositories::router);
         module.routes(crate::github::router);
         module.operations(crate::code_host::ops::register_ops);
+        module.operations(crate::code_host::watches::ops::register_ops);
     }
 }

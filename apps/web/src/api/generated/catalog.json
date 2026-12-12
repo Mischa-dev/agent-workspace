@@ -851,6 +851,52 @@
     "title": "Change channel"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "code",
+    "name": "code_watch_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "What you watch in repositories"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "code_watch.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "code",
+    "name": "code_watch_remove",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Stop watching a repository"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "code_watch.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "code",
+    "name": "code_watch_set",
+    "permission": "code.view",
+    "preview": false,
+    "proposable": false,
+    "title": "Watch a repository"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [

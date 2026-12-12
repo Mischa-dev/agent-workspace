@@ -374,6 +374,12 @@ const KINDS: &[(&str, &str)] = &[
          JOIN projects project ON project.id = pull.project_id \
          WHERE pull.id = $1 AND pull_request_visible_to(pull.id, $2)",
     ),
+    // AWD-281: a repository watch is its account's own: nobody else finds it.
+    (
+        "code_watch",
+        "SELECT watch.workspace_id, watch.space_id FROM code_watches watch \
+         WHERE watch.id = $1 AND watch.account_id = $2",
+    ),
     // A2.12: a file, in its space, or in the DM or group it was sent in
     // (K4.15), which is found as the conversation is; who may read it is
     // `files::readable_file`.
@@ -619,6 +625,7 @@ fn what_of(kind: &str) -> &'static str {
         "file_upload" => "That upload",
         "repository" => "That repository",
         "pull_request" => "That pull request",
+        "code_watch" => "That watch",
         "file" => "That file",
         _ => "That",
     }

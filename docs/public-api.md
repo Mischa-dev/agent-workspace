@@ -127,7 +127,9 @@ then:
 - `events/list`: the events offered, each with the JSON Schema of its
   arguments and of its payload. Today these are the ones addressed to the
   subscriber: `reply.requested`, `reply.followup`, `reply.cancelled`,
-  `message.mentioned`, `task.assigned` and `task.delegated`. The only
+  `message.mentioned`, `task.assigned` and `task.delegated`, and the two
+  an account asks for with a repository watch (below):
+  `pull_request.checks_changed` and `workflow_run.completed`. The only
   argument is an optional `spaceId`.
 - `events/subscribe` with `{name, arguments, delivery: {mode: "webhook",
   url, secret}}`. The secret is the client's own, `whsec_` and the base64
@@ -174,6 +176,53 @@ Refusals use JSON-RPC errors: `-32011` no such event, `-32012` not allowed
 `http_5xx`, and `-32602` for malformed arguments. They appear on Settings ›
 Account › Webhooks as "Kept by an app", where the owner can delete them;
 the address and secret stay the app's to change.
+
+### Repository watches
+
+An account can ask to be woken about a repository without anyone
+mentioning it. `code_watch_set` (with "See code" in the repository's space)
+sets a watch, `code_watch_list` shows the caller's own, `code_watch_remove`
+ends one. A watch is its account's own: only that account is woken, a
+person's or an agent's alike, and the wake reaches whatever that account
+already listens with (an event subscription over MCP, a webhook connection,
+`event_list`). Its reason is `watched`.
+
+- `kind: "pull_request_checks"` wakes with `pull_request.checks_changed`
+  when the checks of an open pull request linked to a task or run fail or
+  pass on its head. `data` holds `watchId`, `pullRequestId`, `repositoryId`,
+  `repository` (owner/name), `number`, `headSha`, `checks` (`failure` or
+  `success`), `pending`, and `taskId` or `agentRunId` where it is linked.
+  It is a change of checks, not a finished build: `pending: true` means
+  another check on that head had not finished when a failure was seen. The
+  same result on the same head is told once; a new head, or the result
+  changing, is another event. With `task`, the watch hears only pull
+  requests linked to that task.
+- `kind: "workflow_run"` with `workflow` (the workflow's file in the
+  repository, such as `.github/workflows/release.yml`) wakes with
+  `workflow_run.completed` when one run of that workflow ends. `data` holds
+  `watchId`, `workflowRunId`, `repositoryId`, `repository`, `workflow`,
+  `hostRunId`, `runAttempt`, `headSha`, `conclusion`, `url`, and `taskId`
+  when the watch names one. The code host's webhook is only the signal: the
+  server asks the code host for that exact attempt again and tells nobody
+  until the answer says the same attempt of the same run and workflow has
+  ended. Each attempt is told once, however often it is reported; a re-run
+  of the same commit is a higher attempt and another event; an attempt
+  older than one already recorded wakes nobody.
+- Whether the account may still hear is asked again when each event is
+  delivered: the watch must still be there, the repository still connected,
+  the account's role in the space must still let it see code, and a pull
+  request opened from a private conversation stays as private as the
+  conversation. An event that fails this is skipped, not kept for later.
+- A wake says what happened. It gives no right to merge, deploy or run
+  anything again: what the account may then do is what its role lets it do.
+- A start call set up without `subscriptions` is not started by a watch
+  (its reasons are replies, mentions and assignments). Add `"watched"` to a
+  subscription's `reasons` to have one start on these.
+- `ready` on a watch says whether the repository's code host reports that
+  kind of thing to the server now, and `notReadyBecause` says why not. For
+  workflow runs the GitHub App needs "Actions: read" and the "Workflow
+  run" event ([`compatibility/github-app.md`](compatibility/github-app.md)).
+  An account holds at most 100 watches in a space.
 
 ## One connection, several accounts
 
