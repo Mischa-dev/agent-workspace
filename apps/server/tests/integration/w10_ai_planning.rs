@@ -1273,3 +1273,105 @@ async fn a_plan_stops_when_its_committer_loses_what_its_steps_need() {
     );
     assert_eq!(fixture.tasks_titled("Browser plan one").await, 0);
 }
+
+/// The background sweeps take 200 projects a round, the ones looked at
+/// longest ago first and those never looked at before any. Projects with
+/// no provider chosen are never looked at, so once a server held 200 of
+/// them with tasks they filled every round, and no project that had
+/// detection on got another turn, in any workspace. The sweeps now pick
+/// only projects that have it on.
+#[tokio::test]
+async fn projects_without_a_provider_dont_crowd_out_background_detection() {
+    let Some(fixture) = fixture("detect_crowd").await else {
+        return;
+    };
+    let sweep = async || {
+        crate::support::as_server_job(detect::sweep(&fixture.state))
+            .await
+            .expect("sweep")
+    };
+    let nightly = async || {
+        crate::support::as_server_job(detect::nightly(&fixture.state))
+            .await
+            .expect("nightly")
+    };
+    // One project has detection on and has had both kinds of look.
+    fixture.set_project("ai.provider", json!("fake")).await;
+    fixture.task("Write the importer", "").await;
+    assert_eq!(sweep().await, 1);
+    assert_eq!(nightly().await, 1);
+    fixture.run_jobs().await;
+    let looked = sqlx::query_scalar::<_, bool>(
+        "SELECT last_scan_at IS NOT NULL AND last_nightly_at IS NOT NULL \
+         FROM ai_project_scans WHERE project_id = $1",
+    )
+    .bind(fixture.project_id)
+    .fetch_one(&fixture.pool)
+    .await
+    .expect("scan");
+    assert!(looked);
+    assert_eq!(sweep().await, 0, "nothing changed since");
+
+    // 200 projects with tasks and no provider join it (a session's writes
+    // are limited by the minute, so a few sessions make them).
+    let mut owner = Client::login(&fixture.owner.application, OWNER).await;
+    for number in 0..200_u8 {
+        if number % 25 == 0 {
+            owner = Client::login(&fixture.owner.application, OWNER).await;
+        }
+        let key = format!(
+            "Q{}{}",
+            char::from(b'A' + number / 26),
+            char::from(b'A' + number % 26)
+        );
+        let (status, space) = owner
+            .post(
+                &format!("/api/v2/w/{}/ops/space_create", fixture.organization_id),
+                json!({"key": key, "name": format!("Quiet {number}")}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{space}");
+        let space = space["value"]["id"].as_str().expect("space").to_owned();
+        let (status, task) = owner
+            .post(
+                &format!("/api/v1/projects/{space}/work-items"),
+                json!({"title": "Something to do"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{task}");
+    }
+
+    // A changed task there is still looked at, and so is its night.
+    fixture.task("Run the importer", "").await;
+    sqlx::query(
+        "UPDATE ai_project_scans SET last_nightly_at = now() - interval '21 hours' \
+         WHERE project_id = $1",
+    )
+    .bind(fixture.project_id)
+    .execute(&fixture.pool)
+    .await
+    .expect("a day later");
+    assert_eq!(
+        sweep().await,
+        1,
+        "the project with detection on gets its turn"
+    );
+    assert_eq!(nightly().await, 1);
+    fixture.run_jobs().await;
+
+    // Turned off for the project, it is left alone; on for it again under
+    // a workspace that turned it off, it is looked at.
+    fixture
+        .set_project("ai.background_detection", json!(false))
+        .await;
+    fixture.task("Check the import", "").await;
+    assert_eq!(sweep().await, 0);
+    fixture
+        .set_workspace("ai.background_detection", json!(false))
+        .await;
+    assert_eq!(sweep().await, 0);
+    fixture
+        .set_project("ai.background_detection", json!(true))
+        .await;
+    assert_eq!(sweep().await, 1);
+}
