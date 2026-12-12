@@ -325,8 +325,10 @@ async fn queue_each(
 
 /// Leaves out, in a sweep's own query, the projects [`background_enabled`]
 /// would refuse: `project` is one where no provider is chosen for it or its
-/// workspace, or detection is turned off for it, or for its workspace and
-/// not turned on again for it. A sweep takes 200 projects a round, those
+/// workspace, or the workspace's is cleared for it (a stored null, which
+/// the project's own value being the nearer one makes "none"), or detection
+/// is turned off for it, or for its workspace and not turned on again for
+/// it. A sweep takes 200 projects a round, those
 /// never looked at first, and a project with it off is never looked at: when
 /// the query took them too, 200 of them anywhere on the server filled every
 /// round and no other project got a turn. It never leaves out a project
@@ -336,8 +338,12 @@ const DETECTION_MAY_BE_ON: &str = r#"
         SELECT 1 FROM settings chosen
         WHERE chosen.organization_id = project.organization_id
           AND chosen.key = 'ai.provider' AND chosen.value <> 'null'::jsonb
-          AND (chosen.scope = 'workspace'
-               OR (chosen.scope = 'project' AND chosen.project_id = project.id)))
+          AND ((chosen.scope = 'project' AND chosen.project_id = project.id)
+               OR (chosen.scope = 'workspace' AND NOT EXISTS (
+                      SELECT 1 FROM settings cleared
+                      WHERE cleared.project_id = project.id AND cleared.scope = 'project'
+                        AND cleared.key = 'ai.provider'
+                        AND cleared.value = 'null'::jsonb))))
     AND NOT EXISTS (
         SELECT 1 FROM settings off
         WHERE off.organization_id = project.organization_id

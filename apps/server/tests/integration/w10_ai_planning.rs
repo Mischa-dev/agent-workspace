@@ -1374,4 +1374,30 @@ async fn projects_without_a_provider_dont_crowd_out_background_detection() {
         .set_project("ai.background_detection", json!(true))
         .await;
     assert_eq!(sweep().await, 1);
+    fixture.run_jobs().await;
+
+    // The workspace turns detection on again and chooses a provider, and
+    // each quiet project clears it for itself: they still have none, and
+    // still don't take the round.
+    fixture
+        .set_workspace("ai.background_detection", json!(true))
+        .await;
+    fixture.set_workspace("ai.provider", json!("fake")).await;
+    let cleared = sqlx::query(
+        "INSERT INTO settings (id, organization_id, scope, project_id, key, value) \
+         SELECT gen_random_uuid(), organization_id, 'project', id, 'ai.provider', 'null'::jsonb \
+         FROM projects WHERE organization_id = $1 AND name LIKE 'Quiet %'",
+    )
+    .bind(fixture.organization_id)
+    .execute(&fixture.pool)
+    .await
+    .expect("cleared for each quiet project")
+    .rows_affected();
+    assert_eq!(cleared, 200);
+    fixture.task("Tidy the import", "").await;
+    assert_eq!(
+        sweep().await,
+        1,
+        "a project that cleared the workspace's provider isn't picked"
+    );
 }
