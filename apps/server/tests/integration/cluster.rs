@@ -1431,9 +1431,9 @@ async fn limits_survive_a_restart() {
 // K5.17 pooler-safe database use
 // ---------------------------------------------------------------------------
 
-/// Two instances configured as a transaction-mode pooler needs (no kept
-/// statements, no listener) still sign in, write, read across, hear the
-/// log on a socket, and hand a lease over.
+/// Two instances configured as a transaction-mode pooler needs (no
+/// listener) still sign in, write, read across, hear the log on a socket,
+/// and hand a lease over.
 #[tokio::test]
 async fn the_cluster_works_as_a_pooler_needs() {
     let Some(mut cluster) = cluster_with("k5_17_pooler", 2, &crate::cluster_support::POOLER).await

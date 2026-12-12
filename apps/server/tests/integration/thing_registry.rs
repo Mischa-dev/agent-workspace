@@ -369,6 +369,14 @@ async fn every_kind_keeps_its_row_in_step_and_converts_once() {
         .fetch_one(pool)
         .await
         .expect("count");
+    // Each row as the triggers left it. They write one row at a time, by a
+    // statement written out for its source; the conversion writes a whole
+    // source at once, by a statement it builds. Both must leave the same row.
+    let rows = "SELECT id, to_jsonb(thing) FROM things thing ORDER BY id";
+    let kept_in_step = sqlx::query_as::<_, (Uuid, Value)>(rows)
+        .fetch_all(pool)
+        .await
+        .expect("rows");
     sqlx::query("DELETE FROM things")
         .execute(pool)
         .await
@@ -378,6 +386,17 @@ async fn every_kind_keeps_its_row_in_step_and_converts_once() {
         .await
         .expect("convert");
     assert!(converted > 0);
+    let converted_rows = sqlx::query_as::<_, (Uuid, Value)>(rows)
+        .fetch_all(pool)
+        .await
+        .expect("rows");
+    for (id, row) in &converted_rows {
+        let (_, as_kept) = kept_in_step
+            .iter()
+            .find(|(kept, _)| kept == id)
+            .expect("a converted row was there before");
+        assert_eq!(row, as_kept, "the conversion and the trigger agree on {id}");
+    }
     let orphans = sqlx::query_scalar::<_, i64>(
         "SELECT count(*) FROM things WHERE kind = 'message' AND access_parent_id IS NULL",
     )

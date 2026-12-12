@@ -90,6 +90,61 @@ fn of_type<'a>(page: &'a Value, kind: &str) -> Vec<&'a Value> {
         .collect()
 }
 
+/// A connection that missed a busy stretch isn't handed an empty page for
+/// every 500 events of it: one read goes on to what is for it.
+#[tokio::test]
+async fn a_read_goes_on_past_what_is_for_somebody_else() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("delivery_read_on")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let start = read(&world, rook, None).await["nextCursor"].clone();
+
+    // 1,200 messages in a channel Rook can read and doesn't follow (one
+    // message's event, staged again and again), then a mention of Rook.
+    let busy = channel(&world, "busy").await;
+    let plain = json!({ "version": 1, "nodes": [{ "type": "text", "text": "busy" }] });
+    post(&world, &busy, "busy-1", plain).await;
+    agent_workspace_server::events::catch_up(world.pool())
+        .await
+        .expect("sequence events");
+    let staged = sqlx::query(
+        r#"
+        INSERT INTO event_staging (
+            id, workspace_id, space_id, thing_id, thing_kind, access_thing_id, thing_version,
+            type, class, changes, audience, conversation_id, conversation_restricted,
+            audience_account_id, actor_account_id, payload
+        )
+        SELECT gen_random_uuid(), e.workspace_id, e.space_id, e.thing_id, e.thing_kind,
+               e.access_thing_id, e.thing_version, e.type, e.class, e.changes, e.audience,
+               e.conversation_id, e.conversation_restricted, e.audience_account_id,
+               e.actor_account_id, e.payload
+        FROM events e, generate_series(1, 1200)
+        WHERE e.type = 'message.created' AND e.conversation_id = $1
+        "#,
+    )
+    .bind(Uuid::parse_str(&busy).expect("channel id"))
+    .execute(world.pool())
+    .await
+    .expect("a busy stretch")
+    .rows_affected();
+    assert_eq!(staged, 1200);
+    post(&world, &busy, "busy-2", mention("over to ", rook.actor)).await;
+
+    let heard = read(&world, rook, Some(&start)).await;
+    assert_eq!(
+        of_type(&heard, "message.mentioned").len(),
+        1,
+        "the first read reaches the mention: {heard}"
+    );
+    assert!(of_type(&heard, "message.created").is_empty(), "{heard}");
+}
+
 #[tokio::test]
 async fn events_follow_access_when_read_and_dms_stay_private() {
     let Some(world) = WorldBuilder::default()

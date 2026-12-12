@@ -37,6 +37,12 @@ use crate::{AppState, access::Caller, error::AppError};
 /// How long a long-poll may wait.
 pub const MAX_WAIT: Duration = Duration::from_secs(30);
 
+/// How long one read goes on through a stretch of the log that holds
+/// nothing for the connection before it answers with an empty page and a
+/// cursor. A connection that comes back after a busy week would otherwise
+/// be handed an empty page for every 500 events (`read::SCAN`) it missed.
+const READ_ON: Duration = Duration::from_secs(2);
+
 /// One read for a caller.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -65,7 +71,8 @@ pub async fn poll(
     wait: Duration,
 ) -> Result<Page, AppError> {
     let wait = wait.min(MAX_WAIT);
-    let (delivery, place) = crate::db::scoped_one(&state.pool, async |connection| {
+    let started = tokio::time::Instant::now();
+    let (delivery, mut place) = crate::db::scoped_one(&state.pool, async |connection| {
         let delivery = connections::for_caller(connection, caller, named).await?;
         let kept_from = oldest(connection).await? - 1;
         let place = match cursor.map(str::trim).filter(|cursor| !cursor.is_empty()) {
@@ -143,11 +150,21 @@ pub async fn poll(
         .await?;
         let (batch, lookups, head) = found;
         let now = tokio::time::Instant::now();
+        let found = batch.held.map(|at| cursor::Held {
+            at,
+            paused: batch.paused,
+        });
+        // Nothing for this connection in what was scanned, and more log
+        // behind it: read on from there, as the caller would with the
+        // cursor of an empty page.
+        if batch.delivered.is_empty() && batch.has_more && now - started < READ_ON {
+            place = cursor::Place {
+                after: batch.next,
+                held: place.held.or(found),
+            };
+            continue;
+        }
         if !batch.delivered.is_empty() || batch.has_more || now >= deadline {
-            let found = batch.held.map(|at| cursor::Held {
-                at,
-                paused: batch.paused,
-            });
             // Each event's own cursor keeps what was held before it.
             let held_before =
                 |position: i64| place.held.or(found.filter(|held| held.at < position));

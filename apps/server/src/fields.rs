@@ -2183,6 +2183,46 @@ pub fn push_condition(
                 push_column_condition(builder, &day, "date", category.as_deref(), clause, today);
             }
         }
+        Accessor::Column { expr, sql_type, .. }
+            if matches!(clause.op, FieldOp::CategoryIs | FieldOp::CategoryIsNot)
+                && field
+                    .config
+                    .options
+                    .iter()
+                    .any(|option| option.category.is_some()) =>
+        {
+            // The field knows its statuses, so the clause names them. A
+            // category read off the joined status row tells PostgreSQL
+            // nothing about how many tasks it keeps, and a list of open
+            // tasks read every task of the project, finished ones too;
+            // status IDs it can count, and it starts from the few tasks
+            // in them.
+            let named = written_values(clause);
+            let in_category = clause.op == FieldOp::CategoryIs;
+            let statuses = field
+                .config
+                .options
+                .iter()
+                .filter(|option| {
+                    option
+                        .category
+                        .as_ref()
+                        .is_some_and(|category| named.contains(category))
+                        == in_category
+                })
+                .map(|option| option.id.to_string())
+                .collect::<Vec<_>>();
+            if statuses.is_empty() {
+                builder.push("false");
+                return;
+            }
+            let by_status = FieldClause {
+                field: clause.field,
+                op: FieldOp::Is,
+                values: statuses,
+            };
+            push_column_condition(builder, expr, sql_type, None, &by_status, today);
+        }
         Accessor::Column {
             expr,
             sql_type,
@@ -4757,6 +4797,35 @@ mod tests {
             sql(&status, &started),
             "(status.semantic_category) = ANY($1::text[])"
         );
+        // Once the field lists its statuses, a category names them, so the
+        // filter reads the task's own status column.
+        let option = |category: &str| ChoiceOption {
+            id: Uuid::now_v7(),
+            name: category.to_owned(),
+            color: String::new(),
+            archived: false,
+            category: Some(category.to_owned()),
+        };
+        status.config.options = vec![option("started"), option("completed")];
+        assert_eq!(
+            sql(&status, &started),
+            "(core.status_id) = ANY(CAST($1 AS uuid[]))"
+        );
+        let unfinished = FieldClause {
+            field: status.id,
+            op: FieldOp::CategoryIsNot,
+            values: vec!["completed".to_owned(), "canceled".to_owned()],
+        };
+        assert_eq!(
+            sql(&status, &unfinished),
+            "(core.status_id) = ANY(CAST($1 AS uuid[]))"
+        );
+        let nothing = FieldClause {
+            field: status.id,
+            op: FieldOp::CategoryIs,
+            values: vec!["review".to_owned()],
+        };
+        assert_eq!(sql(&status, &nothing), "false");
         let keys = sort_keys(&status, "record.field_values", "record.project_id");
         assert_eq!(keys[0].expr, "((core.status_id) IS NULL)::integer");
     }

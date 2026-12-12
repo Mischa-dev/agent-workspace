@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION role_allows(role text, role_id uuid, permission text)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT COALESCE((
         SELECT role = ANY(catalogue.default_for)
            AND (role_id IS NULL
@@ -16,4 +18,5 @@ AS $function$
         FROM permission_catalogue catalogue
         WHERE catalogue.key = permission
     ), false)
-$function$;
+    );
+END$function$;

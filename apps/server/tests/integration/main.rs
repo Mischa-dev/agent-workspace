@@ -179,6 +179,7 @@ mod privacy_inside_workspace;
 mod profiles;
 mod proposals;
 mod queries_fit_the_schema;
+mod read_plans;
 mod reply_requests;
 mod review_sweep;
 mod roles_and_access;
