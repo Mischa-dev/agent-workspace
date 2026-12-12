@@ -37,16 +37,40 @@ pub enum Assignments {
     Everywhere,
 }
 
+/// Whether `subscription` hears `kind` (one of the assignment kinds) as an
+/// assignment.
+fn hears_kind(subscription: &Subscription, kind: &str) -> bool {
+    subscription
+        .kinds
+        .iter()
+        .any(|pattern| catalogue::matches(pattern, kind))
+        && subscription
+            .reasons
+            .as_ref()
+            .is_none_or(|reasons| reasons.iter().any(|reason| reason == ASSIGNED))
+}
+
+/// Whether `subscription` hears either way of being given a task.
 fn hears_assignments(subscription: &Subscription) -> bool {
-    ASSIGNMENT_KINDS.iter().any(|kind| {
-        subscription
-            .kinds
-            .iter()
-            .any(|pattern| catalogue::matches(pattern, kind))
-    }) && subscription
-        .reasons
-        .as_ref()
-        .is_none_or(|reasons| reasons.iter().any(|reason| reason == ASSIGNED))
+    ASSIGNMENT_KINDS
+        .iter()
+        .any(|kind| hears_kind(subscription, kind))
+}
+
+/// The switch's own kind of row: both ways of being given a task, by
+/// space, for the assignment reason alone.
+fn the_switchs(subscription: &Subscription) -> bool {
+    let mut kinds = subscription
+        .kinds
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    kinds.sort_unstable();
+    kinds == ASSIGNMENT_KINDS
+        && subscription.space_ids.is_some()
+        && subscription.workspace_ids.is_none()
+        && subscription.conversation_ids.is_none()
+        && subscription.reasons.as_deref() == Some(&[ASSIGNED.to_owned()][..])
 }
 
 fn in_space(subscription: &Subscription, workspace_id: Uuid, space_id: Uuid) -> Option<bool> {
@@ -71,18 +95,26 @@ pub async fn state(
     workspace_id: Uuid,
     space_id: Uuid,
 ) -> Result<Assignments, AppError> {
-    let mut found = Assignments::Off;
-    for subscription in connections::subscriptions(connection, delivery).await? {
-        if !hears_assignments(&subscription) {
-            continue;
+    let subscriptions = connections::subscriptions(connection, delivery).await?;
+    // On only when both ways of being given a task are heard here: a task
+    // handed to the account counts as much as one assigned to it.
+    let mut overall = Assignments::Everywhere;
+    for kind in ASSIGNMENT_KINDS {
+        let mut found = Assignments::Off;
+        for subscription in subscriptions.iter().filter(|row| hears_kind(row, kind)) {
+            match in_space(subscription, workspace_id, space_id) {
+                Some(true) => found = Assignments::Everywhere,
+                Some(false) if found == Assignments::Off => found = Assignments::On,
+                _ => {}
+            }
         }
-        match in_space(&subscription, workspace_id, space_id) {
-            Some(true) => return Ok(Assignments::Everywhere),
-            Some(false) => found = Assignments::On,
-            None => {}
-        }
+        overall = match (overall, found) {
+            (_, Assignments::Off) | (Assignments::Off, _) => Assignments::Off,
+            (Assignments::Everywhere, Assignments::Everywhere) => Assignments::Everywhere,
+            _ => Assignments::On,
+        };
     }
-    Ok(found)
+    Ok(overall)
 }
 
 /// Whether a mention in a space starts `delivery`.
@@ -193,8 +225,19 @@ pub async fn set(
         changed: false,
         was_everywhere: false,
     };
-    if enabled == (now != Assignments::Off) {
+    if enabled && now != Assignments::Off {
         return Ok(Ok(unchanged));
+    }
+    if !enabled {
+        // Off while anything still hears either way of being given a task
+        // here, even one of the two alone.
+        let heard = connections::subscriptions(connection, delivery)
+            .await?
+            .iter()
+            .any(|row| hears_assignments(row) && in_space(row, workspace_id, space_id).is_some());
+        if !heard {
+            return Ok(Ok(unchanged));
+        }
     }
     let mut rows = stored(connection, delivery).await?;
     if enabled {
@@ -209,12 +252,7 @@ pub async fn set(
             )
             .await?;
         }
-        if let Some(row) = rows.iter_mut().find(|row| {
-            only_assignments(row)
-                && hears_assignments(row)
-                && row.workspace_ids.is_none()
-                && row.conversation_ids.is_none()
-        }) {
+        if let Some(row) = rows.iter_mut().find(|row| the_switchs(row)) {
             let spaces = row.space_ids.get_or_insert_default();
             if spaces.len() >= 100 {
                 return Ok(Err(Refused::Full));
@@ -288,7 +326,44 @@ pub async fn set(
             continue;
         }
         // A wider subscription (such as the default a start call was first
-        // saved with) keeps everything else it hears.
+        // saved with) keeps everything else it hears. One that names other
+        // spaces too keeps hearing assignments there: this space is split
+        // off into a copy of it without them.
+        if let Some(spaces) = row.space_ids.as_ref().filter(|spaces| spaces.len() > 1) {
+            let others = spaces
+                .iter()
+                .copied()
+                .filter(|space| *space != space_id)
+                .collect::<Vec<_>>();
+            sqlx::query(
+                "UPDATE event_subscriptions SET space_ids = $2, updated_at = now() WHERE id = $1",
+            )
+            .bind(row.id)
+            .bind(&others)
+            .execute(&mut *connection)
+            .await?;
+            let reasons = row
+                .reasons
+                .iter()
+                .flatten()
+                .filter(|reason| reason.as_str() != ASSIGNED)
+                .cloned()
+                .collect::<Vec<_>>();
+            if !reasons.is_empty() {
+                insert(
+                    connection,
+                    delivery,
+                    &Subscription {
+                        space_ids: Some(vec![space_id]),
+                        reasons: Some(reasons),
+                        ..row.clone()
+                    },
+                    setter,
+                )
+                .await?;
+            }
+            continue;
+        }
         was_everywhere |= row.space_ids.is_none();
         let left = row
             .reasons
@@ -383,6 +458,8 @@ impl Operation for StartCallAssignmentsSet {
         let space_id = input.space.id();
         let workspace_id = call.ctx.workspace_id;
         let setter = call.account_id();
+        let through_app = call.ctx.caller.limits.is_some();
+        let via_grant = call.ctx.caller.via_grant_id;
         let delivery = managed_connection(call, input.connection_id.id()).await?;
         not_an_apps_subscription(&delivery)?;
         if !delivery.is_call() || delivery.webhook_url.is_none() {
@@ -431,11 +508,18 @@ impl Operation for StartCallAssignmentsSet {
                 }
             };
         if switched.changed {
+            // An app acting for a person: what it turned on is pushed to
+            // within its limit from now on, as connection_update does.
             sqlx::query(
-                "UPDATE agent_connections SET version = version + 1, updated_at = now() \
+                "UPDATE agent_connections SET version = version + 1, updated_at = now(), \
+                     made_through_app = made_through_app OR $2, \
+                     via_grant_id = CASE WHEN $2 THEN COALESCE($3, via_grant_id) \
+                                         ELSE via_grant_id END \
                  WHERE id = $1",
             )
             .bind(delivery.id)
+            .bind(through_app)
+            .bind(via_grant)
             .execute(&mut **tx)
             .await
             .map_err(AppError::from)?;

@@ -93,10 +93,7 @@ fn task_error(op: &'static str, error: crate::error::AppError) -> OpError {
 
 /// A claim that named a wake and was refused: noted on the wake's receipt,
 /// and answered as a conflict with the reason's code.
-async fn wake_refused(pool: &sqlx::PgPool, refusal: wakes::Refusal) -> OpError {
-    if let Some(receipt) = refusal.receipt {
-        wakes::note_refusal(pool, receipt, refusal.code).await;
-    }
+fn wake_refused(refusal: wakes::Refusal) -> OpError {
     OpError::Conflict {
         reason: ConflictReason::State { code: refusal.code },
         message: refusal.message.into(),
@@ -184,7 +181,6 @@ impl Operation for TaskClaim {
         let space = space_of(call)?;
         let actor = call.ctx.caller.account_id;
         let via = call.ctx.caller.via_grant_id;
-        let pool = call.state.pool.clone();
         let tx = call.tx().await?;
         crate::domain::set_via_grant(tx, via)
             .await
@@ -204,7 +200,7 @@ impl Operation for TaskClaim {
                 .map_err(|error| task_error("task_claim", error))?
             {
                 Ok(receipt) => Some(receipt),
-                Err(refusal) => return Err(wake_refused(&pool, refusal).await),
+                Err(refusal) => return Err(wake_refused(refusal)),
             },
         };
         let claimed = claims::claim(tx, space, task_id, actor, note.as_deref(), minutes)
@@ -213,37 +209,24 @@ impl Operation for TaskClaim {
         match (&claimed, receipt) {
             // The wake starts the work once: an account that already holds
             // the task was started by something else.
-            (Claimed::Held { renewed: true, .. }, Some(receipt)) => {
-                return Err(wake_refused(
-                    &pool,
-                    wakes::Refusal {
-                        code: "already_yours",
-                        message: "You already hold this task, so that wake starts nothing new. \
+            (Claimed::Held { renewed: true, .. }, Some(_)) => {
+                return Err(wake_refused(wakes::Refusal {
+                    code: "already_yours",
+                    message: "You already hold this task, so that wake starts nothing new. \
                                   Carry on, or renew the claim without the wake.",
-                        receipt: Some(receipt),
-                    },
-                )
-                .await);
+                }));
             }
             (Claimed::Held { renewed: false, .. }, Some(receipt)) => {
                 let taken = wakes::take(tx, receipt)
                     .await
                     .map_err(|error| task_error("task_claim", error))?;
                 if !taken {
-                    return Err(wake_refused(
-                        &pool,
-                        wakes::Refusal {
-                            code: "wake_claimed",
-                            message: "That wake was just claimed by another call. Don't start \
+                    return Err(wake_refused(wakes::Refusal {
+                        code: "wake_claimed",
+                        message: "That wake was just claimed by another call. Don't start \
                                       the work again.",
-                            receipt: None,
-                        },
-                    )
-                    .await);
+                    }));
                 }
-            }
-            (Claimed::HeldByOther(_), Some(receipt)) => {
-                wakes::note_refusal(&pool, receipt, "claimed").await;
             }
             _ => {}
         }
@@ -336,8 +319,8 @@ impl Operation for TaskWakeList {
     const DESCRIPTION: &'static str = "For each time this task was assigned or handed to \
         someone: whether the wake was delivered (accepted means the receiver took the call, \
         not that work started), whether the task was claimed for that wake (claimed, \
-        unverified when the account worked on it without naming the wake, refused with the \
-        reason), and what was left on the task (a result, a blocker, a handoff, or a claim \
+        unverified when the account worked on it without naming the wake, or none; a refused \
+        claim changes nothing), and what was left on the task (a result, a blocker, a handoff, or a claim \
         that ran out). One entry per wake: a retry or a replay changes it, never adds one.";
 
     type Input = TaskWakeListInput;

@@ -17,7 +17,7 @@
 use chrono::{DateTime, Utc};
 use rmcp::schemars::{self, JsonSchema};
 use serde::Serialize;
-use sqlx::{FromRow, PgConnection, PgPool};
+use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
 use crate::error::AppError;
@@ -105,8 +105,6 @@ pub async fn open(
 pub struct Refusal {
     pub code: &'static str,
     pub message: &'static str,
-    /// The receipt to note the refusal on, when the wake is the caller's.
-    pub receipt: Option<Uuid>,
 }
 
 #[derive(Debug, FromRow)]
@@ -158,39 +156,28 @@ pub async fn standing(
     .bind(account)
     .fetch_optional(&mut *connection)
     .await?;
-    let refuse = |receipt: Option<Uuid>, code: &'static str, message: &'static str| {
-        Ok(Err(Refusal {
-            code,
-            message,
-            receipt,
-        }))
-    };
+    let refuse = |code: &'static str, message: &'static str| Ok(Err(Refusal { code, message }));
     let Some(wake) = found else {
         return refuse(
-            None,
             "wake_unknown",
             "That isn't a wake that gave you a task. Claim without it if the task is yours to \
              take.",
         );
     };
-    let noted = Some(wake.id);
     if wake.task_id != task_id {
         return refuse(
-            noted,
             "wake_other_task",
             "That wake is for another task. Claim the task it names.",
         );
     }
     if wake.space_id != space_id || wake.task_space != Some(space_id) {
         return refuse(
-            noted,
             "wake_moved",
             "The task has moved to another space since that wake. Don't start on it from here.",
         );
     }
     if wake.claimed {
         return refuse(
-            noted,
             "wake_claimed",
             "That wake was already claimed once. Don't start the work again: read the task \
              for where it stands.",
@@ -198,24 +185,21 @@ pub async fn standing(
     }
     if wake.superseded {
         return refuse(
-            noted,
             "wake_superseded",
             "You were told about this task again since that wake. Use the newer one.",
         );
     }
     if wake.archived {
-        return refuse(noted, "task_archived", "That task is archived.");
+        return refuse("task_archived", "That task is archived.");
     }
     if matches!(wake.status.as_deref(), Some("completed" | "canceled")) {
         return refuse(
-            noted,
             "task_finished",
             "That task is already finished or cancelled.",
         );
     }
     if wake.blocked {
         return refuse(
-            noted,
             "task_blocked",
             "That task is marked blocked. It waits for whoever can clear the blocker.",
         );
@@ -229,7 +213,6 @@ pub async fn standing(
     };
     if !still_theirs {
         return refuse(
-            noted,
             "wake_reassigned",
             "The task was given to someone else since that wake. It is no longer yours to \
              start.",
@@ -242,8 +225,7 @@ pub async fn standing(
 /// claim took it first.
 pub async fn take(connection: &mut PgConnection, receipt: Uuid) -> Result<bool, AppError> {
     Ok(sqlx::query(
-        "UPDATE wake_receipts SET claimed_at = now(), refused_code = NULL, refused_at = NULL \
-         WHERE id = $1 AND claimed_at IS NULL",
+        "UPDATE wake_receipts SET claimed_at = now() WHERE id = $1 AND claimed_at IS NULL",
     )
     .bind(receipt)
     .execute(&mut *connection)
@@ -252,30 +234,9 @@ pub async fn take(connection: &mut PgConnection, receipt: Uuid) -> Result<bool, 
         == 1)
 }
 
-/// Notes on the receipt that a claim naming it was refused. The claim's
-/// own transaction is rolled back with the refusal, so this is written on
-/// its own; it changes one row nothing else in that transaction holds.
-/// Best effort: the refusal already answered the caller.
-pub async fn note_refusal(pool: &PgPool, receipt: Uuid, code: &'static str) {
-    let noted = crate::db::scoped_one(pool, async |connection| {
-        sqlx::query(
-            "UPDATE wake_receipts SET refused_code = $2, refused_at = now() \
-             WHERE id = $1 AND claimed_at IS NULL",
-        )
-        .bind(receipt)
-        .bind(code)
-        .execute(connection)
-        .await
-        .map(|_| ())
-    })
-    .await;
-    if let Err(error) = noted {
-        tracing::warn!(error = %error, "wake receipt: refusal not noted");
-    }
-}
-
-/// Stamps what `account` left on the task onto its latest receipt there.
-/// A result or a blocker is the latest word; letting the task go is noted
+/// Stamps what `account` left on the task onto the receipt of the wake its
+/// work came from: the latest one a claim took, else the latest one. A
+/// result or a blocker is the latest word; letting the task go is noted
 /// only when nothing else was.
 pub async fn outcome(
     connection: &mut PgConnection,
@@ -288,7 +249,8 @@ pub async fn outcome(
         "UPDATE wake_receipts SET outcome = $3, outcome_at = now() \
          WHERE id = (SELECT latest.id FROM wake_receipts latest \
                      WHERE latest.task_id = $1 AND latest.account_id = $2 \
-                     ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1) \
+                     ORDER BY latest.claimed_at IS NOT NULL DESC, latest.created_at DESC, \
+                              latest.id DESC LIMIT 1) \
            AND (outcome IS NULL OR NOT $4)",
     )
     .bind(task_id)
@@ -356,15 +318,12 @@ pub struct WakeDelivery {
 pub struct WakeClaim {
     /// claimed (a claim named this wake, once), unverified (the account
     /// worked on the task after the wake, but no claim named it, so the
-    /// server can't say this wake started that work), refused (a claim
-    /// named it and was refused) or none.
+    /// server can't say this wake started that work) or none. A claim
+    /// that named the wake and was refused changed nothing, so it shows
+    /// nothing here: the refusal answered the caller.
     pub state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
-    /// For refused: why, as the claim was answered (wake_claimed,
-    /// wake_reassigned, claimed and so on).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub refused_because: Option<String>,
 }
 
 /// What the account left on the task.
@@ -412,8 +371,6 @@ struct WakeRow {
     delivery_status: Option<i32>,
     delivery_at: Option<DateTime<Utc>>,
     claimed_at: Option<DateTime<Utc>>,
-    refused_code: Option<String>,
-    refused_at: Option<DateTime<Utc>>,
     outcome: Option<String>,
     outcome_at: Option<DateTime<Utc>>,
     /// The account holds the task now, by a claim made after the wake.
@@ -427,25 +384,16 @@ impl From<WakeRow> for WakeView {
             WakeClaim {
                 state: "claimed",
                 at: Some(time(at)),
-                refused_because: None,
             }
         } else if row.holds_since.is_some() || row.outcome.is_some() {
             WakeClaim {
                 state: "unverified",
                 at: row.holds_since.map(time),
-                refused_because: None,
-            }
-        } else if let (Some(code), Some(at)) = (row.refused_code, row.refused_at) {
-            WakeClaim {
-                state: "refused",
-                at: Some(time(at)),
-                refused_because: Some(code),
             }
         } else {
             WakeClaim {
                 state: "none",
                 at: None,
-                refused_because: None,
             }
         };
         let outcome = match (row.outcome, row.outcome_at) {
@@ -498,7 +446,7 @@ pub async fn list(connection: &mut PgConnection, task_id: Uuid) -> Result<Vec<Wa
                 receipt.asked_by_account_id, asker.display_name AS asked_by_name, \
                 receipt.created_at, receipt.delivery_expected, receipt.delivery_state, \
                 receipt.delivery_attempts, receipt.delivery_status, receipt.delivery_at, \
-                receipt.claimed_at, receipt.refused_code, receipt.refused_at, \
+                receipt.claimed_at, \
                 receipt.outcome, receipt.outcome_at, \
                 held.claimed_at AS holds_since \
          FROM wake_receipts receipt \

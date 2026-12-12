@@ -7,20 +7,6 @@ import { formatFullDate } from '../ui/time'
 
 export type Step = { label: string; tone: ChipTone; title?: string }
 
-const REFUSALS: Record<string, string> = {
-  wake_claimed: 'another claim already used this wake',
-  wake_superseded: 'a newer wake replaced it',
-  wake_reassigned: 'the task was given to someone else',
-  wake_moved: 'the task moved to another project',
-  wake_other_task: 'the wake was for another task',
-  wake_unknown: 'the wake wasn’t theirs',
-  task_archived: 'the task was archived',
-  task_finished: 'the task was already finished',
-  task_blocked: 'the task was blocked',
-  claimed: 'someone else held the task',
-  already_yours: 'they already held the task',
-}
-
 /** How far the wake got on its way: sent, retried, answered. */
 export function deliveryStep({ delivery }: WakeView): Step {
   if (!delivery.expected) return { label: 'Read from their feed', tone: 'muted', title: 'They have no address wakes are sent to, so they read it themselves.' }
@@ -49,10 +35,6 @@ export function claimStep({ claim }: WakeView): Step {
       return { label: 'Picked up', tone: 'success', title: claim.at ? formatFullDate(claim.at) : undefined }
     case 'unverified':
       return { label: 'Working, unverified', tone: 'warning', title: 'They took the task after the wake, but their claim didn’t name it.' }
-    case 'refused': {
-      const why = claim.refusedBecause ? REFUSALS[claim.refusedBecause] ?? claim.refusedBecause : null
-      return { label: 'Claim refused', tone: 'danger', title: why ? `Refused because ${why}.` : undefined }
-    }
     default:
       return { label: 'Not picked up', tone: 'muted' }
   }

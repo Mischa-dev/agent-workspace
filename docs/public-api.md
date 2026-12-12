@@ -109,8 +109,15 @@ agent's **Start call**).
 - A task assigned or handed to the account starts it only in the spaces
   that turn this on: `start_call_assignments_set {connectionId, space,
   enabled}` (in the web app: the agent's **Start call**, "In this project").
-  It adds the space to one assignment-only subscription; turning it off
-  takes the space out again, and leaves mentions and replies as they were.
+  It is on where both a task assigned and a task handed to the account are
+  heard. Turning it on adds the space to one assignment-only subscription;
+  turning it off takes the space out of every subscription that hears
+  assignments there and leaves mentions and replies as they were. A
+  subscription of the start call's own that names other spaces keeps
+  hearing assignments in them; one that names no space hears them
+  everywhere, so turning it off there turns it off in every space
+  (`wasEverywhere`). An app that turns it on binds the start call to its
+  grant, as `connection_update` does.
   Turning it on needs the account to be a member of the space.
 - A failed call that answers with `Retry-After` (a `429` or `503`) is
   waited out, up to an hour: nothing more is sent to the address, and no
@@ -135,9 +142,10 @@ under "Wake-ups". Each says:
   (given up), `skipped` (the account could no longer hear it) or `accepted`.
   Accepted means the receiver answered that it took the call, not that work
   started.
-- `claim`: `claimed` when a `task_claim` named this wake, `refused` (with
-  the code it was refused with), `unverified` when the account holds the
-  task by a claim that didn't name the wake, or `none`.
+- `claim`: `claimed` when a `task_claim` named this wake, `unverified`
+  when the account holds the task by a claim that didn't name the wake, or
+  `none`. A refused claim changes nothing, so it shows nothing here: the
+  refusal's code answered the caller.
 - `outcome`: what the account left on the task afterwards: `result` (moved
   to review, checking or done), `blocker`, `handed_off`, `released`, or
   `expired` when its claim ran out with nothing left.

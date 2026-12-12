@@ -5,7 +5,7 @@ import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { opQuery, useOp } from '../api/ops'
 import type { SetupRepository } from '../api/generated/operations'
-import { Banner, Button, StatusChip, Switch, TextField, describeError, formatFullDate } from '../ui'
+import { Banner, Button, ConfirmDialog, StatusChip, Switch, TextField, describeError, formatFullDate } from '../ui'
 
 const ACCESS: Record<string, string> = { verified: 'works', refused: 'refused', not_tested: 'not tested' }
 
@@ -35,6 +35,7 @@ export function AgentProjectSetup({
   const workspaceId = useWorkspaceId() ?? undefined
   const setup = useQuery({ ...opQuery('agent_setup_get', { account: accountId, space: projectId }, { workspaceId }), retry: false })
   const [editing, setEditing] = useState(false)
+  const [stoppingEverywhere, setStoppingEverywhere] = useState(false)
   const invalidates = ['agent_setup_get' as const, 'connection_list' as const]
   const assignments = useOp('start_call_assignments_set', { workspaceId, invalidates })
   const headingId = `agent-setup-heading-${accountId}`
@@ -42,6 +43,14 @@ export function AgentProjectSetup({
   if (!setup.data) return null
   const view = setup.data
   const assigned = view.wakes.assignments
+  const switchTo = (enabled: boolean) =>
+    assignments.mutate(
+      { connectionId, space: projectId, enabled },
+      {
+        onSuccess: () => setStoppingEverywhere(false),
+        onError: (reason) => toastError(enabled ? 'Assigned tasks weren’t turned on' : 'Assigned tasks weren’t turned off', reason),
+      },
+    )
 
   return (
     <section aria-labelledby={headingId} className="aw-webhook">
@@ -64,20 +73,30 @@ export function AgentProjectSetup({
         checked={assigned}
         description={
           view.wakes.assignmentsEverywhere
-            ? `${name} is started for tasks assigned in any project it is in. Turning this off stops it for this project only.`
+            ? `${name} is started for tasks assigned in any project it is in, by a setting that names no project.`
             : assigned
               ? `A task assigned to ${name} in this project starts it, once per assignment.`
               : `Off by default: mentions and replies still start ${name}. This changes tasks in this project only.`
         }
         disabled={assignments.isPending || (!view.member && !assigned)}
         label="Start it when it’s assigned a task here"
-        onChange={(enabled) =>
-          assignments.mutate(
-            { connectionId, space: projectId, enabled },
-            { onError: (reason) => toastError(enabled ? 'Assigned tasks weren’t turned on' : 'Assigned tasks weren’t turned off', reason) },
-          )
-        }
+        onChange={(enabled) => {
+          // That setting can't leave one project out: turning it off here turns it off everywhere.
+          if (!enabled && view.wakes.assignmentsEverywhere) setStoppingEverywhere(true)
+          else switchTo(enabled)
+        }}
       />
+      <ConfirmDialog
+        busy={assignments.isPending}
+        confirmLabel="Turn off everywhere"
+        onClose={() => setStoppingEverywhere(false)}
+        onConfirm={() => switchTo(false)}
+        open={stoppingEverywhere}
+        title={`Stop assigned tasks starting ${name} in every project?`}
+      >
+        Its start call hears assigned tasks by a setting that names no project, so this turns them off in every project it is
+        in. Turn them back on project by project afterwards. Mentions and replies still start it.
+      </ConfirmDialog>
       <div>
         <p className="aw-row__meta">Repositories for this project’s work</p>
         {view.repositories.length ? (

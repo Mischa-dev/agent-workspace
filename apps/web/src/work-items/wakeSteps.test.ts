@@ -23,15 +23,12 @@ describe('wake steps', () => {
     expect(outcomeStep(wake())).toBeNull()
   })
 
-  it('says why a delivery or a claim fell through', () => {
+  it('says why a delivery fell through, and a claim that skipped the wake', () => {
     expect(deliveryStep(wake({ delivery: { expected: true, state: 'failed', attempts: 3, status: 503 } }))).toMatchObject({
       label: 'Not delivered',
       title: 'Gave up after 3 tries, last answered 503',
     })
     expect(deliveryStep(wake({ delivery: { expected: false, state: 'none', attempts: 0 } })).label).toBe('Read from their feed')
-    expect(claimStep(wake({ claim: { state: 'refused', refusedBecause: 'wake_claimed' } })).title).toBe(
-      'Refused because another claim already used this wake.',
-    )
     expect(claimStep(wake({ claim: { state: 'unverified' } })).tone).toBe('warning')
   })
 

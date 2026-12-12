@@ -403,11 +403,8 @@ async fn a_wake_that_no_longer_stands_claims_nothing() {
         .iter()
         .find(|wake| wake["account"]["id"] == rook.actor.to_string())
         .expect("rook's wake");
-    assert_eq!(rooks["claim"]["state"], "refused", "{shown:?}");
-    assert_eq!(
-        rooks["claim"]["refusedBecause"], "wake_reassigned",
-        "{shown:?}"
-    );
+    // A refused claim changed nothing, so the wake shows unclaimed.
+    assert_eq!(rooks["claim"]["state"], "none", "{shown:?}");
     let pawns = wake_of(&world, &moved, pawn.actor).await;
     let taken = as_agent(
         &world,
@@ -452,8 +449,7 @@ async fn a_wake_that_no_longer_stands_claims_nothing() {
     assert_eq!(theirs["outcome"], "ok", "{theirs}");
     assert_eq!(refused(&world, rook, &held, &wake).await, "claimed");
     let shown = wakes(&world, &held).await;
-    assert_eq!(shown[0]["claim"]["state"], "refused", "{shown:?}");
-    assert_eq!(shown[0]["claim"]["refusedBecause"], "claimed", "{shown:?}");
+    assert_eq!(shown[0]["claim"]["state"], "none", "{shown:?}");
 
     // Blocked, then finished.
     let stuck = assign(&world, "WORK", rook.actor, "Blocked").await;
@@ -810,5 +806,79 @@ async fn a_failed_delivery_and_a_lapsed_claim_show_on_the_task() {
     .await;
     assert_eq!(taken["outcome"], "ok", "{taken}");
     assert_eq!(wakes(&world, &task).await[0]["claim"]["state"], "claimed");
+    world.finish().await;
+}
+
+/// AWD-283: the switch is about this space, and about both ways of being
+/// given a task. A subscription of the start call's own that names several
+/// spaces keeps hearing assignments in the others when one is switched
+/// off; a row that hears assignments but not handovers doesn't count as
+/// on, and turning it on makes a handover start the call too.
+#[tokio::test]
+async fn the_switch_keeps_other_spaces_and_counts_handovers() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("MORE")
+        .agent("rook", "member")
+        .agent("pawn", "member")
+        .build("assignment_wakes_switch_edges")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let pawn = &world.agents["pawn"];
+    let (origin, received) = receiver(StatusCode::OK, None).await;
+    let connection = id_of(&start_call_for(&world, rook.actor).await);
+    let state = pointed(&world, &[(connection, &origin)]).await;
+    // Its own subscription: mentions and assignments, in both spaces.
+    let (status, saved) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [{
+                "kinds": ["task.assigned", "message.mentioned"],
+                "reasons": ["assigned", "mentioned"],
+                "spaceIds": [world.project("WORK"), world.project("MORE")],
+            }],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+
+    // It hears assignments but not handovers: not on.
+    let (_, setup) = owner_op(
+        &world,
+        "agent_setup_get",
+        json!({ "account": rook.actor, "space": world.project("WORK") }),
+    )
+    .await;
+    assert_eq!(setup["value"]["wakes"]["assignments"], false, "{setup}");
+
+    // Off in WORK: MORE keeps hearing assignments.
+    let (status, off) = assignments(&world, connection, "WORK", false).await;
+    assert_eq!(status, StatusCode::OK, "{off}");
+    assert_eq!(off["value"]["wasEverywhere"], false, "{off}");
+    let here = assign(&world, "WORK", rook.actor, "Switched off here").await;
+    let there = assign(&world, "MORE", rook.actor, "Still on there").await;
+    push(&state, &world, connection).await;
+    let events = told(&received);
+    let given = of_type(&events, "task.assigned");
+    assert_eq!(given.len(), 1, "{events:?}");
+    assert_eq!(given[0]["data"]["thing"]["id"], there, "{events:?}");
+    assert_ne!(given[0]["data"]["thing"]["id"], here);
+
+    // On in MORE: now a handover there starts it too.
+    let (status, on) = assignments(&world, connection, "MORE", true).await;
+    assert_eq!(status, StatusCode::OK, "{on}");
+    assert_eq!(on["value"]["enabled"], true, "{on}");
+    let handed = assign(&world, "MORE", pawn.actor, "Handed to Rook").await;
+    change(&world, &handed, json!({ "delegate": rook.actor })).await;
+    push(&state, &world, connection).await;
+    let events = told(&received);
+    let handovers = of_type(&events, "task.delegated");
+    assert_eq!(handovers.len(), 1, "{events:?}");
+    assert_eq!(handovers[0]["data"]["thing"]["id"], handed, "{events:?}");
     world.finish().await;
 }

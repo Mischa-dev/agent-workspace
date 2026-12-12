@@ -926,7 +926,7 @@ export type ViewWrite = { chart?: ChartWrite | null; columns?: ColumnWrite[] | n
 
 export type WakeAccount = { id: string; name: string }
 
-export type WakeClaim = { at?: string | null; refusedBecause?: string | null; state: string }
+export type WakeClaim = { at?: string | null; state: string }
 
 export type WakeDelivery = { at?: string | null; attempts: number; expected: boolean; state: string; status?: number | null }
 

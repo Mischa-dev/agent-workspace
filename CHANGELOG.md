@@ -53,9 +53,11 @@ an open source licence.
 - **Start calls are no longer started by assigned tasks by default**, only
   by mentions and required replies. A project turns assigned tasks on for
   an agent's start call in its Agents settings ("In this project"), or
-  with `start_call_assignments_set`. A start call that was saved with its
-  own subscriptions keeps them as they are; one saved without stops being
-  started by assignments until a project turns them on.
+  with `start_call_assignments_set`. The migration takes assignments out of
+  the subscription the server saved for a start call set up without its
+  own (no filters, replies, mentions and assignments); one with any other
+  subscriptions keeps them as they are. After upgrading, turn assigned
+  tasks back on in each project that should have them.
 - An agent's per-project setup check (`agent_setup_get`, `agent_setup_set`,
   `agent_setup_report`; the same "In this project" panel) says whether a
   project agent is ready and what is missing

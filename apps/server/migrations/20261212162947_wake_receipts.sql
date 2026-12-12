@@ -40,16 +40,12 @@ CREATE TABLE wake_receipts (
     delivery_at TIMESTAMPTZ,
     -- Set once, by the one claim that named this wake.
     claimed_at TIMESTAMPTZ,
-    -- The last claim that named this wake and was refused, and why.
-    refused_code TEXT CHECK (refused_code IS NULL OR refused_code ~ '^[a-z_]{1,40}$'),
-    refused_at TIMESTAMPTZ,
     -- result: the account moved the task on for review or finished it.
     -- blocker: it marked the task blocked. handed_off: it let the task go
     -- with a note. released: it let the task go without one.
     outcome TEXT CHECK (outcome IN ('result', 'blocker', 'handed_off', 'released')),
     outcome_at TIMESTAMPTZ,
     UNIQUE (event_id, account_id),
-    CHECK ((refused_code IS NULL) = (refused_at IS NULL)),
     CHECK ((outcome IS NULL) = (outcome_at IS NULL))
 );
 CREATE INDEX wake_receipts_task ON wake_receipts (task_id, created_at DESC, id DESC);
@@ -118,3 +114,21 @@ CREATE UNIQUE INDEX agent_setup_repositories_one
     ON agent_setup_repositories (space_id, account_id, lower(repository));
 CREATE INDEX agent_setup_repositories_workspace ON agent_setup_repositories (workspace_id);
 SELECT tenancy_protect('agent_setup_repositories', 'workspace_id');
+
+-- 4. Start calls are no longer started by assigned tasks unless a space
+-- turns that on. The rows the server wrote for a start call saved without
+-- its own subscriptions (every kind, no filters, addressed, reasons reply,
+-- mention and assignment) lose the assignment reason, as the new default
+-- has. A row someone wrote by hand with exactly those settings can't be
+-- told apart from one the server wrote, and is changed the same way.
+UPDATE event_subscriptions subscription
+SET reasons = ARRAY['reply_required', 'mentioned']::TEXT[]
+FROM agent_connections connection
+WHERE connection.id = subscription.connection_id
+  AND connection.push_shape = 'call'
+  AND subscription.reasons = ARRAY['reply_required', 'mentioned', 'assigned']::TEXT[]
+  AND subscription.kinds = ARRAY['*']::TEXT[]
+  AND subscription.workspace_ids IS NULL
+  AND subscription.space_ids IS NULL
+  AND subscription.conversation_ids IS NULL
+  AND subscription.min_reason = 'addressed';

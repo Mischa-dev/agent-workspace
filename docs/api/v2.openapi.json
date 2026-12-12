@@ -19064,15 +19064,8 @@
               "null"
             ]
           },
-          "refusedBecause": {
-            "description": "For refused: why, as the claim was answered (wake_claimed,\nwake_reassigned, claimed and so on).",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "state": {
-            "description": "claimed (a claim named this wake, once), unverified (the account\nworked on the task after the wake, but no claim named it, so the\nserver can't say this wake started that work), refused (a claim\nnamed it and was refused) or none.",
+            "description": "claimed (a claim named this wake, once), unverified (the account\nworked on the task after the wake, but no claim named it, so the\nserver can't say this wake started that work) or none. A claim\nthat named the wake and was refused changed nothing, so it shows\nnothing here: the refusal answered the caller.",
             "type": "string"
           }
         },
@@ -197288,7 +197281,7 @@
     },
     "/api/v2/w/{workspace}/ops/task_wake_list": {
       "post": {
-        "description": "For each time this task was assigned or handed to someone: whether the wake was delivered (accepted means the receiver took the call, not that work started), whether the task was claimed for that wake (claimed, unverified when the account worked on it without naming the wake, refused with the reason), and what was left on the task (a result, a blocker, a handoff, or a claim that ran out). One entry per wake: a retry or a replay changes it, never adds one. Needs \"See tasks\" where it acts.",
+        "description": "For each time this task was assigned or handed to someone: whether the wake was delivered (accepted means the receiver took the call, not that work started), whether the task was claimed for that wake (claimed, unverified when the account worked on it without naming the wake, or none; a refused claim changes nothing), and what was left on the task (a result, a blocker, a handoff, or a claim that ran out). One entry per wake: a retry or a replay changes it, never adds one. Needs \"See tasks\" where it acts.",
         "operationId": "task_wake_list",
         "parameters": [
           {
