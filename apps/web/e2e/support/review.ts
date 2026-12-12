@@ -19,8 +19,8 @@ export async function look(page: Page, name: string) {
   }
 }
 
-/** Each walk starts from its own space, so earlier edits, roles and board moves can't affect it. */
-export async function freshSpace(page: Page, name: string) {
+/** The signed-in reader can seed the workspace's own pages or a separate space. */
+export async function reviewWriter(page: Page) {
   const tag = randomUUID().slice(0, 6)
   const { request, headers } = await writer(page.context(), page)
   const workspace = await workspaceId(request)
@@ -30,8 +30,14 @@ export async function freshSpace(page: Page, name: string) {
     if (answer.outcome !== 'ok') throw new Error(`${name}: ${answer.message}`)
     return answer.value
   }
-  const space = await op('space_create', { name: `${name} ${tag}`, key: `QA${tag.toUpperCase()}` })
-  return { headers, op, projectId: space.id, tag, workspace }
+  return { headers, op, tag, workspace }
+}
+
+/** Each walk starts from its own space, so earlier edits, roles and board moves can't affect it. */
+export async function freshSpace(page: Page, name: string) {
+  const reader = await reviewWriter(page)
+  const space = await reader.op('space_create', { name: `${name} ${reader.tag}`, key: `QA${reader.tag.toUpperCase()}` })
+  return { ...reader, projectId: space.id }
 }
 
 export const evidence = 'The second pass wrote zero extra rows. All 42 invoices match the ledger.'

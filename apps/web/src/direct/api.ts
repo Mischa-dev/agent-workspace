@@ -6,6 +6,7 @@ import { queryKeys } from '../api/queryKeys'
 import { useWorkspaceId } from '../app/workspace'
 import { normalizeConversationActor } from '../conversations/sidebarApi'
 import type { ConversationActor } from '../conversations/types'
+import { useWorkspaceExperience } from '../experience/layout'
 
 export type DirectConversation = {
   id: string
@@ -156,9 +157,15 @@ export async function removeGroupMember(conversationId: string, actorId: string)
 
 export function useDirectOverview() {
   const workspaceId = useWorkspaceId()
+  // The rail and command menu also mount outside Messages. Wait for this
+  // workspace's switches and keep a cached list out of those surfaces when off.
+  const experience = useWorkspaceExperience(workspaceId)
+  const enabled = experience.modules !== 'loading' && experience.moduleOn('messages')
   return useQuery({
     queryKey: queryKeys.directIn(workspaceId),
     queryFn: () => getDirectOverview(workspaceId),
+    enabled,
+    select: (overview) => enabled ? overview : undefined,
     staleTime: 15_000,
     retry: false,
   })
