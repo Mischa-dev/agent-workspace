@@ -1519,8 +1519,7 @@ pub async fn round(state: &AppState) {
         });
     }
     // Casual rooms in every workspace whose timer is due (AWD-269).
-    if let Err(error) =
-        crate::tenancy::system("replies.sweep", Box::pin(room::sweep_here(&state.pool))).await
+    if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(room::sweep_here(&state.pool))).await
     {
         tracing::warn!(category = error.log_category(), "room sweep failed");
     }

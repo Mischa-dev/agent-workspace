@@ -505,7 +505,7 @@ pub(super) async fn more(
 }
 
 /// Look at every room whose time has come. Each in its own transaction, so
-/// one that fails is logged and the rest go on.
+/// one that fails is left out, the operator is told, and the rest go on.
 pub(super) async fn sweep_here(pool: &PgPool) -> Result<(), AppError> {
     let due = sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM conversations \
@@ -517,11 +517,7 @@ pub(super) async fn sweep_here(pool: &PgPool) -> Result<(), AppError> {
     .await?;
     for conversation_id in due {
         if let Err(error) = sweep_one(pool, conversation_id).await {
-            tracing::warn!(
-                category = error.log_category(),
-                %conversation_id,
-                "a room's timer could not be handled"
-            );
+            crate::jobs::row_failed(super::SWEEP, conversation_id, error)?;
         }
     }
     Ok(())
