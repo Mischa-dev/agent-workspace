@@ -10,6 +10,7 @@ import {
   ButtonLink,
   ConfirmDialog,
   IconButton,
+  ListSkeleton,
   Menu,
   PageHeader,
   Section,
@@ -22,6 +23,7 @@ import {
 } from '../ui'
 import type { SettingsPageProps } from '../settings/types'
 import { useViewedWorkspace } from '../settings/workspaceChoice'
+import { usePanelOverlay } from '../shell/mobileNavigation'
 import { blankDocument, readDocument } from './contract'
 import type { EditorStart } from './ThemeEditor'
 import { THEME_PRESETS, isDarkScheme, loadThemeSheets } from './slots'
@@ -59,6 +61,7 @@ function download(name: string, document: ThemeDocument) {
 /** Account › Appearance in settings. */
 export default function AppearancePage({ session, workspace }: SettingsPageProps) {
   const theme = useTheme()
+  const stacked = usePanelOverlay()
   const queryClient = useQueryClient()
   // Themes belong to a workspace: show the one whose theme is in use, else
   // the workspace last open in settings, and let someone in several pick.
@@ -299,13 +302,16 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
     </div>
   )
 
+  const preview = <ThemePreview name={session.user.displayName} seed={session.user.actorId} />
+  const activeName = theme.customDocument?.name ?? THEME_PRESETS.find((preset) => preset.id === theme.shownPreset)?.name
+
   return (
     <div className="aw-appearance">
       <PageHeader
         actions={
           <>
             <ButtonLink to="/design-system" variant="ghost">
-              See every component
+              Design system
             </ButtonLink>
             <Button icon="undo" onClick={reset} variant="ghost">
               Reset everything
@@ -315,10 +321,18 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
         icon="palette"
         title="Appearance"
       >
-        Pick a built-in theme or make your own; your choice follows you to every device you sign in on.
+        Your theme, text size and density follow you across devices.
       </PageHeader>
 
       <div className="aw-appearance__layout">
+        {stacked ? (
+          <details className="aw-appearance__preview" open={Boolean(editing)}>
+            <summary className="aw-appearance__label">
+              {editing ? 'Live preview' : activeName ? `Preview · ${activeName}` : 'Preview'}
+            </summary>
+            {preview}
+          </details>
+        ) : null}
         <div className="aw-appearance__controls">
           {editing && workspaceId ? (
             <Suspense fallback={<SettingsSkeleton />}>
@@ -350,7 +364,7 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
                     </>
                   ) : null
                 }
-                description="Themes you made, and ones this workspace offers."
+                description={themes.isSuccess && !mine.length && workspaceId ? 'Start a new theme with your current colors.' : undefined}
                 title="Your themes"
               >
                 {workspaces.length > 1 && workspaceId ? (
@@ -362,6 +376,7 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
                     ))}
                   </SelectField>
                 ) : null}
+                {themes.isLoading ? <ListSkeleton label="Loading your themes" rows={1} /> : null}
                 {themes.isError ? (
                   <Banner onRetry={() => void themes.refetch()} tone="danger">
                     {describeError(themes.error).message}
@@ -371,9 +386,7 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
                   <div aria-label="Your themes" role="radiogroup">
                     {themeRows(mine)}
                   </div>
-                ) : (
-                  <p className="aw-appearance__hint">None yet. New theme starts from the one you’re using.</p>
-                )}
+                ) : null}
                 {offered.length ? (
                   <div aria-labelledby="aw-presets-offered" className="aw-preset-group" role="radiogroup">
                     <h3 className="aw-preset-group__title" id="aw-presets-offered">
@@ -479,10 +492,12 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
             </>
           )}
         </div>
-        <div className="aw-appearance__preview">
-          <p className="aw-appearance__label">Preview</p>
-          <ThemePreview name={session.user.displayName} seed={session.user.actorId} />
-        </div>
+        {!stacked ? (
+          <div className="aw-appearance__preview">
+            <p className="aw-appearance__label">Preview</p>
+            {preview}
+          </div>
+        ) : null}
       </div>
       <ConfirmDialog
         busy={busy}

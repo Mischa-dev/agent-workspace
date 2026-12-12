@@ -394,6 +394,7 @@
 }
 
 .aw-appearance__preview {
+  container-type: inline-size;
   position: sticky;
   top: var(--space-6);
   display: grid;
@@ -714,10 +715,11 @@
 .aw-themepreview {
   display: grid;
   grid-template-columns: 48px 136px minmax(0, 1fr);
-  height: 360px;
+  min-height: 360px;
   overflow: hidden;
+  overflow-wrap: anywhere;
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-dialog);
+  box-shadow: var(--shadow-card);
   pointer-events: none;
 }
 
@@ -805,14 +807,42 @@
   height: 24px;
 }
 
-@media (max-width: 1100px) {
+/* Keep both navigation palettes visible without squeezing the conversation
+   into a word-wide strip. The sample sidebar keeps just its icons. */
+@container (max-width: 390px) {
+  .aw-themepreview {
+    grid-template-columns: 48px 44px minmax(0, 1fr);
+    min-height: 0;
+  }
+
+  .aw-themepreview__side :is(.aw-themepreview__title, .aw-item__label, .aw-item__trail) {
+    display: none;
+  }
+
+  .aw-themepreview__side .aw-item {
+    justify-content: center;
+  }
+
+  .aw-themepreview__composer {
+    margin-top: var(--space-1);
+  }
+}
+
+@media (max-width: 1119px) {
   .aw-appearance__layout {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
   }
 
   .aw-appearance__preview {
     position: static;
-    order: -1;
+    display: block;
+  }
+
+  .aw-appearance__preview summary {
+    padding-block: var(--space-3);
+    overflow-wrap: anywhere;
+    cursor: pointer;
   }
 }
 
