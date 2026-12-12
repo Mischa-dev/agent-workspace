@@ -273,9 +273,6 @@ pub(crate) struct ConversationRow {
     project_id: Uuid,
     project_name: String,
     direct: bool,
-    /// The workspace a DM or group is kept in (the direct scope for a
-    /// personal one), for a credential's limit.
-    workspace_id: Uuid,
     parent_id: Option<Uuid>,
     parent_name: Option<String>,
     parent_kind: Option<String>,
@@ -695,7 +692,6 @@ pub(super) async fn list_rows(
                COALESCE(conversation.project_id, direct_scope_id()) AS project_id,
                COALESCE(project.name, 'Messages') AS project_name,
                conversation.project_id IS NULL AS direct,
-               conversation.workspace_id,
                parent.id AS parent_id, parent.name AS parent_name, parent.kind AS parent_kind,
                conversation.thread_status, conversation.thread_outcome,
                COALESCE(last_entry.created_at, conversation.created_at)::text AS last_activity_at,
@@ -755,6 +751,9 @@ pub(super) async fn list_rows(
           AND ($11::boolean IS NULL
                OR (COALESCE(parent.kind, conversation.kind) = 'comments') = $11)
           AND ($12::uuid IS NULL OR conversation_visible_to(conversation.id, $12))
+          -- The credential's reach, before the page: a DM or group kept in
+          -- a workspace it doesn't reach is left out (`access::Bounds`).
+          AND credential_reaches(conversation.project_id, conversation.id, $13::uuid[], $14::uuid[])
         ORDER BY COALESCE(last_entry.created_at, conversation.created_at) DESC, conversation.id
         OFFSET $9
         LIMIT $10
@@ -782,22 +781,10 @@ pub(super) async fn list_rows(
         Comments::Only => Some(true),
     })
     .bind(bound)
+    .bind(crate::access::Bounds::current(viewer, None).spaces)
+    .bind(crate::access::Bounds::current(viewer, None).direct)
     .fetch_all(crate::db::scoped(&state.pool))
     .await?;
-    // A DM or group is in no space, so a credential's limit can't narrow
-    // it by `projects`: a kept one follows its workspace's limit, as
-    // opening it would (`access::direct_grant_allows`).
-    let rows = rows
-        .into_iter()
-        .filter(|row| {
-            !row.direct
-                || !crate::policy::agent_limit_hides_direct(
-                    viewer,
-                    row.workspace_id,
-                    crate::policy::Permission::ProjectsView,
-                )
-        })
-        .collect::<Vec<_>>();
     let ids = rows.iter().map(|row| row.id).collect::<Vec<_>>();
     let summary = crate::db::scoped_one(&state.pool, async |connection| {
         crate::read_state::unread_by_conversation(
@@ -2237,8 +2224,8 @@ pub(crate) async fn people_search(
                   ON theirs.organization_id = mine.organization_id AND theirs.enabled
                 CROSS JOIN LATERAL account_profile(theirs.actor_id, mine.organization_id) profile
                 WHERE direct_scope_id() = ANY($1) AND mine.actor_id = $4 AND mine.enabled
-                  -- Only the workspaces a credential's limit names (a token
-                  -- for one workspace finds that one's people).
+                  -- reach: only the workspaces a credential's limit names (a
+                  -- token for one workspace finds that one's people).
                   AND ($5::uuid[] IS NULL OR mine.organization_id = ANY($5))
                   -- The workspace's directory: not for a guest (K1.27).
                   AND role_allows(mine.role, mine.role_id, 'directory.view')

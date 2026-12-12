@@ -368,25 +368,21 @@ pub(crate) async fn briefing(
               AND entry.sequence > COALESCE(read_state.highest_seen_sequence, 0)
               AND conversation.archived_at IS NULL
               AND conversation_visible_to(conversation.id, $1)
-              -- A DM or group follows the credential's limit by the
-              -- workspace it is kept in.
-              AND ($3::uuid[] IS NULL OR message.project_id IS NOT NULL
-                   OR conversation.workspace_id = ANY($3))
               -- A mention that is also a reply request is listed there.
               AND NOT EXISTS (SELECT 1 FROM reply_requests request
                               WHERE request.message_id = message.id
                                 AND request.agent_actor_id = $1
                                 AND request.status IN ('pending', 'claimed'))
+              -- The credential's reach (`access::Bounds`).
+              AND credential_reaches(message.project_id, conversation.id, $3::uuid[], $4::uuid[])
             ORDER BY message.created_at DESC
             LIMIT 50
             "#,
         )
         .bind(principal.actor_id)
         .bind(&talk_projects)
-        .bind(crate::policy::agent_limit_direct_workspaces(
-            principal.actor_id,
-            crate::policy::Permission::ProjectsView,
-        ))
+        .bind(crate::access::Bounds::current(principal.actor_id, None).spaces)
+        .bind(crate::access::Bounds::current(principal.actor_id, None).direct)
         .fetch_all(crate::db::scoped(&state.pool))
         .await?
         .into_iter()
