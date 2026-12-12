@@ -5,7 +5,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { apiUrl, requestJson } from '../api/client'
 import { isApiError } from '../api/errors'
 import { Banner, Button, TextField } from '../ui'
-import { offersSignIn, started } from '../app/clientConfig'
+import { offersSignIn, oidcOnly, started } from '../app/clientConfig'
 import { authKeys, startWorkOs, workOsStatus } from './workos'
 import { AuthLayout } from './AuthLayout'
 import { setupKeys, setupStatus } from '../setup/api'
@@ -42,6 +42,7 @@ export function SignInPage() {
   // Whether this server can email a reset link; without email the operator resets it.
   const resetByEmail = useQuery({
     queryKey: authKeys.passwordResetAvailable,
+    enabled: !oidcOnly(),
     queryFn: () => requestJson<{ available: boolean }>('/api/v1/auth/password-reset'),
   })
   // A server nobody has signed in to yet is set up first (H1.14).
@@ -219,6 +220,21 @@ export function SignInPage() {
   // redirect. Shown only when the server said it offers it.
   const oidc = started.signInMethods?.includes('oidc') ?? false
   const oidcStart = apiUrl(`/auth/oidc/start?returnTo=${encodeURIComponent(safeReturnTo(location.search))}`)
+  if (oidcOnly()) {
+    const provider = started.oidcName ?? 'single sign-on'
+    return (
+      <AuthLayout title="Sign in" titleId="sign-in-heading">
+        {oidcError === 'unlinked' ? (
+          <Banner tone="danger">Your {provider} account isn’t linked here. Ask the workspace owner for access.</Banner>
+        ) : oidcError ? (
+          <Banner tone="danger">{provider} didn’t finish. Try again.</Banner>
+        ) : null}
+        <a className="aw-btn aw-btn--primary aw-btn--lg aw-auth__submit" href={oidcStart}>
+          <span className="aw-btn__label">Continue with {provider}</span>
+        </a>
+      </AuthLayout>
+    )
+  }
   return (
     <AuthLayout
       footer={

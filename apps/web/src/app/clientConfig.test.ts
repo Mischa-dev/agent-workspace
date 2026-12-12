@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { apiUrl, origins, requestJson } from '../api/client'
 import { uploadFile } from '../files/api'
-import { load as loadClientConfig, offersSignIn } from './clientConfig'
+import { load as loadClientConfig, offersSignIn, oidcOnly } from './clientConfig'
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -13,6 +13,14 @@ afterEach(() => {
 })
 
 describe('client config (H1.41)', () => {
+  it('requires an explicit, exclusive OpenID method before hiding local sign-in', async () => {
+    for (const methods of [undefined, [], ['password', 'oidc'], ['oidc']]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ signIn: { methods } })))
+      await loadClientConfig()
+      expect(oidcOnly()).toBe(methods?.length === 1)
+    }
+  })
+
   it('keeps to its own origin when the server that served it answers', async () => {
     const fetchMock = vi.fn().mockResolvedValue(json({ apiOrigin: null, liveOrigin: null, version: '1' }))
     vi.stubGlobal('fetch', fetchMock)
