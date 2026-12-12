@@ -1576,7 +1576,9 @@ async fn mark_unresponsive_here(pool: &PgPool) -> Result<(), AppError> {
                 agent_run_id: None,
                 pull_request_id: None,
                 detail: serde_json::json!({}),
-                group_key: format!("agent_unresponsive:{agent}"),
+                // One alert per conversation, so it opens the place the
+                // agent left unanswered; at most one per agent an hour.
+                group_key: format!("agent_unresponsive:{agent}:{conversation_id}"),
                 dedupe_key: format!("agent_unresponsive:{agent}:{hour}"),
             };
             if crate::notifications::deliver(&mut transaction, &notification).await? {

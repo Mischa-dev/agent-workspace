@@ -20,6 +20,7 @@ async fn the_reply_sweep_handles_a_request_in_a_dm() {
         .person("lena", "member")
         .agent("rook", "member")
         .dm("lena", "rook")
+        .private_group("planning", &["rook"])
         .build("rounds_reply_sweep_dm")
         .await
     else {
@@ -119,6 +120,54 @@ async fn the_reply_sweep_handles_a_request_in_a_dm() {
     .await
     .expect("notifications");
     assert_eq!(told, 1, "the owner hears once, for their own DM only");
+
+    // A later hour, another place: the owner asks the agent in a group
+    // and it stays silent there too. That alert is its own, and opens the
+    // group; the first one still opens the DM.
+    sqlx::query("DELETE FROM notification_occurrences WHERE recipient_actor_id = $1")
+        .bind(world.owner.actor)
+        .execute(pool)
+        .await
+        .expect("an hour later");
+    let group = &world.conversations["planning"];
+    let (status, sent) = world
+        .owner
+        .browser
+        .op_in(
+            &world.app,
+            world.organization,
+            "message_send",
+            json!({"conversationId": group, "content": {"version": 1, "nodes": [
+                {"type": "mention", "actorId": rook.actor},
+                {"type": "text", "text": " and here?"}
+            ]}}),
+        )
+        .await;
+    assert!(status.is_success(), "{sent}");
+    drain_events(&world.state).await;
+    sqlx::query(
+        "UPDATE reply_requests SET claim_due_at = now() - interval '1 second' \
+         WHERE agent_actor_id = $1 AND unresponsive_at IS NULL",
+    )
+    .bind(rook.actor)
+    .execute(pool)
+    .await
+    .expect("past due");
+    agent_workspace_server::replies::mark_unresponsive(pool)
+        .await
+        .expect("sweep");
+    let mut opens = sqlx::query_scalar::<_, String>(
+        "SELECT conversation_id::text FROM notifications \
+         WHERE recipient_actor_id = $1 AND kind = 'agent_unresponsive'",
+    )
+    .bind(world.owner.actor)
+    .fetch_all(pool)
+    .await
+    .expect("notifications");
+    opens.sort();
+    let mut places = vec![own_dm.to_owned(), group.clone()];
+    places.sort();
+    assert_eq!(opens, places, "each alert opens the place it is about");
     world.finish().await;
 }
 
