@@ -456,9 +456,9 @@ export function ThreadPage() {
               viewerId={viewer.actorId}
             />
           ) : (
-            <ConversationIntro icon="messages" title={threadName}>
+            <ConversationIntro>
               {verifiedTimeline.capabilities.workerInvoke
-                ? 'Ask an agent to make a change here and it runs in its own workspace, with every step, approval and result kept in this thread.'
+                ? 'Agent activity, approvals and results stay in this thread.'
                 : 'Everything said here stays with this thread.'}
             </ConversationIntro>
           )

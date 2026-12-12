@@ -506,7 +506,6 @@ export function ChannelPage() {
                 </Button>
               ) : undefined
             }
-            title={name}
           >
             {archived
               ? null

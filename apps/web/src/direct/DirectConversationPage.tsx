@@ -353,24 +353,12 @@ export function DirectConversationPage() {
   )
 
   const intro = isGroup ? (
-    <ConversationIntro icon="users" title={title}>
-      A group with {listNames(othersNames.length ? ['you', ...othersNames] : ['you'])}. Agents answer when they’re asked or mentioned, and can pass when
-      they have nothing to add.
+    <ConversationIntro>
+      Only group members can read this conversation.
+      {memberPeople.some((member) => member.kind === 'agent') ? ' Agents can reply when asked or mentioned.' : null}
     </ConversationIntro>
   ) : other && otherKind !== 'agent' ? (
-    // An agent's DM needs no introduction: the header already names it, and
-    // the line under each message says when it picks a reply up.
-    <ConversationIntro
-      mark={<Avatar kind={otherKind} name={other.displayName} seed={other.id} size={36} />}
-      title={
-        <>
-          {other.displayName}
-          <ActorTag kind={otherKind} />
-        </>
-      }
-    >
-      Only the two of you can see this conversation.
-    </ConversationIntro>
+    <ConversationIntro>Only the two of you can see this conversation.</ConversationIntro>
   ) : null
 
   const dialog = threadDialog?.conversationId === conversationId ? threadDialog : null

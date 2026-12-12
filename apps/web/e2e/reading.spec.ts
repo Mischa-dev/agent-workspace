@@ -170,6 +170,7 @@ test.describe('phone preview', () => {
     const composer = page.getByRole('combobox', { name: 'Message #closing-notes' })
     const draft = 'Please check the export before closing.'
     await expect(log.getByText(line(18), { exact: true })).toBeInViewport()
+    await expect(page.getByRole('heading', { name: 'closing-notes', exact: true })).toHaveCount(1)
     await composer.fill(draft)
     await marker.evaluate((node) => node.scrollIntoView({ block: 'center' }))
     await expect(marker).toBeInViewport()

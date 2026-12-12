@@ -164,16 +164,22 @@ export function ConversationIntro({
   icon?: IconName
   /** Replaces the icon tile, for example with an avatar. */
   mark?: ReactNode
-  title: ReactNode
+  /** For a new conversation. Open conversations already have a pinned title. */
+  title?: ReactNode
 }) {
+  if (!title && !children && !actions) return null
   return (
-    <section className="aw-intro">
-      {mark ?? (
-        <span className="aw-intro__tile">
-          <Icon name={icon} size={20} />
-        </span>
-      )}
-      <h2 className="aw-intro__title">{title}</h2>
+    <section className={title ? 'aw-intro' : 'aw-intro aw-intro--context'}>
+      {title ? (
+        <>
+          {mark ?? (
+            <span className="aw-intro__tile">
+              <Icon name={icon} size={20} />
+            </span>
+          )}
+          <h2 className="aw-intro__title">{title}</h2>
+        </>
+      ) : null}
       {children ? <p className="aw-intro__text">{children}</p> : null}
       {actions ? <div className="aw-intro__actions">{actions}</div> : null}
     </section>
