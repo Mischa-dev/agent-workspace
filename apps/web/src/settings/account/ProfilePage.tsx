@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 
 import { can } from '../../auth/can'
-import { requestJson } from '../../api/client'
+import { origins, requestJson } from '../../api/client'
 import { queryKeys } from '../../api/queryKeys'
 import { started } from '../../app/clientConfig'
 import { describeError } from '../../app/mutations'
@@ -65,6 +65,8 @@ export default function ProfilePage({ session, workspace }: SettingsPageProps) {
     onError: (reason) => setError(`Your display name wasn’t saved. ${describeError(reason).message}`),
   })
   const oidc = started.signInMethods?.includes('oidc') ?? false
+  // The callback returns to Profile on the API origin. A separate API may serve no web app.
+  const canLinkOidc = oidc && !origins.api
   const linkOidc = useMutation({
     mutationFn: startOidcLink,
     onError: () => setError('Single sign-on didn’t open. Try again.'),
@@ -141,7 +143,7 @@ export default function ProfilePage({ session, workspace }: SettingsPageProps) {
           </Banner>
         )}
         <div className="aw-form__row">
-          {oidc && (
+          {canLinkOidc && (
             <Button busy={linkOidc.isPending} onClick={() => linkOidc.mutate()}>
               Link {started.oidcName ?? 'OpenID Connect account'}
             </Button>

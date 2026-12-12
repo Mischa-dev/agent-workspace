@@ -16,6 +16,9 @@ export function startWorkOs(options: { link?: boolean; username?: string; provid
 export function startOidcLink() {
   return redirectToProvider('/api/v1/auth/oidc/link')
 }
+// Both redirects use the same browser sign-in protocol. They set an HttpOnly
+// cookie and return a URL. The server classifies both as sign-in plumbing
+// (agent_parity.rs), outside the workspace operation registry.
 async function redirectToProvider(path: '/api/v1/auth/workos/start' | '/api/v1/auth/oidc/link', options?: object) {
   const result = await requestJson<{ url: string }>(path, { method: 'POST', json: options })
   window.location.assign(result.url)
