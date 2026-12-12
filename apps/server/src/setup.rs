@@ -217,6 +217,21 @@ pub async fn prepare(pool: &PgPool, config: &AppConfig) -> Result<Prepared, AppE
     .await
 }
 
+/// The address that opens first-run setup with this process's code filled
+/// in, or `None` when its data root holds no code. The code rides in the
+/// fragment, so the browser keeps it to itself.
+pub fn link_here(config: &AppConfig, origin: &str) -> Option<String> {
+    let code = std::fs::read_to_string(code_path(config)).ok()?;
+    let code = code.trim();
+    if code.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{}/setup#code={code}",
+        origin.trim_end_matches('/')
+    ))
+}
+
 /// A new code in this process's data root, replacing any other (the
 /// `setup-code` command, for when the first one is on a process that's
 /// gone). Refused once anyone has an account.

@@ -71,6 +71,12 @@ async fn main() -> anyhow::Result<()> {
     let config = Arc::new(AppConfig::load().context("load application configuration")?);
     init_tracing(&config.log_filter)?;
     agent_workspace_server::link_previews::set_server_switch(config.link_previews);
+    // The link that opens first-run setup with the code filled in. It reads
+    // this process's data root and nothing else: no database, no migration.
+    // The code goes to whoever ran the command, never to the log.
+    if std::env::args().nth(1).as_deref() == Some("setup-link") {
+        return setup_link_command(&config);
+    }
     // Backups read the database as it is, before migrations change it.
     if std::env::args().nth(1).as_deref() == Some("backup") {
         return backup_command(&config).await;
@@ -704,9 +710,9 @@ async fn main() -> anyhow::Result<()> {
         {
             agent_workspace_server::setup::Prepared::Waiting(path) => tracing::warn!(
                 path = %path.display(),
-                "nobody has an account yet: open the app in a browser and enter the setup code \
-                 from this file (in the container: docker compose exec app cat {})",
-                path.display()
+                "nobody has an account yet: `agent-workspace-server setup-link` prints the link \
+                 that sets this server up (in a container: docker compose exec app \
+                 agent-workspace-server setup-link); the code alone is in the file at `path`"
             ),
             agent_workspace_server::setup::Prepared::Elsewhere => tracing::warn!(
                 "nobody has an account yet, and another server process holds the setup code; \
@@ -801,6 +807,30 @@ async fn main() -> anyhow::Result<()> {
             supervisors.request_shutdown();
             let _ = shutdown.send(true);
             wait.await
+        }
+    }
+}
+
+/// `setup-link`: where to open the app for first-run setup, with the code
+/// in the address's fragment (which a browser never sends to a server, so
+/// no proxy or access log sees it).
+fn setup_link_command(config: &AppConfig) -> anyhow::Result<()> {
+    let origin = config
+        .public_origin
+        .clone()
+        .unwrap_or_else(|| format!("http://{}", config.server_addr));
+    match agent_workspace_server::setup::link_here(config, &origin) {
+        Some(link) => {
+            println!("{link}");
+            Ok(())
+        }
+        None => {
+            eprintln!(
+                "There is no setup code in this server's data folder. Either setup is done \
+                 (sign in at {origin}), or another server process holds the code: \
+                 `agent-workspace-server setup-code` writes a new one here."
+            );
+            std::process::exit(1);
         }
     }
 }
