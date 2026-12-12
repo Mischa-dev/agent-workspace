@@ -918,6 +918,10 @@ export type ViewSort = { column: string; descending?: boolean }
 
 export type ViewWrite = { chart?: ChartWrite | null; columns?: ColumnWrite[] | null; dateField?: string | null; endField?: string | null; filters?: FilterWrite[] | null; groupBucket?: DateBucket | null; groupBy?: string | null; name?: string | null; position?: number | null; remove?: boolean | null; sort?: SortWrite[] | null; titleWidth?: number | null; type?: string | null; view?: string | null }
 
+export type WatchKind = "pull_request_checks" | "workflow_run"
+
+export type WatchView = { createdAt: string; event: string; id: string; kind: WatchKind; notReadyBecause?: string | null; ready: boolean; repository: string; repositoryId: string; spaceId: string; taskId?: string | null; workflow?: string | null }
+
 export type WatcherRef = { handle: string; kind: string; name: string }
 
 export type WhiteboardLine = { createdAt: string; createdBy?: string | null; deleted: boolean; elementCount: number; id: string; isTemplate: boolean; linkCount: number; organizationId: string; organizationName: string; projectId?: string | null; projectName?: string | null; sceneSeq: number; sceneUpdatedAt: string; title: string; updatedAt: string; updatedBy?: string | null; updatedByKind?: string | null; url: string; version: number }
@@ -1173,6 +1177,18 @@ export type ChannelListOutput = { channels: BrowsedChannel[] }
 export type ChannelUpdateInput = { autoJoin?: boolean | null; channelId: string; description?: string | null; expectedVersion?: number | null; topic?: string | null; workingNotes?: boolean | null }
 
 export type ChannelUpdateOutput = { archived: boolean; autoJoin: boolean; canEdit: boolean; canManage: boolean; description?: string | null; id: string; joined: boolean; memberCount: number; name: string; private: boolean; spaceId: string; topic?: string | null; version: number; workingNotes: boolean }
+
+export type CodeWatchListInput = { space?: string | null }
+
+export type CodeWatchListOutput = { watches: WatchView[] }
+
+export type CodeWatchRemoveInput = { id: string }
+
+export type CodeWatchRemoveOutput = { id: string; removed: boolean }
+
+export type CodeWatchSetInput = { kind: WatchKind; repository: string; task?: string | null; workflow?: string | null }
+
+export type CodeWatchSetOutput = { created: boolean; watch: WatchView }
 
 export type CollectionCreateInput = { actsLikeTask?: boolean | null; clientRequestId?: string | null; description?: string | null; fields?: FieldWrite[] | null; name?: string | null; position?: number | null; projectId: string; startStatus?: string | null; taskStatuses?: string[] | null; titleName?: string | null; views?: ViewWrite[] | null }
 
@@ -2951,6 +2967,9 @@ export type Operations = {
   channel_leave: { input: ChannelLeaveInput; output: ChannelLeaveOutput }
   channel_list: { input: ChannelListInput; output: ChannelListOutput }
   channel_update: { input: ChannelUpdateInput; output: ChannelUpdateOutput }
+  code_watch_list: { input: CodeWatchListInput; output: CodeWatchListOutput }
+  code_watch_remove: { input: CodeWatchRemoveInput; output: CodeWatchRemoveOutput }
+  code_watch_set: { input: CodeWatchSetInput; output: CodeWatchSetOutput }
   collection_create: { input: CollectionCreateInput; output: CollectionCreateOutput }
   collection_get: { input: CollectionGetInput; output: CollectionGetOutput }
   collection_list: { input: CollectionListInput; output: CollectionListOutput }

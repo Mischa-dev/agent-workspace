@@ -1748,6 +1748,19 @@ pub const DECLARATIONS: &[ExportDecl] = &[
         after: &["projects", "channels", "tasks"],
         kinds: &[
             KindDecl {
+                kind: "code_watches",
+                table: "code_watches",
+                references: &[
+                    ("space_id", "projects"),
+                    ("account_id", "actors"),
+                    ("repository_id", "repositories"),
+                    ("task_id", "work_items"),
+                    ("created_by_account_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
                 kind: "github_pull_request_automation_results",
                 table: "github_pull_request_automation_results",
                 references: &[
@@ -1868,6 +1881,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
             },
         ],
         not_exported: &[
+            (
+                "code_workflow_runs",
+                "what a code host reported about its own runs, read from it again",
+            ),
             (
                 "github_connect_attempts",
                 "runtime state of this server (queues, leases, retries)",

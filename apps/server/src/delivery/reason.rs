@@ -48,6 +48,9 @@ pub enum Reason {
     RequestAnswered,
     /// A run it does was asked to stop.
     HostCommand,
+    /// Something it asked to be woken for happened: a watch it set
+    /// (`code_watch_set`).
+    Watched,
     /// About the account or its connection: a follow-up due, pushes off, a
     /// stopped reply request.
     Lifecycle,
@@ -73,6 +76,7 @@ impl Reason {
             Self::RequestForYou => "request_for_you",
             Self::RequestAnswered => "request_answered",
             Self::HostCommand => "host_command",
+            Self::Watched => "watched",
             Self::Lifecycle => "lifecycle",
             Self::Own => "self",
             Self::Ambient => "ambient",
@@ -91,6 +95,7 @@ impl Reason {
             Self::RequestForYou,
             Self::RequestAnswered,
             Self::HostCommand,
+            Self::Watched,
             Self::Lifecycle,
             Self::Own,
             Self::Ambient,
@@ -138,6 +143,7 @@ pub fn decide(kind: &str, facts: Facts) -> Reason {
             "message.mentioned" | "comment.mentioned" => Reason::Mentioned,
             "task.assigned" | "task.delegated" | "run.start" => Reason::Assigned,
             "run.cancel" => Reason::HostCommand,
+            "pull_request.checks_changed" | "workflow_run.completed" => Reason::Watched,
             _ => Reason::Lifecycle,
         };
     }
@@ -188,6 +194,12 @@ mod tests {
         assert_eq!(decide("task.assigned", addressed), Reason::Assigned);
         assert_eq!(decide("schedule.due", addressed), Reason::Lifecycle);
         assert_eq!(decide("run.cancel", addressed).level(), Level::Addressed);
+        // A watch's wake says so, and is not an assignment: a start call
+        // that names its reasons doesn't run for one unless it asks to.
+        for kind in ["pull_request.checks_changed", "workflow_run.completed"] {
+            assert_eq!(decide(kind, addressed), Reason::Watched);
+            assert_eq!(decide(kind, addressed).level(), Level::Addressed);
+        }
     }
 
     #[test]

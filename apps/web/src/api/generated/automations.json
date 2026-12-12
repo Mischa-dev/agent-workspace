@@ -132,6 +132,18 @@
     "title": "Change channel"
   },
   {
+    "kind": "change",
+    "module": "code",
+    "name": "code_watch_remove",
+    "title": "Stop watching a repository"
+  },
+  {
+    "kind": "change",
+    "module": "code",
+    "name": "code_watch_set",
+    "title": "Watch a repository"
+  },
+  {
     "kind": "create",
     "module": "collections",
     "name": "collection_create",

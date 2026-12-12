@@ -9,6 +9,7 @@
 pub mod github;
 pub mod ops;
 pub mod pull_requests;
+pub mod watches;
 
 /// A repository as its code host names it.
 #[derive(Clone, Debug, Eq, PartialEq)]
