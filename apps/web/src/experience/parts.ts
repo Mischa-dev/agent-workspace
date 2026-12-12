@@ -25,6 +25,8 @@ export const PART_IDS = [
   'area.files',
   'area.subprojects',
   'task.type',
+  'task.quick_comment',
+  'task.board_columns',
   'task.priority',
   'task.delegate',
   'task.estimate',

@@ -10,7 +10,7 @@ import { threadHref } from '../launch/launchModel'
 import { usePageTitle } from '../shell/documentTitleModel'
 import { ApprovalCard } from '../threads/ThreadPresentation'
 import { RunCardActions } from '../threads/ThreadRunControls'
-import { useThread } from '../threads/threadTimeline'
+import { pendingRunRequest, useThread } from '../threads/threadTimeline'
 import { useThreadRunActions } from '../threads/useThreadRunActions'
 import {
   Banner,
@@ -143,7 +143,7 @@ function RunBody({ changesTruncated, run }: { changesTruncated: boolean; run: Ru
   const current = activeRun ? activeRun.id === run.id : latestRun?.id === run.id
   const later = (other: { createdAt: string }) => new Date(other.createdAt).getTime() > new Date(run.createdAt).getTime()
   const newer = activeRun && activeRun.id !== run.id ? activeRun : !activeRun && latestRun && latestRun.id !== run.id && later(latestRun) ? latestRun : null
-  const approval = timeline?.requests.find((candidate) => candidate.status === 'open' && candidate.runId === run.id) ?? null
+  const approval = pendingRunRequest(timeline?.requests.filter((candidate) => candidate.runId === run.id))
 
   // When the run moves on, the thread's view of it does too.
   const signature = `${run.state}:${run.updatedAt}`
@@ -240,8 +240,11 @@ function RunBody({ changesTruncated, run }: { changesTruncated: boolean; run: Ru
       {approval ? (
         <ApprovalCard
           approval={approval}
-          canRespond={approval.mayAnswer}
-          onAnswered={actions.answered}
+          onRefresh={() => {
+            void queryClient.invalidateQueries({ queryKey: runKeys.detail(run.id) })
+            void queryClient.invalidateQueries({ queryKey: runKeys.lists })
+            return actions.refreshRequests()
+          }}
           run={[activeRun, latestRun].find((candidate) => candidate?.id === run.id) ?? activeRun}
         />
       ) : run.state === 'blocked' && run.conversationId ? (
