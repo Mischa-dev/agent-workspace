@@ -1063,29 +1063,65 @@ h2.aw-card__title {
 /* Details panels */
 .aw-members__head,
 .aw-details__head {
+  position: sticky;
+  top: 0;
+  z-index: var(--layer-sticky);
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   justify-content: space-between;
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--content-border);
+  background: var(--content-bg);
 }
 
-/* C1.26: a channel's tabs */
+.aw-members__head h2,
+.aw-details__head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Keep Messages and Add in reach, even with twenty long page names. */
 .aw-chtabs {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
+  min-width: 0;
   align-items: center;
   gap: var(--space-1);
-  padding: 0 var(--space-4) var(--space-1);
+  padding: 0 var(--space-3);
   border-bottom: 1px solid var(--content-border);
+}
+
+.aw-chtabs__pages {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
 }
 
 .aw-chtabs__item {
   display: inline-flex;
+  flex: none;
+  max-width: 100%;
   align-items: center;
 }
 
+.aw-chtabs > .aw-chtabs__tab {
+  flex: none;
+}
+
+.aw-chtabs__pages :focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
 .aw-chtabs__tab {
+  min-width: 0;
   max-width: 16rem;
-  min-height: 32px;
+  min-height: var(--size-control);
   padding: 0 var(--space-2);
   overflow: hidden;
   border: 0;
@@ -1107,10 +1143,39 @@ h2.aw-card__title {
   color: var(--content-fg);
 }
 
+/* The conversation frame clips its contents. Give pages the same reading
+   width and scroll behavior as standalone documents, below the pinned tabs. */
+.aw-channelpage {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: var(--space-3);
+}
+
+.aw-channelpage:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
 .aw-chdetails {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-3);
+}
+
+@media (pointer: coarse) {
+  .aw-chtabs__tab,
+  .aw-convhead__members,
+  .aw-chtabs .aw-iconbtn,
+  .aw-convhead__actions .aw-iconbtn {
+    min-height: var(--size-control-lg);
+    min-width: var(--size-control-lg);
+  }
+
+  .aw-chtabs__pages {
+    scrollbar-width: none;
+  }
 }
 
 .aw-chdetails__body {

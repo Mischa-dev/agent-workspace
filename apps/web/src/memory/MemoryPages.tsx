@@ -557,6 +557,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
           )
         }
         icon="list"
+        level={inChannel ? 2 : 1}
         title={current.title}
       >
         <Link to={pagesHref(projectId)}>All pages</Link>

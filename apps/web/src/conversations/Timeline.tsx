@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { currentWorkspaceSlug } from '../app/href'
@@ -75,6 +75,17 @@ function restorePosition(list: HTMLElement, anchor: ReturnType<typeof readingPos
   if (Math.abs(offset - anchor.offset) >= 1) list.scrollTop += offset - anchor.offset
 }
 
+/** Kept by a channel only while switching between Messages and its page
+ * tabs. No message text, DOM nodes or persistent storage. */
+export type TimelinePlace = {
+  path: string
+  top: number
+  rowId?: string
+  offset: number
+  revision: string | number
+  showLatest: boolean
+}
+
 export function DayDivider({ label }: { label: string }) {
   return (
     <div aria-label={label} className="aw-day" role="separator">
@@ -122,6 +133,7 @@ export function ConversationTimeline({
   label,
   olderKey = 0,
   onLoadOlder,
+  place,
   revision,
   stickKey,
   taskJumpLabel,
@@ -138,6 +150,8 @@ export function ConversationTimeline({
   olderKey?: number
   /** Loads the page before the oldest shown; called near the top and to find a linked message. */
   onLoadOlder?: () => void
+  /** A channel may temporarily replace its log with a page. */
+  place?: RefObject<TimelinePlace | null>
   /** Changes when content is added at the bottom, for example the highest sequence plus pending sends. */
   revision: string | number
   /** Changes when you send: the list goes back to the newest message. */
@@ -166,7 +180,7 @@ export function ConversationTimeline({
     setInspection(null)
   }
   // Where the list stood after the last render, to keep your place when older messages load.
-  const last = useRef({ height: 0, top: 0, olderKey })
+  const last = useRef({ height: 0, top: 0, olderKey, revision, showLatest })
   const lastTop = useRef(0)
   const linking = followLinks && location.hash.startsWith('#message-')
 
@@ -178,7 +192,7 @@ export function ConversationTimeline({
     if (last.current.olderKey !== olderKey && !pinned.current) {
       element.scrollTop = last.current.top + (element.scrollHeight - last.current.height)
     }
-    last.current = { height: element.scrollHeight, top: element.scrollTop, olderKey }
+    last.current = { height: element.scrollHeight, top: element.scrollTop, olderKey, revision, showLatest }
   })
 
   useLayoutEffect(() => {
@@ -201,6 +215,33 @@ export function ConversationTimeline({
     element.scrollTop = element.scrollHeight
     setShowLatest(false)
   }, [stickKey])
+
+  useLayoutEffect(() => {
+    const list = scroller.current
+    if (!place || !list) return
+    const saved = place.current
+    if (saved?.path === location.pathname && !window.location.hash.startsWith('#message-')) {
+      const row = saved.rowId ? document.getElementById(saved.rowId) : null
+      pinned.current = false
+      list.scrollTop = saved.top
+      reading.current = row && list.contains(row) ? { row, offset: saved.offset } : readingPosition(list)
+      restorePosition(list, reading.current)
+      lastTop.current = list.scrollTop
+      last.current.top = list.scrollTop
+      setShowLatest(saved.showLatest || saved.revision !== last.current.revision)
+    }
+    return () => {
+      const row = reading.current?.row.closest('.aw-msg[id]')
+      place.current = pinned.current ? null : {
+        path: location.pathname,
+        top: list.scrollTop,
+        rowId: row?.id,
+        offset: row ? row.getBoundingClientRect().top - list.getBoundingClientRect().top : 0,
+        revision: last.current.revision,
+        showLatest: last.current.showLatest,
+      }
+    }
+  }, [location.pathname, place])
 
   // Stay on the newest message, or hold the visible row still when resizing,
   // rewrapping text or loading a preview above the reader's place.
@@ -333,6 +374,7 @@ export function ConversationTimeline({
         onScroll={(event) => {
           if (inspection) return
           const element = event.currentTarget
+          if (!element.clientHeight) return
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < PINNED_SLACK
           reading.current = pinned.current ? null : readingPosition(element)
           if (pinned.current) setShowLatest(false)

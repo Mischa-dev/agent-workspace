@@ -108,6 +108,7 @@ test('a pasted channel panel keeps one Back entry when changing tabs and docking
   await expect(details.getByRole('radio', { name: 'About' })).toHaveAttribute('aria-checked', 'true')
   await expect.poll(() => page.evaluate(() => Boolean(window.history.state?.awSheet))).toBe(true)
   const entries = await page.evaluate(() => history.length)
+  expect((await pins.boundingBox())?.height).toBeGreaterThanOrEqual(44)
   await pins.tap()
   await expect(page).toHaveURL(/[?&]details=pins/)
   await expect(pins).toHaveAttribute('aria-checked', 'true')

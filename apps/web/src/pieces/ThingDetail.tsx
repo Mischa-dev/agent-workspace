@@ -2,6 +2,7 @@ import { useId, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 import { useMobileWidth } from '../shell/mobileNavigation'
 import { IconButton } from '../ui'
+import { revealChoice } from '../ui/revealChoice'
 import './detail.css'
 
 // The detail view (W1.21): one thing beside its list (a panel) or on its
@@ -59,10 +60,10 @@ export function ThingDetail({
       onKeyDown={onKeyDown}
     >
       <div className="aw-detail__bar">
-        {sheet && onClose ? <IconButton icon="arrow-left" label="Back" onClick={onClose} size="sm" /> : null}
+        {sheet && onClose ? <IconButton className="aw-panelclose" icon="arrow-left" label="Back" onClick={onClose} size="sm" /> : null}
         <span className="aw-detail__eyebrow">{eyebrow}</span>
         {actions}
-        {!sheet && onClose ? <IconButton icon="x" label="Close" onClick={onClose} size="sm" /> : null}
+        {!sheet && onClose ? <IconButton className="aw-panelclose" icon="x" label="Close" onClick={onClose} size="sm" /> : null}
       </div>
       {children}
       {tabs?.length ? <DetailTabs tabs={tabs} /> : null}
@@ -95,6 +96,7 @@ function DetailTabs({ tabs }: { tabs: readonly ThingDetailTab[] }) {
             key={tab.id}
             onClick={() => setChosen(tab.id)}
             onKeyDown={(event) => move(event, index)}
+            ref={tab.id === current.id ? revealChoice : undefined}
             role="tab"
             tabIndex={tab.id === current.id ? 0 : -1}
             type="button"

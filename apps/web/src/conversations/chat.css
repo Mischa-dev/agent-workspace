@@ -300,14 +300,6 @@
   }
 }
 
-/* On a phone the shell puts its own close button on the drawer's corner, so a
-   panel's own steps aside (keeping its place) and there's one, not two. */
-@media (max-width: 860px) {
-  .aw-panel[data-mobile-open="true"] .aw-panelclose {
-    visibility: hidden;
-  }
-}
-
 /* The last chip in the row: add another reaction. */
 .aw-reaction--add {
   border-style: dashed;

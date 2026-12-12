@@ -1847,17 +1847,6 @@ span.aw-taskstart__fix {
   padding-left: 30px;
 }
 
-@media (max-width: 860px) {
-  /* On phones the panel is the whole screen. */
-  .aw-panel:has(.aw-taskpanel) {
-    width: 100vw;
-  }
-
-  .aw-panel:has(.aw-taskpanel) .aw-panel__close {
-    display: none;
-  }
-}
-
 @media (max-width: 640px) {
   .aw-task--page > .aw-detail__bar {
     padding-left: var(--space-4);

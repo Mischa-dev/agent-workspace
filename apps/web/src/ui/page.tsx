@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 import { Icon, type IconName } from './icons'
 import { PageIconContext } from './pageIcon'
+import { revealChoice } from './revealChoice'
 
 /**
  * The top of every page: an icon tile (or a mark), the title and actions on
@@ -15,21 +16,25 @@ export function PageHeader({
   actions,
   children,
   icon,
+  level = 1,
   mark,
   title,
 }: {
   actions?: ReactNode
   children?: ReactNode
   icon?: IconName
+  /** Embedded pages sit below the workspace heading. */
+  level?: 1 | 2
   /** Replaces the icon tile, for example with a Project's tile. */
   mark?: ReactNode
   title: string
 }) {
   const shown = useContext(PageIconContext) ?? icon
+  const Heading = level === 1 ? 'h1' : 'h2'
   return (
     <header className="aw-pagehead">
       <div className="aw-pagehead__text">
-        <h1 className="aw-pagehead__title" id="workspace-heading">
+        <Heading className="aw-pagehead__title" id={level === 1 ? 'workspace-heading' : undefined}>
           {mark ??
             (shown ? (
               <span className="aw-pagehead__icon">
@@ -37,7 +42,7 @@ export function PageHeader({
               </span>
             ) : null)}
           {title}
-        </h1>
+        </Heading>
         {children ? <p className="aw-pagehead__lede">{children}</p> : null}
       </div>
       {actions ? <div className="aw-pagehead__actions">{actions}</div> : null}
@@ -95,6 +100,7 @@ export function PageTabs({
           aria-current={tab.id === current ? 'page' : undefined}
           className="aw-tabs__tab"
           key={tab.id}
+          ref={tab.id === current ? revealChoice : undefined}
           replace={replace}
           to={tab.to}
         >

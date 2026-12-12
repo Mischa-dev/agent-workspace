@@ -1056,6 +1056,17 @@
   box-shadow: var(--shadow-popover);
 }
 
+.aw-seg__opt:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+@media (pointer: coarse) {
+  .aw-seg__opt {
+    min-width: var(--size-control-lg);
+    min-height: var(--size-control-lg);
+  }
+}
+
 /* Feedback */
 .aw-banner {
   display: flex;

@@ -586,6 +586,14 @@ button.aw-sidebar__title[aria-expanded="true"] {
   z-index: 1;
 }
 
+@media (pointer: coarse) {
+  .aw-panel .aw-panelclose,
+  .aw-panel .aw-panel__close {
+    min-width: var(--size-control-lg);
+    min-height: var(--size-control-lg);
+  }
+}
+
 .context-drawer {
   display: grid;
   align-content: start;
@@ -629,13 +637,15 @@ button.aw-sidebar__title[aria-expanded="true"] {
     padding-block-end: var(--inset-bottom);
     box-shadow: var(--shadow-dialog);
   }
-
-  .aw-panel:has(.aw-detail--panel, .aw-panelclose) .aw-panel__close {
-    display: none;
-  }
 }
 
 @media (max-width: 1119px) {
+  /* Keep the panel's named action when it supplies one. This also keeps
+     the editor's Escape target in the tab order on a phone. */
+  .aw-panel:has(.aw-panelclose) > .aw-panel__close {
+    display: none;
+  }
+
   .aw-drawer-backdrop {
     display: block;
     position: fixed;
@@ -1137,6 +1147,12 @@ button.aw-sidebar__title[aria-expanded="true"] {
 
 .aw-tabs__tab:focus-visible {
   outline-offset: calc(-1 * var(--focus-width));
+}
+
+@media (pointer: coarse) {
+  .aw-tabs__tab {
+    min-height: var(--size-control-lg);
+  }
 }
 
 /* On a phone the words alone fit across, so no tab hides off the edge. */

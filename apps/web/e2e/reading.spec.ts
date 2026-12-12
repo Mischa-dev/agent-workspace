@@ -59,6 +59,56 @@ test('Escape first clears settings search, then closes the phone list and restor
 test.describe('phone preview', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
 
+  test('long channel pages scroll below their tabs and return to the same message and draft', async ({ page }) => {
+    const { op, projectId } = await freshSpace(page, 'Channel pages')
+    const { id } = await op('channel_create', { projectId, name: 'closing-notes', autoJoin: true })
+    const body = Array.from({ length: 24 }, (_, i) => `Batch ${i + 1}. Reconcile the credits before posting the totals to the ledger.`).join('\n\n')
+    for (const place of ['North', 'East', 'South', 'West']) {
+      const title = `Reconciliation instructions for the ${place} distribution center`
+      const doc = await op('page_create', { projectId, title, body })
+      await op('conversation_tab_set', { conversationId: id, page: doc.id })
+    }
+    const line = (i: number) => `Shipment ${i} received. All the invoices in this batch match the delivery records.`
+    for (let i = 1; i <= 18; i++) await op('message_send', { conversationId: id, text: line(i) })
+    await page.setViewportSize({ width: 320, height: 640 })
+    await page.goto(spaceHref(projectId, `/channels/${id}`, 'smoke-org'))
+    const tabs = page.getByRole('navigation', { name: 'Tabs in #closing-notes' })
+    const messages = tabs.getByRole('button', { name: 'Messages', exact: true })
+    const log = page.getByRole('log', { name: /Messages in/ })
+    const marker = log.getByText(line(6), { exact: true })
+    const composer = page.getByRole('combobox', { name: 'Message #closing-notes' })
+    const draft = 'Please check the export before closing.'
+    await expect(log.getByText(line(18), { exact: true })).toBeInViewport()
+    await composer.fill(draft)
+    await marker.evaluate((node) => node.scrollIntoView({ block: 'center' }))
+    await expect(marker).toBeInViewport()
+    const top = () => marker.evaluate((node) => node.getBoundingClientRect().top)
+    const y = await top()
+    const choices = tabs.getByRole('button', { name: /^Reconciliation/ })
+    await expect(choices).toHaveCount(4)
+    const chosen = choices.last()
+    const title = await chosen.innerText()
+    await chosen.tap()
+    const document = page.getByRole('region', { name: 'Channel page' })
+    await expect(document.getByRole('heading', { level: 2, name: title })).toBeVisible()
+    await expect(page.locator('#workspace-heading')).toHaveCount(1)
+    await expect(chosen).toHaveAttribute('aria-current', 'page')
+    await expect(tabs.getByRole('button', { name: 'Add a page tab' })).toBeInViewport({ ratio: 1 })
+    expect((await chosen.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    expect((await tabs.boundingBox())?.height).toBeLessThan(60)
+    await look(page, 'channel-tabs')
+    await document.press('End')
+    await expect.poll(() => document.evaluate((node) => node.scrollTop)).toBeGreaterThan(0)
+    for (const [width, height] of [[768, 1024], [320, 640]]) {
+      await page.setViewportSize({ width, height })
+      await expect(chosen).toBeInViewport({ ratio: 0.95 })
+      await expect(messages).toBeInViewport({ ratio: 1 })
+    }
+    await messages.tap()
+    await expect(composer).toHaveValue(draft)
+    await expect.poll(async () => Math.abs((await top()) - y)).toBeLessThan(3)
+  })
+
   test('a hidden approval opens for review first and the visible action sends the note', async ({ page, playwright }) => {
     const bare = await playwright.request.newContext({ baseURL: webOrigin, storageState: { cookies: [], origins: [] } })
     const { agent, op, projectId, tag, workspace } = await reviewSpace(page, bare)

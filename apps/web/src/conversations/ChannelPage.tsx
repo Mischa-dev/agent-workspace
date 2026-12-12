@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 
@@ -47,7 +47,7 @@ import { ThreadDialog } from './ThreadDialog'
 import { ThreadPanel } from '../threads/ThreadPanel'
 import { usePageTitle } from '../shell/documentTitleModel'
 import { uploadFile } from '../files/api'
-import { ConversationTimeline, OlderMessagesButton, PendingMessages, TimelineEntries, TypingNow } from './Timeline'
+import { ConversationTimeline, OlderMessagesButton, PendingMessages, TimelineEntries, TypingNow, type TimelinePlace } from './Timeline'
 import type { ConversationTimelineEntry, SidebarThread } from './types'
 import { useFirstUnread } from './useFirstUnread'
 import { useLiveOlderEntries } from './useLiveOlderEntries'
@@ -72,8 +72,11 @@ export function ChannelPage() {
   const openThreadId = searchParams.get('thread')
   // A page tab (C1.26) shown in place of the messages.
   const tabParam = searchParams.get('tab')
+  const readingPlace = useRef<TimelinePlace | null>(null)
   const selectTab = (pageId: string | null) => {
+    if (pageId === tabParam) return
     const next = new URLSearchParams(searchParams)
+    next.delete('edit')
     if (pageId) next.set('tab', pageId)
     else next.delete('tab')
     setSearchParams(next)
@@ -463,9 +466,13 @@ export function ChannelPage() {
       ) : null}
       {validBoundary && !pageTab ? <PinnedBar canEdit={canPost} conversationId={channelId} projectId={projectId} /> : null}
       {pageTab && project.data ? (
-        <Suspense fallback={<DocumentSkeleton label="Loading page" />}>
-          <PageInChannel pageId={pageTab} project={project.data} />
-        </Suspense>
+        <section aria-label="Channel page" className="aw-channelpage" key={pageTab} tabIndex={0}>
+          <div className="aw-page aw-page--reading">
+            <Suspense fallback={<DocumentSkeleton label="Loading page" />}>
+              <PageInChannel pageId={pageTab} project={project.data} />
+            </Suspense>
+          </div>
+        </section>
       ) : (
         <>
 
@@ -476,6 +483,7 @@ export function ChannelPage() {
         label={`Messages in ${name}`}
         olderKey={older.olderCount}
         onLoadOlder={() => void loadOlder()}
+        place={readingPlace}
         revision={`${page?.highestSequence ?? 0}:${sender.pending.length}`}
         stickKey={sender.sent}
         taskJumpLabel={tools.taskJumpLabel}
