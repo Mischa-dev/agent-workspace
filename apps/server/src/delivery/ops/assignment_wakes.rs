@@ -503,11 +503,11 @@ impl Operation for StartCallAssignmentsSet {
             ));
         }
         let tx = call.tx().await?;
-        if input.enabled
-            && !connections::reach(tx, &delivery)
-                .await?
-                .contains(&workspace_id)
-        {
+        // The connection's own reach, as the setup lists start calls. Not
+        // connections::reach: it also checks a credential the call comes
+        // from, which row security hides here when it was issued in
+        // another workspace; the push worker checks that when it sends.
+        if input.enabled && !delivery.reaches_all && delivery.home_workspace_id != workspace_id {
             return Err(OpError::invalid(
                 "connectionId",
                 "This start call doesn't reach this workspace, so no task here can start it. \
