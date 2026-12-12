@@ -488,4 +488,58 @@ async fn ten_thousand_tasks_page_by_every_field_on_index_paths() {
     );
     let listed = ready["tasks"].as_array().expect("tasks");
     assert_eq!(listed.len(), 200);
+
+    // The graph loads open tasks first and fills what room is left with
+    // finished ones, oldest first, so the newest finished task is past the
+    // cut. An open task waits on it: the graph still has a node for it,
+    // since it draws the dependency.
+    let (blocker, blocked) = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT (SELECT id FROM task_rows WHERE project_id = $1 AND milestone_id = $2 \
+                   AND number <= 5200 ORDER BY number DESC LIMIT 1), \
+                (SELECT item.id FROM task_rows item \
+                 JOIN work_item_statuses status ON status.id = item.status_id \
+                 WHERE item.project_id = $1 AND item.milestone_id = $2 AND item.number > 5200 \
+                   AND status.semantic_category NOT IN ('completed', 'canceled') \
+                 ORDER BY item.number LIMIT 1)",
+    )
+    .bind(project_id)
+    .bind(milestone)
+    .fetch_one(pool)
+    .await
+    .expect("a finished and an open task of the milestone");
+    sqlx::query(
+        "INSERT INTO links (workspace_id, from_thing_id, to_thing_id, kind, origin, \
+             created_by_account_id) \
+         SELECT thing.workspace_id, $1, $2, 'blocks', 'explicit', item.created_by_actor_id \
+         FROM things thing JOIN task_rows item ON item.id = thing.id WHERE thing.id = $1",
+    )
+    .bind(blocker)
+    .bind(blocked)
+    .execute(pool)
+    .await
+    .expect("the open task waits on the finished one");
+    let (status, graph) = send(
+        &setup.app,
+        setup.browser.request(
+            "GET",
+            &format!("/api/v1/projects/{project}/ai/graph?milestoneId={milestone}"),
+            None,
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{graph}");
+    let has = |list: &str, field: &str, id: Uuid| {
+        graph[list]
+            .as_array()
+            .expect("list")
+            .iter()
+            .any(|entry| entry[field] == id.to_string())
+    };
+    assert!(has("edges", "from", blocker), "the dependency is drawn");
+    assert!(
+        has("nodes", "id", blocker),
+        "and the finished task it starts at has its node"
+    );
+    assert!(has("nodes", "id", blocked));
 }

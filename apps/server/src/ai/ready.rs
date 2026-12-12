@@ -269,6 +269,8 @@ async fn load(
     .await?;
     let mut visible_edges = Vec::new();
     let mut hidden_blockers: HashMap<Uuid, usize> = HashMap::new();
+    // Ends of a dependency that the rows above don't hold: tasks of other
+    // projects, and for the graph, finished tasks past the cut.
     let mut external = HashSet::new();
     for (blocking, blocked, blocking_project, blocked_project, visible) in edges {
         // An app's agent limit hides tasks where it leaves "see tasks" out.
@@ -297,6 +299,18 @@ async fn load(
             external.insert(blocked);
         }
         visible_edges.push((blocking, blocked));
+    }
+    if with_finished {
+        // The cut may have left out a finished task that a dependency ends
+        // at. The graph draws every edge it is given, so each end is
+        // loaded, whatever the cut.
+        let loaded = rows.iter().map(|row| row.id).collect::<HashSet<_>>();
+        external.extend(
+            visible_edges
+                .iter()
+                .flat_map(|(blocking, blocked)| [*blocking, *blocked])
+                .filter(|id| !loaded.contains(id)),
+        );
     }
     if !external.is_empty() {
         let ids = external.into_iter().collect::<Vec<_>>();
