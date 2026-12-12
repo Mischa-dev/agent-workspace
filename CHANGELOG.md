@@ -61,6 +61,7 @@ an open source licence.
   checks included, without a line in its log. Nothing to do by hand unless
   the hard limit is low too; the server then says so as it starts. An error
   from a library the log filter doesn't name is now written as well.
+  An open live connection holds about 27 kB of memory (was 141 kB).
 - Post-quantum readiness
   ([cryptography.md](docs/operations/cryptography.md)): every outbound TLS
   connection (model providers, GitHub, email, push, webhooks, the database,
