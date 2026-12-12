@@ -98,6 +98,18 @@
   content: '';
   position: absolute;
   inset: 0;
+  border-radius: var(--radius-sm);
+}
+
+/* The whole preview opens the link. Draw its keyboard focus around the
+   same area, leaving other links in its metadata their own focus rings. */
+.aw-linkcards__item .aw-piece__title:focus-visible {
+  outline: none;
+}
+
+.aw-linkcards__item .aw-piece__title:focus-visible::after {
+  outline: var(--focus-width) solid var(--r-focus);
+  outline-offset: var(--focus-offset);
 }
 
 .aw-linkcards__item .aw-piece__meta {

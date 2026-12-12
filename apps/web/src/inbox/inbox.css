@@ -19,6 +19,10 @@
   border-bottom: 1px solid var(--content-border);
 }
 
+.aw-inbox__views:empty {
+  display: none;
+}
+
 .aw-inbox__view-tab {
   display: inline-flex;
   align-items: center;
@@ -92,9 +96,16 @@
 }
 
 .aw-inbox__list {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
+}
+
+.aw-inbox__subjects {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .aw-inbox__group {
@@ -139,6 +150,7 @@
   align-items: stretch;
 }
 
+.aw-inbox__group + .aw-inbox__group,
 .aw-inbox__row + .aw-inbox__row {
   border-top: 1px solid var(--content-border);
 }
@@ -215,14 +227,27 @@
   font-weight: var(--weight-regular);
 }
 
+.aw-inbox__when {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-half);
+  max-width: min(30%, 18ch);
+  color: var(--content-fg-muted);
+  font: var(--t-caption);
+}
+
+.aw-inbox__space {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .aw-inbox__time {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 3px;
-  margin-top: var(--space-half);
-  color: var(--content-fg-muted);
-  font: var(--t-caption);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -353,6 +378,16 @@
 }
 
 @media (max-width: 860px) {
+  .aw-inbox__views {
+    margin-bottom: var(--space-2);
+    padding: 0;
+    border: 0;
+  }
+
+  .aw-inbox__views .aw-btn {
+    min-height: var(--size-control-lg);
+  }
+
   .aw-inbox__panes {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -483,8 +518,8 @@
   }
 }
 
-@media (max-width: 480px) {
-  /* Leave the second line for the preview and time on the smallest screens. */
+@container (max-width: 480px) {
+  /* Keep the title readable with the actions on either side. */
   .aw-inbox__row-main {
     display: grid;
     grid-template-columns: auto auto minmax(0, 1fr);
@@ -492,9 +527,22 @@
     gap: var(--space-half) var(--space-1-5);
   }
 
-  .aw-inbox__time {
+  .aw-inbox[data-density='detailed'] .aw-rowlabel__title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+  }
+
+  .aw-inbox__row-main .aw-rowlabel__detail {
+    -webkit-line-clamp: 1;
+  }
+
+  .aw-inbox__when {
+    display: flex;
     grid-column: 3;
-    margin: 0;
+    gap: var(--space-2);
+    max-width: 100%;
   }
 }
 

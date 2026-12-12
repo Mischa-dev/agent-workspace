@@ -3,11 +3,21 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { callOp, newRequestId } from '../api/ops'
 import type { RequestRespondOutput } from '../api/generated/operations'
 import { toastError } from '../app/toastError'
-import { Banner, Button, Decision, StatusChip, TextArea } from '../ui'
+import { Avatar, Banner, Button, Decision, StatusChip, TextArea, eventLabel, type ActorKind } from '../ui'
 import { requestChanged, settledText, type RequestAnswer, type RequestCardData } from './requestModel'
 import './request.css'
 
 export type { RequestAnswer, RequestCardData } from './requestModel'
+
+/** Who asked, where the request is shown apart from its original message. */
+export function RequestAsker({ actor, kind }: { actor: { name: string; seed: string; kind: ActorKind }; kind: string }) {
+  return (
+    <span className="aw-request__asker">
+      <Avatar kind={actor.kind} name={actor.name} seed={actor.seed} size={24} />
+      <span>{actor.name} · {eventLabel(kind)}</span>
+    </span>
+  )
+}
 
 const isApprove = (option: { id: string; style?: string | null }) => (option.style ?? option.id) === 'approve'
 const isDeny = (option: { id: string; style?: string | null }) => (option.style ?? option.id) === 'deny'

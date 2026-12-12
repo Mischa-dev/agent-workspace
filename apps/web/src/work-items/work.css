@@ -1281,6 +1281,7 @@
 .aw-taskprops .aw-pill.is-empty {
   border-color: transparent;
   background: transparent;
+  padding-inline: var(--space-1);
   color: var(--content-fg-muted);
 }
 

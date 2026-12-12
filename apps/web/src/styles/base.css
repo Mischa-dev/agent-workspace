@@ -146,7 +146,9 @@ samp {
   *::after {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important; /* design-exception: reduced motion */
+    /* Even 1ms introduces a transition on elements that had none. A menu
+       must be visible as soon as it is positioned to receive focus. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

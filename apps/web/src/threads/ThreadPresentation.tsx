@@ -1,11 +1,11 @@
-import { RequestCard } from '../pieces/RequestCard'
+import { RequestAsker, RequestCard } from '../pieces/RequestCard'
 import { here } from '../app/href'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import type { ConversationWorkItemChip } from '../conversations/types'
 import { runSettingsFrom } from '../execution/api'
-import { Avatar, Button, Icon, IconButton, StatusChip, eventLabel, formatFullDate, formatRelative, type ChipTone, type IconName } from '../ui'
+import { Avatar, Button, Icon, IconButton, StatusChip, formatFullDate, formatRelative, type ChipTone, type IconName } from '../ui'
 import { RUN_STATUS } from '../runs/runModel'
 import { runAgent } from './runAgent'
 import type { Run, ThreadRequest } from './threadTypes'
@@ -153,12 +153,7 @@ export function ApprovalCard({
   return (
     <RequestCard
       canAnswer={approval.mayAnswer}
-      heading={
-        <span className="aw-request__asker">
-          <Avatar kind="agent" name={agent.name} seed={agent.seed} size={24} />
-          <span>{agent.name} · {eventLabel(approval.kind)}</span>
-        </span>
-      }
+      heading={<RequestAsker actor={{ ...agent, kind: 'agent' }} kind={approval.kind} />}
       key={approval.id}
       onAnswered={onRefresh}
       onRefresh={onRefresh}

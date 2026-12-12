@@ -252,7 +252,7 @@ export function FilterBar({
           compact
           maxLength={120}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder={experience.shows('tech.task_keys') ? 'Search by title or key' : 'Search by title'}
+          placeholder={experience.shows('tech.task_keys') ? 'Title or key' : 'Title'}
           prefix={<Icon name="search" size={14} />}
           type="search"
           value={search}

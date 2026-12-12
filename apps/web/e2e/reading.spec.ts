@@ -61,6 +61,8 @@ test('reach a page with the keyboard from its list and from search, then return 
 test('Escape first clears settings search, then closes the phone list and restores its trigger', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/settings/account/appearance')
+  // The sample link in the miniature workspace must stay out of the tab order.
+  await expect(page.locator('.aw-themepreview')).toHaveJSProperty('inert', true)
   const picker = page.locator('.aw-settings__toggle')
   await picker.press('Enter')
   const search = page.getByRole('searchbox', { name: 'Search settings' })
@@ -148,6 +150,14 @@ test.describe('phone preview', () => {
     const requestId = (raised.value as { id: string }).id
     await page.goto(at('/inbox'))
     const row = page.locator('.aw-inbox__row-main').filter({ hasText: title })
+    await expect(row).toHaveAccessibleName(/Unread:/)
+    const kinds = page.getByRole('button', { name: 'All kinds', exact: true })
+    await kinds.press('Enter')
+    const menu = page.getByRole('menu', { name: 'Notification kind' })
+    await expect(menu.getByRole('menuitemcheckbox', { name: 'All', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+    await expect(kinds).toBeFocused()
     await expect(row).toHaveAccessibleName(/Unread:/)
     await row.tap()
     const preview = page.getByRole('complementary', { name: 'Preview' })

@@ -1099,6 +1099,10 @@ button.aw-sidebar__title[aria-expanded="true"] {
     gap: var(--space-3);
     margin-bottom: var(--space-4);
   }
+
+  .aw-pagehead:not(:has(.aw-pagehead__lede)) .aw-pagehead__text {
+    flex-basis: auto;
+  }
 }
 
 /* Tabs between the parts of a page */

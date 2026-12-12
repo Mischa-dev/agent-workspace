@@ -16,6 +16,7 @@ import {
   plainPreview,
   showToast,
 } from '../ui'
+import { RequestAsker } from '../pieces/RequestCard'
 import { RequestReview } from '../pieces/RequestReview'
 import { BatchLaunch } from './BatchLaunch'
 import { isExternalHref, snoozeMenu, type InboxNotification, type InboxView, type SnoozeTarget } from './api'
@@ -116,7 +117,15 @@ export function NotificationDetail({
         ) : null}
       </p>
       {item.request ? (
-        <RequestReview key={item.request.id} onAnswered={onAnswered} summary={item.request} variant="inline" />
+        <RequestReview
+          heading={item.actor && item.kind === 'request_raised' ? (
+            <RequestAsker actor={{ ...item.actor, seed: item.actor.id }} kind={item.request.kind} />
+          ) : null}
+          key={item.request.id}
+          onAnswered={onAnswered}
+          summary={item.request}
+          variant="inline"
+        />
       ) : preview && preview !== item.title ? (
         <blockquote className="aw-inbox__quote">{preview}</blockquote>
       ) : null}
