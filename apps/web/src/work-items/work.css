@@ -1003,6 +1003,7 @@
 
 .aw-taskdesc__box {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
@@ -1042,12 +1043,6 @@
   gap: var(--space-2);
   padding: var(--space-1) var(--space-1-5);
   border-top: 1px solid var(--content-border);
-}
-
-.aw-taskdesc__tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-half);
 }
 
 .aw-taskdesc__actions {
@@ -1595,8 +1590,8 @@ span.aw-taskstart__fix {
   .aw-taskdesc.is-editable > .aw-taskdesc__body::before {
     content: "";
     float: right;
-    width: var(--size-control-sm);
-    height: calc(var(--size-control-sm) - var(--space-2));
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
   }
 }
 
@@ -1622,6 +1617,7 @@ span.aw-taskstart__fix {
   }
 
   .aw-criterion > .aw-iconbtn,
+  .aw-taskdesc__edit,
   .aw-taskprops button.aw-pill,
   .aw-taskadd__item {
     min-width: var(--size-control-lg);

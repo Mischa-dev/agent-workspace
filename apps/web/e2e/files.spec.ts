@@ -46,7 +46,14 @@ test('sends a picture and a file with formatted text, and opens the picture', as
 
   await box.fill('Release plan\n- ship the **files**\n- check `link previews`')
   await page.getByRole('button', { name: 'Formatting' }).click()
-  await expect(page.getByRole('toolbar', { name: 'Formatting' })).toBeVisible()
+  const formatting = page.getByRole('toolbar', { name: 'Formatting' })
+  await expect(formatting).toBeVisible()
+  await box.press('Shift+Tab')
+  await expect(formatting.getByRole('button', { name: 'Bold' })).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(formatting.getByRole('button', { name: 'Italic' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(box).toBeFocused()
   await box.press('Enter')
 
   // The sent message, not its "Sending…" stand-in, which is replaced once the server answers.

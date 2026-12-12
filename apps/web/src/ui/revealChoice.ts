@@ -1,8 +1,7 @@
 /** Ref for the current option in a horizontally scrolling strip. Move
  * only the strip, so restoring a tab never scrolls a containing page or
  * opens a keyboard. Recheck after a resize or a font change. */
-export function revealChoice(choice: HTMLElement | null) {
-  const strip = choice?.parentElement
+export function revealChoice(choice: HTMLElement | null, strip = choice?.parentElement) {
   if (!choice || !strip) return
   const reveal = () => {
     if (!strip.clientWidth || strip.scrollWidth <= strip.clientWidth) return
@@ -18,5 +17,11 @@ export function revealChoice(choice: HTMLElement | null) {
   const observer = new ResizeObserver(reveal)
   observer.observe(strip)
   observer.observe(choice)
-  return () => observer.disconnect()
+  // A quick expand and collapse can reset scrollLeft between two frames
+  // with the same observed width. Keep keyboard focus fully in view too.
+  if (choice === document.activeElement) window.addEventListener('resize', reveal)
+  return () => {
+    observer.disconnect()
+    window.removeEventListener('resize', reveal)
+  }
 }

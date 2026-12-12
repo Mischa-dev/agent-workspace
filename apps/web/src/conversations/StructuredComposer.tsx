@@ -24,6 +24,7 @@ import {
   Avatar,
   Banner,
   Button,
+  FormattingToolbar,
   Icon,
   IconButton,
   Kbd,
@@ -887,7 +888,7 @@ function ComposerBox({
           </div>
         ) : null}
         {formatting ? (
-          <div aria-label="Formatting" className="aw-composer__formats" role="toolbar">
+          <FormattingToolbar className="aw-composer__formats" controls={id}>
             {FORMATS.map((format) => (
               <IconButton
                 disabled={disabled || busy}
@@ -900,7 +901,7 @@ function ComposerBox({
                 size="sm"
               />
             ))}
-          </div>
+          </FormattingToolbar>
         ) : null}
         {slashMatches.length ? (
           <div aria-label="Commands" className="aw-mentions" id={listId} role="listbox">

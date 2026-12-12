@@ -147,6 +147,28 @@
   cursor: not-allowed;
 }
 
+/* One scrollable row, with a focus ring inside the scrollport. */
+.aw-format {
+  display: flex;
+  gap: var(--space-half);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.aw-format .aw-iconbtn:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+@media (pointer: coarse) {
+  .aw-format .aw-iconbtn {
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
+  }
+}
+
 /* Tooltip */
 .aw-tip {
   display: inline-flex;
