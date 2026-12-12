@@ -730,6 +730,7 @@ async fn a_failed_delivery_and_a_lapsed_claim_show_on_the_task() {
     let Some(world) = WorldBuilder::default()
         .project("WORK")
         .agent("rook", "member")
+        .agent("pawn", "member")
         .build("assignment_wakes_failed")
         .await
     else {
@@ -788,5 +789,26 @@ async fn a_failed_delivery_and_a_lapsed_claim_show_on_the_task() {
     assert_eq!(lapsed[0]["outcome"]["state"], "expired", "{lapsed:?}");
     // A lapsed wake is still used: it starts nothing a second time.
     assert_eq!(refused(&world, rook, &task, &wake).await, "wake_claimed");
+
+    // Given to Pawn while Rook's lapsed claim is still on file: Pawn's
+    // wake takes the task over. Replacing a lapsed claim is not holding it
+    // already.
+    change(
+        &world,
+        &task,
+        json!({ "assignee": world.agents["pawn"].actor }),
+    )
+    .await;
+    let pawn = &world.agents["pawn"];
+    let theirs = wake_of(&world, &task, pawn.actor).await;
+    let taken = as_agent(
+        &world,
+        pawn,
+        "task_claim",
+        json!({ "taskId": task, "wake": theirs }),
+    )
+    .await;
+    assert_eq!(taken["outcome"], "ok", "{taken}");
+    assert_eq!(wakes(&world, &task).await[0]["claim"]["state"], "claimed");
     world.finish().await;
 }

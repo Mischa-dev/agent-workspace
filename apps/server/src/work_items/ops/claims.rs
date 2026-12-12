@@ -189,7 +189,14 @@ impl Operation for TaskClaim {
         crate::domain::set_via_grant(tx, via)
             .await
             .map_err(|error| OpError::logged("task_claim", &error))?;
-        // A claim for a wake goes through only while the wake stands.
+        // A claim for a wake goes through only while the wake stands, as
+        // read under the claim's own locks: a reassignment, handover or
+        // finish being written now lands before the wake is judged.
+        if wake.is_some() {
+            claims::lock(tx, space, task_id)
+                .await
+                .map_err(|error| task_error("task_claim", error))?;
+        }
         let receipt = match wake {
             None => None,
             Some(event) => match wakes::standing(tx, space, task_id, actor, event)
@@ -206,7 +213,7 @@ impl Operation for TaskClaim {
         match (&claimed, receipt) {
             // The wake starts the work once: an account that already holds
             // the task was started by something else.
-            (Claimed::Held { fresh: false }, Some(receipt)) => {
+            (Claimed::Held { renewed: true, .. }, Some(receipt)) => {
                 return Err(wake_refused(
                     &pool,
                     wakes::Refusal {
@@ -218,7 +225,7 @@ impl Operation for TaskClaim {
                 )
                 .await);
             }
-            (Claimed::Held { fresh: true }, Some(receipt)) => {
+            (Claimed::Held { renewed: false, .. }, Some(receipt)) => {
                 let taken = wakes::take(tx, receipt)
                     .await
                     .map_err(|error| task_error("task_claim", error))?;

@@ -38,8 +38,9 @@ pub struct HandoffRow {
 /// What a claim did.
 #[derive(Clone, Debug)]
 pub enum Claimed {
-    /// The caller holds it now; `fresh` when it wasn't theirs before.
-    Held { fresh: bool },
+    /// The caller holds it now. `fresh` when a new claim row was made;
+    /// `renewed` when the caller already held a live claim on it.
+    Held { fresh: bool, renewed: bool },
     /// The task is archived.
     Archived,
     /// Someone else holds it (`None`: they took it in the meantime).
@@ -118,32 +119,21 @@ pub async fn claim(
     note: Option<&str>,
     minutes: i32,
 ) -> Result<Claimed, AppError> {
-    // The claim takes its turn on the project row before the task, as
-    // every task write does (lock_membership) before it locks tasks and
-    // the board column a status change or reorder lands in. Locked the
-    // other way round, such a write waited for this task while this
-    // claim's insert waited on the project row for its foreign key. NO
-    // KEY UPDATE waits for those writes but never for a foreign key's
-    // share lock.
-    sqlx::query("SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE")
-        .bind(project_id)
-        .fetch_optional(&mut **transaction)
-        .await?;
-    // Claimers take turns on the task row. With a shared lock here, two
-    // agents claiming at once deadlocked: the winner's activity write
-    // waited on the loser's lock while the loser waited on the claim.
-    let archived = sqlx::query_scalar::<_, bool>(
-        "SELECT archived_at IS NOT NULL FROM task_rows WHERE id = $1 AND project_id = $2 FOR NO KEY UPDATE",
-    )
-    .bind(task_id)
-    .bind(project_id)
-    .fetch_optional(&mut **transaction)
-    .await?;
-    match archived {
+    match lock(transaction, project_id, task_id).await? {
         None => return Err(AppError::NotFound("work_item")),
         Some(true) => return Ok(Claimed::Archived),
         Some(false) => {}
     }
+    // Whether this renews the caller's own live claim, read under the
+    // task's lock: taking over a lapsed row (theirs or anyone's) is not.
+    let renewed = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM work_item_claims WHERE work_item_id = $1 \
+           AND actor_id = $2 AND expires_at > now())",
+    )
+    .bind(task_id)
+    .bind(actor_id)
+    .fetch_one(&mut **transaction)
+    .await?;
     // The second claimer runs after the first commits and finds a live
     // claim it doesn't own, so the update below changes nothing.
     let claimed = sqlx::query_scalar::<_, bool>(
@@ -185,7 +175,39 @@ pub async fn claim(
         let version = version(transaction, task_id).await?;
         enqueue_update(transaction, project_id, task_id, version).await?;
     }
-    Ok(Claimed::Held { fresh })
+    Ok(Claimed::Held { fresh, renewed })
+}
+
+/// Takes a claim's locks on the project row and then the task row, and
+/// says whether the task is archived (`None`: no such task in the
+/// project). Anything a claim decides from the task's state is read after
+/// this, so a write to the task already under way lands first.
+pub async fn lock(
+    transaction: &mut Transaction<'_, Postgres>,
+    project_id: Uuid,
+    task_id: Uuid,
+) -> Result<Option<bool>, AppError> {
+    // The claim takes its turn on the project row before the task, as
+    // every task write does (lock_membership) before it locks tasks and
+    // the board column a status change or reorder lands in. Locked the
+    // other way round, such a write waited for this task while this
+    // claim's insert waited on the project row for its foreign key. NO
+    // KEY UPDATE waits for those writes but never for a foreign key's
+    // share lock.
+    sqlx::query("SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(project_id)
+        .fetch_optional(&mut **transaction)
+        .await?;
+    // Claimers take turns on the task row. With a shared lock here, two
+    // agents claiming at once deadlocked: the winner's activity write
+    // waited on the loser's lock while the loser waited on the claim.
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT archived_at IS NOT NULL FROM task_rows WHERE id = $1 AND project_id = $2 FOR NO KEY UPDATE",
+    )
+    .bind(task_id)
+    .bind(project_id)
+    .fetch_optional(&mut **transaction)
+    .await?)
 }
 
 /// Of `candidates`, the tasks `actor_id` may take from the queue now: not
