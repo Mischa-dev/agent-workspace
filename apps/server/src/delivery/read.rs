@@ -4,8 +4,14 @@
 //! already answered), so poll, stream and webhook agree. An event of a
 //! module that is off where it happened is not delivered (AWD-75, as rules
 //! hear nothing of it either).
+//!
+//! A read looks at the log in two steps. The scan works out, for each
+//! event, the cheap facts a subscription decides on (addressed, followed,
+//! its own). Access is then checked only for the events some subscription
+//! wants: the check costs about half a millisecond an event, and most of
+//! what happens in a busy workspace is for somebody else.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -62,14 +68,15 @@ pub struct Batch {
     pub held: Option<i64>,
     /// The fingerprint of the pauses that held them.
     pub paused: u64,
+    /// The log's head as the read found it, before it looked: a wait for
+    /// the log to move starts from here.
+    pub head: i64,
 }
 
 #[derive(FromRow)]
 struct Row {
     #[sqlx(flatten)]
     event: LoggedEvent,
-    visible: bool,
-    relevant: bool,
     addressed: bool,
     own: bool,
     following: bool,
@@ -92,6 +99,7 @@ pub async fn read_batch(
     if scope.workspaces.is_empty() {
         return Ok(Batch {
             next: after,
+            head: crate::events::head(&mut *connection).await?,
             ..Batch::default()
         });
     }
@@ -105,11 +113,21 @@ pub async fn read_batch(
     // scan that reaches its end has seen all of them.
     let head = crate::events::head(&mut *connection).await?;
     let run_followed = crate::runs::sql::run_followed_by("e.thing_id", "$1");
+    // The scan runs on the plan made the first time. Its plan is the same
+    // for any values (the log by position, each fact a sub-query), and
+    // making it, with the row rules of every table those sub-queries read,
+    // takes 5 ms where running it takes 0.3. PostgreSQL would still make it
+    // again on every read, because a plan for a position it knows looks
+    // cheaper than one for any position. Every waiting connection runs this
+    // each time the log moves: a hundred of them, hearing nothing, took the
+    // database from everybody else. For the transaction only (rule 14) and
+    // set back below, so nothing after the scan is planned this way.
+    sqlx::query("SET LOCAL plan_cache_mode = force_generic_plan")
+        .execute(&mut *connection)
+        .await?;
     let rows = sqlx::query_as::<_, Row>(&format!(
         r#"
         SELECT {columns},
-               delivery_visible($1, e) AS visible,
-               delivery_still_relevant($1, e) AS relevant,
                COALESCE(e.audience_account_id = $1, false) AS addressed,
                COALESCE(e.actor_account_id = $1, false) AS own,
                CASE e.thing_kind::text
@@ -161,11 +179,39 @@ pub async fn read_batch(
     .bind(SCAN)
     .fetch_all(&mut *connection)
     .await?;
+    sqlx::query("SET LOCAL plan_cache_mode TO DEFAULT")
+        .execute(&mut *connection)
+        .await?;
     let scanned = rows.len();
     let mut batch = Batch {
         next: after,
+        head,
         ..Batch::default()
     };
+    // Why each event would be heard, by a subscription that wants it and
+    // within the app's limit; then, for those alone, whether the recipient
+    // may see it and it still holds.
+    let reasons: Vec<Option<Reason>> = rows
+        .iter()
+        .map(|row| {
+            wanted(row, subscriptions, scope.start_call).filter(|_| {
+                scope
+                    .limits
+                    .as_ref()
+                    .is_none_or(|limits| within_limits(limits, &row.event))
+            })
+        })
+        .collect();
+    let deliverable = deliverable(
+        &mut *connection,
+        scope.recipient,
+        rows.iter()
+            .zip(&reasons)
+            .filter(|(_, reason)| reason.is_some())
+            .map(|(row, _)| row.event.position)
+            .collect(),
+    )
+    .await?;
     // The modules on where each event happened, read once per place.
     let mut modules = HashMap::new();
     // A2.10: where the recipient is paused, what it would hear waits: the
@@ -178,14 +224,11 @@ pub async fn read_batch(
         crate::statuses::paused_in(&mut *connection, scope.recipient).await?
     };
     batch.paused = super::cursor::paused_fingerprint(&paused);
-    for (index, row) in rows.into_iter().enumerate() {
+    for (index, (row, reason)) in rows.into_iter().zip(reasons).enumerate() {
         let before = batch.next;
         batch.next = row.event.position;
-        if let Some(reason) = accept(&row, subscriptions, scope.start_call)
-            && scope
-                .limits
-                .as_ref()
-                .is_none_or(|limits| within_limits(limits, &row.event))
+        if let Some(reason) = reason
+            && deliverable.contains(&row.event.position)
             && module_on(&mut *connection, &mut modules, &row).await?
         {
             if held(&paused, &row.event) {
@@ -303,11 +346,32 @@ pub(crate) async fn within_limits_at(
     Ok(event.is_some_and(|event| within_limits(limits, &event)))
 }
 
-/// Whether any subscription wants the row, and why.
-fn accept(row: &Row, subscriptions: &[Subscription], start_call: bool) -> Option<Reason> {
-    if !row.visible || !row.relevant {
-        return None;
+/// Of the events at `positions`, those the recipient may see
+/// (`delivery_visible`) that still hold (`delivery_still_relevant`).
+async fn deliverable(
+    connection: &mut PgConnection,
+    recipient: Uuid,
+    positions: Vec<i64>,
+) -> Result<HashSet<i64>, AppError> {
+    if positions.is_empty() {
+        return Ok(HashSet::new());
     }
+    Ok(sqlx::query_scalar::<_, i64>(
+        "SELECT e.position FROM events e \
+         WHERE e.position = ANY($2) \
+           AND delivery_visible($1, e) AND delivery_still_relevant($1, e)",
+    )
+    .bind(recipient)
+    .bind(positions)
+    .fetch_all(connection)
+    .await?
+    .into_iter()
+    .collect())
+}
+
+/// Whether any subscription wants the row, and why; access is checked
+/// after ([`deliverable`]).
+fn wanted(row: &Row, subscriptions: &[Subscription], start_call: bool) -> Option<Reason> {
     let kind = row.event.event_type.as_str();
     let reason = reason::decide(
         kind,
@@ -321,12 +385,12 @@ fn accept(row: &Row, subscriptions: &[Subscription], start_call: bool) -> Option
             required: row.required,
         },
     );
-    let wanted = if start_call {
+    let heard = if start_call {
         start_call_wants(subscriptions, &row.event, reason)
     } else {
         subscriptions_want(subscriptions, &row.event, row.direct, reason)
     };
-    wanted.then_some(reason)
+    heard.then_some(reason)
 }
 
 /// Uses the same filters when selecting events and when claiming queued calls.

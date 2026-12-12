@@ -1467,15 +1467,29 @@ pub async fn run(state: AppState, mut shutdown: watch::Receiver<bool>) {
 
 /// One pass: expire lapsed claims. A failure is logged; the next pass
 /// tries again.
+/// The name the reply sweep is alerted under.
+const SWEEP: &str = "replies.sweep";
+
 pub async fn round(state: &AppState) {
     if let Err(error) = expire_leases(&state.pool).await {
         tracing::warn!(category = error.log_category(), "reply lease sweep failed");
+        // This sweep isn't a job, so nothing else tells the operator that
+        // it keeps failing.
+        crate::metrics::alert(crate::metrics::Alert {
+            key: "sweep_failing",
+            subject: SWEEP.to_owned(),
+            detail: format!(
+                "The reply sweep failed ({}). While it does, replies that are overdue or whose \
+                 agent stopped checking in aren't marked.",
+                error.log_category()
+            ),
+        });
     }
 }
 
 async fn expire_leases(pool: &PgPool) -> Result<(), AppError> {
     // Expires reply leases in every workspace.
-    crate::tenancy::system("replies.sweep", Box::pin(expire_leases_here(pool))).await
+    crate::tenancy::system(SWEEP, Box::pin(expire_leases_here(pool))).await
 }
 
 async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
@@ -1506,12 +1520,12 @@ async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
 /// the conversation hear about it once an hour at most.
 pub async fn mark_unresponsive(pool: &PgPool) -> Result<(), AppError> {
     // Marks unresponsive agents in every workspace.
-    crate::tenancy::system("replies.sweep", Box::pin(mark_unresponsive_here(pool))).await
+    crate::tenancy::system(SWEEP, Box::pin(mark_unresponsive_here(pool))).await
 }
 
 async fn mark_unresponsive_here(pool: &PgPool) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(pool).await?;
-    let lapsed = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
+    let lapsed = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid, Uuid)>(
         r#"
         UPDATE reply_requests
         SET unresponsive_at = now(), updated_at = now()
@@ -1524,7 +1538,7 @@ async fn mark_unresponsive_here(pool: &PgPool) -> Result<(), AppError> {
             FOR UPDATE SKIP LOCKED
         )
         -- A DM or group is in no space: its scope is the direct one.
-        RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, message_id,
+        RETURNING id, COALESCE(project_id, direct_scope_id()), conversation_id, message_id,
                   agent_actor_id
         "#,
     )
@@ -1532,58 +1546,68 @@ async fn mark_unresponsive_here(pool: &PgPool) -> Result<(), AppError> {
     .await?;
     let mut seen = std::collections::HashSet::new();
     let hour = chrono::Utc::now().timestamp() / 3600;
-    for (project_id, conversation_id, message_id, agent) in lapsed {
-        if seen.insert(conversation_id) {
-            notify(&mut transaction, project_id, conversation_id).await?;
-        }
-        // Its owner and named managers who are in the space and can see
-        // the conversation. A DM or group is in no space, so there it is
-        // the ones who can see it: those taking part.
-        let managers = sqlx::query_scalar::<_, Uuid>(
-            r#"
-            SELECT DISTINCT manager.id
-            FROM actors agent
-            JOIN actors manager
-              ON manager.id = agent.owner_account_id
-              OR manager.id IN (
-                  SELECT manager_account_id FROM account_managers
-                  WHERE account_id = agent.id
-              )
-            WHERE agent.id = $1 AND manager.status = 'active'
-              AND ($2 = direct_scope_id() OR EXISTS (
-                  SELECT 1 FROM project_memberships membership
-                  WHERE membership.project_id = $2 AND membership.actor_id = manager.id
-                    AND membership.enabled))
-              AND conversation_visible_to($3, manager.id)
-            "#,
-        )
-        .bind(agent)
-        .bind(project_id)
-        .bind(conversation_id)
-        .fetch_all(&mut *transaction)
-        .await?;
-        for manager in managers {
-            let notification = crate::notifications::NewNotification {
-                project_id,
-                recipient_actor_id: manager,
-                kind: crate::notifications::kind::AGENT_UNRESPONSIVE,
-                subject_kind: "conversation",
-                subject_id: conversation_id,
-                actor_id: Some(agent),
-                conversation_id: Some(conversation_id),
-                message_id: Some(message_id),
-                work_item_id: None,
-                agent_run_id: None,
-                pull_request_id: None,
-                detail: serde_json::json!({}),
-                // One alert per conversation, so it opens the place the
-                // agent left unanswered; at most one per agent an hour.
-                group_key: format!("agent_unresponsive:{agent}:{conversation_id}"),
-                dedupe_key: format!("agent_unresponsive:{agent}:{hour}"),
-            };
-            if crate::notifications::deliver(&mut transaction, &notification).await? {
-                crate::notifications::announce(&mut transaction, project_id, manager).await?;
+    // The requests are marked whatever happens next: one whose alert can't
+    // be made is left out of the alerts and doesn't hold the others back.
+    for (request_id, project_id, conversation_id, message_id, agent) in lapsed {
+        let first = !seen.contains(&conversation_id);
+        let told = crate::jobs::row_apart(&mut transaction, SWEEP, request_id, async |row| {
+            if first {
+                notify(row, project_id, conversation_id).await?;
             }
+            // Its owner and named managers who are in the space and can see
+            // the conversation. A DM or group is in no space, so there it is
+            // the ones who can see it: those taking part.
+            let managers = sqlx::query_scalar::<_, Uuid>(
+                r#"
+                SELECT DISTINCT manager.id
+                FROM actors agent
+                JOIN actors manager
+                  ON manager.id = agent.owner_account_id
+                  OR manager.id IN (
+                      SELECT manager_account_id FROM account_managers
+                      WHERE account_id = agent.id
+                  )
+                WHERE agent.id = $1 AND manager.status = 'active'
+                  AND ($2 = direct_scope_id() OR EXISTS (
+                      SELECT 1 FROM project_memberships membership
+                      WHERE membership.project_id = $2 AND membership.actor_id = manager.id
+                        AND membership.enabled))
+                  AND conversation_visible_to($3, manager.id)
+                "#,
+            )
+            .bind(agent)
+            .bind(project_id)
+            .bind(conversation_id)
+            .fetch_all(&mut **row)
+            .await?;
+            for manager in managers {
+                let notification = crate::notifications::NewNotification {
+                    project_id,
+                    recipient_actor_id: manager,
+                    kind: crate::notifications::kind::AGENT_UNRESPONSIVE,
+                    subject_kind: "conversation",
+                    subject_id: conversation_id,
+                    actor_id: Some(agent),
+                    conversation_id: Some(conversation_id),
+                    message_id: Some(message_id),
+                    work_item_id: None,
+                    agent_run_id: None,
+                    pull_request_id: None,
+                    detail: serde_json::json!({}),
+                    // One alert per conversation, so it opens the place the
+                    // agent left unanswered; at most one per agent an hour.
+                    group_key: format!("agent_unresponsive:{agent}:{conversation_id}"),
+                    dedupe_key: format!("agent_unresponsive:{agent}:{hour}"),
+                };
+                if crate::notifications::deliver(row, &notification).await? {
+                    crate::notifications::announce(row, project_id, manager).await?;
+                }
+            }
+            Ok(())
+        })
+        .await?;
+        if told.is_some() {
+            seen.insert(conversation_id);
         }
     }
     transaction.commit().await?;

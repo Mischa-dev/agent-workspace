@@ -57,6 +57,9 @@ cookie.
 
 ## Not yet
 
+- OpenID Connect linking needs the app and API on the same origin. Open
+  the server’s copy of Profile to link an account. A separate static host
+  hides this button because the callback returns to Profile on the server.
 - Sign-in through WorkOS or Google finishes on the server's origin, so it
   brings people back to the server's copy of the app rather than the static
   host's. Password sign-in works from either.

@@ -123,7 +123,7 @@ async fn my_updates(
 }
 
 /// The tasks the My work sections read. `$1` is the reader, `$2` the
-/// projects to look in.
+/// projects to look in, `$3` the statuses a section names (Review's).
 const MY_WORK_SELECT: &str = r#"
     SELECT item.id, item.project_id, project.project_key, project.name AS project_name,
            project.project_key || '-' || item.number::text AS key, item.title,
@@ -157,9 +157,13 @@ const MY_WORK_SELECT: &str = r#"
 "#;
 
 /// Unfinished, in review that you asked for or watch, and assigned to someone
-/// else (yours is under Assigned).
+/// else (yours is under Assigned). The review statuses are named by ID
+/// (`$3`, from [`review_statuses`]): a category read off the joined status
+/// tells the planner nothing, and it read every task of the projects to
+/// find the few in review (195 ms for the count at 53,000 tasks, 2 ms by
+/// ID, where the status index finds them).
 const REVIEW_WHERE: &str = r#"
-    AND status.semantic_category IN ('review', 'verification')
+    AND item.status_id = ANY($3)
     AND item.assignee_actor_id IS DISTINCT FROM $1
     AND (item.created_by_actor_id = $1
          OR EXISTS (SELECT 1 FROM follows watcher
@@ -206,21 +210,36 @@ pub(crate) async fn my_projects(
     .await?)
 }
 
+/// The statuses of `projects` a task in review has.
+async fn review_statuses(pool: &PgPool, projects: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
+    Ok(sqlx::query_scalar::<_, Uuid>(
+        "SELECT status.id FROM work_item_statuses status \
+         WHERE status.project_id = ANY($1) \
+           AND status.semantic_category IN ('review', 'verification')",
+    )
+    .bind(projects)
+    .fetch_all(crate::db::scoped(pool))
+    .await?)
+}
+
 async fn my_work_section(
     pool: &PgPool,
     reader: Uuid,
     projects: &[Uuid],
+    statuses: &[Uuid],
     condition: &str,
     order: &str,
 ) -> Result<MyWorkSection, AppError> {
     let select = MY_WORK_SELECT.replace("{HAS_OPEN_BLOCKER}", HAS_OPEN_BLOCKER);
-    let items =
-        sqlx::query_as::<_, MyWorkTask>(&format!("{select} {condition} ORDER BY {order} LIMIT $3"))
-            .bind(reader)
-            .bind(projects)
-            .bind(MY_WORK_LIMIT)
-            .fetch_all(crate::db::scoped(pool))
-            .await?;
+    let items = sqlx::query_as::<_, MyWorkTask>(&format!(
+        "{select} {condition} AND $3::uuid[] IS NOT NULL ORDER BY {order} LIMIT $4"
+    ))
+    .bind(reader)
+    .bind(projects)
+    .bind(statuses)
+    .bind(MY_WORK_LIMIT)
+    .fetch_all(crate::db::scoped(pool))
+    .await?;
     let total = sqlx::query_scalar::<_, i64>(&format!(
         r#"SELECT count(*) FROM task_rows item
            JOIN work_item_statuses status
@@ -228,10 +247,11 @@ async fn my_work_section(
            LEFT JOIN work_item_claims claim
              ON claim.work_item_id = item.id AND claim.expires_at > now()
            WHERE item.project_id = ANY($2) AND item.archived_at IS NULL {condition}
-             AND $1::uuid IS NOT NULL"#
+             AND $1::uuid IS NOT NULL AND $3::uuid[] IS NOT NULL"#
     ))
     .bind(reader)
     .bind(projects)
+    .bind(statuses)
     .fetch_one(crate::db::scoped(pool))
     .await?;
     Ok(MyWorkSection { items, total })
@@ -250,12 +270,14 @@ pub(crate) async fn my_work(
     let due_first = format!(
         "item.due_date IS NULL, item.due_date, {PRIORITY_RANK}, item.updated_at DESC, item.id"
     );
+    let in_review = review_statuses(pool, projects).await?;
     Ok(MyWork {
-        assigned: my_work_section(pool, reader, projects, ASSIGNED_WHERE, &due_first).await?,
+        assigned: my_work_section(pool, reader, projects, &[], ASSIGNED_WHERE, &due_first).await?,
         claimed: my_work_section(
             pool,
             reader,
             projects,
+            &[],
             CLAIMED_WHERE,
             "claim.claimed_at DESC, item.id",
         )
@@ -264,6 +286,7 @@ pub(crate) async fn my_work(
             pool,
             reader,
             projects,
+            &in_review,
             REVIEW_WHERE,
             "item.updated_at, item.id",
         )

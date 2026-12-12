@@ -794,6 +794,43 @@ async fn task_list_takes_several_values_and_reads_views_as_the_list_does() {
     );
 }
 
+/// My work's "in review" section names the review statuses of the caller's
+/// projects (AWD-288); naming the wrong ones would show an empty section
+/// and nobody would see why.
+#[tokio::test]
+async fn my_work_shows_what_you_asked_for_that_is_in_review() {
+    let Some(setup) = setup("mcp_board_review").await else {
+        return;
+    };
+    let app = &setup.app;
+    create_project(&setup, "REV", "Review").await;
+    let codex = connect_app(app, &setup.browser, "Codex", "full").await;
+    let session = initialize(app, &codex).await.expect("Codex MCP");
+    let call = |name: &'static str, arguments: Value| {
+        let codex = codex.clone();
+        let session = session.clone();
+        async move { tool(app, &codex, &session, name, arguments).await }
+    };
+    for arguments in [
+        json!({"title": "Mine, in review", "status": "Review", "assignee": "me"}),
+        json!({"title": "Asked for, in review", "status": "Review"}),
+        json!({"title": "Asked for, still open", "status": "In Progress"}),
+        json!({"title": "Asked for, finished", "status": "Done"}),
+    ] {
+        let mut arguments = arguments;
+        arguments["spaceId"] = json!("REV");
+        let task = call("task_create", arguments).await;
+        assert_eq!(task["outcome"], "ok", "{task}");
+    }
+    let work = call("my_work_get", json!({})).await;
+    assert_eq!(work["outcome"], "ok", "{work}");
+    let work = &work["value"];
+    assert_eq!(keys(&work["review"]["items"]), ["REV-2"], "{work}");
+    assert_eq!(work["review"]["total"], 1, "{work}");
+    assert_eq!(keys(&work["assigned"]["items"]), ["REV-1"], "{work}");
+    assert_eq!(work["assigned"]["total"], 1, "{work}");
+}
+
 #[tokio::test]
 async fn task_reorder_places_tasks_beside_neighbours_and_rebalances() {
     let Some(setup) = setup("mcp_board_reorder").await else {

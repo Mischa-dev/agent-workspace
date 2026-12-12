@@ -165,10 +165,11 @@ async fn settle_here(pool: &PgPool) -> Result<usize, AppError> {
                     .unwrap_or_else(|| "The agent stopped checking in before replying.".to_owned()),
             ),
         };
-        if super::ops::end_by_service(&mut transaction, run_id, next, &line)
-            .await?
-            .is_some()
-        {
+        let done = crate::jobs::row_apart(&mut transaction, SWEEP_KIND, run_id, async |row| {
+            super::ops::end_by_service(row, run_id, next, &line).await
+        })
+        .await?;
+        if done.flatten().is_some() {
             ended += 1;
         }
     }
@@ -191,15 +192,17 @@ async fn settle_here(pool: &PgPool) -> Result<usize, AppError> {
     .fetch_all(&mut *transaction)
     .await?;
     for run_id in unconfirmed {
-        if super::ops::end_by_service(
-            &mut transaction,
-            run_id,
-            RunState::Cancelled,
-            "Stopped; the agent didn't confirm in time.",
-        )
-        .await?
-        .is_some()
-        {
+        let done = crate::jobs::row_apart(&mut transaction, SWEEP_KIND, run_id, async |row| {
+            super::ops::end_by_service(
+                row,
+                run_id,
+                RunState::Cancelled,
+                "Stopped; the agent didn't confirm in time.",
+            )
+            .await
+        })
+        .await?;
+        if done.flatten().is_some() {
             ended += 1;
         }
     }

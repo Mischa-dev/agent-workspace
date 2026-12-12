@@ -53,6 +53,11 @@ const CURSOR_EVERY: Duration = Duration::from_millis(50);
 /// The largest frame a client sends: a `hello` or `ticket` carries a
 /// ticket, with a little JSON around it.
 const MAX_CLIENT_FRAME_BYTES: usize = super::ticket::MAX_TICKET_BYTES + 1024;
+/// What a connection sets aside for reading before a frame arrives. The
+/// library's 128 KiB is for connections that read a lot; these read a
+/// ticket every few minutes, and each one that is open holds this much. A
+/// longer frame still fits: the buffer grows to it.
+const READ_BUFFER_BYTES: usize = 4 * 1024;
 /// A publish older than this is refused (replays).
 const PUBLISH_MAX_AGE_SECONDS: i64 = 60;
 /// The header a publish's signature comes in.
@@ -329,6 +334,7 @@ pub async fn socket(State(state): State<AppState>, upgrade: WebSocketUpgrade) ->
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     upgrade
+        .read_buffer_size(READ_BUFFER_BYTES)
         .max_frame_size(MAX_CLIENT_FRAME_BYTES)
         .max_message_size(MAX_CLIENT_FRAME_BYTES)
         .on_upgrade(move |socket| async move {
