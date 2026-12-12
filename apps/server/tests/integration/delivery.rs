@@ -213,6 +213,111 @@ async fn a_wait_passes_what_is_for_somebody_else_and_ends_at_what_is_for_it() {
     );
 }
 
+/// A look is one snapshot: an event its scan passes was judged by the
+/// subscriptions of the moment the scan saw it in. Here a look is held
+/// between reading its subscriptions and its scan (the scan is its first
+/// statement to read `requests`, which the test locks), and in that gap the
+/// agent subscribes to a channel's messages and one is posted. Judged
+/// statement by statement, the message was passed under the old
+/// subscription and the cursor moved on: it was never heard.
+#[tokio::test]
+async fn a_wait_hears_what_a_subscription_saved_during_a_look_asks_for() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("delivery_look_snapshot")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let start = read(&world, rook, None).await["nextCursor"].clone();
+    let busy = channel(&world, "busy").await;
+    agent_workspace_server::events::catch_up(world.pool())
+        .await
+        .expect("sequence events");
+    let (_, connections) = rook
+        .call(
+            &world.app,
+            Call::Tool {
+                name: "connection_list",
+                arguments: json!({}),
+            },
+        )
+        .await;
+    let connection = connections["value"]["connections"][0]["id"].clone();
+
+    let mut hold = world.pool().begin().await.expect("a transaction");
+    sqlx::query("LOCK TABLE requests IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *hold)
+        .await
+        .expect("hold the scan");
+    let waiting = rook.call(
+        &world.app,
+        Call::Tool {
+            name: "event_list",
+            arguments: json!({ "cursor": start, "waitSeconds": 6 }),
+        },
+    );
+    let between = async {
+        // The look has read its subscriptions once its scan waits here.
+        loop {
+            let held = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid = l.relation \
+                 WHERE c.relname = 'requests' AND NOT l.granted)",
+            )
+            .fetch_one(world.pool())
+            .await
+            .expect("locks");
+            if held {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let (_, widened) = rook
+            .call(
+                &world.app,
+                Call::Tool {
+                    name: "connection_update",
+                    arguments: json!({
+                        "connectionId": connection,
+                        "subscriptions": [{ "kinds": ["message.created"], "minReason": "visible" }],
+                    }),
+                },
+            )
+            .await;
+        assert_eq!(widened["outcome"], "ok", "{widened}");
+        let plain = json!({ "version": 1, "nodes": [{ "type": "text", "text": "busy" }] });
+        post(&world, &busy, "busy-after", plain).await;
+        agent_workspace_server::events::catch_up(world.pool())
+            .await
+            .expect("sequence events");
+        hold.commit().await.expect("let the scan go");
+    };
+    let between = async {
+        tokio::time::timeout(std::time::Duration::from_secs(20), between)
+            .await
+            .expect("the subscription and the message don't wait for the held scan");
+    };
+    let ((_, page), ()) = tokio::join!(waiting, between);
+    assert_eq!(page["outcome"], "ok", "{page}");
+    // Whatever ended the wait, the message is in it or after its cursor.
+    let mut heard = of_type(&page["value"], "message.created").len();
+    let mut cursor = page["value"]["nextCursor"].clone();
+    for _ in 0..3 {
+        if heard > 0 {
+            break;
+        }
+        let page = read(&world, rook, Some(&cursor)).await;
+        heard += of_type(&page, "message.created").len();
+        cursor = page["nextCursor"].clone();
+    }
+    assert_eq!(
+        heard, 1,
+        "the message posted after the subscription was saved"
+    );
+}
+
 #[tokio::test]
 async fn events_follow_access_when_read_and_dms_stay_private() {
     let Some(world) = WorldBuilder::default()

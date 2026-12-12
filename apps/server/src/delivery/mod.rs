@@ -132,22 +132,26 @@ pub async fn poll(
     // read found nothing still wakes this one.
     let mut moved = state.realtime.log_moved().subscribe();
     loop {
-        let found = crate::db::scoped_one(&state.pool, async |connection| {
-            let scope = read::Scope {
-                recipient: delivery.account_id,
-                workspaces: connections::reach(connection, &delivery).await?,
-                space: caller.confined_space,
-                limits: caller.limits.clone(),
-                start_call: delivery.is_call(),
-            };
-            let subscriptions = connections::subscriptions(connection, &delivery).await?;
-            let batch =
-                read::read_batch(connection, &subscriptions, &scope, place.after, limit).await?;
-            let lookups = envelope::Lookups::for_batch(connection, &batch.delivered).await?;
-            Ok::<_, AppError>((batch, lookups))
-        })
-        .await?;
-        let (batch, lookups) = found;
+        // One snapshot for a look. The cursor moves past every event the
+        // scan judged, so each must be judged by the reach and the
+        // subscriptions of the moment the scan saw it in: statement by
+        // statement, a subscription saved just after this look read them,
+        // and an event for it sequenced just before the scan, would be
+        // passed under the old subscription and never heard.
+        let mut snapshot = crate::db::scoped_snapshot(&state.pool).await?;
+        let connection = &mut *snapshot;
+        let scope = read::Scope {
+            recipient: delivery.account_id,
+            workspaces: connections::reach(connection, &delivery).await?,
+            space: caller.confined_space,
+            limits: caller.limits.clone(),
+            start_call: delivery.is_call(),
+        };
+        let subscriptions = connections::subscriptions(connection, &delivery).await?;
+        let batch =
+            read::read_batch(connection, &subscriptions, &scope, place.after, limit).await?;
+        let lookups = envelope::Lookups::for_batch(connection, &batch.delivered).await?;
+        snapshot.commit().await?;
         let now = tokio::time::Instant::now();
         let found = batch.held.map(|at| cursor::Held {
             at,
