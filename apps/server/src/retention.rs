@@ -127,23 +127,38 @@ pub fn register_jobs(registry: &mut crate::jobs::JobRegistry) {
 
 pub const DATABASE_WINDOWS_JOB: &str = "retention.database_windows";
 
-/// How long a usage ledger row (`usage_events`) is kept. Nothing reads one
-/// that old: a short budget looks back an hour at most, and every longer
-/// question is answered from the day's and month's totals in
-/// `usage_counters`, which stay.
+/// How long a usage ledger row (`usage_events`) is kept. A short budget
+/// looks back an hour at most, and every longer question is answered from
+/// the day's and month's totals in `usage_counters`, which stay. The one
+/// reader with no limit in time is the check that a thing was counted
+/// already, so a row whose thing can still be tried again stays: see
+/// [`trim_usage_ledger`].
 const LEDGER_KEEP_DAYS: i32 = 35;
 
 /// Deletes `usage_events` rows older than [`LEDGER_KEEP_DAYS`], a batch at a
 /// time, and returns how many. Every call an agent makes adds a row, so
 /// without this the ledger only grows; the totals it fed are untouched.
+///
+/// The row of a delivery that is still pending stays, however old. A
+/// webhook whose address was taken away keeps its deliveries pending, and
+/// they are posted when it gets one again: without its row, a delivery
+/// counted six weeks ago would count a second time. Its key is
+/// `delivery:<connection>:<position>` (`delivery::push`).
 pub async fn trim_usage_ledger(pool: &PgPool) -> Result<u64, AppError> {
     crate::tenancy::system("retention", async move {
         let mut removed = 0;
         loop {
             let batch = sqlx::query(
                 "DELETE FROM usage_events WHERE id IN ( \
-                     SELECT id FROM usage_events \
-                     WHERE created_at < now() - make_interval(days => $1) LIMIT 5000)",
+                     SELECT ledger.id FROM usage_events ledger \
+                     WHERE ledger.created_at < now() - make_interval(days => $1) \
+                       AND NOT (ledger.source_kind = 'delivery' AND EXISTS ( \
+                           SELECT 1 FROM deliveries delivery \
+                           WHERE delivery.state = 'pending' \
+                             AND delivery.workspace_id = ledger.workspace_id \
+                             AND ledger.dedupe_key = 'delivery:' || delivery.connection_id::text \
+                                 || ':' || delivery.event_position::text)) \
+                     LIMIT 5000)",
             )
             .bind(LEDGER_KEEP_DAYS)
             .execute(crate::db::scoped(pool))
