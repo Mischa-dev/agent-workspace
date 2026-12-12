@@ -5,7 +5,6 @@ import { requestJson } from '../api/client'
 
 export type OnboardingStepId =
   | 'template'
-  | 'workspace'
   | 'roles'
   | 'project'
   | 'github'
@@ -28,13 +27,15 @@ export type Onboarding = {
   complete: boolean
   dismissed: boolean
   canManageWorkspace: boolean
+  /** Whether this server can run agents itself; where it can't, those steps aren't sent. */
+  runsOnThisServer: boolean
 }
 
 export type OnboardingChange = {
   projectId?: string
-  confirm?: 'workspace' | 'roles'
-  skip?: 'agent'
-  unskip?: 'agent'
+  confirm?: 'roles'
+  skip?: 'agent' | 'roles'
+  unskip?: 'agent' | 'roles'
   dismissed?: boolean
 }
 
@@ -52,15 +53,14 @@ export const updateOnboarding = (organizationId: string, change: OnboardingChang
 
 export const STEP_TITLES: Record<OnboardingStepId, string> = {
   template: 'Choose what it’s for',
-  workspace: 'Name your workspace',
   roles: 'Decide who gets what',
   project: 'Create a project',
   github: 'Connect GitHub',
   repository: 'Pick a repository',
   account: 'Connect an account for runs',
   environment: 'Choose an environment and defaults',
-  tasks: 'Add your first tasks',
-  agent: 'Add an agent',
+  tasks: 'Give it something to do',
+  agent: 'Connect an agent',
   launch: 'Start your first run',
 }
 

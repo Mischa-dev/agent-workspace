@@ -175,6 +175,24 @@ async fn the_first_person_sets_up_once_and_imports_only_for_themselves() {
     .await
     .expect("its shape");
     assert_eq!(shape, "small_team");
+    // Nobody starts on an empty screen: the template's first project comes
+    // with a guide page that says what to try, written as the person.
+    let guides = sqlx::query_as::<_, (String, String)>(
+        "SELECT page.title, page.body FROM project_pages page \
+         JOIN projects project ON project.id = page.project_id \
+         WHERE project.organization_id = $1 AND page.is_guide AND page.archived_at IS NULL",
+    )
+    .bind(workspace_id)
+    .fetch_all(pool)
+    .await
+    .expect("guide pages");
+    assert_eq!(guides.len(), 1, "{guides:?}");
+    assert_eq!(guides[0].0, "Start here");
+    assert!(
+        guides[0].1.contains("If you are an agent"),
+        "{}",
+        guides[0].1
+    );
     assert!(!path.exists(), "the code's file goes");
     assert_eq!(count(pool, "server_setup").await, 0);
 

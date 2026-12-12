@@ -3,7 +3,7 @@
   "id": "everything",
   "version": "1.0.0",
   "name": "Everything",
-  "description": "Every module on: chat, projects, tasks, pages, whiteboards, collections, sheets, runs, code and automations. Change anything later.",
+  "description": "Every module on, with a first project and a #general channel to start in. Change anything later.",
   "target": "workspace",
   "contents": [
     {
@@ -11,6 +11,25 @@
       "key": "switches",
       "body": {
         "off": []
+      }
+    },
+    {
+      "kind": "space",
+      "key": "general",
+      "body": {
+        "name": "General",
+        "key": "GEN"
+      }
+    },
+    {
+      "kind": "channels",
+      "key": "channels",
+      "body": {
+        "channels": [
+          {
+            "name": "general"
+          }
+        ]
       }
     }
   ]

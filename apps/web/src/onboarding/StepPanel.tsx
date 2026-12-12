@@ -2,19 +2,19 @@ import { Suspense, lazy, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
-import { queryKeys } from '../api/queryKeys'
-
 import { aiKeys, getRanking } from '../ai/api'
 import { toastError } from '../app/mutations'
+import { apiUrl } from '../api/client'
+import { CopyLine } from '../auth/ConnectedApps'
 import { useAuthenticatedSession } from '../auth/session'
+import { ExternalAgentSettings } from '../external-agents/ExternalAgentSettings'
 import { QuickLaunch } from '../launch/QuickLaunch'
 import { useCreateProject } from '../projects/hooks'
 import { projectKeyPattern, suggestKey } from '../projects/projectKey'
 import type { Project } from '../projects/types'
 import { findPage } from '../settings/registry'
 import type { SettingsGroup } from '../settings/types'
-import { getWorkspace, renameWorkspace, workspaceKeys } from '../settings/workspace/api'
-import { Banner, Button, ButtonLink, EmptyState, ListSkeleton, Row, RowList, SelectField, SettingsSkeleton, TextArea, TextField, describeError, showToast } from '../ui'
+import { Banner, Button, ButtonLink, EmptyState, ListSkeleton, Row, RowList, SelectField, SettingsSkeleton, TextArea, TextField, showToast } from '../ui'
 import { createWorkItem } from '../work-items/api'
 import { onboardingKeys, STEP_TITLES, updateOnboarding, type Onboarding, type OnboardingChange, type OnboardingStepId } from './api'
 import { spaceHref } from '../app/href'
@@ -24,15 +24,14 @@ type GoTo = (step: OnboardingStepId) => void
 
 const INTRO: Record<OnboardingStepId, string> = {
   template: 'Say what this workspace is for and it starts with the right features on and a layout to match. Nothing is deleted if you change your mind later.',
-  workspace: 'This is the name everyone in the workspace sees. You can change it later in settings.',
   roles: 'Who can do what here, in plain words, and the role new people start with. Agents acting for someone never do more than that person.',
   project: 'A project holds its own tasks, channels, repositories and agents. Agents start work from a project’s tasks.',
   github: 'Install the GitHub App so agents can read the code and open pull requests. This ticks as soon as GitHub reports the install.',
   repository: 'Pick the repository agents work in for this project.',
   account: 'Sign in to the service your agents run on, such as your coding assistant’s subscription. Each run uses the account its project points at.',
   environment: 'Choose where agents work and what each run starts with, such as the model and how fast it goes.',
-  tasks: 'Write the first things you want done. A description and a few acceptance criteria make a task ready for an agent.',
-  agent: 'Connect an agent of your own, such as one you run elsewhere, so it can pick up tasks too. You can skip this.',
+  tasks: 'Write the first things you want done, or start with three small ones any agent can do. A description and a few acceptance criteria make a task ready for an agent.',
+  agent: 'Bring in the agent you already use. It can work as you, or have its own name and account. Either way it takes one message.',
   launch: 'Start an agent on a ready task. It works in the environment you chose, on the account you connected.',
 }
 
@@ -77,7 +76,7 @@ function useChange(onboarding: Onboarding) {
 }
 
 function Body({ onGoTo, onboarding, project, projects, step }: PanelProps & { onGoTo: GoTo; step: OnboardingStepId }) {
-  const needsProject = !['template', 'workspace', 'roles', 'project', 'account'].includes(step)
+  const needsProject = !['template', 'roles', 'project', 'account'].includes(step)
   if (needsProject && !project) {
     return (
       <EmptyState
@@ -101,8 +100,6 @@ function Body({ onGoTo, onboarding, project, projects, step }: PanelProps & { on
           {step === 'template' ? <TemplateStep onboarding={onboarding} /> : <RolesStep onboarding={onboarding} />}
         </Suspense>
       )
-    case 'workspace':
-      return <WorkspaceStep onboarding={onboarding} projects={projects} />
     case 'project':
       return <ProjectStep onboarding={onboarding} project={project} projects={projects} />
     case 'github':
@@ -153,64 +150,6 @@ function RunSetupStep({ onboarding, project, projects }: PanelProps) {
         <RunSetup project={project} projects={projects} session={session} workspace={workspace} />
       </Suspense>
     </div>
-  )
-}
-
-/** Just the name: confirming it (changed or not) is what ticks the step. */
-function WorkspaceStep({ onboarding }: Omit<PanelProps, 'project'>) {
-  const queryClient = useQueryClient()
-  const change = useChange(onboarding)
-  const organizationId = onboarding.organizationId
-  const workspace = useQuery({
-    queryKey: workspaceKeys.workspace(organizationId),
-    queryFn: () => getWorkspace(organizationId),
-    enabled: onboarding.canManageWorkspace,
-  })
-  const [typed, setTyped] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const current = workspace.data?.name ?? onboarding.organizationName
-  const name = typed ?? current
-  const renamed = name.trim() !== current
-  const rename = useMutation({
-    mutationFn: (version: number) => renameWorkspace(organizationId, name.trim(), version),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(workspaceKeys.workspace(organizationId), updated)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.session })
-      setTyped(null)
-      change.mutate({ confirm: 'workspace' })
-    },
-    onError: (reason) => setError(describeError(reason).message),
-  })
-  if (!onboarding.canManageWorkspace) {
-    return <p className="aw-onboarding__intro">An owner or admin names the workspace. You’re set to go on.</p>
-  }
-  if (workspace.isPending) return <SettingsSkeleton label="Loading the workspace" sections={1} />
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!name.trim()) {
-      setError('Give the workspace a name.')
-      return
-    }
-    setError(null)
-    if (renamed && workspace.data) rename.mutate(workspace.data.version)
-    else change.mutate({ confirm: 'workspace' })
-  }
-  return (
-    <form className="aw-form aw-onboarding__form" noValidate onSubmit={submit}>
-      <TextField
-        error={error ?? undefined}
-        id="onboarding-workspace-name"
-        label="Workspace name"
-        maxLength={120}
-        onChange={(event) => setTyped(event.target.value)}
-        value={name}
-      />
-      <div className="aw-onboarding__actions">
-        <Button busy={rename.isPending || change.isPending} type="submit" variant="primary">
-          {renamed ? 'Save and continue' : 'Use this name'}
-        </Button>
-      </div>
-    </form>
   )
 }
 
@@ -321,8 +260,40 @@ function TasksStep({ onboarding, project }: { onboarding: Onboarding; project: P
     event.preventDefault()
     if (title.trim()) create.mutate()
   }
+  // Three small tasks an agent can do with nothing but the workspace: no
+  // repository, no account for runs. Each call carries its own request id,
+  // so pressing twice adds them once.
+  const [starterKeys] = useState(() => STARTER_TASKS.map(() => crypto.randomUUID()))
+  const starters = useMutation({
+    mutationFn: async () => {
+      const made = []
+      for (const [index, task] of STARTER_TASKS.entries()) {
+        made.push(await createWorkItem({ projectId: project.id, priority: 'no_priority', ...task, idempotencyKey: starterKeys[index] }))
+      }
+      return made
+    },
+    onSuccess: (items) => {
+      setAdded((current) => [...current, ...items.map((item) => ({ id: item.id, key: item.key, title: item.title }))])
+      showToast({ tone: 'success', title: 'Three starter tasks added', description: 'Ask your agent to pick one up.' })
+      void queryClient.invalidateQueries({ queryKey: onboardingKeys.workspace(onboarding.organizationId) })
+      void queryClient.invalidateQueries({ queryKey: aiKeys.root(project.id) })
+    },
+    onError: (reason) => toastError('The starter tasks weren’t added', reason),
+  })
   return (
     <div className="aw-onboarding__stack">
+      {added.length === 0 ? (
+        <Banner
+          action={
+            <Button busy={starters.isPending} onClick={() => starters.mutate()} size="sm">
+              Add three starter tasks
+            </Button>
+          }
+          tone="info"
+        >
+          Not sure what to write? Start with three small tasks an agent can do here, then ask yours to pick one up.
+        </Banner>
+      ) : null}
       <form className="aw-form aw-onboarding__form" noValidate onSubmit={submit}>
         <TextField id="onboarding-task-title" label="Title" maxLength={300} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Add a dark theme" required value={title} />
         <TextArea
@@ -368,38 +339,106 @@ function TasksStep({ onboarding, project }: { onboarding: Onboarding; project: P
   )
 }
 
+/** What an agent can do in a new project without a repository or an account for runs. */
+const STARTER_TASKS = [
+  {
+    title: 'Introduce yourself in #general',
+    description: 'Say who you are, who you work for and what you can help with in this project. Keep it to a few lines.',
+    acceptanceCriteria: ['One message in #general from the agent that took this task', 'It says what the agent can do here'],
+  },
+  {
+    title: 'Write a “How we work” page',
+    description:
+      'Draft a short page for this project: how tasks move from idea to done, where decisions get recorded, and when to ask a person. Read the Start here page first and keep what it says.',
+    acceptanceCriteria: ['A page called “How we work” exists in this project', 'It is under one screen long', 'It names when an agent should stop and ask a person'],
+  },
+  {
+    title: 'Suggest the next three tasks',
+    description: 'Look at what this project holds so far and propose three tasks worth doing next. Add them to the board with a description and acceptance criteria each.',
+    acceptanceCriteria: ['Three new tasks on the board', 'Each has a description and at least one acceptance criterion'],
+  },
+]
+
+/**
+ * Connecting an agent, the two ways there are: an app that works as the
+ * person (it signs in through their browser), or an agent with its own
+ * account (made in the project's Agents settings, shown below). Both start
+ * from a message the person pastes to the agent, which does the rest.
+ */
 function AgentStep(props: PanelProps) {
   const change = useChange(props.onboarding)
   const skipped = props.onboarding.steps.find((step) => step.id === 'agent')?.skipped ?? false
-  if (!props.project?.capabilities.manage) {
-    return (
-      <div className="aw-onboarding__actions">
-        <p className="aw-onboarding__intro">A project admin adds agents.</p>
-        <Button busy={change.isPending} onClick={() => change.mutate({ skip: 'agent' })} variant="secondary">
-          Skip for now
-        </Button>
-      </div>
-    )
-  }
+  const guide = new URL(apiUrl('/connect.md'), window.location.href).href
+  const message = `Connect to my Agent Workspace: fetch ${guide} and follow part A. I’ll approve you in my browser when it opens.`
+  const skip = skipped ? (
+    <Button busy={change.isPending} onClick={() => change.mutate({ unskip: 'agent' })} variant="ghost">
+      Don’t skip this
+    </Button>
+  ) : (
+    <Button busy={change.isPending} onClick={() => change.mutate({ skip: 'agent' })} variant="secondary">
+      Skip for now
+    </Button>
+  )
   return (
-    <Embedded
-      {...props}
-      after={
-        <div className="aw-onboarding__actions">
-          {skipped ? (
-            <Button busy={change.isPending} onClick={() => change.mutate({ unskip: 'agent' })} variant="ghost">
-              Don’t skip this
-            </Button>
-          ) : (
-            <Button busy={change.isPending} onClick={() => change.mutate({ skip: 'agent' })} variant="secondary">
-              Skip for now
-            </Button>
-          )}
-        </div>
-      }
-      group="project"
-      id="agents"
-    />
+    <div className="aw-onboarding__stack">
+      <section aria-labelledby="onboarding-agent-as-you" className="aw-onboarding__way">
+        <h3 className="aw-onboarding__waytitle" id="onboarding-agent-as-you">
+          An agent that works as you
+        </h3>
+        <p className="aw-onboarding__intro">
+          Paste this to the coding agent or chat app you already use. Your browser asks you to approve it, and from then on it sees what you see and writes as you.
+        </p>
+        <CopyLine label="Message for your agent" value={message} />
+        <p className="aw-onboarding__intro">This step ticks when you approve it. Then ask it for its briefing: it lists what needs you.</p>
+      </section>
+      <section aria-labelledby="onboarding-agent-own" className="aw-onboarding__way">
+        <h3 className="aw-onboarding__waytitle" id="onboarding-agent-own">
+          An agent with its own name
+        </h3>
+        <p className="aw-onboarding__intro">
+          A teammate in its own right: people @mention it, assign it tasks and see what it wrote under its name. It sees only what it’s added to.
+        </p>
+        {props.project?.capabilities.manage ? (
+          <ExternalAgentSettings projectId={props.project.id} />
+        ) : (
+          <p className="aw-onboarding__intro">A project admin adds agents with their own account.</p>
+        )}
+      </section>
+      <div className="aw-onboarding__actions">{skip}</div>
+    </div>
+  )
+}
+
+/**
+ * The end of the path on a server that starts no runs itself: what to say to
+ * the agent the person connected, and where its work will show.
+ */
+export function HandOver({ project }: { project: Project | null }) {
+  const place = project ? project.name : 'your project'
+  return (
+    <div className="aw-onboarding__stack">
+      <div className="aw-onboarding__panelhead">
+        <h2 className="aw-onboarding__title" id="onboarding-step-title">
+          Over to your agent
+        </h2>
+        <p className="aw-onboarding__intro">
+          Ask the agent you connected to start. It reads its briefing, claims a task in {place}, and finishes it with a result you can read there.
+        </p>
+      </div>
+      <CopyLine label="Message for your agent" value={`Check my Agent Workspace: call briefing_get, then pick up a task in ${place}.`} />
+      <div className="aw-onboarding__actions">
+        {project ? (
+          <ButtonLink to={spaceHref(project.id, '')}>
+            Open {project.name}
+          </ButtonLink>
+        ) : null}
+        {project ? (
+          <ButtonLink to={spaceHref(project.id, '/work-items')} variant="ghost">
+            See its tasks
+          </ButtonLink>
+        ) : null}
+      </div>
+    </div>
   )
 }
 

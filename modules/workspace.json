@@ -273,7 +273,7 @@
     ],
     "shortcuts": ["command-menu", "shortcut-sheet", "search", "go-home", "go-settings", "go-appearance"],
     "slash": [],
-    "setup": ["template", "workspace", "roles"]
+    "setup": ["template", "roles"]
   },
   "settings": ["notifications.*", "files.*", "layout.*", "access.*", "offline.*"],
   "nouns": []
