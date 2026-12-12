@@ -73,8 +73,16 @@ function readingPosition(list: HTMLElement) {
 
 function restorePosition(list: HTMLElement, anchor: ReturnType<typeof readingPosition>) {
   if (!anchor || !list.contains(anchor.row) || !list.clientHeight) return
-  const offset = anchor.row.getBoundingClientRect().top - list.getBoundingClientRect().top
-  if (Math.abs(offset - anchor.offset) >= 1) list.scrollTop += offset - anchor.offset
+  const row = anchor.row.getBoundingClientRect()
+  const offset = row.top - list.getBoundingClientRect().top
+  // The keyboard can leave less room than the original offset. Bring
+  // the whole preview into view until the reader has that room again.
+  let wanted = anchor.offset
+  if (anchor.row.matches('a')) {
+    const preview = anchor.row.closest('.aw-linkcards__item')?.getBoundingClientRect() ?? row
+    wanted = Math.min(wanted, Math.max(0, list.clientHeight - (preview.bottom - row.top)))
+  }
+  if (Math.abs(offset - wanted) >= 1) list.scrollTop += offset - wanted
 }
 
 /** Kept by a channel only while switching between Messages and its page
@@ -381,7 +389,10 @@ export function ConversationTimeline({
           const element = event.currentTarget
           if (!element.clientHeight) return
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < PINNED_SLACK
-          reading.current = pinned.current ? null : readingPosition(element)
+          // A resize that moved the link into view isn't a new reading
+          // position. Only a scroll away from it should replace the anchor.
+          const restored = reading.current?.row.matches('a') && element.scrollTop === last.current.top
+          if (!restored) reading.current = pinned.current ? null : readingPosition(element)
           if (pinned.current) setShowLatest(false)
           const movingUp = element.scrollTop < lastTop.current
           lastTop.current = element.scrollTop

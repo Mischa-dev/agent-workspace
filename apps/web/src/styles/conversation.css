@@ -162,7 +162,8 @@ button.aw-convhead__title[aria-expanded="true"] {
   clip-path: none;
 }
 
-.aw-taskjump.is-earlier {
+.aw-taskjump.is-earlier,
+.aw-latest {
   display: flex;
   flex: none;
   align-items: center;
@@ -173,8 +174,8 @@ button.aw-convhead__title[aria-expanded="true"] {
   border: 0;
   border-block-start: 1px solid var(--content-border);
   background: var(--content-bg);
-  color: var(--content-fg-muted);
-  font: var(--t-small);
+  color: var(--link);
+  font: var(--t-ui);
   text-align: start;
   cursor: pointer;
 }
@@ -187,38 +188,29 @@ button.aw-convhead__title[aria-expanded="true"] {
   white-space: nowrap;
 }
 
-.aw-taskjump.is-earlier:is(:hover, :focus-visible) {
+.aw-taskjump.is-earlier:is(:hover, :focus-visible),
+.aw-latest:is(:hover, :focus-visible) {
   background: var(--content-hover);
   color: var(--content-fg);
 }
 
+/* Give a new arrival its own line. Floating it over the log can hide
+   the link or sentence the reader is answering as the keyboard opens. */
+.aw-latest {
+  justify-content: center;
+  font: var(--t-ui-strong);
+  animation: aw-rise var(--duration-standard) var(--ease-out);
+}
+
 @media (pointer: coarse) {
-  .aw-taskjump.is-earlier {
+  .aw-taskjump.is-earlier,
+  .aw-latest {
     min-height: var(--size-control-lg);
   }
 
   :root[data-keyboard="open"] .aw-taskjump.is-earlier:not(:focus) {
     display: none;
   }
-}
-
-.aw-latest {
-  position: absolute;
-  bottom: var(--space-3);
-  left: 50%;
-  translate: -50% 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1-5);
-  height: 30px;
-  padding: 0 var(--space-3);
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--accent);
-  color: var(--on-accent);
-  font: var(--t-ui-strong);
-  box-shadow: var(--shadow-popover);
-  animation: aw-rise var(--duration-standard) var(--ease-out);
 }
 
 .aw-older {
@@ -454,9 +446,20 @@ button.aw-convhead__title[aria-expanded="true"] {
   box-shadow: var(--shadow-popover);
 }
 
-.aw-msg:hover .aw-msg__toolbar,
+@media (hover: hover) {
+  .aw-msg:hover .aw-msg__toolbar {
+    display: flex;
+  }
+}
+
 .aw-msg:has(:focus-visible) .aw-msg__toolbar {
   display: flex;
+}
+
+/* A link can take focus after a jump or closing a detail. Leave the
+   actions next in Tab order without covering the author and preceding line. */
+.aw-msg:not(:hover):has(a:focus) .aw-msg__toolbar {
+  clip-path: inset(50%);
 }
 
 /* The reaction picker opens in a portal, outside the message: keep its
@@ -479,6 +482,10 @@ button.aw-convhead__title[aria-expanded="true"] {
     display: flex;
   }
 
+  .aw-msg:has(a:focus) .aw-msg__toolbar {
+    clip-path: inset(50%);
+  }
+
   .aw-msg.is-continued:focus-within .aw-msg__gutter-time {
     visibility: visible;
   }
@@ -488,8 +495,16 @@ button.aw-convhead__title[aria-expanded="true"] {
   }
 
   .aw-msg__toolbar .aw-iconbtn {
-    width: 44px;
-    height: 44px;
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
+  }
+}
+
+/* At the narrowest widths keep the full picker and one quick reaction.
+   The other two remain available in the picker and long-press sheet. */
+@media (pointer: coarse) and (max-width: 399px) {
+  .aw-msg__toolbar > :has(.aw-quickreact) ~ :has(.aw-quickreact) {
+    display: none;
   }
 }
 
@@ -908,7 +923,6 @@ h2.aw-card__title {
 
 @media (pointer: coarse) {
   button.aw-convhead__title,
-  .aw-latest,
   .aw-mentions .aw-mentions__item {
     min-height: 44px;
   }

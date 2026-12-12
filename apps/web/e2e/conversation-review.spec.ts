@@ -20,6 +20,17 @@ async function shrinkForTyping(page: Page, input: Locator) {
   await expect(input).toBeInViewport({ ratio: 1 })
 }
 
+/** Jumping to a link and returning from it must leave the sender readable.
+ * The touch action bar normally opens when the message itself takes focus. */
+async function expectSenderInReach(link: Locator) {
+  await expect.poll(() => link.evaluate((node) => {
+    const button = node.closest('.aw-msg')?.querySelector('.aw-msg__author-button')
+    if (!button) return false
+    const rect = button.getBoundingClientRect()
+    return button.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
+  })).toBe(true)
+}
+
 for (const phone of [true, false]) {
   test.describe(phone ? 'phone' : 'desktop', () => {
     test.use({ hasTouch: phone, isMobile: phone, viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 } })
@@ -59,7 +70,10 @@ for (const phone of [true, false]) {
       await expect(link).toBeFocused()
       await expect(link).toBeInViewport()
       await expect(earlier).not.toContainText(review.title)
-      if (phone) await expect(page.getByRole('link', { name: 'Back to messages' })).toBeInViewport()
+      if (phone) {
+        await expectSenderInReach(link)
+        await expect(page.getByRole('link', { name: 'Back to messages' })).toBeInViewport()
+      }
       await look(page, 'dm')
       const before = await link.evaluate((node) => node.getBoundingClientRect().top)
       const address = page.url()
@@ -136,8 +150,16 @@ for (const phone of [true, false]) {
       await expect(earlier).not.toContainText(review.title)
       await look(page, 'return')
       if (phone) {
+        await expectSenderInReach(link)
         await composer.tap()
         await shrinkForTyping(page, composer)
+        const latest = page.getByRole('button', { name: 'New messages', exact: true })
+        await expect(latest).toBeInViewport({ ratio: 1 })
+        await expect(preview).toBeInViewport({ ratio: 0.98 })
+        await expect.poll(() => latest.evaluate((button) => {
+          const log = button.parentElement?.querySelector('[role="log"]')
+          return log && log.getBoundingClientRect().bottom <= button.getBoundingClientRect().top + 1
+        })).toBe(true)
         await expect(page.getByRole('link', { name: 'Back to messages' })).toBeInViewport()
       } else {
         await page.keyboard.press('End')
