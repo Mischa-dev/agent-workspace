@@ -1,0 +1,55 @@
+/* The edges between the sidebar, the page and the side panel: a line shows
+   where to grab, and dragging (or the arrow keys) resizes. */
+.aw-resize {
+  position: absolute;
+  top: var(--inset-top);
+  bottom: var(--inset-bottom);
+  z-index: var(--layer-sticky);
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.aw-resize--sidebar {
+  left: calc(var(--rail-end) + var(--shell-sidebar));
+  translate: -50% 0;
+}
+
+.aw-resize--panel {
+  right: calc(var(--shell-panel) + var(--inset-right));
+  translate: 50% 0;
+}
+
+.aw-resize::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  translate: -50% 0;
+  background: transparent;
+  content: '';
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.aw-resize:hover::after,
+.aw-resize.is-dragging::after {
+  background: var(--accent);
+}
+
+.aw-resize:focus-visible::after {
+  background: var(--focus-ring);
+}
+
+:root[data-resizing],
+:root[data-resizing] * {
+  cursor: col-resize;
+  user-select: none;
+}
+
+@media (max-width: 860px) {
+  .aw-resize {
+    display: none;
+  }
+}

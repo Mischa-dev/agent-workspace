@@ -1,7 +1,11 @@
 /* The app frame: rail | sidebar | main | details panel. */
 
 .aw-shell {
+  --inset-top: env(safe-area-inset-top, 0px);
+  --inset-left: env(safe-area-inset-left, 0px);
+  --inset-right: env(safe-area-inset-right, 0px);
   --inset-bottom: var(--app-inset-bottom, env(safe-area-inset-bottom));
+  --rail-end: calc(var(--inset-left) + var(--size-rail));
   /* The sidebar and side panel as wide as the person dragged them, but never
      so wide that the page between disappears (ResizeEdge.tsx holds the same shares). */
   --shell-sidebar: min(var(--sidebar-width, var(--size-sidebar)), max(var(--size-sidebar), 25vw));
@@ -12,8 +16,7 @@
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
-  /* Keeps the composer and rail off the home indicator and out of landscape notches. */
-  padding: 0 env(safe-area-inset-right) var(--inset-bottom) env(safe-area-inset-left);
+  padding: var(--inset-top) var(--inset-right) var(--inset-bottom) var(--inset-left);
   background: var(--content-bg);
 }
 
@@ -23,56 +26,6 @@
 
 .aw-shell[data-has-sidebar="true"][data-has-context="true"] {
   grid-template-columns: var(--size-rail) var(--shell-sidebar) minmax(0, 1fr) var(--shell-panel);
-}
-
-/* The edges between the sidebar, the page and the side panel: a line shows
-   where to grab, and dragging (or the arrow keys) resizes. */
-.aw-resize {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: var(--layer-sticky);
-  width: 9px;
-  cursor: col-resize;
-  touch-action: none;
-  outline: none;
-}
-
-.aw-resize--sidebar {
-  left: calc(var(--size-rail) + var(--shell-sidebar));
-  translate: -50% 0;
-}
-
-.aw-resize--panel {
-  right: var(--shell-panel);
-  translate: 50% 0;
-}
-
-.aw-resize::after {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  width: 2px;
-  translate: -50% 0;
-  background: transparent;
-  content: '';
-  transition: background var(--duration-fast) var(--ease-out);
-}
-
-.aw-resize:hover::after,
-.aw-resize.is-dragging::after {
-  background: var(--accent);
-}
-
-.aw-resize:focus-visible::after {
-  background: var(--focus-ring);
-}
-
-:root[data-resizing],
-:root[data-resizing] * {
-  cursor: col-resize;
-  user-select: none;
 }
 
 .aw-skip-link {
@@ -90,6 +43,7 @@
 }
 
 .aw-skip-link:focus {
+  margin: var(--inset-top) 0 0 var(--inset-left);
   transform: none;
 }
 
@@ -114,28 +68,39 @@
   display: contents;
 }
 
-/* Rail */
-.aw-rail {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 0;
-  padding: var(--space-3) 0;
-  background: var(--rail-bg);
-  color: var(--rail-fg);
-  overflow-y: auto;
-  overflow-x: hidden;
-  scrollbar-width: none;
-}
-
+/* Scroll the spaces independently so Search, Settings and Account stay in reach. */
+.aw-rail,
+.aw-rail__places,
 .aw-rail__projects {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
+}
+
+.aw-rail,
+.aw-rail__places {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.aw-rail {
+  position: relative;
+  z-index: 2;
+  min-height: 0;
+  padding-bottom: var(--space-3);
+  background: var(--rail-bg);
+  color: var(--rail-fg);
+}
+
+.aw-rail__places {
+  flex: 1;
+  width: 100%;
+  min-height: calc(var(--size-tile) + var(--space-6));
+  padding-block: var(--space-3);
+  scroll-padding-block: var(--space-3);
+  mask-image: linear-gradient(transparent, currentColor var(--space-2), currentColor calc(100% - var(--space-2)), transparent);
 }
 
 .aw-rail__divider {
@@ -145,10 +110,6 @@
   margin: var(--space-1) 0;
   border-radius: 1px;
   background: var(--rail-tile);
-}
-
-.aw-rail__spacer {
-  flex: 1;
 }
 
 .aw-rail__loading {
@@ -630,16 +591,24 @@ button.aw-sidebar__title[aria-expanded="true"] {
 
   .aw-panel[data-mobile-open="true"] {
     position: absolute;
-    inset: env(safe-area-inset-top) 0 0 auto;
+    inset: var(--inset-top) 0 0 auto;
     z-index: var(--layer-modal);
     width: min(60vw, max(480px, var(--panel-width, var(--size-thread))));
-    padding-inline-end: env(safe-area-inset-right);
-    padding-block-end: var(--inset-bottom);
     box-shadow: var(--shadow-dialog);
   }
 }
 
 @media (max-width: 1119px) {
+  /* Overlays extend to the edge, outside the shell's safe padding. */
+  .aw-panel {
+    padding-inline-end: var(--inset-right);
+    padding-block-end: var(--inset-bottom);
+  }
+
+  .aw-panel__close {
+    right: calc(var(--space-2) + var(--inset-right));
+  }
+
   /* Keep the panel's named action when it supplies one. This also keeps
      the editor's Escape target in the tab order on a phone. */
   .aw-panel:has(.aw-panelclose) > .aw-panel__close {
@@ -665,15 +634,11 @@ button.aw-sidebar__title[aria-expanded="true"] {
   }
 
   /* On phones the sidebar and panel are drawers, as wide as they always are. */
-  .aw-resize {
-    display: none;
-  }
-
   .aw-rail,
   .aw-sidebar,
   .aw-panel {
     position: fixed;
-    top: 0;
+    top: var(--inset-top);
     bottom: 0;
     z-index: var(--layer-modal);
     visibility: hidden;
@@ -684,21 +649,18 @@ button.aw-sidebar__title[aria-expanded="true"] {
 
   .aw-rail {
     left: 0;
-    width: var(--size-rail);
-    padding-bottom: calc(var(--space-3) + var(--inset-bottom));
+    width: var(--rail-end);
+    padding-left: var(--inset-left);
+    border-bottom: var(--inset-bottom) solid transparent;
     transform: translateX(-100%);
-  }
-
-  .aw-sidebar__scroll,
-  .aw-panel {
-    padding-bottom: var(--inset-bottom);
   }
 
   /* Beside the rail, leaving a strip of the page to tap closed. */
   .aw-sidebar {
-    left: var(--size-rail);
-    width: min(300px, calc(100vw - var(--size-rail) - 48px));
-    transform: translateX(calc(-100% - var(--size-rail)));
+    left: var(--rail-end);
+    width: min(300px, calc(100vw - var(--rail-end) - var(--inset-right) - 48px));
+    padding-bottom: var(--inset-bottom);
+    transform: translateX(calc(-100% - var(--rail-end)));
     box-shadow: var(--shadow-dialog);
   }
 
@@ -721,7 +683,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
      bar. Without a solid bar there, an iPhone Home Screen app draws its own
      fade over the page (AWD-271). The inset is 0 where there is no status bar. */
   .aw-shell {
-    --inset-top: env(safe-area-inset-top, 0px);
+    padding-top: 0;
   }
 
   .aw-mobilebar {
@@ -751,13 +713,6 @@ button.aw-sidebar__title[aria-expanded="true"] {
   .aw-main--conversation .aw-convhead {
     min-height: calc(var(--size-header) + var(--inset-top));
     padding-top: var(--inset-top);
-  }
-
-  /* Drawers open below the status bar. */
-  .aw-rail,
-  .aw-sidebar,
-  .aw-panel {
-    top: var(--inset-top);
   }
 
   .aw-menubutton {
@@ -805,6 +760,13 @@ button.aw-sidebar__title[aria-expanded="true"] {
 
   .aw-convhead .aw-menubutton[aria-expanded="true"] {
     background: var(--content-hover);
+  }
+}
+
+@media (max-width: 640px) {
+  .aw-shell > .aw-panel {
+    width: 100vw;
+    padding-left: var(--inset-left);
   }
 }
 

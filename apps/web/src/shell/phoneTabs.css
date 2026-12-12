@@ -82,10 +82,3 @@
 .aw-shell[data-drawer] > .aw-phonetabs {
   visibility: hidden;
 }
-
-/* On a phone (640px, the phone breakpoint) a detail (a thread, a task) opens as a full-screen sheet; back closes it. */
-@media (max-width: 640px) {
-  .aw-shell > .aw-panel {
-    width: 100vw;
-  }
-}

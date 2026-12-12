@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, 
 
 import { PANEL_WIDTHS, SIDEBAR_WIDTHS, type WidthLimits } from '../theme/preferences'
 import { useTheme } from '../theme/themeContext'
+import './resizeEdge.css'
 
 type Edge = {
   label: string
