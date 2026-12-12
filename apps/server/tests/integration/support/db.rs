@@ -57,14 +57,16 @@ pub(crate) async fn schema_pool_as(database_url: &str, schema: &str, role: &'sta
         .expect("connect schema pool as the row rules role")
 }
 
-/// A database for one test: `pool` reaches only it. `finish` drops it.
+/// A database for one test: `pool` reaches only it. `finish` drops it, and
+/// so does letting go of it: a test that panics, or never calls `finish`,
+/// leaves no database behind (each is 32 MB, and a cloud session's disk has
+/// filled with them more than once).
 pub(crate) struct Db {
     pub(crate) pool: PgPool,
     /// The configured database's URL, for the app's configuration.
     pub(crate) url: String,
-    base: String,
     admin: PgPool,
-    teardown: Teardown,
+    guard: DropWhenDone,
 }
 
 /// Drops a test's database (or schema) when the last holder lets go of it,
@@ -79,6 +81,10 @@ impl Drop for DropWhenDone {
     fn drop(&mut self) {
         let base = self.base.clone();
         let teardown = std::mem::replace(&mut self.teardown, Teardown::Schema(String::new()));
+        // `finish` already dropped it.
+        if matches!(&teardown, Teardown::Schema(schema) if schema.is_empty()) {
+            return;
+        }
         // Drop can't wait on the test's runtime, so a thread of its own does.
         let dropped = std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -164,20 +170,13 @@ impl Db {
     /// The pool, and a guard that drops the database when the last clone of
     /// it goes.
     pub(crate) fn until_dropped(self) -> (PgPool, String, std::sync::Arc<DropWhenDone>) {
-        (
-            self.pool,
-            self.url,
-            std::sync::Arc::new(DropWhenDone {
-                base: self.base,
-                teardown: self.teardown,
-            }),
-        )
+        (self.pool, self.url, std::sync::Arc::new(self.guard))
     }
 
     /// Drops the test's database.
-    pub(crate) async fn finish(self) {
+    pub(crate) async fn finish(mut self) {
         self.pool.close().await;
-        match self.teardown {
+        match &self.guard.teardown {
             Teardown::Database(name) => {
                 // An autovacuum worker in the database can't be ended by
                 // this role, so the forced drop is refused while one is
@@ -198,11 +197,13 @@ impl Db {
                 }
             }
             Teardown::Schema(schema) => {
-                agent_workspace_server::test_support::drop_schema(&self.admin, &schema)
+                agent_workspace_server::test_support::drop_schema(&self.admin, schema)
                     .await
                     .expect("drop schema");
             }
         }
+        // Dropped here: nothing is left for the guard.
+        self.guard.teardown = Teardown::Schema(String::new());
     }
 }
 
@@ -332,9 +333,11 @@ async fn copy_of(base: &str, admin: PgPool, template: &str) -> Db {
     Db {
         pool,
         url: with_database(base, &database),
-        base: base.to_owned(),
         admin,
-        teardown: Teardown::Database(database),
+        guard: DropWhenDone {
+            base: base.to_owned(),
+            teardown: Teardown::Database(database),
+        },
     }
 }
 
@@ -349,9 +352,11 @@ async fn migrated_schema(base: &str, admin: PgPool, name: &str) -> Db {
     Db {
         pool,
         url: base.to_owned(),
-        base: base.to_owned(),
         admin,
-        teardown: Teardown::Schema(schema),
+        guard: DropWhenDone {
+            base: base.to_owned(),
+            teardown: Teardown::Schema(schema),
+        },
     }
 }
 
