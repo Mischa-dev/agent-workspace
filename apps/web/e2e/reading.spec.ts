@@ -253,6 +253,31 @@ test.describe('phone preview', () => {
 test.describe('task list with a hardware keyboard and touch controls', () => {
   test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true })
 
+  test('leave an inline addition without losing focus or interrupting composition', async ({ page }) => {
+    const { op, projectId } = await freshSpace(page, 'Additions')
+    const { workItemId } = await op('task_create', { projectId, title: 'Prepare the import' })
+    await page.goto(spaceHref(projectId, `/tasks/${workItemId}`, 'smoke-org'))
+    const add = page.getByRole('group', { name: 'Add to this task' })
+    const trigger = add.getByRole('button', { name: 'Add a subtask' })
+    await trigger.tap()
+    const subtask = page.getByRole('textbox', { name: 'New subtask' })
+    await expect(subtask).toBeFocused()
+    await subtask.fill('Check the dates')
+    await subtask.dispatchEvent('keydown', { key: 'Escape', isComposing: true })
+    await expect(subtask).toHaveValue('Check the dates')
+    await subtask.press('Escape')
+    await expect(trigger).toBeFocused()
+
+    const link = add.getByRole('button', { name: 'Add a link' })
+    await link.press('Enter')
+    const links = page.getByRole('region', { name: 'Links', exact: true })
+    await expect(links.getByRole('status')).toContainText(/No .* to link\./)
+    const done = links.getByRole('button', { name: 'Done' })
+    await expect(done).toBeFocused()
+    await done.tap()
+    await expect(link).toBeFocused()
+  })
+
   test('the last formatting tool and Save stay visible in a narrow task', async ({ page }) => {
     const { op, projectId } = await freshSpace(page, 'Description')
     const { workItemId } = await op('task_create', { projectId, title: 'Compare the exports', description: 'Keep the older export.' })

@@ -16,7 +16,7 @@ export function AcceptanceCriteria({
   adding: boolean
   disabled: boolean
   item: WorkItem
-  onAdding: (adding: boolean) => void
+  onAdding: (adding: boolean, restore?: boolean) => void
 }) {
   const create = useCreateAcceptanceCriterion()
   const update = useUpdateAcceptanceCriterion()
@@ -63,7 +63,7 @@ export function AcceptanceCriteria({
 
   return (
     <TaskSection
-      actions={!disabled && !adding ? <IconButton icon="plus" label="Add a criterion" onClick={() => onAdding(true)} size="sm" /> : null}
+      actions={!disabled && !adding ? <IconButton data-task-add="criterion" icon="plus" label="Add a criterion" onClick={() => onAdding(true)} size="sm" /> : null}
       count={total ? `${done}/${total}` : undefined}
       id={`acceptance-${item.id}`}
       title="Acceptance criteria"
@@ -97,12 +97,14 @@ export function AcceptanceCriteria({
                     }}
                     value={editingText}
                   />
-                  <Button busy={update.isPending} disabled={!editingText.trim()} size="sm" type="submit" variant="primary">
-                    Save
-                  </Button>
-                  <Button disabled={busy} onClick={finishEditing} size="sm" variant="ghost">
-                    Cancel
-                  </Button>
+                  <div className="aw-form__actions">
+                    <Button busy={update.isPending} disabled={!editingText.trim()} size="sm" type="submit" variant="primary">
+                      Save
+                    </Button>
+                    <Button disabled={busy} onClick={finishEditing} size="sm" variant="ghost">
+                      Cancel
+                    </Button>
+                  </div>
                 </form>
               ) : (
                 <>
@@ -163,9 +165,9 @@ export function AcceptanceCriteria({
           busy={create.isPending}
           label="New acceptance criterion"
           maxLength={1000}
-          onCancel={() => {
+          onCancel={(restore) => {
             setText('')
-            onAdding(false)
+            onAdding(false, restore)
           }}
           onChange={setText}
           onSubmit={submit}

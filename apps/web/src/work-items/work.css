@@ -1067,32 +1067,25 @@
 /* The ways to add what a task doesn't have yet. */
 .aw-taskadd {
   display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-taskadd__items {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-half);
-  margin: 0 calc(-1 * var(--space-1-5));
-  font: var(--t-small);
-  color: var(--content-fg-muted);
 }
 
-.aw-taskadd__label {
-  padding: 0 var(--space-1) 0 var(--space-1-5);
+.aw-taskadd .aw-btn {
+  padding-inline: var(--space-1);
 }
 
-.aw-taskadd__item {
-  padding: var(--space-half) var(--space-1-5);
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  font: inherit;
-  color: var(--content-fg-muted);
-  cursor: pointer;
-}
-
-.aw-taskadd__item:hover,
-.aw-taskadd__item[aria-expanded="true"] {
+.aw-taskadd .aw-btn[aria-expanded="true"] {
   background: var(--content-hover);
-  color: var(--content-fg);
 }
 
 /* Sections: subtasks, dependencies, criteria, links, files, activity. */
@@ -1617,9 +1610,12 @@ span.aw-taskstart__fix {
   }
 
   .aw-criterion > .aw-iconbtn,
+  .aw-tsection__actions .aw-iconbtn,
   .aw-taskdesc__edit,
   .aw-taskprops button.aw-pill,
-  .aw-taskadd__item {
+  .aw-taskadd .aw-btn,
+  .aw-inline-add .aw-btn,
+  .aw-tsection__actions .aw-btn {
     min-width: var(--size-control-lg);
     min-height: var(--size-control-lg);
   }
@@ -1639,6 +1635,7 @@ span.aw-taskstart__fix {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
 }
 
@@ -1658,11 +1655,13 @@ span.aw-taskstart__fix {
 /* Links */
 .aw-links {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
 .aw-links__add {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 

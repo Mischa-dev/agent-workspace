@@ -236,6 +236,15 @@ function TaskDetailBody({
   const archive = useArchive(item, projectArchived)
   const claim = useClaimTask()
   const [adding, setAdding] = useState<Adding>(null)
+  // A first addition starts in the compact row. Once saved, its trigger
+  // lives in the section header. Leave focus alone on a click or Tab away.
+  const toggleAdding = (kind: NonNullable<Adding>) => (on: boolean, restore = true) => {
+    setAdding(on ? kind : null)
+    if (on || !restore) return
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === document.body) root.current?.querySelector<HTMLButtonElement>(`[data-task-add="${kind}"]`)?.focus()
+    })
+  }
   const [dependency, setDependency] = useState<DependencyRequest | null>(null)
   const [parentAnchor, setParentAnchor] = useState<HTMLElement | null>(null)
   const [moving, setMoving] = useState(false)
@@ -451,34 +460,34 @@ function TaskDetailBody({
   const addRow = disabled ? null : (
     <AddRow>
       {!item.subtasks.length && adding !== 'subtask' ? (
-        <button aria-label="Add a subtask" className="aw-taskadd__item" onClick={() => setAdding('subtask')} type="button">
+        <Button aria-label="Add a subtask" data-task-add="subtask" onClick={() => setAdding('subtask')} size="sm" variant="ghost">
           subtask
-        </button>
+        </Button>
       ) : null}
       {shown.dependencies && !item.blockedBy.length && !item.blocks.length && !item.relations.length ? (
         <DependencyMenu
           onChoose={setDependency}
           trigger={
-            <button aria-label="Add a dependency" className="aw-taskadd__item" type="button">
+            <Button aria-label="Add a dependency" size="sm" variant="ghost">
               dependency
-            </button>
+            </Button>
           }
         />
       ) : null}
       {shown.criteria && !item.acceptanceCriteria.length && adding !== 'criterion' ? (
-        <button aria-label="Add an acceptance criterion" className="aw-taskadd__item" onClick={() => setAdding('criterion')} type="button">
+        <Button aria-label="Add an acceptance criterion" data-task-add="criterion" onClick={() => setAdding('criterion')} size="sm" variant="ghost">
           criterion
-        </button>
+        </Button>
       ) : null}
       {canLink && !hasLinks && adding !== 'link' ? (
-        <button aria-label="Add a link" className="aw-taskadd__item" onClick={() => setAdding('link')} type="button">
+        <Button aria-label="Add a link" data-task-add="link" onClick={() => setAdding('link')} size="sm" variant="ghost">
           link
-        </button>
+        </Button>
       ) : null}
       {shown.files && taskFiles.isSuccess && !ownFiles.length ? (
-        <button aria-label="Attach a file" className="aw-taskadd__item" onClick={() => files.current?.choose()} type="button">
+        <Button aria-label="Attach a file" onClick={() => files.current?.choose()} size="sm" variant="ghost">
           file
-        </button>
+        </Button>
       ) : null}
       {shown.whiteboards && boards === 0 ? (
         <Menu
@@ -488,9 +497,9 @@ function TaskDetailBody({
           ]}
           label="Add a whiteboard"
           trigger={
-            <button aria-label="Add a whiteboard" className="aw-taskadd__item" type="button">
+            <Button aria-label="Add a whiteboard" size="sm" variant="ghost">
               whiteboard
-            </button>
+            </Button>
           }
         />
       ) : null}
@@ -576,14 +585,14 @@ function TaskDetailBody({
             adding={adding === 'subtask'}
             disabled={disabled}
             item={item}
-            onAdding={(on) => setAdding(on ? 'subtask' : null)}
+            onAdding={toggleAdding('subtask')}
             onOpen={onOpenTask}
           />
           {shown.dependencies ? (
             <TaskDependencies disabled={disabled} item={item} onOpen={onOpenTask} onRequest={setDependency} request={dependency} save={save} />
           ) : null}
           {shown.criteria ? (
-            <AcceptanceCriteria adding={adding === 'criterion'} disabled={disabled} item={item} onAdding={(on) => setAdding(on ? 'criterion' : null)} />
+            <AcceptanceCriteria adding={adding === 'criterion'} disabled={disabled} item={item} onAdding={toggleAdding('criterion')} />
           ) : null}
           {hasLinks || (canLink && adding === 'link') ? (
             <Suspense fallback={null}>
@@ -592,7 +601,7 @@ function TaskDetailBody({
                 code={shown.codeLinks}
                 disabled={disabled}
                 item={item}
-                onAdding={(on) => setAdding(on ? 'link' : null)}
+                onAdding={toggleAdding('link')}
                 threads={shown.threadLinks}
               />
             </Suspense>
@@ -697,10 +706,8 @@ function AddRow({ children }: { children: ReactNode }) {
   if (!items.length) return null
   return (
     <div aria-label="Add to this task" className="aw-taskadd" role="group">
-      <span aria-hidden="true" className="aw-taskadd__label">
-        Add
-      </span>
-      {items}
+      <span aria-hidden="true">Add</span>
+      <div className="aw-taskadd__items">{items}</div>
     </div>
   )
 }
