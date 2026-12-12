@@ -201,7 +201,51 @@ impl std::fmt::Debug for OpEntry {
 
 /// A JSON Schema for `T`, in the dialect the MCP tools already use.
 pub fn schema_of<T: JsonSchema + 'static>() -> Value {
-    Value::Object((*rmcp::handler::server::common::schema_for_type::<T>()).clone())
+    let mut schema =
+        Value::Object((*rmcp::handler::server::common::schema_for_type::<T>()).clone());
+    let ids = PlanIds::new();
+    ids.take_out(&mut schema);
+    schema
+}
+
+/// Descriptions come from doc comments, which cite the plan's slices
+/// ("(K3.5)", "(T1.17, `formula`)"). Those name pages an agent or someone
+/// reading the API document can't follow, so they are taken out of what
+/// is published; the comments keep them.
+struct PlanIds {
+    alone: regex_lite::Regex,
+    leading: regex_lite::Regex,
+}
+
+impl PlanIds {
+    fn new() -> Self {
+        Self {
+            alone: regex_lite::Regex::new(r"[ \n]\([A-Z][0-9]{1,2}\.[0-9]{1,3}\)")
+                .expect("plan id pattern"),
+            leading: regex_lite::Regex::new(r"\([A-Z][0-9]{1,2}\.[0-9]{1,3}[;,]\s+")
+                .expect("plan id pattern"),
+        }
+    }
+
+    fn plain(&self, text: &str) -> String {
+        let text = self.alone.replace_all(text, "");
+        self.leading.replace_all(&text, "(").into_owned()
+    }
+
+    fn take_out(&self, schema: &mut Value) {
+        match schema {
+            Value::Object(object) => {
+                for (key, value) in object.iter_mut() {
+                    match value {
+                        Value::String(text) if key == "description" => *text = self.plain(text),
+                        other => self.take_out(other),
+                    }
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|item| self.take_out(item)),
+            _ => {}
+        }
+    }
 }
 
 /// `O`'s input schema, without the arguments it leaves out and with the
@@ -375,4 +419,49 @@ pub fn register_for_tests(add: fn(&mut Registry)) {
     *CURRENT
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn published_descriptions_carry_no_plan_ids() {
+        let ids = PlanIds::new();
+        for (written, published) in [
+            (
+                "Ask someone to do something (A2.12):\nthe prompt is posted.",
+                "Ask someone to do something:\nthe prompt is posted.",
+            ),
+            (
+                "Worked out by a formula (T1.17,\n`formula`); never written.",
+                "Worked out by a formula (`formula`); never written.",
+            ),
+            (
+                "names types from (T1.2; `FieldType` is this\ntype).",
+                "names types from (`FieldType` is this\ntype).",
+            ),
+            (
+                "whiteboard or record\n(C1.28): on things",
+                "whiteboard or record: on things",
+            ),
+            // Not plan ids: a version, a protocol, a key.
+            (
+                "TLS 1.3 (RFC 8446), v0.1.0, AW-12",
+                "TLS 1.3 (RFC 8446), v0.1.0, AW-12",
+            ),
+        ] {
+            assert_eq!(ids.plain(written), published);
+        }
+        let mut schema = json!({
+            "description": "Top (K3.5).",
+            "properties": { "a": { "description": "Inner (T1.20).", "enum": ["(K3.5)"] } }
+        });
+        ids.take_out(&mut schema);
+        assert_eq!(schema["description"], "Top.");
+        assert_eq!(schema["properties"]["a"]["description"], "Inner.");
+        // Only descriptions are touched.
+        assert_eq!(schema["properties"]["a"]["enum"][0], "(K3.5)");
+    }
 }
