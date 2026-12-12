@@ -144,11 +144,10 @@ pub async fn poll(
             let batch =
                 read::read_batch(connection, &subscriptions, &scope, place.after, limit).await?;
             let lookups = envelope::Lookups::for_batch(connection, &batch.delivered).await?;
-            let head = crate::events::head(connection).await?;
-            Ok::<_, AppError>((batch, lookups, head))
+            Ok::<_, AppError>((batch, lookups))
         })
         .await?;
-        let (batch, lookups, head) = found;
+        let (batch, lookups) = found;
         let now = tokio::time::Instant::now();
         let found = batch.held.map(|at| cursor::Held {
             at,
@@ -196,7 +195,18 @@ pub async fn poll(
         // Nothing yet: wait for the log to move, holding no transaction.
         // The wake listener says when; without one (or if a wake is lost)
         // the waiters on this instance share a look at the head.
-        let mut seen_head = head;
+        //
+        // What was scanned had nothing for this connection, so the next
+        // look starts after it, as the caller's next read would with this
+        // read's cursor. Starting where the wait began, every wake-up read
+        // again all that had happened since, facts and all: the longer the
+        // wait and the busier the workspace, the dearer each look. While
+        // something is held for a paused recipient the look starts where
+        // it did, so a resume during the wait is seen.
+        if found.is_none() && place.held.is_none() {
+            place.after = batch.next;
+        }
+        let mut seen_head = batch.head;
         moved.wait(&state.pool, &mut seen_head, deadline).await?;
     }
 }
