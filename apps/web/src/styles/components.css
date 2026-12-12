@@ -420,18 +420,35 @@
   color: var(--agent);
 }
 
+/* The signal colors are intended for the page background. On their own
+   tint they can be too faint for small text, so keep them on the icon. */
+.aw-chip--warning,
+.aw-chip--success,
+.aw-chip--danger {
+  color: var(--content-fg);
+}
+
 .aw-chip--warning {
   background: var(--warning-soft);
+}
+
+.aw-chip--warning .aw-icon {
   color: var(--warning);
 }
 
 .aw-chip--success {
   background: var(--success-soft);
+}
+
+.aw-chip--success .aw-icon {
   color: var(--success);
 }
 
 .aw-chip--danger {
   background: var(--danger-soft);
+}
+
+.aw-chip--danger .aw-icon {
   color: var(--danger);
 }
 

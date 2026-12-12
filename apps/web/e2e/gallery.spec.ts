@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module'
+
 import { expect, test, type Page } from '@playwright/test'
 
 import type { ThemeGetOutput } from '../src/api/generated/operations'
@@ -33,6 +35,7 @@ test('the gallery previews each shipped theme and leaves the saved appearance al
   await expect(root).toHaveAttribute('data-theme', appearance.theme)
   await expect(decision.getByText('Needs you')).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
+  await page.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') })
   const saved = () => page.evaluate((key) => localStorage.getItem(key), APPEARANCE_STORAGE_KEY)
   const before = await saved()
 
@@ -52,6 +55,13 @@ test('the gallery previews each shipped theme and leaves the saved appearance al
       const overflow = await sample.evaluate((node) => Math.max(node.scrollWidth - node.clientWidth, node.getBoundingClientRect().right - innerWidth))
       expect(overflow, preset.name).toBeLessThanOrEqual(1)
       await sample.screenshot({ path: `${screenshotDir}/gallery/${preset.id}.png`, animations: 'disabled' })
+      // A signal color can pass against the page and fail on its own tint.
+      const faint = await page.evaluate(async () => {
+        const axe = (window as typeof window & { axe: typeof import('axe-core') }).axe
+        const result = await axe.run({ include: ['#work-example', '.aw-ds__specimen > .aw-chip'] }, { runOnly: ['color-contrast'] })
+        return result.violations.flatMap((violation) => violation.nodes.map((node) => node.target))
+      })
+      expect(faint, `${preset.name} status contrast`).toEqual([])
     })
   }
 
