@@ -5,12 +5,13 @@
 - Codex CLI: `0.146.0`
 - Transport: JSONL over stdio
 - Schema generation:
-  `codex app-server generate-json-schema --out schemas/codex-app-server/0.146.0`
+  `codex app-server generate-json-schema --out <folder>`
 - Experimental schema: not enabled
 - Client identity: `agent_workspace`
 
-The generated schema bundle and `SHA256SUMS` are committed under
-`schemas/codex-app-server/0.146.0`.
+The generated schema bundle isn't kept in the repository (nothing reads
+it, and it is 3.6 MB of another project's output): run the command above
+to get it when checking a new version against this page.
 
 - Startup recovery depends on the `thread/read` response shape: it is
   called with `includeTurns: true` and must return `thread.turns[]`

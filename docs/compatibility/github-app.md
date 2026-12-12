@@ -183,7 +183,7 @@ The live M0-008 sequence completed on July 30, 2026 (America/Denver):
   was then deactivated while the development App and repository installation
   were retained for repeatability.
 - The redacted evidence fixture is
-  `tools/github-spike/fixtures/live-evidence.json`.
+  [`evidence/github-app.json`](evidence/github-app.json).
 
 The current GitHub settings form retained
 `integration[hook_attributes][_destroy]=true` when the previously inactive
