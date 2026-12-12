@@ -65,7 +65,8 @@ like) or upload an archive exported from another server
 
 You land in a first project with a channel and a guide page, and a short
 setup list whose third step is **Connect an agent**: one message to paste
-to the agent you already use.
+to the agent you already use
+([connect an agent](../connect-an-agent.md)).
 
 About the link:
 

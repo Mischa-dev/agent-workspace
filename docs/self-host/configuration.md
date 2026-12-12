@@ -157,6 +157,15 @@ The App id, private key and webhook secret are set together or not at all.
 | `AGENT_WORKSPACE_GITHUB_API_BASE_URL` | `https://api.github.com` | Only this value is supported. |
 | `AGENT_WORKSPACE_GITHUB_API_VERSION` | the pinned version | Only the pinned version is supported. |
 
+The key and secret files must be absolute paths to regular files only
+their owner can read (mode 0400), outside the repository and the server's
+data folder. To let people connect GitHub from Settings (install the App,
+then pick repositories) set the slug, client id and client secret
+together, and in the App's own settings on GitHub set the callback URL and
+the setup URL to `<public origin>/api/v1/integrations/github/callback` and
+tick "Request user authorization (OAuth) during installation" and
+"Redirect on update".
+
 ## The built-in host (until it is its own program)
 
 These configure the harnesses the server can run agents with on its own machine. A

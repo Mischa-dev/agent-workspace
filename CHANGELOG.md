@@ -32,10 +32,17 @@ an open source licence.
 - **From a terminal.** `agent-workspace-server help` lists every command,
   `--version` prints the version, a mistyped command changes nothing, and
   `doctor` is another name for `preflight`.
+- **Backups under Compose.** The backup service can now record that it
+  ran, so `doctor` and the Server page stop saying no backup was made.
+- **Ready tasks.** In a project with no repository, a task no longer
+  counts as unready for agents because it has none. Where a project has
+  several and none is picked, it still does.
+- The connector reports the server's real version to the clients that
+  connect to it (it said `0.7.0` whatever was installed).
 
-- **Upgrading from an earlier build** needs the steps on the deploy notes
-  ("At the deploy"): let the old server drain before stopping it, then
-  start the new one, which converts existing rows once as it migrates.
+- **Upgrading from a build before 0.1.0** (only the project's own server
+  ran one): let the old server drain before stopping it, then start the
+  new one, which converts existing rows once as it migrates.
 - Several `work` processes may start at once: one takes the
   `server.startup` lease and migrates, the others wait
   (`AGENT_WORKSPACE_STARTUP_WAIT_SECONDS`, default 600) and then start.
