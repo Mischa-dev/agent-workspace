@@ -40,6 +40,12 @@ const STOP_TITLE: Partial<Record<RunView['state'], string>> = {
   cancelled: 'The run was stopped.',
 }
 
+// The open request has just moved to Past requests. Replace its focused
+// receipt in place unless the reader has already moved to another control.
+function focusReceipt(element: HTMLDivElement | null) {
+  if (element && document.activeElement === document.body) element.focus()
+}
+
 /**
  * A run that a host or the agent itself reports (A1.5): its state and
  * whether it is still reporting, what it waits on, its plan, what it did,
@@ -59,6 +65,7 @@ export function ReportedRun({
   usage: boolean
 }) {
   const queryClient = useQueryClient()
+  const [answeredId, setAnsweredId] = useState<string | null>(null)
   const status = runStatus(run.state)
   const live = isLiveRun(run.state)
   const quiet = livenessLabel(run, now)
@@ -82,23 +89,30 @@ export function ReportedRun({
 
   const duration = runDuration(run, now)
   const cost = usage ? costText(run.cost, run.currency, run.costConfidence) : null
-  const summary = [run.agentName, hostLabel(run), duration ? (live ? `${duration} so far` : duration) : null, cost?.text].filter(Boolean)
+  const summary = [run.agentName, run.hostName ? hostLabel(run) : null, duration ? (live ? `${duration} so far` : duration) : null, cost?.text].filter(Boolean)
+  const title = runTitle(run)
+  const details = []
+  if (run.taskTitle && !title.includes(run.taskTitle)) details.push({ label: 'Task', value: run.taskTitle })
+  if (!run.hostName) details.push({ label: 'Host', value: hostLabel(run) })
+  details.push({ label: 'Why', value: causeLabel(run) })
 
   const pending = run.requests.filter((request) => request.status === 'open')
   const settled = run.requests.filter((request) => request.status !== 'open')
   const primary = pending.find((request) => request.id === run.waitingOnRequestId) ?? pending.at(-1)
   const prompts = primary ? [primary, ...pending.filter((request) => request !== primary)] : []
-  const answered = (threadId?: string | null) => {
-    showToast({ tone: 'success', title: 'Answer sent' })
+  const answered = (id: string, threadId?: string | null) => {
+    setAnsweredId(id)
     refresh()
     void queryClient.invalidateQueries({ queryKey: queryKeys.inbox })
     if (threadId && run.projectId) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(run.projectId, threadId, false) })
     }
   }
+  const waitingId = run.waitingOnRequestId
   const waiting = run.waitingOnTitle && !pending.some((request) =>
-    run.waitingOnRequestId ? request.id === run.waitingOnRequestId : request.title === run.waitingOnTitle,
+    waitingId ? request.id === waitingId : request.title === run.waitingOnTitle,
   )
+  const showReceipt = answeredId && !pending.some((request) => request.id === answeredId) && !(waiting && waitingId === answeredId)
   const statusLine = live ? run.statusLine : run.outcomeSummary
   const repeated = statusLine === run.waitingOnTitle || statusLine === run.failureReason || pending.some((request) => request.title === statusLine)
   const stoppable = live && run.state !== 'cancel_requested'
@@ -109,7 +123,7 @@ export function ReportedRun({
           <div className="aw-runs__actions">
             {quiet ? <StatusChip tone={quiet.tone}>{quiet.label}</StatusChip> : null}
             <StatusChip icon={status.icon} spin={status.spin} tone={status.tone}>
-              {status.label}
+              {run.state === 'waiting' && (prompts.length || waiting) ? 'Waiting' : status.label}
             </StatusChip>
             {stoppable ? (
               <Button busy={stop.isPending} icon="stop" onClick={() => stop.mutate()} size="sm">
@@ -125,7 +139,7 @@ export function ReportedRun({
           </div>
         }
         icon="activity"
-        title={runTitle(run)}
+        title={title}
       >
         {summary.join(' · ')}
       </PageHeader>
@@ -147,13 +161,14 @@ export function ReportedRun({
           If it never started, mark it so it can be started again.
         </Banner>
       ) : null}
+      {showReceipt ? <Banner key={answeredId} ref={focusReceipt} tabIndex={-1} tone="success">Answer sent</Banner> : null}
       {waiting && run.waitingOnTitle ? (
-        run.waitingOnRequestId ? (
+        waitingId ? (
           <RequestReview
             heading="Waiting on an answer"
-            key={run.waitingOnRequestId}
-            onAnswered={() => answered(run.conversationId)}
-            summary={{ id: run.waitingOnRequestId, title: run.waitingOnTitle }}
+            key={waitingId}
+            onAnswered={() => answered(waitingId, run.conversationId)}
+            summary={{ id: waitingId, title: run.waitingOnTitle }}
           />
         ) : <Decision context="Waiting on an answer" title={run.waitingOnTitle} />
       ) : null}
@@ -161,7 +176,7 @@ export function ReportedRun({
           on arrival, then others only when the reader expands them. */}
       {prompts.map((request) => (
         <RequestReview
-          defer={Boolean(waiting && run.waitingOnRequestId) || request !== primary}
+          defer={Boolean(waiting && waitingId) || request !== primary}
           heading={
             <div className="aw-runs__actions">
               {eventLabel(request.kind)}
@@ -173,7 +188,7 @@ export function ReportedRun({
             </div>
           }
           key={request.id}
-          onAnswered={() => answered(request.conversationId)}
+          onAnswered={() => answered(request.id, request.conversationId)}
           summary={request}
         />
       ))}
@@ -189,7 +204,7 @@ export function ReportedRun({
       ) : null}
       {statusLine && !repeated ? <p className="aw-runs__status">{statusLine}</p> : null}
       <RunContext
-        details={[{ label: 'Why', value: causeLabel(run) }]}
+        details={details}
         run={run}
         showThread={!pending.some((request) => request.conversationId === run.conversationId)}
       />

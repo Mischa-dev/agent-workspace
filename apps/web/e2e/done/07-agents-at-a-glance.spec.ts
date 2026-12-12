@@ -92,6 +92,7 @@ test('Runs shows each agent’s work, its cost and what it waits on', async ({ p
   await text.press('Control+Enter')
   await expect(text).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Past requests' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Answer sent' })).toBeFocused()
   const receipt = await call(asker, 'request_get', { requestId })
   expect(receipt.request).toMatchObject({ status: 'answered', answer: { text: answer } })
   await bare.dispose()

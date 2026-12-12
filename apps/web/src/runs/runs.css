@@ -16,6 +16,21 @@
   gap: var(--space-4);
 }
 
+@media (max-width: 860px) {
+  .aw-runs__filters {
+    gap: var(--space-2);
+  }
+
+  .aw-runs__filters > .aw-field {
+    flex: 1 1 136px;
+    min-width: 0;
+  }
+
+  .aw-runs__filters > .aw-switch-row {
+    flex: 1 1 auto;
+  }
+}
+
 /* A section's controls drop under its title on a narrow screen. */
 .aw-runs .aw-pagesection__head {
   flex-wrap: wrap;
@@ -74,12 +89,16 @@
   gap: var(--space-1) var(--space-3);
 }
 
-/* A run's liveness beside its state. */
-.aw-runs__chips {
-  display: inline-flex;
+/* Put the state alongside the name. Updates and cost can use the whole
+   row, and a long liveness warning moves to its own line. */
+.aw-runs__row .aw-rowlabel__title {
+  display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-1);
+  gap: var(--space-1) var(--space-2);
+}
+
+.aw-runs__row .aw-row__link {
+  flex: 1 1 10rem;
 }
 
 .aw-runs__waiting {
@@ -88,19 +107,9 @@
 }
 
 @container (max-width: 560px) {
-  .aw-runs__list > .aw-runs__row {
-    align-items: start;
-    flex-direction: column;
-    gap: var(--space-1);
-  }
-
-  .aw-runs__row .aw-row__main {
-    flex: auto;
-    width: 100%;
-  }
-
-  .aw-runs__chips {
-    justify-content: flex-start;
+  .aw-runs__row .aw-row__meta {
+    gap: var(--space-half) var(--space-2);
+    font: var(--t-caption);
   }
 }
 
