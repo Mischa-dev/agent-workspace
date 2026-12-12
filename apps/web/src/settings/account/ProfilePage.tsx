@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { can } from '../../auth/can'
 import { origins, requestJson } from '../../api/client'
 import { queryKeys } from '../../api/queryKeys'
-import { started } from '../../app/clientConfig'
+import { oidcOnly, started } from '../../app/clientConfig'
 import { describeError } from '../../app/mutations'
 import { authKeys, startOidcLink, startWorkOs, workOsStatus } from '../../auth/workos'
 import { accountKeys } from './api'
@@ -38,7 +38,7 @@ export default function ProfilePage({ session, workspace }: SettingsPageProps) {
   }, [parameters, setParameters])
   const [name, setName] = useState(session.user.displayName)
   const [error, setError] = useState<string | null>(null)
-  const status = useQuery({ queryKey: authKeys.workOsStatus, queryFn: workOsStatus })
+  const status = useQuery({ queryKey: authKeys.workOsStatus, queryFn: workOsStatus, enabled: !oidcOnly() })
   const profile = useQuery({
     queryKey: accountKeys.profile,
     queryFn: () => requestJson<{ githubLogin?: string | null }>('/api/v1/account/profile'),
@@ -130,40 +130,46 @@ export default function ProfilePage({ session, workspace }: SettingsPageProps) {
           </Button>
         </form>
       </Section>
-      <Section
-        description="Link a single sign-on account to keep your projects, conversations and username when you sign in with it."
-        id="sign-in-heading"
-        title="Sign-in"
-      >
-        {linkError && <Banner tone="danger">{linkError}</Banner>}
-        {status.isPending && <SettingsSkeleton label="Loading sign-in settings" sections={1} />}
-        {status.isError && (
-          <Banner onRetry={() => void status.refetch()} title="Sign-in settings didn’t load." tone="danger">
-            {describeLoadError(status.error)}
-          </Banner>
-        )}
-        <div className="aw-form__row">
-          {canLinkOidc && (
-            <Button busy={linkOidc.isPending} onClick={() => linkOidc.mutate()}>
-              Link {started.oidcName ?? 'OpenID Connect account'}
-            </Button>
+      {oidcOnly() ? (
+        <Section id="sign-in-heading" title="Sign-in">
+          <p className="aw-quiet">Your sign-in is managed by {started.oidcName ?? 'your identity provider'}.</p>
+        </Section>
+      ) : (
+        <Section
+          description="Link a single sign-on account to keep your projects, conversations and username when you sign in with it."
+          id="sign-in-heading"
+          title="Sign-in"
+        >
+          {linkError && <Banner tone="danger">{linkError}</Banner>}
+          {status.isPending && <SettingsSkeleton label="Loading sign-in settings" sections={1} />}
+          {status.isError && (
+            <Banner onRetry={() => void status.refetch()} title="Sign-in settings didn’t load." tone="danger">
+              {describeLoadError(status.error)}
+            </Banner>
           )}
-          {status.data?.googleEnabled && (
-            <Button busy={link.isPending} onClick={() => link.mutate('GoogleOAuth')}>
-              Link Google account
-            </Button>
-          )}
-          {status.data?.enabled &&
-            (status.data.linked ? (
-              <p className="aw-quiet">Single sign-on linked as {status.data.email}.</p>
-            ) : (
-              <Button busy={link.isPending} onClick={() => link.mutate(undefined)}>
-                Link single sign-on account
+          <div className="aw-form__row">
+            {canLinkOidc && (
+              <Button busy={linkOidc.isPending} onClick={() => linkOidc.mutate()}>
+                Link {started.oidcName ?? 'OpenID Connect account'}
               </Button>
-            ))}
-        </div>
-        {!oidc && status.data && !status.data.enabled && <p className="aw-quiet">Single sign-on isn’t set up on this server.</p>}
-      </Section>
+            )}
+            {status.data?.googleEnabled && (
+              <Button busy={link.isPending} onClick={() => link.mutate('GoogleOAuth')}>
+                Link Google account
+              </Button>
+            )}
+            {status.data?.enabled &&
+              (status.data.linked ? (
+                <p className="aw-quiet">Single sign-on linked as {status.data.email}.</p>
+              ) : (
+                <Button busy={link.isPending} onClick={() => link.mutate(undefined)}>
+                  Link single sign-on account
+                </Button>
+              ))}
+          </div>
+          {!oidc && status.data && !status.data.enabled && <p className="aw-quiet">Single sign-on isn’t set up on this server.</p>}
+        </Section>
+      )}
     </>
   )
 }
