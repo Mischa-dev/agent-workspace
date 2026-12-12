@@ -210,10 +210,20 @@ impl Operation for CodeWatchList {
         let account = call.account_id();
         let workspace_id = call.ctx.workspace_id;
         let space = input.space.map(IdRef::id);
+        // A credential lists what it reaches, as it could set and remove:
+        // one held to a space, an agent's connection or an app's limits
+        // never names a watch in a space it can't act in.
+        let reach = crate::drafts::Reach {
+            connection_id: call.ctx.caller.connection_id,
+            confined_space: call.ctx.caller.confined_space,
+        };
+        let limits = call.ctx.caller.limits.clone();
         let tx = call.tx().await?;
-        Ok(CodeWatchListOutput {
-            watches: super::list(tx, workspace_id, space, account).await?,
-        })
+        let mut watches = super::list(tx, workspace_id, space, account, reach).await?;
+        if let Some(limits) = limits {
+            watches.retain(|watch| limits.projects.contains_key(&watch.space_id));
+        }
+        Ok(CodeWatchListOutput { watches })
     }
 }
 

@@ -190,13 +190,11 @@ fn verified(
 #[derive(Debug, FromRow)]
 pub(super) struct ClaimedWorkflowRunJob {
     pub(super) job_id: Uuid,
-    project_id: Uuid,
     pub(super) claim_id: Uuid,
     attempts: i32,
     max_attempts: i32,
     webhook_delivery_id: Option<Uuid>,
     installation_id: i64,
-    repository_id: Uuid,
     github_repository_id: i64,
     owner: String,
     repository_name: String,
@@ -209,11 +207,10 @@ pub(super) async fn claim(state: &AppState) -> Result<Option<ClaimedWorkflowRunJ
     let claim_id = Uuid::now_v7();
     let job = sqlx::query_as::<_, ClaimedWorkflowRunJob>(
         r#"
-        SELECT job.id AS job_id, job.project_id, $1::uuid AS claim_id,
+        SELECT job.id AS job_id, $1::uuid AS claim_id,
                job.attempts + 1 AS attempts, job.max_attempts,
                job.webhook_delivery_id,
                installation.installation_id,
-               repository.id AS repository_id,
                COALESCE(repository.github_repository_id, 0) AS github_repository_id,
                repository.owner, repository.name AS repository_name,
                job.payload,
@@ -288,15 +285,18 @@ pub(super) async fn process(state: &AppState, job: &ClaimedWorkflowRunJob) -> Re
     let Some(named) = Named::from_payload(&job.payload) else {
         return fail(state, job, "workflow_run_payload_invalid", true).await;
     };
-    // A run of a workflow nobody watches: done, and GitHub isn't asked.
-    let repository_id = job.repository_id;
+    // The run is told wherever this repository is connected through this
+    // installation and someone watches the workflow: GitHub reports it
+    // once, and the job stands for one of those spaces only. Nobody
+    // watching anywhere: done, and GitHub isn't asked.
+    let (installation, repository) = (job.installation_id, job.github_repository_id);
     let path = named.workflow_path.clone();
-    let watched = crate::db::scoped_one(&state.pool, async |connection| {
-        watches::watched(connection, repository_id, &path).await
+    let copies = crate::db::scoped_one(&state.pool, async |connection| {
+        watches::watching_copies(connection, installation, repository, &path).await
     })
     .await?;
-    if !watched {
-        return complete(state, job, None).await;
+    if copies.is_empty() {
+        return complete(state, job, Vec::new()).await;
     }
     let Some(config) = state.config.github.as_ref() else {
         return fail(state, job, "github_not_configured", true).await;
@@ -355,30 +355,29 @@ pub(super) async fn process(state: &AppState, job: &ClaimedWorkflowRunJob) -> Re
     else {
         return fail(state, job, "workflow_run_payload_invalid", true).await;
     };
-    complete(
-        state,
-        job,
-        Some(FinishedRun {
-            space_id: job.project_id,
-            repository_id: job.repository_id,
+    let finished = copies
+        .into_iter()
+        .map(|(space_id, repository_id)| FinishedRun {
+            space_id,
+            repository_id,
             external_run_id,
             run_attempt,
-            workflow_path: named.workflow_path,
-            head_sha,
-            conclusion,
-            url,
+            workflow_path: named.workflow_path.clone(),
+            head_sha: head_sha.clone(),
+            conclusion: conclusion.clone(),
+            url: url.clone(),
             finished_at,
-        }),
-    )
-    .await
+        })
+        .collect();
+    complete(state, job, finished).await
 }
 
-/// Ends the job, and with a verified attempt records it and wakes its
-/// watchers in the same transaction.
+/// Ends the job, and with a verified attempt records it in each space
+/// that watches it and wakes the watchers, all in the same transaction.
 async fn complete(
     state: &AppState,
     job: &ClaimedWorkflowRunJob,
-    finished: Option<FinishedRun>,
+    finished: Vec<FinishedRun>,
 ) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     let updated = sqlx::query(
@@ -404,8 +403,8 @@ async fn complete(
         .execute(&mut *transaction)
         .await?;
     }
-    if let Some(finished) = finished {
-        watches::workflow_run_finished(&mut transaction, &finished).await?;
+    for finished in &finished {
+        watches::workflow_run_finished(&mut transaction, finished).await?;
     }
     transaction.commit().await?;
     Ok(())

@@ -221,6 +221,19 @@ async fn connect_repository(
     full_name: &str,
     reports_workflow_runs: bool,
 ) -> Repository {
+    connect_repository_as(world, project, full_name, reports_workflow_runs, None).await
+}
+
+/// The same, and with `same_as` the space connects the code host
+/// repository another space already connected, through the same
+/// installation: its own rows for one repository on the code host.
+async fn connect_repository_as(
+    world: &Workspace,
+    project: &str,
+    full_name: &str,
+    reports_workflow_runs: bool,
+    same_as: Option<&Repository>,
+) -> Repository {
     let pool = world.pool();
     let space = world.project(project);
     let integration = Uuid::now_v7();
@@ -256,8 +269,8 @@ async fn connect_repository(
     let repository = Repository {
         id: Uuid::now_v7(),
         installation: Uuid::now_v7(),
-        installation_number: number(),
-        host_id: number(),
+        installation_number: same_as.map_or_else(number, |first| first.installation_number),
+        host_id: same_as.map_or_else(number, |first| first.host_id),
         full_name: full_name.to_owned(),
     };
     sqlx::query(
@@ -986,8 +999,19 @@ fn finished(
     attempt: i32,
     conclusion: &str,
 ) -> FinishedRun {
+    finished_in(world, "WORK", repository, run, attempt, conclusion)
+}
+
+fn finished_in(
+    world: &Workspace,
+    project: &str,
+    repository: &Repository,
+    run: i64,
+    attempt: i32,
+    conclusion: &str,
+) -> FinishedRun {
     FinishedRun {
-        space_id: world.project("WORK").parse().expect("space"),
+        space_id: world.project(project).parse().expect("space"),
         repository_id: repository.id,
         external_run_id: run,
         run_attempt: attempt,
@@ -1000,6 +1024,23 @@ fn finished(
         ),
         finished_at: chrono::Utc::now(),
     }
+}
+
+/// The spaces the workflow-run job would tell about a run of `workflow`,
+/// as `(space, repository)`.
+async fn copies(world: &Workspace, repository: &Repository, workflow: &str) -> Vec<(Uuid, Uuid)> {
+    as_job(world.organization, async {
+        let mut connection = world.pool().acquire().await.expect("connection");
+        watches::watching_copies(
+            &mut connection,
+            repository.installation_number,
+            repository.host_id,
+            workflow,
+        )
+        .await
+        .expect("copies")
+    })
+    .await
 }
 
 /// What the workflow-run job does with an attempt the code host confirmed.
@@ -1223,6 +1264,294 @@ async fn a_finished_workflow_attempt_wakes_its_watchers_once() {
             .all(|(path, _, _)| path != "/start"),
         "a watch's wake starts nothing that didn't ask for it"
     );
+    world.finish().await;
+}
+
+/// A role given to one of the account's groups counts as its own, when
+/// the watch is set and when its wake is delivered; taking the group's
+/// role away stops the wake.
+#[tokio::test]
+async fn a_role_given_to_a_group_lets_its_member_watch_and_be_woken() {
+    let receiver = Receiver::start().await;
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .custom_role("Planner", &["projects.view", "tasks.view", "tasks.edit"])
+        .custom_role("Coders", &["projects.view", "code.view"])
+        .config(TRUSTED, receiver.origin.clone())
+        .build("ci_wakes_group_role")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let work = world.project("WORK").to_owned();
+    let repository = connect_repository(&world, "WORK", "octo-org/app", false).await;
+    let linked = pull_request(&world, "WORK", &repository, 7).await;
+    let for_task = task(&world, "WORK", "First").await;
+    link(&world, "WORK", linked, for_task).await;
+    let rooks = subscribe(
+        &world,
+        rook,
+        "pull_request.checks_changed",
+        json!({}),
+        &receiver.url("/rook"),
+        &secret(1),
+    )
+    .await;
+
+    // Rook's own role doesn't let it see code.
+    sqlx::query(
+        "UPDATE project_memberships SET role_id = $3::uuid WHERE project_id = $1::uuid \
+           AND actor_id = $2",
+    )
+    .bind(&work)
+    .bind(rook.actor)
+    .bind(&world.roles["Planner"])
+    .execute(world.pool())
+    .await
+    .expect("a role without code");
+    let wanted = json!({ "repository": repository.id, "kind": "pull_request_checks" });
+    let refused = watch(&world, rook, wanted.clone()).await;
+    assert_eq!(refused["outcome"], "permission_denied", "{refused}");
+
+    // Its group is given a role that does.
+    let group = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO account_groups (id, workspace_id, handle, name) \
+         VALUES (gen_random_uuid(), $1, 'coders', 'Coders') RETURNING id",
+    )
+    .bind(world.organization)
+    .fetch_one(world.pool())
+    .await
+    .expect("group");
+    sqlx::query(
+        "INSERT INTO account_group_members (group_id, workspace_id, account_id) VALUES ($1, $2, $3)",
+    )
+    .bind(group)
+    .bind(world.organization)
+    .bind(rook.actor)
+    .execute(world.pool())
+    .await
+    .expect("group member");
+    let grant = sqlx::query_scalar::<_, Uuid>(
+        "INSERT INTO role_grants (id, workspace_id, space_id, group_id, role_id, \
+             granted_by_actor_id) \
+         VALUES (gen_random_uuid(), $1, $2::uuid, $3, $4::uuid, $5) RETURNING id",
+    )
+    .bind(world.organization)
+    .bind(&work)
+    .bind(group)
+    .bind(&world.roles["Coders"])
+    .bind(world.owner.actor)
+    .fetch_one(world.pool())
+    .await
+    .expect("the group's role");
+    let set = watch(&world, rook, wanted).await;
+    assert_eq!(set["outcome"], "ok", "{set}");
+
+    // The wake reaches it, as the watch said it would.
+    synced(
+        &world,
+        "WORK",
+        linked,
+        ("open", "failure", false, &sha('b')),
+    )
+    .await;
+    push(&world, rooks).await;
+    let events = receiver.events("/rook");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].1["data"]["pullRequestId"], linked.to_string());
+
+    // The group's role is taken away: no code, no wake.
+    sqlx::query("DELETE FROM role_grants WHERE id = $1")
+        .bind(grant)
+        .execute(world.pool())
+        .await
+        .expect("the group's role taken away");
+    synced(
+        &world,
+        "WORK",
+        linked,
+        ("open", "success", false, &sha('c')),
+    )
+    .await;
+    push(&world, rooks).await;
+    assert_eq!(receiver.events("/rook").len(), 1, "no code, no wake");
+    world.finish().await;
+}
+
+/// Two spaces connect the same repository through one installation. The
+/// code host reports a run once: it is told in every space where someone
+/// watches the workflow, and only there. A space whose connection no
+/// longer includes the repository is left out, and its watch says why it
+/// isn't ready. A credential held to one space lists that space's watches
+/// only.
+#[tokio::test]
+async fn a_run_is_told_in_every_space_that_connected_the_repository() {
+    let receiver = Receiver::start().await;
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("SECOND")
+        .agent("rook", "member")
+        .agent("pawn", "member")
+        .config(TRUSTED, receiver.origin.clone())
+        .build("ci_wakes_two_spaces")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let pawn = &world.agents["pawn"];
+    let work: Uuid = world.project("WORK").parse().expect("space");
+    let second: Uuid = world.project("SECOND").parse().expect("space");
+    let first = connect_repository(&world, "WORK", "octo-org/app", true).await;
+    let copy = connect_repository_as(&world, "SECOND", "octo-org/app", true, Some(&first)).await;
+    let rooks = subscribe(
+        &world,
+        rook,
+        "workflow_run.completed",
+        json!({}),
+        &receiver.url("/rook"),
+        &secret(1),
+    )
+    .await;
+    let pawns = subscribe(
+        &world,
+        pawn,
+        "workflow_run.completed",
+        json!({}),
+        &receiver.url("/pawn"),
+        &secret(2),
+    )
+    .await;
+
+    // Nobody watches: the code host isn't asked about the run.
+    assert_eq!(copies(&world, &first, WORKFLOW).await, vec![]);
+
+    // Pawn watches it in the second space only, whichever space the code
+    // host's report was queued for.
+    let set = watch(
+        &world,
+        pawn,
+        json!({ "repository": copy.id, "kind": "workflow_run", "workflow": WORKFLOW }),
+    )
+    .await;
+    assert_eq!(set["value"]["watch"]["ready"], true, "{set}");
+    assert_eq!(
+        copies(&world, &first, WORKFLOW).await,
+        vec![(second, copy.id)]
+    );
+    assert_eq!(
+        copies(&world, &first, ".github/workflows/other.yml").await,
+        vec![]
+    );
+
+    // Rook watches it in the first: one report, told in both.
+    let set = watch(
+        &world,
+        rook,
+        json!({ "repository": first.id, "kind": "workflow_run", "workflow": WORKFLOW }),
+    )
+    .await;
+    assert_eq!(set["outcome"], "ok", "{set}");
+    let mut both = copies(&world, &copy, WORKFLOW).await;
+    both.sort();
+    let mut expected = vec![(work, first.id), (second, copy.id)];
+    expected.sort();
+    assert_eq!(both, expected);
+    for (project, repository) in [("WORK", &first), ("SECOND", &copy)] {
+        let run = finished_in(&world, project, repository, 2001, 1, "success");
+        assert_eq!(record(&world, &run).await, Recorded::Woke(1));
+        assert_eq!(record(&world, &run).await, Recorded::Duplicate);
+    }
+    push(&world, rooks).await;
+    push(&world, pawns).await;
+    let (rook_told, pawn_told) = (receiver.events("/rook"), receiver.events("/pawn"));
+    assert_eq!(rook_told.len(), 1, "{rook_told:?}");
+    assert_eq!(pawn_told.len(), 1, "{pawn_told:?}");
+    assert_eq!(rook_told[0].1["data"]["repositoryId"], first.id.to_string());
+    assert_eq!(pawn_told[0].1["data"]["repositoryId"], copy.id.to_string());
+    assert_eq!(
+        pawn_told[0].1["data"]["spaceId"],
+        second.to_string(),
+        "{pawn_told:?}"
+    );
+
+    // The installation stops including the repository in the second
+    // space: it is left out, and the watch there says it isn't ready.
+    sqlx::query(
+        "UPDATE github_installation_repositories \
+         SET access_state = 'missing', last_verified_at = NULL WHERE repository_id = $1",
+    )
+    .bind(copy.id)
+    .execute(world.pool())
+    .await
+    .expect("deselected");
+    assert_eq!(
+        copies(&world, &first, WORKFLOW).await,
+        vec![(work, first.id)]
+    );
+    let listed = tool(
+        &world.app,
+        &pawn.token,
+        &pawn.session,
+        "code_watch_list",
+        json!({}),
+    )
+    .await;
+    let pawns_watch = &listed["value"]["watches"][0];
+    assert_eq!(pawns_watch["ready"], false, "{listed}");
+    assert!(
+        pawns_watch["notReadyBecause"]
+            .as_str()
+            .is_some_and(|why| why.contains("no longer includes")),
+        "{listed}"
+    );
+
+    // The owner watches in both spaces. Asked through a credential held
+    // to one space, the list names that space's watch only.
+    for repository in [&first, &copy] {
+        let (status, set) = world
+            .owner
+            .browser
+            .op_in(
+                &world.app,
+                world.organization,
+                "code_watch_set",
+                json!({ "repository": repository.id, "kind": "pull_request_checks" }),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{set}");
+    }
+    let owner = world.owner.actor;
+    let listed_through = async |confined_space: Option<Uuid>| -> Vec<Uuid> {
+        as_job(world.organization, async {
+            let mut connection = world.pool().acquire().await.expect("connection");
+            watches::list(
+                &mut connection,
+                world.organization,
+                None,
+                owner,
+                agent_workspace_server::drafts::Reach {
+                    connection_id: None,
+                    confined_space,
+                },
+            )
+            .await
+            .expect("list")
+            .into_iter()
+            .map(|watch| watch.space_id)
+            .collect()
+        })
+        .await
+    };
+    let mut everywhere = listed_through(None).await;
+    everywhere.sort();
+    let mut both_spaces = vec![work, second];
+    both_spaces.sort();
+    assert_eq!(everywhere, both_spaces);
+    assert_eq!(listed_through(Some(work)).await, vec![work]);
+    assert_eq!(listed_through(Some(second)).await, vec![second]);
     world.finish().await;
 }
 

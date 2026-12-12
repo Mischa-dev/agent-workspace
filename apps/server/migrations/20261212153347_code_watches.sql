@@ -107,7 +107,9 @@ ALTER TABLE github_installations
 -- 4. A watch's wake is for its account alone (the event names it), and is
 -- delivered only while what let the account set the watch is still true:
 -- the watch is there, its repository is connected, and the account's role
--- in the space still lets it see code. A pull request from a private
+-- in the space, or a role given to one of its groups there, still lets it
+-- see code (a run's own worker seat takes nothing from groups, as
+-- everywhere else). A pull request from a private
 -- thread stays as private as the thread. PL/pgSQL, as the other delivery
 -- checks are, so its plan is kept (20261212015629).
 CREATE OR REPLACE FUNCTION delivery_still_relevant(recipient UUID, ev events)
@@ -140,7 +142,10 @@ BEGIN
               AND watch.space_id = ev.space_id
               AND repository.enabled AND repository.archived_at IS NULL
               AND sees_code.enabled
-              AND role_allows(sees_code.role, sees_code.role_id, 'code.view')
+              AND (role_allows(sees_code.role, sees_code.role_id, 'code.view')
+                   OR (sees_code.role <> 'worker'
+                       AND 'code.view' = ANY (
+                           space_group_permissions(recipient, watch.space_id))))
               AND (ev.type <> 'pull_request.checks_changed'
                    OR pull_request_visible_to(ev.thing_id, recipient)))
         ELSE true

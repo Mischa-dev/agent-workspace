@@ -112,6 +112,7 @@ struct WatchRow {
     created_at: DateTime<Utc>,
     repository_connected: bool,
     host_connected: bool,
+    host_includes_repository: bool,
     reports_workflow_runs: bool,
 }
 
@@ -149,6 +150,12 @@ fn not_ready(row: &WatchRow, kind: WatchKind) -> Option<&'static str> {
              nothing from it.",
         );
     }
+    if !row.host_includes_repository {
+        return Some(
+            "The code host's connection in this space no longer includes this repository, \
+             so the server hears nothing from it.",
+        );
+    }
     if kind == WatchKind::WorkflowRun && !row.reports_workflow_runs {
         return Some(
             "The code host connection doesn't report workflow runs yet: it needs read access \
@@ -166,6 +173,7 @@ const WATCH_SELECT: &str = "SELECT watch.id, watch.space_id, watch.repository_id
         watch.created_at, \
         (repository.enabled AND repository.archived_at IS NULL) AS repository_connected, \
         (installation.id IS NOT NULL) AS host_connected, \
+        (selected.repository_id IS NOT NULL) AS host_includes_repository, \
         COALESCE(installation.actions_permission = 'read' \
                  AND 'workflow_run' = ANY (installation.subscribed_events), false) \
             AS reports_workflow_runs \
@@ -174,7 +182,11 @@ const WATCH_SELECT: &str = "SELECT watch.id, watch.space_id, watch.repository_id
      LEFT JOIN github_installations installation \
        ON installation.project_id = repository.project_id \
       AND installation.installation_id = repository.github_app_installation_id \
-      AND installation.enabled AND installation.state = 'available'";
+      AND installation.enabled AND installation.state = 'available' \
+     LEFT JOIN github_installation_repositories selected \
+       ON selected.github_installation_id = installation.id \
+      AND selected.repository_id = repository.id \
+      AND selected.access_state = 'selected'";
 
 /// A watch to set.
 #[derive(Clone, Debug)]
@@ -337,22 +349,28 @@ pub async fn set(
 }
 
 /// The watches `account` holds in the workspace, or in one space of it,
-/// newest first.
+/// newest first, in the spaces the credential asking reaches: an agent's
+/// connection's spaces, or the one space a scoped credential is held to.
 pub async fn list(
     connection: &mut PgConnection,
     workspace_id: Uuid,
     space_id: Option<Uuid>,
     account: Uuid,
+    reach: crate::drafts::Reach,
 ) -> Result<Vec<WatchView>, AppError> {
     Ok(sqlx::query_as::<_, WatchRow>(&format!(
         "{WATCH_SELECT} \
          WHERE watch.workspace_id = $1 AND watch.account_id = $2 \
            AND ($3::uuid IS NULL OR watch.space_id = $3) \
+           AND actor_can_access_project($2, $4, watch.space_id) \
+           AND ($5::uuid IS NULL OR watch.space_id = $5) \
          ORDER BY watch.created_at DESC, watch.id DESC LIMIT 500"
     ))
     .bind(workspace_id)
     .bind(account)
     .bind(space_id)
+    .bind(reach.connection_id)
+    .bind(reach.confined_space)
     .fetch_all(&mut *connection)
     .await?
     .into_iter()
@@ -496,20 +514,42 @@ pub enum Recorded {
     Woke(usize),
 }
 
-/// Whether anyone watches `workflow_path` in the repository, so the code
-/// host need not be asked about a run nobody waits for.
-pub async fn watched(
+/// Every space's copy of one code host repository where someone watches
+/// `workflow_path`, as `(space, repository)`, in a fixed order. The code
+/// host reports a run once for the repository, however many spaces
+/// connected it through the same installation, so the one report is told
+/// in each of them. Empty when nobody waits for it, and then the code host
+/// need not be asked about the run.
+pub async fn watching_copies(
     connection: &mut PgConnection,
-    repository_id: Uuid,
+    host_installation: i64,
+    host_repository: i64,
     workflow_path: &str,
-) -> Result<bool, AppError> {
-    Ok(sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM code_watches \
-         WHERE repository_id = $1 AND kind = 'workflow_run' AND workflow_path = $2)",
+) -> Result<Vec<(Uuid, Uuid)>, AppError> {
+    Ok(sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT repository.project_id, repository.id \
+         FROM github_installations installation \
+         JOIN github_installation_repositories selected \
+           ON selected.github_installation_id = installation.id \
+          AND selected.project_id = installation.project_id \
+          AND selected.access_state = 'selected' \
+         JOIN repositories repository \
+           ON repository.id = selected.repository_id \
+          AND repository.project_id = selected.project_id \
+         WHERE installation.installation_id = $1 \
+           AND installation.enabled AND installation.state = 'available' \
+           AND repository.github_repository_id = $2 \
+           AND repository.enabled AND repository.archived_at IS NULL \
+           AND EXISTS (SELECT 1 FROM code_watches watch \
+                       WHERE watch.repository_id = repository.id \
+                         AND watch.space_id = repository.project_id \
+                         AND watch.kind = 'workflow_run' AND watch.workflow_path = $3) \
+         ORDER BY repository.project_id, repository.id",
     )
-    .bind(repository_id)
+    .bind(host_installation)
+    .bind(host_repository)
     .bind(workflow_path)
-    .fetch_one(&mut *connection)
+    .fetch_all(&mut *connection)
     .await?)
 }
 

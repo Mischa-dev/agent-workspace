@@ -181,8 +181,8 @@ the address and secret stay the app's to change.
 
 An account can ask to be woken about a repository without anyone
 mentioning it. `code_watch_set` (with "See code" in the repository's space)
-sets a watch, `code_watch_list` shows the caller's own, `code_watch_remove`
-ends one. A watch is its account's own: only that account is woken, a
+sets a watch, `code_watch_list` shows the caller's own (in the spaces the
+credential asking reaches), `code_watch_remove` ends one. A watch is its account's own: only that account is woken, a
 person's or an agent's alike, and the wake reaches whatever that account
 already listens with (an event subscription over MCP, a webhook connection,
 `event_list`). Its reason is `watched`.
@@ -207,10 +207,13 @@ already listens with (an event subscription over MCP, a webhook connection,
   until the answer says the same attempt of the same run and workflow has
   ended. Each attempt is told once, however often it is reported; a re-run
   of the same commit is a higher attempt and another event; an attempt
-  older than one already recorded wakes nobody.
+  older than one already recorded wakes nobody. Where several spaces
+  connected the same repository through one installation, the run is told
+  in each of them that watches the workflow.
 - Whether the account may still hear is asked again when each event is
   delivered: the watch must still be there, the repository still connected,
-  the account's role in the space must still let it see code, and a pull
+  the account's role in the space (or a role given to one of its groups
+  there) must still let it see code, and a pull
   request opened from a private conversation stays as private as the
   conversation. An event that fails this is skipped, not kept for later.
 - A wake says what happened. It gives no right to merge, deploy or run
