@@ -98,6 +98,12 @@ pub const COMMANDS: &[Command] = &[
         Group::Run,
     ),
     command(
+        "setup-link",
+        "",
+        "Print the link that opens first-run setup with the code filled in",
+        Group::FirstRun,
+    ),
+    command(
         "setup-code",
         "",
         "Write a new one-time setup code here, replacing any other",
