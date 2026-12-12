@@ -518,7 +518,43 @@ async fn a_narrow_consumer_moves_past_what_it_never_reads() {
     .expect("cursor");
     assert_eq!(cursor, head, "the cursor is at the head");
     assert_eq!(handled.load(Ordering::SeqCst), 0);
+
+    // With nothing new, a round locks nothing: no transaction leaves its
+    // mark on the cursor row. A lock there (and one on the lease) gave
+    // every idle poll a transaction ID and a flush to disk, four times a
+    // second for each consumer on a server where nothing was happening.
+    let before = cursor_mark(pool).await;
+    for _ in 0..3 {
+        runner.round(pool).await.expect("idle round");
+    }
+    assert_eq!(
+        cursor_mark(pool).await,
+        before,
+        "an idle round locked the cursor"
+    );
+    // The next event still moves it.
+    stage_one(pool, project).await;
+    sequencer::step(pool).await.expect("step");
+    runner.round(pool).await.expect("round");
+    let cursor = sqlx::query_scalar::<_, i64>(
+        "SELECT position FROM event_consumers WHERE name = 'test.narrow'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("cursor");
+    assert_eq!(cursor, head + 1);
     db.finish().await;
+}
+
+/// The cursor row's version and the transaction that last locked or
+/// changed it.
+async fn cursor_mark(pool: &sqlx::PgPool) -> String {
+    sqlx::query_scalar::<_, String>(
+        "SELECT ctid::text || ' ' || xmax::text FROM event_consumers WHERE name = 'test.narrow'",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("cursor mark")
 }
 
 /// K3.8: writes that had no event now emit one, through whichever path

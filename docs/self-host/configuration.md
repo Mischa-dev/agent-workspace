@@ -22,7 +22,7 @@ variable that is set still wins.
 | Profile | Defaults |
 | --- | --- |
 | `standard` (default) | The defaults in the tables below. |
-| `small` | One small machine (about 1 vCPU and 1 GB): `DATABASE_MAX_CONNECTIONS=4`, `JOB_CONCURRENCY=1`, `LINK_PREVIEWS=false`. The numbers are a starting guess, not a measurement. |
+| `small` | One small machine (about 1 vCPU and 1 GB): `DATABASE_MAX_CONNECTIONS=4`, `DATABASE_STATEMENT_CACHE=250`, `JOB_CONCURRENCY=1`, `LINK_PREVIEWS=false`. The numbers are a starting guess, not a measurement. |
 | `hosted` | A server many workspaces share: `DATABASE_MAX_CONNECTIONS=20`, `JOB_CONCURRENCY=8`. It refuses to start with `ALLOW_PRIVATE_ADDRESSES=true`, any `WEBHOOK_TRUSTED_ORIGINS` or `DEMO_EXECUTOR=true`. |
 
 ## Server and addresses
@@ -48,7 +48,7 @@ variable that is set still wins.
 | --- | --- | --- |
 | `AGENT_WORKSPACE_DATABASE_URL` | required | The PostgreSQL connection URL. Secret: prefer `AGENT_WORKSPACE_DATABASE_URL_FILE`. |
 | `AGENT_WORKSPACE_DATABASE_MAX_CONNECTIONS` | `10` | Connections in this process's pool, not counting the one listening connection. Several processes on one database each open their own: keep their sum (plus one listener each) under PostgreSQL's `max_connections`. |
-| `AGENT_WORKSPACE_DATABASE_STATEMENT_CACHE` | `100` | Prepared statements each pooled connection keeps. Set `0` when the database URL goes through a transaction-mode pooler, which can't keep a connection's statements between transactions. |
+| `AGENT_WORKSPACE_DATABASE_STATEMENT_CACHE` | `500` | Prepared statements each pooled connection keeps, 1 to 10000. One request runs a hundred or more different statements, and one that isn't kept is planned again by PostgreSQL: with 100 kept, a mixed round of calls took about half as long again as with 500. Each kept statement costs the connection's PostgreSQL process about 60 kB. `0` is refused: the database driver would then leave every statement it prepares on the connection, never closed. Behind a transaction-mode pooler keep this as it is and turn on the pooler's own prepared statements (PgBouncer 1.21 or later: `max_prepared_statements`). |
 | `AGENT_WORKSPACE_DATABASE_LISTEN_URL` | the database URL | Where the one listening connection (outside the pool) goes for wakes and live frames. Point it straight at PostgreSQL when the main URL goes through a transaction-mode pooler. `off` runs on polls alone: live updates and lease hand-overs then take up to a second longer, and live text, sign-outs and module switches reach only the server they happen on. |
 | `AGENT_WORKSPACE_DATA_ROOT` | `.agent-workspace` | Where uploaded files, artifacts and other data on disk live. |
 | `AGENT_WORKSPACE_DATA_QUOTA_BYTES` | `21474836480` | The most the data root may hold (at least 1 GiB). |

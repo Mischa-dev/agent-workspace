@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION agent_connection_can_access(connection_uuid uuid, target_project uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT EXISTS (
         SELECT 1 FROM external_agent_connections c
         JOIN projects target ON target.id = target_project AND target.archived_at IS NULL
@@ -16,5 +18,6 @@ AS $function$
         JOIN project_memberships member ON member.project_id = target.id
           AND member.actor_id = a.id AND member.enabled
         WHERE c.id = connection_uuid AND c.status = 'active'
+    )
     );
-$function$;
+END$function$;

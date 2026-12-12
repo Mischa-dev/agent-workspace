@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION tenancy_direct_member(viewer uuid, conversation uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
             SELECT EXISTS (
                 SELECT 1 FROM public.conversation_members seat
                 WHERE seat.conversation_id = conversation AND seat.actor_id = viewer)
@@ -15,4 +17,5 @@ AS $function$
                 JOIN public.conversation_members seat
                   ON seat.conversation_id = thread.parent_channel_id AND seat.actor_id = viewer
                 WHERE thread.id = conversation)
-        $function$;
+    );
+END$function$;
