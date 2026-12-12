@@ -681,8 +681,20 @@
       "label": "A conversation's header"
     },
     {
+      "class": "aw-chtabs",
+      "label": "A channel's page tabs"
+    },
+    {
       "class": "aw-timeline",
       "label": "A conversation's timeline"
+    },
+    {
+      "class": "aw-linkcards",
+      "label": "Linked items under a message"
+    },
+    {
+      "class": "aw-taskjump",
+      "label": "The jump to an earlier task"
     },
     {
       "class": "aw-cmdk",

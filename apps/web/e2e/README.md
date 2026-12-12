@@ -133,7 +133,7 @@ keeping each revision's PNGs separate. Leave session state and traces local.
 | Folder | What to inspect |
 | --- | --- |
 | `screenshots/review/` | Follow the ledger message, read the evidence and proposed change, comment, then return to the same line and send the draft. Check inbox and run requests, offline retry, thread widths, list and board. |
-| `screenshots/gallery/` | Check the same decision, tool output, labels and controls in every preset, with compact density and large text. |
+| `screenshots/gallery/` | Check the same decision, tool output, labels and controls in every preset at compact density with large text. Compare the custom theme's light and dark token and CSS overrides before and after a preview. |
 | `tour/index.html` | Compare the busy workspace at 390×844 and 1440×900 in light and dark, including channels, pages, navigation, search and settings. |
 
 For the original conversation alone, on a prepared baseline revision with

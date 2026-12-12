@@ -1,22 +1,29 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
-import { APPEARANCE_STORAGE_KEY, DEFAULT_APPEARANCE } from '../src/theme/preferences'
+import type { ThemeGetOutput } from '../src/api/generated/operations'
+import { THEME_DOCUMENT_STORAGE_KEY, THEME_STYLE_ID } from '../src/theme/customTheme'
+import { APPEARANCE_STORAGE_KEY, DEFAULT_APPEARANCE, type AppearancePreferences } from '../src/theme/preferences'
 import { presetSheet, THEME_PRESETS } from '../src/theme/slots'
 import { screenshotDir, storageStatePath } from './environment'
 
 test.use({ storageState: storageStatePath, reducedMotion: 'reduce' })
 
-test('the gallery previews each shipped theme and leaves the saved appearance alone', async ({ page }) => {
-  test.setTimeout(120_000)
-  const errors: string[] = []
+async function savedAppearance(page: Page, appearance: AppearancePreferences) {
   const writes: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  const appearance = { ...DEFAULT_APPEARANCE, theme: 'indigo', panelWidth: 560, density: 'compact', textSize: 'large' }
   await page.route('**/api/v1/account/appearance', (route) => {
     if (route.request().method() !== 'GET') writes.push(route.request().method())
     return route.fulfill({ json: { appearance, version: 1 } })
   })
   await page.addInitScript(({ key, saved }) => localStorage.setItem(key, JSON.stringify(saved)), { key: APPEARANCE_STORAGE_KEY, saved: appearance })
+  return writes
+}
+
+test('the gallery previews each shipped theme and leaves the saved appearance alone', async ({ page }) => {
+  test.setTimeout(120_000)
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  const appearance = { ...DEFAULT_APPEARANCE, theme: 'indigo', panelWidth: 560, density: 'compact', textSize: 'large' } satisfies AppearancePreferences
+  const writes = await savedAppearance(page, appearance)
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/design-system')
   const root = page.locator('html')
@@ -67,4 +74,51 @@ test('the gallery previews each shipped theme and leaves the saved appearance al
   expect(await saved()).toBe(before)
   expect(writes).toEqual([])
   expect(errors).toEqual([])
+})
+
+test('a custom theme resumes in the current system mode after a gallery preview', async ({ page }) => {
+  const theme = {
+    id: '0193f0a0-0000-7000-8000-000000000001', name: 'Harbour', version: 1,
+    ownerAccountId: '0193f0a0-0000-7000-8000-000000000002', mine: true, offered: false,
+    updatedAt: '2026-01-01T12:00:00Z', lightBase: 'indigo', darkBase: 'midnight',
+    document: {
+      format: 1,
+      light: { base: 'indigo', tokens: { accent: '#234678' } },
+      dark: { base: 'midnight', tokens: { accent: '#a8ccff' } },
+      css: '.aw-decision { border-inline-start-style: dashed; }',
+    },
+  } satisfies ThemeGetOutput
+  const customTheme = { workspaceId: '0193f0a0-0000-7000-8000-000000000003', id: theme.id }
+  const writes = await savedAppearance(page, { ...DEFAULT_APPEARANCE, customTheme })
+  await page.route('**/ops/theme_get', (route) => route.fulfill({ json: { outcome: 'ok', value: theme } }))
+  await page.addInitScript(({ themeKey, cache }) => {
+    localStorage.setItem(themeKey, JSON.stringify(cache))
+  }, {
+    themeKey: THEME_DOCUMENT_STORAGE_KEY, cache: { ...theme, ...customTheme },
+  })
+
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.setViewportSize({ width: 768, height: 1024 })
+  await page.goto('/design-system')
+  const root = page.locator('html')
+  const sample = page.getByRole('region', { name: 'Review a change' })
+  const question = sample.getByRole('region', { name: 'Move the import to Ready?' })
+  const options = page.getByRole('group', { name: 'Theme', exact: true })
+  const accent = () => root.evaluate((node) => node.style.getPropertyValue('--accent'))
+  await expect(root).toHaveAttribute('data-theme', theme.lightBase)
+  await expect(question).toHaveCSS('border-inline-start-style', 'dashed')
+  expect(await accent()).toBe(theme.document.light.tokens.accent)
+  await sample.screenshot({ path: `${screenshotDir}/gallery/custom-light.png` })
+
+  await options.getByRole('button', { name: 'Quiet', exact: true }).click()
+  await expect(root).toHaveAttribute('data-theme', 'quiet')
+  await expect(page.locator(`#${THEME_STYLE_ID}`)).toHaveCount(0)
+  expect(await accent()).toBe('')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await options.getByRole('button', { name: 'Your theme' }).click()
+  await expect(root).toHaveAttribute('data-theme', theme.darkBase)
+  await expect(question).toHaveCSS('border-inline-start-style', 'dashed')
+  expect(await accent()).toBe(theme.document.dark.tokens.accent)
+  await sample.screenshot({ path: `${screenshotDir}/gallery/custom-dark.png` })
+  expect(writes).toEqual([])
 })
