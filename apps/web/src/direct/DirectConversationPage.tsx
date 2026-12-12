@@ -50,6 +50,9 @@ import {
 } from '../ui'
 import { useTimeToShow } from '../telemetry/useTimeToShow'
 import { addGroupMember, conversationTitle, directQueryKey, removeGroupMember, useDirectOverview } from './api'
+import { roomReplyLines, useRoom } from './room'
+import { RoomLine } from './RoomLine'
+import { RoomSettings } from './RoomSettings'
 import { DmStandingBar } from './DmStandingBar'
 import { useDmStanding } from './dmRules'
 import { usePageTitle } from '../shell/documentTitleModel'
@@ -142,7 +145,11 @@ export function DirectConversationPage() {
   }
   // The exchange that stopped: a working note left after it isn't part of it.
   const lastEntry = entries.filter((entry) => !entry.message?.note).at(-1)
-  const waitingForContinue = page?.agentTurnsRemaining === 0 && actorKind(lastEntry?.message?.author.kind ?? '') === 'agent'
+  // A group where a few agents join in (AWD-269) keeps its own count: no turns to run out of.
+  const room = useRoom(conversationId, isGroup).data
+  const casual = isGroup && room !== undefined && room.mood !== 'off'
+  const waitingForContinue =
+    !casual && page?.agentTurnsRemaining === 0 && actorKind(lastEntry?.message?.author.kind ?? '') === 'agent'
 
   const onSeen = useCallback(() => queryClient.invalidateQueries({ queryKey: directQueryKey }), [queryClient])
   useAutoMarkSeen(
@@ -357,8 +364,10 @@ export function DirectConversationPage() {
 
   const intro = isGroup ? (
     <ConversationIntro icon="users" title={title}>
-      A group with {listNames(othersNames.length ? ['you', ...othersNames] : ['you'])}. Agents answer when they’re asked or mentioned, and can pass when
-      they have nothing to add.
+      A group with {listNames(othersNames.length ? ['you', ...othersNames] : ['you'])}.{' '}
+      {casual
+        ? 'After you write, a few agents join in and the rest stay quiet.'
+        : 'Agents answer when they’re asked or mentioned, and can pass when they have nothing to add.'}
     </ConversationIntro>
   ) : other && otherKind !== 'agent' ? (
     // An agent's DM needs no introduction: the header already names it, and
@@ -422,8 +431,9 @@ export function DirectConversationPage() {
                 {entry.message.removed ? null : (
                   <ReplyStatusList
                     onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
-                    onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
-                    requests={requestsByMessage.get(entry.message.id) ?? []}
+                    // A casual group has one Stop, on its own line below: it ends the round.
+                    onStop={page?.capabilities.sendMessage && !casual ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
+                    requests={casual ? roomReplyLines(requestsByMessage.get(entry.message.id) ?? []) : (requestsByMessage.get(entry.message.id) ?? [])}
                   />
                 )}
                 {(threadsByMessage.get(entry.message.id) ?? []).map((thread) => {
@@ -442,7 +452,16 @@ export function DirectConversationPage() {
         <PendingMessages entries={entries} items={sender.pending} viewer={viewer} />
         {/* Direct messages always say who is typing; layouts are for spaces. */}
         <TypingNow conversationId={conversationId} entries={entries} viewerId={viewerId} />
-        <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(conversationId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} />
+        {casual && room && page?.capabilities.sendMessage ? (
+          <RoomLine
+            onMore={() => continueConversation(conversationId).then(() => timeline.refetch())}
+            onStop={() => stopAllReplies(conversationId).then(() => timeline.refetch())}
+            room={room}
+            waiting={(page.replyRequests ?? []).some((request) => request.status === 'pending' || request.status === 'claimed')}
+          />
+        ) : casual ? null : (
+          <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(conversationId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} />
+        )}
       </ConversationTimeline>
       {waitingForContinue ? (
         <Banner
@@ -652,6 +671,7 @@ function GroupMembers({
           </Button>
         </form>
       ) : null}
+      <RoomSettings conversationId={conversationId} />
     </aside>
   )
 }
