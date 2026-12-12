@@ -859,6 +859,38 @@ async fn a_watch_wakes_only_while_its_account_may_still_see_the_code() {
         .await
         .expect("switch on");
 
+    // The code host's installation stops including the repository: the
+    // change was recorded before that, and is not delivered after it.
+    synced(
+        &world,
+        "WORK",
+        linked,
+        ("open", "success", false, &sha('e')),
+    )
+    .await;
+    sqlx::query(
+        "UPDATE github_installation_repositories \
+         SET access_state = 'missing', last_verified_at = NULL WHERE repository_id = $1",
+    )
+    .bind(repository.id)
+    .execute(world.pool())
+    .await
+    .expect("deselected");
+    push(&world, rooks).await;
+    assert_eq!(
+        told(&receiver),
+        1,
+        "a repository the installation left out wakes nobody"
+    );
+    sqlx::query(
+        "UPDATE github_installation_repositories \
+         SET access_state = 'selected', last_verified_at = now() WHERE repository_id = $1",
+    )
+    .bind(repository.id)
+    .execute(world.pool())
+    .await
+    .expect("selected again");
+
     // A pull request opened from a conversation Rook isn't in stays there.
     let mut private_thread = String::new();
     for (path, key, body) in [

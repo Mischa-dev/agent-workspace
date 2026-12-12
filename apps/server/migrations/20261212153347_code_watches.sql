@@ -131,7 +131,8 @@ END$$;
 
 -- A watch's wake is for its account alone (the event names it), and is
 -- delivered only while what let the account set the watch is still true:
--- the watch is there, its repository is connected, and the account's seat
+-- the watch is there, its repository is connected and still included in
+-- the code host's installation, and the account's seat
 -- in the space still lets it see code. A pull request from a private
 -- thread stays as private as the thread. PL/pgSQL, as the other delivery
 -- checks are, so its plan is kept (20261212015629).
@@ -156,6 +157,17 @@ BEGIN
             SELECT 1
             FROM code_watches watch
             JOIN repositories repository ON repository.id = watch.repository_id
+            -- Still connected through the code host: the installation is
+            -- available and still includes the repository, as a watch's
+            -- readiness says (`watches::WATCH_SELECT`).
+            JOIN github_installations installation
+              ON installation.project_id = repository.project_id
+             AND installation.installation_id = repository.github_app_installation_id
+             AND installation.enabled AND installation.state = 'available'
+            JOIN github_installation_repositories selected
+              ON selected.github_installation_id = installation.id
+             AND selected.repository_id = repository.id
+             AND selected.access_state = 'selected'
             WHERE watch.id = CASE
                       WHEN ev.payload ->> 'watchId' ~ '^[0-9a-fA-F-]{36}$'
                       THEN (ev.payload ->> 'watchId')::uuid END
