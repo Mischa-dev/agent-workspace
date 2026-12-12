@@ -384,6 +384,17 @@ async fn a_message_an_app_sends_for_a_person_opens_no_round() {
             .await;
         assert_eq!(sent["outcome"], "ok", "{sent}");
     }
+    // Nor does a working note, even one the person sends by hand.
+    let (status, note) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "message_send",
+            json!({"conversationId": group(&world), "text": "a note to self", "note": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{note}");
     assert!(!due(&world).await);
     later(&world, 6).await;
     assert!(wakes(world.pool(), group(&world)).await.is_empty());

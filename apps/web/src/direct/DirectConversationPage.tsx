@@ -457,7 +457,7 @@ export function DirectConversationPage() {
             onMore={() => continueConversation(conversationId).then(() => timeline.refetch())}
             onStop={() => stopAllReplies(conversationId).then(() => timeline.refetch())}
             room={room}
-            waiting={(page.replyRequests ?? []).some((request) => request.status === 'pending' || request.status === 'claimed')}
+            writing={(page.replyRequests ?? []).some((request) => request.status === 'claimed')}
           />
         ) : casual ? null : (
           <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(conversationId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} />

@@ -13,19 +13,22 @@ export function RoomLine({
   onMore,
   onStop,
   room,
-  waiting,
+  writing,
 }: {
   /** "Anyone else?": two more are asked. */
   onMore: () => Promise<unknown>
   onStop: () => Promise<unknown>
   room: Room
-  /** Someone has been told to look, or is writing. */
-  waiting: boolean
+  /**
+   * Someone is writing. Someone told to look who hasn't come is not a
+   * round going: once the round has closed the line says nobody picked it up.
+   */
+  writing: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (room.mood === 'off') return null
-  const going = room.open || waiting
+  const going = room.open || writing
   if (!going && !room.lastRound) return null
   const run = (action: () => Promise<unknown>, failure: string) => {
     setBusy(true)

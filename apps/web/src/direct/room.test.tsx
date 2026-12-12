@@ -23,25 +23,25 @@ describe('a casual group', () => {
   })
 
   it('offers Stop while a round is going and a way to ask for more after it', () => {
-    const { rerender } = render(<RoomLine onMore={noop} onStop={noop} room={room({ open: true })} waiting={false} />)
+    const { rerender } = render(<RoomLine onMore={noop} onStop={noop} room={room({ open: true })} writing={false} />)
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy()
-    rerender(<RoomLine onMore={noop} onStop={noop} room={room({ lastRound: 'answered' })} waiting={false} />)
+    rerender(<RoomLine onMore={noop} onStop={noop} room={room({ lastRound: 'answered' })} writing={false} />)
     expect(screen.getByRole('button', { name: 'Anyone else?' })).toBeTruthy()
     expect(screen.queryByText(/Nobody/)).toBeNull()
   })
 
   it('says when nobody picked a message up instead of implying they stayed quiet', () => {
-    const { rerender } = render(<RoomLine onMore={noop} onStop={noop} room={room({ lastRound: 'unreached' })} waiting={false} />)
+    const { rerender } = render(<RoomLine onMore={noop} onStop={noop} room={room({ lastRound: 'unreached' })} writing={false} />)
     expect(screen.getByText('Nobody picked this up. They may not be connected.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Ask again' })).toBeTruthy()
-    rerender(<RoomLine onMore={noop} onStop={noop} room={room({ lastRound: 'passed' })} waiting={false} />)
+    rerender(<RoomLine onMore={noop} onStop={noop} room={room({ lastRound: 'passed' })} writing={false} />)
     expect(screen.getByText('Nobody had anything to add.')).toBeTruthy()
   })
 
   it('shows nothing with the setting off, or before anyone has written', () => {
-    const { container, rerender } = render(<RoomLine onMore={noop} onStop={noop} room={room({ mood: 'off', lastRound: 'answered' })} waiting={false} />)
+    const { container, rerender } = render(<RoomLine onMore={noop} onStop={noop} room={room({ mood: 'off', lastRound: 'answered' })} writing={false} />)
     expect(container.textContent).toBe('')
-    rerender(<RoomLine onMore={noop} onStop={noop} room={room({})} waiting={false} />)
+    rerender(<RoomLine onMore={noop} onStop={noop} room={room({})} writing={false} />)
     expect(container.textContent).toBe('')
   })
 })
