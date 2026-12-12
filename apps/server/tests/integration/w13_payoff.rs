@@ -382,7 +382,11 @@ async fn onboarding_reads_each_step_from_what_exists_for_the_reader() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{used}");
-    let (status, named) = call(
+    // Everything brings a first project with it, so the path goes straight
+    // on to connecting an agent. Naming the workspace again isn't a step.
+    let (_, started) = get(setup, &setup.browser, &uri).await;
+    assert_eq!(started["nextStep"], "agent", "{started}");
+    let renaming = call(
         setup,
         &setup.browser,
         "PUT",
@@ -391,24 +395,34 @@ async fn onboarding_reads_each_step_from_what_exists_for_the_reader() {
         json!({"confirm": "workspace"}),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{named}");
-    assert_eq!(named["nextStep"], "roles", "{named}");
-    let (status, decided) = call(
+    assert_eq!(renaming.0, StatusCode::BAD_REQUEST, "{}", renaming.1);
+
+    let project = create_project(setup, "ONB", "Onboarding").await;
+    let (status, after) = call(
         setup,
         &setup.browser,
         "PUT",
         &uri,
-        Some("roles-decided"),
-        json!({"confirm": "roles"}),
+        Some("pick-project"),
+        json!({"projectId": project}),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{decided}");
-    assert_eq!(decided["nextStep"], "project", "{decided}");
-
-    let project = create_project(setup, "ONB", "Onboarding").await;
-    let (_, after) = get(setup, &setup.browser, &uri).await;
+    assert_eq!(status, StatusCode::OK, "{after}");
     assert_eq!(after["projectId"], project, "{after}");
-    assert_eq!(after["nextStep"], "github", "{after}");
+    assert_eq!(after["nextStep"], "agent", "{after}");
+    let shown = |onboarding: &Value, id: &str| {
+        onboarding["steps"]
+            .as_array()
+            .expect("steps")
+            .iter()
+            .any(|step| step["id"] == id)
+    };
+    // No code host is connected here and the project has no repository, so
+    // the steps that set up runs on this server aren't asked for.
+    assert_eq!(after["runsOnThisServer"], false, "{after}");
+    for step in ["github", "repository", "account", "environment", "launch"] {
+        assert!(!shown(&after, step), "{step}: {after}");
+    }
     add_repository(setup, &project, 9_300_000_001).await;
     demo_account(setup, &project).await;
     environment(setup, &project, "demo").await;
@@ -423,11 +437,15 @@ async fn onboarding_reads_each_step_from_what_exists_for_the_reader() {
             .map(|step| step["done"].as_bool().unwrap_or(false))
             .expect("step")
     };
-    assert!(!done("github"), "no GitHub installation yet: {after}");
+    // A project with a repository can run agents here, so those steps show;
+    // installing the code host's app still isn't one without a code host.
+    assert_eq!(after["runsOnThisServer"], true, "{after}");
+    assert!(!shown(&after, "github"), "{after}");
     for step in ["repository", "account", "environment", "tasks"] {
         assert!(done(step), "{step}: {after}");
     }
-    // Skipping the optional agent step; launch is still to do.
+    // Skipping the optional agent step, then saying who gets what; launch
+    // is still to do and can't be skipped.
     let (status, skipped) = call(
         setup,
         &setup.browser,
@@ -438,6 +456,18 @@ async fn onboarding_reads_each_step_from_what_exists_for_the_reader() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{skipped}");
+    assert_eq!(skipped["nextStep"], "roles", "{skipped}");
+    let (status, decided) = call(
+        setup,
+        &setup.browser,
+        "PUT",
+        &uri,
+        Some("roles-decided"),
+        json!({"confirm": "roles"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{decided}");
+    assert_eq!(decided["nextStep"], "launch", "{decided}");
     let refused = call(
         setup,
         &setup.browser,

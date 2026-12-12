@@ -93,6 +93,30 @@ async fn a_setup_link_hands_the_agent_its_token_once() {
     let connection = created["connection"]["id"].as_str().expect("id").to_owned();
     assert_eq!(waiting_secrets(&setup.pool).await, 1);
 
+    // A second agent with a name already taken is told which name, in
+    // words it can act on, and nothing is made.
+    for (taken, field) in [
+        (
+            json!({"connectionName": "Scout", "displayName": "Pip", "handle": "pip"}),
+            "connection name",
+        ),
+        (
+            json!({"connectionName": "Desk", "displayName": "Pip", "handle": "scout"}),
+            "handle",
+        ),
+    ] {
+        let mut input = json!({"role": "member", "scopes": ["read"], "setupApp": "claude_code"});
+        for (key, value) in taken.as_object().expect("object") {
+            input[key] = value.clone();
+        }
+        let (status, refused) =
+            send(app, setup.browser.request("POST", &agents, None, input)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        let message = refused["error"]["message"].as_str().expect("message");
+        assert!(message.contains(field), "{refused}");
+        assert_eq!(waiting_secrets(&setup.pool).await, 1);
+    }
+
     // A HEAD first (a link checker) leaves the link unspent.
     let path = &url[url.find("/connect/agent/").expect("link path")..];
     let peeked = app

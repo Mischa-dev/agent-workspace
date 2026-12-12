@@ -1,4 +1,4 @@
-/** "Mischa" from "Mischa Nelson": Home talks to you, not to your account. */
+/** "Robin" from "Robin Vale": Home talks to you, not to your account. */
 export function firstName(displayName: string) {
   return displayName.trim().split(/\s+/)[0] || displayName
 }

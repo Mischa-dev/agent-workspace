@@ -217,6 +217,21 @@ pub async fn prepare(pool: &PgPool, config: &AppConfig) -> Result<Prepared, AppE
     .await
 }
 
+/// The address that opens first-run setup with this process's code filled
+/// in, or `None` when its data root holds no code. The code rides in the
+/// fragment, so the browser keeps it to itself.
+pub fn link_here(config: &AppConfig, origin: &str) -> Option<String> {
+    let code = std::fs::read_to_string(code_path(config)).ok()?;
+    let code = code.trim();
+    if code.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{}/setup#code={code}",
+        origin.trim_end_matches('/')
+    ))
+}
+
 /// A new code in this process's data root, replacing any other (the
 /// `setup-code` command, for when the first one is on a process that's
 /// gone). Refused once anyone has an account.
@@ -600,7 +615,13 @@ async fn new_workspace(
     let caller = crate::roles::standing(transaction, workspace, principal.actor_id).await?;
     let auditor = crate::roles::Auditor::Browser { headers, principal };
     match workspace_templates::apply(transaction, &auditor, caller, workspace, &template).await {
-        Ok(_) => {}
+        Ok(applied) => {
+            // The first project of a new server starts with a guide page:
+            // what a person and the agents they connect both read first.
+            if let Some(project) = applied.project_id {
+                start_here(transaction, principal, workspace, project).await?;
+            }
+        }
         Err(workspace_templates::ApplyError::Problem(problem)) => {
             return Ok(Err(workspace_templates::refused(problem).into_response()));
         }
@@ -618,6 +639,37 @@ async fn new_workspace(
     )
     .await?;
     Ok(Ok(workspace))
+}
+
+/// The guide page a new server's first project starts with, where the
+/// workspace has pages on and the project has no guide yet.
+async fn start_here(
+    transaction: &mut Transaction<'_, Postgres>,
+    principal: &AuthenticatedActor,
+    workspace: Uuid,
+    project: Uuid,
+) -> Result<(), AppError> {
+    // Asked the way a call would be: is making a page something this
+    // workspace's modules allow.
+    let pages_on = crate::modules::state::workspace(transaction, workspace)
+        .await?
+        .allows_tool("page_create");
+    if !pages_on {
+        return Ok(());
+    }
+    crate::memory::create_page(
+        transaction,
+        crate::memory::browser_writer(principal)?,
+        project,
+        &crate::memory::PageInput {
+            title: Some("Start here".to_owned()),
+            body: Some(include_str!("setup_start_here.md").to_owned()),
+            is_guide: Some(true),
+            ..crate::memory::PageInput::default()
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 /// The signed-in person who made the first account to import, while they

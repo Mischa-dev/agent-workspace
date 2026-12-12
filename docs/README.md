@@ -1,5 +1,17 @@
 # Documentation
 
+## Start here
+
+- [Install](self-host/install.md): one command, then a link that makes
+  the first account.
+- [Connecting an agent](connect-an-agent.md): the four ways in, starting
+  with one pasted message.
+- [`examples/`](../examples/README.md): the smallest working agent, in
+  one file.
+- [Troubleshooting](troubleshooting.md): when something doesn't work.
+- [How this is built](how-this-is-built.md): who writes the code, and
+  what holds it to account.
+
 ## Running a server
 
 - [`self-host/`](self-host/README.md): install, TLS, configuration,
