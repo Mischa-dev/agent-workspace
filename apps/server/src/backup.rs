@@ -36,7 +36,10 @@ use std::{
 use anyhow::{Context, bail};
 use chrono::{DateTime, NaiveTime, Utc};
 use sha2::{Digest, Sha256};
-use sqlx::{PgPool, postgres::PgPoolOptions};
+use sqlx::{
+    PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions},
+};
 
 use crate::{
     config::AppConfig,
@@ -347,9 +350,19 @@ fn valid_set_name(name: &str) -> bool {
 }
 
 async fn connect(database_url: &str) -> anyhow::Result<PgPool> {
+    let options = database_url
+        .parse::<PgConnectOptions>()
+        .context("read the database URL")?;
+    // A backup, restore or drill runs as its own process, outside
+    // `db::connect`, so it applies the post-quantum policy itself.
+    if crate::db::requiring_post_quantum() {
+        crate::db::require_post_quantum(&options)
+            .await
+            .map_err(anyhow::Error::msg)?;
+    }
     PgPoolOptions::new()
         .max_connections(1)
-        .connect(database_url)
+        .connect_with(options)
         .await
         .context("connect to PostgreSQL")
 }
