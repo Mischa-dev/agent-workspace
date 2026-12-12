@@ -5,8 +5,9 @@ import path from 'node:path'
 
 import { expect, test, type Page } from '@playwright/test'
 
-import { repoRoot, seededValue, serverOrigin, storageStatePath } from './environment'
-import { at } from './addresses'
+import type { Envelope, PersonCreateOutput } from '../src/api/generated/operations'
+import { repoRoot, seededValue, serverOrigin, storageStatePath, webOrigin } from './environment'
+import { writer } from './support/done'
 
 // W1.39, the shape walk (R22, R31): a workspace made from each shape shows
 // nothing of a module that's off, in any words. Each walk opens the shell,
@@ -57,9 +58,34 @@ function sql(statement: string, variables: Record<string, string>) {
   return result.stdout.trim()
 }
 
-async function csrfHeaders(page: Page) {
-  const csrf = (await page.context().cookies()).find((cookie) => cookie.name.endsWith('agent_workspace_csrf'))?.value ?? ''
-  return { 'x-csrf-token': csrf, origin: new URL(page.url()).origin }
+function makeWorkspace(id: string, slug: string, name: string, actor: string) {
+  sql(
+    `INSERT INTO organizations (id, name, slug) VALUES (:'id', :'name', :'slug');
+     INSERT INTO organization_memberships (organization_id, actor_id, role) VALUES (:'id', :'actor', 'owner');`,
+    { id, name, slug, actor },
+  )
+}
+
+// Personal DMs and notifications follow the account across workspaces. Give
+// each walk a new owner with one human contact and no other test's activity.
+async function signInReader(page: Page, directoryId: string) {
+  const { headers, request } = await writer(page.context(), page)
+  const session = await (await request.get('/api/v1/auth/session')).json() as { user: { actorId: string } }
+  const loginName = `reader-${directoryId.slice(0, 8)}`
+  makeWorkspace(directoryId, loginName, 'Directory', session.user.actorId)
+  const created = await request.post(`/api/v2/w/${directoryId}/ops/person_create`, {
+    headers: headers(randomUUID()),
+    data: { displayName: 'Reader', handle: loginName },
+  })
+  const result = await created.json() as Envelope<PersonCreateOutput>
+  if (result.outcome !== 'ok' || !result.value.claimToken) throw new Error(`Could not create the reader (HTTP ${created.status()})`)
+  await page.context().clearCookies()
+  const joined = await request.post('/api/v1/account-claims/accept', {
+    headers: { origin: webOrigin },
+    data: { token: result.value.claimToken, loginName, password: randomUUID() },
+  })
+  if (!joined.ok()) throw new Error(`Could not join as the reader (HTTP ${joined.status()})`)
+  return result.value.accountId
 }
 
 /** The words of switched-off modules on screen now, with a little of what's around each. */
@@ -92,18 +118,15 @@ async function offWords(page: Page, words: string[]) {
 for (const shape of SHAPES) {
   test(`a ${shape} workspace shows nothing of a module that's off`, async ({ page }) => {
     test.setTimeout(180_000)
-    await page.goto(at('/home'))
-    const session = (await (await page.request.get(`${serverOrigin}/api/v1/auth/session`)).json()) as { user: { actorId: string } }
+    const directoryId = randomUUID()
     const workspaceId = randomUUID()
     const slug = `shape-${shape.replace('_', '-')}-${workspaceId.slice(0, 8)}`
-    sql(
-      `INSERT INTO organizations (id, name, slug) VALUES (:'id', 'Walk', :'slug');
-       INSERT INTO organization_memberships (organization_id, actor_id, role) VALUES (:'id', :'actor', 'owner');`,
-      { id: workspaceId, slug, actor: session.user.actorId },
-    )
     try {
+      const reader = await signInReader(page, directoryId)
+      makeWorkspace(workspaceId, slug, 'Walk', reader)
+      const { headers } = await writer(page.context(), page)
       const set = await page.request.post(`${serverOrigin}/api/v2/w/${workspaceId}/ops/workspace_shape_set`, {
-        headers: { ...(await csrfHeaders(page)), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
+        headers: headers(randomUUID()),
         data: { shape },
       })
       expect(set.ok(), await set.text()).toBe(true)
@@ -150,7 +173,7 @@ for (const shape of SHAPES) {
 
       expect(found).toEqual([])
     } finally {
-      sql(`UPDATE organization_memberships SET enabled = false WHERE organization_id = :'id';`, { id: workspaceId })
+      sql(`UPDATE organization_memberships SET enabled = false WHERE organization_id IN (:'workspaceId', :'directoryId');`, { workspaceId, directoryId })
     }
   })
 }

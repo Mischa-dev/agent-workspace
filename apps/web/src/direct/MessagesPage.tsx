@@ -277,7 +277,7 @@ export function MessagesPage() {
             />
           </div>
           {showList ? (
-            <ul aria-label="People and agents" className="aw-newchat__list" id={`${listId}-list`} role="listbox">
+            <ul aria-label={agentsOn ? 'People and agents' : 'People'} className="aw-newchat__list" id={`${listId}-list`} role="listbox">
               {matches.length === 0 ? (
                 <li className="aw-newchat__none" role="presentation">
                   No one matches “{query.trim()}”.
