@@ -117,8 +117,8 @@ SELECT tenancy_protect('agent_setup_repositories', 'workspace_id');
 
 -- 4. Start calls are no longer started by assigned tasks unless a space
 -- turns that on. The rows the server wrote for a start call saved without
--- its own subscriptions (every kind, no filters, addressed, reasons reply,
--- mention and assignment) lose the assignment reason, as the new default
+-- its own subscriptions (every kind, no filters, DMs included, no echoes,
+-- addressed, reasons reply, mention and assignment) lose the assignment reason, as the new default
 -- has. A row someone wrote by hand with exactly those settings can't be
 -- told apart from one the server wrote, and is changed the same way.
 UPDATE event_subscriptions subscription
@@ -131,4 +131,6 @@ WHERE connection.id = subscription.connection_id
   AND subscription.workspace_ids IS NULL
   AND subscription.space_ids IS NULL
   AND subscription.conversation_ids IS NULL
-  AND subscription.min_reason = 'addressed';
+  AND subscription.min_reason = 'addressed'
+  AND subscription.includes_dms
+  AND NOT subscription.echoes;

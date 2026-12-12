@@ -73,7 +73,7 @@ export function AgentProjectSetup({
         checked={assigned}
         description={
           view.wakes.assignmentsEverywhere
-            ? `${name} is started for tasks assigned in any project it is in, by a setting that names no project.`
+            ? `${name} is started for tasks assigned or handed to it in any project it is in, by a setting that names no project.`
             : assigned
               ? `A task assigned to ${name} in this project starts it, once per assignment.`
               : `Off by default: mentions and replies still start ${name}. This changes tasks in this project only.`

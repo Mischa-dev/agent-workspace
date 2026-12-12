@@ -11,8 +11,12 @@ const connectionChanged: Handler = () => [opAnswers('data_connection_list'), opA
 /** The Docs tree changed: a folder, where something sits, or who can see it. */
 const docTreeChanged: Handler = () => [opAnswers('doc_list'), opAnswers('doc_access_get')]
 
+/** An agent's setup in a space changed, or the agent reported what it reaches. */
+const agentSetupChanged: Handler = () => [opAnswers('agent_setup_get')]
+
 export const outsideDataHandlers: Record<string, Handler> = {
   'data_query.changed': queryChanged,
   'data_connection.changed': connectionChanged,
   'doc.tree_changed': docTreeChanged,
+  'agent_setup.changed': agentSetupChanged,
 }

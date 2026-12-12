@@ -910,3 +910,88 @@ async fn the_switch_keeps_other_spaces_and_counts_handovers() {
     assert_eq!(handovers[0]["data"]["thing"]["id"], handed, "{events:?}");
     world.finish().await;
 }
+
+/// What an agent's setup in WORK says about its wakes.
+async fn setup_wakes(world: &Workspace, account: Uuid) -> Value {
+    let (status, setup) = owner_op(
+        world,
+        "agent_setup_get",
+        json!({ "account": account, "space": world.project("WORK") }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{setup}");
+    setup["value"]["wakes"].clone()
+}
+
+/// AWD-283: the setup says turning the switch off here reaches every space
+/// when either way of being given a task is heard by a row that names no
+/// space, even with the other heard here alone; and a subscription kept to
+/// some conversations hears no task by its space, so it doesn't count as
+/// the switch being on, and turning it on still starts the call.
+#[tokio::test]
+async fn the_switch_warns_before_reaching_every_space_and_skips_conversation_rows() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("assignment_wakes_switch_scope")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let (origin, received) = receiver(StatusCode::OK, None).await;
+    let connection = id_of(&start_call_for(&world, rook.actor).await);
+    let state = pointed(&world, &[(connection, &origin)]).await;
+
+    // Assignments everywhere, handovers in WORK alone.
+    let (status, saved) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [
+                { "kinds": ["task.assigned"], "reasons": ["assigned"] },
+                {
+                    "kinds": ["task.delegated"],
+                    "reasons": ["assigned"],
+                    "spaceIds": [world.project("WORK")],
+                },
+            ],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let wakes = setup_wakes(&world, rook.actor).await;
+    assert_eq!(wakes["assignments"], true, "{wakes}");
+    assert_eq!(wakes["assignmentsEverywhere"], true, "{wakes}");
+
+    // Kept to one channel: no task is heard by its space.
+    let room = channel(&world, "room").await;
+    let (status, saved) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [{
+                "kinds": ["*"],
+                "reasons": ["assigned", "mentioned"],
+                "conversationIds": [room],
+            }],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let wakes = setup_wakes(&world, rook.actor).await;
+    assert_eq!(wakes["assignments"], false, "{wakes}");
+    assert_eq!(wakes["assignmentsEverywhere"], false, "{wakes}");
+    let (status, on) = assignments(&world, connection, "WORK", true).await;
+    assert_eq!(status, StatusCode::OK, "{on}");
+    assert_eq!(on["value"]["enabled"], true, "{on}");
+    let task = assign(&world, "WORK", rook.actor, "Heard by the switch").await;
+    push(&state, &world, connection).await;
+    let events = told(&received);
+    let given = of_type(&events, "task.assigned");
+    assert_eq!(given.len(), 1, "{given:?}");
+    assert_eq!(given[0]["data"]["thing"]["id"], task, "{given:?}");
+    world.finish().await;
+}

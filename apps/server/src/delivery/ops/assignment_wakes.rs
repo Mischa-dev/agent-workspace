@@ -38,12 +38,13 @@ pub enum Assignments {
 }
 
 /// Whether `subscription` hears `kind` (one of the assignment kinds) as an
-/// assignment.
+/// assignment. One kept to some conversations hears no task by its space.
 fn hears_kind(subscription: &Subscription, kind: &str) -> bool {
-    subscription
-        .kinds
-        .iter()
-        .any(|pattern| catalogue::matches(pattern, kind))
+    subscription.conversation_ids.is_none()
+        && subscription
+            .kinds
+            .iter()
+            .any(|pattern| catalogue::matches(pattern, kind))
         && subscription
             .reasons
             .as_ref()
@@ -115,6 +116,22 @@ pub async fn state(
         };
     }
     Ok(overall)
+}
+
+/// Whether turning the switch off in this space would take assignments
+/// out of a subscription that names no space, and so turn them off in
+/// every space: true when either way of being given a task is heard here
+/// that way, even if the other is heard space by space.
+pub async fn off_reaches_everywhere(
+    connection: &mut PgConnection,
+    delivery: &Connection,
+    workspace_id: Uuid,
+    space_id: Uuid,
+) -> Result<bool, AppError> {
+    Ok(connections::subscriptions(connection, delivery)
+        .await?
+        .iter()
+        .any(|row| hears_assignments(row) && in_space(row, workspace_id, space_id) == Some(true)))
 }
 
 /// Whether a mention in a space starts `delivery`.
@@ -518,7 +535,9 @@ impl Operation for StartCallAssignmentsSet {
                  WHERE id = $1",
             )
             .bind(delivery.id)
-            .bind(through_app)
+            // Turning it off only narrows what the call hears: that binds
+            // nothing to the app, which may be disconnected later.
+            .bind(through_app && input.enabled)
             .bind(via_grant)
             .execute(&mut **tx)
             .await

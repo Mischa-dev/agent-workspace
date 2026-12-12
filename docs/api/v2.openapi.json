@@ -15046,7 +15046,7 @@
             "type": "boolean"
           },
           "assignmentsEverywhere": {
-            "description": "Assignments start it in every space its start call reaches, not\nonly here.",
+            "description": "Assignments start it here by a subscription that names no space,\nso turning them off here turns them off in every space.",
             "type": "boolean"
           },
           "mentions": {

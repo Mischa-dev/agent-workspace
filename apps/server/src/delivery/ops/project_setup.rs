@@ -74,8 +74,8 @@ pub struct SetupWakes {
     /// A task assigned or handed to it here starts it
     /// (start_call_assignments_set).
     pub assignments: bool,
-    /// Assignments start it in every space its start call reaches, not
-    /// only here.
+    /// Assignments start it here by a subscription that names no space,
+    /// so turning them off here turns them off in every space.
     pub assignments_everywhere: bool,
 }
 
@@ -173,7 +173,14 @@ pub async fn load(
         if active {
             wakes.mentions |= mentions;
             wakes.assignments |= assignments != Assignments::Off;
-            wakes.assignments_everywhere |= assignments == Assignments::Everywhere;
+            wakes.assignments_everywhere |= assignments != Assignments::Off
+                && assignment_wakes::off_reaches_everywhere(
+                    connection,
+                    &call,
+                    workspace_id,
+                    space_id,
+                )
+                .await?;
         }
         let hears = active && (mentions || assignments != Assignments::Off);
         if shown.as_ref().is_none_or(|(heard, _)| hears && !heard) {

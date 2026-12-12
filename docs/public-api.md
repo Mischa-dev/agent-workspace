@@ -110,13 +110,16 @@ agent's **Start call**).
   that turn this on: `start_call_assignments_set {connectionId, space,
   enabled}` (in the web app: the agent's **Start call**, "In this project").
   It is on where both a task assigned and a task handed to the account are
-  heard. Turning it on adds the space to one assignment-only subscription;
+  heard, by a subscription not kept to some conversations (one that is
+  hears no task by its space). Turning it on adds the space to one
+  assignment-only subscription;
   turning it off takes the space out of every subscription that hears
   assignments there and leaves mentions and replies as they were. A
   subscription of the start call's own that names other spaces keeps
   hearing assignments in them; one that names no space hears them
   everywhere, so turning it off there turns it off in every space
-  (`wasEverywhere`). An app that turns it on binds the start call to its
+  (`wasEverywhere`; `agent_setup_get` says so beforehand as
+  `assignmentsEverywhere`). An app that turns it on binds the start call to its
   grant, as `connection_update` does.
   Turning it on needs the account to be a member of the space.
 - A failed call that answers with `Retry-After` (a `429` or `503`) is
