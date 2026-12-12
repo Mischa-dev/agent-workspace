@@ -16,6 +16,7 @@ import {
 import { Button, IconButton, ListSkeleton, Menu, showToast, type MenuEntry } from '../ui'
 import { BoardColumnPicker } from '../ui/BoardColumnPicker'
 import { useBoardDrag, type DropTarget } from '../ui/useBoardDrag'
+import { boardNeighbor } from '../views/boardKeys'
 import './board.css'
 
 // The board piece (W1.19): columns of cards, each column loading its own
@@ -229,8 +230,7 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
     }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault()
-      const index = columns.findIndex((column) => column.key === held.to)
-      const next = columns[Math.min(columns.length - 1, Math.max(0, index + (event.key === 'ArrowRight' ? 1 : -1)))]
+      const next = boardNeighbor(columns, held.to, event.key)
       if (!next) return
       setHeld({ ...held, to: next.key })
       setSaid(`Over ${columnName(next)}.`)

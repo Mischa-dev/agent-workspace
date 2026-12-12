@@ -29,6 +29,7 @@ import type { BoardColumn, WorkItem, WorkItemBoardResponse, WorkItemCard, WorkIt
 import { useBoardDrag, type DropTarget } from '../ui/useBoardDrag'
 import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 import './board.css'
+import { boardDropStep, boardNeighbor } from '../views/boardKeys'
 import { PICKER_KEYS } from '../views/viewKeys'
 import '../styles/work.css'
 
@@ -373,20 +374,15 @@ export function WorkItemBoard({
   // Keyboard: arrows between cards; Space picks a card up and drops it.
   const navigate = (dragId: string, key: string): DropTarget | null => {
     const { columnKey, cardId } = splitDragId(dragId)
-    const columnIndex = columns.findIndex((column) => column.key === columnKey)
-    const column = columns[columnIndex]
+    const column = columns.find((entry) => entry.key === columnKey)
     const card = column?.items.find((item) => item.id === cardId)
     if (!column || !card) return null
     const laneKey = state.lanes === 'none' ? 'all' : laneOf(card, state.lanes).key
     const cell = cellCards(column, laneKey)
     const index = cell.findIndex((item) => item.id === cardId)
     if (key === 'ArrowUp' || key === 'ArrowDown') return { columnKey, laneKey, index: index + (key === 'ArrowDown' ? 1 : -1) }
-    const step = key === 'ArrowRight' ? 1 : -1
-    for (let next = columnIndex + step; next >= 0 && next < columns.length; next += step) {
-      const nextCell = cellCards(columns[next], laneKey)
-      if (nextCell.length) return { columnKey: columns[next].key, laneKey, index: Math.min(index, nextCell.length - 1) }
-    }
-    return null
+    const next = boardNeighbor(columns, columnKey, key, (entry) => cellCards(entry, laneKey).length > 0)
+    return next ? { columnKey: next.key, laneKey, index: Math.min(index, cellCards(next, laneKey).length - 1) } : null
   }
 
   // A crossing remounts the card. The optimistic update may land a render
@@ -418,33 +414,10 @@ export function WorkItemBoard({
 
   const moveHeld = (key: string) => {
     if (!held) return
-    const { target } = held
-    const columnIndex = columns.findIndex((column) => column.key === target.columnKey)
-    const column = columns[columnIndex]
-    if (!column) return
-    const size = cellCards(column, target.laneKey).filter((item) => dragIdFor(column.key, item.id) !== held.dragId).length
-    let next = target
-    if (key === 'ArrowUp' || key === 'ArrowDown') {
-      const index = target.index + (key === 'ArrowDown' ? 1 : -1)
-      const laneIndex = lanes.findIndex((lane) => lane.key === target.laneKey)
-      if (index < 0 || index > size) {
-        const step = index < 0 ? -1 : 1
-        let at = laneIndex + step
-        while (lanes[at] && !acceptsLane(lanes[at].key)) at += step
-        const lane = lanes[at]
-        if (!lane) return
-        const count = cellCards(column, lane.key).filter((item) => dragIdFor(column.key, item.id) !== held.dragId).length
-        next = { ...target, laneKey: lane.key, index: step < 0 ? count : 0 }
-      } else next = { ...target, index: Math.max(0, Math.min(size, index)) }
-    } else {
-      const step = key === 'ArrowRight' ? 1 : -1
-      let at = columnIndex + step
-      while (columns[at] && !acceptsColumn(columns[at])) at += step
-      const other = columns[at]
-      if (!other) return
-      const others = cellCards(other, target.laneKey).filter((item) => dragIdFor(other.key, item.id) !== held.dragId)
-      next = { columnKey: other.key, laneKey: target.laneKey, index: Math.min(target.index, others.length) }
-    }
+    const next = boardDropStep(held.target, key, columns, lanes, acceptsColumn, acceptsLane, (column, laneKey) =>
+      cellCards(column, laneKey).filter((item) => dragIdFor(column.key, item.id) !== held.dragId).length,
+    )
+    if (!next) return
     const label = columns.find((entry) => entry.key === next.columnKey)?.label ?? ''
     const laneLabel = lanes.find((lane) => lane.key === next.laneKey)?.label
     setHeld({ ...held, target: next })
