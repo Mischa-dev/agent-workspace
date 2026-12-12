@@ -5,7 +5,10 @@
 
 CREATE OR REPLACE FUNCTION tenancy_direct_message(message uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
             SELECT EXISTS (SELECT 1 FROM public.messages parent WHERE parent.id = message)
-        $function$;
+    );
+END$function$;

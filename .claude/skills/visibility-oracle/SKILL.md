@@ -29,7 +29,9 @@ doesn't happen to stand in the gap. Three things hold the rules still.
 ## Changing a rule on purpose
 
 1. Write the migration (the `add-migration` skill). Replace only the
-   function you mean to change (AGENTS.md, rule 7).
+   function you mean to change (AGENTS.md, rule 7), in the form its file
+   has: a rule that holds a query is PL/pgSQL (`RETURN (<the query>)`), so
+   that PostgreSQL keeps its plan instead of planning it on every call.
 2. Change `crates/kernel/src/visibility.rs` to say the same thing, with a
    test in `visibility/tests.rs` for the new clause, then
    `cargo test -p agent-workspace-kernel visibility` and

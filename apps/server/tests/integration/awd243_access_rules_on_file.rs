@@ -249,6 +249,48 @@ async fn access_rules_on_file_are_the_ones_the_migrations_leave() {
     );
 }
 
+/// A rule that holds a query of its own is written in PL/pgSQL. PostgreSQL
+/// folds an SQL-language function into its caller only when the body is a
+/// plain expression; one that holds a query is planned when the calling
+/// statement first reaches it, and when the caller is itself such a
+/// function, that is once for every call. `conversation_visible_to` cost
+/// 3 ms a row that way (20,000 rows: a minute) until
+/// `20261212015629_access_checks_keep_their_plans.sql`; PL/pgSQL keeps the
+/// plan for the life of the connection. A rule that answers with a set
+/// (`spaces_readable_by`, `doc_hidden`) is joined by its caller and stays
+/// SQL.
+#[test]
+fn an_access_rule_that_holds_a_query_keeps_its_plan() {
+    let mut replanned = Vec::new();
+    for (name, text) in on_file() {
+        for function in text.split("CREATE OR REPLACE FUNCTION ").skip(1) {
+            let (heading, body) = function
+                .split_once("AS $function$")
+                .expect("a function with a body");
+            let answers_with_a_set = heading
+                .lines()
+                .any(|line| line.starts_with("RETURNS SETOF") || line.starts_with("RETURNS TABLE"));
+            if !heading.contains("\nLANGUAGE sql ") || answers_with_a_set {
+                continue;
+            }
+            let body = body.to_lowercase().replace("distinct from", "");
+            let holds_a_query = body
+                .split(|character: char| !(character.is_alphanumeric() || character == '_'))
+                .any(|word| word == "from" || word == "exists");
+            if holds_a_query {
+                replanned.push(name.clone());
+            }
+        }
+    }
+    assert!(
+        replanned.is_empty(),
+        "These access rules are SQL-language functions that hold a query, so PostgreSQL plans \
+         them again on every call from another function: {replanned:?}. Write each as \
+         `LANGUAGE plpgsql` with `#variable_conflict use_column` and `BEGIN RETURN (<the \
+         query>); END`, as the other rules in apps/server/access-rules/ are."
+    );
+}
+
 /// What `no_test_redefines_a_database_function` (tenancy_row_rules.rs)
 /// leaves open for these functions: a test that makes its own function of
 /// the same name in a schema that is searched first, or does it from a
