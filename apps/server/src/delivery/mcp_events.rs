@@ -305,6 +305,119 @@ const OFFERED: &[Offered] = &[
             ),
         ],
     },
+    Offered {
+        name: "pull_request.checks_changed",
+        description: "The checks of an open pull request linked to a task or run failed or \
+            passed on its head, in a repository the connected account watches \
+            (code_watch_set, kind pull_request_checks). A change of checks, not a finished \
+            build: pending true means other checks were still running. It says what \
+            happened and gives no right to merge, deploy or run anything again. Ids only: \
+            read the pull request with pull_request_get.",
+        fields: &[
+            field("watchId", "string", true, "The watch this is for."),
+            field("pullRequestId", "string", true, "The pull request."),
+            field("repositoryId", "string", true, "Its repository."),
+            field(
+                "repository",
+                "string",
+                true,
+                "The repository as its code host names it: owner/name.",
+            ),
+            field(
+                "number",
+                "integer",
+                true,
+                "The pull request's number there.",
+            ),
+            field(
+                "headSha",
+                "string",
+                true,
+                "The commit the checks ran on: the pull request's head when this was read.",
+            ),
+            field(
+                "checks",
+                "string",
+                true,
+                "failure or success: what the checks say together.",
+            ),
+            field(
+                "pending",
+                "boolean",
+                true,
+                "Some check on that head had not finished.",
+            ),
+            field(
+                "taskId",
+                "string",
+                false,
+                "The task the pull request is linked to, if any.",
+            ),
+            field(
+                "agentRunId",
+                "string",
+                false,
+                "The run the pull request came from, if any.",
+            ),
+        ],
+    },
+    Offered {
+        name: "workflow_run.completed",
+        description: "One run of a workflow the connected account watches ended \
+            (code_watch_set, kind workflow_run). Sent once per attempt, after the server \
+            read that attempt from the code host again; a re-run of the same commit is \
+            another attempt and another event. It says what happened and gives no right to \
+            merge, deploy or run anything again.",
+        fields: &[
+            field("watchId", "string", true, "The watch this is for."),
+            field(
+                "workflowRunId",
+                "string",
+                true,
+                "This finished attempt, as the workspace keeps it.",
+            ),
+            field("repositoryId", "string", true, "Its repository."),
+            field(
+                "repository",
+                "string",
+                true,
+                "The repository as its code host names it: owner/name.",
+            ),
+            field(
+                "workflow",
+                "string",
+                true,
+                "The workflow's file in the repository.",
+            ),
+            field(
+                "hostRunId",
+                "integer",
+                true,
+                "The code host's own number for the run.",
+            ),
+            field(
+                "runAttempt",
+                "integer",
+                true,
+                "Which try of that run this is, from 1.",
+            ),
+            field("headSha", "string", true, "The commit the run was for."),
+            field(
+                "conclusion",
+                "string",
+                true,
+                "How it ended, in the code host's word: success, failure, cancelled, \
+                 timed_out, action_required, neutral, skipped, stale or startup_failure.",
+            ),
+            field("url", "string", true, "The run's page on the code host."),
+            field(
+                "taskId",
+                "string",
+                false,
+                "The task the watch names, if any.",
+            ),
+        ],
+    },
 ];
 
 fn offered(name: &str) -> Option<&'static Offered> {

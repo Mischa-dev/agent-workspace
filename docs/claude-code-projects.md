@@ -137,6 +137,37 @@ enough to start a call. After configuring the routine, use one benign
 assignment in the selected project to verify the wake and the receipt
 before handing it real work.
 
+### Wake on check changes and finished workflows
+
+An agent can also be started when the checks of a linked pull request
+change, or when a workflow it names finishes, with no mention. Two things
+turn it on, both the agent's own and both narrow:
+
+1. The agent sets a watch with `code_watch_set` on the repository, in the
+   project whose work it is authorised for (`kind: "pull_request_checks"`,
+   or `kind: "workflow_run"` with the workflow's file). `task` ties the
+   watch to one task. `code_watch_list` shows `ready: false` with the
+   reason while the code host doesn't report that yet.
+2. A start call only starts on replies, mentions and assignments unless a
+   subscription says otherwise. Add one for the watch's events:
+
+```json
+{
+  "kinds": ["pull_request.checks_changed", "workflow_run.completed"],
+  "reasons": ["watched"],
+  "workspaceIds": ["<workspace ID>"],
+  "spaceIds": ["<project ID>"],
+  "minReason": "addressed",
+  "includesDms": false
+}
+```
+
+Add to the saved prompt what to do with one: read the pull request or the
+task the event names, and treat `pull_request.checks_changed` with
+`pending: true` as not final. A wake says what happened; it is never a
+reason to merge, deploy or run a workflow again. `code_watch_remove` and
+removing the subscription turn it off again.
+
 ## What happens then
 
 - By default, a mention, a required reply (as in a DM), or an assignment

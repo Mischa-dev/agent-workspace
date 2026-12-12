@@ -8,9 +8,11 @@
   child API or Git operation
 - Initial permissions: Metadata read, Contents read/write, Pull requests
   read/write, Checks read
-- Actions read is added only if Checks cannot provide the required state
+- Actions read is optional. It is needed for one thing: reading a finished
+  workflow run again before the accounts that watch its workflow are told
+  (`docs/public-api.md`, "Repository watches")
 - Events: installation/repository access, push, pull request, review, check
-  suite, and check run only
+  suite, and check run; `workflow_run` is optional and goes with Actions read
 
 The installation API's explicit `events` array does not enumerate GitHub's
 automatically delivered installation and repository-access webhook types. The
@@ -157,6 +159,30 @@ are available only to that recovery attempt. The immutable checksum read takes
 no row lock; both webhook recovery and the job worker serialize on the job row
 before either updates delivery state. Concurrent redeliveries therefore
 converge without a second job or a delivery/job lock inversion.
+
+A `workflow_run` delivery is accepted only with action `completed`; a run
+that was requested or is in progress is refused like any other unknown
+event. Its job keeps the run id, the attempt number, the workflow's file,
+the head commit and the conclusion, and no title or commit message. The job
+drops a run of a workflow nobody watches without calling GitHub. For a
+watched one it mints a token with Metadata read and Actions read for that
+repository alone, reads
+`GET /repos/{owner}/{repo}/actions/runs/{run_id}/attempts/{attempt}`, and
+records the attempt and wakes its watchers only if the answer is the same
+run, attempt, repository and workflow file, with status `completed` and a
+conclusion GitHub documents. What a watcher is told (conclusion, head
+commit, address) comes from that answer, never from the webhook. Recorded
+attempts are unique by repository, run id and attempt number, so a
+redelivery changes nothing; an attempt lower than one already recorded is
+kept as superseded and wakes nobody. Without Actions read the token can't
+be minted: the job is tried again and ends as `actions_read_unavailable`,
+and nobody is told anything.
+
+To turn workflow runs on for an App that is already installed: add the
+"Actions: read-only" repository permission and the "Workflow run" event to
+the App, accept the new permission on each installation, then link the
+installation again in the space's GitHub settings so the server stores what
+it now has. Until then a `workflow_run` watch says it is not ready.
 
 The Cloudflare Quick Tunnel exposes only this listener and is stopped
 immediately after the signed delivery proof.

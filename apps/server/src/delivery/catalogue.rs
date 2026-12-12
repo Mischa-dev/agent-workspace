@@ -15,8 +15,8 @@ pub struct Entry {
     /// The log's name, such as `reply.requested`.
     pub kind: &'static str,
     /// What it is about: `reply`, `message`, `task`, `request`, `run`,
-    /// `page`, `sheet`, `whiteboard`, `record`, `pull_request`, `schedule` or
-    /// `connection`.
+    /// `page`, `sheet`, `whiteboard`, `record`, `pull_request`,
+    /// `workflow_run`, `schedule` or `connection`.
     pub family: &'static str,
     /// Addressed to one account (heard whatever it subscribes to).
     pub addressed: bool,
@@ -143,6 +143,22 @@ pub const ENTRIES: &[Entry] = &[
         true,
         "You were resumed: what you missed follows",
         "agent.resumed",
+    ),
+    // A watch the account set (code_watch_set): the checks of a linked
+    // pull request changed, or a workflow it named finished.
+    entry(
+        "pull_request.checks_changed",
+        "pull_request",
+        true,
+        "Checks changed on a linked pull request you watch",
+        "pull_request.checks_changed",
+    ),
+    entry(
+        "workflow_run.completed",
+        "workflow_run",
+        true,
+        "A workflow you watch finished",
+        "workflow_run.completed",
     ),
     entry(
         "connection.push_disabled",
