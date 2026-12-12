@@ -104,12 +104,35 @@ ALTER TABLE github_installations
         ]::text[]
     );
 
--- 4. A watch's wake is for its account alone (the event names it), and is
+-- 4. What an account's seat in a space allows, counting the roles given to
+-- its groups there: the SQL twin of what `access::holding` loads, for a
+-- check that has to be made in a query. A run's own worker seat takes
+-- nothing from groups (the kernel's rule), and that is said here once, not
+-- in each check that needs it.
+CREATE FUNCTION space_seat_allows(account UUID, space UUID, permission TEXT)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+STABLE
+AS $$#variable_conflict use_column
+BEGIN
+    RETURN (
+    SELECT EXISTS (
+        SELECT 1
+        FROM project_memberships seat
+        WHERE seat.project_id = space
+          AND seat.actor_id = account
+          AND seat.enabled
+          AND (role_allows(seat.role, seat.role_id, permission)
+               OR (seat.role <> 'worker'
+                   AND permission = ANY (space_group_permissions(account, space))))
+    )
+    );
+END$$;
+
+-- A watch's wake is for its account alone (the event names it), and is
 -- delivered only while what let the account set the watch is still true:
--- the watch is there, its repository is connected, and the account's role
--- in the space, or a role given to one of its groups there, still lets it
--- see code (a run's own worker seat takes nothing from groups, as
--- everywhere else). A pull request from a private
+-- the watch is there, its repository is connected, and the account's seat
+-- in the space still lets it see code. A pull request from a private
 -- thread stays as private as the thread. PL/pgSQL, as the other delivery
 -- checks are, so its plan is kept (20261212015629).
 CREATE OR REPLACE FUNCTION delivery_still_relevant(recipient UUID, ev events)
@@ -133,19 +156,13 @@ BEGIN
             SELECT 1
             FROM code_watches watch
             JOIN repositories repository ON repository.id = watch.repository_id
-            JOIN project_memberships sees_code
-              ON sees_code.project_id = watch.space_id AND sees_code.actor_id = recipient
             WHERE watch.id = CASE
                       WHEN ev.payload ->> 'watchId' ~ '^[0-9a-fA-F-]{36}$'
                       THEN (ev.payload ->> 'watchId')::uuid END
               AND watch.account_id = recipient
               AND watch.space_id = ev.space_id
               AND repository.enabled AND repository.archived_at IS NULL
-              AND sees_code.enabled
-              AND (role_allows(sees_code.role, sees_code.role_id, 'code.view')
-                   OR (sees_code.role <> 'worker'
-                       AND 'code.view' = ANY (
-                           space_group_permissions(recipient, watch.space_id))))
+              AND space_seat_allows(recipient, watch.space_id, 'code.view')
               AND (ev.type <> 'pull_request.checks_changed'
                    OR pull_request_visible_to(ev.thing_id, recipient)))
         ELSE true
