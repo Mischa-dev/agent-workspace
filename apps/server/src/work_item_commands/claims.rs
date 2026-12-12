@@ -163,7 +163,9 @@ pub async fn claim(
     let Some(fresh) = claimed else {
         return Ok(Claimed::HeldByOther(current(transaction, task_id).await?));
     };
-    if fresh {
+    // Work starts with any claim that wasn't already live: a new row, or
+    // one that replaced a lapsed claim (anyone's). Open screens hear it.
+    if fresh || !renewed {
         insert_activity(
             transaction,
             project_id,

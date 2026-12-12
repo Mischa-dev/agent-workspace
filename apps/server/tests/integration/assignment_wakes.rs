@@ -806,6 +806,21 @@ async fn a_failed_delivery_and_a_lapsed_claim_show_on_the_task() {
     .await;
     assert_eq!(taken["outcome"], "ok", "{taken}");
     assert_eq!(wakes(&world, &task).await[0]["claim"]["state"], "claimed");
+    // Taking over a lapsed claim starts work as a new claim does: said on
+    // the task, so open screens hear it.
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM work_item_activity \
+             WHERE work_item_id = $1::uuid AND actor_id = $2 \
+               AND payload @> '{\"claim\": true}'"
+        )
+        .bind(&task)
+        .bind(pawn.actor)
+        .fetch_one(world.pool())
+        .await
+        .expect("activity"),
+        1
+    );
 
     // Pawn's claim lapses, and Pawn is given the task again: the new
     // wake's claim replaces Pawn's own lapsed one and starts afresh, so
