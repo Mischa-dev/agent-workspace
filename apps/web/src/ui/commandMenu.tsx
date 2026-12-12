@@ -2,7 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { createPortal } from 'react-dom'
 
 import { filterCommands, type CommandItem } from './commandModel'
+import { canFocus } from './focusRule'
 import { Icon } from './icons'
+import './commandMenu.css'
 
 function grouped(items: CommandItem[]) {
   const groups: { name: string; items: CommandItem[] }[] = []
@@ -63,7 +65,7 @@ export function CommandMenu({
     return () => {
       if (!rootWasInert) root?.removeAttribute('inert')
       const target = restore.current
-      window.requestAnimationFrame(() => target?.isConnected && target.focus())
+      if (target?.isConnected && document.activeElement === document.body && canFocus(target)) target.focus({ preventScroll: true })
     }
   }, [])
 
@@ -90,6 +92,7 @@ export function CommandMenu({
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
     const count = ordered.length
     const move = (next: number) => {
       event.preventDefault()

@@ -7,6 +7,25 @@ import { freshSpace, look, reviewSpace } from './support/review'
 
 test.use({ storageState: storageStatePath, reducedMotion: 'reduce' })
 
+test('the command menu leaves composition alone and returns focus to the search field', async ({ page }) => {
+  await page.goto(at('/search'))
+  const search = page.locator('#search-query')
+  await search.fill('handoff')
+  await search.press('ControlOrMeta+k')
+  const commands = page.getByRole('dialog', { name: 'Command menu' })
+  const input = commands.getByRole('combobox')
+  await expect(input).toBeFocused()
+  await expect(commands.getByRole('option').first()).toBeInViewport()
+  for (const key of ['Enter', 'Escape']) {
+    await input.dispatchEvent('keydown', { key, isComposing: true })
+    await expect(input).toBeFocused()
+  }
+  await input.press('Escape')
+  await expect(commands).toHaveCount(0)
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('handoff')
+})
+
 test('reach a page with the keyboard from its list and from search, then return to the query', async ({ page }) => {
   const { projectId, op, tag } = await freshSpace(page, 'Reading')
   const term = `Handoff${tag}`

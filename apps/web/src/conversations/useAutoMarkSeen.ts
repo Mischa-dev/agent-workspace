@@ -91,9 +91,10 @@ export function useAutoMarkSeen(input: AutoMarkInput, onMarked: () => unknown) {
     latest.current = { conversationId, highestSequence, highestSeenSequence, onMarked, ready }
   })
   useEffect(() => {
-    const onMarkRead = () => {
+    const onMarkRead = (event: Event) => {
       const now = latest.current
       if (!now.ready || now.highestSequence <= now.highestSeenSequence) return
+      event.preventDefault()
       shown.current = { conversationId: now.conversationId, sequence: now.highestSequence }
       void markConversationSeen({ conversationId: now.conversationId, highestSeenSequence: now.highestSequence })
         .then(() => now.onMarked())
