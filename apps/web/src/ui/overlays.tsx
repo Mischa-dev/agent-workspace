@@ -14,7 +14,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
-import { canTabTo, inOwnControl } from './focusRule'
+import { canFocus, inOwnControl, resumeTab, tabStops } from './focusRule'
 import { Icon, type IconGlyph } from './icons'
 import { Badge } from './identity'
 import type { Placement } from './popoverModel'
@@ -145,7 +145,9 @@ export function Menu({
   const close = useCallback(
     (returnFocus = true) => {
       setOpen(false)
-      if (returnFocus) window.requestAnimationFrame(() => anchor?.focus({ preventScroll: true }))
+      if (returnFocus) window.requestAnimationFrame(() => {
+        if (anchor?.isConnected && document.activeElement === document.body && canFocus(anchor)) anchor.focus({ preventScroll: true })
+      })
     },
     [anchor],
   )
@@ -169,15 +171,19 @@ export function Menu({
     }
     if (position && !focusedOnOpen.current) {
       focusedOnOpen.current = true
-      panel.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus()
+      const first = Array.from(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []).find(canFocus)
+      const target = first ?? panel.current
+      target?.focus()
     }
   }, [open, position])
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const entries = [...(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? [])]
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
+    const entries = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')).filter(canFocus)
     const index = entries.indexOf(document.activeElement as HTMLElement)
     const go = (next: number) => {
       event.preventDefault()
+      if (!entries.length) return
       entries[(next + entries.length) % entries.length]?.focus()
     }
     if (event.key === 'ArrowDown') go(index + 1)
@@ -189,8 +195,7 @@ export function Menu({
       event.stopPropagation()
       close()
     } else if (event.key === 'Tab') {
-      // Resume the page's tab order at the trigger instead of the end of the portal.
-      anchor?.focus({ preventScroll: true })
+      if (anchor) resumeTab(anchor, event)
       close(false)
     }
   }
@@ -219,6 +224,7 @@ export function Menu({
               ref={panel}
               role="menu"
               style={position ? { top: position.top, left: position.left } : { visibility: 'hidden' }}
+              tabIndex={-1}
             >
               {items.map((item, index) => {
                 if ('separator' in item) return <div className="aw-menu__sep" key={index} role="separator" />
@@ -269,8 +275,14 @@ export function Menu({
   )
 }
 
-const focusableSelector =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
+function initialControl(dialog: HTMLElement) {
+  const preferred = Array.from(dialog.querySelectorAll<HTMLElement>('[data-autofocus]')).find(canFocus)
+  if (preferred) return preferred
+  const controls = tabStops(dialog)
+  return controls.find((control) => control.matches('.aw-dialog__body :is(input, textarea, select)')) ??
+    controls.find((control) => control.matches('.aw-dialog__foot .aw-btn:not(.aw-btn--danger)')) ??
+    controls[0] ?? dialog
+}
 
 /** A modal for one short task. Traps focus, closes on Escape, restores focus on close. */
 export function Dialog({
@@ -324,18 +336,13 @@ export function Dialog({
     const root = dialogs[dialogs.indexOf(panel.current) - 1] ?? document.querySelector<HTMLElement>('#root')
     const rootWasInert = root?.hasAttribute('inert') ?? false
     root?.setAttribute('inert', '')
-    const first = detail
-      ? panel.current
-      : panel.current?.querySelector<HTMLElement>('[data-autofocus]') ??
-        panel.current?.querySelector<HTMLElement>('.aw-dialog__body input:not([type="hidden"]):not([disabled]), .aw-dialog__body textarea:not([disabled]), .aw-dialog__body select:not([disabled])') ??
-        panel.current?.querySelector<HTMLElement>('.aw-dialog__foot .aw-btn:not(.aw-btn--danger):not([disabled])') ??
-        panel.current?.querySelector<HTMLElement>(focusableSelector)
-    first?.focus({ preventScroll: true })
+    const first = detail ? panel.current : initialControl(panel.current)
+    first.focus({ preventScroll: true })
     const onKey = (event: KeyboardEvent) => {
       const dialog = panel.current
       // A picker or another dialog above us owns this key. A single Escape
       // must never dismiss the task along with the editor it opened.
-      if (!dialog || event.defaultPrevented || dialog.closest('[inert]')) return
+      if (!dialog || event.defaultPrevented || event.isComposing || dialog.closest('[inert]')) return
       if (event.target instanceof Element && event.target.closest('.aw-popover, .aw-k-sheet, [role="menu"]')) return
       if (event.key === 'Escape') {
         if (detail && inOwnControl(event.target)) return
@@ -344,7 +351,7 @@ export function Dialog({
         return
       }
       if (event.key !== 'Tab') return
-      const controls = [...dialog.querySelectorAll<HTMLElement>(focusableSelector)].filter(canTabTo)
+      const controls = tabStops(dialog)
       if (!controls.length) {
         event.preventDefault()
         dialog.focus()
@@ -367,7 +374,7 @@ export function Dialog({
       if (!rootWasInert) root?.removeAttribute('inert')
       const target = returnRef.current?.current ?? restore.current
       window.requestAnimationFrame(() => {
-        if (target?.isConnected && !target.closest('[inert]')) target.focus({ preventScroll: true })
+        if (target?.isConnected && document.activeElement === document.body && canFocus(target)) target.focus({ preventScroll: true })
       })
     }
   }, [detail, open])

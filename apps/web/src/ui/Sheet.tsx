@@ -1,11 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 import { IconButton } from './controls'
-import { canTabTo, inOwnControl } from './focusRule'
+import { inOwnControl, tabStops } from './focusRule'
 import { useReturnFocus } from './useReturnFocus'
-
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
 
 /**
  * A bottom sheet for phones: a drag handle, a title and a close button.
@@ -31,8 +28,7 @@ export function Sheet({
     const sheet = ref.current
     if (!sheet) return
     if (!sheet.contains(document.activeElement)) {
-      const first = [...sheet.querySelectorAll<HTMLElement>(FOCUSABLE)].find(canTabTo)
-      const target = first ?? sheet
+      const target = tabStops(sheet)[0] ?? sheet
       target.focus({ preventScroll: true })
     }
   }, [])
@@ -45,14 +41,15 @@ export function Sheet({
         aria-modal="true"
         className="aw-k-sheet"
         onKeyDown={(event) => {
-          if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return
+          if (event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return
           if (event.key === 'Escape' && !inOwnControl(event.target)) {
+            event.preventDefault()
             event.stopPropagation()
             onClose()
             return
           }
           if (event.key !== 'Tab') return
-          const focusable = [...(ref.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter(canTabTo)
+          const focusable = tabStops(event.currentTarget)
           if (!focusable.length) return
           const first = focusable[0]
           const last = focusable[focusable.length - 1]

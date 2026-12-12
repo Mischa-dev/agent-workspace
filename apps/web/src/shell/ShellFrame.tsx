@@ -9,7 +9,7 @@ import type { Project } from '../projects/types'
 import { useOptionalRealtime } from '../realtime/realtimeContext'
 import { syncThemeColor } from '../theme/themeColor'
 import { Banner, Icon } from '../ui'
-import { canTabTo, inOwnControl, overlayOpen } from '../ui/focusRule'
+import { canTabTo, inOwnControl, overlayOpen, tabStops } from '../ui/focusRule'
 import { loadShellLazy } from './loadShellLazy'
 import { MenuButton } from './MenuButton'
 import { MOBILE_QUERY, ShellHeaderContext, isMobileWidth, useMobileWidth, usePanelOverlay } from './mobileNavigation'
@@ -17,15 +17,6 @@ import { ProjectRail } from './ProjectRail'
 import { ProjectSidebar } from './ProjectSidebar'
 import { useKeyboardViewport } from './useKeyboardViewport'
 import { useSwipe } from './useSwipe'
-
-const drawerFocusableSelector = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ')
 
 const PullToRefresh = lazy(() => loadShellLazy().then((module) => ({ default: module.PullToRefresh })))
 const HomeSidebar = lazy(() => loadShellLazy().then((module) => ({ default: module.HomeSidebar })))
@@ -237,7 +228,7 @@ export function ShellFrame({
     )
 
     const handleDrawerKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || overlayOpen()) return
+      if (event.defaultPrevented || event.isComposing || overlayOpen()) return
       if (event.target instanceof Element && event.target.closest('.aw-k-sheet, [role="menu"]')) return
       if (event.key === 'Escape') {
         if (inOwnControl(event.target)) return
@@ -247,10 +238,9 @@ export function ShellFrame({
       }
 
       if (event.key !== 'Tab') return
-      const drawerControls = drawers
-        .flatMap((drawer) => Array.from(drawer.querySelectorAll<HTMLElement>(drawerFocusableSelector)))
-        .filter(canTabTo)
-      const focusable = navOpen && closeButtonRef.current ? [...drawerControls, closeButtonRef.current] : drawerControls
+      const drawerControls = drawers.flatMap(tabStops)
+      const close = closeButtonRef.current
+      const focusable = navOpen && close && canTabTo(close) ? [...drawerControls, close] : drawerControls
       if (!focusable.length) return
 
       const currentIndex = focusable.indexOf(document.activeElement as HTMLElement)
@@ -304,7 +294,7 @@ export function ShellFrame({
         const close = contextCloseButtonRef.current
         const focusTarget = close && canTabTo(close)
           ? close
-          : Array.from(contextRegion?.querySelectorAll<HTMLElement>(drawerFocusableSelector) ?? []).find(canTabTo) ?? contextRegion
+          : contextRegion && (tabStops(contextRegion)[0] ?? contextRegion)
         focusTarget?.focus({ preventScroll: true })
       }
     }, 50)

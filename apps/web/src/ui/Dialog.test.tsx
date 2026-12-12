@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { afterEach, expect, it } from 'vitest'
 
 import { Dialog } from './overlays'
+import { Popover } from './Popover'
 
 afterEach(cleanup)
 
@@ -16,6 +17,8 @@ function Review() {
         <button hidden type="button">Hidden on mobile</button>
         <button onClick={() => setEditing(true)} type="button">Edit</button>
         <Dialog onClose={() => setEditing(false)} open={editing} title="Edit task">
+          <div hidden><input aria-label="Hidden title" data-autofocus /></div>
+          <input aria-label="Unavailable title" disabled />
           <input aria-label="Title" />
         </Dialog>
       </Dialog>
@@ -37,10 +40,42 @@ it('takes one Escape per layer, skips hidden controls and gives focus back to ea
   const title = screen.getByRole('textbox', { name: 'Title' })
   expect(title).toHaveFocus()
   expect(detail).toHaveAttribute('inert')
+  fireEvent.keyDown(title, { key: 'Escape', isComposing: true })
+  expect(title).toHaveFocus()
+  expect(detail).toHaveAttribute('inert')
   fireEvent.keyDown(title, { key: 'Escape' })
   await waitFor(() => expect(edit).toHaveFocus())
   expect(detail).not.toHaveAttribute('inert')
   fireEvent.keyDown(edit, { key: 'Escape' })
   await waitFor(() => expect(reader).toHaveFocus())
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+function Picker() {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
+  return (
+    <Dialog onClose={() => undefined} open title="Assign task">
+      <button onClick={(event) => setAnchor(event.currentTarget)} type="button">Pick someone</button>
+      <Popover anchor={anchor} label="People" onClose={() => setAnchor(null)} open={Boolean(anchor)}>
+        <input aria-label="Hidden input" hidden />
+        <input aria-label="Find someone" />
+        <button type="button">Clear</button>
+      </Popover>
+    </Dialog>
+  )
+}
+
+it('keeps composition in a picker and wraps past its last control inside the parent dialog', async () => {
+  render(<Picker />)
+  fireEvent.click(screen.getByRole('button', { name: 'Pick someone' }))
+  const field = screen.getByRole('textbox', { name: 'Find someone' })
+  await waitFor(() => expect(field).toHaveFocus())
+  fireEvent.keyDown(field, { key: 'Escape', isComposing: true })
+  expect(field).toHaveFocus()
+  expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(true)
+  const last = screen.getByRole('button', { name: 'Clear' })
+  last.focus()
+  fireEvent.keyDown(last, { key: 'Tab' })
+  expect(screen.queryByRole('dialog', { name: 'People' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
 })

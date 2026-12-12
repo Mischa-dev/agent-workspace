@@ -2,11 +2,9 @@ import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
 import './pickers.css'
+import { canFocus, resumeTab, tabStops } from './focusRule'
 import type { PopoverPlacement } from './popoverModel'
 import { useAnchoredPosition } from './useAnchoredPosition'
-
-const fields = 'input:not([disabled]), textarea:not([disabled]), select:not([disabled])'
-const focusable = `${fields}, button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])`
 
 /**
  * A small floating panel tied to an anchor, such as a picker. It isn't modal:
@@ -52,9 +50,13 @@ export function Popover({
   // it's hidden, and a hidden panel can't take focus.
   const placed = position !== null
   useEffect(() => {
-    if (!open || !placed) return
-    const target = initialFocus?.current ?? panel.current?.querySelector<HTMLElement>(fields) ?? panel.current?.querySelector<HTMLElement>(focusable) ?? panel.current
-    target?.focus({ preventScroll: true })
+    if (!open || !placed || !panel.current) return
+    const preferred = initialFocus?.current
+    const controls = tabStops(panel.current)
+    const target = preferred && canFocus(preferred)
+      ? preferred
+      : controls.find((control) => control.matches('input, textarea, select')) ?? controls[0] ?? panel.current
+    target.focus({ preventScroll: true })
     // The focus target is read once, as the panel shows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, placed])
@@ -74,7 +76,7 @@ export function Popover({
       // into another field keeps it there.
       window.requestAnimationFrame(() => {
         const active = document.activeElement
-        if (anchor?.isConnected && (!active || active === document.body)) anchor.focus({ preventScroll: true })
+        if (anchor?.isConnected && (!active || active === document.body) && canFocus(anchor)) anchor.focus({ preventScroll: true })
       })
     }
     // The anchor is read once per opening.
@@ -89,10 +91,18 @@ export function Popover({
       data-region="content"
       id={id}
       onKeyDown={(event) => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return
         if (event.key === 'Escape') {
           event.preventDefault()
           event.stopPropagation()
           closeRef.current()
+        } else if (event.key === 'Tab' && returnFocus && anchor) {
+          const controls = tabStops(event.currentTarget)
+          const edge = event.shiftKey ? controls[0] : controls.at(-1)
+          if (!edge || event.target === edge || event.target === event.currentTarget) {
+            resumeTab(anchor, event)
+            closeRef.current()
+          }
         }
       }}
       ref={panel}

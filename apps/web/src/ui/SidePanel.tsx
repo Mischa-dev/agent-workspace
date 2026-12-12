@@ -61,7 +61,7 @@ function WidePanel({
       aria-labelledby={titleId}
       className={['aw-k-sidepanel', className].filter(Boolean).join(' ')}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
         if (inOwnControl(event.target) || overlayOpen()) return
         event.preventDefault()
         onClose()

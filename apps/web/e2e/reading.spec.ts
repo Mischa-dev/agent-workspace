@@ -46,6 +46,11 @@ test('Escape first clears settings search, then closes the phone list and restor
   await picker.press('Enter')
   const search = page.getByRole('searchbox', { name: 'Search settings' })
   await search.fill('profile')
+  for (const key of ['Enter', 'ArrowDown', 'Escape']) {
+    await search.dispatchEvent('keydown', { key, isComposing: true })
+    await expect(search).toBeFocused()
+    await expect(search).toHaveValue('profile')
+  }
   await search.press('ArrowDown')
   await expect(page.getByRole('list', { name: 'Matching settings' }).getByRole('link').first()).toBeFocused()
   await page.keyboard.press('Escape')

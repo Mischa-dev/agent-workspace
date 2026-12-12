@@ -211,7 +211,7 @@ export default function SettingsArea() {
       <div
         className={navOpen ? 'aw-settings is-nav-open' : 'aw-settings'}
         onKeyDown={(event) => {
-          if (event.key !== 'Escape' || !navOpen || event.defaultPrevented) return
+          if (event.key !== 'Escape' || !navOpen || event.defaultPrevented || event.nativeEvent.isComposing) return
           if (!(event.target instanceof Element) || !event.target.closest('#settings-nav, .aw-settings__toggle')) return
           event.preventDefault()
           setNavOpen(false)
@@ -524,6 +524,7 @@ function SettingsSearch({
   }, [contexts, pickerProjectId, query, registry.data])
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
     if (event.key === 'Escape' && query) {
       event.preventDefault()
       onQuery('')
@@ -538,6 +539,7 @@ function SettingsSearch({
   }
 
   const onListKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
     const links = [...(listRef.current?.querySelectorAll<HTMLElement>('a') ?? [])]
     const index = links.indexOf(document.activeElement as HTMLElement)
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
