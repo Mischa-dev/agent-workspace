@@ -105,8 +105,6 @@ export function FilterBar({
 }) {
   const [search, setSearch] = useDebouncedSearch(state.filters.q ?? '', update)
   const [open, setOpen] = useState<Open | null>(null)
-  // Phones keep one row (search, Filter, View options); the rest waits in a sheet.
-  const [viewOptions, setViewOptions] = useState<HTMLElement | null>(null)
   const body = useRef<HTMLDivElement>(null)
   const experience = useProjectExperience(projectId)
   const labels = useLabels(projectId)
@@ -260,18 +258,7 @@ export function FilterBar({
         <Button aria-haspopup="dialog" icon={ListFilter} onClick={(event) => setOpen({ field: null, anchor: event.currentTarget })} variant="secondary">
           Filter
         </Button>
-        <Button
-          aria-expanded={Boolean(viewOptions)}
-          aria-haspopup="dialog"
-          aria-label="View options"
-          className="aw-filterbar__more"
-          icon={SlidersHorizontal}
-          onClick={(event) => setViewOptions(viewOptions ? null : event.currentTarget)}
-          title="View options"
-          variant="secondary"
-        />
-        <span className="aw-filterbar__spacer" />
-        <div className="aw-filterbar__view">{viewControls}</div>
+        <ViewOptions viewSwitch={viewSwitch}>{viewControls}</ViewOptions>
         <ShortcutHelp shortcuts={state.view === 'list' ? LIST_SHORTCUTS : BOARD_SHORTCUTS} />
       </div>
       {chips.length || clauses.length ? (
@@ -301,14 +288,6 @@ export function FilterBar({
             </Button>
           </li>
         </ul>
-      ) : null}
-      {viewOptions ? (
-        <Popover anchor={viewOptions} label="View options" onClose={() => setViewOptions(null)} open placement="bottom-end" width={300}>
-          <div className="aw-filterbar__sheet">
-            {viewSwitch}
-            {viewControls}
-          </div>
-        </Popover>
       ) : null}
       {open && open.field !== 'parent' ? (
         <Popover anchor={open.anchor} label={open.field ? `Filter by ${FILTER_FIELDS.find((entry) => entry.field === open.field)?.label.toLocaleLowerCase()}` : 'Add a filter'} onClose={() => setOpen(null)} open width={300}>
@@ -392,6 +371,70 @@ export function FilterBar({
         projectId={projectId}
       />
     </div>
+  )
+}
+
+/** Keep a single row when the sidebar, a task panel or rotation changes the available width. */
+function ViewOptions({ children, viewSwitch }: { children: ReactNode; viewSwitch?: ReactNode }) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const inline = useRef<HTMLDivElement>(null)
+  const sheet = useRef<HTMLDivElement>(null)
+
+  // Follow the container query. When the button disappears, move the
+  // focused choice out of the sheet instead of leaving a floating duplicate.
+  useEffect(() => {
+    if (!anchor || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => {
+      if (anchor.getClientRects().length) return
+      const active = document.activeElement
+      if (sheet.current?.contains(active)) {
+        const choices = inline.current?.querySelectorAll('select')
+        const target = active instanceof HTMLSelectElement
+          ? Array.from(choices ?? []).find((field) => field.ariaLabel === active.ariaLabel)
+          : anchor.closest('.aw-workpage')?.querySelector<HTMLElement>('.aw-workpage__viewswitch [aria-checked="true"]')
+        target?.focus({ preventScroll: true })
+      }
+      setAnchor(null)
+    })
+    observer.observe(anchor)
+    return () => observer.disconnect()
+  }, [anchor])
+
+  return (
+    <>
+      <Button
+        aria-expanded={Boolean(anchor)}
+        aria-haspopup="dialog"
+        aria-label="View options"
+        className="aw-filterbar__more"
+        icon={SlidersHorizontal}
+        onClick={(event) => {
+          // The command menu can invoke this even with the controls inline.
+          if (getComputedStyle(event.currentTarget).display === 'none') inline.current?.querySelector('select')?.focus()
+          else setAnchor(anchor ? null : event.currentTarget)
+        }}
+        ref={trigger}
+        title="View options"
+      />
+      <div
+        className="aw-filterbar__view"
+        onBlur={(event) => {
+          if (!event.relatedTarget && getComputedStyle(event.currentTarget).display === 'none') trigger.current?.focus({ preventScroll: true })
+        }}
+        ref={inline}
+      >
+        {children}
+      </div>
+      {anchor ? (
+        <Popover anchor={anchor} label="View options" onClose={() => setAnchor(null)} open placement="bottom-end" width={300}>
+          <div className="aw-filterbar__sheet" ref={sheet}>
+            {viewSwitch}
+            {children}
+          </div>
+        </Popover>
+      ) : null}
+    </>
   )
 }
 

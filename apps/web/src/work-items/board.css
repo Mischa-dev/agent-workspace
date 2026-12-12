@@ -73,7 +73,7 @@
 .aw-tboard__grid {
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: repeat(var(--aw-board-columns), minmax(248px, 1fr));
+  grid-template-columns: repeat(var(--aw-board-columns), minmax(240px, 1fr));
   gap: var(--space-2);
   align-items: start;
   min-width: min-content;
@@ -380,7 +380,7 @@
   cursor: grabbing;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) {
   .aw-tboard__head {
     padding-block: 0;
   }
@@ -394,7 +394,9 @@
     height: var(--size-control-lg);
     margin: 0;
   }
+}
 
+@media (max-width: 640px) {
   .aw-tboard:not(.is-dragging) {
     scroll-snap-type: x mandatory;
   }

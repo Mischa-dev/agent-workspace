@@ -872,11 +872,15 @@ button.aw-sidebar__title[aria-expanded="true"] {
   align-items: flex-start;
 }
 
-/* The title keeps a readable width: a long row of actions drops under it
-   instead of squeezing it into a column of single words. */
+/* Wrap actions below the title only when they won't fit together. */
 .aw-pagehead__text {
-  flex: 1 1 20rem;
+  flex: 1 1 auto;
   min-width: 0;
+}
+
+/* Keep a short sentence below the title readable beside the actions. */
+.aw-pagehead:has(.aw-pagehead__lede) .aw-pagehead__text {
+  flex-basis: 20rem;
 }
 
 .aw-pagehead__title {
@@ -1054,16 +1058,9 @@ button.aw-sidebar__title[aria-expanded="true"] {
     padding: var(--space-5) var(--space-4) var(--space-10);
   }
 
-  /* Title and actions share a row while they fit, so the content starts higher. */
   .aw-pagehead {
-    flex-wrap: wrap;
-    align-items: center;
     gap: var(--space-3);
     margin-bottom: var(--space-4);
-  }
-
-  .aw-pagehead:not(:has(.aw-pagehead__lede)) .aw-pagehead__text {
-    flex-basis: auto;
   }
 }
 

@@ -1,5 +1,9 @@
 /* Tasks (W3): the list, the board, the task panel, milestones and workflow settings. */
 
+.aw-workpage {
+  container-type: inline-size;
+}
+
 /* Filter bar */
 .aw-filterbar {
   display: grid;
@@ -9,23 +13,22 @@
 
 .aw-filterbar__row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
 
 .aw-filterbar__search {
-  flex: 1 1 220px;
+  flex: 1 1 150px;
   max-width: 340px;
 }
 
-.aw-filterbar__spacer {
-  flex: 1;
+.aw-filterbar__view > :first-child {
+  margin-left: auto;
 }
 
-.aw-filterbar__select .aw-field__control--select select {
-  min-width: 0;
+.aw-filterbar__select select {
   max-width: 200px;
+  text-overflow: ellipsis;
 }
 
 /* Sort and grouping (or columns and lanes) sit in the row on wider screens, in View options on phones. */
@@ -43,24 +46,25 @@
   padding: var(--space-2);
 }
 
-.aw-filterbar__sheet .aw-filterbar__select .aw-field__control--select select {
+.aw-filterbar__sheet select {
   width: 100%;
   max-width: none;
 }
 
-/* Phones: one row of search, Filter and View options; the list starts right under it. */
-@media (max-width: 640px) {
-  .aw-filterbar__row {
-    flex-wrap: nowrap;
+/* Give the current grouping room before moving controls into View options. */
+@container (max-width: 720px) {
+  .aw-filterbar__select .aw-field__prefix {
+    display: none;
   }
+}
 
+/* Keep one row on phones and when a docked panel takes the same space. */
+@container (max-width: 620px) {
   .aw-filterbar__search {
-    flex: 1 1 auto;
-    min-width: 0;
+    flex: auto;
     max-width: none;
   }
 
-  .aw-filterbar__spacer,
   .aw-filterbar__view,
   .aw-filterbar__row .aw-tasks__help,
   .aw-workpage__viewswitch {
@@ -579,7 +583,7 @@
 /* Board */
 .aw-tboard-skel {
   display: grid;
-  grid-template-columns: repeat(4, minmax(248px, 1fr));
+  grid-template-columns: repeat(4, minmax(240px, 1fr));
   gap: var(--space-2);
   overflow: hidden;
   padding: 0;
