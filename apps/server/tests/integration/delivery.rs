@@ -145,6 +145,179 @@ async fn a_read_goes_on_past_what_is_for_somebody_else() {
     assert!(of_type(&heard, "message.created").is_empty(), "{heard}");
 }
 
+/// A connection waiting on the feed looks again whenever the log moves.
+/// What it looked at and wasn't for it is behind it (each look starts where
+/// the last one ended, not where the wait began), and what comes after
+/// still ends the wait.
+#[tokio::test]
+async fn a_wait_passes_what_is_for_somebody_else_and_ends_at_what_is_for_it() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("delivery_wait_on")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let start = read(&world, rook, None).await["nextCursor"].clone();
+    let busy = channel(&world, "busy").await;
+    agent_workspace_server::events::catch_up(world.pool())
+        .await
+        .expect("sequence events");
+
+    let waiting = rook.call(
+        &world.app,
+        Call::Tool {
+            name: "event_list",
+            arguments: json!({ "cursor": start, "waitSeconds": 20 }),
+        },
+    );
+    // Three messages Rook can read and doesn't follow, each given time to
+    // wake the wait, then a mention of Rook.
+    let writing = async {
+        let pause = || tokio::time::sleep(std::time::Duration::from_millis(800));
+        for round in 0..3 {
+            pause().await;
+            let plain = json!({ "version": 1, "nodes": [{ "type": "text", "text": "busy" }] });
+            post(&world, &busy, &format!("busy-{round}"), plain).await;
+            agent_workspace_server::events::catch_up(world.pool())
+                .await
+                .expect("sequence events");
+        }
+        pause().await;
+        post(
+            &world,
+            &busy,
+            "busy-mention",
+            mention("over to ", rook.actor),
+        )
+        .await;
+        agent_workspace_server::events::catch_up(world.pool())
+            .await
+            .expect("sequence events");
+    };
+    let started = std::time::Instant::now();
+    let ((_, page), ()) = tokio::join!(waiting, writing);
+    assert_eq!(page["outcome"], "ok", "{page}");
+    let heard = &page["value"];
+    assert_eq!(
+        of_type(heard, "message.mentioned").len(),
+        1,
+        "the wait ends at the mention: {heard}"
+    );
+    assert!(of_type(heard, "message.created").is_empty(), "{heard}");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(15),
+        "the mention ended the wait, not its time limit"
+    );
+}
+
+/// A look is one snapshot: an event its scan passes was judged by the
+/// subscriptions of the moment the scan saw it in. Here a look is held
+/// between reading its subscriptions and its scan (the scan is its first
+/// statement to read `requests`, which the test locks), and in that gap the
+/// agent subscribes to a channel's messages and one is posted. Judged
+/// statement by statement, the message was passed under the old
+/// subscription and the cursor moved on: it was never heard.
+#[tokio::test]
+async fn a_wait_hears_what_a_subscription_saved_during_a_look_asks_for() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("delivery_look_snapshot")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let start = read(&world, rook, None).await["nextCursor"].clone();
+    let busy = channel(&world, "busy").await;
+    agent_workspace_server::events::catch_up(world.pool())
+        .await
+        .expect("sequence events");
+    let (_, connections) = rook
+        .call(
+            &world.app,
+            Call::Tool {
+                name: "connection_list",
+                arguments: json!({}),
+            },
+        )
+        .await;
+    let connection = connections["value"]["connections"][0]["id"].clone();
+
+    let mut hold = world.pool().begin().await.expect("a transaction");
+    sqlx::query("LOCK TABLE requests IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *hold)
+        .await
+        .expect("hold the scan");
+    let waiting = rook.call(
+        &world.app,
+        Call::Tool {
+            name: "event_list",
+            arguments: json!({ "cursor": start, "waitSeconds": 6 }),
+        },
+    );
+    let between = async {
+        // The look has read its subscriptions once its scan waits here.
+        loop {
+            let held = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks l JOIN pg_class c ON c.oid = l.relation \
+                 WHERE c.relname = 'requests' AND NOT l.granted)",
+            )
+            .fetch_one(world.pool())
+            .await
+            .expect("locks");
+            if held {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let (_, widened) = rook
+            .call(
+                &world.app,
+                Call::Tool {
+                    name: "connection_update",
+                    arguments: json!({
+                        "connectionId": connection,
+                        "subscriptions": [{ "kinds": ["message.created"], "minReason": "visible" }],
+                    }),
+                },
+            )
+            .await;
+        assert_eq!(widened["outcome"], "ok", "{widened}");
+        let plain = json!({ "version": 1, "nodes": [{ "type": "text", "text": "busy" }] });
+        post(&world, &busy, "busy-after", plain).await;
+        agent_workspace_server::events::catch_up(world.pool())
+            .await
+            .expect("sequence events");
+        hold.commit().await.expect("let the scan go");
+    };
+    let between = async {
+        tokio::time::timeout(std::time::Duration::from_secs(20), between)
+            .await
+            .expect("the subscription and the message don't wait for the held scan");
+    };
+    let ((_, page), ()) = tokio::join!(waiting, between);
+    assert_eq!(page["outcome"], "ok", "{page}");
+    // Whatever ended the wait, the message is in it or after its cursor.
+    let mut heard = of_type(&page["value"], "message.created").len();
+    let mut cursor = page["value"]["nextCursor"].clone();
+    for _ in 0..3 {
+        if heard > 0 {
+            break;
+        }
+        let page = read(&world, rook, Some(&cursor)).await;
+        heard += of_type(&page, "message.created").len();
+        cursor = page["nextCursor"].clone();
+    }
+    assert_eq!(
+        heard, 1,
+        "the message posted after the subscription was saved"
+    );
+}
+
 #[tokio::test]
 async fn events_follow_access_when_read_and_dms_stay_private() {
     let Some(world) = WorldBuilder::default()

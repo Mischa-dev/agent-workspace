@@ -38,6 +38,8 @@ async fn main() -> anyhow::Result<()> {
     }
     let config = Arc::new(AppConfig::load().context("load application configuration")?);
     init_tracing(&config.log_filter)?;
+    // Each live connection holds an open file; see `open_files`.
+    let open_files = agent_workspace_server::open_files::raise();
     agent_workspace_server::link_previews::set_server_switch(config.link_previews);
     // Backups read the database as it is, before migrations change it.
     if std::env::args().nth(1).as_deref() == Some("backup") {
@@ -742,6 +744,7 @@ async fn main() -> anyhow::Result<()> {
         environment = %config.environment,
         roles = ?roles.names(),
         builtin_host = roles.work && config.builtin_host,
+        open_files,
         "Agent Workspace server listening"
     );
     if roles.api {

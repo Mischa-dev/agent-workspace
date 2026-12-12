@@ -132,23 +132,26 @@ pub async fn poll(
     // read found nothing still wakes this one.
     let mut moved = state.realtime.log_moved().subscribe();
     loop {
-        let found = crate::db::scoped_one(&state.pool, async |connection| {
-            let scope = read::Scope {
-                recipient: delivery.account_id,
-                workspaces: connections::reach(connection, &delivery).await?,
-                space: caller.confined_space,
-                limits: caller.limits.clone(),
-                start_call: delivery.is_call(),
-            };
-            let subscriptions = connections::subscriptions(connection, &delivery).await?;
-            let batch =
-                read::read_batch(connection, &subscriptions, &scope, place.after, limit).await?;
-            let lookups = envelope::Lookups::for_batch(connection, &batch.delivered).await?;
-            let head = crate::events::head(connection).await?;
-            Ok::<_, AppError>((batch, lookups, head))
-        })
-        .await?;
-        let (batch, lookups, head) = found;
+        // One snapshot for a look. The cursor moves past every event the
+        // scan judged, so each must be judged by the reach and the
+        // subscriptions of the moment the scan saw it in: statement by
+        // statement, a subscription saved just after this look read them,
+        // and an event for it sequenced just before the scan, would be
+        // passed under the old subscription and never heard.
+        let mut snapshot = crate::db::scoped_snapshot(&state.pool).await?;
+        let connection = &mut *snapshot;
+        let scope = read::Scope {
+            recipient: delivery.account_id,
+            workspaces: connections::reach(connection, &delivery).await?,
+            space: caller.confined_space,
+            limits: caller.limits.clone(),
+            start_call: delivery.is_call(),
+        };
+        let subscriptions = connections::subscriptions(connection, &delivery).await?;
+        let batch =
+            read::read_batch(connection, &subscriptions, &scope, place.after, limit).await?;
+        let lookups = envelope::Lookups::for_batch(connection, &batch.delivered).await?;
+        snapshot.commit().await?;
         let now = tokio::time::Instant::now();
         let found = batch.held.map(|at| cursor::Held {
             at,
@@ -196,7 +199,18 @@ pub async fn poll(
         // Nothing yet: wait for the log to move, holding no transaction.
         // The wake listener says when; without one (or if a wake is lost)
         // the waiters on this instance share a look at the head.
-        let mut seen_head = head;
+        //
+        // What was scanned had nothing for this connection, so the next
+        // look starts after it, as the caller's next read would with this
+        // read's cursor. Starting where the wait began, every wake-up read
+        // again all that had happened since, facts and all: the longer the
+        // wait and the busier the workspace, the dearer each look. While
+        // something is held for a paused recipient the look starts where
+        // it did, so a resume during the wait is seen.
+        if found.is_none() && place.held.is_none() {
+            place.after = batch.next;
+        }
+        let mut seen_head = batch.head;
         moved.wait(&state.pool, &mut seen_head, deadline).await?;
     }
 }
