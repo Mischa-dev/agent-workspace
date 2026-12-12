@@ -14,12 +14,22 @@ export function useTextareaHeight(ref: RefObject<HTMLTextAreaElement | null>, va
     resize()
     if (typeof ResizeObserver === 'undefined') return
     let width = element.clientWidth
+    let frame: number | undefined
     const observer = new ResizeObserver(() => {
-      if (!element.clientWidth || element.clientWidth === width) return
-      width = element.clientWidth
-      resize()
+      if (frame !== undefined || !element.clientWidth || element.clientWidth === width) return
+      // The textarea and the form around it can both be observed. Changing
+      // height during delivery would invalidate an ancestor already measured.
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined
+        if (!element.clientWidth || element.clientWidth === width) return
+        resize()
+        width = element.clientWidth
+      })
     })
     observer.observe(element)
-    return () => observer.disconnect()
+    return () => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame)
+      observer.disconnect()
+    }
   }, [ref, value])
 }

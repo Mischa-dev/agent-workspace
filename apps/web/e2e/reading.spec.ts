@@ -306,6 +306,13 @@ test.describe('task list with a hardware keyboard and touch controls', () => {
     await expect(quote).toBeFocused()
     await expect(quote).toBeInViewport({ ratio: 1 })
     expect((await quote.boundingBox())?.width).toBeGreaterThanOrEqual(44)
+    // ResizeObserver delivery failures fire a window error even when the
+    // next layout happens to leave the button in the right place.
+    const errors = await page.evaluateHandle(() => {
+      const messages: string[] = []
+      window.addEventListener('error', (event) => messages.push(event.message))
+      return messages
+    })
     await page.setViewportSize({ width: 768, height: 1024 })
     await expect(quote).toBeFocused()
     await expect(bar.getByRole('button', { name: 'Bold' })).toBeInViewport({ ratio: 1 })
@@ -319,6 +326,7 @@ test.describe('task list with a hardware keyboard and touch controls', () => {
     await expect(cancel).toBeFocused()
     await cancel.press('Enter')
     await expect(edit).toBeFocused()
+    expect(await errors.jsonValue()).toEqual([])
   })
 
   test('a wrapping title and checklist keep their place when editing a compact task', async ({ page }) => {
