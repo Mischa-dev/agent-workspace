@@ -203,6 +203,7 @@ for (const phone of [true, false]) {
         const nested = thread.getByRole('link', { name: 'the import', exact: true })
         await expect(nested).toBeVisible()
         const close = page.getByRole('button', { name: 'Close thread', exact: true })
+        await expect(close).toBeFocused()
         await expect(close).toBeInViewport({ ratio: 1 })
         expect(await close.evaluate((node) => node.getBoundingClientRect().right)).toBeLessThanOrEqual(844 - 44)
         await device.send('Emulation.setSafeAreaInsetsOverride', { insets: {} })

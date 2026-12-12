@@ -290,12 +290,13 @@ export function ShellFrame({
           document.querySelector<HTMLElement>('#project-rail a, #project-rail button')
         target?.focus()
       } else if (contextOpen) {
-        const contextRegion = document.querySelector<HTMLElement>('#context-region')
-        const close = contextCloseButtonRef.current
-        const focusTarget = close && canTabTo(close)
-          ? close
-          : contextRegion && (tabStops(contextRegion)[0] ?? contextRegion)
-        focusTarget?.focus({ preventScroll: true })
+        const region = shellRef.current?.querySelector<HTMLElement>('#context-region')
+        if (!region || region.contains(document.activeElement)) return
+        // The panel's own Back or Close replaces the shell button. Its first
+        // other action can change a thread's outcome or edit a task.
+        const close = region.querySelector<HTMLElement>('.aw-panelclose') ?? contextCloseButtonRef.current
+        const target = close && canTabTo(close) ? close : tabStops(region)[0] ?? region
+        target.focus({ preventScroll: true })
       }
     }, 50)
     return () => window.clearTimeout(focusTimer)
