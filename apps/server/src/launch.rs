@@ -1069,6 +1069,8 @@ pub(crate) async fn launch_account(
          AND connection.enabled
         WHERE profile.project_id = $1 AND profile.owner_actor_id = $2
           AND profile.status = 'available' AND profile.account_state = 'authenticated'
+          -- An account another host holds has no home here to launch from.
+          AND account.home_path IS NOT NULL
           AND ($3::text IS NULL OR account.adapter_kind = $3)
           AND ($4::uuid IS NULL OR account.id = $4)
         ORDER BY profile.preferred DESC, profile.created_at, profile.id
@@ -1102,6 +1104,8 @@ async fn launch_accounts(
          AND connection.enabled
         WHERE profile.project_id = $1 AND profile.owner_actor_id = $2
           AND profile.status = 'available' AND profile.account_state = 'authenticated'
+          -- An account another host holds has no home here to launch from.
+          AND account.home_path IS NOT NULL
         ORDER BY account.id
         "#,
     )
@@ -2537,6 +2541,9 @@ async fn drain_here(state: &AppState) -> Result<usize, AppError> {
           ON membership.project_id = launch.project_id
          AND membership.actor_id = launch.requested_by_actor_id
         WHERE launch.state = 'queued' AND (launch.start_at IS NULL OR launch.start_at <= now())
+          -- One left from before DMs had no space can't start, and must not
+          -- stop the ones behind it.
+          AND launch.project_id IS NOT NULL
         ORDER BY launch.position, launch.id
         LIMIT 500
         "#,

@@ -117,6 +117,7 @@ impl RecoveryHost for Recovery<'_> {
     async fn recoverable_runs(&self) -> Result<Vec<RecoverableRun>, AppError> {
         let runs = sqlx::query_as::<_, RunRow>(
             r#"
+            -- not null: project_id: a built-in run's conversation is in the run's space (agent_runs_conversation_repository_fk)
             SELECT run.id, run.state AS previous_state, run.conversation_id,
                    conversation.project_id
             -- visibility: recovery reads only the project of each run's own conversation

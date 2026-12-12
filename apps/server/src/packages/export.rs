@@ -241,6 +241,7 @@ async fn forms(
 ) -> Result<Vec<(String, Value)>, AppError> {
     let rows = sqlx::query_as::<_, (String, Uuid, Value)>(
         r#"
+        -- not null: collection_id: a link with a form has its collection (bug_report_links_form_has_collection)
         SELECT link.name, link.collection_id, form.definition
         FROM bug_report_links link
         JOIN forms form ON form.id = link.form_id

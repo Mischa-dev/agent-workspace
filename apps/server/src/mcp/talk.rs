@@ -1208,7 +1208,8 @@ pub(super) async fn message_items(
     if !quotes.is_empty() {
         let ids = quotes.keys().copied().collect::<Vec<_>>();
         let elsewhere = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
-            "SELECT id, conversation_id, project_id FROM messages WHERE id = ANY($1) AND conversation_id <> $2",
+            "SELECT id, conversation_id, COALESCE(project_id, direct_scope_id()) FROM messages \
+             WHERE id = ANY($1) AND conversation_id <> $2",
         )
         .bind(&ids)
         .bind(conversation_id)
