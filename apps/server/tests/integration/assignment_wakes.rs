@@ -964,6 +964,12 @@ async fn the_switch_warns_before_reaching_every_space_and_skips_conversation_row
     let wakes = setup_wakes(&world, rook.actor).await;
     assert_eq!(wakes["assignments"], true, "{wakes}");
     assert_eq!(wakes["assignmentsEverywhere"], true, "{wakes}");
+    assert_eq!(
+        wakes["calls"][0]["connectionId"],
+        json!(connection),
+        "{wakes}"
+    );
+    assert_eq!(wakes["calls"][0]["assignmentsEverywhere"], true, "{wakes}");
 
     // Kept to one channel: no task is heard by its space.
     let room = channel(&world, "room").await;
@@ -993,5 +999,76 @@ async fn the_switch_warns_before_reaching_every_space_and_skips_conversation_row
     let given = of_type(&events, "task.assigned");
     assert_eq!(given.len(), 1, "{given:?}");
     assert_eq!(given[0]["data"]["thing"]["id"], task, "{given:?}");
+    world.finish().await;
+}
+
+/// AWD-283: what an account leaves on a task goes on the wake of its
+/// current work. Once the claim a wake took is let go, a later wake is the
+/// one a blocker or result belongs to, even if no claim named it.
+#[tokio::test]
+async fn a_let_go_claim_no_longer_takes_the_outcome() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .agent("pawn", "member")
+        .build("assignment_wakes_attempts")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let (origin, _received) = receiver(StatusCode::OK, None).await;
+    let connection = id_of(&start_call_for(&world, rook.actor).await);
+    pointed(&world, &[(connection, &origin)]).await;
+    let (status, on) = assignments(&world, connection, "WORK", true).await;
+    assert_eq!(status, StatusCode::OK, "{on}");
+
+    let task = assign(&world, "WORK", rook.actor, "Two attempts").await;
+    let first = wake_of(&world, &task, rook.actor).await;
+    let claimed = as_agent(
+        &world,
+        rook,
+        "task_claim",
+        json!({ "taskId": task, "wake": first }),
+    )
+    .await;
+    assert_eq!(claimed["outcome"], "ok", "{claimed}");
+    let released = as_agent(&world, rook, "task_release", json!({ "taskId": task })).await;
+    assert_eq!(released["outcome"], "ok", "{released}");
+    assert_eq!(
+        wakes(&world, &task).await[0]["outcome"]["state"],
+        "released"
+    );
+
+    // Given away and back: a second wake. Rook works without claiming it.
+    change(
+        &world,
+        &task,
+        json!({ "assignee": world.agents["pawn"].actor }),
+    )
+    .await;
+    change(&world, &task, json!({ "assignee": rook.actor })).await;
+    let second = wake_of(&world, &task, rook.actor).await;
+    assert_ne!(second, first);
+    let blocked = as_agent(
+        &world,
+        rook,
+        "task_update",
+        json!({
+            "taskId": task,
+            "expectedVersion": version(&world, &task).await,
+            "blockedReason": "The repository refused the push.",
+        }),
+    )
+    .await;
+    assert_eq!(blocked["outcome"], "ok", "{blocked}");
+    let rooks = wakes(&world, &task)
+        .await
+        .into_iter()
+        .filter(|wake| wake["account"]["id"] == json!(rook.actor))
+        .collect::<Vec<_>>();
+    assert_eq!(rooks.len(), 2, "{rooks:?}");
+    assert_eq!(rooks[0]["outcome"]["state"], "blocker", "{rooks:?}");
+    assert_eq!(rooks[1]["outcome"]["state"], "released", "{rooks:?}");
     world.finish().await;
 }

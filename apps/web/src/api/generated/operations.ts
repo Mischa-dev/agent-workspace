@@ -94,6 +94,8 @@ export type ButtonStepView = { arguments: Record<string, unknown>; operation: st
 
 export type ButtonView = { label: string; steps: ButtonStepView[] }
 
+export type CallWakes = { assignments: boolean; assignmentsEverywhere: boolean; connectionId: string }
+
 export type CandidateField = { id: string; name: string; options?: string[]; takesValue: boolean }
 
 export type CarriedValue = { field: string; followsMove?: boolean; targetField: string; taskId: string; taskKey: string; value: unknown }
@@ -740,7 +742,7 @@ export type SetupRepository = { read: string; reportedAt?: string | null; reposi
 
 export type SetupStartCall = { answered: boolean; connectionId: string; lastDeliveredAt?: string | null; lastTest?: LastTest | null; name: string; state: string }
 
-export type SetupWakes = { assignments: boolean; assignmentsEverywhere: boolean; mentions: boolean }
+export type SetupWakes = { assignments: boolean; assignmentsEverywhere: boolean; calls: CallWakes[]; mentions: boolean }
 
 export type ShapeChannel = { name: string; private?: boolean }
 

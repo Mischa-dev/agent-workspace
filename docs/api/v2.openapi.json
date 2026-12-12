@@ -1435,6 +1435,26 @@
         ],
         "type": "object"
       },
+      "CallWakes": {
+        "description": "Whether one start call is started by a task given to the account here.",
+        "properties": {
+          "assignments": {
+            "type": "boolean"
+          },
+          "assignmentsEverywhere": {
+            "type": "boolean"
+          },
+          "connectionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectionId",
+          "assignments",
+          "assignmentsEverywhere"
+        ],
+        "type": "object"
+      },
       "CandidateField": {
         "properties": {
           "id": {
@@ -15049,6 +15069,13 @@
             "description": "Assignments start it here by a subscription that names no space,\nso turning them off here turns them off in every space.",
             "type": "boolean"
           },
+          "calls": {
+            "description": "The same, for each of its start calls: the switch\n(start_call_assignments_set) sets one call at a time.",
+            "items": {
+              "$ref": "#/components/schemas/CallWakes"
+            },
+            "type": "array"
+          },
           "mentions": {
             "description": "A mention here starts it.",
             "type": "boolean"
@@ -15057,7 +15084,8 @@
         "required": [
           "mentions",
           "assignments",
-          "assignmentsEverywhere"
+          "assignmentsEverywhere",
+          "calls"
         ],
         "type": "object"
       },

@@ -77,6 +77,19 @@ pub struct SetupWakes {
     /// Assignments start it here by a subscription that names no space,
     /// so turning them off here turns them off in every space.
     pub assignments_everywhere: bool,
+    /// The same, for each of its start calls: the switch
+    /// (start_call_assignments_set) sets one call at a time.
+    pub calls: Vec<CallWakes>,
+}
+
+/// Whether one start call is started by a task given to the account here.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CallWakes {
+    #[schemars(with = "String")]
+    pub connection_id: Uuid,
+    pub assignments: bool,
+    pub assignments_everywhere: bool,
 }
 
 /// An agent's setup in a space.
@@ -162,6 +175,7 @@ pub async fn load(
         mentions: false,
         assignments: false,
         assignments_everywhere: false,
+        calls: Vec::new(),
     };
     let mut shown: Option<(bool, Connection)> = None;
     for call in start_calls(connection, account, workspace_id).await? {
@@ -170,17 +184,18 @@ pub async fn load(
             assignment_wakes::hears_mentions(connection, &call, workspace_id, space_id).await?;
         let assignments =
             assignment_wakes::state(connection, &call, workspace_id, space_id).await?;
+        let everywhere = assignments != Assignments::Off
+            && assignment_wakes::off_reaches_everywhere(connection, &call, workspace_id, space_id)
+                .await?;
+        wakes.calls.push(CallWakes {
+            connection_id: call.id,
+            assignments: assignments != Assignments::Off,
+            assignments_everywhere: everywhere,
+        });
         if active {
             wakes.mentions |= mentions;
             wakes.assignments |= assignments != Assignments::Off;
-            wakes.assignments_everywhere |= assignments != Assignments::Off
-                && assignment_wakes::off_reaches_everywhere(
-                    connection,
-                    &call,
-                    workspace_id,
-                    space_id,
-                )
-                .await?;
+            wakes.assignments_everywhere |= everywhere;
         }
         let hears = active && (mentions || assignments != Assignments::Off);
         if shown.as_ref().is_none_or(|(heard, _)| hears && !heard) {

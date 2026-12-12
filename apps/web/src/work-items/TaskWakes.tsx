@@ -15,6 +15,13 @@ function Chip({ step }: { step: Step }) {
   )
 }
 
+const SETTLED = new Set(['accepted', 'failed', 'skipped'])
+
+/** A wake still being sent: its address hasn't answered for good yet. */
+function onItsWay(wake: { delivery: { expected: boolean; state?: string | null } }) {
+  return wake.delivery.expected && !SETTLED.has(wake.delivery.state ?? '')
+}
+
 /**
  * Who this task woke, and what came of it (AWD-283): whether the wake
  * reached them, whether a claim took it, and whether they left a result or
@@ -24,6 +31,8 @@ export function TaskWakes({ projectId, taskId }: { projectId: string; taskId: st
   const query = useQuery({
     queryKey: queryKeys.workItemWakes(projectId, taskId),
     queryFn: () => callOp('task_wake_list', { taskId }),
+    // How a delivery went is no task change, so nothing announces it: look again while one is on its way.
+    refetchInterval: (current) => ((current.state.data?.wakes ?? []).some(onItsWay) ? 15_000 : false),
   })
   const wakes = query.data?.wakes ?? []
   if (wakes.length === 0) return null

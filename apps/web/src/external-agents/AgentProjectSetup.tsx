@@ -42,7 +42,10 @@ export function AgentProjectSetup({
 
   if (!setup.data) return null
   const view = setup.data
-  const assigned = view.wakes.assignments
+  // The switch sets this start call; another of the account's may hear assigned tasks too.
+  const call = view.wakes.calls.find((entry) => entry.connectionId === connectionId)
+  const assigned = call?.assignments ?? false
+  const everywhere = call?.assignmentsEverywhere ?? false
   const switchTo = (enabled: boolean) =>
     assignments.mutate(
       { connectionId, space: projectId, enabled },
@@ -72,7 +75,7 @@ export function AgentProjectSetup({
       <Switch
         checked={assigned}
         description={
-          view.wakes.assignmentsEverywhere
+          everywhere
             ? `${name} is started for tasks assigned or handed to it in any project it is in, by a setting that names no project.`
             : assigned
               ? `A task assigned to ${name} in this project starts it, once per assignment.`
@@ -82,7 +85,7 @@ export function AgentProjectSetup({
         label="Start it when it’s assigned a task here"
         onChange={(enabled) => {
           // That setting can't leave one project out: turning it off here turns it off everywhere.
-          if (!enabled && view.wakes.assignmentsEverywhere) setStoppingEverywhere(true)
+          if (!enabled && everywhere) setStoppingEverywhere(true)
           else switchTo(enabled)
         }}
       />
