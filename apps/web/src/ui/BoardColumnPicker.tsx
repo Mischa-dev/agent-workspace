@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from 'react'
+import { useEffect, useRef, type RefObject } from 'react'
 
 import { SelectField } from './controls'
 
@@ -13,7 +13,9 @@ export function BoardColumnPicker({ columns, scroller, startAtContent = false }:
 }) {
   const select = useRef<HTMLSelectElement>(null)
   const opened = useRef(false)
-  useLayoutEffect(() => {
+  // The board follows the picker in tab order. Its ref is attached after
+  // the picker's layout effects on the first commit at a narrow width.
+  useEffect(() => {
     const board = scroller.current
     const input = select.current
     if (!board || !input) return

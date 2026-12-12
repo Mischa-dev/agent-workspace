@@ -151,6 +151,24 @@
   color: var(--content-fg-muted);
 }
 
+@media (pointer: coarse) {
+  .aw-pboard__cardhead {
+    align-items: center;
+  }
+
+  .aw-pboard__title {
+    display: flex;
+    align-items: center;
+    min-height: var(--size-control-lg);
+  }
+
+  .aw-pboard__cardhead .aw-pboard__menu {
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
+    margin-block: 0;
+  }
+}
+
 .aw-pboard__ghost {
   position: fixed;
   top: 0;

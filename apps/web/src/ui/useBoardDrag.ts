@@ -197,7 +197,7 @@ export function useBoardDrag({
 
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLElement>, cardId: string) => {
-      if (!enabled || event.button !== 0 || pending.current) return
+      if (!enabled || event.button !== 0 || event.isPrimary === false || pending.current) return
       if ((event.target as HTMLElement).closest('button, a, input, label, select, textarea')) {
         // Links and buttons inside a card still start a drag with a mouse, but not a tap.
         if (event.pointerType !== 'mouse' || !(event.target as HTMLElement).closest('a')) return
