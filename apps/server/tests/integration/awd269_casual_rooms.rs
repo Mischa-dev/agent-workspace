@@ -1,0 +1,733 @@
+//! Casual rooms (AWD-269): a group where a few agents join in after a
+//! person speaks. The rules themselves are proved on generated runs in the
+//! kernel (`room::tests`); these check what the server does around them,
+//! where a mistake would be silent and costly: an agent's own message
+//! setting the room going, a wake after Stop, more wakes than the round
+//! may make, an on-call agent woken without being named, an answer in
+//! progress lost when the person writes again, and the settings open to
+//! someone outside the group.
+//!
+//! Who notices is drawn by chance, so every room here is set up so that
+//! the outcome isn't: everyone at chattiness 100 in a normal room (all
+//! notice), or named.
+
+use axum::http::StatusCode;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::support::{
+    app::send,
+    callers::{Agent, Call, Caller},
+    world::{Workspace, WorldBuilder},
+};
+
+const GROUP: &str = "hangout";
+
+/// The owner and these agents in one group.
+async fn hangout(name: &str, agents: &[&str]) -> Option<Workspace> {
+    let mut builder = WorldBuilder::default().person("lena", "member");
+    for agent in agents {
+        builder = builder.agent(agent, "member");
+    }
+    builder.private_group(GROUP, agents).build(name).await
+}
+
+fn group(world: &Workspace) -> Uuid {
+    world.conversations[GROUP].parse().expect("group id")
+}
+
+/// Make the group a room with everyone at this chattiness.
+async fn make_room(world: &Workspace, mood: &str, chattiness: &[(&str, u8)]) -> Value {
+    let chattiness = chattiness
+        .iter()
+        .map(|(agent, value)| json!({"account": world.agents[*agent].actor, "chattiness": value}))
+        .collect::<Vec<_>>();
+    let (status, room) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "conversation_room_set",
+            json!({"conversation": group(world), "mood": mood, "chattiness": chattiness}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{room}");
+    room
+}
+
+async fn room_of(world: &Workspace) -> Value {
+    let (status, room) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "conversation_room_get",
+            json!({"conversation": group(world)}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{room}");
+    room
+}
+
+/// The owner writes in the group; `named` are mentioned first.
+async fn owner_says(world: &Workspace, key: &str, named: &[&str], words: &str) -> Uuid {
+    let mut nodes = named
+        .iter()
+        .map(|agent| json!({"type": "mention", "actorId": world.agents[*agent].actor}))
+        .collect::<Vec<_>>();
+    nodes.push(json!({"type": "text", "text": format!(" {words}")}));
+    let (status, sent) = send(
+        &world.app,
+        world.owner.browser.request(
+            "POST",
+            &format!("/api/v1/conversations/{}/messages", group(world)),
+            Some(key),
+            json!({"content": {"version": 1, "nodes": nodes}}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{sent}");
+    sent["message"]["id"]
+        .as_str()
+        .expect("message")
+        .parse()
+        .expect("message id")
+}
+
+/// Time passes in the room: everything it measures from moves back.
+async fn later(world: &Workspace, seconds: i64) {
+    let milliseconds = seconds * 1000;
+    sqlx::query(
+        r#"
+        UPDATE conversations
+        SET room_due_at = room_due_at - make_interval(secs => $2),
+            room = CASE WHEN room ? 'round' THEN jsonb_set(room, '{round}',
+                (room->'round')
+                || jsonb_build_object('expires_at', (room#>>'{round,expires_at}')::bigint - $3)
+                || CASE WHEN jsonb_typeof(room#>'{round,settle_at}') = 'number'
+                        THEN jsonb_build_object('settle_at', (room#>>'{round,settle_at}')::bigint - $3)
+                        ELSE '{}'::jsonb END)
+                ELSE room END
+        WHERE id = $1
+        "#,
+    )
+    .bind(group(world))
+    .bind(seconds as f64)
+    .bind(milliseconds)
+    .execute(world.pool())
+    .await
+    .expect("move the room back");
+    sqlx::query(
+        "UPDATE reply_requests SET created_at = created_at - make_interval(secs => $2), \
+         updated_at = updated_at - make_interval(secs => $2) WHERE conversation_id = $1",
+    )
+    .bind(group(world))
+    .bind(seconds as f64)
+    .execute(world.pool())
+    .await
+    .expect("move the requests back");
+    agent_workspace_server::replies::round(&world.state).await;
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct WakeRow {
+    id: Uuid,
+    agent_actor_id: Uuid,
+    message_id: Uuid,
+    status: String,
+    required: bool,
+    mentioned: bool,
+    chain_depth: i16,
+    room_round: Option<i32>,
+    generation: i32,
+}
+
+/// Every request the group ever handed out, oldest first.
+async fn wakes(pool: &PgPool, group: Uuid) -> Vec<WakeRow> {
+    sqlx::query_as::<_, WakeRow>(
+        "SELECT id, agent_actor_id, message_id, status, required, mentioned, chain_depth, \
+                room_round, generation \
+         FROM reply_requests WHERE conversation_id = $1 ORDER BY created_at, id",
+    )
+    .bind(group)
+    .fetch_all(pool)
+    .await
+    .expect("requests")
+}
+
+async fn open_wakes(world: &Workspace) -> Vec<WakeRow> {
+    wakes(world.pool(), group(world))
+        .await
+        .into_iter()
+        .filter(|wake| matches!(wake.status.as_str(), "pending" | "claimed"))
+        .collect()
+}
+
+fn agent_of<'a>(world: &'a Workspace, wake: &WakeRow) -> &'a Agent {
+    world
+        .agents
+        .values()
+        .find(|agent| agent.actor == wake.agent_actor_id)
+        .expect("the woken agent")
+}
+
+async fn call(world: &Workspace, agent: &Agent, name: &'static str, arguments: Value) -> Value {
+    agent
+        .call(&world.app, Call::Tool { name, arguments })
+        .await
+        .1
+}
+
+async fn claim(world: &Workspace, wake: &WakeRow) -> Value {
+    let claimed = call(
+        world,
+        agent_of(world, wake),
+        "reply_claim",
+        json!({"requestId": wake.id}),
+    )
+    .await;
+    assert_eq!(claimed["outcome"], "ok", "{claimed}");
+    claimed
+}
+
+async fn pass(world: &Workspace, wake: &WakeRow) {
+    let passed = call(
+        world,
+        agent_of(world, wake),
+        "reply_pass",
+        json!({"requestId": wake.id}),
+    )
+    .await;
+    assert_eq!(passed["outcome"], "ok", "{passed}");
+}
+
+async fn answer(world: &Workspace, wake: &WakeRow, words: &str) -> Value {
+    claim(world, wake).await;
+    call(
+        world,
+        agent_of(world, wake),
+        "reply_send",
+        json!({"requestId": wake.id, "text": words}),
+    )
+    .await
+}
+
+async fn due(world: &Workspace) -> bool {
+    sqlx::query_scalar::<_, bool>("SELECT room_due_at IS NOT NULL FROM conversations WHERE id = $1")
+        .bind(group(world))
+        .fetch_one(world.pool())
+        .await
+        .expect("due")
+}
+
+/// Three messages sent close together are one burst: nobody is told until
+/// it settles, then one agent at a time, each about the room as it stands.
+/// When each has had its look the round closes and nothing is left due.
+#[tokio::test]
+async fn a_burst_settles_then_they_look_one_at_a_time() {
+    let Some(world) = hangout("rooms_burst", &["juno", "rook", "pixel"]).await else {
+        return;
+    };
+    let room = make_room(
+        &world,
+        "normal",
+        &[("juno", 100), ("rook", 100), ("pixel", 100)],
+    )
+    .await;
+    assert_eq!(room["mood"], "normal");
+    assert_eq!(
+        (room["wakes"].as_u64(), room["answers"].as_u64()),
+        (Some(8), Some(6))
+    );
+    assert_eq!(room["members"].as_array().map(Vec::len), Some(3), "{room}");
+
+    owner_says(&world, "one", &[], "ok so").await;
+    owner_says(&world, "two", &[], "you will not believe this").await;
+    let third = owner_says(&world, "three", &[], "the build is green").await;
+    assert!(
+        wakes(world.pool(), group(&world)).await.is_empty(),
+        "nobody is told yet"
+    );
+    assert!(due(&world).await && room_of(&world).await["open"] == true);
+
+    // Not settled yet: looking changes nothing.
+    later(&world, 2).await;
+    assert!(wakes(world.pool(), group(&world)).await.is_empty());
+
+    later(&world, 4).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "one at a time: {open:?}");
+    let first = &open[0];
+    assert_eq!(first.message_id, third, "about the newest message");
+    assert_eq!(first.room_round, Some(1));
+    assert_eq!(
+        (first.required, first.mentioned, first.chain_depth),
+        (false, false, 1)
+    );
+    // Looking again while it has the floor tells nobody else.
+    later(&world, 1).await;
+    later(&world, 1).await;
+    assert_eq!(open_wakes(&world).await.len(), 1);
+
+    let claimed = claim(&world, first).await;
+    let instructions = claimed["value"]["instructions"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(instructions.contains("casual group chat"), "{claimed}");
+    assert!(instructions.contains("reply_pass"), "{claimed}");
+    let sent = call(
+        &world,
+        agent_of(&world, first),
+        "reply_send",
+        json!({"requestId": first.id, "text": "finally"}),
+    )
+    .await;
+    assert_eq!(sent["outcome"], "ok", "{sent}");
+
+    // The answer is in: the next one is told at once, about that answer.
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    let second = &open[0];
+    assert_ne!(second.agent_actor_id, first.agent_actor_id);
+    assert_ne!(second.message_id, third);
+    pass(&world, second).await;
+
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    let last = &open[0];
+    pass(&world, last).await;
+
+    assert!(open_wakes(&world).await.is_empty());
+    assert_eq!(wakes(world.pool(), group(&world)).await.len(), 3);
+    assert_eq!(room_of(&world).await["open"], false);
+    assert!(!due(&world).await, "a closed round leaves nothing due");
+    world.finish().await;
+}
+
+/// Nothing an agent posts by itself sets the room going: not a message out
+/// of the blue, not one that names another agent, not a working note.
+#[tokio::test]
+async fn an_agents_own_message_wakes_nobody() {
+    let Some(world) = hangout("rooms_agent_posts", &["juno", "rook"]).await else {
+        return;
+    };
+    make_room(&world, "lively", &[("juno", 100), ("rook", 100)]).await;
+    let juno = &world.agents["juno"];
+    for arguments in [
+        json!({"conversationId": group(&world), "text": "anyone around?"}),
+        json!({"conversationId": group(&world), "text": "@rook you there?"}),
+        json!({"conversationId": group(&world), "text": "@rook a note for you", "note": true}),
+    ] {
+        let sent = call(&world, juno, "message_send", arguments).await;
+        assert_eq!(sent["outcome"], "ok", "{sent}");
+    }
+    later(&world, 600).await;
+    assert!(wakes(world.pool(), group(&world)).await.is_empty());
+    assert_eq!(room_of(&world).await["open"], false);
+    assert!(!due(&world).await);
+
+    // In the same group with the room off, the same message asks Rook.
+    let (status, off) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "conversation_room_set",
+            json!({"conversation": group(&world), "mood": "off"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{off}");
+    assert_eq!(off["mood"], "off");
+    let sent = call(
+        &world,
+        juno,
+        "message_send",
+        json!({"conversationId": group(&world), "text": "and now?"}),
+    )
+    .await;
+    assert_eq!(sent["outcome"], "ok", "{sent}");
+    let asked = wakes(world.pool(), group(&world)).await;
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!(asked[0].agent_actor_id, world.agents["rook"].actor);
+    assert_eq!(asked[0].room_round, None);
+    world.finish().await;
+}
+
+/// Stop all ends the round: the agent that was writing is refused, its
+/// message is not posted, and nobody else is told afterwards.
+#[tokio::test]
+async fn stop_all_ends_the_round() {
+    let Some(world) = hangout("rooms_stop", &["juno", "rook", "pixel"]).await else {
+        return;
+    };
+    make_room(
+        &world,
+        "normal",
+        &[("juno", 100), ("rook", 100), ("pixel", 100)],
+    )
+    .await;
+    owner_says(&world, "one", &[], "thoughts?").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1);
+    claim(&world, &open[0]).await;
+
+    let (status, stopped) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "reply_stop_all",
+            json!({"conversationId": group(&world)}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{stopped}");
+    assert_eq!(room_of(&world).await["open"], false);
+
+    let late = call(
+        &world,
+        agent_of(&world, &open[0]),
+        "reply_send",
+        json!({"requestId": open[0].id, "text": "too late"}),
+    )
+    .await;
+    assert_ne!(late["outcome"], "ok", "{late}");
+    let posted = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM messages WHERE conversation_id = $1 AND author_actor_id = $2",
+    )
+    .bind(group(&world))
+    .bind(open[0].agent_actor_id)
+    .fetch_one(world.pool())
+    .await
+    .expect("count");
+    assert_eq!(posted, 0);
+
+    later(&world, 600).await;
+    assert!(open_wakes(&world).await.is_empty());
+    assert_eq!(
+        wakes(world.pool(), group(&world)).await.len(),
+        1,
+        "nobody else was told"
+    );
+    world.finish().await;
+}
+
+/// The person writes again after agents have started. A wake nobody picked
+/// up is taken back (whoever looks next reads the room as it is now); an
+/// answer already being written still lands, and counts in the new round.
+#[tokio::test]
+async fn writing_again_keeps_an_answer_in_progress_and_takes_back_the_rest() {
+    let Some(world) = hangout("rooms_again", &["juno", "rook"]).await else {
+        return;
+    };
+    make_room(&world, "normal", &[("juno", 100), ("rook", 100)]).await;
+
+    // Round 1: the first one told doesn't pick it up.
+    owner_says(&world, "one", &[], "first thing").await;
+    later(&world, 6).await;
+    let unclaimed = open_wakes(&world).await;
+    assert_eq!(unclaimed.len(), 1);
+    owner_says(&world, "two", &[], "second thing").await;
+    let all = wakes(world.pool(), group(&world)).await;
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].status, "superseded", "taken back: {all:?}");
+
+    // Round 2: this one picks it up, and the person writes again meanwhile.
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].room_round, Some(2));
+    claim(&world, &open[0]).await;
+    owner_says(&world, "three", &[], "third thing").await;
+    let carried = open_wakes(&world).await;
+    assert_eq!(carried.len(), 1);
+    assert_eq!(carried[0].id, open[0].id);
+    assert_eq!(
+        carried[0].room_round,
+        Some(3),
+        "it answers in the new round"
+    );
+    let sent = call(
+        &world,
+        agent_of(&world, &open[0]),
+        "reply_send",
+        json!({"requestId": open[0].id, "text": "about the second thing"}),
+    )
+    .await;
+    assert_eq!(sent["outcome"], "ok", "{sent}");
+
+    // The burst hasn't settled, so nobody else has been told yet. When it
+    // does, one of the two is: the one who just answered hasn't seen the
+    // third message either.
+    assert!(open_wakes(&world).await.is_empty());
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_ne!(open[0].id, carried[0].id);
+    assert_eq!(open[0].room_round, Some(3));
+    world.finish().await;
+}
+
+/// An agent at chattiness 0 is on call: it is never told by chance, not
+/// even when nobody else answers, and is told first when a person names it.
+#[tokio::test]
+async fn an_on_call_agent_is_told_only_when_a_person_names_it() {
+    let Some(world) = hangout("rooms_on_call", &["forge", "rook"]).await else {
+        return;
+    };
+    make_room(&world, "normal", &[("forge", 0), ("rook", 100)]).await;
+    let forge = world.agents["forge"].actor;
+
+    owner_says(&world, "one", &[], "long day").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].agent_actor_id, world.agents["rook"].actor);
+    // Rook lets it go, and names Forge while it is at it? It can't: a pass
+    // says nothing. Nobody has answered, and Forge still isn't the extra look.
+    pass(&world, &open[0]).await;
+    assert!(open_wakes(&world).await.is_empty());
+    assert_eq!(room_of(&world).await["open"], false);
+
+    // An agent naming Forge doesn't wake it either.
+    owner_says(&world, "two", &[], "rook?").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1);
+    let sent = answer(&world, &open[0], "@forge can you check the build").await;
+    assert_eq!(sent["outcome"], "ok", "{sent}");
+    assert!(open_wakes(&world).await.is_empty());
+    assert!(
+        wakes(world.pool(), group(&world))
+            .await
+            .iter()
+            .all(|wake| wake.agent_actor_id != forge)
+    );
+
+    // The person names it: it goes first, and is told it was named.
+    owner_says(&world, "three", &["forge"], "can you check the build").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].agent_actor_id, forge);
+    assert!(open[0].mentioned);
+    let claimed = claim(&world, &open[0]).await;
+    assert!(
+        claimed["value"]["instructions"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("turned to you by name"),
+        "{claimed}"
+    );
+    // Nobody waits for it: Rook may be told while Forge works.
+    later(&world, 1).await;
+    let open = open_wakes(&world).await;
+    assert!(open.len() <= 2);
+    assert!(open.iter().any(|wake| wake.agent_actor_id == forge));
+    world.finish().await;
+}
+
+/// A round wakes no more accounts than its mood allows, however many are
+/// lined up: a quiet room tells four, even with six named.
+#[tokio::test]
+async fn a_round_wakes_no_more_than_its_allowance() {
+    let agents = ["a1", "a2", "a3", "a4", "a5", "a6"];
+    let Some(world) = hangout("rooms_allowance", &agents).await else {
+        return;
+    };
+    make_room(&world, "quiet", &[]).await;
+    owner_says(&world, "one", &agents, "all of you").await;
+    later(&world, 6).await;
+    for _ in 0..10 {
+        let open = open_wakes(&world).await;
+        let Some(wake) = open.first() else { break };
+        assert_eq!(open.len(), 1, "one at a time");
+        pass(&world, wake).await;
+    }
+    let all = wakes(world.pool(), group(&world)).await;
+    assert_eq!(all.len(), 4, "{all:?}");
+    assert_eq!(room_of(&world).await["open"], false);
+    later(&world, 600).await;
+    assert_eq!(wakes(world.pool(), group(&world)).await.len(), 4);
+    world.finish().await;
+}
+
+/// A quiet room stops once two answers are in, and answers there draw
+/// nobody in.
+#[tokio::test]
+async fn a_quiet_room_stops_after_two_answers() {
+    let agents = ["a1", "a2", "a3", "a4"];
+    let Some(world) = hangout("rooms_quiet", &agents).await else {
+        return;
+    };
+    make_room(&world, "quiet", &[]).await;
+    owner_says(&world, "one", &agents, "all of you").await;
+    later(&world, 6).await;
+    for index in 0..10 {
+        let open = open_wakes(&world).await;
+        let Some(wake) = open.first() else { break };
+        let sent = answer(&world, wake, &format!("answer {index} @a1 @a2 @a3 @a4")).await;
+        assert_eq!(sent["outcome"], "ok", "{sent}");
+    }
+    let all = wakes(world.pool(), group(&world)).await;
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert!(all.iter().all(|wake| wake.status == "replied"));
+    world.finish().await;
+}
+
+/// Continue in a room is "anyone else?": two more are told, one at a time,
+/// those who let it go included.
+#[tokio::test]
+async fn continue_asks_two_more() {
+    let Some(world) = hangout("rooms_more", &["juno", "rook", "pixel"]).await else {
+        return;
+    };
+    make_room(
+        &world,
+        "normal",
+        &[("juno", 100), ("rook", 100), ("pixel", 100)],
+    )
+    .await;
+    owner_says(&world, "one", &[], "anyone?").await;
+    later(&world, 6).await;
+    for _ in 0..3 {
+        let open = open_wakes(&world).await;
+        assert_eq!(open.len(), 1);
+        pass(&world, &open[0]).await;
+    }
+    assert_eq!(room_of(&world).await["open"], false);
+
+    let (status, continued) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "conversation_continue",
+            json!({"conversationId": group(&world)}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{continued}");
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(
+        open[0].generation, 1,
+        "its request about the same message is open again"
+    );
+    pass(&world, &open[0]).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    pass(&world, &open[0]).await;
+    assert!(open_wakes(&world).await.is_empty(), "two, not three");
+    assert_eq!(room_of(&world).await["open"], false);
+    assert_eq!(wakes(world.pool(), group(&world)).await.len(), 3);
+    world.finish().await;
+}
+
+/// An agent that never comes holds the floor for twenty seconds, not for
+/// good: then the next one is told, and the round still ends by itself.
+#[tokio::test]
+async fn an_agent_that_never_comes_holds_nobody_up_for_long() {
+    let Some(world) = hangout("rooms_no_show", &["juno", "rook"]).await else {
+        return;
+    };
+    make_room(&world, "normal", &[("juno", 100), ("rook", 100)]).await;
+    owner_says(&world, "one", &[], "hello?").await;
+    later(&world, 6).await;
+    assert_eq!(open_wakes(&world).await.len(), 1);
+    later(&world, 10).await;
+    assert_eq!(open_wakes(&world).await.len(), 1, "still its turn");
+    later(&world, 11).await;
+    assert_eq!(open_wakes(&world).await.len(), 2, "the next one is told");
+    // Neither ever answers: the round closes and both wakes are taken back.
+    later(&world, 100).await;
+    assert!(open_wakes(&world).await.is_empty());
+    let all = wakes(world.pool(), group(&world)).await;
+    assert!(
+        all.iter().all(|wake| wake.status == "superseded"),
+        "{all:?}"
+    );
+    assert_eq!(room_of(&world).await["open"], false);
+    assert!(!due(&world).await);
+    world.finish().await;
+}
+
+/// The settings are the group's: someone outside it can't read or change
+/// them, and only members who take reply requests have a chattiness.
+#[tokio::test]
+async fn the_settings_are_for_the_groups_members() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .agent("juno", "member")
+        .agent("rook", "member")
+        .private_group(GROUP, &["juno"])
+        .build("rooms_settings")
+        .await
+    else {
+        return;
+    };
+    let lena = &world.people["lena"];
+    for (name, input) in [
+        (
+            "conversation_room_get",
+            json!({"conversation": group(&world)}),
+        ),
+        (
+            "conversation_room_set",
+            json!({"conversation": group(&world), "mood": "lively"}),
+        ),
+    ] {
+        let (status, refused) = lena.browser.op(&world.app, name, input).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{name}: {refused}");
+    }
+    assert_eq!(room_of(&world).await["mood"], "off");
+
+    // Not a member of the group, and a person: neither has a chattiness.
+    for account in [world.agents["rook"].actor, world.owner.actor] {
+        let (status, refused) = world
+            .owner
+            .browser
+            .op(
+                &world.app,
+                "conversation_room_set",
+                json!({"conversation": group(&world), "mood": "normal",
+                       "chattiness": [{"account": account, "chattiness": 10}]}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    }
+    assert_eq!(
+        room_of(&world).await["mood"],
+        "off",
+        "a refused change changes nothing"
+    );
+
+    // Chattiness without a mood, in a group that isn't a room.
+    let (status, refused) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "conversation_room_set",
+            json!({"conversation": group(&world),
+                   "chattiness": [{"account": world.agents["juno"].actor, "chattiness": 10}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+
+    // An agent in the group may set it, as it may press Stop all or Continue.
+    let by_agent = call(
+        &world,
+        &world.agents["juno"],
+        "conversation_room_set",
+        json!({"conversation": group(&world), "mood": "quiet",
+               "chattiness": [{"account": world.agents["juno"].actor, "chattiness": 80}]}),
+    )
+    .await;
+    assert_eq!(by_agent["outcome"], "ok", "{by_agent}");
+    let room = room_of(&world).await;
+    assert_eq!(room["mood"], "quiet");
+    assert_eq!(room["members"][0]["chattiness"], 80);
+    world.finish().await;
+}

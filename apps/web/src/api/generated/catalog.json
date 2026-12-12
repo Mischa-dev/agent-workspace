@@ -1371,6 +1371,36 @@
     "title": "Change members"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "messages",
+    "name": "conversation_room_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "A group's casual room settings"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "conversation.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "messages",
+    "name": "conversation_room_set",
+    "permission": "channels.post",
+    "preview": false,
+    "proposable": false,
+    "title": "Set a group's casual room"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [

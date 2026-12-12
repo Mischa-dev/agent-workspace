@@ -275,6 +275,11 @@
     "title": "Change members"
   },
   {
+    "kind": "change",
+    "name": "conversation_room_set",
+    "title": "Set a group's casual room"
+  },
+  {
     "kind": "create",
     "name": "conversation_start",
     "title": "Start conversation"
