@@ -31,6 +31,7 @@ const approval: RequestCardData = {
 it('marks only an open request this reader can answer for attention', () => {
   const { rerender } = render(<RequestCard canAnswer={false} request={approval} />)
   const question = screen.getByRole('region', { name: approval.title })
+  expect(screen.getByRole('heading', { name: approval.title, level: 2 })).toBeVisible()
   expect(question).toHaveTextContent('Both passes produced the same totals.')
   expect(question).not.toHaveAttribute('data-attention')
   expect(screen.queryByText('Needs you')).toBeNull()
@@ -112,16 +113,19 @@ it('waits for current permission, preserves a failed summary and never offers a 
   send.mockRejectedValueOnce(new Error('Not loaded')).mockResolvedValueOnce({ request: approval, mayAnswer: false })
   render(
     <QueryClientProvider client={client}>
-      <RequestReview defer onAnswered={vi.fn()} summary={approval} />
+      <RequestReview defer onAnswered={vi.fn()} summary={approval} titleAs="h3" />
     </QueryClientProvider>,
   )
+  const heading = () => screen.getByRole('heading', { name: approval.title, level: 3 })
+  expect(heading()).toBeVisible()
   expect(send).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Show request' }))
   const retry = await screen.findByRole('button', { name: 'Try again' })
-  expect(screen.getByRole('heading', { name: approval.title })).toBeVisible()
+  expect(heading()).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
   fireEvent.click(retry)
   await screen.findByText(approval.detail!)
+  expect(heading()).toBeVisible()
   expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
   expect(send.mock.calls.map(([name]) => name)).toEqual(['request_get', 'request_get'])
   client.clear()

@@ -25,6 +25,7 @@ const isDeny = (option: { id: string; style?: string | null }) => (option.style 
 type RequestProps<Receipt extends RequestCardData> = {
   request: RequestCardData
   heading?: ReactNode
+  titleAs?: 'h2' | 'h3' | 'h4'
   canAnswer: boolean
   onAnswered?: (request: Receipt) => void | Promise<void>
   onRefresh?: () => Promise<unknown>
@@ -57,6 +58,7 @@ export function RequestView<Receipt extends RequestCardData>({
   request: source,
   respond,
   heading,
+  titleAs,
   canAnswer,
   onAnswered,
   onRefresh,
@@ -199,6 +201,7 @@ export function RequestView<Receipt extends RequestCardData>({
         ) : null
       }
       title={request.title}
+      titleAs={titleAs}
     >
       {request.detail && request.detail !== request.title ? <p className="aw-request__detail">{request.detail}</p> : null}
       {body}

@@ -97,6 +97,7 @@ function SampleRequest({ request, canAnswer = true, inline }: (typeof SAMPLE_REQ
           status: 'answered',
           answer: { ...answer, label: request.options.find((option) => option.id === answer.optionId)?.label },
         })}
+        titleAs="h4"
         variant={inline ? 'inline' : 'card'}
       />
       {answered ? (

@@ -301,6 +301,7 @@ export function ThreadPanel({
               approval={pendingApproval}
               onRefresh={runActions.refreshRequests}
               run={[activeRun, latestTerminalRun].find((run) => run?.id === pendingApproval.runId) ?? activeRun}
+              titleAs="h3"
             />
           </div>
         ) : null}

@@ -47,12 +47,14 @@ export function Decision({
   context,
   status,
   title,
+  titleAs: Heading = 'h2',
   ...props
 }: ComponentPropsWithoutRef<'section'> & {
   attention?: boolean
   context?: ReactNode
   status?: ReactNode
   title: string
+  titleAs?: 'h2' | 'h3' | 'h4'
 }) {
   const titleId = useId()
   return (
@@ -68,7 +70,7 @@ export function Decision({
           {status}
         </header>
       ) : null}
-      <h3 className="aw-decision__title" id={titleId}>{title}</h3>
+      <Heading className="aw-decision__title" id={titleId}>{title}</Heading>
       {children}
     </section>
   )

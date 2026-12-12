@@ -136,6 +136,7 @@ export function DesignSystemPage() {
           }
           tabIndex={-1}
           title="Move the import to Ready?"
+          titleAs="h3"
         >
           <span>The next shift can then pick it up for release.</span>
           <div className="aw-ds__actions">

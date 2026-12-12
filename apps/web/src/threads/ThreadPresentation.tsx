@@ -143,8 +143,10 @@ export function ApprovalCard({
   approval,
   onRefresh,
   run,
+  titleAs,
 }: {
   approval: ThreadRequest
+  titleAs?: 'h2' | 'h3'
   /** The run asking, for its name. */
   run: Run | null
   onRefresh: () => Promise<void>
@@ -158,6 +160,7 @@ export function ApprovalCard({
       onAnswered={onRefresh}
       onRefresh={onRefresh}
       request={approval}
+      titleAs={titleAs}
     />
   )
 }

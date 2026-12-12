@@ -124,6 +124,7 @@ export function NotificationDetail({
           key={item.request.id}
           onAnswered={onAnswered}
           summary={item.request}
+          titleAs={requestTitle ? 'h2' : 'h3'}
           variant="inline"
         />
       ) : preview && preview !== item.title ? (

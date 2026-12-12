@@ -9,6 +9,7 @@ import { RequestCard, type RequestCardData } from './RequestCard'
 type ReviewProps = {
   summary: Pick<RequestCardData, 'id' | 'title'> | RequestCardData
   heading?: ReactNode
+  titleAs?: 'h2' | 'h3'
   defer?: boolean
   onAnswered: () => void | Promise<void>
   variant?: 'card' | 'inline'
@@ -22,7 +23,7 @@ export function RequestReview({ defer = false, ...props }: ReviewProps) {
   if (!defer && !opened) setOpened(true)
   if (defer && !opened) {
     return (
-      <Decision context={props.heading} title={props.summary.title}>
+      <Decision context={props.heading} title={props.summary.title} titleAs={props.titleAs}>
         <div><Button onClick={() => setOpened(true)} size="sm">Show request</Button></div>
       </Decision>
     )
@@ -30,7 +31,7 @@ export function RequestReview({ defer = false, ...props }: ReviewProps) {
   return <ResolvedRequest {...props} />
 }
 
-function ResolvedRequest({ summary, heading, onAnswered, variant }: ReviewProps) {
+function ResolvedRequest({ summary, heading, titleAs, onAnswered, variant }: ReviewProps) {
   const client = useQueryClient()
   const settled = 'status' in summary && summary.status !== 'open' ? summary : null
   const options = opQuery('request_get', { requestId: summary.id })
@@ -39,7 +40,7 @@ function ResolvedRequest({ summary, heading, onAnswered, variant }: ReviewProps)
   const query = useQuery({ ...options, enabled: !settled, refetchOnMount: 'always', retry: false })
   const data = query.data
   if (settled) {
-    return <RequestCard canAnswer={false} heading={heading} key={summary.id} request={settled} variant={variant} />
+    return <RequestCard canAnswer={false} heading={heading} key={summary.id} request={settled} titleAs={titleAs} variant={variant} />
   }
   if (query.isFetchedAfterMount && !query.isError && data && data.request.id === summary.id) {
     return (
@@ -53,13 +54,14 @@ function ResolvedRequest({ summary, heading, onAnswered, variant }: ReviewProps)
         }}
         onRefresh={() => query.refetch()}
         request={data.request}
+        titleAs={titleAs}
         variant={variant}
       />
     )
   }
 
   return (
-    <Decision aria-busy={query.isFetching} context={heading} title={summary.title}>
+    <Decision aria-busy={query.isFetching} context={heading} title={summary.title} titleAs={titleAs}>
       {query.isPaused ? (
         <Banner title="Reconnect to load this request." tone="offline" />
       ) : isUnavailable(query.error) ? (
