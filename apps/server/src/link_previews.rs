@@ -408,7 +408,9 @@ async fn refresh_messages(state: &AppState, preview_id: Uuid) -> Result<(), AppE
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     let messages = sqlx::query_as::<_, (Uuid, Uuid, Uuid, i32)>(
         r#"
-        SELECT message.project_id, message.conversation_id, message.id, message.revision
+        -- A DM or group is in no space: its place is the direct scope.
+        SELECT COALESCE(message.project_id, direct_scope_id()), message.conversation_id,
+               message.id, message.revision
         FROM message_link_previews shown
         JOIN messages message ON message.id = shown.message_id
         WHERE shown.link_preview_id = $1

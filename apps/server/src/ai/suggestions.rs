@@ -588,6 +588,7 @@ async fn views(
     if !conversation_ids.is_empty() {
         let rows = sqlx::query_as::<_, (Uuid, Uuid, String, String, Option<Uuid>, Option<String>)>(
             r#"
+            -- not null: project_id: actor_can_access_project is false where there is no space
             SELECT conversation.id, conversation.project_id, conversation.name,
                    conversation.kind, conversation.parent_channel_id, parent.kind
             FROM conversations conversation

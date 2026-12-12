@@ -398,6 +398,7 @@ async fn dev_seed_here(pool: &PgPool, config: &AppConfig) -> Result<DevSeed, App
         .await?;
         let stored = sqlx::query_scalar::<_, String>(
             r#"
+            -- not null: home_path: the account was made just above, with a home
             SELECT account.home_path
             FROM execution_profiles profile
             JOIN provider_accounts account ON account.id = profile.provider_account_id
@@ -411,6 +412,7 @@ async fn dev_seed_here(pool: &PgPool, config: &AppConfig) -> Result<DevSeed, App
     } else {
         let profile_id = sqlx::query_scalar::<_, Uuid>(
             r#"
+            -- outside the schema: the schema before provider accounts, for the migration tests
             INSERT INTO execution_profiles (
                 id, project_id, provider_connection_id, owner_actor_id, name,
                 codex_home_path, status
@@ -429,7 +431,8 @@ async fn dev_seed_here(pool: &PgPool, config: &AppConfig) -> Result<DevSeed, App
         .fetch_one(&mut *transaction)
         .await?;
         let stored = sqlx::query_scalar::<_, String>(
-            "SELECT codex_home_path FROM execution_profiles WHERE id = $1",
+            "-- outside the schema: the schema before provider accounts, for the migration tests\n \
+            SELECT codex_home_path FROM execution_profiles WHERE id = $1",
         )
         .bind(profile_id)
         .fetch_one(&mut *transaction)

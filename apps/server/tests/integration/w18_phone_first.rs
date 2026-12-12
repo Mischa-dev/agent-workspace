@@ -77,6 +77,75 @@ async fn messages_by(pool: &PgPool, author: Uuid, text: &str) -> i64 {
     .expect("messages")
 }
 
+/// A DM is in no space, and the phone's Reply must work for a mention
+/// there as it does in a channel. The read that follows the reply once
+/// asked for the conversation's space, found none, and answered "not
+/// found" after the reply had already been posted.
+#[tokio::test]
+async fn reply_works_from_a_mention_in_a_dm() {
+    let Some((setup, seed, _temporary)) = seeded("w18_dm").await else {
+        return;
+    };
+    let pool = &setup.pool;
+    let project = seed.project_id.to_string();
+    let (dana, _dana_browser) = add_person(&setup, &[&project], "dana").await;
+    let (status, dm) = super::agent_interface::send(
+        &setup.app,
+        setup
+            .browser
+            .request("POST", "/api/v1/direct/dms", None, json!({"actorId": dana})),
+    )
+    .await;
+    assert!(status.is_success(), "{dm}");
+    let dm = dm["conversation"]["id"].as_str().expect("DM").to_owned();
+    say(
+        &setup,
+        &setup.browser,
+        &dm,
+        "dm-dana",
+        json!({"version": 1, "nodes": [
+            {"type": "mention", "actorId": dana},
+            {"type": "text", "text": " lunch?"}
+        ]}),
+    )
+    .await;
+    drain(&setup).await;
+    let notification = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM notifications WHERE recipient_actor_id = $1 AND kind = 'mention'",
+    )
+    .bind(dana)
+    .fetch_one(pool)
+    .await
+    .expect("Dana's mention in the DM");
+    let (minted, payload) = mint(pool, seed.organization_id, dana, notification).await;
+    assert_eq!(payload["actions"][0]["action"], "reply", "{payload}");
+
+    for _ in 0..2 {
+        let (status, body) = act(
+            &setup,
+            json!({"token": minted.token, "action": "reply", "text": "yes"}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["outcome"], "replied", "{body}");
+    }
+    assert_eq!(messages_by(pool, dana, "yes").await, 1);
+    let caught_up = sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT state.highest_seen_sequence >= conversation.next_entry_sequence - 1
+        FROM conversation_read_states state
+        JOIN conversations conversation ON conversation.id = state.conversation_id
+        WHERE state.conversation_id = $1::uuid AND state.actor_id = $2
+        "#,
+    )
+    .bind(&dm)
+    .bind(dana)
+    .fetch_one(pool)
+    .await
+    .expect("read state");
+    assert!(caught_up, "a reply from the phone reads the DM");
+}
+
 #[tokio::test]
 async fn reply_from_a_mention_posts_once_and_stops_with_access() {
     let Some((setup, seed, _temporary)) = seeded("w18_reply").await else {

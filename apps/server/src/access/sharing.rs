@@ -244,7 +244,8 @@ pub async fn by_link(pool: &PgPool, token: &str) -> Result<Option<Opened>, AppEr
     let candidate: [u8; 32] = Sha256::digest(token.as_bytes()).into();
     let rows = crate::db::scoped_one(pool, async |connection| {
         sqlx::query_as::<_, (String, Uuid, Vec<u8>, bool)>(
-            "SELECT thing_kind, thing_id, link_digest, public FROM thing_grants \
+            "-- not null: link_digest: a grant with a link prefix has its digest (thing_grants_check1)\n \
+            SELECT thing_kind, thing_id, link_digest, public FROM thing_grants \
              WHERE link_prefix = $1 AND revoked_at IS NULL \
                AND (expires_at IS NULL OR expires_at > now())",
         )
