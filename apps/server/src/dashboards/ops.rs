@@ -853,6 +853,7 @@ impl Operation for DashboardDelete {
     const MODULE: &'static str = "dashboards";
     const PERMISSION: Option<Perm> = Some(Perm::DashboardsView);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const REMOVES_TARGET: bool = true;
     const EMITS: &'static [&'static str] = &["dashboard.updated"];
     const TITLE: &'static str = "Remove a dashboard";
     const DESCRIPTION: &'static str = "Remove a dashboard. The views its tiles showed stay. \

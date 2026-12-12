@@ -1021,6 +1021,7 @@ impl Operation for RecurringRecordDelete {
     const MODULE: &'static str = "collections";
     const PERMISSION: Option<Perm> = Some(Perm::CollectionsEdit);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const REMOVES_TARGET: bool = true;
     const EMITS: &'static [&'static str] = &["collection.updated"];
     const TITLE: &'static str = "Stop a recurring record";
     const DESCRIPTION: &'static str = "Remove a recurring record's schedule. The records it \

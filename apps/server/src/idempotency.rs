@@ -105,6 +105,15 @@ impl IdempotencyReplay {
     }
 }
 
+/// Where a call acted: its workspace and, inside one, its space. Kept with
+/// the call's request id, so a retry whose target is gone can be admitted
+/// to that place before it is given the kept answer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Place {
+    pub workspace_id: Uuid,
+    pub space_id: Option<Uuid>,
+}
+
 #[derive(Clone)]
 pub enum IdempotencyOutcome {
     Reserved(IdempotencyReservation),
@@ -118,6 +127,8 @@ struct IdempotencyRow {
     response_body: Option<serde_json::Value>,
     stalled: bool,
     lapsed: bool,
+    workspace_id: Option<Uuid>,
+    space_id: Option<Uuid>,
 }
 
 impl IdempotencyRow {
@@ -147,7 +158,7 @@ macro_rules! row_for_key {
     () => {
         "SELECT request_hash, response_status, response_body, \
                 created_at < now() - $4::interval AS stalled, \
-                expires_at <= now() AS lapsed \
+                expires_at <= now() AS lapsed, workspace_id, space_id \
          FROM idempotency_keys \
          WHERE actor_id = $1 AND scope = $2 AND key = $3"
     };
@@ -174,6 +185,18 @@ pub async fn reserve(
     scope: &str,
     key: &IdempotencyKey,
     request_hash: RequestHash,
+) -> Result<IdempotencyOutcome, AppError> {
+    reserve_at(transaction, actor_id, scope, key, request_hash, None).await
+}
+
+/// As `reserve`, keeping where the call acts with its id (`finished_at`).
+pub async fn reserve_at(
+    transaction: &mut Transaction<'_, Postgres>,
+    actor_id: Uuid,
+    scope: &str,
+    key: &IdempotencyKey,
+    request_hash: RequestHash,
+    place: Option<Place>,
 ) -> Result<IdempotencyOutcome, AppError> {
     validate_scope(scope)?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
@@ -214,9 +237,9 @@ pub async fn reserve(
     sqlx::query(
         r#"
         INSERT INTO idempotency_keys (
-            id, actor_id, scope, key, request_hash, expires_at
+            id, actor_id, scope, key, request_hash, expires_at, workspace_id, space_id
         )
-        VALUES ($1, $2, $3, $4, $5, now() + interval '24 hours')
+        VALUES ($1, $2, $3, $4, $5, now() + interval '24 hours', $6, $7)
         "#,
     )
     .bind(Uuid::now_v7())
@@ -224,6 +247,8 @@ pub async fn reserve(
     .bind(scope)
     .bind(key.as_str())
     .bind(request_hash.as_bytes().as_slice())
+    .bind(place.map(|place| place.workspace_id))
+    .bind(place.and_then(|place| place.space_id))
     .execute(&mut **transaction)
     .await?;
 
@@ -248,8 +273,9 @@ pub async fn reserve_apart(
     scope: &str,
     key: &IdempotencyKey,
     request_hash: RequestHash,
+    place: Option<Place>,
 ) -> Result<IdempotencyOutcome, AppError> {
-    reserve(transaction, actor_id, scope, key, request_hash).await
+    reserve_at(transaction, actor_id, scope, key, request_hash, place).await
 }
 
 /// Gives up a reservation whose command made nothing, so a retry runs.
@@ -283,6 +309,19 @@ pub async fn finished(
     key: &IdempotencyKey,
     request_hash: RequestHash,
 ) -> Result<Option<IdempotencyReplay>, AppError> {
+    let finished = finished_at(connection, actor_id, scope, key, request_hash).await?;
+    Ok(finished.map(|(replay, _)| replay))
+}
+
+/// As `finished`, with where the call that left the answer acted, when
+/// that was kept with it (`reserve_at`).
+pub async fn finished_at(
+    connection: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+    scope: &str,
+    key: &IdempotencyKey,
+    request_hash: RequestHash,
+) -> Result<Option<(IdempotencyReplay, Option<Place>)>, AppError> {
     validate_scope(scope)?;
     let row = sqlx::query_as::<_, IdempotencyRow>(row_for_key!())
         .bind(actor_id)
@@ -291,8 +330,14 @@ pub async fn finished(
         .bind(STALLED_AFTER)
         .fetch_optional(&mut *connection)
         .await?;
+    let place = row.as_ref().and_then(|row| {
+        row.workspace_id.map(|workspace_id| Place {
+            workspace_id,
+            space_id: row.space_id,
+        })
+    });
     match standing(row.map(|row| row.kept(request_hash))) {
-        Standing::Answered(replay) => Ok(Some(replay)),
+        Standing::Answered(replay) => Ok(Some((replay, place))),
         Standing::Mismatch => Err(AppError::Conflict("idempotency_key", "payload mismatch")),
         Standing::Free | Standing::Running | Standing::OutcomeUnknown => Ok(None),
     }

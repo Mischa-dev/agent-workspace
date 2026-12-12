@@ -42,8 +42,13 @@ pub const LOOK_POLLING: Duration = Duration::from_millis(500);
 /// How long one look at the head answers for everyone on the instance.
 const SHARE: Duration = Duration::from_millis(400);
 /// The least time between a waiter's wake-ups, so a burst of events that
-/// aren't for it costs it a few reads a second, not one per event.
-const MIN_GAP: Duration = Duration::from_millis(100);
+/// aren't for it costs it a few reads a second, not one per event. Each
+/// read is a transaction of its own (about 2 ms of a pooled connection),
+/// and every waiter on the instance makes one: at ten a second, a hundred
+/// waiting agents in a busy workspace held a fifth of the pool for nothing.
+/// The first wake after a quiet spell isn't delayed; in a busy one an event
+/// reaches a waiting connection this much later at most.
+const MIN_GAP: Duration = Duration::from_millis(250);
 
 #[derive(Clone)]
 pub struct LogMoved {
@@ -266,6 +271,6 @@ mod tests {
             wake_ups
         };
         let ((), wake_ups) = tokio::join!(noisy, counting);
-        assert!(wake_ups <= 6, "{wake_ups} wake-ups for 200 wakes in 0.4 s");
+        assert!(wake_ups <= 3, "{wake_ups} wake-ups for 200 wakes in 0.4 s");
     }
 }

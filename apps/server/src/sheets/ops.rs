@@ -846,6 +846,7 @@ impl Operation for SheetViewDelete {
     const MODULE: &'static str = "sheets";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const REMOVES_TARGET: bool = true;
     const DESTRUCTIVE: bool = true;
     const TITLE: &'static str = "Remove a sheet view";
     const DESCRIPTION: &'static str = "Remove a saved sheet view; the sheet's data stays as it \

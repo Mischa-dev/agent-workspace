@@ -54,6 +54,14 @@ an open source licence.
   connection is slow until it has run each statement a few times, and on a
   quiet server that was most of the time. Nothing to do by hand; count on
   the server's connections staying open.
+- The server raises its own limit on open files when it starts (to 65,536,
+  or as far as the hard limit it was started with allows). A service
+  manager starts a process with 1,024, each live connection holds one, and
+  at about a thousand of them the server answered nothing more, health
+  checks included, without a line in its log. Nothing to do by hand unless
+  the hard limit is low too; the server then says so as it starts. An error
+  from a library the log filter doesn't name is now written as well.
+  An open live connection holds about 27 kB of memory (was 141 kB).
 - Post-quantum readiness
   ([cryptography.md](docs/operations/cryptography.md)): every outbound TLS
   connection (model providers, GitHub, email, push, webhooks, the database,

@@ -29,6 +29,11 @@ impl Lookups {
         connection: &mut PgConnection,
         delivered: &[Delivered],
     ) -> Result<Self, AppError> {
+        // A read that found nothing (every wake-up of a connection the new
+        // events aren't for) asks the database nothing here.
+        if delivered.is_empty() {
+            return Ok(Self::default());
+        }
         let mut workspaces = delivered
             .iter()
             .map(|item| item.event.workspace_id)

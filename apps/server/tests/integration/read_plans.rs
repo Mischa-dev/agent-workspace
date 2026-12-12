@@ -237,3 +237,65 @@ async fn a_page_of_notifications_finds_its_subjects_by_index() {
     assert!(whole.is_empty(), "reads every row of {whole:?}\n{plan:#}");
     world.finish().await;
 }
+
+/// The event feed's scan runs on the plan PostgreSQL made for it the first
+/// time. The plan is the same whatever the position (the log in order,
+/// each fact a sub-query), and making it takes 5 ms where running it takes
+/// 0.3, but left alone PostgreSQL makes it again on every read. Every
+/// connection waiting on the feed reads each time the log moves, so a
+/// hundred waiting agents, hearing nothing, made ordinary requests ten
+/// times slower. Nothing else in the transaction is planned that way.
+#[tokio::test]
+async fn the_event_feeds_scan_keeps_its_plan() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("read_plans_feed")
+        .await
+    else {
+        return;
+    };
+    let scope = agent_workspace_server::delivery::read::Scope {
+        recipient: world.agents["rook"].actor,
+        workspaces: vec![world.organization],
+        space: None,
+        limits: None,
+        start_call: false,
+    };
+    let (plans, mode) = as_job(world.organization, async {
+        let mut transaction = agent_workspace_server::db::scoped_tx(world.pool())
+            .await
+            .expect("transaction");
+        for _ in 0..8 {
+            agent_workspace_server::delivery::read::read_batch(
+                &mut transaction,
+                &[],
+                &scope,
+                0,
+                50,
+            )
+            .await
+            .expect("read");
+        }
+        let plans = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT generic_plans, custom_plans FROM pg_prepared_statements
+             WHERE statement LIKE '%FROM events e%' AND statement LIKE '%ORDER BY e.position%'
+               AND statement NOT LIKE '%pg_prepared_statements%'",
+        )
+        .fetch_all(&mut *transaction)
+        .await
+        .expect("plans");
+        let mode = sqlx::query_scalar::<_, String>("SELECT current_setting('plan_cache_mode')")
+            .fetch_one(&mut *transaction)
+            .await
+            .expect("setting");
+        (plans, mode)
+    })
+    .await;
+    assert_eq!(
+        plans,
+        vec![(8, 0)],
+        "(runs on the kept plan, runs on a plan made for the values)"
+    );
+    assert_eq!(mode, "auto", "the rest of the transaction plans as usual");
+}

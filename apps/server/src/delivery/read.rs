@@ -68,6 +68,9 @@ pub struct Batch {
     pub held: Option<i64>,
     /// The fingerprint of the pauses that held them.
     pub paused: u64,
+    /// The log's head as the read found it, before it looked: a wait for
+    /// the log to move starts from here.
+    pub head: i64,
 }
 
 #[derive(FromRow)]
@@ -96,6 +99,7 @@ pub async fn read_batch(
     if scope.workspaces.is_empty() {
         return Ok(Batch {
             next: after,
+            head: crate::events::head(&mut *connection).await?,
             ..Batch::default()
         });
     }
@@ -109,6 +113,18 @@ pub async fn read_batch(
     // scan that reaches its end has seen all of them.
     let head = crate::events::head(&mut *connection).await?;
     let run_followed = crate::runs::sql::run_followed_by("e.thing_id", "$1");
+    // The scan runs on the plan made the first time. Its plan is the same
+    // for any values (the log by position, each fact a sub-query), and
+    // making it, with the row rules of every table those sub-queries read,
+    // takes 5 ms where running it takes 0.3. PostgreSQL would still make it
+    // again on every read, because a plan for a position it knows looks
+    // cheaper than one for any position. Every waiting connection runs this
+    // each time the log moves: a hundred of them, hearing nothing, took the
+    // database from everybody else. For the transaction only (rule 14) and
+    // set back below, so nothing after the scan is planned this way.
+    sqlx::query("SET LOCAL plan_cache_mode = force_generic_plan")
+        .execute(&mut *connection)
+        .await?;
     let rows = sqlx::query_as::<_, Row>(&format!(
         r#"
         SELECT {columns},
@@ -163,9 +179,13 @@ pub async fn read_batch(
     .bind(SCAN)
     .fetch_all(&mut *connection)
     .await?;
+    sqlx::query("SET LOCAL plan_cache_mode TO DEFAULT")
+        .execute(&mut *connection)
+        .await?;
     let scanned = rows.len();
     let mut batch = Batch {
         next: after,
+        head,
         ..Batch::default()
     };
     // Why each event would be heard, by a subscription that wants it and
