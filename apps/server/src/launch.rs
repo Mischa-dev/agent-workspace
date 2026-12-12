@@ -789,6 +789,7 @@ impl LaunchRow {
 }
 
 const LAUNCH_ROW: &str = r#"
+    -- not null: project_id: a launch is made in a space (every insert here names one)
     id, project_id, work_item_id, conversation_id,
     requested_by_actor_id, via_oauth_grant_id, environment_id,
     overrides, prompt, provider_account_id, status_reason, agent_profile_id,
