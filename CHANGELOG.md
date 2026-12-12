@@ -40,6 +40,24 @@ an open source licence.
   full-text match leakproof, which only a superuser can do
   (`docs/operations/database-role.md`, "Search's indexes"). Without it
   search works as before, reading everything; `preflight` warns.
+- **Install.** One command installs a release with Docker or Podman
+  Compose and prints the link that makes the first account
+  (`deploy/install.sh`, [install](docs/self-host/install.md)). The Compose
+  file now pulls the published image at the version `.env` pins
+  (`AW_VERSION`) instead of building one. **If you run the Compose file
+  from a checkout with an image you built,** add
+  `COMPOSE_FILE=compose.yml:compose.build.yml` to `deploy/container/.env`
+  (what `./init.sh --build` writes), or name your image with `AW_IMAGE` and
+  `AW_VERSION`.
+- **First run.** `agent-workspace-server setup-link` prints a one-time
+  link to the setup page with the code filled in. A new workspace starts
+  with a project, a channel and a guide page, and setup's third step is
+  connecting an agent with one pasted message. Setup shows the steps about
+  a code host and accounts for runs only on a server that can start runs.
+- **From a terminal.** `agent-workspace-server help` lists every command,
+  `--version` prints the version, a mistyped command changes nothing, and
+  `doctor` is another name for `preflight`.
+
 - **Upgrading from an earlier build** needs the steps on the deploy notes
   ("At the deploy"): let the old server drain before stopping it, then
   start the new one, which converts existing rows once as it migrates.
