@@ -280,8 +280,10 @@ limits allow, and both log a warning.
 
 The server works through a transaction-mode connection pooler (such as
 PgBouncer in transaction mode) in front of PostgreSQL: it sets nothing on a
-session and holds no session locks. Behind one, set
-`AGENT_WORKSPACE_DATABASE_STATEMENT_CACHE=0`, and point
+session and holds no session locks. The pooler must keep prepared
+statements for its clients (PgBouncer 1.21 or later with
+`max_prepared_statements` set, 1000 is a fair start): the server prepares
+its statements by name and reuses them across transactions. Point
 `AGENT_WORKSPACE_DATABASE_LISTEN_URL` straight at PostgreSQL (or set it to
 `off` to run on polls alone), since a pooler can't hold a `LISTEN`.
 

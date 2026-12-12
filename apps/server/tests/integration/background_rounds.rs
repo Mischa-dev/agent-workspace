@@ -6,6 +6,7 @@
 //! anything queued behind it.
 
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::support::{app::send, callers::drain_events, run_due_jobs, world::WorldBuilder};
 
@@ -216,4 +217,135 @@ async fn a_link_in_a_dm_gets_its_preview_without_a_failed_job() {
     .expect("jobs");
     assert!(failed.is_empty(), "jobs failed: {failed:?}");
     world.finish().await;
+}
+
+/// Every counted message and every call an agent makes adds a row to the
+/// usage ledger. Nothing reads a row more than an hour old (the totals are
+/// kept beside it), and nothing removed one, so the table only ever grew.
+#[tokio::test]
+async fn the_usage_ledger_is_trimmed_and_its_totals_stay() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("omar", "member")
+        .agent("scout", "member")
+        .dm("lena", "omar")
+        .build("rounds_usage_ledger")
+        .await
+    else {
+        return;
+    };
+    let pool = world.pool();
+    let dm = &world.conversations["lena+omar"];
+    for text in ["first", "second"] {
+        let (status, sent) = world.people["lena"]
+            .browser
+            .op_in(
+                &world.app,
+                world.organization,
+                "message_send",
+                json!({"conversationId": dm, "text": text}),
+            )
+            .await;
+        assert!(status.is_success(), "{sent}");
+    }
+    let counted = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "SELECT (SELECT count(*) FROM usage_events WHERE meter = 'messages'), \
+                    (SELECT COALESCE(sum(quantity), 0)::bigint FROM usage_counters \
+                     WHERE meter = 'messages' AND period = 'month' AND scope_kind = 'workspace')",
+        )
+        .fetch_one(pool)
+        .await
+        .expect("usage")
+    };
+    assert_eq!(counted().await, (2, 2), "each message is in the ledger");
+
+    // One of them is from last month and more.
+    sqlx::query(
+        "UPDATE usage_events SET created_at = now() - interval '36 days' \
+         WHERE id = (SELECT id FROM usage_events WHERE meter = 'messages' ORDER BY id LIMIT 1)",
+    )
+    .execute(pool)
+    .await
+    .expect("aged");
+    // Two webhook deliveries counted that long ago too: one was posted,
+    // one is still pending (its webhook lost its address, say) and is
+    // posted when it can be. The ledger row is how that post is known to
+    // be counted already, so it stays while the delivery is pending.
+    agent_workspace_server::events::catch_up(pool)
+        .await
+        .expect("sequence events");
+    let connection = sqlx::query_scalar::<_, Uuid>("SELECT id FROM agent_connections LIMIT 1")
+        .fetch_one(pool)
+        .await
+        .expect("a connection");
+    let events = sqlx::query_as::<_, (i64, Uuid, String)>(
+        "SELECT position, id, type FROM events WHERE workspace_id = $1 ORDER BY position LIMIT 2",
+    )
+    .bind(world.organization)
+    .fetch_all(pool)
+    .await
+    .expect("two events");
+    assert_eq!(events.len(), 2);
+    for ((position, event, event_type), state) in events.iter().zip(["pending", "delivered"]) {
+        sqlx::query(
+            "INSERT INTO deliveries (connection_id, event_position, event_id, workspace_id, \
+                 event_type, reason, state) VALUES ($1, $2, $3, $4, $5, 'visible', $6)",
+        )
+        .bind(connection)
+        .bind(position)
+        .bind(event)
+        .bind(world.organization)
+        .bind(event_type)
+        .bind(state)
+        .execute(pool)
+        .await
+        .expect("delivery");
+        sqlx::query(
+            "INSERT INTO usage_events (id, workspace_id, meter, quantity, source_kind, \
+                 dedupe_key, created_at) \
+             VALUES ($1, $2, 'deliveries', 1, 'delivery', $3, now() - interval '40 days')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(world.organization)
+        .bind(format!("delivery:{connection}:{position}"))
+        .execute(pool)
+        .await
+        .expect("its ledger row");
+    }
+    let delivery_rows = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM usage_events WHERE meter = 'deliveries'")
+            .fetch_one(pool)
+            .await
+            .expect("delivery rows")
+    };
+
+    let removed = agent_workspace_server::retention::trim_usage_ledger(pool)
+        .await
+        .expect("the ledger is trimmed");
+    assert_eq!(
+        removed, 2,
+        "the old message row and the posted delivery's row go"
+    );
+    assert_eq!(
+        counted().await,
+        (1, 2),
+        "the recent row and the month's total stay"
+    );
+    assert_eq!(
+        delivery_rows().await,
+        1,
+        "the pending delivery is still known to be counted"
+    );
+    // Once it is posted, its row goes with the next trim.
+    sqlx::query("UPDATE deliveries SET state = 'delivered' WHERE state = 'pending'")
+        .execute(pool)
+        .await
+        .expect("posted");
+    let removed = agent_workspace_server::retention::trim_usage_ledger(pool)
+        .await
+        .expect("the ledger is trimmed");
+    assert_eq!(removed, 1);
+    assert_eq!(delivery_rows().await, 0);
 }

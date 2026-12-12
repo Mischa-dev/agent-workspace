@@ -171,6 +171,28 @@ impl<C: Consumer> Runner<C> {
         pool: &PgPool,
         lease: Option<(&Cluster, &Lease)>,
     ) -> Result<Round, AppError> {
+        // Skip a round with nothing to read without locking anything, as the
+        // sequencer does. The locks on the lease and the cursor give the
+        // transaction an ID and its commit a flush to disk; a consumer
+        // polls four times a second, so a server where nothing happened
+        // wrote to disk a dozen times a second.
+        let nothing_new = crate::db::scoped_one(pool, async |connection| {
+            sqlx::query_scalar::<_, Option<bool>>(
+                "SELECT cursor.position >= counter.next_position - 1 \
+                 FROM event_position_counter counter \
+                 LEFT JOIN event_consumers cursor ON cursor.name = $1",
+            )
+            .bind(self.consumer.name())
+            .fetch_optional(&mut *connection)
+            .await
+        })
+        .await?
+        .flatten();
+        // No cursor yet: the round below makes it.
+        if nothing_new == Some(true) {
+            self.batch_failures = 0;
+            return Ok(Round::default());
+        }
         let one_by_one = self.one_by_one_until.is_some();
         let mut transaction = crate::db::scoped_tx(pool).await?;
         if let Some((cluster, lease)) = lease {

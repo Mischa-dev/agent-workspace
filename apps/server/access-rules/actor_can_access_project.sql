@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION actor_can_access_project(viewer uuid, connection uuid, target uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT CASE
         WHEN connection IS NOT NULL THEN agent_connection_can_access(connection, target)
         ELSE EXISTS (
@@ -31,4 +33,5 @@ AS $function$
                                 AND app.state = 'active'))
         )
     END
-$function$;
+    );
+END$function$;

@@ -37,6 +37,23 @@ an open source licence.
   posting to an address with a kept secret in a header, instead of a signed
   webhook (`docs/public-api.md`, "Start calls"; a project's Agents
   settings). Two migrations, nothing to do by hand.
+- Database connections keep 500 prepared statements each (was 100; a
+  request runs more than that, so PostgreSQL planned the same queries again
+  on every request). **If you set
+  `AGENT_WORKSPACE_DATABASE_STATEMENT_CACHE=0`, remove it:** the server now
+  refuses to start with it, because the database driver then leaves every
+  statement it prepares on the connection and its PostgreSQL process grows
+  without end. Behind a transaction-mode pooler, turn on the pooler's own
+  prepared statements instead (PgBouncer 1.21 or later:
+  `max_prepared_statements`).
+- The usage ledger (one row per counted message and agent call) is trimmed
+  to 35 days by the daily retention job; the day and month totals stay.
+  Nothing to do by hand.
+- A pooled database connection is kept for a day (was 30 minutes).
+  PostgreSQL keeps a statement's plan with its connection, so a new
+  connection is slow until it has run each statement a few times, and on a
+  quiet server that was most of the time. Nothing to do by hand; count on
+  the server's connections staying open.
 - Post-quantum readiness
   ([cryptography.md](docs/operations/cryptography.md)): every outbound TLS
   connection (model providers, GitHub, email, push, webhooks, the database,

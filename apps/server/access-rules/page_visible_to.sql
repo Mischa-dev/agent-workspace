@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION page_visible_to(page_id uuid, viewer uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT subject_visible_to('page', page_id, viewer)
        AND COALESCE((
            SELECT page.memory_for_kind IS DISTINCT FROM 'conversation'
@@ -14,4 +16,5 @@ AS $function$
            FROM project_pages page
            WHERE page.id = page_id
        ), false)
-$function$;
+    );
+END$function$;

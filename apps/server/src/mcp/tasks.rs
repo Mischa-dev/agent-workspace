@@ -1174,13 +1174,7 @@ async fn list_tasks(
                item.title, status.name AS status, status.semantic_category AS status_group,
                item_type.name AS task_type, item.priority,
                assignee.display_name AS assignee,
-               CASE WHEN item.archived_at IS NOT NULL THEN 0::bigint
-                    ELSE 1 + (SELECT count(*) FROM task_rows peer
-                              WHERE peer.project_id = item.project_id
-                                AND peer.status_id = item.status_id
-                                AND peer.archived_at IS NULL
-                                AND (peer.board_rank, peer.id) < (item.board_rank, item.id))
-               END AS board_position,
+               0::bigint AS board_position,
                claimer.display_name AS claimed_by, project.name AS project,
                item.version, item.updated_at::text AS updated_at,
                item.archived_at IS NOT NULL AS archived,
@@ -1205,6 +1199,10 @@ async fn list_tasks(
     .bind(&ids)
     .fetch_all(&mut *transaction)
     .await?;
+    let positions = board_positions(&mut transaction, &ids).await?;
+    for task in &mut tasks {
+        task.board_position = positions.get(&task.id).copied().unwrap_or(0);
+    }
     field_tools::fill_summary_fields(&mut transaction, &mut tasks).await?;
     transaction.commit().await?;
     Ok(Ok(TaskListValue {
@@ -1212,6 +1210,57 @@ async fn list_tasks(
         total,
         next_cursor: page.next_cursor,
     }))
+}
+
+/// Where each of `ids` sits in its status column on the board, 1 at the
+/// top, by the task's ID as text; an archived task has no place and is left
+/// out.
+///
+/// Each column the tasks are in is numbered once. Counting the tasks ahead
+/// of each listed task, one query per row, read the column again for every
+/// row: a page of 50 finished tasks in a project with 47,000 of them took
+/// six seconds. The columns are found first and named in the second
+/// statement, so PostgreSQL can see how many tasks they hold (a column of
+/// open tasks is small, Done is not) and reads only those.
+async fn board_positions(
+    connection: &mut sqlx::PgConnection,
+    ids: &[Uuid],
+) -> Result<HashMap<String, i64>, AppError> {
+    let columns = sqlx::query_as::<_, (Uuid, Uuid)>(
+        r#"
+        SELECT DISTINCT project_id, status_id FROM task_rows
+        WHERE id = ANY($1) AND archived_at IS NULL
+        "#,
+    )
+    .bind(ids)
+    .fetch_all(&mut *connection)
+    .await?;
+    if columns.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let (projects, statuses): (Vec<Uuid>, Vec<Uuid>) = columns.into_iter().unzip();
+    let placed = sqlx::query_as::<_, (String, i64)>(
+        r#"
+        SELECT placed.id::text, placed.position
+        FROM (
+            SELECT peer.id,
+                   row_number() OVER (
+                       PARTITION BY peer.project_id, peer.status_id
+                       ORDER BY peer.board_rank, peer.id
+                   ) AS position
+            FROM task_rows peer
+            WHERE peer.project_id = ANY($2) AND peer.status_id = ANY($3)
+              AND peer.archived_at IS NULL
+        ) placed
+        WHERE placed.id = ANY($1)
+        "#,
+    )
+    .bind(ids)
+    .bind(&projects)
+    .bind(&statuses)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(placed.into_iter().collect())
 }
 
 /// One field clause.

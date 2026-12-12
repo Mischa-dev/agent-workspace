@@ -5,8 +5,11 @@
 
 CREATE OR REPLACE FUNCTION workspace_role_permissions(role uuid)
 RETURNS text[]
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT effective_permissions FROM workspace_roles
     WHERE id = role AND NOT (built_in AND key = 'owner')
-$function$;
+    );
+END$function$;
