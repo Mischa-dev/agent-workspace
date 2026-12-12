@@ -145,6 +145,7 @@ test.describe('phone preview', () => {
     await box.press('Tab')
     await page.keyboard.press('a')
     await expect(decision.getByText(`Answered: Approve: ${note}`)).toBeVisible()
+    await expect(decision.getByRole('status')).toBeFocused()
     await expect(approve).toHaveCount(0)
     await expect.poll(async () => (await op('request_get', { requestId })).request.answer).toMatchObject({ optionId: 'approve', text: note })
   })

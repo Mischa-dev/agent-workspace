@@ -6,29 +6,42 @@ import { Banner, Button, Decision } from '../ui'
 import { RequestCard, type RequestCardData } from './RequestCard'
 import { requestUnavailable } from './requestModel'
 
-/** A summary can name a request without saying who can answer it. Resolve
- * the selected one only, using the server's current audience and options. */
-export function RequestReview({
-  summary,
-  heading,
-  defer = false,
-  onAnswered,
-  variant,
-}: {
-  summary: Pick<RequestCardData, 'id' | 'title'>
+type ReviewProps = {
+  summary: Pick<RequestCardData, 'id' | 'title'> | RequestCardData
   heading?: ReactNode
   defer?: boolean
-  onAnswered: () => void
+  onAnswered: () => void | Promise<void>
   variant?: 'card' | 'inline'
-}) {
-  const client = useQueryClient()
+}
+
+/** A summary can name a request without saying who can answer it. Resolve
+ * the selected one only, using the server's current audience and options. */
+export function RequestReview({ defer = false, ...props }: ReviewProps) {
   // A new interrupt must not collapse a question someone is answering.
-  const [enabled, setOpened] = useState(!defer)
-  if (!defer && !enabled) setOpened(true)
+  const [opened, setOpened] = useState(!defer)
+  if (!defer && !opened) setOpened(true)
+  if (defer && !opened) {
+    return (
+      <Decision context={props.heading} title={props.summary.title}>
+        <div><Button onClick={() => setOpened(true)} size="sm">Show request</Button></div>
+      </Decision>
+    )
+  }
+  return <ResolvedRequest {...props} />
+}
+
+function ResolvedRequest({ summary, heading, onAnswered, variant }: ReviewProps) {
+  const client = useQueryClient()
+  const settled = 'status' in summary && summary.status !== 'open' ? summary : null
   const options = opQuery('request_get', { requestId: summary.id })
-  const query = useQuery({ ...options, enabled, refetchOnMount: 'always', retry: false })
+  // Mount the observer on disclosure. Even a warm cache must wait for
+  // permission fetched since the reader opened this request.
+  const query = useQuery({ ...options, enabled: !settled, refetchOnMount: 'always', retry: false })
   const data = query.data
-  if (enabled && query.isFetchedAfterMount && !query.isError && data && data.request.id === summary.id) {
+  if (settled) {
+    return <RequestCard canAnswer={false} heading={heading} key={summary.id} request={settled} variant={variant} />
+  }
+  if (query.isFetchedAfterMount && !query.isError && data && data.request.id === summary.id) {
     return (
       <RequestCard
         canAnswer={data.mayAnswer}
@@ -36,7 +49,7 @@ export function RequestReview({
         key={summary.id}
         onAnswered={(answer) => {
           client.setQueryData(options.queryKey, { request: answer, mayAnswer: false })
-          onAnswered()
+          return onAnswered()
         }}
         onRefresh={() => query.refetch()}
         request={data.request}
@@ -46,10 +59,8 @@ export function RequestReview({
   }
 
   return (
-    <Decision aria-busy={enabled && query.isFetching} context={heading} title={summary.title}>
-      {!enabled ? (
-        <div><Button onClick={() => setOpened(true)} size="sm">Show request</Button></div>
-      ) : query.isPaused ? (
+    <Decision aria-busy={query.isFetching} context={heading} title={summary.title}>
+      {query.isPaused ? (
         <Banner title="Reconnect to load this request." tone="offline" />
       ) : requestUnavailable(query.error) ? (
         <p className="aw-request__note">This request isn’t available.</p>

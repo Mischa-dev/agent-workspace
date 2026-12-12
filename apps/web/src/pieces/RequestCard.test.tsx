@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import { ApiError } from '../api/errors'
 import { opKey } from '../api/ops'
+import { toastError } from '../app/toastError'
 import { RequestCard, type RequestCardData } from './RequestCard'
 import { RequestReview } from './RequestReview'
 
@@ -14,6 +15,7 @@ vi.mock('../app/toastError', () => ({ toastError: vi.fn() }))
 afterEach(() => {
   cleanup()
   send.mockReset()
+  vi.mocked(toastError).mockReset()
 })
 
 const approval: RequestCardData = {
@@ -70,6 +72,39 @@ it('retries the same answer once per id and uses a fresh id for an edited note',
   expect(ids[1]).toBe(ids[0])
   expect(ids[2]).not.toBe(ids[1])
   expect(send.mock.calls[2][1]).toEqual({ requestId: question.id, optionId: 'approve', text: receipt.answer.text })
+})
+
+it('keeps a confirmed answer and focus when the surrounding view fails to refresh', async () => {
+  const error = new Error('Refresh failed')
+  send.mockResolvedValueOnce({ ...approval, status: 'answered', answer: { label: 'Approved' } })
+  render(<RequestCard canAnswer onAnswered={() => Promise.reject(error)} request={approval} />)
+  const button = screen.getByRole('button', { name: 'Approve' })
+  button.focus()
+  fireEvent.click(button)
+  const status = await screen.findByRole('status')
+  expect(status).toHaveTextContent('Answered: Approved')
+  expect(status).toHaveFocus()
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(toastError).toHaveBeenCalledExactlyOnceWith('Your answer was sent, but this view didn’t refresh', error)
+})
+
+it('rechecks a fresh cached request when the reader expands it', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  client.setQueryData(opKey('request_get', { requestId: approval.id }), { request: approval, mayAnswer: true })
+  send.mockResolvedValueOnce({ request: approval, mayAnswer: false })
+  render(
+    <QueryClientProvider client={client}>
+      <RequestReview defer onAnswered={vi.fn()} summary={approval} />
+    </QueryClientProvider>,
+  )
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Show request' }))
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+  await screen.findByText(approval.detail!)
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+  expect(send.mock.calls.map(([name]) => name)).toEqual(['request_get'])
+  client.clear()
 })
 
 it('waits for current permission, preserves a failed summary and never offers a read-only approval', async () => {

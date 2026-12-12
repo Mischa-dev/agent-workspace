@@ -16,7 +16,6 @@ import {
   plainPreview,
   showToast,
 } from '../ui'
-import { RequestCard } from '../pieces/RequestCard'
 import { RequestReview } from '../pieces/RequestReview'
 import { BatchLaunch } from './BatchLaunch'
 import { isExternalHref, snoozeMenu, type InboxNotification, type InboxView, type SnoozeTarget } from './api'
@@ -116,10 +115,8 @@ export function NotificationDetail({
           <span> · Snoozed until something new happens</span>
         ) : null}
       </p>
-      {item.request?.status === 'open' ? (
+      {item.request ? (
         <RequestReview key={item.request.id} onAnswered={onAnswered} summary={item.request} variant="inline" />
-      ) : item.request ? (
-        <RequestCard canAnswer={false} key={item.request.id} request={item.request} variant="inline" />
       ) : preview && preview !== item.title ? (
         <blockquote className="aw-inbox__quote">{preview}</blockquote>
       ) : null}
