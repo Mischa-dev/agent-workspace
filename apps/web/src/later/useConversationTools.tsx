@@ -43,12 +43,15 @@ const previewOwner = ownerOf(partClaims, 'talk.task_preview')
 export function useConversationTools({
   canPost,
   conversationId,
+  directThread = false,
   kind,
   latestMessageId,
   projectId,
 }: {
   canPost: boolean
   conversationId: string
+  /** A DM or group thread uses the workspace layout and has no space commands. */
+  directThread?: boolean
   kind: ConversationKind
   /** /later with nothing after it saves this one. */
   latestMessageId?: string | null
@@ -57,7 +60,7 @@ export function useConversationTools({
   const queryClient = useQueryClient()
   const workspaceId = useWorkspaceId()
   const navigate = useNavigate()
-  const inProject = kind === 'channel' || kind === 'thread'
+  const inProject = kind === 'channel' || (kind === 'thread' && !directThread)
   // A project's layout can leave out slash commands, scheduling and agents in @ suggestions.
   const projectExperience = useProjectExperience(inProject ? projectId : null)
   // AWD-75: in DMs and groups, the workspace's modules decide.
@@ -238,7 +241,8 @@ export function useConversationTools({
   return {
     composer,
     banner,
-    taskJumpLabel: previewOwner && experience.moduleOn(previewOwner) && experience.shows('talk.task_preview')
+    experience,
+    taskJumpLabel: experience.modules !== 'loading' && previewOwner && experience.moduleOn(previewOwner) && experience.shows('talk.task_preview')
       ? `Jump to latest linked ${experience.word('task')}`
       : undefined,
     levelMenu,

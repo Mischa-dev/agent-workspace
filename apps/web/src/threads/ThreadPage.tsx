@@ -429,6 +429,7 @@ export function ThreadPage() {
         label={`Messages in ${threadName}`}
         olderKey={older.olderCount}
         onLoadOlder={() => void older.loadOlder()}
+        referenceLayout={tools.experience}
         revision={`${verifiedTimeline?.highestSequence ?? 0}:${sender.pending.length}:${streaming.map(([, text]) => text).join('').length}:${pendingApproval?.id ?? ''}:${runForCard?.state ?? ''}`}
         stickKey={sender.sent}
         taskJumpLabel={tools.taskJumpLabel}

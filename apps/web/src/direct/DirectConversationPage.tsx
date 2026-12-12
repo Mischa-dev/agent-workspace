@@ -390,6 +390,7 @@ export function DirectConversationPage() {
         label={`Messages with ${title}`}
         olderKey={older.olderCount}
         onLoadOlder={() => void older.loadOlder()}
+        referenceLayout={tools.experience}
         revision={`${page?.highestSequence ?? 0}:${sender.pending.length}:${page?.replyRequests.map((request) => request.status).join(',') ?? ''}`}
         stickKey={sender.sent}
         taskJumpLabel={tools.taskJumpLabel}

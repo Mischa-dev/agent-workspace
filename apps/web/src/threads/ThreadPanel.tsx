@@ -26,7 +26,6 @@ import type { ConversationActor, ConversationTimelineEntry, ConversationWorkItem
 import { useFirstUnread } from '../conversations/useFirstUnread'
 import { useLiveOlderEntries } from '../conversations/useLiveOlderEntries'
 import { useMessageSender } from '../conversations/useMessageSender'
-import { useProjectExperience } from '../experience/layout'
 import { useConversationTools } from '../later/useConversationTools'
 import { useStream } from '../realtime/realtimeContext'
 import { Banner, ErrorState, Icon, IconButton, MessageSkeleton } from '../ui'
@@ -78,7 +77,6 @@ export function ThreadPanel({
   const location = useLocation()
   const closeButton = useRef<HTMLButtonElement>(null)
   const thread = useThread(projectId, threadId, false)
-  const typingShown = useProjectExperience(projectId).shows('talk.typing')
   const refreshThreads = useRefreshThreads()
   const stream = useStream(threadId)
   const page = thread.timeline.data
@@ -162,10 +160,12 @@ export function ThreadPanel({
   const tools = useConversationTools({
     canPost,
     conversationId: threadId,
+    directThread: members !== undefined,
     kind: 'thread',
     latestMessageId: [...entries].reverse().find((entry) => entry.message)?.message?.id,
     projectId,
   })
+  const typingShown = tools.experience.shows('talk.typing')
   const runActions = useThreadRunActions({ entries, includeArchived: false, projectId, threadId, timeline })
   const activeRun = timeline?.activeRun ?? null
   const latestTerminalRun = timeline?.latestTerminalRun ?? null
@@ -242,6 +242,7 @@ export function ThreadPanel({
         label="Thread messages"
         olderKey={older.olderCount}
         onLoadOlder={() => void older.loadOlder()}
+        referenceLayout={tools.experience}
         revision={`${timeline?.highestSequence ?? 0}:${sender.pending.length}:${streaming.map(([, text]) => text).join('').length}:${pendingApproval?.id ?? ''}`}
         stickKey={sender.sent}
         taskJumpLabel={tools.taskJumpLabel}

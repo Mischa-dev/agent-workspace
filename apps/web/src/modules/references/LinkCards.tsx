@@ -1,10 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
-
 import type { Piece, ThingDecl } from '../contract'
 import { DECLARED_EMBEDS, DECLARED_THINGS } from '../../pieces/declared'
 import { PieceView } from '../../pieces/Pieces'
 import type { ThingAddress } from './thingLinks'
-import { thingQuery } from './thingQuery'
+import { useReferencedThing } from './thingQuery'
 import './references.css'
 
 /** The kind's own card, as its module's manifest declares it; else its status and owner. */
@@ -18,8 +16,7 @@ function cardFor(kind: string): { decl: ThingDecl; piece: Piece } | null {
 }
 
 function LinkCard({ address }: { address: ThingAddress }) {
-  const query = useQuery(thingQuery(address.kind, address.id))
-  const thing = query.data?.thing
+  const thing = useReferencedThing(address.kind, address.id)
   const card = cardFor(address.kind)
   // Only what the reader can see now: a thing they can't read draws nothing.
   if (!thing || !card) return null

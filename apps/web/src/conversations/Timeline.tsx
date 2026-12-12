@@ -20,6 +20,7 @@ import { jumpToTask, taskTarget, type TaskTarget } from './inspectTask'
 import { useTyping } from '../realtime/realtimeContext'
 import { MessageContent } from './MessageContent'
 import { parseMessageContent } from './messageContentModel'
+import { ReferenceModules, type ReferenceLayout } from '../modules/references/referenceModules'
 import { thingsLinkedIn } from '../modules/references/thingLinks'
 import { dayKey, dayLabel, eventLabel, formatFullDate, formatTime } from './timeFormat'
 import { formatDateTime } from '../ui/time'
@@ -134,6 +135,7 @@ export function ConversationTimeline({
   olderKey = 0,
   onLoadOlder,
   place,
+  referenceLayout,
   revision,
   stickKey,
   taskJumpLabel,
@@ -152,6 +154,8 @@ export function ConversationTimeline({
   onLoadOlder?: () => void
   /** A channel may temporarily replace its log with a page. */
   place?: RefObject<TimelinePlace | null>
+  /** One resolved layout for every link in the conversation. */
+  referenceLayout?: ReferenceLayout
   /** Changes when content is added at the bottom, for example the highest sequence plus pending sends. */
   revision: string | number
   /** Changes when you send: the list goes back to the newest message. */
@@ -387,7 +391,7 @@ export function ConversationTimeline({
         ref={scroller}
         role="log"
       >
-        {children}
+        <ReferenceModules.Provider value={referenceLayout}>{children}</ReferenceModules.Provider>
       </div>
       {inspection ? (
         <Dialog detail onClose={closeTask} open returnFocus={{ current: inspection.link }} title="Linked task">

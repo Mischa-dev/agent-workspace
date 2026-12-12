@@ -1,9 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { Icon } from '../../ui'
 import type { ThingLinkProps } from './ThingLink'
-import { thingIcon, thingQuery } from './thingQuery'
+import { thingIcon, useReferencedThing } from './thingQuery'
 import './references.css'
 
 /**
@@ -12,8 +11,7 @@ import './references.css'
  * can't see it, it stays the plain link that was written.
  */
 export default function ThingChip({ address, bare, children, previewed }: ThingLinkProps) {
-  const query = useQuery(thingQuery(address.kind, address.id))
-  const thing = query.data?.thing
+  const thing = useReferencedThing(address.kind, address.id)
   if (!thing) return <Link to={address.path}>{children}</Link>
   if (previewed) return <Link title={thing.title} to={address.path}>{thing.key || thing.title}</Link>
   return (

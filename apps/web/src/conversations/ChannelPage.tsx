@@ -484,6 +484,7 @@ export function ChannelPage() {
         olderKey={older.olderCount}
         onLoadOlder={() => void loadOlder()}
         place={readingPlace}
+        referenceLayout={tools.experience}
         revision={`${page?.highestSequence ?? 0}:${sender.pending.length}`}
         stickKey={sender.sent}
         taskJumpLabel={tools.taskJumpLabel}

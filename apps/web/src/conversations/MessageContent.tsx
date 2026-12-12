@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
+import { useReferenceShown } from '../modules/references/referenceModules'
 import { thingLink, type ThingAddress } from '../modules/references/thingLinks'
 import { Markdown } from '../ui/markdown/Markdown'
 import { parseMessageContent } from './messageContentModel'
@@ -64,6 +65,7 @@ const PLACEHOLDER = /\uE000(\d+)\uE001/g
  * people, agents and tasks as chips where they were picked.
  */
 export function MessageContent({ actors, content, fallbackPlainText, previews, workItems = [], viewerId }: MessageContentProps) {
+  const taskLinks = useReferenceShown('task')
   const parsed = parseMessageContent(content)
   // Text nodes can't hold the private-use placeholders themselves: the
   // server refuses control characters but not these, so drop any typed in.
@@ -91,6 +93,7 @@ export function MessageContent({ actors, content, fallbackPlainText, previews, w
           </span>
         )
       }
+      if (!taskLinks) return <span key={`chip-${index}`}>{item.key}{item.title ? ` · ${item.title}` : ''}</span>
       return (
         <Link
           aria-label={item.title ? `${item.key}: ${item.title}` : item.key}

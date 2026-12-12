@@ -1,7 +1,10 @@
+import { useQuery } from '@tanstack/react-query'
+
 import { requestJson } from '../../api/client'
 import { isApiError } from '../../api/errors'
 import { queryKeys } from '../../api/queryKeys'
 import type { Thing, ThingLink } from '../contract'
+import { useReferenceShown } from './referenceModules'
 
 /**
  * One thing and its links, as `GET /api/v1/things/{kind}/{id}` answers. The
@@ -13,6 +16,14 @@ export function thingQuery(kind: string, id: string) {
     queryFn: () => requestJson<{ thing: Thing; links: ThingLink[] }>(`/api/v1/things/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`),
     retry: (count: number, error: unknown) => !(isApiError(error) && error.status < 500) && count < 2,
   }
+}
+
+/** A switch can change while a message is visible. Disabled queries can
+ * still return cached data, so check before drawing the preview too. */
+export function useReferencedThing(kind: string, id: string) {
+  const enabled = useReferenceShown(kind)
+  const query = useQuery({ ...thingQuery(kind, id), enabled })
+  return enabled ? query.data?.thing : undefined
 }
 
 const ICONS = {
