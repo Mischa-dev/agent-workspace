@@ -3118,13 +3118,15 @@ impl Context {
         if work_item_id.is_none()
             && let Some(run_id) = subject.agent_run_id
         {
-            let run_task = sqlx::query_scalar::<_, Uuid>(
+            // A launch from a thread has no task.
+            let run_task = sqlx::query_scalar::<_, Option<Uuid>>(
                 "SELECT work_item_id FROM launches WHERE run_id = $1 AND project_id = $2 LIMIT 1",
             )
             .bind(run_id)
             .bind(rule.project_id)
             .fetch_optional(crate::db::scoped(&state.pool))
-            .await?;
+            .await?
+            .flatten();
             // A run's task only while the maker may see tasks here; without
             // it the run still fires the rule, without the task.
             if let Some(id) = run_task {

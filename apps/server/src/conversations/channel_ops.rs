@@ -110,6 +110,7 @@ async fn channel_view(call: &mut OpCall<'_>, channel_id: Uuid) -> Result<Channel
     let tx = call.tx().await?;
     let row = sqlx::query_as::<_, ChannelRow>(
         r#"
+        -- not null: project_id: a channel is always in a space (conversations_direct_have_no_space)
         SELECT channel.id, channel.project_id, channel.name, channel.topic, channel.description,
                channel.visibility = 'members' AS private, channel.auto_join,
                channel.default_register = 'note' AS working_notes,
@@ -163,6 +164,7 @@ async fn announce_change(call: &mut OpCall<'_>, channel_id: Uuid) -> Result<(), 
     let tx = call.tx().await?;
     let (project_id, version) = sqlx::query_as::<_, (Uuid, i64)>(
         r#"
+        -- not null: project_id: a channel is always in a space (conversations_direct_have_no_space)
         -- visibility: the channel was locked through conversation_visible_to just before.
         UPDATE conversations SET version = version + 1, updated_at = now()
         WHERE id = $1

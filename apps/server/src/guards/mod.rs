@@ -386,7 +386,8 @@ async fn conversation_of(
         // A conversation's memory page (A2.16) is that conversation's: a
         // change to it goes only to reviewers who can read it.
         "page" => sqlx::query_scalar::<_, Uuid>(
-            "SELECT memory_for_id FROM project_pages \
+            "-- not null: memory_for_id: a memory page names what it is for (project_pages_memory_for_whole)\n \
+             SELECT memory_for_id FROM project_pages \
              WHERE id = $1 AND memory_for_kind = 'conversation'",
         )
         .bind(target_id)

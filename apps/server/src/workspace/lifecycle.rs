@@ -598,7 +598,8 @@ pub async fn request_deletion(
         Lifecycle::Active => {}
         Lifecycle::Deleting => {
             return sqlx::query_scalar::<_, DateTime<Utc>>(
-                "SELECT delete_after FROM organizations WHERE id = $1",
+                "-- not null: delete_after: a workspace being deleted has its date\n \
+                SELECT delete_after FROM organizations WHERE id = $1",
             )
             .bind(workspace)
             .fetch_one(&mut *connection)

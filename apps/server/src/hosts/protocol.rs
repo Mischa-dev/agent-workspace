@@ -74,7 +74,8 @@ pub async fn authenticate(pool: &PgPool, token: &str) -> Result<HostRow, HostErr
         return Err(HostError::Unauthorized);
     };
     let row = sqlx::query_as::<_, (Vec<u8>, Uuid)>(
-        "SELECT interim_token_digest, id FROM hosts WHERE interim_token_prefix = $1",
+        "-- not null: interim_token_digest: a host with a token prefix has its digest (hosts_check1)\n \
+        SELECT interim_token_digest, id FROM hosts WHERE interim_token_prefix = $1",
     )
     .bind(prefix)
     .fetch_optional(crate::db::scoped(pool))

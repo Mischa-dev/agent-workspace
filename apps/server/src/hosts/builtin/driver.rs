@@ -216,6 +216,7 @@ impl StartHost for BuiltinCommands<'_> {
     async fn claimed_detail(&self, run_id: Uuid) -> Result<Option<RunDetail>, AppError> {
         let row = sqlx::query_as::<_, DetailRow>(
             r#"
+            -- not null: claim_id: only a run that holds a scheduler claim is read
             SELECT run.id AS run_id, run.project_id, run.conversation_id,
                    run.repository_id, run.execution_profile_id, account.adapter_kind,
                    run.prompt, run.predecessor_run_id, run.scheduler_claim_id AS claim_id

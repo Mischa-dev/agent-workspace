@@ -110,6 +110,7 @@ async fn prepare_m3_repository_upgrade_here(
     for (repository_id, legacy, canonical) in &upgrades {
         sqlx::query(
             r#"
+            -- outside the schema: runs before the migrations, on an older release's schema
             INSERT INTO m3_repository_path_upgrades (
                 repository_id, legacy_path, canonical_path
             )
@@ -198,7 +199,8 @@ async fn prepare_m3_upgrade_here(
     .await?;
 
     let profiles = sqlx::query_as::<_, LegacyProfilePath>(
-        "SELECT id, project_id, name, codex_home_path FROM execution_profiles",
+        "-- outside the schema: runs before the migrations, on an older release's schema\n \
+        SELECT id, project_id, name, codex_home_path FROM execution_profiles",
     )
     .fetch_all(&mut *transaction)
     .await?;
@@ -220,11 +222,14 @@ async fn prepare_m3_upgrade_here(
                 "legacy Execution Profile paths require operator repair",
             ));
         }
-        sqlx::query("UPDATE execution_profiles SET codex_home_path = $2 WHERE id = $1")
-            .bind(profile.id)
-            .bind(runtime_path_text(&desired_profile)?)
-            .execute(&mut *transaction)
-            .await?;
+        sqlx::query(
+            "-- outside the schema: runs before the migrations, on an older release's tables
+             UPDATE execution_profiles SET codex_home_path = $2 WHERE id = $1",
+        )
+        .bind(profile.id)
+        .bind(runtime_path_text(&desired_profile)?)
+        .execute(&mut *transaction)
+        .await?;
         profile_paths_repaired += 1;
     }
 
