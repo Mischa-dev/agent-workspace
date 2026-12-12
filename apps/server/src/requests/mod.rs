@@ -1494,21 +1494,28 @@ async fn expire_due_here(state: &crate::AppState) -> Result<usize, AppError> {
                     .and_then(|option| option.get("id").cloned())
             })
             .flatten();
-        let done = match deny {
-            Some(option_id) => {
-                settle(
-                    &mut transaction,
-                    state,
-                    row.id,
-                    "answered",
-                    Some(&serde_json::json!({"optionId": option_id, "expired": true})),
-                    None,
-                )
-                .await?
-            }
-            None => settle(&mut transaction, state, row.id, "expired", None, None).await?,
-        };
-        settled += usize::from(done.is_some());
+        let done =
+            crate::jobs::row_apart(
+                &mut transaction,
+                EXPIRE_KIND,
+                row.id,
+                async |apart| match deny {
+                    Some(option_id) => {
+                        settle(
+                            apart,
+                            state,
+                            row.id,
+                            "answered",
+                            Some(&serde_json::json!({"optionId": option_id, "expired": true})),
+                            None,
+                        )
+                        .await
+                    }
+                    None => settle(apart, state, row.id, "expired", None, None).await,
+                },
+            )
+            .await?;
+        settled += usize::from(done.flatten().is_some());
     }
     transaction.commit().await?;
     Ok(settled)

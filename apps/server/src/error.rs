@@ -163,6 +163,13 @@ impl AppError {
         }
     }
 
+    /// Whether the database couldn't be reached at all, as opposed to it
+    /// refusing one statement: nothing else will work either until it is
+    /// back.
+    pub fn database_unreachable(&self) -> bool {
+        matches!(self, Self::Database(error) if database_unreachable(error))
+    }
+
     pub fn log_category(&self) -> &'static str {
         match self {
             Self::Database(error) => database_category(error),
