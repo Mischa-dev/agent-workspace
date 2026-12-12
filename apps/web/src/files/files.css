@@ -108,11 +108,16 @@
 }
 
 .aw-file__name {
+  display: flex;
   overflow: hidden;
   font: var(--t-ui);
   font-weight: var(--weight-semibold);
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.aw-file__name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .aw-file__main:is(:hover, :focus-visible) .aw-file__name {
@@ -392,12 +397,9 @@
   min-width: 0;
 }
 
-.aw-upload__name {
-  overflow: hidden;
+.aw-upload .aw-file__name {
   font: var(--t-small);
   font-weight: var(--weight-semibold);
-  text-overflow: ellipsis;
-  white-space: nowrap;
   color: var(--content-fg);
 }
 
@@ -445,6 +447,51 @@
 .aw-composer .aw-uploads {
   max-height: min(140px, calc(var(--app-height, 100dvh) * 0.18));
   overflow-y: auto;
+}
+
+/* Above a keyboard, make room for two complete remove targets. More
+   files scroll sideways so they never push the editor above the header. */
+@media (max-width: 860px), (max-height: 540px) {
+  .aw-composer .aw-uploads {
+    flex-wrap: nowrap;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    max-height: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+
+  .aw-composer .aw-upload {
+    flex: 1 0 calc(50% - var(--space-half));
+    gap: var(--space-1);
+    padding-block: 0;
+  }
+
+  .aw-composer .aw-upload__text {
+    flex: 1;
+  }
+
+  .aw-composer .aw-upload__icon,
+  .aw-composer .aw-upload__thumb {
+    width: var(--size-avatar-sm);
+    height: var(--size-avatar-sm);
+  }
+
+  .aw-composer .aw-upload__remove:focus-visible {
+    outline-offset: calc(-1 * var(--focus-width));
+  }
+}
+
+@media (max-width: 360px) {
+  .aw-composer .aw-upload {
+    gap: var(--space-half);
+  }
+
+  .aw-composer .aw-file__name {
+    font: var(--t-caption);
+    font-weight: var(--weight-semibold);
+  }
 }
 
 .aw-composer.is-dropping,

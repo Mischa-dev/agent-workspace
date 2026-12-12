@@ -506,19 +506,15 @@ export function ChannelPage() {
                 </Button>
               ) : undefined
             }
-            title={
-              <>
-                This is the very beginning of <span className="aw-intro__name">#{name}</span>
-              </>
-            }
+            title={name}
           >
             {archived
               ? null
               : page?.conversation.workingNotes
-                ? 'This is a working channel: what’s said here is kept for anyone in it to read, but it doesn’t mark the channel unread or notify anyone it doesn’t mention.'
+                ? 'This channel keeps working notes. Only @mentions mark it unread or send notifications.'
                 : isPrivate
-                ? 'This channel is private: only its members can find it and read it. Mention someone with @ to ask them directly.'
-                : `Everyone in ${project.data.name} can read and post here. Mention someone with @ to ask them directly.`}
+                ? 'Only members can find and read this private channel.'
+                : `Everyone in ${project.data.name} can read and post here.`}
           </ConversationIntro>
         ) : null}
         <TimelineEntries

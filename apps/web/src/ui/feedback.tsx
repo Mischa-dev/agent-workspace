@@ -170,7 +170,7 @@ export function ConversationIntro({
     <section className="aw-intro">
       {mark ?? (
         <span className="aw-intro__tile">
-          <Icon name={icon} size={28} />
+          <Icon name={icon} size={20} />
         </span>
       )}
       <h2 className="aw-intro__title">{title}</h2>

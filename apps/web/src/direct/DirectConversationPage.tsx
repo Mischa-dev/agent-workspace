@@ -361,7 +361,7 @@ export function DirectConversationPage() {
     // An agent's DM needs no introduction: the header already names it, and
     // the line under each message says when it picks a reply up.
     <ConversationIntro
-      mark={<Avatar kind={otherKind} name={other.displayName} seed={other.id} size={64} />}
+      mark={<Avatar kind={otherKind} name={other.displayName} seed={other.id} size={36} />}
       title={
         <>
           {other.displayName}
@@ -369,7 +369,7 @@ export function DirectConversationPage() {
         </>
       }
     >
-      {`This is the beginning of your conversation with ${other.displayName}. Only the two of you can see it.`}
+      Only the two of you can see this conversation.
     </ConversationIntro>
   ) : null
 

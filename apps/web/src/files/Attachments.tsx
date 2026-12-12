@@ -16,6 +16,7 @@ import {
   type LinkPreview,
 } from './api'
 import './files.css'
+import { FileName } from './FileName'
 import { Download, FileGlyph, FileText, ImageGlyph } from './icons'
 import '../styles/pages.css'
 
@@ -84,7 +85,7 @@ export function Attachments({ files, onRemove }: { files: FileAttachment[]; onRe
               <Icon name={fileIcon(file)} size={20} />
             </span>
             <span className="aw-file__text">
-              <span className="aw-file__name">{file.name}</span>
+              <FileName name={file.name} />
               <span className="aw-file__meta">{formatBytes(file.size)}</span>
             </span>
             <Icon name={Download} />

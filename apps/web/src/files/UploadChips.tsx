@@ -1,5 +1,6 @@
 import { Icon, IconButton } from '../ui'
 import { fileThumbnailUrl, formatBytes, isInlineImage } from './api'
+import { FileName } from './FileName'
 import type { PendingUpload } from './useUploads'
 import './files.css'
 import { FileGlyph } from './icons'
@@ -22,7 +23,7 @@ export function UploadChips({ items, onRemove }: { items: PendingUpload[]; onRem
               </span>
             )}
             <span className="aw-upload__text">
-              <span className="aw-upload__name">{item.name}</span>
+              <FileName name={item.name} />
               <span className="aw-upload__meta" role={item.error ? 'alert' : undefined}>
                 {item.error ?? (item.file ? formatBytes(item.size) : `Uploading ${Math.round(item.progress * 100)}%`)}
               </span>

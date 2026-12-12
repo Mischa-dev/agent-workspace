@@ -94,7 +94,8 @@ test.describe('on a phone', () => {
       { name: 'phone.png', mimeType: 'image/png', buffer: PNG },
       { name: 'a-report-with-a-long-name-from-the-phone.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n') },
     ])
-    await expect(page.getByRole('list', { name: 'Attached files' }).locator('.aw-upload.is-done')).toHaveCount(2)
+    const chips = page.getByRole('list', { name: 'Attached files' })
+    await expect(chips.locator('.aw-upload.is-done')).toHaveCount(2)
     await box.fill('From my phone')
     await page.screenshot({ path: path.join(screenshotDir, 'files-composer-phone.png') })
     const send = page.getByRole('button', { name: 'Send message', exact: true })
@@ -103,6 +104,11 @@ test.describe('on a phone', () => {
     await expect(page.locator('html')).toHaveAttribute('data-keyboard', 'open')
     await expect(box).toBeInViewport({ ratio: 1 })
     await expect(send).toBeInViewport({ ratio: 1 })
+    for (const name of ['phone.png', 'a-report-with-a-long-name-from-the-phone.pdf']) {
+      const remove = chips.getByRole('button', { name: `Remove ${name}` })
+      await expect(remove).toBeInViewport({ ratio: 1 })
+      expect((await remove.boundingBox())?.width).toBeGreaterThanOrEqual(44)
+    }
     await look(page, 'attached-typing')
     // On a touch screen Enter makes a new line; the button sends.
     await send.tap()

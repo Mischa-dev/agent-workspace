@@ -339,7 +339,7 @@ export function MessagesPage() {
                   </ButtonLink>
                 ) : undefined
               }
-              mark={<Avatar kind={onlyKind} name={only.displayName} seed={only.id} size={64} />}
+              mark={<Avatar kind={onlyKind} name={only.displayName} seed={only.id} size={36} />}
               title={
                 <>
                   {only.displayName}
@@ -361,7 +361,7 @@ export function MessagesPage() {
             recentList
           ) : (
             <ConversationIntro icon="compose" title="New message">
-              Choose who it’s to above: {agentsOn ? 'one person or agent' : 'one person'} for a direct message, or several for a group.
+              Choose {agentsOn ? 'one person or agent' : 'one person'} for a direct message, or several for a group.
             </ConversationIntro>
           )
         ) : null}
