@@ -1741,19 +1741,28 @@ async fn insert_audit(
     Ok(())
 }
 
+/// A name that is already taken is something the person can fix, so it is
+/// said in words. (As a plain conflict it read "That conflicts with a
+/// change made elsewhere. Refresh and try again.", which sent people
+/// reloading a form that would never work.)
 pub(crate) fn map_database_error(error: sqlx::Error) -> AppError {
-    if matches!(
-        &error,
-        sqlx::Error::Database(database)
-            if matches!(
-                database.constraint(),
-                Some("project_memberships_active_handle_unique") | Some("organization_actor_profiles_organization_id_handle_key")
-                    | Some("external_agent_connections_project_id_connection_name_key")
-            )
-    ) {
-        AppError::Conflict("external_agent", "name or handle already exists")
-    } else {
-        AppError::Database(error)
+    let constraint = match &error {
+        sqlx::Error::Database(database) => database.constraint(),
+        _ => None,
+    };
+    match constraint {
+        Some("external_agent_connections_project_id_connection_name_key") => AppError::Refused {
+            field: "connectionName",
+            message: "This project already has a connection with that name. Give this one another connection name.",
+        },
+        Some(
+            "project_memberships_active_handle_unique"
+            | "organization_actor_profiles_organization_id_handle_key",
+        ) => AppError::Refused {
+            field: "handle",
+            message: "That handle is taken here. Pick another.",
+        },
+        _ => AppError::Database(error),
     }
 }
 
