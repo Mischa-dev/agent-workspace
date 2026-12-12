@@ -57,7 +57,9 @@ export function CommandMenu({
   const active = ordered[Math.min(activeIndex, ordered.length - 1)]
 
   useEffect(() => {
-    restore.current = document.activeElement as HTMLElement | null
+    // Strict Mode can repeat setup while the input still has focus. Keep
+    // the opener from the first setup for the lifetime of this menu.
+    restore.current ??= document.activeElement as HTMLElement | null
     inputRef.current?.focus()
     const root = document.querySelector<HTMLElement>('#root')
     const rootWasInert = root?.hasAttribute('inert') ?? false
@@ -85,7 +87,7 @@ export function CommandMenu({
 
   const run = (item: CommandItem | undefined) => {
     if (!item) return
-    // Let the menu give focus back before the command moves it somewhere new.
+    // A selected command chooses the next focus target.
     restore.current = null
     onClose()
     item.onSelect()

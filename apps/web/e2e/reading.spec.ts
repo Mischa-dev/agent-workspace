@@ -30,7 +30,7 @@ test('reach a page with the keyboard from its list and from search, then return 
   const { projectId, op, tag } = await freshSpace(page, 'Reading')
   const term = `Handoff${tag}`
   const title = `${term} for the import team`
-  await op('page_create', { projectId, title, body: 'Compare totals in the two exports before changing the schedule.' })
+  const created = await op('page_create', { projectId, title, body: 'Compare totals in the two exports before changing the schedule.' })
   await page.goto(spaceHref(projectId, '/pages', 'smoke-org'))
   const list = page.getByRole('list', { name: 'Pages', exact: true })
   const documentLink = list.getByRole('link', { name: title })
@@ -64,7 +64,11 @@ test('reach a page with the keyboard from its list and from search, then return 
   const search = page.locator('#search-query')
   await search.fill(term)
   await search.press('Enter')
-  const result = page.getByRole('list', { name: 'Results' }).getByRole('link', { name: title })
+  // Its Pages collection record can match the same words. The one result
+  // should take us to the page itself, regardless of how the two ranked.
+  const result = page.getByRole('list', { name: 'Results' }).getByRole('link', { name: title, exact: true })
+  await expect(result).toHaveCount(1)
+  await expect(result).toHaveAttribute('href', new RegExp(`/pages/${created.id}$`))
   await expect(result).toBeVisible()
   await search.press('ArrowDown')
   await expect(result).toBeFocused()

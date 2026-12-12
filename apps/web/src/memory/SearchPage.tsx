@@ -80,6 +80,14 @@ function titleAndStatus(hit: SearchHit): { title: string; status: string | null 
   return { title: hit.title, status: null }
 }
 
+/** A page is also a record in its space's Pages collection, with the same
+ * ID. Prefer the page when both matched. Record-only searches keep the row. */
+function visibleResults({ hits }: { hits: SearchHit[] }) {
+  const identity = (hit: SearchHit) => `${hit.workspaceId}:${hit.projectId}:${hit.id}`
+  const pages = new Set(hits.filter((hit) => hit.kind === 'page').map(identity))
+  return hits.filter((hit) => hit.kind !== 'record' || !pages.has(identity(hit)))
+}
+
 /** Keep each shortcut next to the module that supplies it. */
 const QUICK_FILTERS = [
   { token: 'from:me', label: 'From you' },
@@ -151,6 +159,7 @@ export function SearchPage() {
       if (workspaceId) search.set('workspaceId', workspaceId)
       return requestJson<{ hits: SearchHit[] }>(`/api/v1/search?${search}`, { signal })
     },
+    select: visibleResults,
     // A filter typed wrong is shown on its chip, not sent.
     enabled: query.trim().length > 0 && parseSearchQuery(query).errors.length === 0,
     retry: (count, error) => !(isApiError(error) && error.status < 500) && count < 2,
@@ -173,7 +182,7 @@ export function SearchPage() {
       return true
     },
   })
-  const hits = results.data?.hits ?? []
+  const hits = results.data ?? []
   const oneProject = Boolean(projectId) || hits.every((hit) => hit.projectId === hits[0]?.projectId)
   useShellPage({ mainClassName: 'aw-main--page', project: scope })
   const mobile = useMobileWidth()
@@ -327,7 +336,7 @@ export function SearchPage() {
               {describeLoadError(results.error)}
             </Banner>
           ) : null}
-          {results.data && results.data.hits.length === 0 ? (
+          {results.data && hits.length === 0 ? (
             <EmptyState
               action={
                 projectId ? (
@@ -343,7 +352,7 @@ export function SearchPage() {
             </EmptyState>
           ) : null}
           {/* An answer needs words to answer, not only filters. */}
-          {answers.shows('search.answers') && parseSearchQuery(query).text.trim() && results.data && results.data.hits.length > 0 ? <SearchAnswer key={`${workspaceId ?? ''}:${projectId}:${query}`} projectId={projectId} query={query} /> : null}
+          {answers.shows('search.answers') && parseSearchQuery(query).text.trim() && hits.length > 0 ? <SearchAnswer key={`${workspaceId ?? ''}:${projectId}:${query}`} projectId={projectId} query={query} /> : null}
           {hits.length > 0 ? (
             <RowList flat label="Results">
               {hits.map((hit) => {

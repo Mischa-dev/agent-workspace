@@ -1,11 +1,35 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
+import { StrictMode, useState } from 'react'
 import { afterEach, expect, it } from 'vitest'
 
+import { CommandMenu } from './commandMenu'
 import { Dialog } from './overlays'
 import { Popover } from './Popover'
 
 afterEach(cleanup)
+
+function Search() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <input aria-label="Search" onKeyDown={(event) => {
+        if (event.ctrlKey && event.key === 'k') setOpen(true)
+      }} />
+      {open ? <CommandMenu items={[]} label="Commands" onClose={() => setOpen(false)} /> : null}
+    </>
+  )
+}
+
+it('restores the original search field when Strict Mode replays the menu effects', () => {
+  render(<StrictMode><Search /></StrictMode>)
+  const search = screen.getByRole('textbox', { name: 'Search' })
+  search.focus()
+  fireEvent.keyDown(search, { key: 'k', ctrlKey: true })
+  const menu = screen.getByRole('combobox', { name: 'Commands' })
+  expect(menu).toHaveFocus()
+  fireEvent.keyDown(menu, { key: 'Escape' })
+  expect(search).toHaveFocus()
+})
 
 function Review() {
   const [inspecting, setInspecting] = useState(false)
