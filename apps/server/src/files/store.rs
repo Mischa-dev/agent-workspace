@@ -537,7 +537,8 @@ impl LocalDisk {
         // One request at a time holds the claim on the key's arriving
         // bytes, and writes them under a name of its own. The claim and
         // the bytes go when this request ends, however it ends.
-        let (mut file, arriving) = claim_arriving(&path).await?;
+        let (file, arriving) = claim_arriving(&path)?;
+        let mut file = tokio::fs::File::from_std(file);
         // A request that kept its bytes and let go since the first look.
         if tokio::fs::try_exists(&path).await.unwrap_or(false) {
             return Err(NotKept::Taken);
@@ -608,11 +609,14 @@ impl LocalDisk {
         let path = self.path(key)?;
         // Bytes still arriving under the key, or left by a process that
         // died as they arrived, go with it.
-        let claim = arriving_path(&path);
-        if let Some(holder) = claim_holder(&claim).await {
-            let _ = tokio::fs::remove_file(arriving_bytes_path(&path, &holder)).await;
+        {
+            let claim = arriving_path(&path);
+            let _held = hold_folder(&claim);
+            if let Some(holder) = claim_holder(&claim) {
+                let _ = std::fs::remove_file(arriving_bytes_path(&path, &holder));
+            }
+            let _ = std::fs::remove_file(claim);
         }
-        let _ = tokio::fs::remove_file(claim).await;
         match tokio::fs::remove_file(&path).await {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
@@ -643,8 +647,8 @@ fn arriving_bytes_path(path: &Path, id: &str) -> PathBuf {
 }
 
 /// The request a claim names, when it names one.
-async fn claim_holder(claim: &Path) -> Option<String> {
-    let holder = tokio::fs::read_to_string(claim).await.ok()?;
+fn claim_holder(claim: &Path) -> Option<String> {
+    let holder = std::fs::read_to_string(claim).ok()?;
     is_request_id(&holder).then_some(holder)
 }
 
@@ -655,9 +659,28 @@ fn is_request_id(text: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
+/// Holds the folder of `file` for the few file steps that look at a claim
+/// and then take it, take it over or let it go, so that no two requests, in
+/// this process or another on the same disk, are between those steps at
+/// once. The lock is on the folder itself: nothing is left in it, and it
+/// goes when the handle closes, however its holder ends. Never held across
+/// an await.
+///
+/// `None` where the folder can't be locked (it is gone, or the disk has no
+/// locks): the steps then run as they would alone.
+fn hold_folder(file: &Path) -> Option<std::fs::File> {
+    let folder = std::fs::File::open(file.parent()?).ok()?;
+    loop {
+        match folder.lock() {
+            Ok(()) => return Some(folder),
+            Err(error) if error.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return None,
+        }
+    }
+}
+
 /// Makes the claim file naming the request `id`, only if no claim is
-/// there. Made and written in one step no other task runs between, so a
-/// claim this request holds always names it.
+/// there.
 fn take_claim(claim: &Path, id: &str) -> std::io::Result<()> {
     use std::io::Write;
 
@@ -673,33 +696,31 @@ fn take_claim(claim: &Path, id: &str) -> std::io::Result<()> {
 }
 
 /// Takes the claim on a key's arriving bytes for one request, and makes
-/// the file its bytes arrive in.
-async fn claim_arriving(path: &Path) -> Result<(tokio::fs::File, Arriving), NotKept> {
-    const WRITE: AppError = AppError::Internal("write file to the file store");
+/// the file its bytes arrive in. The folder is held from the first look at
+/// the claim until both are made: of two requests that find the same claim
+/// left untouched, one takes it over and the other finds the first's. And
+/// bytes under a request's name are there only while the claim names that
+/// request, so whoever deletes the key or takes the claim over finds them.
+fn claim_arriving(path: &Path) -> Result<(std::fs::File, Arriving), NotKept> {
+    let failed = |_| NotKept::Failed(AppError::Internal("write file to the file store"));
     let claim = arriving_path(path);
     let id = uuid::Uuid::now_v7().simple().to_string();
+    let held = hold_folder(path);
     match take_claim(&claim, &id) {
         Ok(()) => {}
         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
             // Held: by a request whose bytes are still arriving, or left
             // by one that never let go.
-            let holder = claim_holder(&claim).await;
-            let held_bytes = holder
-                .as_deref()
-                .map(|holder| arriving_bytes_path(path, holder));
-            let touched = async |file: &Path| {
-                tokio::fs::metadata(file)
-                    .await
+            let held_bytes = claim_holder(&claim).map(|holder| arriving_bytes_path(path, &holder));
+            let touched = |file: &Path| {
+                std::fs::metadata(file)
                     .and_then(|metadata| metadata.modified())
                     .ok()
             };
-            let last = match &held_bytes {
-                Some(bytes) => match touched(bytes).await {
-                    Some(last) => Some(last),
-                    None => touched(&claim).await,
-                },
-                None => touched(&claim).await,
-            };
+            let last = held_bytes
+                .as_deref()
+                .and_then(touched)
+                .or_else(|| touched(&claim));
             let untouched = last.and_then(|last| last.elapsed().ok());
             if untouched.is_none_or(|age| age < ARRIVING_STALE) {
                 return Err(NotKept::Arriving);
@@ -707,31 +728,33 @@ async fn claim_arriving(path: &Path) -> Result<(tokio::fs::File, Arriving), NotK
             // Taken over. If that request is alive after all, its bytes
             // have lost their name and it can keep nothing.
             if let Some(bytes) = &held_bytes {
-                let _ = tokio::fs::remove_file(bytes).await;
+                let _ = std::fs::remove_file(bytes);
             }
-            let _ = tokio::fs::remove_file(&claim).await;
+            let _ = std::fs::remove_file(&claim);
             match take_claim(&claim, &id) {
                 Ok(()) => {}
+                // Only where the folder couldn't be held.
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                     return Err(NotKept::Arriving);
                 }
-                Err(_) => return Err(NotKept::Failed(WRITE)),
+                Err(error) => return Err(failed(error)),
             }
         }
-        Err(_) => return Err(NotKept::Failed(WRITE)),
+        Err(error) => return Err(failed(error)),
     }
     let arriving = Arriving {
         bytes: arriving_bytes_path(path, &id),
         claim,
         id,
     };
-    let file = tokio::fs::OpenOptions::new()
+    let file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&arriving.bytes)
-        .await
-        .map_err(|_| NotKept::Failed(WRITE))?;
-    Ok((file, arriving))
+        .open(&arriving.bytes);
+    // Let go before `arriving` can be dropped: letting a claim go holds
+    // the folder too.
+    drop(held);
+    Ok((file.map_err(failed)?, arriving))
 }
 
 /// One request's hold on a key's arriving bytes. Dropping it removes the
@@ -746,6 +769,9 @@ struct Arriving {
 
 impl Drop for Arriving {
     fn drop(&mut self) {
+        // Held from the look at the claim to its removal, so the claim
+        // removed is the one looked at.
+        let _held = hold_folder(&self.claim);
         let _ = std::fs::remove_file(&self.bytes);
         if std::fs::read_to_string(&self.claim).is_ok_and(|holder| holder == self.id) {
             let _ = std::fs::remove_file(&self.claim);
@@ -1031,5 +1057,85 @@ mod tests {
             .expect("kept");
         assert_eq!(store.read_all("aa/gg", 10).await.expect("read"), b"hello");
         assert_eq!(names(), ["gg"]);
+    }
+
+    /// Retries that find the same claim left untouched, at the same moment:
+    /// one takes it over, and the others find that one's claim. Without the
+    /// hold on the folder each could remove the claim another had just
+    /// taken, so several sent their bytes at once, and a displaced one's
+    /// bytes were left where deleting the key can't find them.
+    #[test]
+    fn one_retry_takes_over_a_claim_left_untouched() {
+        use std::time::{Duration, SystemTime};
+
+        const RETRIES: usize = 8;
+        let root = TempDir::new().expect("root");
+        let folder = root.path().join("aa");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let path = folder.join("hh");
+        let claim = arriving_path(&path);
+        let dead = "0".repeat(32);
+        let left = arriving_bytes_path(&path, &dead);
+        for round in 0..200 {
+            std::fs::write(&claim, &dead).expect("claim left behind");
+            std::fs::write(&left, b"he").expect("bytes left behind");
+            for file in [&claim, &left] {
+                std::fs::File::options()
+                    .write(true)
+                    .open(file)
+                    .expect("open")
+                    .set_modified(SystemTime::now() - ARRIVING_STALE - Duration::from_secs(1))
+                    .expect("age");
+            }
+            let together = std::sync::Barrier::new(RETRIES);
+            let claims = std::thread::scope(|scope| {
+                let retries = (0..RETRIES)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            together.wait();
+                            claim_arriving(&path)
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                retries
+                    .into_iter()
+                    .map(|retry| retry.join().expect("retry"))
+                    .collect::<Vec<_>>()
+            });
+            let sending = claims
+                .iter()
+                .filter_map(|claim| claim.as_ref().ok())
+                .map(|(_, arriving)| arriving.id.clone())
+                .collect::<Vec<_>>();
+            assert_eq!(sending.len(), 1, "round {round}: one retry sends");
+            assert!(
+                claims
+                    .iter()
+                    .all(|claim| matches!(claim, Ok(_) | Err(NotKept::Arriving))),
+                "round {round}: the others are told bytes are arriving"
+            );
+            let mut names = std::fs::read_dir(&folder)
+                .expect("folder")
+                .map(|entry| {
+                    entry
+                        .expect("entry")
+                        .file_name()
+                        .into_string()
+                        .expect("name")
+                })
+                .collect::<Vec<_>>();
+            names.sort();
+            assert_eq!(
+                names,
+                [
+                    "hh.arriving".to_owned(),
+                    format!("hh.arriving-{}", sending[0])
+                ],
+                "round {round}: the claim and its holder's bytes, nothing else"
+            );
+            assert_eq!(claim_holder(&claim).as_deref(), Some(sending[0].as_str()));
+            drop(claims);
+            assert_eq!(std::fs::read_dir(&folder).expect("folder").count(), 0);
+        }
     }
 }

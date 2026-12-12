@@ -399,6 +399,7 @@ pub(super) struct Shape {
     home_workspace_by_default: bool,
     across_workspaces: bool,
     own_transaction: bool,
+    removes_target: bool,
     guard_kind: Option<&'static str>,
     left_out: &'static [&'static str],
     resolve_refs: ResolveRefs,
@@ -447,6 +448,7 @@ impl Shape {
             home_workspace_by_default: O::HOME_WORKSPACE_BY_DEFAULT,
             across_workspaces: O::ACROSS_WORKSPACES,
             own_transaction: O::OWN_TRANSACTION,
+            removes_target: O::REMOVES_TARGET,
             guard_kind: O::GUARD_KIND,
             left_out: O::LEFT_OUT,
             resolve_refs: resolve_refs_of::<O>,
@@ -518,6 +520,98 @@ pub(super) async fn run(
         Ok(answer) => answer,
         Err(error) => Answer::error(&error),
     }
+}
+
+/// What a request id is kept under: the operation and the thing or place
+/// it acts on (`Target::scope_id`), for the caller.
+fn receipt_scope(op: &Shape, id: Uuid) -> String {
+    format!("op.{}.{}", op.name, id.simple())
+}
+
+/// A kept answer, given again.
+fn replay(kept: idempotency::IdempotencyReplay) -> Answer {
+    let mut body = kept.response_body().clone();
+    body["replayed"] = true.into();
+    Answer::of(kept.status(), body)
+}
+
+/// The answer this caller's finished call left under the same request id,
+/// when the call's target can't be found any more. An operation that
+/// removes its own target (`REMOVES_TARGET`: deleting a whiteboard, a saved
+/// query) leaves a retry nothing to find, and a caller whose first answer
+/// was lost would be told "not found" for a delete that worked.
+///
+/// "Not found" also covers a thing that is there and hidden from the
+/// caller. For an operation that removes its target, its own finished
+/// answer settles which: the thing is gone, by this caller's call. No
+/// other operation is answered here, so a kept answer never stands in for
+/// a look at something that still exists.
+///
+/// The answer is the caller's own: kept under their account, this
+/// operation, this thing, this request id and this input, for a day. The
+/// thing can no longer say where it was, so the retry is admitted where
+/// the first call acted, kept with its id: through that workspace's route,
+/// with the module on, the caller's standing and credential allowing the
+/// operation there as they are now, and the workspace open. Anything else
+/// stays "not found": an id never used, one still running, failed or of
+/// unknown outcome, another input, another thing, another caller, a caller
+/// no longer allowed there, a call in a DM or group (no place is kept).
+async fn answered_before(
+    op: &'static Shape,
+    state: &AppState,
+    request: &DispatchRequest,
+    target: &Target,
+    canonical: &Value,
+    refused: &OpError,
+) -> Option<Answer> {
+    if !op.removes_target
+        || !matches!(refused, OpError::NotFound { .. })
+        || request.preview
+        || op.idempotency != Idempotency::Dispatcher
+    {
+        return None;
+    }
+    // A workspace's or an account's id is scoped to the workspace, which
+    // only a located target names.
+    let (Target::Thing { id, .. } | Target::Space(id)) = target else {
+        return None;
+    };
+    let key = request_id_for(op, request).ok()??;
+    let hash = RequestHash::for_value(canonical).ok()?;
+    let scope = receipt_scope(op, *id);
+    let caller = &request.caller;
+    let mut connection = crate::db::scoped_tx(&state.pool).await.ok()?;
+    let (kept, place) =
+        idempotency::finished_at(&mut connection, caller.account_id, &scope, &key, hash)
+            .await
+            .ok()??;
+    if !kept.status().is_success() {
+        return None;
+    }
+    let place = place.filter(|place| {
+        request
+            .workspace
+            .is_none_or(|named| named == place.workspace_id)
+    })?;
+    let there = target::Located {
+        workspace_id: place.workspace_id,
+        space_id: place.space_id,
+        direct: None,
+    };
+    let workspace = Some(place.workspace_id);
+    // Paused or not: giving an answer again changes nothing.
+    admit_there(
+        op,
+        &mut connection,
+        caller,
+        workspace,
+        target,
+        &there,
+        false,
+    )
+    .await
+    .ok()?;
+    Some(replay(kept))
 }
 
 /// The request id a write is held to: the caller's, checked. A write
@@ -646,26 +740,52 @@ async fn admit(
                 true,
             ),
         };
-    let module = module_here(op, &mut connection, caller, &located).await?;
+    let paused = admit_there(
+        op,
+        &mut connection,
+        caller,
+        *workspace,
+        target,
+        &located,
+        shared,
+    )
+    .await?;
+    drop(connection);
+    Ok(Admitted {
+        located,
+        paused,
+        spans,
+    })
+}
+
+/// The checks a located call passes before it runs: the module is on
+/// there, the caller's standing and credential allow `op` there, and the
+/// workspace is open. Answers whether the caller is paused there.
+async fn admit_there(
+    op: &'static Shape,
+    connection: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    caller: &Caller,
+    workspace: Option<Uuid>,
+    target: &Target,
+    located: &target::Located,
+    shared: bool,
+) -> Result<bool, OpError> {
+    let writes = op.kind.writes();
+    let module = module_here(op, connection, caller, located).await?;
     let need = crate::access::Need::maybe(op.permission)
         .writing(writes)
         .in_module(module);
     let checked = if shared {
         Ok(())
     } else {
-        crate::access::check(
-            &mut connection,
-            caller,
-            need,
-            access_target(target, &located),
-        )
-        .await
-        .map_err(|error| OpError::logged(op.name, &error))?
-        .map(|_| ())
+        crate::access::check(connection, caller, need, access_target(target, located))
+            .await
+            .map_err(|error| OpError::logged(op.name, &error))?
+            .map(|_| ())
     };
     let checked = match checked {
         Err(_)
-            if by_share(op, &mut connection, caller, target, *workspace)
+            if by_share(op, connection, caller, target, workspace)
                 .await?
                 .is_some() =>
         {
@@ -678,7 +798,7 @@ async fn admit(
         // another) is still read, but says why it takes nothing new.
         if let Some(direct) = located.direct.filter(|_| writes)
             && let Some(refused) =
-                crate::direct_rules::why_direct_closed(&mut connection, direct, caller.account_id)
+                crate::direct_rules::why_direct_closed(connection, direct, caller.account_id)
                     .await
                     .map_err(|error| OpError::logged(op.name, &error))?
         {
@@ -688,26 +808,19 @@ async fn admit(
             op.title,
             denied,
             caller,
-            access_target(target, &located),
+            access_target(target, located),
         ));
     }
     // H1.24: a suspended workspace, or one being deleted, refuses every
     // call but the ones that still work then (keeping it).
-    crate::workspace::lifecycle::ensure_open(&mut connection, located.workspace_id, op.name)
-        .await?;
+    crate::workspace::lifecycle::ensure_open(connection, located.workspace_id, op.name).await?;
     // A2.10: a paused account's changes do nothing (the caller answers ok,
     // saying so).
-    let paused = writes
+    Ok(writes
         && !runs_while_paused(op.name)
-        && crate::statuses::is_paused(&mut connection, caller.account_id, located.workspace_id)
+        && crate::statuses::is_paused(connection, caller.account_id, located.workspace_id)
             .await
-            .map_err(|error| OpError::logged(op.name, &error))?;
-    drop(connection);
-    Ok(Admitted {
-        located,
-        paused,
-        spans,
-    })
+            .map_err(|error| OpError::logged(op.name, &error))?)
 }
 
 /// What `admit` found: where the call lands, whether the caller is paused
@@ -787,11 +900,7 @@ async fn pipeline(
     let writes = op.kind.writes();
     let named_workspace = request.workspace;
 
-    let Admitted {
-        located,
-        paused,
-        spans,
-    } = admit(
+    let admitted = admit(
         op,
         state,
         &request.caller,
@@ -799,7 +908,20 @@ async fn pipeline(
         request.on_screen.as_deref(),
         &target,
     )
-    .await?;
+    .await;
+    let Admitted {
+        located,
+        paused,
+        spans,
+    } = match admitted {
+        Ok(admitted) => admitted,
+        Err(error) => {
+            return match answered_before(op, state, &request, &target, &canonical, &error).await {
+                Some(kept) => Ok(kept),
+                None => Err(error),
+            };
+        }
+    };
     // A2.10: a paused account's changes do nothing here; each answers ok,
     // saying so, so a client that retries doesn't loop on a refusal.
     if paused {
@@ -914,17 +1036,12 @@ async fn pipeline(
         .as_ref()
         .filter(|_| op.idempotency == Idempotency::Dispatcher)
         .map(|key| {
-            let scope = format!("op.{}.{}", op.name, target.scope_id(&located).simple());
+            let scope = receipt_scope(op, target.scope_id(&located));
             RequestHash::for_value(&canonical)
                 .map(|hash| (key, scope, hash))
                 .map_err(|_| OpError::Unavailable)
         })
         .transpose()?;
-    let replay = |replay: idempotency::IdempotencyReplay| {
-        let mut body = replay.response_body().clone();
-        body["replayed"] = true.into();
-        Answer::of(replay.status(), body)
-    };
 
     // A2.27: the workspace's guards see every change before it runs: one
     // may stop it, or hold it for review (answered ok, saying so, with the
@@ -999,10 +1116,26 @@ async fn pipeline(
     let mut used_hold = None;
     if let Some((key, scope, hash)) = keyed.as_ref() {
         let (key, hash) = (*key, *hash);
+        // Where the call acts, kept with its id for `answered_before`. A
+        // DM or group is in no space, and a read across workspaces in none.
+        let place = (located.direct.is_none()
+            && !located.workspace_id.is_nil()
+            && located.workspace_id != crate::spaces::DIRECT)
+            .then_some(idempotency::Place {
+                workspace_id: located.workspace_id,
+                space_id: located.space_id,
+            });
         if apart {
             let mut tx = begin(state, &ctx).await?;
-            match idempotency::reserve_apart(&mut tx, ctx.caller.account_id, scope, key, hash)
-                .await?
+            match idempotency::reserve_apart(
+                &mut tx,
+                ctx.caller.account_id,
+                scope,
+                key,
+                hash,
+                place,
+            )
+            .await?
             {
                 IdempotencyOutcome::Reserved(reserved) => reservation = Some(reserved),
                 IdempotencyOutcome::Replay(replayed) => {
@@ -1021,7 +1154,9 @@ async fn pipeline(
                 .map_err(|error| OpError::logged(op.name, &error.into()))?;
         } else {
             let tx = call.tx().await?;
-            match idempotency::reserve(tx, ctx.caller.account_id, scope, key, hash).await? {
+            match idempotency::reserve_at(tx, ctx.caller.account_id, scope, key, hash, place)
+                .await?
+            {
                 IdempotencyOutcome::Reserved(reserved) => reservation = Some(reserved),
                 IdempotencyOutcome::Replay(replayed) => {
                     if let Some(tx) = call.tx.take() {
