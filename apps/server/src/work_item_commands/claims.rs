@@ -4,6 +4,7 @@
 //! the web's release button run the same code inside the caller's
 //! transaction.
 
+use chrono::{DateTime, Utc};
 use sqlx::{FromRow, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -326,13 +327,16 @@ pub async fn release(
     handoff: Option<&str>,
     releaser: Releaser,
 ) -> Result<Released, AppError> {
-    let holder = sqlx::query_scalar::<_, Uuid>(
-        "SELECT actor_id FROM work_item_claims WHERE project_id = $1 AND work_item_id = $2 FOR UPDATE",
+    let held = sqlx::query_as::<_, (Uuid, DateTime<Utc>)>(
+        "SELECT actor_id, claimed_at FROM work_item_claims \
+         WHERE project_id = $1 AND work_item_id = $2 FOR UPDATE",
     )
     .bind(project_id)
     .bind(task_id)
     .fetch_optional(&mut **transaction)
     .await?;
+    let holder = held.map(|(holder, _)| holder);
+    let since = held.map_or_else(Utc::now, |(_, since)| since);
     let may_end = holder.is_some_and(|holder| holder == actor_id || releaser == Releaser::Anyone);
     // Only whoever held the task hands it off: a note from anyone else
     // would read to the next claimer as the last holder's word, and a
@@ -343,22 +347,6 @@ pub async fn release(
     let Some(holder) = holder.filter(|_| may_end) else {
         return Ok(Released::Nothing);
     };
-    // The holder let the task go: said on the wake that gave it to them,
-    // unless they left a result or a blocker there already. Before the
-    // claim goes, so the wake its claim took is still the current one.
-    if holder == actor_id {
-        super::wakes::outcome(
-            transaction,
-            task_id,
-            holder,
-            if handoff.is_some() {
-                super::wakes::Outcome::HandedOff
-            } else {
-                super::wakes::Outcome::Released
-            },
-        )
-        .await?;
-    }
     sqlx::query("DELETE FROM work_item_claims WHERE project_id = $1 AND work_item_id = $2")
         .bind(project_id)
         .bind(task_id)
@@ -405,6 +393,24 @@ pub async fn release(
             .await?;
         }
         None => {}
+    }
+    // The holder let the task go: said on the wake that gave it to them,
+    // unless they left a result or a blocker there already. Stamped after
+    // the handoff is saved, as a task write stamps it after locking the
+    // task: the other order deadlocked with a blocker set at the same time.
+    if holder == actor_id {
+        super::wakes::outcome(
+            transaction,
+            task_id,
+            holder,
+            Some(since),
+            if handoff.is_some() {
+                super::wakes::Outcome::HandedOff
+            } else {
+                super::wakes::Outcome::Released
+            },
+        )
+        .await?;
     }
     let version = version(transaction, task_id).await?;
     enqueue_update(transaction, project_id, task_id, version).await?;

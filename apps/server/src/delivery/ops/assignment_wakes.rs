@@ -503,6 +503,18 @@ impl Operation for StartCallAssignmentsSet {
             ));
         }
         let tx = call.tx().await?;
+        if input.enabled
+            && !connections::reach(tx, &delivery)
+                .await?
+                .contains(&workspace_id)
+        {
+            return Err(OpError::invalid(
+                "connectionId",
+                "This start call doesn't reach this workspace, so no task here can start it. \
+                 Use a start call that reaches every workspace the account is in, or one made \
+                 here.",
+            ));
+        }
         let member = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM project_memberships membership \
                             JOIN projects space ON space.id = membership.project_id \

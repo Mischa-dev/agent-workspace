@@ -237,14 +237,16 @@ pub async fn take(connection: &mut PgConnection, receipt: Uuid) -> Result<bool, 
 }
 
 /// Stamps what `account` left on the task onto the receipt of the wake its
-/// work came from: the one its live claim took, else the latest one. A
-/// claim that ended (let go, lapsed or started afresh) no longer ties its
-/// work to the wake it took. A result or a blocker is the latest word;
+/// work came from: the one its live claim took (or, for `released`, the
+/// claim being let go, which started then), else the latest one. A claim
+/// that ended (let go, lapsed or started afresh) no longer ties its work to
+/// the wake it took. A result or a blocker is the latest word;
 /// letting the task go is noted only when nothing else was.
 pub async fn outcome(
     connection: &mut PgConnection,
     task_id: Uuid,
     account: Uuid,
+    released: Option<DateTime<Utc>>,
     outcome: Outcome,
 ) -> Result<(), AppError> {
     let only_if_none = matches!(outcome, Outcome::HandedOff | Outcome::Released);
@@ -252,11 +254,12 @@ pub async fn outcome(
         "UPDATE wake_receipts SET outcome = $3, outcome_at = now() \
          WHERE id = (SELECT latest.id FROM wake_receipts latest \
                      WHERE latest.task_id = $1 AND latest.account_id = $2 \
-                     ORDER BY EXISTS (SELECT 1 FROM work_item_claims held \
+                     ORDER BY (EXISTS (SELECT 1 FROM work_item_claims held \
                                       WHERE held.work_item_id = latest.task_id \
                                         AND held.actor_id = latest.account_id \
                                         AND held.expires_at > now() \
-                                        AND held.claimed_at <= latest.claimed_at) DESC, \
+                                        AND held.claimed_at <= latest.claimed_at) \
+                               OR COALESCE(latest.claimed_at >= $5, false)) DESC, \
                               latest.created_at DESC, latest.id DESC LIMIT 1) \
            AND (outcome IS NULL OR NOT $4)",
     )
@@ -264,6 +267,7 @@ pub async fn outcome(
     .bind(account)
     .bind(outcome.as_str())
     .bind(only_if_none)
+    .bind(released)
     .execute(&mut *connection)
     .await?;
     Ok(())

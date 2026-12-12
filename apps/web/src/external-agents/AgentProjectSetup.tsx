@@ -81,7 +81,7 @@ export function AgentProjectSetup({
               ? `A task assigned to ${name} in this project starts it, once per assignment.`
               : `Off by default: mentions and replies still start ${name}. This changes tasks in this project only.`
         }
-        disabled={assignments.isPending || (!view.member && !assigned)}
+        disabled={assignments.isPending || !call || (!view.member && !assigned)}
         label="Start it when it’s assigned a task here"
         onChange={(enabled) => {
           // That setting can't leave one project out: turning it off here turns it off everywhere.

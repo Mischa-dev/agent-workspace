@@ -1106,6 +1106,7 @@ pub async fn update_locked_work_item(
             transaction,
             current.id,
             actor.actor_id,
+            None,
             wakes::Outcome::Blocker,
         )
         .await?;
@@ -1118,6 +1119,7 @@ pub async fn update_locked_work_item(
             transaction,
             current.id,
             actor.actor_id,
+            None,
             wakes::Outcome::Result,
         )
         .await?;
