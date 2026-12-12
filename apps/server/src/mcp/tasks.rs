@@ -1216,29 +1216,16 @@ async fn list_tasks(
 /// top, by the task's ID as text; an archived task has no place and is left
 /// out.
 ///
-/// Each column the tasks are in is numbered once. Counting the tasks ahead
-/// of each listed task, one query per row, read the column again for every
-/// row: a page of 50 finished tasks in a project with 47,000 of them took
-/// six seconds. The columns are found first and named in the second
-/// statement, so PostgreSQL can see how many tasks they hold (a column of
-/// open tasks is small, Done is not) and reads only those.
+/// Each column the tasks are in is numbered once, from its top down to the
+/// lowest of them, off the column's index. Counting the tasks ahead of each
+/// listed task, one query per row, read the column again for every row (a
+/// page of 50 finished tasks in a project with 47,000 of them took six
+/// seconds), and numbering whole columns made the first page of a board
+/// pay for a backlog of thousands.
 async fn board_positions(
     connection: &mut sqlx::PgConnection,
     ids: &[Uuid],
 ) -> Result<HashMap<String, i64>, AppError> {
-    let columns = sqlx::query_as::<_, (Uuid, Uuid)>(
-        r#"
-        SELECT DISTINCT project_id, status_id FROM task_rows
-        WHERE id = ANY($1) AND archived_at IS NULL
-        "#,
-    )
-    .bind(ids)
-    .fetch_all(&mut *connection)
-    .await?;
-    if columns.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let (projects, statuses): (Vec<Uuid>, Vec<Uuid>) = columns.into_iter().unzip();
     let placed = sqlx::query_as::<_, (String, i64)>(
         r#"
         SELECT placed.id::text, placed.position
@@ -1248,16 +1235,22 @@ async fn board_positions(
                        PARTITION BY peer.project_id, peer.status_id
                        ORDER BY peer.board_rank, peer.id
                    ) AS position
-            FROM task_rows peer
-            WHERE peer.project_id = ANY($2) AND peer.status_id = ANY($3)
-              AND peer.archived_at IS NULL
+            FROM (
+                SELECT project_id, status_id, max(board_rank) AS last_rank
+                FROM task_rows
+                WHERE id = ANY($1) AND archived_at IS NULL
+                GROUP BY project_id, status_id
+            ) listed
+            JOIN task_rows peer
+              ON peer.project_id = listed.project_id
+             AND peer.status_id = listed.status_id
+             AND peer.board_rank <= listed.last_rank
+            WHERE peer.archived_at IS NULL
         ) placed
         WHERE placed.id = ANY($1)
         "#,
     )
     .bind(ids)
-    .bind(&projects)
-    .bind(&statuses)
     .fetch_all(&mut *connection)
     .await?;
     Ok(placed.into_iter().collect())

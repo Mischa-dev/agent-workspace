@@ -223,11 +223,19 @@ async fn begin_scoped(
     crate::metrics::tenancy_transaction(tenancy.as_ref().map_or("unscoped", Tenancy::kind));
     // Strict (H1.63): row rules refuse every tenant row outside the scope,
     // and a transaction with no scope at all sees none.
+    //
+    // JIT compilation is off for the transaction. PostgreSQL compiles a
+    // query it estimates as dear (over `jit_above_cost`, 100,000), again on
+    // every run, and the row rules on each table push a query that reads a
+    // page of rows over that: the inbox's list spent 340 ms compiling and
+    // 24 ms running. Nothing here reads enough rows to earn that back. It
+    // rides on the statement that sets the scope, for the transaction only
+    // (rule 14).
     match tenancy {
         Some(tenancy) => {
             pool.begin_with(format!(
                 "BEGIN{mode}; SELECT set_config('app.tenancy', '{}', true), \
-                 set_config('app.tenancy_strict', 'on', true)",
+                 set_config('app.tenancy_strict', 'on', true), set_config('jit', 'off', true)",
                 tenancy.setting()
             ))
             .await
@@ -235,7 +243,8 @@ async fn begin_scoped(
         None => {
             observe_unscoped(caller);
             pool.begin_with(format!(
-                "BEGIN{mode}; SELECT set_config('app.tenancy_strict', 'on', true)"
+                "BEGIN{mode}; SELECT set_config('app.tenancy_strict', 'on', true), \
+                 set_config('jit', 'off', true)"
             ))
             .await
         }

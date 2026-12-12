@@ -179,10 +179,23 @@ impl Db {
         self.pool.close().await;
         match self.teardown {
             Teardown::Database(name) => {
-                sqlx::query(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"))
-                    .execute(&self.admin)
-                    .await
-                    .expect("drop the test database");
+                // An autovacuum worker in the database can't be ended by
+                // this role, so the forced drop is refused while one is
+                // there (a new database is the first it visits). It is gone
+                // in a moment: try again before failing a test that passed.
+                let drop = format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)");
+                for attempt in 1..=10_u64 {
+                    match sqlx::query(&drop).execute(&self.admin).await {
+                        Ok(_) => break,
+                        Err(error) if attempt == 10 => {
+                            panic!("drop the test database: {error}")
+                        }
+                        Err(_) => {
+                            tokio::time::sleep(std::time::Duration::from_millis(100 * attempt))
+                                .await;
+                        }
+                    }
+                }
             }
             Teardown::Schema(schema) => {
                 agent_workspace_server::test_support::drop_schema(&self.admin, &schema)

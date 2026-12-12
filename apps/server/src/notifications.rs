@@ -2008,6 +2008,12 @@ fn list_sql(view_condition: &str, extra: &str) -> String {
     // AWD-75: nothing from a module that's switched off.
     let switches = crate::modules::state::notification_switches_sql();
     let run_join = crate::runs::sql::builtin_run_and_worker_join("n.agent_run_id");
+    // What a comment is on. Looked up with `CASE`, never `COALESCE(a, b)`:
+    // under row rules PostgreSQL (16) keeps a comparison with `COALESCE` out
+    // of an index scan, so `id = COALESCE(..)` read the whole table, once
+    // for every comment notification on the page.
+    let subject_id = "CASE WHEN comments_parent.subject_id IS NULL \
+                      THEN conversation.subject_id ELSE comments_parent.subject_id END";
     format!(
         r#"
         SELECT n.id, n.kind, n.subject_kind, n.subject_id,
@@ -2046,19 +2052,19 @@ fn list_sql(view_condition: &str, extra: &str) -> String {
                            SELECT subject_space.project_key || '-' || subject_task.number::text
                            FROM task_rows subject_task
                            JOIN projects subject_space ON subject_space.id = subject_task.project_id
-                           WHERE subject_task.id = COALESCE(comments_parent.subject_id, conversation.subject_id))
+                           WHERE subject_task.id = {subject_id})
                        WHEN 'page' THEN (
                            SELECT title FROM project_pages
-                           WHERE id = COALESCE(comments_parent.subject_id, conversation.subject_id))
+                           WHERE id = {subject_id})
                        WHEN 'whiteboard' THEN (
                            SELECT title FROM whiteboards
-                           WHERE id = COALESCE(comments_parent.subject_id, conversation.subject_id))
+                           WHERE id = {subject_id})
                        WHEN 'sheet' THEN (
                            SELECT name FROM sheets
-                           WHERE id = COALESCE(comments_parent.subject_id, conversation.subject_id))
+                           WHERE id = {subject_id})
                        WHEN 'record' THEN (
                            SELECT title FROM collection_records
-                           WHERE id = COALESCE(comments_parent.subject_id, conversation.subject_id))
+                           WHERE id = {subject_id})
                    END
                END AS subject_label,
                n.message_id,
@@ -2210,6 +2216,30 @@ pub async fn get_many(
         .filter(|row| !hidden_by_limit(viewer, row))
         .map(|row| view(addresses, row))
         .collect())
+}
+
+/// The plan PostgreSQL makes for [`get_many`], as `EXPLAIN (FORMAT JSON)`
+/// gives it: for the guard that a page of notifications looks up what each
+/// one is about by index (`read_plans`).
+pub async fn explain_list(
+    connection: &mut sqlx::PgConnection,
+    viewer: Uuid,
+    ids: &[Uuid],
+) -> Result<serde_json::Value, AppError> {
+    let sql = list_sql(
+        "true",
+        "AND n.id = ANY($5) ORDER BY n.surfaced_at DESC, n.id DESC",
+    );
+    Ok(
+        sqlx::query_scalar::<_, serde_json::Value>(&format!("EXPLAIN (FORMAT JSON) {sql}"))
+            .bind(viewer)
+            .bind(None::<Vec<String>>)
+            .bind(None::<Uuid>)
+            .bind(None::<Vec<Uuid>>)
+            .bind(ids)
+            .fetch_one(&mut *connection)
+            .await?,
+    )
 }
 
 fn parse_cursor(value: &str) -> Result<(i64, Uuid), AppError> {

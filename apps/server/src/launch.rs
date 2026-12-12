@@ -2560,203 +2560,168 @@ async fn drain_here(state: &AppState) -> Result<usize, AppError> {
     };
     let mut started = 0;
     for queued in due {
-        let launch = load_launch(&state.pool, queued.id).await?;
-        let Some(kind) = actor_kind(&queued.actor_kind) else {
-            continue;
-        };
-        // Principle 9: the person who queued it must still be able to start
-        // runs here, and a launch their app or script queued (made_through_app:
-        // directly, in a batch or through an app-made automation) must still
-        // be within that app's agent limit as it is now. Source mcp covers
-        // rows queued before the flag was set on every insert.
-        let person = kind == ActorKind::Human; // kind-check: mechanical (a person's app signs in as that person)
-        let limits = if (queued.source == "mcp" || queued.made_through_app) && person {
-            let mut connection = crate::db::scoped_tx(&state.pool).await?;
-            Some(
-                crate::roles::app_access(&mut connection, queued.requested_by_actor_id)
-                    .await?
-                    .limits,
-            )
-        } else {
-            None
-        };
-        let access = memory::project_access(
-            &state.pool,
-            queued.requested_by_actor_id,
-            queued.project_id,
-            Action::WorkerInvoke,
-        );
-        let access = match limits.clone() {
-            Some(limits) => crate::policy::with_agent_limits(limits, access).await,
-            None => access.await,
-        };
-        if access.is_err() {
-            cancel_from_queue(
-                state,
-                &launch,
-                &format!(
-                    "{} can no longer start runs in this project, so it was cancelled.",
-                    queued.actor_name
-                ),
-            )
-            .await?;
-            continue;
+        // One that can't be looked at doesn't stop the ones behind it.
+        let id = queued.id;
+        match drain_one(state, &catalog, queued).await {
+            Ok(now) => started += usize::from(now),
+            Err(error) => crate::jobs::row_failed(DRAIN_KIND, id, error)?,
         }
-        // A task's launch writes the task into the run's prompt: whoever
-        // queued it must still see tasks here, by role and app limit.
-        let sees_tasks = if queued.work_item_id.is_some() {
-            let view = memory::project_access(
-                &state.pool,
-                queued.requested_by_actor_id,
-                queued.project_id,
-                Action::WorkItemView,
-            );
-            match limits {
-                Some(limits) => crate::policy::with_agent_limits(limits, view).await,
-                None => view.await,
-            }
-            .is_ok()
-        } else {
-            true
-        };
-        if !sees_tasks {
-            cancel_from_queue(
-                state,
-                &launch,
-                &format!(
-                    "{} can no longer see tasks in this project, so it was cancelled.",
-                    queued.actor_name
-                ),
-            )
-            .await?;
-            continue;
-        }
-        if let Some(work_item_id) = queued.work_item_id {
-            match load_task(&state.pool, queued.project_id, work_item_id).await {
-                Ok(task) if !task.archived => {}
-                _ => {
-                    cancel_from_queue(state, &launch, "The task was archived.").await?;
-                    continue;
-                }
-            }
-            let blockers = open_blockers(&state.pool, queued.project_id, work_item_id).await?;
-            if !blockers.is_empty() {
-                let keys = blockers
-                    .iter()
-                    .take(5)
-                    .map(|blocker| blocker.key.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                set_reason(
-                    &state.pool,
-                    &launch,
-                    &format!("Waiting for {keys} to finish."),
-                )
-                .await?;
-                continue;
-            }
-        }
-        let environment = match queued.environment_id {
-            Some(id) => {
-                match environments::active_environment(&state.pool, queued.project_id, id).await? {
-                    Some(environment) => Some(environment),
-                    None => {
-                        cancel_from_queue(state, &launch, "Its environment was archived.").await?;
-                        continue;
-                    }
-                }
-            }
-            None => None,
-        };
-        if let Some(thread_id) = queued.conversation_id
-            && thread_busy(&state.pool, thread_id).await?
-        {
-            set_reason(
-                &state.pool,
-                &launch,
-                "Waiting for the run already working in its thread.",
-            )
-            .await?;
-            continue;
-        }
-        let overrides: LaunchOverrides =
-            serde_json::from_value(queued.overrides.clone()).unwrap_or_default();
-        let harness = match overrides
-            .harness
-            .clone()
-            .or_else(|| environment.map(|environment| environment.harness))
-        {
-            Some(harness) => Some(harness),
-            None => {
-                let mut connection = crate::db::scoped_tx(&state.pool).await?;
-                run_defaults(
-                    &mut connection,
-                    queued.project_id,
-                    queued.requested_by_actor_id,
-                )
+    }
+    guard.rollback().await?;
+    Ok(started)
+}
+
+/// Looks at one queued launch: starts it, cancels it, or leaves it waiting
+/// with the reason. Whether it started.
+async fn drain_one(
+    state: &AppState,
+    catalog: &Harnesses,
+    queued: QueuedLaunch,
+) -> Result<bool, AppError> {
+    let launch = load_launch(&state.pool, queued.id).await?;
+    let Some(kind) = actor_kind(&queued.actor_kind) else {
+        return Ok(false);
+    };
+    // Principle 9: the person who queued it must still be able to start
+    // runs here, and a launch their app or script queued (made_through_app:
+    // directly, in a batch or through an app-made automation) must still
+    // be within that app's agent limit as it is now. Source mcp covers
+    // rows queued before the flag was set on every insert.
+    let person = kind == ActorKind::Human; // kind-check: mechanical (a person's app signs in as that person)
+    let limits = if (queued.source == "mcp" || queued.made_through_app) && person {
+        let mut connection = crate::db::scoped_tx(&state.pool).await?;
+        Some(
+            crate::roles::app_access(&mut connection, queued.requested_by_actor_id)
                 .await?
-                .preferred_harness()
-            }
-        };
-        // A connected runner needs no account here: the task goes to it.
-        let runner = match harness.as_deref() {
-            Some(harness) => catalog.runner_for(harness),
-            None => None,
-        };
-        if runner.is_some() {
-            let caller = LaunchCaller {
-                actor_id: queued.requested_by_actor_id,
-                actor_kind: kind,
-                via_grant_id: launch.via_oauth_grant_id,
-                mcp: false,
-                session_id: None,
-                request_id: None,
-                mcp_credential: None,
-            };
-            if start_or_record(state, &caller, &launch).await?.is_some() {
-                started += 1;
-            }
-            continue;
-        }
-        let account = match launch_account(
-            &state.pool,
-            queued.project_id,
-            queued.requested_by_actor_id,
-            harness.as_deref(),
-            queued.provider_account_id,
+                .limits,
         )
-        .await?
-        {
-            Some(account) => account,
-            None => {
-                cancel_from_queue(
-                    state,
-                    &launch,
-                    &format!(
-                        "{} has no signed-in account for {}, so it was cancelled.",
-                        queued.actor_name,
-                        harness
-                            .as_deref()
-                            .map(|harness| catalog.name(harness))
-                            .unwrap_or_else(|| "this project's runs".to_owned())
-                    ),
-                )
-                .await?;
-                continue;
+    } else {
+        None
+    };
+    let access = memory::project_access(
+        &state.pool,
+        queued.requested_by_actor_id,
+        queued.project_id,
+        Action::WorkerInvoke,
+    );
+    let access = match limits.clone() {
+        Some(limits) => crate::policy::with_agent_limits(limits, access).await,
+        None => access.await,
+    };
+    if access.is_err() {
+        cancel_from_queue(
+            state,
+            &launch,
+            &format!(
+                "{} can no longer start runs in this project, so it was cancelled.",
+                queued.actor_name
+            ),
+        )
+        .await?;
+        return Ok(false);
+    }
+    // A task's launch writes the task into the run's prompt: whoever
+    // queued it must still see tasks here, by role and app limit.
+    let sees_tasks = if queued.work_item_id.is_some() {
+        let view = memory::project_access(
+            &state.pool,
+            queued.requested_by_actor_id,
+            queued.project_id,
+            Action::WorkItemView,
+        );
+        match limits {
+            Some(limits) => crate::policy::with_agent_limits(limits, view).await,
+            None => view.await,
+        }
+        .is_ok()
+    } else {
+        true
+    };
+    if !sees_tasks {
+        cancel_from_queue(
+            state,
+            &launch,
+            &format!(
+                "{} can no longer see tasks in this project, so it was cancelled.",
+                queued.actor_name
+            ),
+        )
+        .await?;
+        return Ok(false);
+    }
+    if let Some(work_item_id) = queued.work_item_id {
+        match load_task(&state.pool, queued.project_id, work_item_id).await {
+            Ok(task) if !task.archived => {}
+            _ => {
+                cancel_from_queue(state, &launch, "The task was archived.").await?;
+                return Ok(false);
             }
-        };
-        // Runs this pass started already count: they are queued runs.
-        if account_load(&state.pool, account.id).await?
-            >= i64::from(account.max_concurrent_runs.max(1))
-        {
+        }
+        let blockers = open_blockers(&state.pool, queued.project_id, work_item_id).await?;
+        if !blockers.is_empty() {
+            let keys = blockers
+                .iter()
+                .take(5)
+                .map(|blocker| blocker.key.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
             set_reason(
                 &state.pool,
                 &launch,
-                &format!("Waiting for a free slot on {}.", account.name),
+                &format!("Waiting for {keys} to finish."),
             )
             .await?;
-            continue;
+            return Ok(false);
         }
+    }
+    let environment = match queued.environment_id {
+        Some(id) => {
+            match environments::active_environment(&state.pool, queued.project_id, id).await? {
+                Some(environment) => Some(environment),
+                None => {
+                    cancel_from_queue(state, &launch, "Its environment was archived.").await?;
+                    return Ok(false);
+                }
+            }
+        }
+        None => None,
+    };
+    if let Some(thread_id) = queued.conversation_id
+        && thread_busy(&state.pool, thread_id).await?
+    {
+        set_reason(
+            &state.pool,
+            &launch,
+            "Waiting for the run already working in its thread.",
+        )
+        .await?;
+        return Ok(false);
+    }
+    let overrides: LaunchOverrides =
+        serde_json::from_value(queued.overrides.clone()).unwrap_or_default();
+    let harness = match overrides
+        .harness
+        .clone()
+        .or_else(|| environment.map(|environment| environment.harness))
+    {
+        Some(harness) => Some(harness),
+        None => {
+            let mut connection = crate::db::scoped_tx(&state.pool).await?;
+            run_defaults(
+                &mut connection,
+                queued.project_id,
+                queued.requested_by_actor_id,
+            )
+            .await?
+            .preferred_harness()
+        }
+    };
+    // A connected runner needs no account here: the task goes to it.
+    let runner = match harness.as_deref() {
+        Some(harness) => catalog.runner_for(harness),
+        None => None,
+    };
+    if runner.is_some() {
         let caller = LaunchCaller {
             actor_id: queued.requested_by_actor_id,
             actor_kind: kind,
@@ -2766,12 +2731,56 @@ async fn drain_here(state: &AppState) -> Result<usize, AppError> {
             request_id: None,
             mcp_credential: None,
         };
-        if start_or_record(state, &caller, &launch).await?.is_some() {
-            started += 1;
-        }
+        return Ok(start_or_record(state, &caller, &launch).await?.is_some());
     }
-    guard.rollback().await?;
-    Ok(started)
+    let account = match launch_account(
+        &state.pool,
+        queued.project_id,
+        queued.requested_by_actor_id,
+        harness.as_deref(),
+        queued.provider_account_id,
+    )
+    .await?
+    {
+        Some(account) => account,
+        None => {
+            cancel_from_queue(
+                state,
+                &launch,
+                &format!(
+                    "{} has no signed-in account for {}, so it was cancelled.",
+                    queued.actor_name,
+                    harness
+                        .as_deref()
+                        .map(|harness| catalog.name(harness))
+                        .unwrap_or_else(|| "this project's runs".to_owned())
+                ),
+            )
+            .await?;
+            return Ok(false);
+        }
+    };
+    // Runs this pass started already count: they are queued runs.
+    if account_load(&state.pool, account.id).await? >= i64::from(account.max_concurrent_runs.max(1))
+    {
+        set_reason(
+            &state.pool,
+            &launch,
+            &format!("Waiting for a free slot on {}.", account.name),
+        )
+        .await?;
+        return Ok(false);
+    }
+    let caller = LaunchCaller {
+        actor_id: queued.requested_by_actor_id,
+        actor_kind: kind,
+        via_grant_id: launch.via_oauth_grant_id,
+        mcp: false,
+        session_id: None,
+        request_id: None,
+        mcp_credential: None,
+    };
+    Ok(start_or_record(state, &caller, &launch).await?.is_some())
 }
 
 async fn cancel_from_queue(

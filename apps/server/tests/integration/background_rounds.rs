@@ -172,6 +172,104 @@ async fn the_reply_sweep_handles_a_request_in_a_dm() {
     world.finish().await;
 }
 
+/// A sweep marks a batch of rows in one transaction, the longest due
+/// first. When one row's work failed, the batch was undone and that row
+/// was first again next round: the sweep failed for every workspace until
+/// someone read the log. Each row's work is now undone alone. Here the
+/// alert for one agent's unanswered request can't be written; the other
+/// agent's is, and both requests are marked.
+#[tokio::test]
+async fn one_request_the_reply_sweep_cant_finish_doesnt_hold_back_the_rest() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .agent("wren", "member")
+        .build("rounds_reply_sweep_apart")
+        .await
+    else {
+        return;
+    };
+    let pool = world.pool();
+    let mut dms = Vec::new();
+    for handle in ["rook", "wren"] {
+        let agent = &world.agents[handle];
+        let (status, opened) = send(
+            &world.app,
+            world.owner.browser.request(
+                "POST",
+                "/api/v1/direct/dms",
+                None,
+                json!({"actorId": agent.actor}),
+            ),
+        )
+        .await;
+        assert!(status.is_success(), "{opened}");
+        let dm = opened["conversation"]["id"]
+            .as_str()
+            .expect("DM")
+            .parse::<Uuid>()
+            .expect("UUID");
+        let (status, sent) = world
+            .owner
+            .browser
+            .op_in(
+                &world.app,
+                world.organization,
+                "message_send",
+                json!({"conversationId": dm, "text": "are you there?"}),
+            )
+            .await;
+        assert!(status.is_success(), "{sent}");
+        dms.push(dm);
+    }
+    drain_events(&world.state).await;
+    // Both lapse, the first agent's request first.
+    for (handle, seconds) in [("rook", 2), ("wren", 1)] {
+        let aged = sqlx::query(
+            "UPDATE reply_requests SET claim_due_at = now() - make_interval(secs => $2) \
+             WHERE agent_actor_id = $1 AND status = 'pending'",
+        )
+        .bind(world.agents[handle].actor)
+        .bind(f64::from(seconds))
+        .execute(pool)
+        .await
+        .expect("past due");
+        assert_eq!(aged.rows_affected(), 1, "{handle} was asked once");
+    }
+    // The alert about the first agent's DM can't be written.
+    sqlx::raw_sql(&format!(
+        "CREATE FUNCTION refuse_for_the_test() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'refused for the test'; END $$; \
+         CREATE TRIGGER refuse_for_the_test BEFORE INSERT ON notifications FOR EACH ROW \
+         WHEN (NEW.conversation_id = '{}') EXECUTE FUNCTION refuse_for_the_test()",
+        dms[0]
+    ))
+    .execute(pool)
+    .await
+    .expect("trigger");
+
+    agent_workspace_server::replies::mark_unresponsive(pool)
+        .await
+        .expect("the sweep goes on past the row it can't finish");
+    let marked = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM reply_requests WHERE unresponsive_at IS NOT NULL",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("marked");
+    assert_eq!(marked, 2, "both requests are marked as unanswered");
+    let told = sqlx::query_scalar::<_, Uuid>(
+        "SELECT conversation_id FROM notifications \
+         WHERE recipient_actor_id = $1 AND kind = 'agent_unresponsive'",
+    )
+    .bind(world.owner.actor)
+    .fetch_all(pool)
+    .await
+    .expect("notifications");
+    assert_eq!(told, vec![dms[1]], "the owner hears about the other agent");
+    world.finish().await;
+}
+
 /// A link in a DM. Once its preview is fetched, the job tells the open
 /// timelines that show it; it read the message's space as required, so
 /// for a DM the job failed after the fetch and was retried until it gave
