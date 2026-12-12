@@ -326,7 +326,6 @@ export function DirectConversationPage() {
       ]}
       subtitle={othersNames.length ? `With ${listNames(othersNames)}` : undefined}
       tag={tools.levelMark}
-      taskJumpLabel={tools.taskJumpLabel}
       title={title}
     />
   ) : (
@@ -349,7 +348,6 @@ export function DirectConversationPage() {
           {tools.levelMark}
         </>
       }
-      taskJumpLabel={tools.taskJumpLabel}
       title={title}
     />
   )

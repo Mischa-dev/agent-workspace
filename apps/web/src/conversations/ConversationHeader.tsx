@@ -1,9 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 import { MenuButton } from '../shell/MenuButton'
 import { Icon, Menu, type IconName, type MenuEntry } from '../ui'
-import { jumpToTask, latestTaskLink } from './inspectTask'
 import '../styles/conversation.css'
 
 /**
@@ -20,7 +19,6 @@ export function ConversationHeader({
   status,
   subtitle,
   tag,
-  taskJumpLabel,
   title,
 }: {
   actions?: ReactNode
@@ -33,15 +31,8 @@ export function ConversationHeader({
   status?: ReactNode
   subtitle?: ReactNode
   tag?: ReactNode
-  taskJumpLabel?: string
   title: string
 }) {
-  const header = useRef<HTMLElement>(null)
-  const [hasTask, setHasTask] = useState(false)
-  const timeline = () => header.current?.closest('main')?.querySelector('.aw-timeline') ?? null
-  const jump: MenuEntry[] = taskJumpLabel && hasTask
-    ? [{ icon: 'work', label: taskJumpLabel, onSelect: () => jumpToTask(timeline()) }]
-    : []
   const face = (
     <>
       {lead ?? (icon ? <Icon className="aw-convhead__glyph" name={icon} size={18} /> : null)}
@@ -51,7 +42,7 @@ export function ConversationHeader({
     </>
   )
   return (
-    <header className="aw-convhead" ref={header}>
+    <header className="aw-convhead">
       {back ? (
         <Link aria-label={back.label} className="aw-convhead__back" to={back.to}>
           <Icon name="arrow-left" size={20} />
@@ -63,14 +54,10 @@ export function ConversationHeader({
         <h1 className="aw-convhead__heading" id="workspace-heading">
           {menu?.length ? (
             <Menu
-              items={[...jump, ...menu]}
+              items={menu}
               label={`${title} actions`}
               trigger={
-                <button
-                  className="aw-convhead__title"
-                  onClick={() => setHasTask(Boolean(taskJumpLabel && latestTaskLink(timeline())))}
-                  type="button"
-                >
+                <button className="aw-convhead__title" type="button">
                   {face}
                 </button>
               }

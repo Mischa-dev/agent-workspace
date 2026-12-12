@@ -16,7 +16,8 @@ import type { ComposerSubmission } from './composerModel'
 import { ForwardedQuote } from './ForwardedQuote'
 import { ReplyQuote } from './ReplyQuote'
 import { useLongPress } from './useLongPress'
-import { jumpToTask, taskTarget, type TaskTarget } from './inspectTask'
+import { taskTarget, type TaskTarget } from './inspectTask'
+import { TaskJump } from './TaskJump'
 import { useTyping } from '../realtime/realtimeContext'
 import { MessageContent } from './MessageContent'
 import { parseMessageContent } from './messageContentModel'
@@ -423,11 +424,7 @@ export function ConversationTimeline({
           New messages
         </button>
       ) : null}
-      {taskJumpLabel ? (
-        <button className="aw-skip-link aw-taskjump" onClick={() => jumpToTask(scroller.current)} type="button">
-          {taskJumpLabel}
-        </button>
-      ) : null}
+      {taskJumpLabel ? <TaskJump label={taskJumpLabel} list={scroller} quiet={showLatest} /> : null}
     </div>
   )
 }

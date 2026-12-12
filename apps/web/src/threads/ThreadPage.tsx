@@ -417,7 +417,6 @@ export function ThreadPage() {
             </Link>
           ) : undefined
         }
-        taskJumpLabel={tools.taskJumpLabel}
         title={threadName}
       />
       {verifiedTimeline ? <PinnedBar canEdit={canMessage} conversationId={threadId} projectId={projectId} /> : null}

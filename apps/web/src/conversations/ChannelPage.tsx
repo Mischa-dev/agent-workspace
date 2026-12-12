@@ -421,7 +421,6 @@ export function ChannelPage() {
         ]}
         subtitle={topic ?? undefined}
         tag={tools.levelMark}
-        taskJumpLabel={tools.taskJumpLabel}
         title={name}
       />
       {placement.dialog}

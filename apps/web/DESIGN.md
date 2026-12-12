@@ -217,9 +217,11 @@ At 860px and below, navigation also becomes a drawer. A resize can dock an open 
 without changing its contents or the user's saved width. Menus, pickers, sheets and
 composers follow the visible viewport when the keyboard is open.
 
-The conversation title menu can jump to the latest linked task in the loaded
-messages. From the message box, Shift+Tab reaches the same action when there
-is a task preview. Focus lands on the link with the original message in view.
+When the latest linked task in the loaded messages is above the viewport,
+one line above the message box jumps to it. Hide the line while its preview
+is visible, new messages are waiting below or the phone keyboard is open.
+From the message box, Shift+Tab reaches the action when there is a preview.
+Focus lands on the link with the original message in view.
 Enter opens the details. Back or Escape returns to that link, even if another
 message has arrived. End on a message or link returns to the message box.
 Keep task links usable in a new tab and honor the current layout and the

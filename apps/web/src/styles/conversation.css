@@ -124,6 +124,7 @@ button.aw-convhead__title[aria-expanded="true"] {
 .aw-timeline-wrap {
   position: relative;
   display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -159,6 +160,46 @@ button.aw-convhead__title[aria-expanded="true"] {
 
 .aw-taskjump:focus {
   clip-path: none;
+}
+
+.aw-taskjump.is-earlier {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control);
+  margin: 0 var(--space-3);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-block-start: 1px solid var(--content-border);
+  background: var(--content-bg);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  text-align: start;
+  cursor: pointer;
+}
+
+.aw-taskjump.is-earlier > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-taskjump.is-earlier:is(:hover, :focus-visible) {
+  background: var(--content-hover);
+  color: var(--content-fg);
+}
+
+@media (pointer: coarse) {
+  .aw-taskjump.is-earlier {
+    min-height: var(--size-control-lg);
+  }
+
+  :root[data-keyboard="open"] .aw-taskjump.is-earlier:not(:focus) {
+    display: none;
+  }
 }
 
 .aw-latest {
