@@ -1,3 +1,4 @@
+import { ListFilter } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -7,14 +8,15 @@ import { isApiError } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
 import { useWorkspaceId } from '../app/workspace'
 import { useProjects } from '../projects/hooks'
+import { useMobileWidth } from '../shell/mobileNavigation'
 import { useShellPage } from '../shell/shellStore'
 import {
   Banner,
   Button,
   EmptyState,
-  Icon,
   IconButton,
   ListSkeleton,
+  Menu,
   PageHeader,
   Row,
   RowList,
@@ -78,10 +80,10 @@ function titleAndStatus(hit: SearchHit): { title: string; status: string | null 
   return { title: hit.title, status: null }
 }
 
-/** Filters offered as one click under the box, when they aren't in the query already. */
+/** Keep each shortcut next to the module that supplies it. */
 const QUICK_FILTERS = [
   { token: 'from:me', label: 'From you' },
-  { token: 'is:dm', label: 'In DMs' },
+  { token: 'is:dm', label: 'In DMs', module: 'messages' },
   { token: 'is:unread', label: 'Unread' },
   { token: 'is:saved', label: 'Saved' },
   { token: 'has:file', label: 'Has a file' },
@@ -103,6 +105,18 @@ function Snippet({ text }: { text: string }) {
     else parts.push(part.replaceAll(START, '').replaceAll(STOP, ''))
   }
   return <p className="aw-row__text aw-search__snippet">{parts}</p>
+}
+
+function SearchTips({ active, channels, tasks }: { active: boolean; channels: boolean; tasks: boolean }) {
+  return (
+    <details className="aw-search__help" open={!active}>
+      <summary>Search tips</summary>
+      Narrow with <code>from:@name</code>
+      {channels ? <>, <code>in:#channel</code></> : null}
+      , <code>during:2026-10</code>, <code>has:link</code>
+      {tasks ? <>, <code>is:unread</code> or <code>kind:task</code></> : <> or <code>is:unread</code></>}.
+    </details>
+  )
 }
 
 /** Search everything you can see: messages, threads, tasks, pages, decisions and files by name. */
@@ -162,7 +176,10 @@ export function SearchPage() {
   const hits = results.data?.hits ?? []
   const oneProject = Boolean(projectId) || hits.every((hit) => hit.projectId === hits[0]?.projectId)
   useShellPage({ mainClassName: 'aw-main--page', project: scope })
+  const mobile = useMobileWidth()
   const filters = queryFilters(query)
+  const shortcuts = QUICK_FILTERS.filter((quick) => !quick.module || experience.moduleOn(quick.module))
+  const active = (token: string) => filters.find((filter) => filter.token.toLowerCase() === token)
   const savedSearches = useSavedSearches()
   const setSaved = useSetSavedSearch()
   const saved = savedSearches.data?.searches ?? []
@@ -176,6 +193,8 @@ export function SearchPage() {
     )
   const forget = (id: string) => void setSaved({ savedSearchId: id, delete: true }).catch(failed('The saved search wasn’t removed'))
   const searchFor = (next: string) => {
+    // Removing the only term also removes the filter menu's trigger.
+    if (!next.trim()) input.current?.focus()
     const search = new URLSearchParams(params)
     search.set('q', next)
     setParams(search)
@@ -188,7 +207,21 @@ export function SearchPage() {
   return (
     <>
       <div className="aw-page aw-page--reading">
-        <PageHeader icon="search" title="Search" />
+        <PageHeader
+          actions={query.trim() ? (
+            savedHere ? (
+              <Button icon="star" onClick={() => forget(savedHere.id)} size="sm" variant="ghost">
+                Saved · remove
+              </Button>
+            ) : (
+              <Button icon="star" onClick={saveThis} size="sm">
+                Save search
+              </Button>
+            )
+          ) : null}
+          icon="search"
+          title="Search"
+        />
         <form className="aw-inline-form aw-search__form" onSubmit={submit} role="search">
           <TextField
             aria-label={scope ? `Search ${scope.name}` : 'Search'}
@@ -214,34 +247,46 @@ export function SearchPage() {
         <div className="aw-search__filters">
           {filters.length ? (
             <ul aria-label="Filters in this search" className="aw-search__chips">
-              {filters.map((filter) => (
-                <li className={filter.ok ? 'aw-search__chip' : 'aw-search__chip aw-search__chip--wrong'} key={filter.token}>
-                  <span title={filter.ok ? filter.token : 'This filter takes other values.'}>{describeFilter(filter)}</span>
-                  <button aria-label={`Remove filter: ${describeFilter(filter)}`} onClick={() => searchFor(withoutToken(query, filter.token))} type="button">
-                    <Icon name="x" size={12} />
-                  </button>
+              {filters.map((filter, index) => (
+                <li key={`${filter.token}:${index}`}>
+                  <Button
+                    aria-label={`Remove filter: ${describeFilter(filter)}`}
+                    className={filter.ok ? 'aw-search__chip' : 'aw-search__chip aw-search__chip--wrong'}
+                    iconEnd="x"
+                    onClick={(event) => {
+                      searchFor(withoutToken(query, filter.token))
+                      if (!event.detail) input.current?.focus()
+                    }}
+                    size="sm"
+                    title={filter.ok ? filter.token : 'This filter takes other values.'}
+                  >
+                    {describeFilter(filter)}
+                  </Button>
                 </li>
               ))}
             </ul>
           ) : null}
-          {query.trim()
-            ? QUICK_FILTERS.filter((quick) => !filters.some((filter) => filter.token.toLowerCase() === quick.token)).map((quick) => (
-                <Button icon="plus" key={quick.token} onClick={() => searchFor(withToken(query, quick.token))} size="sm" variant="ghost">
-                  {quick.label}
-                </Button>
-              ))
-            : null}
-          {query.trim() ? (
-            savedHere ? (
-              <Button icon="star" onClick={() => forget(savedHere.id)} size="sm" variant="ghost">
-                Saved · remove
+          {query.trim() && mobile ? (
+            <Menu
+              items={shortcuts.map(({ token, label }) => {
+                const filter = active(token)
+                return {
+                  label,
+                  checked: Boolean(filter),
+                  onSelect: () => searchFor(filter ? withoutToken(query, filter.token) : withToken(query, token)),
+                }
+              })}
+              label="Search filters"
+              trigger={<Button icon={ListFilter} iconEnd="chevron-down" size="sm">Filter</Button>}
+            />
+          ) : query.trim() ? (
+            shortcuts.filter((quick) => !active(quick.token)).map((quick) => (
+              <Button icon="plus" key={quick.token} onClick={() => searchFor(withToken(query, quick.token))} size="sm" variant="ghost">
+                {quick.label}
               </Button>
-            ) : (
-              <Button icon="star" onClick={saveThis} size="sm" variant="secondary">
-                Save search
-              </Button>
-            )
+            ))
           ) : null}
+          <SearchTips active={Boolean(query.trim())} channels={channelsOn} tasks={tasksOn} />
         </div>
         {!query.trim() && saved.length ? (
           <section aria-label="Saved searches" className="aw-search__saved">
@@ -257,26 +302,6 @@ export function SearchPage() {
             </ul>
           </section>
         ) : null}
-        <details className="aw-search__help" open={!query.trim()}>
-          <summary>Search tips</summary>
-          Narrow with <code>from:@name</code>
-          {channelsOn ? (
-            <>
-              , <code>in:#channel</code>
-            </>
-          ) : null}
-          , <code>during:2026-10</code>, <code>has:link</code>
-          {tasksOn ? (
-            <>
-              , <code>is:unread</code> or <code>kind:task</code>
-            </>
-          ) : (
-            <>
-              {' '}or <code>is:unread</code>
-            </>
-          )}
-          .
-        </details>
         {projectId ? (
           <p className="aw-search__scope">
             <span>

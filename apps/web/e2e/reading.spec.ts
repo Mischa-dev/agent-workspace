@@ -58,6 +58,46 @@ test('reach a page with the keyboard from its list and from search, then return 
   await expect(search).toHaveValue(term)
 })
 
+test.describe('search on a phone', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 640 } })
+
+  test('filter, remove with the keyboard and recover from a long mistyped filter', async ({ page }) => {
+    await page.goto(at('/search?q=ledger'))
+    const query = page.locator('#search-query')
+    const filter = page.getByRole('button', { name: 'Filter', exact: true })
+    await filter.tap()
+    await page.getByRole('menuitemcheckbox', { name: 'Has a link' }).tap()
+    await expect(query).toHaveValue('ledger has:link')
+    await expect(filter).toBeFocused()
+    const remove = page.getByRole('button', { name: 'Remove filter: Has a link' })
+    await expect(remove).toBeInViewport({ ratio: 1 })
+    expect((await remove.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    await remove.press('Enter')
+    await expect(query).toBeFocused()
+    await expect(query).toHaveValue('ledger')
+
+    const invalid = `has:${'x'.repeat(130)}`
+    await query.fill(`ledger ${invalid}`)
+    await query.press('Enter')
+    const correct = page.getByRole('button', { name: `Remove filter: ${invalid}` })
+    await expect(correct).toBeInViewport({ ratio: 1 })
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+    await correct.tap()
+    await expect(query).toHaveValue('ledger')
+
+    await query.fill('has:link')
+    await query.press('Enter')
+    await filter.press('Enter')
+    await page.getByRole('menuitemcheckbox', { name: 'Has a link', checked: true }).press('Enter')
+    await expect(query).toHaveValue('')
+    await expect(query).toBeFocused()
+    await query.fill('ledger')
+    await query.press('Enter')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expect(page.getByRole('button', { name: 'Has a link', exact: true })).toBeVisible()
+  })
+})
+
 test('Escape first clears settings search, then closes the phone list and restores its trigger', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/settings/account/appearance')
