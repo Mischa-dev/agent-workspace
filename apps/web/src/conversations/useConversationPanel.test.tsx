@@ -58,6 +58,23 @@ it('closes a pasted link in place without leaving the conversation or discarding
   expect(address()).toHaveTextContent('/list')
 })
 
+it('keeps the Back handler through the router render that restores a pasted panel on desktop', () => {
+  render(
+    <MemoryRouter initialEntries={[
+      '/conversation?tab=notes&threads=all',
+      { pathname: '/conversation', search: '?tab=notes&thread=t1', state: { conversationSheet: 'list' } },
+    ]}>
+      <Conversation />
+    </MemoryRouter>,
+  )
+  click('Back')
+  expect(address()).toHaveTextContent('/conversation?tab=notes&threads=all')
+  expect(screen.getByLabelText('Panel')).toHaveTextContent('replaced')
+  click('Close')
+  expect(address()).toHaveTextContent(/^\/conversation\?tab=notes$/)
+  expect(screen.getByLabelText('Panel')).toBeEmptyDOMElement()
+})
+
 it('keeps the shell in charge when a pasted list becomes a thread on a phone', () => {
   const original: unknown = window.history.state
   try {

@@ -141,3 +141,37 @@ test('a channel keeps the bar and its header pinned to the top edge', async ({ p
     await page.screenshot({ path: `${screenshotDir}/awd271/channel-${theme}.png` })
   }
 })
+
+test('the channel and tabs share the usable height when the keyboard opens and closes', async ({ page }) => {
+  await page.goto(spaceHref(seededValue('E2E_PROJECT_ID'), `/channels/${seededValue('E2E_CHANNEL_ID')}`, 'smoke-org'))
+  const composer = page.getByRole('combobox', { name: /^Message #/ })
+  await expect(composer).toBeVisible()
+  // Simulate a cutout and home indicator. Chromium's ordinary phone
+  // viewport reports zero for both native safe-area environment variables.
+  await page.locator('.aw-shell').evaluate((shell) => {
+    shell.style.setProperty('--inset-top', '28px')
+    shell.style.setProperty('--inset-bottom', '34px')
+  })
+  const tabs = page.getByRole('navigation', { name: 'Main' })
+  const main = page.locator('#main-workspace')
+  const checkTabs = async () => {
+    await expect(tabs).toBeInViewport({ ratio: 1 })
+    await expect.poll(async () => {
+      const frame = await main.boundingBox()
+      const bar = await tabs.boundingBox()
+      return frame && bar ? Math.abs(frame.y + frame.height - bar.y) : Infinity
+    }).toBeLessThan(1)
+    const first = await tabs.getByRole('link').first().boundingBox()
+    expect(first && first.y + first.height).toBeLessThanOrEqual(844 - 34)
+    await expect(composer).toBeInViewport({ ratio: 1 })
+  }
+  await checkTabs()
+  await composer.tap()
+  await page.setViewportSize({ width: 390, height: 482 })
+  await expect(tabs).toBeHidden()
+  await expect(composer).toBeInViewport({ ratio: 1 })
+  const menu = page.getByRole('button', { name: /open navigation/i }).first()
+  expect((await menu.boundingBox())?.y).toBeGreaterThanOrEqual(28)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await checkTabs()
+})

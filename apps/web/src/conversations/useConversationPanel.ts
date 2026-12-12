@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 import type { ShellPresence } from '../shell/ShellFrame'
@@ -17,6 +18,13 @@ export function useConversationPanel() {
   const active = panelKeys.some((key) => searchParams.has(key))
   const state = location.state as { conversationPanel?: string; conversationSheet?: string } | null
   const hasParent = active && state?.conversationPanel === location.pathname
+  // On Back the router can render the original pasted address before the
+  // shell's popstate listener runs. Keep that listener through this render,
+  // even if the sheet has since docked beside the conversation.
+  const [replacedAt, setReplacedAt] = useState<string | null>(null)
+  const replaced = active && !hasParent && (Boolean(state?.conversationSheet) || replacedAt === location.pathname)
+  const current = replaced ? location.pathname : null
+  if (current !== replacedAt) setReplacedAt(current)
 
   const showPanel = (key: (typeof panelKeys)[number], value: string | null) => {
     if (!value && !active) return
@@ -48,7 +56,7 @@ export function useConversationPanel() {
 
   const contextHistory: ShellPresence['contextHistory'] = !active ? undefined
     : hasParent ? 'route'
-    : state?.conversationSheet ? 'replaced'
+    : replaced ? 'replaced'
     : 'temporary'
   return { contextHistory, searchParams, setSearchParams, showPanel }
 }
