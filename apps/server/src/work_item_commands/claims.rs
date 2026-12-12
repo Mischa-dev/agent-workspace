@@ -367,6 +367,21 @@ pub async fn release(
         }
         None => {}
     }
+    // The holder let the task go: said on the wake that gave it to them,
+    // unless they left a result or a blocker there already.
+    if holder == actor_id {
+        super::wakes::outcome(
+            transaction,
+            task_id,
+            holder,
+            if handoff.is_some() {
+                super::wakes::Outcome::HandedOff
+            } else {
+                super::wakes::Outcome::Released
+            },
+        )
+        .await?;
+    }
     let version = version(transaction, task_id).await?;
     enqueue_update(transaction, project_id, task_id, version).await?;
     Ok(Released::Ended { holder })

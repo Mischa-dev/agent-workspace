@@ -86,6 +86,9 @@ export const queryKeys = {
   repositoryPicker: (projectId: string) => ['projects', projectId, 'repositories', 'work-item-picker'] as const,
   workItemTimeline: (projectId: string, workItemId: string) =>
     ['project', projectId, 'work-items', 'timeline', workItemId] as const,
+  /** Who a task woke, and what came of it. */
+  workItemWakes: (projectId: string, workItemId: string) =>
+    ['project', projectId, 'work-items', 'wakes', workItemId] as const,
   workItemCommentRevisions: (projectId: string, workItemId: string, commentId: string) =>
     ['project', projectId, 'work-items', 'timeline', workItemId, 'comment', commentId] as const,
   workItemPages: (projectId: string, filters: Record<string, unknown>) =>

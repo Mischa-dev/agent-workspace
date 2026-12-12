@@ -45,6 +45,21 @@ an open source licence.
   permission and the "Workflow run" event, accept the permission on each
   installation, and link the installation again in the space's GitHub
   settings (`docs/compatibility/github-app.md`, "Webhook boundary").
+- Wakes on a task: each assignment or handover keeps a receipt of whether
+  the wake was delivered, whether a claim took it, and the result or
+  blocker left after it, shown on the task as "Wake-ups"
+  (`task_wake_list`). `task_claim` takes the wake's id, and the server allows
+  one claim per wake. One migration.
+- **Start calls are no longer started by assigned tasks by default**, only
+  by mentions and required replies. A project turns assigned tasks on for
+  an agent's start call in its Agents settings ("In this project"), or
+  with `start_call_assignments_set`. A start call that was saved with its
+  own subscriptions keeps them as they are; one saved without stops being
+  started by assignments until a project turns them on.
+- An agent's per-project setup check (`agent_setup_get`, `agent_setup_set`,
+  `agent_setup_report`; the same "In this project" panel) says whether a
+  project agent is ready and what is missing
+  (`docs/claude-code-projects.md`, "Set up a second project").
 - Database connections keep 500 prepared statements each (was 100; a
   request runs more than that, so PostgreSQL planned the same queries again
   on every request). **If you set

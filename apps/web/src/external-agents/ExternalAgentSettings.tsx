@@ -711,7 +711,7 @@ function AgentCard({
             onSecret={setSecret}
             projectId={projectId}
           />
-          {startCallShown ? <AgentStartCall accountId={connection.actorId} name={connection.displayName} /> : null}
+          {startCallShown ? <AgentStartCall accountId={connection.actorId} name={connection.displayName} projectId={projectId} /> : null}
           <WorkOsAgentSettings connection={connection} />
           {budgetsShown ? <AgentBudgets accountId={connection.actorId} name={connection.displayName} /> : null}
         </div>
