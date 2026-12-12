@@ -635,6 +635,7 @@ impl Operation for WhiteboardDelete {
     const MODULE: &'static str = "whiteboards";
     const PERMISSION: Option<Perm> = Some(Perm::WhiteboardsEdit);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const REMOVES_TARGET: bool = true;
     const DESTRUCTIVE: bool = true;
     const TITLE: &'static str = "Delete whiteboard for good";
     const DESCRIPTION: &'static str = "Delete one whiteboard in the trash for good, with its \

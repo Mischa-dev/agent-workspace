@@ -1182,6 +1182,34 @@ async fn a_retried_delete_is_answered_as_its_first_call_was() {
     assert_eq!(status, StatusCode::OK, "{again}");
     assert_eq!(again["replayed"], true, "{again}");
 
+    // Only a call that removed the thing itself is answered this way. Her
+    // rename of a board somebody else then deleted stays "not found": a
+    // kept answer never stands in for a look at the thing.
+    let renamed = board("board-4").await;
+    let rename = json!({"whiteboardId": renamed, "title": "New plan"});
+    let (status, first) = call("lena", "whiteboard_update", "rename-1", rename.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let (status, again) = call("lena", "whiteboard_update", "rename-1", rename.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["replayed"], true, "{again}");
+    for (name, key, input) in [
+        (
+            "whiteboard_update",
+            "trash-4",
+            json!({"whiteboardId": renamed, "deleted": true}),
+        ),
+        (
+            "whiteboard_delete",
+            "gone-4",
+            json!({"whiteboardId": renamed}),
+        ),
+    ] {
+        let (status, done) = call("owner", name, key, input).await;
+        assert_eq!(status, StatusCode::OK, "{done}");
+    }
+    let (status, after) = call("lena", "whiteboard_update", "rename-1", rename).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{after}");
+
     // A look at what the delete would do changes nothing and replays nothing.
     let route = format!(
         "/api/v2/w/{}/ops/whiteboard_delete?preview=true",

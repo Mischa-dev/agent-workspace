@@ -399,6 +399,7 @@ pub(super) struct Shape {
     home_workspace_by_default: bool,
     across_workspaces: bool,
     own_transaction: bool,
+    removes_target: bool,
     guard_kind: Option<&'static str>,
     left_out: &'static [&'static str],
     resolve_refs: ResolveRefs,
@@ -447,6 +448,7 @@ impl Shape {
             home_workspace_by_default: O::HOME_WORKSPACE_BY_DEFAULT,
             across_workspaces: O::ACROSS_WORKSPACES,
             own_transaction: O::OWN_TRANSACTION,
+            removes_target: O::REMOVES_TARGET,
             guard_kind: O::GUARD_KIND,
             left_out: O::LEFT_OUT,
             resolve_refs: resolve_refs_of::<O>,
@@ -535,19 +537,25 @@ fn replay(kept: idempotency::IdempotencyReplay) -> Answer {
 
 /// The answer this caller's finished call left under the same request id,
 /// when the call's target can't be found any more. An operation that
-/// removes its own target (deleting a whiteboard, a saved query) leaves a
-/// retry nothing to find, and a caller whose first answer was lost would
-/// be told "not found" for a delete that worked.
+/// removes its own target (`REMOVES_TARGET`: deleting a whiteboard, a saved
+/// query) leaves a retry nothing to find, and a caller whose first answer
+/// was lost would be told "not found" for a delete that worked.
+///
+/// "Not found" also covers a thing that is there and hidden from the
+/// caller. For an operation that removes its target, its own finished
+/// answer settles which: the thing is gone, by this caller's call. No
+/// other operation is answered here, so a kept answer never stands in for
+/// a look at something that still exists.
 ///
 /// The answer is the caller's own: kept under their account, this
 /// operation, this thing, this request id and this input, for a day. The
-/// thing can no longer say where it is, so the retry is admitted where the
-/// first call acted, kept with its id: through that workspace's route, with
-/// the module on, the caller's standing and credential allowing the
+/// thing can no longer say where it was, so the retry is admitted where
+/// the first call acted, kept with its id: through that workspace's route,
+/// with the module on, the caller's standing and credential allowing the
 /// operation there as they are now, and the workspace open. Anything else
-/// stays "not found": an id never used, one still running or of unknown
-/// outcome, another input, another thing, another caller, a caller no
-/// longer allowed there, a call in a DM or group (no place is kept).
+/// stays "not found": an id never used, one still running, failed or of
+/// unknown outcome, another input, another thing, another caller, a caller
+/// no longer allowed there, a call in a DM or group (no place is kept).
 async fn answered_before(
     op: &'static Shape,
     state: &AppState,
@@ -556,7 +564,8 @@ async fn answered_before(
     canonical: &Value,
     refused: &OpError,
 ) -> Option<Answer> {
-    if !matches!(refused, OpError::NotFound { .. })
+    if !op.removes_target
+        || !matches!(refused, OpError::NotFound { .. })
         || request.preview
         || op.idempotency != Idempotency::Dispatcher
     {
@@ -576,6 +585,9 @@ async fn answered_before(
         idempotency::finished_at(&mut connection, caller.account_id, &scope, &key, hash)
             .await
             .ok()??;
+    if !kept.status().is_success() {
+        return None;
+    }
     let place = place.filter(|place| {
         request
             .workspace

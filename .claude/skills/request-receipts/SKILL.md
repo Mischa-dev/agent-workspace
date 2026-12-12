@@ -37,7 +37,7 @@ other Rust tests.
 | "keeps its answer under the id" | `idempotency::complete` |
 | "time passes" | `stalled` and `lapsed` in `row_for_key!`: 30 minutes (`STALLED_AFTER`) and the 24 hours a row is kept |
 | An arrival is one step | The advisory lock `reserve` takes first |
-| "arrives and can't find what it acts on" | `admit` answering `not_found` in `ops/dispatch.rs::pipeline`, before any request-id step: an earlier call with the same id removed the thing (a delete) |
+| "arrives and can't find what it acts on" | `admit` answering `not_found` in `ops/dispatch.rs::pipeline`, before any request-id step: an earlier call with the same id removed the thing (an operation with `REMOVES_TARGET`) |
 | "is answered with the kept answer", after that | `answered_before`: one read with `idempotency::finished_at`, under the caller, the operation, the thing's id, the request id and the input, then admission (`admit_there`) to the place kept with the id (`reserve_at`) |
 
 Last confirmed against the code at commit `5c2ab68`, with the change on top
@@ -102,12 +102,14 @@ in plain words, then the state it ends in:
 
 - A different request sent under a used id (`Mismatch`).
 - What a replayed answer contains, and whether a replay checks the caller's
-  access again. It does: `admit` runs first while the thing can be found,
-  and once it can't, the retry is admitted to the workspace and space kept
-  with the id (module, permission, the credential's limits, as they are
-  now). `tests/integration/ops_edges.rs::a_retried_delete_is_answered_as_its_first_call_was`
-  holds that nobody else, no other thing, no other id and no caller who
-  lost the role gets the answer.
+  access again. It does: `admit` runs first while the thing can be found.
+  Once it can't, only an operation that removes its target
+  (`REMOVES_TARGET`) is answered, since only there does a finished answer
+  mean the thing is gone and not hidden, and the retry is first admitted to
+  the workspace and space kept with the id (module, permission, the
+  credential's limits, as they are now). `tests/integration/ops_edges.rs::a_retried_delete_is_answered_as_its_first_call_was`
+  holds that nobody else, no other thing, no other id, no caller who lost
+  the role and no other kind of call gets the answer.
 - Commands that keep their own request id (`Idempotency::Command`): each
   reserves in its own transaction with its write, which is the "with the
   write" shape, but nothing here checks that each one does.
