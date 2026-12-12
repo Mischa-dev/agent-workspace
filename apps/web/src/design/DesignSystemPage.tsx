@@ -5,6 +5,7 @@ import { useAuthenticatedSession } from '../auth/session'
 import { useShellPage } from '../shell/shellStore'
 import { THEME_PRESETS } from '../theme/slots'
 import { useTheme } from '../theme/themeContext'
+import { useRovingButtons } from '../ui/useRovingButtons'
 import {
   Avatar,
   ActorTag,
@@ -66,6 +67,7 @@ export function DesignSystemPage() {
   const session = useAuthenticatedSession()
   const theme = useTheme()
   const { previewTheme } = theme
+  const presets = useRovingButtons('choices')
   useShellPage({ mainClassName: 'aw-main--page' })
   const [menuOpen, setMenuOpen] = useState(false)
   const [draft, setDraft] = useState(SAMPLE_MARKDOWN)
@@ -86,7 +88,13 @@ export function DesignSystemPage() {
       <PageHeader icon="palette" title="Design system">
         Preview the shared components in any theme. Your saved choice stays in <Link to="/settings/appearance">Appearance</Link>.
       </PageHeader>
-      <div aria-label="Theme" className="aw-ds__themes" role="group">
+      <div
+        {...presets}
+        aria-description="Browse with the arrow keys. Press Space to preview a theme."
+        aria-label="Theme"
+        className="aw-ds__themes"
+        role="group"
+      >
         <Button
           aria-pressed={theme.previewPreset === null}
           onClick={() => previewTheme(null)}

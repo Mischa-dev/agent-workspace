@@ -21,6 +21,7 @@ import {
   showToast,
   type MenuEntry,
 } from '../ui'
+import { useRovingButtons } from '../ui/useRovingButtons'
 import type { SettingsPageProps } from '../settings/types'
 import { useViewedWorkspace } from '../settings/workspaceChoice'
 import { usePanelOverlay } from '../shell/mobileNavigation'
@@ -61,6 +62,7 @@ function download(name: string, document: ThemeDocument) {
 /** Account › Appearance in settings. */
 export default function AppearancePage({ session, workspace }: SettingsPageProps) {
   const theme = useTheme()
+  const presets = useRovingButtons('choices')
   const stacked = usePanelOverlay()
   const queryClient = useQueryClient()
   // Themes belong to a workspace: show the one whose theme is in use, else
@@ -415,7 +417,13 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
                 ) : null}
               </Section>
               <Section title="Built-in themes">
-                <div aria-label="Theme" className="aw-preset-groups" role="radiogroup">
+                <div
+                  {...presets}
+                  aria-description="Browse with the arrow keys. Press Space to apply a theme."
+                  aria-label="Theme"
+                  className="aw-preset-groups"
+                  role="radiogroup"
+                >
                   {PRESET_GROUPS.map((group) => (
                     <div aria-labelledby={`aw-presets-${group.id}`} className="aw-preset-group" key={group.id} role="group">
                       <h3 className="aw-preset-group__title" id={`aw-presets-${group.id}`}>

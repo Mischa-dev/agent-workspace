@@ -20,6 +20,30 @@ async function savedAppearance(page: Page, appearance: AppearancePreferences) {
   return writes
 }
 
+test('the built-in themes take one Tab stop and browsing them keeps the saved choice', async ({ page }) => {
+  const writes = await savedAppearance(page, DEFAULT_APPEARANCE)
+  await page.goto('/settings/account/appearance')
+  const group = page.getByRole('radiogroup', { name: 'Theme', exact: true })
+  const selected = group.getByRole('radio', { name: 'Match system' })
+  await expect(selected).toBeChecked()
+  const before = await page.evaluate((key) => localStorage.getItem(key), APPEARANCE_STORAGE_KEY)
+  await selected.press('Tab')
+  await expect(page.getByRole('radiogroup', { name: 'Density' }).getByRole('radio', { checked: true })).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(selected).toBeFocused()
+  await selected.dispatchEvent('keydown', { key: 'End', isComposing: true })
+  await expect(selected).toBeFocused()
+  await page.keyboard.press('End')
+  const last = group.getByRole('radio').last()
+  await expect(last).toBeFocused()
+  await expect(last).toBeInViewport({ ratio: 1 })
+  await page.keyboard.press('ArrowRight')
+  await expect(group.getByRole('radio').first()).toBeFocused()
+  await expect(selected).toBeChecked()
+  expect(await page.evaluate((key) => localStorage.getItem(key), APPEARANCE_STORAGE_KEY)).toBe(before)
+  expect(writes).toEqual([])
+})
+
 test('the gallery previews each shipped theme and leaves the saved appearance alone', async ({ page }) => {
   test.setTimeout(120_000)
   const errors: string[] = []
@@ -38,6 +62,17 @@ test('the gallery previews each shipped theme and leaves the saved appearance al
   await page.addScriptTag({ path: createRequire(import.meta.url).resolve('axe-core/axe.min.js') })
   const saved = () => page.evaluate((key) => localStorage.getItem(key), APPEARANCE_STORAGE_KEY)
   const before = await saved()
+
+  const own = options.getByRole('button', { name: 'Your theme' })
+  await own.press('End')
+  await expect(options.getByRole('button').last()).toBeFocused()
+  await expect(own).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Home')
+  await expect(own).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(sample.getByRole('link').first()).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(own).toBeFocused()
 
   for (const preset of THEME_PRESETS) {
     await test.step(preset.name, async () => {
