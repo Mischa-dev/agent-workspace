@@ -105,7 +105,10 @@ services:
     environment: *app-environment
     secrets: [db_app_url]
     volumes:
-      - data:/var/lib/agent-workspace:ro
+      # Writable for one file: the backup records how it went in the data
+      # folder (backup-status.json), which the Server page and `doctor`
+      # read. The keys stay read-only.
+      - data:/var/lib/agent-workspace
       - keys:/var/lib/agent-workspace-keys:ro
       - ./backups:/backups
     restart: unless-stopped
