@@ -192,6 +192,21 @@ describe('the shell frame on narrow screens', () => {
     expect(screen.getByRole('dialog', { name: 'Details' })).toBeInTheDocument()
   })
 
+  it('enters a thread through its own Close button even when a status action comes first', async () => {
+    const panel = (
+      <aside className="context-drawer">
+        <button type="button">Close with outcome</button>
+        <button className="aw-panelclose" type="button">Close thread</button>
+      </aside>
+    )
+    renderInApp(
+      <ShellFrame context={panel} contextKey="thread" project={project} user={user}>
+        <h1>Conversation</h1>
+      </ShellFrame>,
+    )
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Close thread' })).toHaveFocus())
+  })
+
   it('keeps the drawer open through a space picked from the rail and closes it on any other navigation', () => {
     function Probe() {
       const navigate = useNavigate()

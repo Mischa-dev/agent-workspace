@@ -2,7 +2,7 @@ import { useRef, useState, type ComponentProps, type FormEvent, type ReactNode }
 import { useNavigate } from 'react-router-dom'
 
 import { useProjectExperience } from '../experience/layout'
-import { Avatar, Button, Checkbox, IconButton, Menu, TextField, actorKind } from '../ui'
+import { Avatar, Button, Checkbox, IconButton, Menu, StatusChip, TextField, actorKind } from '../ui'
 import { createWorkItem } from './api'
 import { useInvalidateWorkItems, useSetDependencies, useSetRelation } from './planningHooks'
 import { TaskSearchPicker } from './TaskSearchPicker'
@@ -35,7 +35,7 @@ function TaskRefRow({ actions, assignee, onOpen, task }: { actions?: ReactNode; 
       ) : (
         <span className="aw-taskref__title">{task.title}</span>
       )}
-      {task.archived ? <span className="aw-worklist__tag">Archived</span> : null}
+      {task.archived ? <StatusChip tone="muted">Archived</StatusChip> : null}
       {assignee ? <Avatar kind={actorKind(assignee.kind)} label name={assignee.displayName} seed={assignee.id} size={20} /> : null}
       {actions ? <span className="aw-taskref__actions">{actions}</span> : null}
     </li>
@@ -53,7 +53,7 @@ export function TaskSubtasks({
   adding: boolean
   disabled: boolean
   item: WorkItem
-  onAdding: (adding: boolean) => void
+  onAdding: (adding: boolean, restore?: boolean) => void
   onOpen: OpenTask
 }) {
   const [title, setTitle] = useState('')
@@ -86,7 +86,7 @@ export function TaskSubtasks({
   }
   return (
     <TaskSection
-      actions={!disabled && !adding ? <IconButton icon="plus" label="Add a subtask" onClick={() => onAdding(true)} size="sm" /> : null}
+      actions={!disabled && !adding ? <IconButton data-task-add="subtask" icon="plus" label="Add a subtask" onClick={() => onAdding(true)} size="sm" /> : null}
       count={item.subtasks.length ? `${done}/${item.subtasks.length}` : undefined}
       id={`subtasks-${item.id}`}
       title="Subtasks"
@@ -103,9 +103,9 @@ export function TaskSubtasks({
           busy={busy}
           label="New subtask"
           maxLength={240}
-          onCancel={() => {
+          onCancel={(restore) => {
             setTitle('')
-            onAdding(false)
+            onAdding(false, restore)
           }}
           onChange={setTitle}
           onSubmit={(event) => void submit(event)}
@@ -139,37 +139,42 @@ export function AddForm({
   busy: boolean
   label: string
   maxLength: number
-  onCancel: () => void
+  onCancel: (restore: boolean) => void
   onChange: (value: string) => void
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
   placeholder: string
   value: string
 }) {
   return (
-    <form className="aw-inline-add" onSubmit={onSubmit}>
+    <form
+      className="aw-inline-add"
+      onBlur={(event) => {
+        if (!value.trim() && !event.currentTarget.contains(event.relatedTarget as Node | null)) onCancel(false)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.defaultPrevented) return
+        event.preventDefault()
+        event.stopPropagation()
+        onCancel(true)
+      }}
+      onSubmit={onSubmit}
+    >
       <TextField
         aria-label={label}
         autoFocus
         maxLength={maxLength}
-        onBlur={(event) => {
-          if (!value.trim() && !event.currentTarget.form?.contains(event.relatedTarget as Node | null)) onCancel()
-        }}
         onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape') return
-          event.preventDefault()
-          event.stopPropagation()
-          onCancel()
-        }}
         placeholder={placeholder}
         value={value}
       />
-      <Button busy={busy} disabled={!value.trim()} size="sm" type="submit" variant="primary">
-        Add
-      </Button>
-      <Button onClick={onCancel} size="sm" variant="ghost">
-        Done
-      </Button>
+      <div className="aw-form__actions">
+        <Button busy={busy} disabled={!value.trim()} size="sm" type="submit" variant="primary">
+          Add
+        </Button>
+        <Button onClick={() => onCancel(true)} size="sm" variant="ghost">
+          Done
+        </Button>
+      </div>
     </form>
   )
 }

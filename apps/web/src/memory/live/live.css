@@ -27,7 +27,7 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  min-height: calc(var(--size-control-sm) + 2 * var(--space-1) + 2px);
+  min-height: calc(var(--page-tool-size) + 2 * var(--space-1) + 2px);
   padding: var(--space-1);
   border: 1px solid var(--content-border);
   border-radius: var(--radius-md);
@@ -36,12 +36,9 @@
 }
 
 .aw-live__tools {
-  display: flex;
   flex: 1;
   align-items: center;
   gap: var(--space-1);
-  min-width: 0;
-  overflow-x: auto;
   scrollbar-width: none;
 }
 
@@ -61,11 +58,11 @@
   max-width: 50%;
   margin-left: auto;
   padding: 0 var(--space-2);
-  overflow: hidden;
   color: var(--content-fg-muted);
   font: var(--t-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: end;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 .aw-live__save[data-state='error'],

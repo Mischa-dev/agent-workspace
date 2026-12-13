@@ -1,6 +1,6 @@
-import { Suspense, lazy, useCallback, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
 import { callOp } from '../api/ops'
@@ -28,6 +28,7 @@ import { ChannelTabs } from './ChannelTabs'
 import { ChannelTopicDialog } from './ChannelTopicDialog'
 import { ConversationHeader } from './ConversationHeader'
 import { useProjectConversationSidebar } from './hooks'
+import { useConversationPanel } from './useConversationPanel'
 import { useConversationTimeline } from './useConversationTimeline'
 import { ReplyStatusList } from './ReplyStatus'
 import { groupReplyRequests } from './replyStatusModel'
@@ -46,7 +47,7 @@ import { ThreadDialog } from './ThreadDialog'
 import { ThreadPanel } from '../threads/ThreadPanel'
 import { usePageTitle } from '../shell/documentTitleModel'
 import { uploadFile } from '../files/api'
-import { ConversationTimeline, OlderMessagesButton, PendingMessages, TimelineEntries, TypingNow } from './Timeline'
+import { ConversationTimeline, OlderMessagesButton, PendingMessages, TimelineEntries, TypingNow, type TimelinePlace } from './Timeline'
 import type { ConversationTimelineEntry, SidebarThread } from './types'
 import { useFirstUnread } from './useFirstUnread'
 import { useLiveOlderEntries } from './useLiveOlderEntries'
@@ -63,7 +64,7 @@ export function ChannelPage() {
   const session = useAuthenticatedSession()
   const viewer = { actorId: session.user.actorId, displayName: session.user.displayName }
   const { projectId = '', channelId = '' } = useParams()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const { contextHistory, searchParams, setSearchParams, showPanel } = useConversationPanel()
   const includeArchived = searchParams.get('includeArchived') === 'true'
   const boardOpen = searchParams.get('threads') === 'all'
   // The details panel (C2.8) on one of its tabs; ?members=1 is the older address for its Members tab.
@@ -71,42 +72,18 @@ export function ChannelPage() {
   const openThreadId = searchParams.get('thread')
   // A page tab (C1.26) shown in place of the messages.
   const tabParam = searchParams.get('tab')
+  const readingPlace = useRef<TimelinePlace | null>(null)
   const selectTab = (pageId: string | null) => {
+    if (pageId === tabParam) return
     const next = new URLSearchParams(searchParams)
+    next.delete('edit')
     if (pageId) next.set('tab', pageId)
     else next.delete('tab')
     setSearchParams(next)
   }
-  const setBoardOpen = (open: boolean) => {
-    const next = new URLSearchParams(searchParams)
-    // The board, the details and an open thread share the side panel: showing one closes the others.
-    next.delete('members')
-    next.delete('details')
-    if (open) {
-      next.set('threads', 'all')
-      next.delete('thread')
-    } else next.delete('threads')
-    setSearchParams(next, { replace: true })
-  }
-  const setDetailsTab = (tab: ChannelDetailsTab | null) => {
-    const next = new URLSearchParams(searchParams)
-    next.delete('threads')
-    next.delete('thread')
-    next.delete('members')
-    if (tab) next.set('details', tab)
-    else next.delete('details')
-    setSearchParams(next, { replace: true })
-  }
-  // Threads open beside the channel, so you keep your place in it.
-  const openThread = (threadId: string | null) => {
-    const next = new URLSearchParams(searchParams)
-    next.delete('threads')
-    next.delete('members')
-    next.delete('details')
-    if (threadId) next.set('thread', threadId)
-    else next.delete('thread')
-    setSearchParams(next)
-  }
+  const setBoardOpen = (open: boolean) => showPanel('threads', open ? 'all' : null)
+  const setDetailsTab = (tab: ChannelDetailsTab | null) => showPanel('details', tab)
+  const openThread = (threadId: string | null) => showPanel('thread', threadId)
   const threadStatuses = useThreads(projectId, channelId)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -354,6 +331,7 @@ export function ChannelPage() {
               />
             ) : undefined,
           contextKey: openThreadId ?? (detailsOpen ? 'details' : membersOpen ? 'members' : boardOpen ? 'threads' : undefined),
+          contextHistory,
           mainClassName: 'aw-main--conversation',
           onContextDismiss: () =>
             openThreadId ? openThread(null) : detailsOpen || membersOpen ? setDetailsTab(null) : setBoardOpen(false),
@@ -487,9 +465,13 @@ export function ChannelPage() {
       ) : null}
       {validBoundary && !pageTab ? <PinnedBar canEdit={canPost} conversationId={channelId} projectId={projectId} /> : null}
       {pageTab && project.data ? (
-        <Suspense fallback={<DocumentSkeleton label="Loading page" />}>
-          <PageInChannel pageId={pageTab} project={project.data} />
-        </Suspense>
+        <section aria-label="Channel page" className="aw-channelpage" key={pageTab} tabIndex={0}>
+          <div className="aw-page aw-page--reading">
+            <Suspense fallback={<DocumentSkeleton label="Loading page" />}>
+              <PageInChannel pageId={pageTab} project={project.data} />
+            </Suspense>
+          </div>
+        </section>
       ) : (
         <>
 
@@ -500,8 +482,11 @@ export function ChannelPage() {
         label={`Messages in ${name}`}
         olderKey={older.olderCount}
         onLoadOlder={() => void loadOlder()}
+        place={readingPlace}
+        referenceLayout={tools.experience}
         revision={`${page?.highestSequence ?? 0}:${sender.pending.length}`}
         stickKey={sender.sent}
+        taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
       >
         {olderCursor ? <OlderMessagesButton busy={older.loading} onClick={() => void loadOlder()} /> : null}
@@ -521,19 +506,14 @@ export function ChannelPage() {
                 </Button>
               ) : undefined
             }
-            title={
-              <>
-                This is the very beginning of <span className="aw-intro__name">#{name}</span>
-              </>
-            }
           >
             {archived
               ? null
               : page?.conversation.workingNotes
-                ? 'This is a working channel: what’s said here is kept for anyone in it to read, but it doesn’t mark the channel unread or notify anyone it doesn’t mention.'
+                ? 'This channel keeps working notes. Only @mentions mark it unread or send notifications.'
                 : isPrivate
-                ? 'This channel is private: only its members can find it and read it. Mention someone with @ to ask them directly.'
-                : `Everyone in ${project.data.name} can read and post here. Mention someone with @ to ask them directly.`}
+                ? 'Only members can find and read this private channel.'
+                : `Everyone in ${project.data.name} can read and post here.`}
           </ConversationIntro>
         ) : null}
         <TimelineEntries

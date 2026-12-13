@@ -5,7 +5,7 @@ const MAX_DURATION_MS = 600
 
 /** True when the touch began somewhere a sideways drag already means something else. */
 function claimsHorizontalDrag(target: Element) {
-  if (target.closest('input, textarea, select, [contenteditable="true"], [role="slider"]')) return true
+  if (target.closest('input, textarea, select, [contenteditable="true"], [role="slider"], [data-swipe-row]')) return true
   for (let element: Element | null = target; element; element = element.parentElement) {
     if (element.scrollWidth > element.clientWidth) {
       const overflow = getComputedStyle(element).overflowX

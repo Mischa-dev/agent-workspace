@@ -9,7 +9,7 @@ import { useProject, useProjects } from '../projects/hooks'
 import { projectLocationHref } from '../projects/locations'
 import type { Project } from '../projects/types'
 import { useShellPage } from '../shell/shellStore'
-import { Button, ButtonLink, EmptyState, Icon, PageIconContext, SettingsSkeleton } from '../ui'
+import { Banner, Button, ButtonLink, EmptyState, Icon, PageIconContext, RowLabel, SettingsSkeleton } from '../ui'
 import { useSettingsRegistry } from './api'
 import { isArchiving } from './archiving'
 import { accountSettingsHref, projectSettingsHref, workspaceSettingsHref } from './paths'
@@ -89,6 +89,7 @@ export default function SettingsArea() {
     [projectList.data, addressed],
   )
   const [navOpen, setNavOpen] = useState(false)
+  const toggle = useRef<HTMLButtonElement>(null)
   useShellPage({ mainClassName: 'aw-main--page' })
 
   const routeProjectId = route.kind === 'page' && route.group === 'project' ? route.projectId : null
@@ -207,12 +208,22 @@ export default function SettingsArea() {
 
   return (
     <>
-      <div className={navOpen ? 'aw-settings is-nav-open' : 'aw-settings'}>
+      <div
+        className={navOpen ? 'aw-settings is-nav-open' : 'aw-settings'}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || !navOpen || event.defaultPrevented || event.nativeEvent.isComposing) return
+          if (!(event.target instanceof Element) || !event.target.closest('#settings-nav, .aw-settings__toggle')) return
+          event.preventDefault()
+          setNavOpen(false)
+          toggle.current?.focus()
+        }}
+      >
         <button
           aria-controls="settings-nav"
           aria-expanded={navOpen}
           className="aw-settings__toggle"
           onClick={() => setNavOpen((open) => !open)}
+          ref={toggle}
           type="button"
         >
           <Icon name={entry?.icon ?? 'settings'} />
@@ -355,7 +366,7 @@ function SettingsNav({
       <li className={gap ? 'aw-settings__gap' : undefined} key={`${entry.group}:${entry.id}`}>
         <Link aria-current={current ? 'page' : undefined} className="aw-settings__link" to={href}>
           <Icon name={entry.icon} />
-          <span>{entry.label}</span>
+          <RowLabel title={entry.label} wrap />
         </Link>
       </li>
     )
@@ -513,6 +524,7 @@ function SettingsSearch({
   }, [contexts, pickerProjectId, query, registry.data])
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
     if (event.key === 'Escape' && query) {
       event.preventDefault()
       onQuery('')
@@ -527,6 +539,7 @@ function SettingsSearch({
   }
 
   const onListKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
     const links = [...(listRef.current?.querySelectorAll<HTMLElement>('a') ?? [])]
     const index = links.indexOf(document.activeElement as HTMLElement)
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -535,6 +548,7 @@ function SettingsSearch({
       if (next < 0) document.getElementById(`${resultsId}-input`)?.focus()
       else links[Math.min(next, links.length - 1)]?.focus()
     } else if (event.key === 'Escape') {
+      event.preventDefault()
       onQuery('')
       document.getElementById(`${resultsId}-input`)?.focus()
     }
@@ -547,7 +561,7 @@ function SettingsSearch({
           <Icon name="search" size={14} />
         </span>
         <input
-          aria-controls={terms.length ? resultsId : undefined}
+          aria-controls={results.length ? resultsId : undefined}
           aria-label="Search settings"
           autoComplete="off"
           id={`${resultsId}-input`}
@@ -566,10 +580,7 @@ function SettingsSearch({
                 <li key={result.id}>
                   <Link className="aw-settings__link aw-settings__result" onClick={() => onQuery('')} to={result.href}>
                     <Icon name={result.icon} />
-                    <span>
-                      <span className="aw-settings__result-title">{result.title}</span>
-                      <span className="aw-settings__result-detail">{result.detail}</span>
-                    </span>
+                    <RowLabel detail={result.detail} title={result.title} wrap />
                   </Link>
                 </li>
               ))}
@@ -578,12 +589,20 @@ function SettingsSearch({
             <p className="aw-settings__noresults" role="status">
               Searching…
             </p>
-          ) : (
+          ) : registry.isError ? null : (
             <p className="aw-settings__noresults" role="status">
               Nothing matches “{query.trim()}”.
             </p>
           )}
-          <Button onClick={() => onQuery('')} size="sm" variant="ghost">
+          {registry.isError ? <Banner onRetry={() => void registry.refetch()} tone="warning">Some settings couldn’t be searched.</Banner> : null}
+          <Button
+            onClick={() => {
+              onQuery('')
+              document.getElementById(`${resultsId}-input`)?.focus()
+            }}
+            size="sm"
+            variant="ghost"
+          >
             Clear search
           </Button>
         </div>

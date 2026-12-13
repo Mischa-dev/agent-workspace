@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import type { RunStep } from './api'
-import { activityView, causeLabel, costText, formatCost, formatTokens, hostLabel, isLiveRun, livenessLabel, logText, planMark, runStatus, splitPatch } from './runModel'
+import { activityView, causeLabel, costText, formatCost, formatTokens, hostLabel, isLiveRun, livenessLabel, logText, planMark, runStatus, runTitle, splitPatch } from './runModel'
+
+it('distinguishes named attempts on one task and keeps the task name for prompt-derived titles', () => {
+  const task = { taskKey: 'FIN-1', taskTitle: 'Review import', threadName: 'Handoff' }
+  expect(runTitle({ ...task, title: 'Verify the second pass', builtin: false })).toBe('Verify the second pass')
+  expect(runTitle({ ...task, title: task.taskTitle })).toBe('FIN-1 Review import')
+  expect(runTitle({ ...task, title: 'Read the two exports', builtin: true })).toBe('FIN-1 Review import')
+  expect(runTitle({ ...task, taskTitle: null, taskKey: null, title: 'Run' })).toBe('Handoff')
+})
 
 describe('formatCost', () => {
   it('says nothing when the cost is unknown, but shows a known zero', () => {

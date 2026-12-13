@@ -6,10 +6,26 @@ import { useOpenAsYouGo } from './shortcutKeys'
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
 describe('the side panel following the keyboard', () => {
+  it('leaves focus on the board when the panel would cover it, including after a resize', () => {
+    let width = 1440
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: width <= Number(query.match(/\d+/)?.[0]) }))
+    const open = vi.fn()
+    const { result } = renderHook(() => useOpenAsYouGo(open))
+    act(() => {
+      result.current.follow('first')
+      width = 1024
+      vi.advanceTimersByTime(200)
+      result.current.follow('second')
+      vi.advanceTimersByTime(200)
+    })
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it('opens only where the selection comes to rest', () => {
     const open = vi.fn()
     const { result } = renderHook(() => useOpenAsYouGo(open))

@@ -78,20 +78,31 @@ export function useWide(root: RefObject<HTMLElement | null>, enabled: boolean) {
  * else: a field, a menu or a dialog. In the side panel it only listens while
  * the panel has focus, so it never edits a task other than the one in view.
  */
-export function useEditShortcut(enabled: boolean, edit: RefObject<(() => void) | null>, layout: 'panel' | 'page') {
+export function useEditShortcut(
+  enabled: boolean,
+  edit: RefObject<(() => void) | null>,
+  layout: 'panel' | 'page',
+  root: RefObject<HTMLElement | null>,
+) {
   useEffect(() => {
     if (!enabled) return undefined
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'e' && event.key !== 'E') return
-      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || event.defaultPrevented) return
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || event.defaultPrevented || event.isComposing) return
       const target = event.target instanceof HTMLElement ? event.target : null
       if (target?.isContentEditable || target?.closest('input, textarea, select, [role="menu"], [role="listbox"]')) return
-      if (document.querySelector('.aw-dialog-layer, .aw-popover')) return
-      if (layout === 'panel' && target && target !== document.body && !target.closest('#context-region')) return
+      if (document.querySelector('.aw-popover, [role="menu"]') || root.current?.closest('[inert]')) return
+      const inspection = root.current?.closest('.aw-dialog--detail')
+      if (inspection) {
+        if (!inspection.contains(target)) return
+      } else {
+        if (document.querySelector('.aw-dialog-layer')) return
+        if (layout === 'panel' && target && target !== document.body && !target.closest('#context-region')) return
+      }
       event.preventDefault()
       edit.current?.()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [edit, enabled, layout])
+  }, [edit, enabled, layout, root])
 }

@@ -1,7 +1,11 @@
-import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
-import { ActorTag, Avatar, Button, Dots, Icon, IconButton, Sheet, actorKind, countLabel, type IconName } from '../ui'
+import { currentWorkspaceSlug } from '../app/href'
+import { WorkspaceContext } from '../app/workspace'
+import { ThingDetail } from '../pieces/ThingDetail'
+import BackCloses from '../shell/BackCloses'
+import { ActivityRow, ActorTag, Avatar, Button, Dialog, DocumentSkeleton, Dots, Icon, IconButton, Sheet, actorKind, countLabel, type IconName } from '../ui'
 import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { Markdown } from '../ui/markdown/Markdown'
 import { Attachments, LinkPreviews } from '../files/Attachments'
@@ -12,9 +16,12 @@ import type { ComposerSubmission } from './composerModel'
 import { ForwardedQuote } from './ForwardedQuote'
 import { ReplyQuote } from './ReplyQuote'
 import { useLongPress } from './useLongPress'
+import { taskTarget, type TaskTarget } from './inspectTask'
+import { TaskJump } from './TaskJump'
 import { useTyping } from '../realtime/realtimeContext'
 import { MessageContent } from './MessageContent'
 import { parseMessageContent } from './messageContentModel'
+import { ReferenceModules, type ReferenceLayout } from '../modules/references/referenceModules'
 import { thingsLinkedIn } from '../modules/references/thingLinks'
 import { dayKey, dayLabel, eventLabel, formatFullDate, formatTime } from './timeFormat'
 import { formatDateTime } from '../ui/time'
@@ -37,6 +44,7 @@ const PINNED_SLACK = 120
 const NEAR_TOP = 300
 
 const ProfileDialog = lazy(() => import('../profiles/ProfileDialog'))
+const LinkedTask = lazy(() => import('./LinkedTask'))
 const LinkCards = lazy(() => import('../modules/references/LinkCards'))
 const MadeThing = lazy(() => import('../modules/references/MadeThing'))
 const MadeIntoChips = lazy(() => import('../modules/references/MadeThing').then((module) => ({ default: module.MadeIntoChips })))
@@ -50,6 +58,42 @@ function linkedThings(message: ConversationMessage) {
 
 function prefersReducedMotion() {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/** Sample a single visible row, without measuring the history on every scroll.
+ * A pointer over a sheet or the jump bar must never become our anchor. */
+function readingPosition(list: HTMLElement) {
+  const box = list.getBoundingClientRect()
+  const hit = document.elementFromPoint?.(box.left + box.width / 2, box.top + Math.min(40, box.height / 2))
+  if (!hit || hit === list || !list.contains(hit)) return null
+  let row = hit
+  while (row.parentElement && row.parentElement !== list) row = row.parentElement
+  return { row, offset: row.getBoundingClientRect().top - box.top }
+}
+
+function restorePosition(list: HTMLElement, anchor: ReturnType<typeof readingPosition>) {
+  if (!anchor || !list.contains(anchor.row) || !list.clientHeight) return
+  const row = anchor.row.getBoundingClientRect()
+  const offset = row.top - list.getBoundingClientRect().top
+  // The keyboard can leave less room than the original offset. Bring
+  // the whole preview into view until the reader has that room again.
+  let wanted = anchor.offset
+  if (anchor.row.matches('a')) {
+    const preview = anchor.row.closest('.aw-linkcards__item')?.getBoundingClientRect() ?? row
+    wanted = Math.min(wanted, Math.max(0, list.clientHeight - (preview.bottom - row.top)))
+  }
+  if (Math.abs(offset - wanted) >= 1) list.scrollTop += offset - wanted
+}
+
+/** Kept by a channel only while switching between Messages and its page
+ * tabs. No message text, DOM nodes or persistent storage. */
+export type TimelinePlace = {
+  path: string
+  top: number
+  rowId?: string
+  offset: number
+  revision: string | number
+  showLatest: boolean
 }
 
 export function DayDivider({ label }: { label: string }) {
@@ -99,8 +143,11 @@ export function ConversationTimeline({
   label,
   olderKey = 0,
   onLoadOlder,
+  place,
+  referenceLayout,
   revision,
   stickKey,
+  taskJumpLabel,
   unread = null,
 }: {
   busy?: boolean
@@ -114,22 +161,39 @@ export function ConversationTimeline({
   olderKey?: number
   /** Loads the page before the oldest shown; called near the top and to find a linked message. */
   onLoadOlder?: () => void
+  /** A channel may temporarily replace its log with a page. */
+  place?: RefObject<TimelinePlace | null>
+  /** One resolved layout for every link in the conversation. */
+  referenceLayout?: ReferenceLayout
   /** Changes when content is added at the bottom, for example the highest sequence plus pending sends. */
   revision: string | number
   /** Changes when you send: the list goes back to the newest message. */
   stickKey?: string | number
+  /** The current layout can omit the task preview and its jump commands. */
+  taskJumpLabel?: string
   /** Unread when the conversation opened; shows a bar to jump up to the New line while it's out of sight. */
   unread?: UnreadSummary | null
 }) {
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  const reading = useRef<ReturnType<typeof readingPosition>>(null)
+  const workspace = useContext(WorkspaceContext)
   const location = useLocation()
   const navigate = useNavigate()
   const [showLatest, setShowLatest] = useState(false)
   const [jumpHidden, setJumpHidden] = useState(false)
   const [newlineAbove, setNewlineAbove] = useState(false)
+  const [inspection, setInspection] = useState<{ link: HTMLAnchorElement; target: TaskTarget } | null>(null)
+  const closeTask = () => {
+    const list = scroller.current
+    if (list) {
+      restorePosition(list, reading.current)
+      pinned.current = !showLatest && list.scrollHeight - list.scrollTop - list.clientHeight < PINNED_SLACK
+    }
+    setInspection(null)
+  }
   // Where the list stood after the last render, to keep your place when older messages load.
-  const last = useRef({ height: 0, top: 0, olderKey })
+  const last = useRef({ height: 0, top: 0, olderKey, revision, showLatest })
   const lastTop = useRef(0)
   const linking = followLinks && location.hash.startsWith('#message-')
 
@@ -141,7 +205,7 @@ export function ConversationTimeline({
     if (last.current.olderKey !== olderKey && !pinned.current) {
       element.scrollTop = last.current.top + (element.scrollHeight - last.current.height)
     }
-    last.current = { height: element.scrollHeight, top: element.scrollTop, olderKey }
+    last.current = { height: element.scrollHeight, top: element.scrollTop, olderKey, revision, showLatest }
   })
 
   useLayoutEffect(() => {
@@ -165,28 +229,60 @@ export function ConversationTimeline({
     setShowLatest(false)
   }, [stickKey])
 
-  // Stay on the newest message when the pane resizes (a banner appears, the composer grows).
+  useLayoutEffect(() => {
+    const list = scroller.current
+    if (!place || !list) return
+    const saved = place.current
+    if (saved?.path === location.pathname && !window.location.hash.startsWith('#message-')) {
+      const row = saved.rowId ? document.getElementById(saved.rowId) : null
+      pinned.current = false
+      list.scrollTop = saved.top
+      reading.current = row && list.contains(row) ? { row, offset: saved.offset } : readingPosition(list)
+      restorePosition(list, reading.current)
+      lastTop.current = list.scrollTop
+      last.current.top = list.scrollTop
+      setShowLatest(saved.showLatest || saved.revision !== last.current.revision)
+    }
+    return () => {
+      const row = reading.current?.row.closest('.aw-msg[id]')
+      place.current = pinned.current ? null : {
+        path: location.pathname,
+        top: list.scrollTop,
+        rowId: row?.id,
+        offset: row ? row.getBoundingClientRect().top - list.getBoundingClientRect().top : 0,
+        revision: last.current.revision,
+        showLatest: last.current.showLatest,
+      }
+    }
+  }, [location.pathname, place])
+
+  // Stay on the newest message, or hold the visible row still when resizing,
+  // rewrapping text or loading a preview above the reader's place.
   useEffect(() => {
     const element = scroller.current
     if (!element || typeof ResizeObserver === 'undefined') return undefined
     const stick = () => {
-      if (pinned.current && !window.location.hash.startsWith('#message-')) element.scrollTop = element.scrollHeight
+      if (pinned.current) {
+        if (!window.location.hash.startsWith('#message-')) element.scrollTop = element.scrollHeight
+      } else {
+        restorePosition(element, reading.current)
+      }
       last.current = { ...last.current, height: element.scrollHeight, top: element.scrollTop }
     }
     const observer = new ResizeObserver(stick)
-    const watchChildren = () => {
-      for (const child of Array.from(element.children)) observer.observe(child)
-    }
     observer.observe(element)
-    watchChildren()
+    for (const child of element.children) observer.observe(child)
     // Parts that arrive on their own (a thread's first message loads
     // separately) are new children: watch them too, or the list stays at the
     // top while they push the newest message out of sight.
     const added =
       typeof MutationObserver === 'undefined'
         ? null
-        : new MutationObserver(() => {
-            watchChildren()
+        : new MutationObserver((changes) => {
+            for (const change of changes) {
+              for (const node of change.removedNodes) if (node instanceof Element) observer.unobserve(node)
+              for (const node of change.addedNodes) if (node instanceof Element) observer.observe(node)
+            }
             stick()
           })
     added?.observe(element, { childList: true })
@@ -194,7 +290,7 @@ export function ConversationTimeline({
       observer.disconnect()
       added?.disconnect()
     }
-  }, [revision, olderKey])
+  }, [])
 
   // A copied message link scrolls to that message and highlights it, loading
   // earlier pages until it's there. The link then leaves the address, so new
@@ -212,6 +308,7 @@ export function ConversationTimeline({
       return
     }
     pinned.current = false
+    reading.current = null
     target.scrollIntoView({ block: 'center' })
     target.classList.add('is-linked')
     window.setTimeout(() => target.classList.remove('is-linked'), 2600)
@@ -264,9 +361,38 @@ export function ConversationTimeline({
         aria-busy={busy}
         aria-label={label}
         className="aw-timeline"
+        onClickCapture={(event) => {
+          if (!taskJumpLabel) return
+          const selected = taskTarget(event, workspace?.slug ?? currentWorkspaceSlug(), workspace?.id)
+          if (!selected) return
+          event.preventDefault()
+          // Keep the link itself in place through reflow and new messages.
+          // A hit test while the sheet is up would find the sheet instead.
+          const offset = selected.link.getBoundingClientRect().top - event.currentTarget.getBoundingClientRect().top
+          reading.current = { row: selected.link, offset }
+          pinned.current = false
+          setInspection(selected)
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'End' || event.defaultPrevented || event.nativeEvent.isComposing) return
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+          if (!(event.target instanceof Element) || !event.target.matches('.aw-msg, .aw-msg a')) return
+          const scope = event.currentTarget.closest('.aw-threadpanel, main')
+          const box = scope?.querySelector<HTMLTextAreaElement>('[data-composer="conversation"] textarea:enabled')
+          if (!box) return
+          event.preventDefault()
+          event.currentTarget.scrollTop = event.currentTarget.scrollHeight
+          box.focus({ preventScroll: true })
+        }}
         onScroll={(event) => {
+          if (inspection) return
           const element = event.currentTarget
+          if (!element.clientHeight) return
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < PINNED_SLACK
+          // A resize that moved the link into view isn't a new reading
+          // position. Only a scroll away from it should replace the anchor.
+          const restored = reading.current?.row.matches('a') && element.scrollTop === last.current.top
+          if (!restored) reading.current = pinned.current ? null : readingPosition(element)
           if (pinned.current) setShowLatest(false)
           const movingUp = element.scrollTop < lastTop.current
           lastTop.current = element.scrollTop
@@ -277,8 +403,22 @@ export function ConversationTimeline({
         ref={scroller}
         role="log"
       >
-        {children}
+        <ReferenceModules.Provider value={referenceLayout}>{children}</ReferenceModules.Provider>
       </div>
+      {inspection ? (
+        <Dialog detail onClose={closeTask} open returnFocus={{ current: inspection.link }} title="Linked task">
+          <BackCloses alsoOnDesktop close={closeTask} open />
+          <Suspense
+            fallback={
+              <ThingDetail busy label="Opening task" onClose={closeTask}>
+                <DocumentSkeleton label="Opening task" paragraphs={2} />
+              </ThingDetail>
+            }
+          >
+            <LinkedTask onClose={closeTask} target={inspection.target} />
+          </Suspense>
+        </Dialog>
+      ) : null}
       {showLatest ? (
         <button
           className="aw-latest"
@@ -295,6 +435,7 @@ export function ConversationTimeline({
           New messages
         </button>
       ) : null}
+      {taskJumpLabel ? <TaskJump label={taskJumpLabel} list={scroller} quiet={showLatest} /> : null}
     </div>
   )
 }
@@ -432,6 +573,7 @@ export function MessageRow({
               actors={message.mentionedActors ?? []}
               content={message.content}
               fallbackPlainText={message.plainText}
+              previews={linked}
               viewerId={viewerId}
               workItems={message.referencedWorkItems ?? []}
             />
@@ -498,44 +640,6 @@ export function MessageRow({
   )
 }
 
-export function ActivityRow({
-  actor,
-  children,
-  detail,
-  icon = 'terminal',
-  time,
-  tone,
-}: {
-  actor?: string
-  children: ReactNode
-  detail?: string
-  icon?: IconName
-  time?: string
-  tone?: 'danger' | 'success' | 'warning'
-}) {
-  const [open, setOpen] = useState(false)
-  return (
-    <div className={tone ? `aw-event is-${tone}` : 'aw-event'}>
-      <span className="aw-event__icon">
-        <Icon name={icon} size={14} />
-      </span>
-      <div className="aw-event__main">
-        <p className="aw-event__line">
-          {actor ? <strong>{actor} </strong> : null}
-          {children}
-          {time ? <time> · {time}</time> : null}
-          {detail ? (
-            <button aria-expanded={open} className="aw-linkbtn aw-event__toggle" onClick={() => setOpen(!open)} type="button">
-              {open ? 'Hide details' : 'Details'}
-            </button>
-          ) : null}
-        </p>
-        {open && detail ? <pre className="aw-code">{detail}</pre> : null}
-      </div>
-    </div>
-  )
-}
-
 function eventIcon(kind: string): IconName {
   if (kind.includes('approval') || kind.includes('question')) return 'circle-help'
   if (kind.includes('failed')) return 'triangle-alert'
@@ -555,9 +659,11 @@ function eventTone(kind: string) {
 }
 
 export function WorkerEventRow({ actor = 'Agent', createdAt, event }: { actor?: string; createdAt: string; event: ConversationWorkerEvent }) {
+  const label = eventLabel(event.kind)
+  const summary = event.summary.trim().replace(/\.$/, '').toLowerCase() === label.toLowerCase() ? '' : event.summary
   return (
-    <ActivityRow actor={actor} icon={eventIcon(event.kind)} time={formatTime(createdAt)} tone={eventTone(event.kind)}>
-      <span className="aw-event__kind">{eventLabel(event.kind)}.</span> {event.summary}
+    <ActivityRow actor={actor} compact createdAt={createdAt} icon={eventIcon(event.kind)} tone={eventTone(event.kind)}>
+      <strong>{label}.</strong>{summary ? ` ${summary}` : null}
     </ActivityRow>
   )
 }
@@ -566,7 +672,7 @@ export function SystemRow({ createdAt, event }: { createdAt: string; event?: Con
   if (event?.type === 'made_into') {
     const word = event.thingKind.replace(/_/g, ' ')
     return (
-      <ActivityRow actor={event.actorName ?? 'Someone'} icon="link" time={formatTime(createdAt)}>
+      <ActivityRow actor={event.actorName ?? 'Someone'} compact createdAt={createdAt} icon="link">
         made {event.messageId ? 'a message here' : 'this'} into{' '}
         <Suspense fallback={`a ${word}`}>
           <MadeThing id={event.thingId} kind={event.thingKind} />
@@ -575,7 +681,7 @@ export function SystemRow({ createdAt, event }: { createdAt: string; event?: Con
     )
   }
   return (
-    <ActivityRow icon="info" time={formatTime(createdAt)}>
+    <ActivityRow compact createdAt={createdAt} icon="info">
       The conversation settings changed.
     </ActivityRow>
   )

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-import { isMobileWidth } from './mobileNavigation'
+import { isMobileWidth, sheetMarker } from './mobileNavigation'
 
 /**
  * A drawer or sheet that the phone's back button closes (W1.29): opening it
@@ -8,7 +8,7 @@ import { isMobileWidth } from './mobileNavigation'
  * closes it instead of leaving the page. Closing it any other way takes the
  * entry back out, unless the person went somewhere else from it.
  */
-function useBackCloses(open: boolean, close: () => void) {
+function useBackCloses(open: boolean, close: () => void, alsoOnDesktop: boolean) {
   const closeRef = useRef(close)
   useEffect(() => {
     closeRef.current = close
@@ -18,9 +18,9 @@ function useBackCloses(open: boolean, close: () => void) {
   // already open) keeps the entry instead of leaving and re-adding it.
   const entry = useRef<{ marker: string; leaving: number | null } | null>(null)
   useEffect(() => {
-    if (!open || !isMobileWidth()) return undefined
+    if (!open || !(alsoOnDesktop || isMobileWidth())) return undefined
     const state: unknown = window.history.state
-    const ours = entry.current && markerOf(state) === entry.current.marker ? entry.current : null
+    const ours = entry.current && sheetMarker(state) === entry.current.marker ? entry.current : null
     if (ours?.leaving != null) window.clearTimeout(ours.leaving)
     const marker = ours?.marker ?? `sheet-${Date.now()}-${Math.random().toString(36).slice(2)}`
     if (!ours) window.history.pushState({ ...(state && typeof state === 'object' ? state : {}), awSheet: marker }, '')
@@ -28,6 +28,8 @@ function useBackCloses(open: boolean, close: () => void) {
     entry.current = current
     let entered = true
     const onPop = () => {
+      // Back from a detail over this drawer returns to our own entry.
+      if (sheetMarker(window.history.state) === marker) return
       entered = false
       closeRef.current()
     }
@@ -37,18 +39,14 @@ function useBackCloses(open: boolean, close: () => void) {
       if (!entered) return
       current.leaving = window.setTimeout(() => {
         current.leaving = null
-        if (markerOf(window.history.state) === marker) window.history.back()
+        if (sheetMarker(window.history.state) === marker) window.history.back()
       }, 0)
     }
-  }, [open])
-}
-
-function markerOf(state: unknown): string | undefined {
-  return state && typeof state === 'object' ? (state as { awSheet?: string }).awSheet : undefined
+  }, [alsoOnDesktop, open])
 }
 
 /** The hook as a component, so the shell loads it after the first paint (shellLazy.ts). */
-export default function BackCloses({ open, close }: { open: boolean; close: () => void }) {
-  useBackCloses(open, close)
+export default function BackCloses({ open, close, alsoOnDesktop = false }: { open: boolean; close: () => void; alsoOnDesktop?: boolean }) {
+  useBackCloses(open, close, alsoOnDesktop)
   return null
 }

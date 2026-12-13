@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react'
+import type { MouseEventHandler, ReactNode } from 'react'
 
-import { Avatar, Icon, actorKind, countLabel } from '../ui'
+import { Avatar, Icon, RowLabel, actorKind, countLabel } from '../ui'
 import { formatDateLabel } from '../ui/pickers'
 import type { PickerField } from './FieldPicker'
+import { workItemHref } from './links'
 import type { ListRow } from './listRows'
 import { TaskGlyph } from './TaskGlyph'
 import type { WorkItemCard, WorkItemGroupBy } from './types'
@@ -12,18 +13,71 @@ import { isOverdue } from './taskDisplay'
 import { ALL_FIELDS, type CardFields } from './cardFields'
 import '../styles/work.css'
 
+/** Use the same selection gesture and key label on a card and in a row. */
+export function TaskCheck({ card, onClick, selected }: {
+  card: WorkItemCard
+  onClick: MouseEventHandler<HTMLInputElement>
+  selected: boolean
+}) {
+  return (
+    <label className="aw-tasks__check">
+      <input
+        aria-label={`Select ${card.key}`}
+        checked={selected}
+        className="aw-check__input"
+        onChange={() => undefined}
+        onClick={onClick}
+        tabIndex={-1}
+        type="checkbox"
+      />
+      <span aria-hidden className="aw-check__box">
+        <Icon name="check" size={12} />
+      </span>
+    </label>
+  )
+}
+
+/** When the details column is gone, keep a blocker or active claim beside the title. */
+export function TaskLink({ card, fields, layout, onClick }: {
+  card: WorkItemCard
+  fields: CardFields
+  layout: 'board' | 'phone' | 'row'
+  onClick: MouseEventHandler<HTMLAnchorElement>
+}) {
+  const board = layout === 'board'
+  const phone = layout === 'phone'
+  const blocker = card.blockedReason
+    ? `Blocked · ${card.blockedReason}`
+    : card.openBlockerCount > 0 ? `Blocked by ${countLabel(card.openBlockerCount, 'task')}` : null
+  const context = blocker ?? (card.claimedBy ? `${card.claimedBy.displayName} is working on this` : null)
+  const detail = phone ? [context ?? card.status.name, fields.keys ? card.key : null].filter(Boolean).join(' · ') : board ? context : null
+  const title = layout === 'row' && fields.keys ? <><span className="aw-tasks__phonekey">{card.key} </span>{card.title}</> : card.title
+  return (
+    <a
+      className={board ? 'aw-tcard__title' : phone ? 'aw-tasks__title is-twoline' : 'aw-tasks__title'}
+      draggable={board ? false : undefined}
+      href={workItemHref(card.projectId, card.id)}
+      onClick={onClick}
+      tabIndex={-1}
+      title={card.title}
+    >
+      <RowLabel detail={detail ? <span className={blocker ? 'aw-tasks__blocked' : undefined}>{detail}</span> : null} title={title} wrap={board || phone} />
+    </a>
+  )
+}
+
 /** Small marks for what else is true of a task: blocked, subtasks, milestone, labels. */
 export function TaskBadges({ card, compact = false, fields = ALL_FIELDS }: { card: WorkItemCard; compact?: boolean; fields?: CardFields }) {
   const blocked = Boolean(card.blockedReason) || card.openBlockerCount > 0
   return (
     <span className="aw-taskmeta">
-      {blocked ? (
+      {blocked && !compact ? (
         <span className="aw-taskmeta__item is-blocked" title={card.blockedReason ?? `Waiting on ${countLabel(card.openBlockerCount, 'open task')}`}>
           <TaskGlyph name="blocked" />
-          <span className="aw-taskmeta__text">{card.blockedReason || compact ? 'Blocked' : `Blocked by ${card.openBlockerCount}`}</span>
+          <span className="aw-taskmeta__text">{card.blockedReason ? 'Blocked' : `Blocked by ${card.openBlockerCount}`}</span>
         </span>
       ) : null}
-      {card.claimedBy ? (
+      {card.claimedBy && (!compact || blocked) ? (
         <span className={actorKind(card.claimedBy.kind) === 'person' ? 'aw-taskmeta__item' : 'aw-taskmeta__item is-claimed'} title={`${card.claimedBy.displayName} is working on this`}>
           {actorKind(card.claimedBy.kind) === 'person' ? (
             <Avatar kind="person" name={card.claimedBy.displayName} seed={card.claimedBy.id} size={14} />

@@ -41,15 +41,17 @@ export function useKeyboardViewport() {
           return
         }
         const layout = readLayout()
-        const editing = hasTextEntryFocus(document.activeElement)
-        if (!editing || layout.width !== baseline.width || layout.angle !== baseline.angle || layout.height > baseline.height) {
+        // Focus can reach Send before the keyboard has finished closing.
+        // Keep the unoccluded baseline until the viewport recovers.
+        const tracking = hasTextEntryFocus(document.activeElement) || root.dataset.keyboard === 'open'
+        if (!tracking || layout.width !== baseline.width || layout.angle !== baseline.angle || layout.height > baseline.height) {
           baseline = layout
         }
         // iOS shrinks only the visual viewport. With interactive-widget=resizes-content
         // Android shrinks both, but only a large drop while editing counts as a keyboard.
         // Recalculate even with focus held: closing the Android keyboard need not blur the field.
         const keyboardOpen =
-          layout.height - viewport.height > KEYBOARD_MIN_SHRINK || (editing && baseline.height - layout.height > KEYBOARD_MIN_SHRINK)
+          layout.height - viewport.height > KEYBOARD_MIN_SHRINK || (tracking && baseline.height - layout.height > KEYBOARD_MIN_SHRINK)
         root.style.setProperty('--app-height', `${Math.round(viewport.height)}px`)
         root.style.setProperty('--app-top', `${Math.round(viewport.offsetTop)}px`)
         // The keyboard covers the home indicator, so its inset would only leave a gap.

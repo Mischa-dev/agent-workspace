@@ -47,7 +47,7 @@ import type { EmbedRegistration } from '../../modules/define'
 import { embedPicker, embedPickers } from '../../modules/embeds'
 import { lastHeardVersion, onPageChange } from '../../realtime/liveDocuments'
 import { useOptionalRealtime, useWatchDocument } from '../../realtime/realtimeContext'
-import { Banner, Button, Menu, TextField, Tooltip, describeError, showToast, type MenuEntry } from '../../ui'
+import { Banner, Button, FormattingToolbar, IconButton, Menu, TextField, describeError, showToast, type MenuEntry } from '../../ui'
 import { formatShortcut } from '../../ui/shortcut'
 import { toastError } from '../../app/mutations'
 import { isConnectionError } from '../../app/localDrafts'
@@ -463,7 +463,7 @@ function LiveEditor({
                 }}
               />
             ) : (
-              <div className="aw-live__tools" />
+              <div className="aw-format aw-live__tools" />
             )
           ) : null}
           <span aria-live="polite" className="aw-live__save" data-state={snapshot.canEdit ? saveState : 'reading'} title={status}>
@@ -748,20 +748,20 @@ function Toolbar({
     }
   }, [editor])
   return (
-    <div aria-controls={controls} aria-label="Formatting" className="aw-live__tools" role="toolbar">
+    <FormattingToolbar className="aw-live__tools" controls={controls}>
       {TOOLS.map((group) => (
         <div className="aw-live__group" hidden={group[0].key === 'comment' && !onComment} key={group[0].key}>
           {group.map((tool) => {
             if (tool.key === 'embed' && !onEmbed) return null
             if (tool.key === 'comment' && !onComment) return null
-            const Glyph = tool.icon
             const pressed = tool.active?.(editor)
+            const table = tool.key === 'table' && pressed
             const button = (
-              <button
-                aria-label={tool.label}
-                aria-pressed={tool.active && tool.key !== 'table' ? pressed : undefined}
-                className="aw-iconbtn aw-iconbtn--sm"
+              <IconButton
                 disabled={tool.enabled ? !tool.enabled(editor) : false}
+                icon={tool.icon}
+                key={tool.key}
+                label={tool.label}
                 onClick={
                   tool.key === 'link'
                     ? onLink
@@ -777,19 +777,13 @@ function Toolbar({
                 }
                 // Keep the page's selection when a button is pressed.
                 onMouseDown={(event) => event.preventDefault()}
-                type="button"
-              >
-                <Glyph aria-hidden size={16} />
-              </button>
+                pressed={tool.key === 'table' ? undefined : pressed}
+                shortcut={tool.shortcut ? formatShortcut(tool.shortcut) : undefined}
+                size="sm"
+                tooltip={!table}
+              />
             )
-            if (tool.key === 'table' && pressed) {
-              return <Menu items={tableMenu(editor)} key={tool.key} label="Table" trigger={button} />
-            }
-            return (
-              <Tooltip key={tool.key} label={tool.label} shortcut={tool.shortcut ? formatShortcut(tool.shortcut) : undefined}>
-                {button}
-              </Tooltip>
-            )
+            return table ? <Menu items={tableMenu(editor)} key={tool.key} label="Table" trigger={button} /> : button
           })}
         </div>
       ))}
@@ -804,7 +798,7 @@ function Toolbar({
         ref={picker}
         type="file"
       />
-    </div>
+    </FormattingToolbar>
   )
 }
 

@@ -212,6 +212,21 @@ there are unsaved edits.
 
 ## Components
 
+Below 1120px, details open over the workspace so the conversation keeps a readable width.
+At 860px and below, navigation also becomes a drawer. A resize can dock an open panel
+without changing its contents or the user's saved width. Menus, pickers, sheets and
+composers follow the visible viewport when the keyboard is open.
+
+When the latest linked task in the loaded messages is above the viewport,
+one line above the message box jumps to it. Hide the line while its preview
+is visible, new messages are waiting below or the phone keyboard is open.
+From the message box, Shift+Tab reaches the action when there is a preview.
+Focus lands on the link with the original message in view.
+Enter opens the details. Back or Escape returns to that link, even if another
+message has arrived. End on a message or link returns to the message box.
+Keep task links usable in a new tab and honor the current layout and the
+linked space’s layout.
+
 The core set, with what each one is for. Their variants and states are all on
 `/design-system`.
 
@@ -219,15 +234,21 @@ The core set, with what each one is for. Their variants and states are all on
 | --- | --- | --- | --- |
 | `Button`, `ButtonLink` | primary, secondary, ghost, danger; sm 28, md 32, lg 40 (36/40/44 on touch) | hover, pressed, focus, disabled (grey in every variant), busy (keeps its color, shows a spinner) | One primary per view. An empty state's button is secondary when the header already has the primary. Ghost in rows, toolbars and section headers. Danger only to confirm what can't be undone. Labels are verbs. |
 | `IconButton` | sm, md; `pressed` | hover, pressed, expanded, focus, disabled | `label` is its name and tooltip. |
+| `FormattingToolbar` | Editor tools in one horizontally scrolling row | One Tab stop, arrows, Home and End skip disabled tools | See the Markdown editor in the gallery. Keep the text selection when using a pointer. Touch targets are 44px. |
+| `useRovingButtons` | Toolbars and groups of built-in theme choices | Tab enters at the last tool or active choice. Arrows, Home and End move focus. Enter or Space activates a button. | Keep theme browsing free of preference changes. Use the same keys in Appearance and the gallery. |
 | `TextField`, `TextArea`, `SelectField` | 40px; `compact` 32px for toolbars; `prefix`, `mono` | focus, invalid (`error` replaces `hint`), disabled | Always a visible label, or an `aria-label` in a toolbar. |
 | `Checkbox`, `Switch`, `SegmentedControl` | — | checked, focus, disabled | Checkbox saves with a form; Switch applies at once; SegmentedControl switches views (arrow keys move). |
 | `PageHeader` | `icon` tile or a `mark` (project, avatar) | — | Title and actions on the right; a sentence under it only on settings pages. Every page starts with one. |
 | `Section` | `description`, `actions` | — | A page's titled parts. `actions` are ghost `sm` buttons. |
-| `RowList` + `Row`, `DetailList` | — | hover when the row links somewhere | The card surface for lists. Never a card inside a card. |
+| `RowList` + `Row`, `DetailList` | `flat` for a work list, framed for a self-contained group | hover and focus when a row links somewhere | Keep the full row clickable and leave secondary actions individually reachable. |
+| `RowLabel` | single line or `wrap`, optional two-line preview | inherits selection and unread state | Use for names in navigation, notifications, conversations and settings. Show the name once, then context a reader can act on. |
 | `.aw-card` | — | — | A single raised box (a form, a one-time token). |
 | `StatusChip`, `Badge`, `ActorTag` | chip tones muted, agent, warning, success, danger; badge mention or neutral | — | Chips name a state; badges count; tags mark who (Agent, App). |
+| `BoardColumnPicker` | native column list and counts | follows horizontal scroll | Let people jump between distant columns on narrow boards without moving the page vertically. |
+| `ActivityRow` | summary, time, optional evidence | quiet, agent, success, warning, failure | Use in the timeline and runs. Let the result lead and keep command output behind a disclosure. |
+| `Decision` | context, title, evidence, actions | waiting, actionable, settled | Use for questions, approvals and suggested edits. Mark attention only when the reader can act. Show the change and its reason before the buttons. |
 | `Banner`, `EmptyState`, `ErrorState`, skeletons | banner tones info, success, warning, danger, agent, offline | — | Loading is a skeleton shaped like the page; empty names the next step; errors say the cause and offer Try again. |
-| `Dialog`, `ConfirmDialog`, `Menu`, `Popover`, `Tooltip`, toasts | — | open, focus trapped and restored | Escape closes what it opened. |
+| `Dialog`, `ConfirmDialog`, `Menu`, `Popover`, `Tooltip`, toasts | `Dialog detail` for reviewing a linked item | open, focus trapped and restored | Escape closes one layer. A detail supplies a pinned bar and returns to the initiating link without moving the timeline. |
 
 In `src/ui/`: `Icon` (Lucide), `Button`, `IconButton` (with tooltip),
 `Tooltip`, `Menu` (portal, arrow keys), `Dialog` (focus trap; `onSubmit` makes

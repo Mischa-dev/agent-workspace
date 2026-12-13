@@ -4,6 +4,16 @@
   min-width: 0;
 }
 
+.aw-tboard__headrow .aw-columnpicker {
+  display: block;
+  min-width: 0;
+}
+
+.aw-tboard__headrow .aw-columnpicker select {
+  min-height: var(--size-control-lg);
+  font: var(--t-ui-strong);
+}
+
 .aw-tboard {
   max-width: 100%;
   overflow-x: auto;
@@ -63,8 +73,8 @@
 .aw-tboard__grid {
   flex: 1 1 auto;
   display: grid;
-  grid-template-columns: repeat(var(--aw-board-columns), minmax(272px, 1fr));
-  gap: var(--space-2) var(--space-3);
+  grid-template-columns: repeat(var(--aw-board-columns), minmax(240px, 1fr));
+  gap: var(--space-2);
   align-items: start;
   min-width: min-content;
 }
@@ -179,7 +189,7 @@
   min-width: 0;
   min-height: 72px;
   padding: var(--space-2);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--surface-sunken);
   transition:
     background-color var(--duration-fast) var(--ease-out),
@@ -193,6 +203,7 @@
 
 .aw-tboard__cards {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   margin: 0;
   padding: 0;
@@ -215,7 +226,9 @@
 .aw-tcard {
   position: relative;
   display: grid;
-  gap: var(--space-1-5);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  scroll-margin-block: var(--space-1);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--content-border);
   border-radius: var(--radius-md);
@@ -261,55 +274,43 @@
   }
 }
 
-/* The selection box sits on the card's left edge, so it takes no room from
-   the card. It shows on hover, once anything is selected, and always on touch. */
-.aw-tcard__check {
-  position: absolute;
-  top: 3px;
-  left: -14px;
-  display: grid;
-  place-items: center;
+/* Keep selection inside the card and away from the neighbouring column. */
+.aw-tcard .aw-tasks__check {
+  flex: none;
   width: 28px;
   height: 28px;
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--space-1)) calc(-1 * var(--space-1)) auto;
   opacity: 0;
-  cursor: pointer;
   transition: opacity var(--duration-fast) var(--ease-out);
 }
 
-.aw-tcard__check .aw-check__input {
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.aw-tcard__check .aw-check__box {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-
-.aw-tcard:hover .aw-tcard__check,
-.aw-tcard:focus-visible .aw-tcard__check,
-.aw-tcard.is-selected .aw-tcard__check,
-.aw-tboard.has-selection .aw-tcard__check {
+.aw-tcard:hover .aw-tasks__check,
+.aw-tcard:focus-within .aw-tasks__check,
+.aw-tboard.has-selection .aw-tasks__check {
   opacity: 1;
 }
 
-.aw-tboard.is-dragging .aw-tcard__check {
-  opacity: 0;
-}
+@media (hover: none), (pointer: coarse) {
+  /* The controls already provide the spacing above and below the title. */
+  .aw-tcard:has(.aw-tasks__check) {
+    padding-top: 0;
+  }
 
-@media (hover: none) {
-  .aw-tcard__check {
+  .aw-tcard:has(.aw-tcard__meta .aw-tasks__cellbtn) {
+    padding-bottom: 0;
+  }
+
+  .aw-tcard .aw-tasks__check {
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
+    margin: 0 0 0 auto;
     opacity: 1;
   }
 }
 
 .aw-tcard.is-held {
-  box-shadow:
-    0 0 0 2px var(--accent),
-    var(--shadow-popover);
-  transform: rotate(-1deg);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-focus);
 }
 
 .aw-tcard__top,
@@ -321,20 +322,24 @@
 }
 
 .aw-tcard__key {
-  font: var(--t-code);
-  font-size: calc(12px * var(--text-scale));
+  overflow: hidden;
+  font: var(--t-code-sm);
   color: var(--content-fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.aw-tcard__due {
-  margin-left: auto;
+.aw-tcard__top .aw-due {
+  margin-inline-start: auto;
+}
+
+.aw-tcard__top .aw-due + .aw-tasks__check {
+  margin-inline-start: 0;
 }
 
 .aw-tcard__title {
-  outline: none;
   color: var(--content-fg);
-  font: var(--t-ui);
-  font-weight: var(--weight-semibold);
+  font: var(--t-ui-strong);
   overflow-wrap: anywhere;
   text-decoration: none;
 }
@@ -368,7 +373,6 @@
   background: var(--surface-raised);
   box-shadow: var(--shadow-dialog);
   pointer-events: none;
-  rotate: 2deg;
 }
 
 .aw-tboard.is-dragging,
@@ -376,13 +380,29 @@
   cursor: grabbing;
 }
 
+@media (max-width: 640px), (pointer: coarse) {
+  .aw-tboard__head {
+    padding-block: 0;
+  }
+
+  .aw-tboard__headrow {
+    min-height: var(--size-control-lg);
+  }
+
+  .aw-tboard__headrow .aw-tboard__add {
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
+    margin: 0;
+  }
+}
+
 @media (max-width: 640px) {
-  .aw-tboard {
+  .aw-tboard:not(.is-dragging) {
     scroll-snap-type: x mandatory;
   }
 
   .aw-tboard__grid {
-    grid-template-columns: repeat(var(--aw-board-columns), 84vw);
+    grid-template-columns: repeat(var(--aw-board-columns), min(84vw, 280px));
   }
 
   .aw-tboard__cell,
@@ -399,10 +419,6 @@
   .aw-tcard {
     animation: none;
     transition: none;
-  }
-
-  .aw-tcard.is-held {
-    transform: none;
   }
 }
 

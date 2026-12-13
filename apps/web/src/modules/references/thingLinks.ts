@@ -41,6 +41,7 @@ const PATHS = [
 ]
 /** A space itself: /projects/<id>, /w/<ws>/s/<id>. */
 const SPACE = new RegExp(`^(?:/projects|/w/[^/]+/s)/(${UUID})/?$`)
+const PERMANENT_TASK = new RegExp(`^/w/[^/]+/t/task/(${UUID})/?$`)
 
 export type ThingAddress = { kind: string; id: string; path: string }
 
@@ -54,6 +55,8 @@ export function thingAt(href: string, origin = window.location.origin): ThingAdd
   }
   if (url.origin !== origin) return null
   const path = `${url.pathname}${url.search}${url.hash}`
+  const task = PERMANENT_TASK.exec(url.pathname)
+  if (task) return { kind: 'task', id: task[1].toLowerCase(), path }
   const space = SPACE.exec(url.pathname)
   if (space) return { kind: 'project', id: space[1].toLowerCase(), path }
   const match = PATHS.map((pattern) => pattern.exec(url.pathname)).find(Boolean)
@@ -69,9 +72,11 @@ export function thingAt(href: string, origin = window.location.origin): ThingAdd
 }
 
 /** For `Markdown`'s `renderLink`: a chip for a link to a thing, null for any other link. */
-export function thingLink(href: string, children: ReactNode, bare: boolean): ReactNode {
+export function thingLink(href: string, children: ReactNode, bare: boolean, previews?: readonly ThingAddress[]): ReactNode {
   const address = thingAt(href)
-  return address ? createElement(ThingLink, { address, bare, children }) : null
+  if (!address) return null
+  const previewed = previews?.some((item) => item.kind === address.kind && item.id === address.id)
+  return createElement(ThingLink, { address, bare, children, previewed })
 }
 
 /** Absolute links, Markdown link targets and bare paths into the app. */
@@ -83,7 +88,7 @@ export function thingsLinkedIn(text: string, limit = 3, origin = window.location
   for (const match of text.matchAll(CANDIDATES)) {
     const href = (match[1] ?? match[2] ?? match[0]).replace(/[.,;:!?]+$/, '')
     const address = thingAt(href, origin)
-    if (address && !found.some((seen) => seen.id === address.id)) found.push(address)
+    if (address && !found.some((seen) => seen.kind === address.kind && seen.id === address.id)) found.push(address)
     if (found.length >= limit) break
   }
   return found

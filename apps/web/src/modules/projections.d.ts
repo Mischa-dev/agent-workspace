@@ -9,6 +9,10 @@ declare module 'virtual:modules/switchable' {
   const modules: readonly string[]
   export default modules
 }
+declare module 'virtual:modules/thing-owners' {
+  const owners: Readonly<Partial<Record<string, string>>>
+  export default owners
+}
 declare module 'virtual:modules/names' {
   const names: Readonly<Record<string, string>>
   export default names

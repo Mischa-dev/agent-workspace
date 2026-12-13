@@ -71,6 +71,10 @@ export function TablePiece<T>({
     [footer, items],
   )
   const heights = useMemo(() => rows.map(() => rowHeight), [rowHeight, rows])
+  const rowKeys = useMemo(() => rows.map((row) => {
+    if (row.kind === 'group') return `group:${row.key}`
+    return row.kind === 'item' ? row.key : null
+  }), [rows])
   const windowed = useWindowedRows(bodyRef, heights)
   const byKey = useMemo(() => {
     const found = new Map<string, T>()
@@ -142,7 +146,7 @@ export function TablePiece<T>({
     if (item !== undefined) onOpen(item)
   }
 
-  const shown = rows.slice(windowed.start, windowed.end).map((row, offset) => toRow(row, windowed.start + offset))
+  const shown = rows.slice(windowed.start, windowed.end).map((row, offset) => toRow(row, windowed.start + offset + 1))
 
   return (
     <div className={['aw-piece-table', className].filter(Boolean).join(' ')} data-piece="table">
@@ -160,9 +164,12 @@ export function TablePiece<T>({
           columns={columns}
           label={label}
           onActivate={open}
-          onActiveKeyChange={setActive}
+          onActiveKeyChange={(key) => {
+            setActive(key)
+            windowed.scrollToIndex(rowKeys.indexOf(key))
+          }}
           onRowClick={(_event, key) => open(key)}
-          rowCount={rows.length}
+          rowKeys={rowKeys}
           rows={shown}
           spaceAfter={windowed.after}
           spaceBefore={windowed.before}

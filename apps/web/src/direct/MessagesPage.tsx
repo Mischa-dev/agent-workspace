@@ -13,6 +13,7 @@ import { PendingMessages } from '../conversations/Timeline'
 import type { ConversationActor } from '../conversations/types'
 import { ExternalAgentSettings } from '../external-agents/ExternalAgentSettings'
 import { useProjects } from '../projects/hooks'
+import { useMobileWidth } from '../shell/mobileNavigation'
 import { useShellPage } from '../shell/shellStore'
 import {
   ActorTag,
@@ -27,14 +28,15 @@ import {
   ListSkeleton,
   PageHeader,
   Row,
+  RowLabel,
   RowList,
   SelectField,
   TextField,
   actorKind,
   describeError,
-  formatRelative,
+  formatFullDate,
+  formatRelativeShort,
 } from '../ui'
-import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { conversationTitle, createGroup, directQueryKey, openDm, useDirectOverview } from './api'
 import '../styles/pages.css'
 
@@ -178,24 +180,31 @@ export function MessagesPage() {
 
   useShellPage({ direct: true, mainClassName: 'aw-main--conversation' })
   // On a phone the list of conversations is a menu away, so the Messages tab leads with it.
-  const phone = usePhoneWidth()
+  const phone = useMobileWidth()
   const recent = phone && chosen.length === 0 ? (overview.data?.conversations ?? []) : []
   // On a phone this page is also the Messages tab: your conversations stay
   // listed even when there is no one new you can start one with.
   const recentList =
     recent.length > 0 ? (
       <div className="aw-newchat__recent">
-        <RowList label="Your conversations">
+        <RowList flat label="Your conversations">
           {recent.map((conversation) => {
             const other = conversation.members.find((member) => member.id !== session.user.actorId)
+            const unread = conversation.unread && !conversation.muted
+            const name = conversationTitle(conversation, session.user.actorId)
             return (
               <Row
-                actions={
-                  !conversation.muted && conversation.unreadMessages > 0 ? (
-                    <Badge count={conversation.unreadMessages} label={`${conversation.unreadMessages} unread`} />
-                  ) : undefined
+                aside={
+                  <span className="aw-newchat__activity">
+                    <time dateTime={conversation.lastActivityAt} title={formatFullDate(conversation.lastActivityAt)}>
+                      {formatRelativeShort(conversation.lastActivityAt)}
+                    </time>
+                    {!conversation.muted && conversation.unreadMessages > 0 ? (
+                      <Badge count={conversation.unreadMessages} label={`${conversation.unreadMessages} unread`} />
+                    ) : null}
+                  </span>
                 }
-                className="aw-row--link"
+                className={unread ? 'aw-row--link is-unread' : 'aw-row--link'}
                 key={conversation.id}
                 leading={
                   conversation.kind === 'dm' && other ? (
@@ -204,10 +213,13 @@ export function MessagesPage() {
                     <Icon name={conversation.kind === 'group' ? 'users' : 'message'} size={18} />
                   )
                 }
-                meta={formatRelative(conversation.lastActivityAt)}
                 title={
                   <Link className="aw-row__link" to={here(`/messages/${encodeURIComponent(conversation.id)}`)}>
-                    {conversationTitle(conversation, session.user.actorId)}
+                    {unread ? <span className="visually-hidden">Unread: </span> : null}
+                    <RowLabel
+                      detail={conversation.muted ? 'Muted' : conversation.kind === 'group' ? listNames(conversation.members.map((member) => member.displayName)) : other ? `@${other.handle}` : null}
+                      title={name}
+                    />
                   </Link>
                 }
               />
@@ -265,7 +277,7 @@ export function MessagesPage() {
             />
           </div>
           {showList ? (
-            <ul aria-label="People and agents" className="aw-newchat__list" id={`${listId}-list`} role="listbox">
+            <ul aria-label={agentsOn ? 'People and agents' : 'People'} className="aw-newchat__list" id={`${listId}-list`} role="listbox">
               {matches.length === 0 ? (
                 <li className="aw-newchat__none" role="presentation">
                   No one matches “{query.trim()}”.
@@ -327,7 +339,7 @@ export function MessagesPage() {
                   </ButtonLink>
                 ) : undefined
               }
-              mark={<Avatar kind={onlyKind} name={only.displayName} seed={only.id} size={64} />}
+              mark={<Avatar kind={onlyKind} name={only.displayName} seed={only.id} size={36} />}
               title={
                 <>
                   {only.displayName}
@@ -349,7 +361,7 @@ export function MessagesPage() {
             recentList
           ) : (
             <ConversationIntro icon="compose" title="New message">
-              Choose who it’s to above: {agentsOn ? 'one person or agent' : 'one person'} for a direct message, or several for a group.
+              Choose {agentsOn ? 'one person or agent' : 'one person'} for a direct message, or several for a group.
             </ConversationIntro>
           )
         ) : null}

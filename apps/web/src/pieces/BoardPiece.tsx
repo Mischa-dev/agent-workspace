@@ -13,8 +13,10 @@ import {
   type RefObject,
 } from 'react'
 
-import { Button, IconButton, ListSkeleton, Menu, SelectField, showToast, type MenuEntry } from '../ui'
+import { Button, IconButton, ListSkeleton, Menu, showToast, type MenuEntry } from '../ui'
+import { useBoardColumnPicker } from '../ui/BoardColumnPicker'
 import { useBoardDrag, type DropTarget } from '../ui/useBoardDrag'
+import { boardNeighbor } from '../views/boardKeys'
 import './board.css'
 
 // The board piece (W1.19): columns of cards, each column loading its own
@@ -111,8 +113,9 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
   const rootRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const ghostRef = useRef<HTMLDivElement>(null)
+  const restoreCard = useRef<string | null>(null)
   const narrow = useNarrow(rootRef)
-  const [shownColumn, setShownColumn] = useState(columns[0]?.key ?? '')
+  const picker = useBoardColumnPicker({ columns: narrow ? columns : null, scroller: scrollerRef, startAtContent: true })
 
   // Each column's cards as it shows them, to find the one a drop names.
   const [shownCards, setShownCards] = useState<Record<string, readonly T[]>>({})
@@ -121,6 +124,21 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
     [],
   )
   const findCard = (id: string) => Object.values(shownCards).flat().find((item) => item.id === id)
+  const keepFocus = (id: string) => {
+    const active = document.activeElement
+    if (active && scrollerRef.current?.contains(active) && active.closest<HTMLElement>('[data-drag-id]')?.dataset.dragId === id) {
+      restoreCard.current = id
+    }
+  }
+  useLayoutEffect(() => {
+    if (!restoreCard.current) return
+    const card = [...(scrollerRef.current?.querySelectorAll<HTMLElement>('[data-drag-id]') ?? [])]
+      .find((element) => element.dataset.dragId === restoreCard.current)
+    restoreCard.current = null
+    const title = card?.querySelector<HTMLElement>('.aw-pboard__title')
+    title?.focus({ preventScroll: true })
+    title?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [moved])
   // A moved card stays in its new column until that column's own list has
   // it, or has loaded again since the save landed (then the list is the
   // truth: the card may sort past its loaded page, or be gone). Not by a
@@ -130,26 +148,28 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
   const move = (item: T, key: string) => {
     if (!onMove || columnOf(item) === key) return
     const at = Date.now()
+    keepFocus(item.id)
     setMoved((current) => [...current.filter((entry) => entry.item.id !== item.id), { item: movedTo(item, key), key, at }])
-    void onMove(item, key).then(
-      (result) => {
-        const now = Date.now()
-        setMoved((current) =>
-          result === true
-            ? current.map((entry) => (entry.item.id === item.id && entry.at === at ? { ...entry, savedAt: now } : entry))
-            : current.filter((entry) => entry.item.id !== item.id || entry.at !== at),
-        )
-        if (typeof result === 'string') {
-          setSaid(`${props.title(item)} went back: ${result}`)
-          showToast({ tone: 'danger', title: `${props.title(item)} didn’t move`, description: result })
-        }
-      },
-      () => setMoved((current) => current.filter((entry) => entry.item.id !== item.id || entry.at !== at)),
-    )
+    const settle = (result: BoardMoveResult) => {
+      const now = Date.now()
+      // The optimistic card can be focused while the server answers.
+      // Only follow it back if focus is still there.
+      if (result !== true) keepFocus(item.id)
+      setMoved((current) =>
+        result === true
+          ? current.map((entry) => (entry.item.id === item.id && entry.at === at ? { ...entry, savedAt: now } : entry))
+          : current.filter((entry) => entry.item.id !== item.id || entry.at !== at),
+      )
+      if (typeof result === 'string') {
+        setSaid(`${props.title(item)} went back: ${result}`)
+        showToast({ tone: 'danger', title: `${props.title(item)} didn’t move`, description: result })
+      } else if (!result) setSaid(`${props.title(item)} went back.`)
+    }
+    void onMove(item, key).then(settle, () => settle('The change didn’t save.'))
   }
 
   const drag = useBoardDrag({
-    enabled: movable,
+    enabled: movable && !held,
     ghostRef,
     scrollerRef,
     onDrop: (id: string, target: DropTarget) => {
@@ -159,14 +179,34 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
   })
   const dragged = drag.drag ? findCard(drag.drag.cardId) : undefined
 
+  useEffect(() => {
+    if (!held) return
+    const cancel = () => {
+      setHeld(null)
+      setSaid('Move canceled.')
+    }
+    window.addEventListener('blur', cancel)
+    window.addEventListener('pointerdown', cancel, true)
+    return () => {
+      window.removeEventListener('blur', cancel)
+      window.removeEventListener('pointerdown', cancel, true)
+    }
+  }, [held])
+
   // The keyboard's pick-up: Space, then Left and Right, then Space; Escape puts it back.
   const onCardKey = (event: ReactKeyboardEvent<HTMLElement>, item: T) => {
-    if (!movable || event.altKey || event.ctrlKey || event.metaKey) return
+    if (!movable || drag.drag || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
     if ((event.target as HTMLElement).closest('button, input, select, textarea, [role="menu"]')) return
     const name = props.title(item)
+    if (event.key === 'Tab' && held) {
+      setHeld(null)
+      setSaid(`Put ${name} back.`)
+      return
+    }
     if (event.key === ' ' || event.key === 'Enter') {
       if (!held && event.key === 'Enter') return
       event.preventDefault()
+      if (event.repeat) return
       if (!held || held.id !== item.id) {
         const from = columnOf(item)
         setHeld({ id: item.id, from, to: from })
@@ -191,42 +231,13 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
     }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault()
-      const index = columns.findIndex((column) => column.key === held.to)
-      const next = columns[Math.min(columns.length - 1, Math.max(0, index + (event.key === 'ArrowRight' ? 1 : -1)))]
+      const next = boardNeighbor(columns, held.to, event.key)
       if (!next) return
       setHeld({ ...held, to: next.key })
       setSaid(`Over ${columnName(next)}.`)
     }
   }
 
-  // Narrow: the switcher scrolls to a column; scrolling the board moves the switcher.
-  const showColumn = (key: string) => {
-    setShownColumn(key)
-    const element = scrollerRef.current?.querySelector<HTMLElement>(`[data-column="${CSS.escape(key)}"]`)
-    if (element && scrollerRef.current) scrollerRef.current.scrollTo({ left: element.offsetLeft - scrollerRef.current.offsetLeft, behavior: 'smooth' })
-  }
-  // Narrow, the board opens on the first column that has cards.
-  const opened = useRef(false)
-  useEffect(() => {
-    if (!narrow || opened.current || !columns.length) return
-    opened.current = true
-    const first = columns.find((column) => column.count > 0)
-    const element = first && scrollerRef.current?.querySelector<HTMLElement>(`[data-column="${CSS.escape(first.key)}"]`)
-    if (!first || !element || !scrollerRef.current) return
-    setShownColumn(first.key)
-    scrollerRef.current.scrollLeft = element.offsetLeft - scrollerRef.current.offsetLeft
-  }, [columns, narrow])
-  useEffect(() => {
-    const scroller = scrollerRef.current
-    if (!narrow || !scroller) return undefined
-    const onScroll = () => {
-      const index = Math.round(scroller.scrollLeft / Math.max(1, scroller.clientWidth))
-      const key = columns[Math.min(columns.length - 1, Math.max(0, index))]?.key
-      if (key) setShownColumn(key)
-    }
-    scroller.addEventListener('scroll', onScroll, { passive: true })
-    return () => scroller.removeEventListener('scroll', onScroll)
-  }, [columns, narrow])
   const target = drag.drag?.target?.columnKey ?? held?.to ?? null
 
   return (
@@ -234,21 +245,7 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
       {summary || narrow ? (
         <div className="aw-pboard__top">
           {summary}
-          {narrow && columns.length > 1 ? (
-            <SelectField
-              className="aw-pboard__switcher"
-              compact
-              label="Column"
-              onChange={(event) => showColumn(event.target.value)}
-              value={columns.some((column) => column.key === shownColumn) ? shownColumn : columns[0]?.key}
-            >
-              {columns.map((column) => (
-                <option key={column.key} value={column.key}>
-                  {columnName(column)} ({column.count})
-                </option>
-              ))}
-            </SelectField>
-          ) : null}
+          {picker?.field}
         </div>
       ) : null}
       <p aria-live="polite" className="visually-hidden">
@@ -257,6 +254,11 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
       <div
         aria-label={label}
         className={drag.drag ? 'aw-pboard is-dragging' : 'aw-pboard'}
+        onClickCapture={(event) => {
+          if (event.detail === 0 || !drag.justDragged()) return
+          event.preventDefault()
+          event.stopPropagation()
+        }}
         ref={scrollerRef}
         role="group"
         style={{ '--aw-board-columns': columns.length } as CSSProperties}
@@ -272,9 +274,7 @@ export function BoardPiece<T extends { id: string }, S>(props: BoardPieceProps<T
             onCardKey={onCardKey}
             onCards={onCards}
             onMove={move}
-            onOpen={(item) => {
-              if (!drag.justDragged()) props.onOpen?.(item)
-            }}
+            onOpen={(item) => props.onOpen?.(item)}
             onPointerDown={drag.onPointerDown}
             target={target === column.key}
           />
@@ -348,7 +348,7 @@ function ColumnCards<T extends { id: string }, S>({
   const name = columnName(column)
 
   return (
-    <section aria-label={name} className={target ? 'aw-pboard__column is-target' : 'aw-pboard__column'} data-column={column.key} data-drop-cell="">
+    <section aria-label={name} className={target ? 'aw-pboard__column is-target' : 'aw-pboard__column'} data-board-column={column.key} data-column={column.key} data-drop-cell="">
       <header className="aw-pboard__head">
         {column.color ? <span aria-hidden className="aw-label__dot" style={{ backgroundColor: column.color }} /> : null}
         <span className="aw-pboard__label">{name}</span>
@@ -414,6 +414,7 @@ function Card<T extends { id: string }, S>({
         <a
           aria-roledescription={movable ? 'movable card' : undefined}
           className="aw-pboard__title"
+          draggable={movable ? false : undefined}
           href={board.href(item)}
           onClick={(event) => {
             if (event.metaKey || event.ctrlKey || event.shiftKey || !board.onOpen) return

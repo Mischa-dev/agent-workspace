@@ -63,7 +63,7 @@ import { Banner, Button, ConversationIntro, ErrorState, IconButton, MessageSkele
 import { ApprovalCard, RunBadge, RunCard, ThreadDetails } from './ThreadPresentation'
 import { RunCardActions, RunCardNotes, RunComposer } from './ThreadRunControls'
 import { runAgent } from './runAgent'
-import { normalizeTimeline, useThread } from './threadTimeline'
+import { normalizeTimeline, pendingRunRequest, useThread } from './threadTimeline'
 import { useThreadRunActions } from './useThreadRunActions'
 import '../styles/conversation.css'
 import { spaceHref } from '../app/href'
@@ -111,13 +111,7 @@ export function ThreadPage() {
     project.data?.navigation,
   )
 
-  const pendingApproval = useMemo(
-    () =>
-      verifiedTimeline?.requests.find(
-        (request) => request.status === 'open' && Boolean(request.runId),
-      ),
-    [verifiedTimeline],
-  )
+  const pendingApproval = pendingRunRequest(verifiedTimeline?.requests)
   const older = useLiveOlderEntries({
     conversationId: threadId,
     newestEntries: verifiedTimeline?.entries ?? NO_ENTRIES,
@@ -434,8 +428,10 @@ export function ThreadPage() {
         label={`Messages in ${threadName}`}
         olderKey={older.olderCount}
         onLoadOlder={() => void older.loadOlder()}
+        referenceLayout={tools.experience}
         revision={`${verifiedTimeline?.highestSequence ?? 0}:${sender.pending.length}:${streaming.map(([, text]) => text).join('').length}:${pendingApproval?.id ?? ''}:${runForCard?.state ?? ''}`}
         stickKey={sender.sent}
+        taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
       >
         {olderCursor ? <OlderMessagesButton busy={older.loading} onClick={() => void older.loadOlder()} /> : null}
@@ -460,9 +456,9 @@ export function ThreadPage() {
               viewerId={viewer.actorId}
             />
           ) : (
-            <ConversationIntro icon="messages" title={threadName}>
+            <ConversationIntro>
               {verifiedTimeline.capabilities.workerInvoke
-                ? 'Ask an agent to make a change here and it runs in its own workspace, with every step, approval and result kept in this thread.'
+                ? 'Agent activity, approvals and results stay in this thread.'
                 : 'Everything said here stays with this thread.'}
             </ConversationIntro>
           )
@@ -503,8 +499,7 @@ export function ThreadPage() {
           <div className="aw-timeline__card">
             <ApprovalCard
               approval={pendingApproval}
-              canRespond={pendingApproval.mayAnswer}
-              onAnswered={runActions.answered}
+              onRefresh={runActions.refreshRequests}
               run={[activeRun, latestTerminalRun].find((run) => run?.id === pendingApproval.runId) ?? activeRun}
             />
           </div>

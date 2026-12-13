@@ -1,5 +1,9 @@
 /* Tasks (W3): the list, the board, the task panel, milestones and workflow settings. */
 
+.aw-workpage {
+  container-type: inline-size;
+}
+
 /* Filter bar */
 .aw-filterbar {
   display: grid;
@@ -9,23 +13,22 @@
 
 .aw-filterbar__row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
 }
 
 .aw-filterbar__search {
-  flex: 1 1 220px;
+  flex: 1 1 150px;
   max-width: 340px;
 }
 
-.aw-filterbar__spacer {
-  flex: 1;
+.aw-filterbar__view > :first-child {
+  margin-left: auto;
 }
 
-.aw-filterbar__select .aw-field__control--select select {
-  min-width: 0;
+.aw-filterbar__select select {
   max-width: 200px;
+  text-overflow: ellipsis;
 }
 
 /* Sort and grouping (or columns and lanes) sit in the row on wider screens, in View options on phones. */
@@ -43,24 +46,25 @@
   padding: var(--space-2);
 }
 
-.aw-filterbar__sheet .aw-filterbar__select .aw-field__control--select select {
+.aw-filterbar__sheet select {
   width: 100%;
   max-width: none;
 }
 
-/* Phones: one row of search, Filter and View options; the list starts right under it. */
-@media (max-width: 640px) {
-  .aw-filterbar__row {
-    flex-wrap: nowrap;
+/* Give the current grouping room before moving controls into View options. */
+@container (max-width: 720px) {
+  .aw-filterbar__select .aw-field__prefix {
+    display: none;
   }
+}
 
+/* Keep one row on phones and when a docked panel takes the same space. */
+@container (max-width: 620px) {
   .aw-filterbar__search {
-    flex: 1 1 auto;
-    min-width: 0;
+    flex: auto;
     max-width: none;
   }
 
-  .aw-filterbar__spacer,
   .aw-filterbar__view,
   .aw-filterbar__row .aw-tasks__help,
   .aw-workpage__viewswitch {
@@ -228,17 +232,16 @@
   color: var(--content-fg-muted);
 }
 
-.aw-tasks__table .aw-table__head {
-  top: var(--aw-sticky-top, 0);
-}
-
-.aw-tasks__table .aw-table__row {
-  min-height: 0;
+.aw-tasks__table .aw-table__body .aw-table__row {
   cursor: default;
 }
 
 .aw-tasks__table .aw-table__row.is-open {
   box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.aw-tasks__table .aw-table__cell:has(> .aw-tasks__check) {
+  align-self: stretch;
 }
 
 .aw-tasks__check {
@@ -281,60 +284,60 @@
   background: var(--surface-sunken);
 }
 
-/* Touch: a 44px target around the same small mark, without moving the row's layout. */
+/* A coarse pointer gets a separate track per control, including beside the title. */
 @media (pointer: coarse) {
+  .aw-tasks__table .aw-table__cell:has(> .aw-tasks__cellbtn) {
+    justify-content: center;
+    padding: 0;
+  }
+
   .aw-tasks__cellbtn {
     min-width: 44px;
     min-height: 44px;
-    margin: -9px; /* design-exception: grows the 26px mark to 44px without moving the row */
   }
 }
 
 .aw-tasks__key {
   overflow: hidden;
-  font: var(--t-code);
-  font-size: calc(12px * var(--text-scale));
+  font: var(--t-code-sm);
   color: var(--content-fg-muted);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .aw-tasks__title {
+  flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--content-fg);
-  font: var(--t-ui);
-  font-weight: var(--weight-semibold);
+  font: var(--t-ui-strong);
   text-decoration: none;
+}
+
+.aw-tasks__title:hover .aw-rowlabel__title,
+.aw-tcard__title:hover .aw-rowlabel__title {
+  text-decoration: underline;
+}
+
+.aw-tasks__title.is-twoline .aw-rowlabel__title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.aw-tasks__title.is-twoline .aw-rowlabel__detail {
+  display: block;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.aw-tasks__title:hover {
-  text-decoration: underline;
-}
-
-.aw-tasks__title.is-twoline {
-  display: grid;
-  gap: var(--space-half);
-}
-
-.aw-tasks__titletext {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.aw-tasks__subline {
-  overflow: hidden;
-  font: var(--t-small);
-  color: var(--content-fg-muted);
-  text-overflow: ellipsis;
+.aw-tasks__blocked {
+  color: var(--danger);
 }
 
 .aw-tasks__phonekey {
   display: none;
-  font: var(--t-code);
-  font-size: calc(12px * var(--text-scale));
-  font-weight: var(--weight-regular);
+  font: var(--t-code-sm);
   color: var(--content-fg-muted);
 }
 
@@ -499,6 +502,7 @@
   display: flex;
   flex: 1;
   flex-wrap: wrap;
+  min-width: 0;
   gap: var(--space-1);
 }
 
@@ -506,6 +510,39 @@
   border-color: var(--control-border);
   min-height: var(--size-control-sm);
   font: var(--t-small);
+}
+
+/* A wrapping set of actions can cover most of a phone board. Keep the
+   selection count and Clear fixed while the actions scroll below them. */
+@media (max-width: 860px) {
+  .aw-bulkbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+  }
+
+  .aw-bulkbar__actions {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    padding: var(--space-1);
+    scroll-padding-inline: var(--space-1);
+  }
+
+  .aw-bulkbar__actions > * {
+    flex: none;
+    max-width: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .aw-bulkbar .aw-btn,
+  .aw-bulkbar__date {
+    min-height: var(--size-control-lg);
+  }
 }
 
 .aw-shortcuts {
@@ -546,8 +583,8 @@
 /* Board */
 .aw-tboard-skel {
   display: grid;
-  grid-template-columns: repeat(4, minmax(220px, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(4, minmax(240px, 1fr));
+  gap: var(--space-2);
   overflow: hidden;
   padding: 0;
 }
@@ -587,30 +624,23 @@
   min-height: 100%;
 }
 
-.aw-task {
+.aw-task.aw-detail {
   --aw-task-bar: 48px;
   position: relative;
-  min-height: 100%;
+  gap: 0;
+  padding: 0;
 }
 
-.aw-task__bar {
-  position: sticky;
-  top: var(--aw-sticky-top, 0);
-  z-index: var(--layer-sticky);
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
+.aw-task > .aw-detail__bar {
   height: var(--aw-task-bar);
-  padding: 0 var(--space-2) 0 var(--space-4);
-  border-bottom: 1px solid var(--content-border);
-  background: var(--content-bg);
+  margin: 0;
 }
 
-.aw-task--page .aw-task__bar {
+.aw-task--page > .aw-detail__bar {
   padding-left: var(--space-6);
 }
 
-.aw-task__bar .aw-crumbs {
+.aw-task .aw-detail__bar .aw-crumbs {
   min-width: 0;
   margin: 0;
 }
@@ -620,21 +650,14 @@
   color: var(--content-fg-muted);
 }
 
-.aw-task__spacer {
-  flex: 1;
-}
-
 .aw-task__saving {
   font: var(--t-small);
   color: var(--content-fg-muted);
+  white-space: nowrap;
 }
 
 .aw-task__saving:not(:empty) {
   margin-right: var(--space-2);
-}
-
-.aw-task__saving {
-  white-space: nowrap;
 }
 
 /* On a phone the note keeps to "Saved offline"; the rest is still read out. */
@@ -666,9 +689,14 @@
 
 .aw-task__column {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-6);
   min-width: 0;
+}
+
+.aw-task--panel .aw-task__column {
+  gap: var(--space-4);
 }
 
 .aw-task--page .aw-task__column {
@@ -698,11 +726,13 @@
 
 .aw-task__head {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
 .aw-task__text {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -782,6 +812,7 @@
 
 .aw-task__notices {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
@@ -976,6 +1007,7 @@
 
 .aw-taskdesc__box {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
@@ -1017,12 +1049,6 @@
   border-top: 1px solid var(--content-border);
 }
 
-.aw-taskdesc__tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-half);
-}
-
 .aw-taskdesc__actions {
   display: flex;
   gap: var(--space-2);
@@ -1045,36 +1071,25 @@
 /* The ways to add what a task doesn't have yet. */
 .aw-taskadd {
   display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-taskadd__items {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-half);
-  margin: 0 calc(-1 * var(--space-1-5));
-  font: var(--t-small);
-  color: var(--content-fg-muted);
 }
 
-.aw-taskadd__label {
-  padding: 0 var(--space-1) 0 var(--space-1-5);
+.aw-taskadd .aw-btn {
+  padding-inline: var(--space-1);
 }
 
-.aw-taskadd__dot {
-  color: var(--control-border);
-}
-
-.aw-taskadd__item {
-  padding: var(--space-half) var(--space-1-5);
-  border: 0;
-  border-radius: var(--radius-xs);
-  background: transparent;
-  font: inherit;
-  color: var(--content-fg-muted);
-  cursor: pointer;
-}
-
-.aw-taskadd__item:hover,
-.aw-taskadd__item[aria-expanded="true"] {
+.aw-taskadd .aw-btn[aria-expanded="true"] {
   background: var(--content-hover);
-  color: var(--content-fg);
 }
 
 /* Sections: subtasks, dependencies, criteria, links, files, activity. */
@@ -1256,7 +1271,9 @@
 }
 
 .aw-taskprops .aw-pill.is-empty {
-  border-style: dashed;
+  border-color: transparent;
+  background: transparent;
+  padding-inline: var(--space-1);
   color: var(--content-fg-muted);
 }
 
@@ -1557,21 +1574,11 @@ span.aw-taskstart__fix {
   color: var(--content-fg-muted);
 }
 
-.aw-criterion__actions {
-  display: flex;
-  gap: var(--space-half);
-  margin: calc(-1 * var(--space-1)) 0;
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-out);
-}
-
-.aw-criterion:hover .aw-criterion__actions,
-.aw-criterion:focus-within .aw-criterion__actions {
-  opacity: 1;
+.aw-criterion > .aw-iconbtn {
+  margin-block: calc(-1 * var(--space-1));
 }
 
 @media (hover: none) {
-  .aw-criterion__actions,
   .aw-taskdesc > .aw-tip {
     opacity: 1;
   }
@@ -1580,31 +1587,51 @@ span.aw-taskstart__fix {
   .aw-taskdesc.is-editable > .aw-taskdesc__body::before {
     content: "";
     float: right;
-    width: var(--size-control-sm);
-    height: calc(var(--size-control-sm) - var(--space-2));
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
   }
 }
 
-/* On touch screens the small pills and Add links take a fingertip without looking bigger. */
+/* Give wrapped actions their own hit area. An invisible extension can
+   otherwise select the next line of fields by mistake. */
 @media (pointer: coarse) {
-  .aw-taskprops .aw-pill,
-  .aw-taskadd__item {
-    position: relative;
+  .aw-criterion {
+    align-items: center;
+    min-height: var(--size-control-lg);
+    padding-block: 0;
   }
 
-  .aw-taskprops .aw-pill::after,
-  .aw-taskadd__item::after {
+  .aw-criterion > .aw-check {
+    align-self: stretch;
+    align-items: center;
+    padding-block: var(--space-1);
+  }
+
+  .aw-criterion .aw-check__label::after {
     content: "";
     position: absolute;
-    inset: -8px -3px;
+    inset: 0;
   }
 
-  .aw-taskadd {
-    row-gap: var(--space-3);
+  .aw-criterion > .aw-iconbtn,
+  .aw-tsection__actions .aw-iconbtn,
+  .aw-taskdesc__edit,
+  .aw-taskprops button.aw-pill,
+  .aw-taskadd .aw-btn,
+  .aw-inline-add .aw-btn,
+  .aw-tsection__actions .aw-btn {
+    min-width: var(--size-control-lg);
+    min-height: var(--size-control-lg);
   }
 
-  .aw-taskadd__item {
-    padding-block: var(--space-1-5);
+  .aw-taskprops--pills {
+    align-items: center;
+  }
+
+  .aw-task__saving:not(:empty) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -1612,6 +1639,7 @@ span.aw-taskstart__fix {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--space-2);
 }
 
@@ -1631,11 +1659,13 @@ span.aw-taskstart__fix {
 /* Links */
 .aw-links {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
 .aw-links__add {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
@@ -1823,24 +1853,8 @@ span.aw-taskstart__fix {
   padding-left: 30px;
 }
 
-@media (max-width: 860px) {
-  /* On phones the panel is the whole screen. */
-  .aw-panel:has(.aw-taskpanel) {
-    width: 100vw;
-  }
-
-  .aw-panel:has(.aw-taskpanel) .aw-panel__close {
-    display: none;
-  }
-
-  /* The page's bar sits under the phone's menu bar. */
-  .aw-task--page .aw-task__bar {
-    top: var(--size-header);
-  }
-}
-
 @media (max-width: 640px) {
-  .aw-task--page .aw-task__bar {
+  .aw-task--page > .aw-detail__bar {
     padding-left: var(--space-4);
   }
 

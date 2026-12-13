@@ -1,24 +1,8 @@
 /* The request card (W1.24): a question, approval or proposal waiting on an answer. */
 
 .aw-request {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.aw-request[data-status='open']:not(.aw-request--inline) {
-  border-color: var(--warning);
-}
-
-.aw-request__question {
-  margin: 0;
-  font: var(--t-ui-strong);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.aw-request--inline .aw-request__question {
-  padding-inline-start: var(--space-3);
-  border-inline-start: 3px solid var(--content-border);
+  max-width: var(--size-measure);
+  scroll-margin-block: var(--space-3);
 }
 
 .aw-request__detail {
@@ -31,7 +15,8 @@
 
 .aw-request__form {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
 }
 
 .aw-request__options {
@@ -40,9 +25,38 @@
   gap: var(--space-2);
 }
 
-.aw-request__send {
-  display: flex;
-  justify-content: flex-end;
+/* Keep the action beside the textarea. Its label and instructions can use
+   the full width, even when the answer wraps. */
+.aw-request__reply {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-1-5) var(--space-2);
+  scroll-margin-block: var(--space-2);
+}
+
+.aw-request__reply .aw-field {
+  display: contents;
+}
+
+.aw-request__reply :is(.aw-field__label, .aw-field__note) {
+  grid-column: 1 / -1;
+}
+
+.aw-request__reply .aw-field__control {
+  padding: 0;
+}
+
+.aw-request__reply textarea {
+  min-height: calc(var(--size-control-lg) - 2px);
+  max-height: clamp(var(--size-control-lg), calc(var(--app-height, 100dvh) * 0.25), 7lh);
+  padding: var(--space-2) var(--space-3);
+  resize: none;
+}
+
+.aw-request__reply .aw-btn {
+  grid-area: 2 / 2;
+  min-height: var(--size-control-lg);
 }
 
 .aw-request__note {
@@ -55,4 +69,5 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
 }
