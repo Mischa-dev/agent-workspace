@@ -317,6 +317,15 @@ pub(crate) async fn later_save(
         }
     };
     let result = async {
+        // A person's credential held to some workspaces (a token) files a
+        // plain reminder in the workspace the call acts in, which it
+        // reaches, not their default one, which it may not (Lane A).
+        let filing_workspace = (human
+            && crate::access::Bounds::current(principal.actor_id, None)
+                .spaces
+                .is_some())
+        .then_some(principal.workspace_id)
+        .flatten();
         let work_item_id = match arguments.task.as_deref() {
             None => None,
             Some(task) => match resolve_task(state, principal, task).await? {
@@ -343,12 +352,14 @@ pub(crate) async fn later_save(
             }
             // AWD-75: a person's plain reminder is kept in their home
             // workspace, so Inbox must be on there, not only somewhere. With
-            // no home workspace, saving answers as it always has.
+            // no home workspace, saving answers as it always has. A
+            // credential held to some workspaces (a token) keeps it in its
+            // own workspace instead, which it reaches.
             if human {
                 let home = match crate::notification_settings::home_workspace(
                     &state.pool,
                     principal.actor_id,
-                    None,
+                    filing_workspace,
                 )
                 .await
                 {
@@ -371,7 +382,7 @@ pub(crate) async fn later_save(
         let saver = Saver {
             actor_id: principal.actor_id,
             workspace_wide: human,
-            organization_id: None,
+            organization_id: filing_workspace,
             project_id: Some(principal.project_id),
             within: if human {
                 confined_project(principal)

@@ -3725,6 +3725,36 @@ async fn check_token(
         "A's token changed B's saved items"
     );
 
+    // A plain reminder saved through A's token is filed in A, which the
+    // token reaches, not in B (the account's default workspace): it reads
+    // back at once, and nothing is filed where the token can't see it.
+    let (_, body) = call_tool(
+        app,
+        &token,
+        &session,
+        "later_save",
+        json!({"text": "Filed through A's token"}),
+    )
+    .await;
+    let reminder = structured(&body);
+    assert!(
+        succeeded(&reminder["outcome"]),
+        "later_save through A's token: {body}"
+    );
+    let filed_in = sqlx::query_scalar::<_, uuid::Uuid>(
+        "SELECT organization_id FROM saved_items WHERE actor_id = $1 AND note = $2",
+    )
+    .bind(b_owner)
+    .bind("Filed through A's token")
+    .fetch_all(pool)
+    .await
+    .expect("the reminder saved through A's token");
+    assert_eq!(
+        filed_in,
+        vec![a.organization],
+        "filed outside A's token's reach"
+    );
+
     // A message saved and one scheduled in a DM: while the DM is kept in B,
     // A's token doesn't see them in Later; once it's the account's own
     // personal DM, it does, and can change them.
