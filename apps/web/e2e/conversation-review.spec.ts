@@ -39,6 +39,10 @@ for (const phone of [true, false]) {
       test.setTimeout(120_000)
       const bare = await playwright.request.newContext({ baseURL: webOrigin, storageState: { cookies: [], origins: [] } })
       const review = await seedReview(page, bare).finally(() => bare.dispose())
+      // The server includes the key in the generic thing's title. Read it
+      // independently from the task the fixture created, before opening the DM.
+      const { task } = await review.readTask()
+      const previewName = `${task.key} ${review.title}`
       await page.goto(review.address)
       const messages = page.getByRole('log', { name: /Messages with Finch/ })
       await expect(messages.getByText(/No further imports are queued/)).toBeVisible()
@@ -47,18 +51,19 @@ for (const phone of [true, false]) {
       if (phone) await composer.tap()
       await expect(composer).toBeFocused()
       await page.keyboard.insertText(draft)
-      // A generic task preview gets its title and status from the thing.
       // Both the author's words and the live preview must open this exact task.
       const preview = messages.getByRole('list', { name: 'Linked here' }).filter({ hasText: review.title })
-      const link = preview.getByRole('link', { name: review.title, exact: true })
+      const link = preview.getByRole('link', { name: previewName, exact: true })
       await expect(link).toBeVisible()
       await expect(link).toHaveAttribute('href', review.href)
-      await expect(preview.getByText(review.title, { exact: true })).toHaveCount(1)
+      const previewText = await preview.innerText()
+      expect(previewText.split(task.key)).toHaveLength(2)
+      expect(previewText.split(review.title)).toHaveLength(2)
       await expect(preview.getByText('Backlog', { exact: true })).toHaveCount(1)
       await expect(messages.getByRole('link', { name: 'the retry change', exact: true })).toHaveAttribute('href', review.href)
       const earlier = page.getByRole('button', { name: 'Jump to latest linked task' })
       await expect(link).not.toBeInViewport()
-      await expect(earlier).toContainText(review.title)
+      await expect(earlier).toHaveText(previewName)
       await expect(earlier).toBeInViewport({ ratio: 1 })
       await look(page, 'latest')
       if (phone) {
