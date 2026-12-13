@@ -413,10 +413,12 @@ export function AgentsPage() {
   const [place, setPlace] = useState<string | null>(null)
   // A token on screen, or a change on its way, belongs to the place it was made in.
   const [placeHeld, setPlaceHeld] = useState(false)
-  // New agents should appear in the people list as soon as you leave here.
-  useEffect(() => () => void queryClient.invalidateQueries({ queryKey: directQueryKey }), [queryClient])
   const manage = Boolean(overview.data?.capabilities.manageAgents)
   const settings = manage && (!directory || params.has('manage'))
+  // Switching back to the directory keeps this page mounted.
+  useEffect(() => {
+    if (settings) return () => void queryClient.invalidateQueries({ queryKey: directQueryKey })
+  }, [queryClient, settings])
   const spaceId = overview.data?.workspaceSpaceId ?? ''
   const places = [
     { id: spaceId, name: 'The workspace' },

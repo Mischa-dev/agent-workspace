@@ -294,7 +294,6 @@ export function WorkItemList({
 
   const onRowSelect = (card: WorkItemCard, event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
     if (!selectable.has(card.id)) return
-    setChoosing(false)
     setSelection(pick(selection, card.id, order, { shift: event.shiftKey, toggle: event.metaKey || event.ctrlKey }))
   }
 

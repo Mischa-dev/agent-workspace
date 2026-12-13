@@ -9,12 +9,13 @@ import { useHomeExperience } from '../experience/layout'
 import { Avatar, Banner, EmptyState, Icon, Row, RowList, TextField, actorKind, countLabel, formatRelative } from '../ui'
 import type { DirectOverview } from './api'
 
-/** The people picker decides whom you can reach. Shared work is extra
- * context, never a prerequisite for messaging a teammate. */
+/** An existing DM stays reachable even when a new one cannot be started. */
 export default function AgentDirectory({ overview }: { overview: DirectOverview }) {
   const [filter, setFilter] = useState('')
   const experience = useHomeExperience()
-  const agents = overview.people.filter((person) => actorKind(person.kind) === 'agent')
+  const messages = overview.conversations.filter((chat) => chat.kind === 'dm')
+  const people = [...overview.people, ...messages.flatMap((chat) => chat.members)]
+  const agents = [...new Map(people.filter((person) => actorKind(person.kind) === 'agent').map((person) => [person.id, person])).values()]
   const query = filter.trim().toLowerCase().replace(/^@/, '')
   const shown = agents.filter((person) => [person.displayName, person.handle].some((word) => word.toLowerCase().includes(query)))
   // The first page already covers smaller directories. Filtering those is entirely local.
@@ -25,7 +26,6 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
     staleTime: 30_000,
   })
   const work = new Map(activity.data?.agents.map((agent) => [agent.actorId, agent]))
-  const messages = overview.conversations.filter((chat) => chat.kind === 'dm')
   if (!agents.length) {
     return (
       <EmptyState icon="bot" title="No agents to message yet">

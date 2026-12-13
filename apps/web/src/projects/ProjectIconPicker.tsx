@@ -19,13 +19,14 @@ export function ProjectIconPicker({ project, disabled, onChange }: {
   const trigger = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
   const current = projectSymbol(project.icon)
+  const action = project.icon ? 'Change icon' : 'Choose icon'
   const description = current ? `${label(current.symbol)}, ${current.swatch}` : project.icon ? 'Emoji' : 'Project key'
   return (
     <div className="aw-project-icon">
-      <Button aria-haspopup="dialog" aria-label={`Choose project icon. ${description}`} className="aw-project-icon__trigger"
+      <Button aria-haspopup="dialog" aria-label={`${action}. ${description}`} className="aw-project-icon__trigger"
         aria-disabled={disabled || undefined} ref={trigger} onClick={() => { if (!disabled) setOpen(true) }} variant="ghost">
         <ProjectInitials project={project} size={40} />
-        <span>{project.icon ? 'Change icon' : 'Choose icon'}</span>
+        <span>{action}</span>
       </Button>
       {project.icon ? <Button disabled={disabled} onClick={() => { trigger.current?.focus(); onChange('') }} variant="ghost">Remove</Button> : null}
       {open ? <PickerDialog returnFocus={trigger} onClose={() => setOpen(false)} onChange={onChange} project={project} /> : null}
