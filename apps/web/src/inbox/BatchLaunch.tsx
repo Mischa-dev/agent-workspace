@@ -14,7 +14,7 @@ import type { InboxNotification } from './api'
  * tap, each task in its own project's environment on the alert's account;
  * Review opens the batch on the usage page to edit it first.
  */
-export function BatchLaunch({ batch, reviewHref }: { batch: NonNullable<InboxNotification['batch']>; reviewHref: string | null }) {
+export function BatchLaunch({ batch, reviewHref, replaceOnOpen }: { replaceOnOpen: boolean; batch: NonNullable<InboxNotification['batch']>; reviewHref: string | null }) {
   const queryClient = useQueryClient()
   // The alert's own workspace (the inbox lists every workspace's), else the open one.
   const openWorkspace = useWorkspaceId()
@@ -35,7 +35,7 @@ export function BatchLaunch({ batch, reviewHref }: { batch: NonNullable<InboxNot
         {launch.isSuccess ? 'Launched' : launchLabel(batch.size)}
       </Button>
       {reviewHref ? (
-        <Link className="aw-btn aw-btn--secondary aw-btn--md" to={reviewHref}>
+        <Link className="aw-btn aw-btn--secondary aw-btn--md" replace={replaceOnOpen} to={reviewHref}>
           <Icon name="list" size={16} />
           <span className="aw-btn__label">Review</span>
         </Link>

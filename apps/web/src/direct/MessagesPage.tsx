@@ -37,6 +37,7 @@ import {
   formatFullDate,
   formatRelativeShort,
 } from '../ui'
+import AgentDirectory from './AgentDirectory'
 import { conversationTitle, createGroup, directQueryKey, openDm, useDirectOverview } from './api'
 import '../styles/pages.css'
 
@@ -313,7 +314,7 @@ export function MessagesPage() {
           <EmptyState
             action={
               manageAgents ? (
-                <ButtonLink icon="bot" to={here('/messages/agents')} variant="primary">
+                <ButtonLink icon="bot" to={here('/messages/agents?manage=1')} variant="primary">
                   Add an agent
                 </ButtonLink>
               ) : undefined
@@ -407,11 +408,17 @@ export function AgentsPage() {
   const overview = useDirectOverview()
   const projects = useProjects()
   const queryClient = useQueryClient()
+  const [params] = useSearchParams()
+  const directory = useHomeExperience().shows('workspace.agent_directory')
   const [place, setPlace] = useState<string | null>(null)
   // A token on screen, or a change on its way, belongs to the place it was made in.
   const [placeHeld, setPlaceHeld] = useState(false)
-  // New agents should appear in the people list as soon as you leave here.
-  useEffect(() => () => void queryClient.invalidateQueries({ queryKey: directQueryKey }), [queryClient])
+  const manage = Boolean(overview.data?.capabilities.manageAgents)
+  const settings = manage && (!directory || params.has('manage'))
+  // Switching back to the directory keeps this page mounted.
+  useEffect(() => {
+    if (settings) return () => void queryClient.invalidateQueries({ queryKey: directQueryKey })
+  }, [queryClient, settings])
   const spaceId = overview.data?.workspaceSpaceId ?? ''
   const places = [
     { id: spaceId, name: 'The workspace' },
@@ -424,8 +431,13 @@ export function AgentsPage() {
   return (
     <>
       <div className="aw-page">
-        <PageHeader icon="bot" title="Agents" />
-        {overview.data?.capabilities.manageAgents ? (
+        <PageHeader icon="bot" title={settings ? 'Manage agents' : 'Agents'}
+          actions={manage && directory && !placeHeld ? (
+            <ButtonLink icon={settings ? 'arrow-left' : 'settings'} to={here(settings ? '/messages/agents' : '/messages/agents?manage=1')}>
+              {settings ? 'Directory' : 'Manage agents'}
+            </ButtonLink>
+          ) : null} />
+        {settings ? (
           <>
             {places.length > 1 ? (
               <div className="aw-agentplace">
@@ -451,8 +463,12 @@ export function AgentsPage() {
             ) : null}
             <ExternalAgentSettings key={shown} onBusy={setPlaceHeld} projectId={shown} />
           </>
+        ) : overview.isError ? (
+          <ErrorState error={overview.error} onRetry={() => void overview.refetch()} title="Agents didn’t load" />
+        ) : overview.data && directory ? (
+          <AgentDirectory key={overview.data.organizationId} overview={overview.data} />
         ) : overview.data ? (
-          <Banner tone="info">Only the workspace owner can add and manage agents.</Banner>
+          <Banner tone="info">The agent directory is hidden in this layout.</Banner>
         ) : overview.isPending ? (
           <ListSkeleton label="Loading agents" rows={2} avatars />
         ) : null}

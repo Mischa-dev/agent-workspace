@@ -35,7 +35,7 @@ export function CodeBlock({ language, value }: { language: string | null; value:
   const tokens = result && result.language === language && result.value === value ? result.tokens : null
   const safeLanguage = language?.replace(/[^\w+#.-]/g, '') || null
   return (
-    <pre className="aw-md__pre" data-language={safeLanguage ?? undefined}>
+    <pre aria-label={safeLanguage ? `${safeLanguage} code` : 'Code'} className="aw-md__pre" data-language={safeLanguage ?? undefined} role="region" tabIndex={0}>
       <code className={safeLanguage ? `language-${safeLanguage}` : undefined}>
         {tokens
           ? tokens.map((token, index) =>

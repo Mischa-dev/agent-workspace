@@ -11,6 +11,7 @@ import { useProjectExperience } from '../../experience/layout'
 import { roleLabel } from '../../projects/format'
 import { placeProject, renameProject } from '../../projects/api'
 import { useArchiveProject, useProject, useProjects } from '../../projects/hooks'
+import { ProjectIconPicker } from '../../projects/ProjectIconPicker'
 import { ProjectInitials } from '../../projects/ProjectInitials'
 import type { Project } from '../../projects/types'
 import { Banner, Button, DetailList, PageHeader, Section, SelectField, TextField, showToast } from '../../ui'
@@ -78,8 +79,8 @@ export default function GeneralPage({ project: given, workspace }: SettingsPageP
           </Banner>
         )}
       </Section>
+      {current.capabilities.manage && !current.archivedAt && <IconSection key={current.id} project={current} />}
       {current.capabilities.manage && !current.archivedAt && <RenameSection project={current} />}
-      {current.capabilities.manage && !current.archivedAt && <IconSection project={current} />}
       {current.capabilities.manage &&
         !current.archivedAt &&
         current.kind === 'project' &&
@@ -121,13 +122,13 @@ export default function GeneralPage({ project: given, workspace }: SettingsPageP
   )
 }
 
-/** The project's name. Its key stays, so task numbers and links keep working. */
 /** What archiving stops, in the words of the modules that are on (W1.39). */
 function stopped(moduleOn: (module: string) => boolean) {
   const things = ['messages', moduleOn('tasks') ? 'tasks' : null, moduleOn('runs') ? 'runs' : null].filter((thing): thing is string => thing !== null)
   return things.length > 1 ? `${things.slice(0, -1).join(', ')} and ${things[things.length - 1]}` : things[0]
 }
 
+/** The project's name. Its key stays, so task numbers and links keep working. */
 function RenameSection({ project }: { project: Project }) {
   const tasksOn = useProjectExperience(project.id).moduleOn('tasks')
   const queryClient = useQueryClient()
@@ -182,13 +183,9 @@ function RenameSection({ project }: { project: Project }) {
   )
 }
 
-/** The project's icon: an emoji shown beside its name in the rail, the sidebar and the command menu. */
 function IconSection({ project }: { project: Project }) {
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const icon = draft ?? project.icon ?? ''
-  const trimmed = icon.trim()
   const save = useMutation({
     mutationFn: (next: string) =>
       callOp(
@@ -197,11 +194,11 @@ function IconSection({ project }: { project: Project }) {
         { workspaceId: project.organizationId, expectedVersion: project.version },
       ),
     onSuccess: async (_, next) => {
-      setDraft(null)
       setError(null)
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.project(project.id) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.projectLists }),
+        ...(project.parentId ? [queryClient.invalidateQueries({ queryKey: queryKeys.projectTree(project.parentId) })] : []),
       ])
       showToast({ tone: 'success', title: next ? 'Icon saved' : 'Icon removed' })
     },
@@ -209,39 +206,16 @@ function IconSection({ project }: { project: Project }) {
       if (isVersionConflict(reason)) {
         await queryClient.invalidateQueries({ queryKey: queryKeys.project(project.id) })
         setError('Someone changed this project while you were here. Try again.')
-        setDraft(null)
       } else {
         setError(`The icon wasn’t saved. ${describeError(reason).message}`)
       }
     },
   })
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (trimmed !== (project.icon ?? '')) save.mutate(trimmed)
-  }
   return (
-    <Section
-      description="An emoji shown in place of the key on the project’s tile in the rail, beside its name in the sidebar, and in the command menu."
-      id="project-icon-heading"
-      title="Icon"
-    >
-      <form className="aw-inline-form" onSubmit={submit}>
-        <TextField
-          id="project-icon"
-          label="Emoji"
-          maxLength={16}
-          onChange={(event) => setDraft(event.target.value)}
-          value={icon}
-        />
-        <Button busy={save.isPending} disabled={trimmed === (project.icon ?? '')} type="submit" variant="primary">
-          Save
-        </Button>
-        {project.icon ? (
-          <Button busy={save.isPending} onClick={() => save.mutate('')} type="button">
-            Remove
-          </Button>
-        ) : null}
-      </form>
+    <Section id="project-icon-heading" title="Project icon">
+      <ProjectIconPicker disabled={save.isPending} project={project} onChange={(next) => {
+        if (next !== (project.icon ?? '')) save.mutate(next)
+      }} />
       {error && <Banner tone="warning">{error}</Banner>}
     </Section>
   )

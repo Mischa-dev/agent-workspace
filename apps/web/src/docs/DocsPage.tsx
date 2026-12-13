@@ -1,6 +1,6 @@
 import { useMemo, useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import type { DocEntry } from '../api/generated/operations'
 import { opQuery, useOp } from '../api/ops'
@@ -10,9 +10,9 @@ import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageSta
 import { useProject } from '../projects/hooks'
 import { projectAreaHref } from '../projects/locations'
 import { useShellPage } from '../shell/shellStore'
-import { Button, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
+import { Button, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, TextField, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
 import { DocAccessDialog, MoveDocDialog, NewDocDialog, RenameFolderDialog } from './DocDialogs'
-import { MADE_KINDS, docHref, docRows, kindIcon, kindLabel, readOpened, writeOpened, type DocRow, type MadeKind } from './docsModel'
+import { MADE_KINDS, docHref, docRows, indexedDocs, kindIcon, kindLabel, readOpened, writeOpened, type DocRow, type MadeKind } from './docsModel'
 import './docs.css'
 
 type Open =
@@ -51,7 +51,22 @@ function Docs({ projectId }: { projectId: string }) {
   useShellPage({ project: project.data })
 
   const entries = useMemo(() => list.data?.entries ?? [], [list.data])
-  const rows = useMemo(() => docRows(entries, opened), [entries, opened])
+  const [params, setParams] = useSearchParams()
+  const find = params.get('find') ?? ''
+  const recent = params.get('order') === 'recent'
+  const indexed = recent || Boolean(find.trim())
+  const pageName = experience.label('page')
+  const rows = useMemo(() => indexed
+    ? indexedDocs(entries, find, recent, (kind) => kind === 'page' ? pageName : kindLabel(kind))
+    : docRows(entries, opened), [entries, find, indexed, opened, pageName, recent])
+  const browse = (search = '', byDate = false) => {
+    const next = new URLSearchParams(params)
+    if (search) next.set('find', search)
+    else next.delete('find')
+    if (byDate) next.set('order', 'recent')
+    else next.delete('order')
+    setParams(next, { replace: true })
+  }
   const byId = useMemo(() => new Map(entries.map((entry) => [entry.id, entry])), [entries])
 
   if (project.isPending) return <ProjectPageLoading label="Loading docs" />
@@ -139,8 +154,18 @@ function Docs({ projectId }: { projectId: string }) {
     return items
   }
 
-  const meta = ({ entry, holds }: DocRow) => {
+  const reveal = ({ entry, parents }: DocRow) => {
+    if (!indexed) return toggle(entry.id)
+    const next = new Set([...opened, ...(parents ?? []), entry.id])
+    setOpened(next)
+    writeOpened(projectId, next)
+    browse()
+    requestAnimationFrame(() => document.getElementById(`doc-${entry.id}`)?.focus())
+  }
+
+  const meta = ({ entry, holds, path }: DocRow) => {
     const parts = [label(entry.kind)]
+    if (path) parts.push(path)
     if (entry.kind === 'folder') parts.push(holds ? countLabel(holds, 'thing') : 'Empty')
     else if (holds) parts.push(`${countLabel(holds, experience.word('page'))} inside`)
     if (entry.restrictedHere) parts.push('Only chosen people')
@@ -152,15 +177,26 @@ function Docs({ projectId }: { projectId: string }) {
   return (
     <div className="aw-page aw-docs">
       <PageHeader actions={actions} icon="folder" title="Docs" />
+      {entries.length || indexed ? (
+        <div className="aw-docs__tools">
+          <TextField aria-label="Find in Docs" type="search" placeholder="Find by title, folder or kind" prefix={<Icon name="search" />}
+            value={find} onChange={(event) => browse(event.target.value, recent)} />
+          <SegmentedControl label="Browse documents" options={[{ label: 'Folders', value: 'tree' }, { label: 'Recent', value: 'recent' }]}
+            value={recent ? 'recent' : 'tree'} onChange={(value) => browse(find, value === 'recent')} />
+        </div>
+      ) : null}
       {list.isPending ? <ListSkeleton label="Loading docs" rows={4} /> : null}
       {list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} title="Docs didn’t load" /> : null}
-      {list.isSuccess && rows.length === 0 ? (
+      {list.isSuccess && indexed && !rows.length ? (
+        <EmptyState icon="search" title={find ? 'No matching documents' : 'No recent documents'}
+          action={<Button onClick={() => browse()}>Show all docs</Button>} />
+      ) : list.isSuccess && rows.length === 0 ? (
         <EmptyState action={newButton} icon="folder" title="Nothing here yet">
           Docs holds this project’s {experience.word('page', 'many')}, sheets, whiteboards, collections and dashboards together. Sort them into folders, and keep a folder or a single document to the people you choose.
         </EmptyState>
       ) : null}
       {rows.length ? (
-        <ul aria-label="Docs" className="aw-rows aw-docs__rows">
+        <ul aria-label="Docs" className="aw-rows aw-rows--flat aw-docs__rows">
           {rows.map((row) => {
             const { entry, depth, holds } = row
             const href = docHref(projectId, entry)
@@ -168,7 +204,7 @@ function Docs({ projectId }: { projectId: string }) {
             return (
               <li className="aw-row aw-docs__row" key={entry.id} style={{ '--doc-depth': depth } as CSSProperties}>
                 <span className="aw-docs__twist">
-                  {holds ? (
+                  {holds && !indexed ? (
                     <IconButton
                       aria-expanded={row.open}
                       icon={row.open ? 'chevron-down' : 'chevron-right'}
@@ -188,7 +224,7 @@ function Docs({ projectId }: { projectId: string }) {
                       {href ? (
                         <Link to={href}>{entry.title}</Link>
                       ) : (
-                        <Button aria-expanded={holds ? row.open : undefined} className="aw-docs__folder" onClick={() => toggle(entry.id)} size="sm" variant="ghost">
+                        <Button id={`doc-${entry.id}`} aria-expanded={holds && !indexed ? row.open : undefined} className="aw-docs__folder" onClick={() => reveal(row)} size="sm" variant="ghost">
                           {entry.title}
                         </Button>
                       )}
@@ -223,6 +259,7 @@ function Docs({ projectId }: { projectId: string }) {
             if (made.folderId) toggle(made.folderId, true)
             const href = made.kind === 'folder' ? null : docHref(projectId, { id: made.id, kind: made.kind })
             if (href) void navigate(href)
+            else if (indexed) browse()
           }}
           projectId={projectId}
         />

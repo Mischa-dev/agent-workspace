@@ -45,6 +45,8 @@ export function docHref(projectId: string, entry: Pick<DocEntry, 'id' | 'kind'>)
 }
 
 export type DocRow = {
+  path?: string
+  parents?: string[]
   entry: DocEntry
   depth: number
   /** How many things it holds directly; only folders and pages hold any. */
@@ -131,4 +133,31 @@ export function writeOpened(projectId: string, opened: ReadonlySet<string>) {
   } catch {
     // A full or blocked store only forgets which folders were open.
   }
+}
+
+/** A flat index across closed folders. Build paths only from visible entries,
+ * and never change what was expanded in the tree. */
+export function indexedDocs(entries: readonly DocEntry[], search: string, recent: boolean, label: (kind: DocKind) => string) {
+  const terms = search.trim().toLocaleLowerCase().split(/\s+/)
+  const byId = new Map(entries.map((entry) => [entry.id, entry]))
+  const all = docRows(entries, new Set(byId.keys()))
+  const matches: DocRow[] = []
+  for (const row of all) {
+    const { entry } = row
+    if (recent && entry.kind === 'folder') continue
+    const ancestors: DocEntry[] = []
+    let parent = entry.parentId
+    while (parent && ancestors.length < row.depth) {
+      const ancestor = byId.get(parent)
+      if (!ancestor) break
+      ancestors.unshift(ancestor)
+      parent = ancestor.parentId
+    }
+    const path = ancestors.map((item) => item.title).join(' / ')
+    const text = [entry.title, label(entry.kind), path].join(' ').toLocaleLowerCase()
+    if (terms.every((term) => text.includes(term))) {
+      matches.push({ ...row, depth: 0, open: false, path, parents: ancestors.map((item) => item.id) })
+    }
+  }
+  return recent ? matches.sort((a, b) => Date.parse(b.entry.updatedAt) - Date.parse(a.entry.updatedAt)) : matches
 }

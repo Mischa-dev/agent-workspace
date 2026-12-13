@@ -10,7 +10,7 @@ import {
   plainPreview,
 } from '../ui'
 import type { groupBySubject, InboxNotification, InboxView } from './api'
-import { FAILURE_KINDS, KIND_ICON } from './kinds'
+import { FAILURE_KINDS, KIND_ICON, notificationTitle } from './kinds'
 import { useSwipe } from './useSwipe'
 
 /** When a snoozed row comes back, short enough for the time column. */
@@ -47,7 +47,7 @@ export function SubjectGroups({
   return (
     <ul className="aw-inbox__subjects">
       {groups.map((group) => {
-        const showHeading = group.title && (group.items.length > 1 || group.title !== group.items[0]?.title)
+        const showHeading = group.title && group.items.length > 1
         return (
           <li className="aw-inbox__group" key={group.key}>
             {showHeading ? (
@@ -99,6 +99,8 @@ function NotificationRow({
   view: InboxView
 }) {
   const preview = plainPreview(item.preview, 240)
+  const subject = showProject && item.subject.title && !item.title.includes(item.subject.title) ? item.subject.title : null
+  const detail = [subject, preview !== item.title && preview !== subject ? preview : null].filter(Boolean).join(' · ')
   const kindTone = FAILURE_KINDS.has(item.kind) ? ' is-failure' : ''
   // C2.31: on a touch screen, swipe left to archive (restore in Archived), right to read or unread.
   const swipe = useSwipe({ onLeft: onArchive, onRight: view === 'archived' ? undefined : onRead })
@@ -132,11 +134,11 @@ function NotificationRow({
           </span>
         )}
         <RowLabel
-          detail={preview !== item.title ? preview : null}
+          detail={detail || null}
           title={
             <>
               {item.read ? null : <span className="visually-hidden">Unread: </span>}
-              {item.title}
+              {notificationTitle(item)}
               {item.count > 1 ? <span className="aw-inbox__count"> ×{item.count}</span> : null}
             </>
           }

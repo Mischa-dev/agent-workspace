@@ -174018,7 +174018,7 @@
                     ]
                   },
                   "icon": {
-                    "description": "An emoji shown beside the name.",
+                    "description": "An emoji or symbol:color, such as rocket:teal.\nSymbols: layers, rocket, compass, box, globe, flag, branch, terminal, bot, database, cpu, chart, palette, pen, camera, book, music, star, team, messages, board, folder, target, leaf.\nColors: indigo, blue, teal, green, rust, rose, orchid, slate.",
                     "type": [
                       "string",
                       "null"
@@ -183411,7 +183411,7 @@
     },
     "/api/v2/w/{workspace}/ops/space_update": {
       "post": {
-        "description": "Rename a space, or change its description, icon (an emoji) or who may find it. parentId moves it inside another project, clearParent moves it back to the top, and people says whether it has its parent's people or its own. The key stays. Pass expectedVersion from what you read. Returns the space. Needs \"Change and archive projects\" where it acts.",
+        "description": "Rename a space, or change its description, icon or who may find it. parentId moves it inside another project, clearParent moves it back to the top, and people says whether it has its parent's people or its own. The key stays. Pass expectedVersion from what you read. Returns the space. Needs \"Change and archive projects\" where it acts.",
         "operationId": "space_update",
         "parameters": [
           {
@@ -183459,7 +183459,7 @@
                     ]
                   },
                   "icon": {
-                    "description": "An emoji, or an empty string to take the icon away.",
+                    "description": "An emoji or symbol:color, such as rocket:teal. Use the same choices as space_create. Empty removes the icon.",
                     "type": [
                       "string",
                       "null"

@@ -22,6 +22,34 @@
   font: var(--t-small);
 }
 
+.aw-mywork .aw-list-piece__aside:empty {
+  display: none;
+}
+
+/* Align dates, project names and claimants with the start of the title. */
+@container (max-width: 34rem) {
+  .aw-mywork .aw-list-piece__row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: var(--space-1);
+  }
+
+  .aw-mywork .aw-list-piece__aside {
+    grid-column: 2;
+  }
+}
+
+.aw-mywork__key {
+  white-space: nowrap;
+}
+
+.aw-mywork__project {
+  max-inline-size: 34ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Timeline */
 
 .aw-timeline__toolbar {

@@ -70,14 +70,17 @@
 }
 
 .aw-cmdk__label {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* Keep short identifiers visible when a title is longer than the menu. */
 .aw-cmdk__hint {
-  flex: 1;
+  flex: none;
+  max-width: 36%;
   min-width: 0;
   overflow: hidden;
   font: var(--t-small);
@@ -107,7 +110,7 @@
   color: var(--content-fg-muted);
 }
 
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 640px) {
   .aw-cmdk__item {
     min-height: var(--size-control-lg);
   }

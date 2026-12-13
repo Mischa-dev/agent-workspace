@@ -590,6 +590,13 @@
       "default": true
     },
     {
+      "id": "workspace.agent_directory",
+      "group": "workspace",
+      "label": "Agent directory",
+      "description": "Agents you can message, with their recent activity and shared tasks.",
+      "default": true
+    },
+    {
       "id": "workspace.inbox_triage",
       "group": "workspace",
       "label": "Needs you and FYI",

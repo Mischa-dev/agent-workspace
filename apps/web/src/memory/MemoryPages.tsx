@@ -502,6 +502,9 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   // has it open; Edit details still opens the form for its title, settings
   // and Markdown.
   const live = canEdit && !current.archived && experience.shows('page.live_editing')
+  // Preserve the document and editable heading exactly as authored. Where
+  // it already starts with the title, the shell only needs a compact label.
+  const hasTitleHeading = !viewing && !editing && current.body.trimStart().split('\n', 1)[0].trim() === `# ${current.title}`
   const read = (
     <Markdown
       className="aw-doc"
@@ -532,44 +535,46 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
           <SharePageDialog onClose={() => setSharing(false)} page={current} />
         </Suspense>
       ) : null}
-      <PageHeader
-        actions={
-          editing ? null : (
-            <>
-              {live && showsRecent ? <RecentEditsToggle on={allEdits} onChange={setAllEdits} /> : null}
-              {showsSharing && canEdit && !current.archived ? (
-                <Button icon="users" onClick={() => setSharing(true)}>
-                  Share
-                </Button>
-              ) : null}
-              {canEdit && !live ? (
-                <Button icon="pencil" onClick={() => setEditing(true)} variant="primary">
-                  Edit
-                </Button>
-              ) : !canEdit && suggestOnly && !current.archived ? (
-                <Button icon="pencil" onClick={() => setEditing(true)}>
-                  Suggest edits
-                </Button>
-              ) : null}
-              {/* The rest sits in one menu, so a long title keeps its row. */}
-              {moreItems.length ? <Menu items={moreItems} label="More page actions" placement="bottom-end" trigger={<IconButton icon="more" label="More page actions" />} /> : null}
-            </>
-          )
-        }
-        icon="list"
-        level={inChannel ? 2 : 1}
-        title={current.title}
-      >
-        <Link to={pagesHref(projectId)}>All pages</Link>
-        {current.ancestors.map((ancestor) => (
-          <span key={ancestor.id}>
-            {' / '}
-            <Link to={projectLocationHref(projectId, { kind: 'page', pageId: ancestor.id })}>{ancestor.title}</Link>
-          </span>
-        ))}
-        {' · '}Version {current.version} · edited <When at={current.updatedAt} />
-        {current.updatedBy ? ` by ${current.updatedBy}` : ''}
-      </PageHeader>
+      <div className={hasTitleHeading ? 'aw-memory__context' : undefined}>
+        <PageHeader
+          actions={
+            editing ? null : (
+              <>
+                {live && showsRecent ? <RecentEditsToggle on={allEdits} onChange={setAllEdits} /> : null}
+                {showsSharing && canEdit && !current.archived ? (
+                  <Button icon="users" onClick={() => setSharing(true)}>
+                    Share
+                  </Button>
+                ) : null}
+                {canEdit && !live ? (
+                  <Button icon="pencil" onClick={() => setEditing(true)} variant="primary">
+                    Edit
+                  </Button>
+                ) : !canEdit && suggestOnly && !current.archived ? (
+                  <Button icon="pencil" onClick={() => setEditing(true)}>
+                    Suggest edits
+                  </Button>
+                ) : null}
+                {/* The rest sits in one menu, so a long title keeps its row. */}
+                {moreItems.length ? <Menu items={moreItems} label="More page actions" placement="bottom-end" trigger={<IconButton icon="more" label="More page actions" />} /> : null}
+              </>
+            )
+          }
+          icon="list"
+          level={inChannel ? 2 : 1}
+          title={current.title}
+        >
+          <Link to={pagesHref(projectId)}>All pages</Link>
+          {current.ancestors.map((ancestor) => (
+            <span key={ancestor.id}>
+              {' / '}
+              <Link to={projectLocationHref(projectId, { kind: 'page', pageId: ancestor.id })}>{ancestor.title}</Link>
+            </span>
+          ))}
+          {' · '}Version {current.version} · edited <When at={current.updatedAt} />
+          {current.updatedBy ? ` by ${current.updatedBy}` : ''}
+        </PageHeader>
+      </div>
       {current.stale ? (
         <Banner tone="warning" title="Nobody has touched this in months.">
           Check it’s still right before relying on it.

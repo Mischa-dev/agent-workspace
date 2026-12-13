@@ -292,7 +292,7 @@ button.aw-convhead__title[aria-expanded="true"] {
 
 .aw-newline span {
   padding: 1px var(--space-1-5);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   background: var(--badge-bg);
   color: var(--badge-fg);
   font: var(--t-tag);
@@ -822,7 +822,7 @@ h2.aw-card__title {
 
 .aw-composer:focus-within {
   border-color: var(--focus-ring);
-  box-shadow: 0 0 0 1px var(--focus-ring);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--focus-ring) 22%, transparent);
 }
 
 .aw-composer textarea {
@@ -1774,7 +1774,7 @@ button.aw-msg__edited:focus-visible {
   min-height: 26px;
   padding: 1px var(--space-2);
   border: 1px solid var(--content-border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   color: var(--content-fg-muted);
   font: var(--t-caption);
@@ -1806,7 +1806,7 @@ button.aw-reaction:focus-visible {
 
 @media (pointer: coarse) {
   .aw-reaction {
-    min-height: 36px;
+    min-height: 44px;
     padding: var(--space-half) var(--space-3);
   }
 }
