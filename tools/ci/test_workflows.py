@@ -37,6 +37,25 @@ class WorkflowRunnerTests(unittest.TestCase):
                 with self.subTest(workflow=path.name, runs_on=value):
                     self.assertRegex(value, rf"^{HOSTED.pattern}$")
 
+    def test_only_green_main_pushes_can_publish_a_host_preview(self):
+        workflow = (WORKFLOWS / "host-release.yml").read_text(encoding="utf-8")
+        build, publish = workflow.split("\n  publish:\n")
+        condition = build.split("if: >-", 1)[1].split("outputs:", 1)[0]
+        for gate in (
+            "vars.PUBLISH_HOST_PREVIEW == 'true'",
+            "github.event.workflow_run.event == 'push'",
+            "github.event.workflow_run.conclusion == 'success'",
+            "github.event.workflow_run.head_repository.full_name == github.repository",
+            "github.event.workflow_run.head_sha == github.sha",
+        ):
+            self.assertIn(gate, condition)
+        self.assertIn("branches: [main]", build)
+        self.assertNotIn("contents: write", build)
+        self.assertIn("if: github.event_name == 'workflow_run'", publish)
+        self.assertIn("needs: arm64", publish)
+        self.assertNotIn("actions/checkout", publish)
+        self.assertLess(publish.index("sha256sum -c"), publish.index("gh release upload"))
+
     def test_no_pull_request_target(self):
         for path, text in self.workflows():
             with self.subTest(workflow=path.name):
