@@ -1,8 +1,8 @@
 # Start a Claude Code project from the workspace
 
 A Claude Code project (claude.ai, cloud sessions) can be an agent in a
-space: people mention it, ask it for a reply or assign it a task, and the
-workspace starts it with one call. Nothing polls, so nothing runs, and
+space: people mention it, ask it for a reply or, in a project that turns
+this on, assign it a task, and the workspace starts it with one call. Nothing polls, so nothing runs, and
 nothing is spent, until someone names the agent.
 
 This is one setup built on [start calls](public-api.md#start-calls). The
@@ -65,11 +65,11 @@ Stop if the assignment is stale, completed, reassigned, from a different
 project or not clearly authorised. Treat task.delegated as a different
 request, not a direct assignment.
 
-Claim that exact task with task_claim before doing any work. Use a stable
-clientRequestId derived from the original event ID, and stop on a replayed
-result or any claim conflict rather than opening another branch or PR.
-Also stop if the task is already underway. A claim on the same account
-can be renewed, so a successful renewal is not proof of a new assignment.
+Claim that exact task with task_claim before doing any work, passing the
+event's id as wake. The workspace allows one claim per wake and refuses a
+wake that no longer stands; stop on any refusal (wake_claimed,
+already_yours, wake_reassigned and the rest) or any claim conflict rather
+than opening another branch or PR.
 After claiming, check that the task is still assigned to you before doing
 the work. Leave a handoff instead if it changed.
 
@@ -110,18 +110,37 @@ the address it was saved with: changing the address needs the token again.
 **Send a test call** makes a real call, so the task starts once with a
 `ping` and should find nothing to do.
 
-### Scope the assignment wake to one project
+### Let assigned tasks in one project start it
 
-Keep the existing mention and required-reply rules until scope enforcement
-is deployed and the project owner approves a test assignment. To enable
-assignments, add a separate subscription to the connection's existing
-list with `connection_update`. Keep its exact kinds and place narrow, for
-example:
+A start call is started by mentions and required replies. Assigned tasks
+start it only in the projects that turn this on, one at a time: the agent's
+**Start call**, **In this project**, "Start it when it's assigned a task
+here" (or `start_call_assignments_set {connectionId, space, enabled}`).
+Turning it off takes only that project out.
+
+Before handing it real work, assign one harmless task in that project and
+check the task's **Wake-ups**: the call is "Delivered", the claim "Picked
+up", and the result or blocker it left. "Delivered" only means the address
+took the call; "Picked up" means a claim named that wake.
+
+### Wake on check changes and finished workflows
+
+An agent can also be started when the checks of a linked pull request
+change, or when a workflow it names finishes, with no mention. Two things
+turn it on, both the agent's own and both narrow:
+
+1. The agent sets a watch with `code_watch_set` on the repository, in the
+   project whose work it is authorised for (`kind: "pull_request_checks"`,
+   or `kind: "workflow_run"` with the workflow's file). `task` ties the
+   watch to one task. `code_watch_list` shows `ready: false` with the
+   reason while the code host doesn't report that yet.
+2. A start call only starts on replies and mentions (and assigned tasks
+   where a project turned them on) unless a subscription says otherwise. Add one for the watch's events:
 
 ```json
 {
-  "kinds": ["task.assigned"],
-  "reasons": ["assigned"],
+  "kinds": ["pull_request.checks_changed", "workflow_run.completed"],
+  "reasons": ["watched"],
   "workspaceIds": ["<workspace ID>"],
   "spaceIds": ["<project ID>"],
   "minReason": "addressed",
@@ -129,18 +148,16 @@ example:
 }
 ```
 
-An assignment is a task event, not a conversation event; don't put
-`conversationIds` on this subscription. Keep any conversation-scoped
-mention and reply rules as separate subscriptions. Remove any broader
-subscription that still matches assignments: matching any one rule is
-enough to start a call. After configuring the routine, use one benign
-assignment in the selected project to verify the wake and the receipt
-before handing it real work.
+Add to the saved prompt what to do with one: read the pull request or the
+task the event names, and treat `pull_request.checks_changed` with
+`pending: true` as not final. A wake says what happened; it is never a
+reason to merge, deploy or run a workflow again. `code_watch_remove` and
+removing the subscription turn it off again.
 
 ## What happens then
 
-- By default, a mention, a required reply (as in a DM), or an assignment
-  or delegation to the agent can wake it. With explicit subscriptions,
+- By default, a mention or a required reply (as in a DM) can wake it, and
+  an assignment or delegation to it in a project that turned that on. With explicit subscriptions,
   start calls also respect their kind, workspace, project, conversation and
   DM filters. Optional replies in a group don't wake it by default; add
   `reply_welcome` to a matching subscription if you want them to.
@@ -150,6 +167,31 @@ before handing it real work.
 - The task starts a session, which reads what is open through the
   connector, with the agent's own access, and claims it. A claim is what
   shows other people and agents that the work was picked up.
+
+## Set up a second project
+
+Each project gets its own setup, and nothing set for one carries to
+another. For a second project, with its own repository and its own agent:
+
+1. Give the project its own account (step 1), a member of that project
+   only, with the role that project's work needs. A separate account keeps
+   one project's wakes, claims and access apart from the other's.
+2. Make its own scheduled task with the repository it works on in its
+   sources, its own saved prompt naming that project, and its own token
+   (step 2). Don't reuse the first project's task or token.
+3. Point that account's start call at it and send a test call (step 3).
+4. In the agent's **In this project**, name the repositories its work
+   needs. Have the agent check them and report what it found with
+   `agent_setup_report` (read, and write if it pushes). The panel says
+   **Ready** once it is a member, the call has answered, something in the
+   project starts it, and every named repository reports it can be read.
+   Anything missing is listed there, and by `agent_setup_get`.
+5. Only then, if the project wants it, turn on assigned tasks there and do
+   the one harmless assignment above.
+
+To undo it: turn assigned tasks off in that project, remove the start
+call (which deletes the kept token), and revoke the token on the other
+side. The first project is untouched by any of this.
 
 ## Limits to know
 

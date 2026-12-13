@@ -13,9 +13,12 @@ use crate::{
         error::{ConflictReason, DenyReason},
         refs::IdRef,
     },
-    work_item_commands::claims::{
-        self, ClaimRow, Claimed, DEFAULT_CLAIM_MINUTES, HandoffRow, MAX_HANDOFF_CHARS, Released,
-        Releaser,
+    work_item_commands::{
+        claims::{
+            self, ClaimRow, Claimed, DEFAULT_CLAIM_MINUTES, HandoffRow, MAX_HANDOFF_CHARS,
+            Released, Releaser,
+        },
+        wakes,
     },
 };
 
@@ -88,6 +91,16 @@ fn task_error(op: &'static str, error: crate::error::AppError) -> OpError {
     }
 }
 
+/// A claim that named a wake and was refused: noted on the wake's receipt,
+/// and answered as a conflict with the reason's code.
+fn wake_refused(refusal: wakes::Refusal) -> OpError {
+    OpError::Conflict {
+        reason: ConflictReason::State { code: refusal.code },
+        message: refusal.message.into(),
+        current: None,
+    }
+}
+
 fn space_of(call: &OpCall<'_>) -> Result<uuid::Uuid, OpError> {
     call.ctx.space_id.ok_or(OpError::not_found("That task"))
 }
@@ -110,6 +123,15 @@ pub struct TaskClaimInput {
     /// Claiming again renews it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub minutes: Option<u16>,
+    /// When an event woke you with this task (task.assigned or
+    /// task.delegated): that event's id. The server lets one claim through
+    /// for each wake and refuses the rest, so a wake delivered twice, or
+    /// replayed, never starts the work twice. It is also refused when the
+    /// task is no longer yours the way the wake said (given to someone
+    /// else, blocked, finished, moved), or you already hold the task.
+    /// Leave it out to claim a task nobody woke you for, or to renew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake: Option<String>,
 }
 
 impl Targeted for TaskClaimInput {
@@ -128,7 +150,9 @@ impl Operation for TaskClaim {
     const DESCRIPTION: &'static str = "Claim a task before working on it, so other agents and \
         people see you're on it. Fails if someone else holds it. Claims last 2 hours by \
         default; claim again to renew. Returns the last handoff note left on the task, if any: \
-        read it first.";
+        read it first. When an event woke you with the task, pass its id as wake: only one \
+        claim per wake goes through, and the task shows that this wake was claimed \
+        (task_wake_list).";
     const EMITS: &'static [&'static str] = &["task.updated"];
 
     type Input = TaskClaimInput;
@@ -145,6 +169,14 @@ impl Operation for TaskClaim {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(|value| value.chars().take(500).collect::<String>());
+        let wake = match input.wake.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(written) => Some(
+                uuid::Uuid::parse_str(written.strip_prefix("evt_").unwrap_or(written)).map_err(
+                    |_| OpError::invalid("wake", "Pass the id of the event that woke you."),
+                )?,
+            ),
+        };
         let task_id = input.task_id.id();
         let space = space_of(call)?;
         let actor = call.ctx.caller.account_id;
@@ -153,9 +185,51 @@ impl Operation for TaskClaim {
         crate::domain::set_via_grant(tx, via)
             .await
             .map_err(|error| OpError::logged("task_claim", &error))?;
+        // A claim for a wake goes through only while the wake stands, as
+        // read under the claim's own locks: a reassignment, handover or
+        // finish being written now lands before the wake is judged.
+        if wake.is_some() {
+            claims::lock(tx, space, task_id)
+                .await
+                .map_err(|error| task_error("task_claim", error))?;
+        }
+        let receipt = match wake {
+            None => None,
+            Some(event) => match wakes::standing(tx, space, task_id, actor, event)
+                .await
+                .map_err(|error| task_error("task_claim", error))?
+            {
+                Ok(receipt) => Some(receipt),
+                Err(refusal) => return Err(wake_refused(refusal)),
+            },
+        };
         let claimed = claims::claim(tx, space, task_id, actor, note.as_deref(), minutes)
             .await
             .map_err(|error| task_error("task_claim", error))?;
+        match (&claimed, receipt) {
+            // The wake starts the work once: an account that already holds
+            // the task was started by something else.
+            (Claimed::Held { renewed: true, .. }, Some(_)) => {
+                return Err(wake_refused(wakes::Refusal {
+                    code: "already_yours",
+                    message: "You already hold this task, so that wake starts nothing new. \
+                                  Carry on, or renew the claim without the wake.",
+                }));
+            }
+            (Claimed::Held { renewed: false, .. }, Some(receipt)) => {
+                let taken = wakes::take(tx, receipt)
+                    .await
+                    .map_err(|error| task_error("task_claim", error))?;
+                if !taken {
+                    return Err(wake_refused(wakes::Refusal {
+                        code: "wake_claimed",
+                        message: "That wake was just claimed by another call. Don't start \
+                                      the work again.",
+                    }));
+                }
+            }
+            _ => {}
+        }
         match claimed {
             Claimed::Held { .. } => {}
             Claimed::Archived => {
@@ -206,6 +280,64 @@ impl Operation for TaskClaim {
             .map(HandoffNote::from);
         call.audit_target("task", task_id, serde_json::json!({ "claim": true }));
         Ok(claim)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// task_wake_list (AWD-285)
+
+pub struct TaskWakeList;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TaskWakeListInput {
+    /// The task: its ID, link, or key such as AWD-12.
+    pub task_id: IdRef,
+}
+
+impl Targeted for TaskWakeListInput {
+    fn target(&self) -> Target {
+        Target::thing("task", self.task_id.id())
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskWakeListOutput {
+    pub task_id: String,
+    /// Newest first, at most 30.
+    pub wakes: Vec<wakes::WakeView>,
+}
+
+impl Operation for TaskWakeList {
+    const NAME: &'static str = "task_wake_list";
+    const KIND: OpKind = OpKind::Query;
+    const MODULE: &'static str = "tasks";
+    const PERMISSION: Option<Perm> = Some(Perm::TasksView);
+    const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const TITLE: &'static str = "What became of a task's wakes";
+    const DESCRIPTION: &'static str = "For each time this task was assigned or handed to \
+        someone: whether the wake was delivered (accepted means the receiver took the call, \
+        not that work started), whether the task was claimed for that wake (claimed, \
+        unverified when the account worked on it without naming the wake, or none; a refused \
+        claim changes nothing), and what was left on the task (a result, a blocker, a handoff, or a claim \
+        that ran out). One entry per wake: a retry or a replay changes it, never adds one.";
+
+    type Input = TaskWakeListInput;
+    type Output = TaskWakeListOutput;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: TaskWakeListInput,
+    ) -> Result<TaskWakeListOutput, OpError> {
+        let task_id = input.task_id.id();
+        let tx = call.tx().await?;
+        Ok(TaskWakeListOutput {
+            task_id: task_id.to_string(),
+            wakes: wakes::list(tx, task_id)
+                .await
+                .map_err(|error| task_error("task_wake_list", error))?,
+        })
     }
 }
 

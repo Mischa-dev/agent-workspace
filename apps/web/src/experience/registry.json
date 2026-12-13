@@ -257,6 +257,13 @@
       "default": true
     },
     {
+      "id": "task.wakes",
+      "group": "task",
+      "label": "Wake-ups",
+      "description": "Who a task woke, whether it reached them, and what they left on it.",
+      "default": true
+    },
+    {
       "id": "task.runs",
       "group": "task",
       "label": "Runs",

@@ -1435,6 +1435,26 @@
         ],
         "type": "object"
       },
+      "CallWakes": {
+        "description": "Whether one start call is started by a task given to the account here.",
+        "properties": {
+          "assignments": {
+            "type": "boolean"
+          },
+          "assignmentsEverywhere": {
+            "type": "boolean"
+          },
+          "connectionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectionId",
+          "assignments",
+          "assignmentsEverywhere"
+        ],
+        "type": "object"
+      },
       "CandidateField": {
         "properties": {
           "id": {
@@ -4718,7 +4738,7 @@
             "type": "boolean"
           },
           "family": {
-            "description": "What it is about: `reply`, `message`, `task`, `request`, `run`,\n`page`, `sheet`, `whiteboard`, `record`, `pull_request`, `schedule` or\n`connection`.",
+            "description": "What it is about: `reply`, `message`, `task`, `request`, `run`,\n`page`, `sheet`, `whiteboard`, `record`, `pull_request`,\n`workflow_run`, `schedule` or `connection`.",
             "type": "string"
           },
           "kind": {
@@ -14967,6 +14987,108 @@
         ],
         "type": "object"
       },
+      "SetupRepository": {
+        "description": "A repository of the setup, with what the agent reported.",
+        "properties": {
+          "read": {
+            "description": "verified, refused or not_tested, as the agent reported from where\nit runs.",
+            "type": "string"
+          },
+          "reportedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repository": {
+            "description": "As its code host names it: owner/name.",
+            "type": "string"
+          },
+          "write": {
+            "description": "verified (it pushed a branch and removed it), refused, or\nnot_tested. A start call that answers is not a write test.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "repository",
+          "read",
+          "write"
+        ],
+        "type": "object"
+      },
+      "SetupStartCall": {
+        "description": "The start call the setup is woken through.",
+        "properties": {
+          "answered": {
+            "description": "Whether its receiver ever answered a test or a wake. That it\nanswers says the address and secret work, nothing more.",
+            "type": "boolean"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "lastDeliveredAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastTest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastTest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "description": "active or push_disabled (stopped after failing).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connectionId",
+          "name",
+          "state",
+          "answered"
+        ],
+        "type": "object"
+      },
+      "SetupWakes": {
+        "description": "What starts the agent in this space.",
+        "properties": {
+          "assignments": {
+            "description": "A task assigned or handed to it here starts it\n(start_call_assignments_set).",
+            "type": "boolean"
+          },
+          "assignmentsEverywhere": {
+            "description": "Assignments start it here by a subscription that names no space,\nso turning them off here turns them off in every space.",
+            "type": "boolean"
+          },
+          "calls": {
+            "description": "The same, for each of its start calls: the switch\n(start_call_assignments_set) sets one call at a time.",
+            "items": {
+              "$ref": "#/components/schemas/CallWakes"
+            },
+            "type": "array"
+          },
+          "mentions": {
+            "description": "A mention here starts it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mentions",
+          "assignments",
+          "assignmentsEverywhere",
+          "calls"
+        ],
+        "type": "object"
+      },
       "ShapeChannel": {
         "additionalProperties": false,
         "description": "A channel a shape makes.",
@@ -16344,7 +16466,7 @@
             ]
           },
           "reasons": {
-            "description": "Only events heard for one of these reasons, even of what names you:\nreply_required (a reply you must give, as in a DM), reply_welcome\n(an optional one, as in a group), mentioned, assigned, and the rest\nan event's reason can be. Left out: any reason.",
+            "description": "Only events heard for one of these reasons, even of what names you:\nreply_required (a reply you must give, as in a DM), reply_welcome\n(an optional one, as in a group), mentioned, assigned, watched (a\nwatch you set, such as code_watch_set), and the rest an event's\nreason can be. Left out: any reason.",
             "items": {
               "type": "string"
             },
@@ -18943,6 +19065,225 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "WakeAccount": {
+        "description": "Someone named on a receipt.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "WakeClaim": {
+        "description": "Whether the account took the task for this wake.",
+        "properties": {
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "claimed (a claim named this wake, once), unverified (the account\nworked on the task after the wake, but no claim named it, so the\nserver can't say this wake started that work) or none. A claim\nthat named the wake and was refused changed nothing, so it shows\nnothing here: the refusal answered the caller.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "WakeDelivery": {
+        "description": "Whether the wake reached somewhere.",
+        "properties": {
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attempts": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "expected": {
+            "description": "Whether the account had an address wakes are pushed to. Without\none, nothing is sent: it reads its events itself.",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "none, queued, skipped (not sent: the account could no longer hear\nit), retrying, failed (given up) or accepted. Accepted means the\nreceiver answered that it took the call. It does not mean work\nstarted.",
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status the receiver last answered with, if it answered.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "expected",
+          "state",
+          "attempts"
+        ],
+        "type": "object"
+      },
+      "WakeOutcome": {
+        "description": "What the account left on the task.",
+        "properties": {
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "result (moved on for review, or finished), blocker (marked\nblocked), handed_off, released, expired (its claim ran out with\nnothing left on the task) or none.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
+      "WakeView": {
+        "description": "One wake of a task, as the task shows it.",
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/WakeAccount"
+          },
+          "askedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WakeAccount"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "claim": {
+            "$ref": "#/components/schemas/WakeClaim"
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/WakeDelivery"
+          },
+          "eventId": {
+            "description": "The event that told the account, as its deliveries name it. Pass it\nas `wake` to task_claim.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "assigned or delegated.",
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/WakeOutcome"
+          }
+        },
+        "required": [
+          "eventId",
+          "kind",
+          "account",
+          "at",
+          "delivery",
+          "claim",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "WatchKind": {
+        "description": "What a watch waits for.",
+        "oneOf": [
+          {
+            "const": "pull_request_checks",
+            "description": "The checks of an open pull request linked to a task or run changed.",
+            "type": "string"
+          },
+          {
+            "const": "workflow_run",
+            "description": "One run of a workflow ended.",
+            "type": "string"
+          }
+        ]
+      },
+      "WatchView": {
+        "description": "A watch, as its account sees it.",
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "event": {
+            "description": "The event it wakes with: pull_request.checks_changed or\nworkflow_run.completed.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/WatchKind"
+          },
+          "notReadyBecause": {
+            "description": "Why not, when ready is false.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ready": {
+            "description": "Whether the repository's code host reports this to the server now.\nFalse: nothing wakes this watch until notReadyBecause is dealt with.",
+            "type": "boolean"
+          },
+          "repository": {
+            "description": "The repository as its code host names it: owner/name.",
+            "type": "string"
+          },
+          "repositoryId": {
+            "type": "string"
+          },
+          "spaceId": {
+            "type": "string"
+          },
+          "taskId": {
+            "description": "The task it is for, when it names one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workflow": {
+            "description": "A workflow_run watch's workflow: its file in the repository.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "spaceId",
+          "repositoryId",
+          "repository",
+          "kind",
+          "event",
+          "ready",
+          "createdAt"
+        ],
         "type": "object"
       },
       "WatcherRef": {
@@ -28748,6 +29089,1337 @@
           "agents"
         ],
         "x-operation-kind": "describe"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/agent_setup_get": {
+      "post": {
+        "description": "Your own setup in a space, or that of an agent or app you manage: the start call it is woken through, what starts it here (mentions, assigned tasks), the repositories it is meant to work in with what the agent itself reported it can do with each, and whether the setup is ready (with every reason it isn't). A start call that answers doesn't make it ready: each repository must have been reported readable from where the agent runs.",
+        "operationId": "agent_setup_get",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "account": {
+                    "description": "An agent or app you manage; left out, your own account.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "space": {
+                    "description": "The space the setup is in.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "space"
+                ],
+                "title": "AgentSetupGetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "An agent's setup in a space.",
+                          "properties": {
+                            "account": {
+                              "type": "string"
+                            },
+                            "accountId": {
+                              "type": "string"
+                            },
+                            "member": {
+                              "description": "Whether the account is a member of the space. Only a member can be\nmentioned or given a task there.",
+                              "type": "boolean"
+                            },
+                            "notReadyBecause": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "ready": {
+                              "description": "Whether work given to the agent here can be expected to arrive and\nto reach its repositories. Never true on a start call's answer\nalone.",
+                              "type": "boolean"
+                            },
+                            "repositories": {
+                              "items": {
+                                "$ref": "#/components/schemas/SetupRepository"
+                              },
+                              "type": "array"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "startCall": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SetupStartCall"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "wakes": {
+                              "$ref": "#/components/schemas/SetupWakes"
+                            }
+                          },
+                          "required": [
+                            "accountId",
+                            "account",
+                            "spaceId",
+                            "member",
+                            "wakes",
+                            "repositories",
+                            "ready",
+                            "notReadyBecause"
+                          ],
+                          "title": "SetupView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "An agent's setup in a space.",
+                          "properties": {
+                            "account": {
+                              "type": "string"
+                            },
+                            "accountId": {
+                              "type": "string"
+                            },
+                            "member": {
+                              "description": "Whether the account is a member of the space. Only a member can be\nmentioned or given a task there.",
+                              "type": "boolean"
+                            },
+                            "notReadyBecause": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "ready": {
+                              "description": "Whether work given to the agent here can be expected to arrive and\nto reach its repositories. Never true on a start call's answer\nalone.",
+                              "type": "boolean"
+                            },
+                            "repositories": {
+                              "items": {
+                                "$ref": "#/components/schemas/SetupRepository"
+                              },
+                              "type": "array"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "startCall": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SetupStartCall"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "wakes": {
+                              "$ref": "#/components/schemas/SetupWakes"
+                            }
+                          },
+                          "required": [
+                            "accountId",
+                            "account",
+                            "spaceId",
+                            "member",
+                            "wakes",
+                            "repositories",
+                            "ready",
+                            "notReadyBecause"
+                          ],
+                          "title": "SetupView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "An agent's setup in a space",
+        "tags": [
+          "agents"
+        ],
+        "x-operation-kind": "describe"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/agent_setup_report": {
+      "post": {
+        "description": "As an agent whose setup in a space names repositories: say what you could actually do with one of them from where you run. Report only what you tried, on that repository alone: read is verified once you listed or fetched it, write only once you pushed a scratch branch and removed it, and only if whoever set you up asked for a write test. Nobody can report for you, and a repository your setup doesn't name is refused.",
+        "operationId": "agent_setup_report",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "read": {
+                    "description": "What reading it from where you run did: verified (you listed or\nfetched it) or refused.",
+                    "type": "string"
+                  },
+                  "repository": {
+                    "description": "The repository you tested, as owner/name. It must be one your setup\nhere names (agent_setup_get).",
+                    "type": "string"
+                  },
+                  "space": {
+                    "description": "The space the setup is in.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "write": {
+                    "description": "What pushing to it did, if you were asked to try: verified (you\npushed a scratch branch and removed it) or refused. Leave it out,\nor not_tested, when you did not try.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "space",
+                  "repository",
+                  "read"
+                ],
+                "title": "AgentSetupReportInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "An agent's setup in a space.",
+                          "properties": {
+                            "account": {
+                              "type": "string"
+                            },
+                            "accountId": {
+                              "type": "string"
+                            },
+                            "member": {
+                              "description": "Whether the account is a member of the space. Only a member can be\nmentioned or given a task there.",
+                              "type": "boolean"
+                            },
+                            "notReadyBecause": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "ready": {
+                              "description": "Whether work given to the agent here can be expected to arrive and\nto reach its repositories. Never true on a start call's answer\nalone.",
+                              "type": "boolean"
+                            },
+                            "repositories": {
+                              "items": {
+                                "$ref": "#/components/schemas/SetupRepository"
+                              },
+                              "type": "array"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "startCall": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SetupStartCall"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "wakes": {
+                              "$ref": "#/components/schemas/SetupWakes"
+                            }
+                          },
+                          "required": [
+                            "accountId",
+                            "account",
+                            "spaceId",
+                            "member",
+                            "wakes",
+                            "repositories",
+                            "ready",
+                            "notReadyBecause"
+                          ],
+                          "title": "SetupView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "An agent's setup in a space.",
+                          "properties": {
+                            "account": {
+                              "type": "string"
+                            },
+                            "accountId": {
+                              "type": "string"
+                            },
+                            "member": {
+                              "description": "Whether the account is a member of the space. Only a member can be\nmentioned or given a task there.",
+                              "type": "boolean"
+                            },
+                            "notReadyBecause": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "ready": {
+                              "description": "Whether work given to the agent here can be expected to arrive and\nto reach its repositories. Never true on a start call's answer\nalone.",
+                              "type": "boolean"
+                            },
+                            "repositories": {
+                              "items": {
+                                "$ref": "#/components/schemas/SetupRepository"
+                              },
+                              "type": "array"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "startCall": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SetupStartCall"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "wakes": {
+                              "$ref": "#/components/schemas/SetupWakes"
+                            }
+                          },
+                          "required": [
+                            "accountId",
+                            "account",
+                            "spaceId",
+                            "member",
+                            "wakes",
+                            "repositories",
+                            "ready",
+                            "notReadyBecause"
+                          ],
+                          "title": "SetupView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Report what you can reach from where you run",
+        "tags": [
+          "agents"
+        ],
+        "x-operation-kind": "create"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/agent_setup_set": {
+      "post": {
+        "description": "Say which repositories an agent you manage is meant to work in, in one space. Its setup there is ready only once the agent itself has reported, from where it runs, that it can read each of them (agent_setup_report); a start call that answers is not that. Naming a repository gives no access to it: access is whatever the agent's own project was given. See the result with agent_setup_get.",
+        "operationId": "agent_setup_set",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "account": {
+                    "description": "The agent or app whose setup this is: one you manage.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "repositories": {
+                    "description": "The repositories it is meant to work in here, as owner/name (at\nmost 10). The list replaces the old one; a repository that stays\nkeeps what the agent reported for it.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "space": {
+                    "description": "The space it works in.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "account",
+                  "space",
+                  "repositories"
+                ],
+                "title": "AgentSetupSetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "An agent's setup in a space.",
+                          "properties": {
+                            "account": {
+                              "type": "string"
+                            },
+                            "accountId": {
+                              "type": "string"
+                            },
+                            "member": {
+                              "description": "Whether the account is a member of the space. Only a member can be\nmentioned or given a task there.",
+                              "type": "boolean"
+                            },
+                            "notReadyBecause": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "ready": {
+                              "description": "Whether work given to the agent here can be expected to arrive and\nto reach its repositories. Never true on a start call's answer\nalone.",
+                              "type": "boolean"
+                            },
+                            "repositories": {
+                              "items": {
+                                "$ref": "#/components/schemas/SetupRepository"
+                              },
+                              "type": "array"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "startCall": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SetupStartCall"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "wakes": {
+                              "$ref": "#/components/schemas/SetupWakes"
+                            }
+                          },
+                          "required": [
+                            "accountId",
+                            "account",
+                            "spaceId",
+                            "member",
+                            "wakes",
+                            "repositories",
+                            "ready",
+                            "notReadyBecause"
+                          ],
+                          "title": "SetupView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "An agent's setup in a space.",
+                          "properties": {
+                            "account": {
+                              "type": "string"
+                            },
+                            "accountId": {
+                              "type": "string"
+                            },
+                            "member": {
+                              "description": "Whether the account is a member of the space. Only a member can be\nmentioned or given a task there.",
+                              "type": "boolean"
+                            },
+                            "notReadyBecause": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "ready": {
+                              "description": "Whether work given to the agent here can be expected to arrive and\nto reach its repositories. Never true on a start call's answer\nalone.",
+                              "type": "boolean"
+                            },
+                            "repositories": {
+                              "items": {
+                                "$ref": "#/components/schemas/SetupRepository"
+                              },
+                              "type": "array"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "startCall": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SetupStartCall"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "wakes": {
+                              "$ref": "#/components/schemas/SetupWakes"
+                            }
+                          },
+                          "required": [
+                            "accountId",
+                            "account",
+                            "spaceId",
+                            "member",
+                            "wakes",
+                            "repositories",
+                            "ready",
+                            "notReadyBecause"
+                          ],
+                          "title": "SetupView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Name the repositories an agent's setup is checked against",
+        "tags": [
+          "agents"
+        ],
+        "x-operation-kind": "change"
       }
     },
     "/api/v2/w/{workspace}/ops/agent_template_list": {
@@ -40664,6 +42336,1060 @@
         "x-operation-kind": "change"
       }
     },
+    "/api/v2/w/{workspace}/ops/code_watch_list": {
+      "post": {
+        "description": "Your own repository watches in this workspace (or one space), newest first: the repository, what each waits for, the event it wakes you with, and whether the repository's code host reports that to the server now (ready, with notReadyBecause if not). Set one with code_watch_set.",
+        "operationId": "code_watch_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "space": {
+                    "description": "Only your watches in this space. Left out: the whole workspace.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "title": "CodeWatchListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "watches": {
+                              "items": {
+                                "$ref": "#/components/schemas/WatchView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "watches"
+                          ],
+                          "title": "CodeWatchListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "watches": {
+                              "items": {
+                                "$ref": "#/components/schemas/WatchView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "watches"
+                          ],
+                          "title": "CodeWatchListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "What you watch in repositories",
+        "tags": [
+          "code"
+        ],
+        "x-operation-kind": "query"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/code_watch_remove": {
+      "post": {
+        "description": "End one of your own repository watches. Nothing more wakes you for it, including a wake already on its way. Its id is in code_watch_list.",
+        "operationId": "code_watch_remove",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "The watch's id, from code_watch_list.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "title": "CodeWatchRemoveInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "removed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "removed"
+                          ],
+                          "title": "CodeWatchRemoveOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "removed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "removed"
+                          ],
+                          "title": "CodeWatchRemoveOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Stop watching a repository",
+        "tags": [
+          "code"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/code_watch_set": {
+      "post": {
+        "description": "Ask to be woken, without anyone mentioning you, when something happens in a repository of a space where you can see code. kind pull_request_checks wakes you with pull_request.checks_changed when the checks of an open pull request linked to a task or run fail or pass on its head (pending: true means other checks were still running, so it is not a finished build). kind workflow_run wakes you with workflow_run.completed when one run of the workflow file you name ends, once per attempt, after the server has read that attempt from the code host again. The wake reaches your event subscriptions and event_list; it says what happened and gives no right to merge, deploy or run anything again. Only you are woken, and only while you can still see code there. Setting the same watch twice keeps one. See yours with code_watch_list; end one with code_watch_remove. Needs \"See code\" where it acts.",
+        "operationId": "code_watch_set",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "$ref": "#/components/schemas/WatchKind",
+                    "description": "pull_request_checks: the checks of an open pull request linked to a\ntask or run changed. workflow_run: one run of a workflow ended."
+                  },
+                  "repository": {
+                    "description": "The repository's id, from repository_list.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "task": {
+                    "description": "The task this is for. A pull_request_checks watch with one hears only\npull requests linked to that task; a workflow_run watch carries it in\nits wake so the result can be put on the task.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "workflow": {
+                    "description": "For workflow_run: the workflow's file in the repository, such as\n.github/workflows/release.yml. Not its title.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "repository",
+                  "kind"
+                ],
+                "title": "CodeWatchSetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "created": {
+                              "description": "False when you already had this watch.",
+                              "type": "boolean"
+                            },
+                            "watch": {
+                              "$ref": "#/components/schemas/WatchView"
+                            }
+                          },
+                          "required": [
+                            "watch",
+                            "created"
+                          ],
+                          "title": "CodeWatchSetOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "created": {
+                              "description": "False when you already had this watch.",
+                              "type": "boolean"
+                            },
+                            "watch": {
+                              "$ref": "#/components/schemas/WatchView"
+                            }
+                          },
+                          "required": [
+                            "watch",
+                            "created"
+                          ],
+                          "title": "CodeWatchSetOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Watch a repository",
+        "tags": [
+          "code"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
     "/api/v2/w/{workspace}/ops/collection_create": {
       "post": {
         "description": "Make a collection with its fields and views in one call (name, fields: [{name, type, options}], views: [{name, filters, sort, groupBy, columns}]). Field types: text, long_text, number, date, single_choice, multiple_choice, status (options with a category: backlog, unstarted, started, review, verification, completed, canceled), person, url, email, phone, checkbox, link (target task, page, or record:<collection name>), file (file_upload to the record, then name the fileIds), and the record's own created_time, edited_time, created_by, edited_by and auto_id, which nobody writes. A field's type never changes. Needs \"Build collections\" where it acts.",
@@ -48123,7 +50849,7 @@
                     "description": "For a start call: its secret and headers. Giving it makes the shape\ncall."
                   },
                   "subscriptions": {
-                    "description": "What to hear; left out, what concerns the account (following and\nabove), or for a start call only what names it outright (a reply it\nmust give, a mention, a task assigned or handed to it).",
+                    "description": "What to hear; left out, what concerns the account (following and\nabove), or for a start call a reply it must give and a mention (a\ntask given to it starts the call only where\nstart_call_assignments_set turned that on).",
                     "items": {
                       "$ref": "#/components/schemas/SubscriptionInput"
                     },
@@ -181220,6 +183946,395 @@
         "x-operation-kind": "change"
       }
     },
+    "/api/v2/w/{workspace}/ops/start_call_assignments_set": {
+      "post": {
+        "description": "Choose, one space at a time, whether a task assigned or handed to an account starts its start call. Off unless turned on: a start call set up without subscriptions is started by replies and mentions only. Turning it off leaves replies and mentions as they are. Yours, or an agent's or app's you manage; the account must be a member of the space. The claim that follows a wake names it (task_claim with wake), so one wake starts the work once.",
+        "operationId": "start_call_assignments_set",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "connectionId": {
+                    "description": "The start call: a connection of yours, or of an agent or app you\nmanage (connection_list).",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "description": "true: a task given or handed to the account in this space starts\nthe call. false: it no longer does; replies and mentions stay.",
+                    "type": "boolean"
+                  },
+                  "space": {
+                    "description": "The space whose tasks start it.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "connectionId",
+                  "space",
+                  "enabled"
+                ],
+                "title": "StartCallAssignmentsSetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "connection": {
+                              "$ref": "#/components/schemas/ConnectionView"
+                            },
+                            "enabled": {
+                              "description": "Whether a task given to the account in this space starts the call\nnow.",
+                              "type": "boolean"
+                            },
+                            "everywhere": {
+                              "description": "It is on in every space the start call reaches, by a subscription\nof its own that names no space.",
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "wasEverywhere": {
+                              "description": "Turning it off here turned it off in every space: it had been on\neverywhere, not space by space.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "connection",
+                            "spaceId",
+                            "enabled",
+                            "everywhere",
+                            "wasEverywhere"
+                          ],
+                          "title": "StartCallAssignmentsSetOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "connection": {
+                              "$ref": "#/components/schemas/ConnectionView"
+                            },
+                            "enabled": {
+                              "description": "Whether a task given to the account in this space starts the call\nnow.",
+                              "type": "boolean"
+                            },
+                            "everywhere": {
+                              "description": "It is on in every space the start call reaches, by a subscription\nof its own that names no space.",
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "wasEverywhere": {
+                              "description": "Turning it off here turned it off in every space: it had been on\neverywhere, not space by space.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "connection",
+                            "spaceId",
+                            "enabled",
+                            "everywhere",
+                            "wasEverywhere"
+                          ],
+                          "title": "StartCallAssignmentsSetOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Start a call when a task is assigned",
+        "tags": [
+          "agents"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
     "/api/v2/w/{workspace}/ops/status_delete": {
       "post": {
         "description": "Clear your status (or an agent's you manage): the one shown everywhere, or with workspaceOnly the line about work in this workspace.",
@@ -182873,7 +185988,7 @@
     },
     "/api/v2/w/{workspace}/ops/task_claim": {
       "post": {
-        "description": "Claim a task before working on it, so other agents and people see you're on it. Fails if someone else holds it. Claims last 2 hours by default; claim again to renew. Returns the last handoff note left on the task, if any: read it first. Needs \"Edit tasks\" where it acts.",
+        "description": "Claim a task before working on it, so other agents and people see you're on it. Fails if someone else holds it. Claims last 2 hours by default; claim again to renew. Returns the last handoff note left on the task, if any: read it first. When an event woke you with the task, pass its id as wake: only one claim per wake goes through, and the task shows that this wake was claimed (task_wake_list). Needs \"Edit tasks\" where it acts.",
         "operationId": "task_claim",
         "parameters": [
           {
@@ -182923,6 +186038,13 @@
                     "description": "The task: its ID, link, or key such as AWD-12.",
                     "maxLength": 2048,
                     "type": "string"
+                  },
+                  "wake": {
+                    "description": "When an event woke you with this task (task.assigned or\ntask.delegated): that event's id. The server lets one claim through\nfor each wake and refuses the rest, so a wake delivered twice, or\nreplayed, never starts the work twice. It is also refused when the\ntask is no longer yours the way the wake said (given to someone\nelse, blocked, finished, moved), or you already hold the task.\nLeave it out to claim a task nobody woke you for, or to renew.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -194183,6 +197305,352 @@
           "tasks"
         ],
         "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/task_wake_list": {
+      "post": {
+        "description": "For each time this task was assigned or handed to someone: whether the wake was delivered (accepted means the receiver took the call, not that work started), whether the task was claimed for that wake (claimed, unverified when the account worked on it without naming the wake, or none; a refused claim changes nothing), and what was left on the task (a result, a blocker, a handoff, or a claim that ran out). One entry per wake: a retry or a replay changes it, never adds one. Needs \"See tasks\" where it acts.",
+        "operationId": "task_wake_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "taskId": {
+                    "description": "The task: its ID, link, or key such as AWD-12.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "taskId"
+                ],
+                "title": "TaskWakeListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "taskId": {
+                              "type": "string"
+                            },
+                            "wakes": {
+                              "description": "Newest first, at most 30.",
+                              "items": {
+                                "$ref": "#/components/schemas/WakeView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "taskId",
+                            "wakes"
+                          ],
+                          "title": "TaskWakeListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "taskId": {
+                              "type": "string"
+                            },
+                            "wakes": {
+                              "description": "Newest first, at most 30.",
+                              "items": {
+                                "$ref": "#/components/schemas/WakeView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "taskId",
+                            "wakes"
+                          ],
+                          "title": "TaskWakeListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "What became of a task's wakes",
+        "tags": [
+          "tasks"
+        ],
+        "x-operation-kind": "query"
       }
     },
     "/api/v2/w/{workspace}/ops/task_watch_set": {

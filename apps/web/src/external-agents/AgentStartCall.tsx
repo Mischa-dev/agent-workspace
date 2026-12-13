@@ -5,6 +5,7 @@ import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { opQuery, useOp } from '../api/ops'
 import type { ConnectionView } from '../api/generated/operations'
+import { AgentProjectSetup } from './AgentProjectSetup'
 import { Banner, Button, ConfirmDialog, TextArea, TextField, describeError, formatFullDate, formatRelative, showToast } from '../ui'
 import '../styles/pages.css'
 
@@ -32,11 +33,12 @@ function headerLines(headers: Record<string, string> | undefined) {
 
 /**
  * The start call on one agent: an address the workspace calls, with a
- * secret in a header, when someone mentions the agent, needs its reply or
- * assigns it a task. For an agent that isn't running until it's called.
- * Only someone who manages the agent sees it.
+ * secret in a header, when someone mentions the agent or needs its reply,
+ * and, in a project that turns it on, when it is assigned a task. For an
+ * agent that isn't running until it's called. Only someone who manages the
+ * agent sees it.
  */
-export function AgentStartCall({ accountId, name }: { accountId: string; name: string }) {
+export function AgentStartCall({ accountId, name, projectId }: { accountId: string; name: string; projectId?: string }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const list = useQuery({ ...opQuery('connection_list', { account: accountId }, { workspaceId }), retry: false })
   const [editing, setEditing] = useState(false)
@@ -67,8 +69,9 @@ export function AgentStartCall({ accountId, name }: { accountId: string; name: s
         Start call
       </h3>
       <p className="aw-quiet">
-        For an agent that isn’t running until something calls it. When someone mentions {name}, needs its reply or assigns
-        it a task, we post to an address with your secret in a header. The post names what happened by id, never its text.
+        For an agent that isn’t running until something calls it. When someone mentions {name} or needs its reply, we post
+        to an address with your secret in a header. The post names what happened by id, never its text. Assigned tasks
+        start it only in projects that turn that on.
       </p>
       {editing ? (
         <StartCallForm accountId={accountId} call={call} onClose={() => setEditing(false)} />
@@ -111,6 +114,7 @@ export function AgentStartCall({ accountId, name }: { accountId: string; name: s
             </Button>
           </div>
           <p className="aw-quiet">A test is a real call, so whatever the address starts, starts once.</p>
+          {projectId ? <AgentProjectSetup accountId={accountId} connectionId={call.id} name={name} projectId={projectId} /> : null}
         </>
       ) : (
         <div className="aw-card__actions">

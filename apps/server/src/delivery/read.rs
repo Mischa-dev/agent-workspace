@@ -327,7 +327,7 @@ pub(crate) fn within_limits(limits: &AgentLimits, event: &LoggedEvent) -> bool {
     let family = catalogue::get(&event.event_type).map(|entry| entry.family);
     let needed: &[Permission] = match family {
         Some("task") => &[Permission::ProjectsView, Permission::TasksView],
-        Some("pull_request") => &[Permission::ProjectsView, Permission::CodeView],
+        Some("pull_request" | "workflow_run") => &[Permission::ProjectsView, Permission::CodeView],
         _ => &[Permission::ProjectsView],
     };
     needed
