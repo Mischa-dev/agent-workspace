@@ -13,6 +13,7 @@
 //! subscriptions over the MCP endpoint (`mcp_events`).
 
 pub mod catalogue;
+use crate::events::chat_wakes as chat;
 pub mod connections;
 pub mod consent;
 pub mod cursor;
@@ -145,7 +146,7 @@ pub async fn poll(
             workspaces: connections::reach(connection, &delivery).await?,
             space: caller.confined_space,
             limits: caller.limits.clone(),
-            start_call: delivery.is_call(),
+            start_call: delivery.is_call().then_some(delivery.id),
         };
         let subscriptions = connections::subscriptions(connection, &delivery).await?;
         let batch =

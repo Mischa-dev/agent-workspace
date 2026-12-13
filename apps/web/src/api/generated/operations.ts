@@ -576,6 +576,8 @@ export type ProjectHeader = { id: string; key: string; name: string; role: strin
 
 export type ProjectTemplateLine = { archived: boolean; canEdit: boolean; channels: string[]; createdBy?: string | null; description: string; id: string; labels: number; name: string; settings: number; sourceProject?: string | null; statuses: string[]; taskTemplates: number; types: string[]; version: number }
 
+export type ProjectWakes = { allMessages: string[]; followUps: boolean; futureMentions: boolean; guidance: string; mentions: string[]; observeOnly: boolean; senders?: string[] | null }
+
 export type ProposalView = { appliedVersion?: number | null; author?: string | null; authorId: string; baseVersion: number; change: unknown; createdAt: string; decidedAt?: string | null; decidedBy?: string | null; decisionNote?: string | null; id: string; note?: string | null; operation: string; preview: unknown; spaceId: string; status: string; thingId: string; thingKind: string; thingTitle?: string | null }
 
 export type ProposedCellLine = { after: string; before: string; cell: string; tab: string }
@@ -928,11 +930,19 @@ export type ViewWrite = { chart?: ChartWrite | null; columns?: ColumnWrite[] | n
 
 export type WakeAccount = { id: string; name: string }
 
+export type WakeCeiling = { guidance: string; mode: string; senders: string[] }
+
+export type WakeChannel = { accessible: boolean; allMessages: boolean; id: string; manualMentions: boolean; mentions: boolean; name: string }
+
 export type WakeClaim = { at?: string | null; state: string }
 
 export type WakeDelivery = { at?: string | null; attempts: number; expected: boolean; state: string; status?: number | null }
 
+export type WakeHistory = { at: string; attention?: string | null; channel: string; currentFilter?: string | null; delivery: string; reason?: string | null; reply?: string | null; taken: boolean }
+
 export type WakeOutcome = { at?: string | null; state: string }
+
+export type WakeSender = { allowed: boolean; handle: string; here: boolean; id: string; kind: string; me: boolean; mine: boolean; name: string; selected: boolean }
 
 export type WakeView = { account: WakeAccount; askedBy?: WakeAccount | null; at: string; claim: WakeClaim; delivery: WakeDelivery; eventId: string; kind: string; outcome: WakeOutcome }
 
@@ -1087,6 +1097,18 @@ export type AgentTemplateListOutput = { templates: AgentTemplateView[] }
 export type AgentUsageListInput = { days?: number | null }
 
 export type AgentUsageListOutput = { accounts: AgentUsageLine[]; days: number; notTiedToARun: UnattributedUsageLine[] }
+
+export type AgentWakeClaimInput = { connectionId: string; eventId: string; space: string }
+
+export type AgentWakeClaimOutput = { attention: string; conversationId: string; guidance: string; messageId: string; ownerGuidance: string; replyRequestId: string; replyRequired: boolean }
+
+export type AgentWakeGetInput = { connectionId: string; space: string }
+
+export type AgentWakeGetOutput = { acceptsReplies: boolean; accountVersion: number; canSetCeiling: boolean; channels: WakeChannel[]; followUps: boolean; futureMentions: boolean; guidance: string; inherit: boolean; managed: boolean; mode: string; myRule: boolean; observeOnly: boolean; ownerGuidance: string; paused: boolean; recent: WakeHistory[]; senders: WakeSender[]; version: number }
+
+export type AgentWakeSetInput = { accountVersion: number; ceiling?: WakeCeiling | null; connectionId: string; expectedVersion: number; project?: ProjectWakes | null; space: string }
+
+export type AgentWakeSetOutput = { acceptsReplies: boolean; accountVersion: number; canSetCeiling: boolean; channels: WakeChannel[]; followUps: boolean; futureMentions: boolean; guidance: string; inherit: boolean; managed: boolean; mode: string; myRule: boolean; observeOnly: boolean; ownerGuidance: string; paused: boolean; recent: WakeHistory[]; senders: WakeSender[]; version: number }
 
 export type AiAnalyzeInput = { check?: boolean | null; criteria?: boolean | null; projectId: string; taskId?: string | null }
 
@@ -2978,6 +3000,9 @@ export type Operations = {
   agent_setup_set: { input: AgentSetupSetInput; output: AgentSetupSetOutput }
   agent_template_list: { input: AgentTemplateListInput; output: AgentTemplateListOutput }
   agent_usage_list: { input: AgentUsageListInput; output: AgentUsageListOutput }
+  agent_wake_claim: { input: AgentWakeClaimInput; output: AgentWakeClaimOutput }
+  agent_wake_get: { input: AgentWakeGetInput; output: AgentWakeGetOutput }
+  agent_wake_set: { input: AgentWakeSetInput; output: AgentWakeSetOutput }
   ai_analyze: { input: AiAnalyzeInput; output: AiAnalyzeOutput }
   ai_suggestion_decide: { input: AiSuggestionDecideInput; output: AiSuggestionDecideOutput }
   ai_suggestions_list: { input: AiSuggestionsListInput; output: AiSuggestionsListOutput }

@@ -260,7 +260,7 @@ async fn the_event_feeds_scan_keeps_its_plan() {
         workspaces: vec![world.organization],
         space: None,
         limits: None,
-        start_call: false,
+        start_call: None,
     };
     let (plans, mode) = as_job(world.organization, async {
         let mut transaction = agent_workspace_server::db::scoped_tx(world.pool())

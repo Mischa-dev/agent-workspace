@@ -445,6 +445,52 @@
   {
     "automation": true,
     "destructive": false,
+    "emits": [
+      "connection.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "agent_wake_claim",
+    "permission": "projects.view",
+    "preview": false,
+    "proposable": false,
+    "title": "Take a chat wake once"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "agents",
+    "name": "agent_wake_get",
+    "permission": "agents.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Inspect chat wake rules"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "connection.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "agent_wake_set",
+    "permission": "agents.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Set chat wake rules"
+  },
+  {
+    "automation": true,
+    "destructive": false,
     "emits": [],
     "idempotent": true,
     "kind": "suggest",

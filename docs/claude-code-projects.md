@@ -2,8 +2,7 @@
 
 A Claude Code project (claude.ai, cloud sessions) can be an agent in a
 space: people mention it, ask it for a reply or, in a project that turns
-this on, assign it a task, and the workspace starts it with one call. Nothing polls, so nothing runs, and
-nothing is spent, until someone names the agent.
+this on, assign it a task, and the workspace starts it with one call. Optional chat rules can also start it without a tag. Each call can cost money.
 
 This is one setup built on [start calls](public-api.md#start-calls). The
 workspace itself knows nothing about Claude Code: any service that starts
@@ -73,7 +72,15 @@ than opening another branch or PR.
 After claiming, check that the task is still assigned to you before doing
 the work. Leave a handoff instead if it changed.
 
-For a routed mention or required reply, open the specific conversation
+For an event with chatWake, use agent_wake_claim with its space,
+connectionId and the outer event id as eventId. Stop on failure. Read the
+message with your own access. Consider the current guidance. If replyRequired
+is false, usually call reply_pass quietly. Never post a pass or create a task
+for optional attention. For a required ask, answer or call reply_release with
+a specific blocker. To answer, use reply_claim with the returned replyRequestId
+as requestId, then reply_send. Do not process the same event again below.
+
+For a manual mention or required reply, open the specific conversation
 and reply request. Claim and answer only that request if it is still open.
 Do not take unrelated work from briefing_get's next list.
 
@@ -87,8 +94,10 @@ shown once.
 
 ## 3. Point the agent's start call at it
 
-Back in the workspace: **Settings › Project › Agents**, the agent, **Edit**,
-**Start call**, **Set up a start call**.
+Back in the workspace: **Settings › Project › Agents**, the agent,
+**Manage wakes**, **Set up a start call**. Confirm the initial scope before saving.
+This setup starts with required replies in this project, including future
+channels. It leaves assignments and direct messages off.
 
 | Field | Value |
 | --- | --- |
@@ -110,11 +119,26 @@ the address it was saved with: changing the address needs the token again.
 **Send a test call** makes a real call, so the task starts once with a
 `ping` and should find nothing to do.
 
+### Try chat rules
+
+**Manage wakes › Chat rules** shows the original subscription filters until
+you replace them here. First check the saved routine for old channel lists,
+test branches and connector permissions. Workspace cannot update the prompt.
+Only switch to project rules if the receiver supports the
+[managed handoff](public-api.md#managed-chat-wakes). Use **Original subscriptions**
+to restore the old filters. The account sender rule stays in effect.
+
+To try an untagged channel, pick **All posts + tags** beside it and leave
+**Observe only** on. A matching post appears in **Activity** without a call.
+Direct tags still work. **Reply when useful** starts the routine for eligible
+posts. Delivery means the address accepted the call. A session can start and
+decline work without reporting back. Only a recorded pass confirms a decline.
+
 ### Let assigned tasks in one project start it
 
-A start call is started by mentions and required replies. Assigned tasks
+Assigned tasks
 start it only in the projects that turn this on, one at a time: the agent's
-**Start call**, **In this project**, "Start it when it's assigned a task
+**Manage wakes**, **Setup & tasks**, "Start it when it's assigned a task
 here" (or `start_call_assignments_set {connectionId, space, enabled}`).
 Turning it off takes only that project out.
 
@@ -134,8 +158,7 @@ turn it on, both the agent's own and both narrow:
    or `kind: "workflow_run"` with the workflow's file). `task` ties the
    watch to one task. `code_watch_list` shows `ready: false` with the
    reason while the code host doesn't report that yet.
-2. A start call only starts on replies and mentions (and assigned tasks
-   where a project turned them on) unless a subscription says otherwise. Add one for the watch's events:
+2. Chat rules leave watch subscriptions alone. Add one for the watch's events.
 
 ```json
 {
@@ -156,7 +179,7 @@ removing the subscription turn it off again.
 
 ## What happens then
 
-- By default, a mention or a required reply (as in a DM) can wake it, and
+- With the original API defaults, a mention or a required reply (as in a DM) can wake it, and
   an assignment or delegation to it in a project that turned that on. With explicit subscriptions,
   start calls also respect their kind, workspace, project, conversation and
   DM filters. Optional replies in a group don't wake it by default; add

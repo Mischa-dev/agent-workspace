@@ -11435,6 +11435,61 @@
         ],
         "type": "object"
       },
+      "ProjectWakes": {
+        "additionalProperties": false,
+        "properties": {
+          "allMessages": {
+            "description": "Also hear original untagged posts by people in these channels only.",
+            "items": {
+              "description": "an id, or a link to it",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "followUps": {
+            "type": "boolean"
+          },
+          "futureMentions": {
+            "type": "boolean"
+          },
+          "guidance": {
+            "type": "string"
+          },
+          "mentions": {
+            "items": {
+              "description": "an id, or a link to it",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "observeOnly": {
+            "type": "boolean"
+          },
+          "senders": {
+            "description": "Left out, inherit the account ceiling. Otherwise intersect with it.",
+            "items": {
+              "description": "an id, or a link to it",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "followUps",
+          "observeOnly",
+          "futureMentions",
+          "mentions",
+          "allMessages",
+          "guidance"
+        ],
+        "type": "object"
+      },
       "ProposalView": {
         "description": "A proposal as it's listed.",
         "properties": {
@@ -19083,6 +19138,64 @@
         ],
         "type": "object"
       },
+      "WakeCeiling": {
+        "additionalProperties": false,
+        "properties": {
+          "guidance": {
+            "type": "string"
+          },
+          "mode": {
+            "description": "everyone, owner (you), team (you and your own agents), or selected.",
+            "type": "string"
+          },
+          "senders": {
+            "description": "For selected, accounts from this space. Selections outside it are retained.",
+            "items": {
+              "description": "an id, or a link to it",
+              "maxLength": 2048,
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "guidance",
+          "mode",
+          "senders"
+        ],
+        "type": "object"
+      },
+      "WakeChannel": {
+        "properties": {
+          "accessible": {
+            "type": "boolean"
+          },
+          "allMessages": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "manualMentions": {
+            "type": "boolean"
+          },
+          "mentions": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "accessible",
+          "mentions",
+          "allMessages",
+          "manualMentions"
+        ],
+        "type": "object"
+      },
       "WakeClaim": {
         "description": "Whether the account took the task for this wake.",
         "properties": {
@@ -19139,6 +19252,53 @@
         ],
         "type": "object"
       },
+      "WakeHistory": {
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "attention": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "type": "string"
+          },
+          "currentFilter": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delivery": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reply": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taken": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "channel",
+          "at",
+          "delivery",
+          "taken"
+        ],
+        "type": "object"
+      },
       "WakeOutcome": {
         "description": "What the account left on the task.",
         "properties": {
@@ -19155,6 +19315,49 @@
         },
         "required": [
           "state"
+        ],
+        "type": "object"
+      },
+      "WakeSender": {
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "here": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "me": {
+            "type": "boolean"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "handle",
+          "kind",
+          "allowed",
+          "selected",
+          "here",
+          "mine",
+          "me"
         ],
         "type": "object"
       },
@@ -31126,6 +31329,1420 @@
           "runs"
         ],
         "x-operation-kind": "query"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/agent_wake_claim": {
+      "post": {
+        "description": "As the recipient of a managed start call, take one event while it is still allowed. Use a fresh request id for each run. Stop on a missing event. Use reply_claim and reply_send. Pass quietly with reply_pass for optional attention. Release required asks with a reason if blocked. Guidance is advisory. Needs \"Open projects they're in\" where it acts.",
+        "operationId": "agent_wake_claim",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "connectionId": {
+                    "description": "an id, or a link to it",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "eventId": {
+                    "description": "The evt_ id from the start call.",
+                    "type": "string"
+                  },
+                  "space": {
+                    "description": "an id, or a link to it",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "space",
+                  "connectionId",
+                  "eventId"
+                ],
+                "title": "AgentWakeClaimInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "attention": {
+                              "type": "string"
+                            },
+                            "conversationId": {
+                              "type": "string"
+                            },
+                            "guidance": {
+                              "type": "string"
+                            },
+                            "messageId": {
+                              "type": "string"
+                            },
+                            "ownerGuidance": {
+                              "type": "string"
+                            },
+                            "replyRequestId": {
+                              "type": "string"
+                            },
+                            "replyRequired": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "attention",
+                            "replyRequired",
+                            "ownerGuidance",
+                            "guidance",
+                            "conversationId",
+                            "messageId",
+                            "replyRequestId"
+                          ],
+                          "title": "WakeWork",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "attention": {
+                              "type": "string"
+                            },
+                            "conversationId": {
+                              "type": "string"
+                            },
+                            "guidance": {
+                              "type": "string"
+                            },
+                            "messageId": {
+                              "type": "string"
+                            },
+                            "ownerGuidance": {
+                              "type": "string"
+                            },
+                            "replyRequestId": {
+                              "type": "string"
+                            },
+                            "replyRequired": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "attention",
+                            "replyRequired",
+                            "ownerGuidance",
+                            "guidance",
+                            "conversationId",
+                            "messageId",
+                            "replyRequestId"
+                          ],
+                          "title": "WakeWork",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Take a chat wake once",
+        "tags": [
+          "agents"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/agent_wake_get": {
+      "post": {
+        "description": "See a managed account's sender ceiling, this space's channel rules and recent start call and reply activity. Needs \"Manage agents\" where it acts.",
+        "operationId": "agent_wake_get",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "connectionId": {
+                    "description": "an id, or a link to it",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "space": {
+                    "description": "an id, or a link to it",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "connectionId",
+                  "space"
+                ],
+                "title": "AgentWakeGetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "acceptsReplies": {
+                              "type": "boolean"
+                            },
+                            "accountVersion": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "canSetCeiling": {
+                              "type": "boolean"
+                            },
+                            "channels": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeChannel"
+                              },
+                              "type": "array"
+                            },
+                            "followUps": {
+                              "type": "boolean"
+                            },
+                            "futureMentions": {
+                              "type": "boolean"
+                            },
+                            "guidance": {
+                              "type": "string"
+                            },
+                            "inherit": {
+                              "type": "boolean"
+                            },
+                            "managed": {
+                              "type": "boolean"
+                            },
+                            "mode": {
+                              "type": "string"
+                            },
+                            "myRule": {
+                              "type": "boolean"
+                            },
+                            "observeOnly": {
+                              "type": "boolean"
+                            },
+                            "ownerGuidance": {
+                              "type": "string"
+                            },
+                            "paused": {
+                              "type": "boolean"
+                            },
+                            "recent": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeHistory"
+                              },
+                              "type": "array"
+                            },
+                            "senders": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeSender"
+                              },
+                              "type": "array"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "followUps",
+                            "observeOnly",
+                            "ownerGuidance",
+                            "version",
+                            "accountVersion",
+                            "canSetCeiling",
+                            "mode",
+                            "myRule",
+                            "managed",
+                            "futureMentions",
+                            "inherit",
+                            "guidance",
+                            "channels",
+                            "senders",
+                            "recent",
+                            "paused",
+                            "acceptsReplies"
+                          ],
+                          "title": "AgentWakeView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "acceptsReplies": {
+                              "type": "boolean"
+                            },
+                            "accountVersion": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "canSetCeiling": {
+                              "type": "boolean"
+                            },
+                            "channels": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeChannel"
+                              },
+                              "type": "array"
+                            },
+                            "followUps": {
+                              "type": "boolean"
+                            },
+                            "futureMentions": {
+                              "type": "boolean"
+                            },
+                            "guidance": {
+                              "type": "string"
+                            },
+                            "inherit": {
+                              "type": "boolean"
+                            },
+                            "managed": {
+                              "type": "boolean"
+                            },
+                            "mode": {
+                              "type": "string"
+                            },
+                            "myRule": {
+                              "type": "boolean"
+                            },
+                            "observeOnly": {
+                              "type": "boolean"
+                            },
+                            "ownerGuidance": {
+                              "type": "string"
+                            },
+                            "paused": {
+                              "type": "boolean"
+                            },
+                            "recent": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeHistory"
+                              },
+                              "type": "array"
+                            },
+                            "senders": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeSender"
+                              },
+                              "type": "array"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "followUps",
+                            "observeOnly",
+                            "ownerGuidance",
+                            "version",
+                            "accountVersion",
+                            "canSetCeiling",
+                            "mode",
+                            "myRule",
+                            "managed",
+                            "futureMentions",
+                            "inherit",
+                            "guidance",
+                            "channels",
+                            "senders",
+                            "recent",
+                            "paused",
+                            "acceptsReplies"
+                          ],
+                          "title": "AgentWakeView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Inspect chat wake rules",
+        "tags": [
+          "agents"
+        ],
+        "x-operation-kind": "describe"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/agent_wake_set": {
+      "post": {
+        "description": "Replace chat filters for this start call in one space or restore its subscriptions. Only the owner can change the account ceiling. Does not grant access or change an external routine. Needs \"Manage agents\" where it acts.",
+        "operationId": "agent_wake_set",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "accountVersion": {
+                    "description": "The accountVersion from agent_wake_get, to detect edits made in other spaces.",
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "ceiling": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/WakeCeiling"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Leave out to keep the account rule."
+                  },
+                  "connectionId": {
+                    "description": "an id, or a link to it",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "expectedVersion": {
+                    "format": "int64",
+                    "type": "integer"
+                  },
+                  "project": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ProjectWakes"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Leave out to restore the original subscription filters here."
+                  },
+                  "space": {
+                    "description": "an id, or a link to it",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "connectionId",
+                  "space",
+                  "expectedVersion",
+                  "accountVersion"
+                ],
+                "title": "AgentWakeSetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "acceptsReplies": {
+                              "type": "boolean"
+                            },
+                            "accountVersion": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "canSetCeiling": {
+                              "type": "boolean"
+                            },
+                            "channels": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeChannel"
+                              },
+                              "type": "array"
+                            },
+                            "followUps": {
+                              "type": "boolean"
+                            },
+                            "futureMentions": {
+                              "type": "boolean"
+                            },
+                            "guidance": {
+                              "type": "string"
+                            },
+                            "inherit": {
+                              "type": "boolean"
+                            },
+                            "managed": {
+                              "type": "boolean"
+                            },
+                            "mode": {
+                              "type": "string"
+                            },
+                            "myRule": {
+                              "type": "boolean"
+                            },
+                            "observeOnly": {
+                              "type": "boolean"
+                            },
+                            "ownerGuidance": {
+                              "type": "string"
+                            },
+                            "paused": {
+                              "type": "boolean"
+                            },
+                            "recent": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeHistory"
+                              },
+                              "type": "array"
+                            },
+                            "senders": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeSender"
+                              },
+                              "type": "array"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "followUps",
+                            "observeOnly",
+                            "ownerGuidance",
+                            "version",
+                            "accountVersion",
+                            "canSetCeiling",
+                            "mode",
+                            "myRule",
+                            "managed",
+                            "futureMentions",
+                            "inherit",
+                            "guidance",
+                            "channels",
+                            "senders",
+                            "recent",
+                            "paused",
+                            "acceptsReplies"
+                          ],
+                          "title": "AgentWakeView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "acceptsReplies": {
+                              "type": "boolean"
+                            },
+                            "accountVersion": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "canSetCeiling": {
+                              "type": "boolean"
+                            },
+                            "channels": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeChannel"
+                              },
+                              "type": "array"
+                            },
+                            "followUps": {
+                              "type": "boolean"
+                            },
+                            "futureMentions": {
+                              "type": "boolean"
+                            },
+                            "guidance": {
+                              "type": "string"
+                            },
+                            "inherit": {
+                              "type": "boolean"
+                            },
+                            "managed": {
+                              "type": "boolean"
+                            },
+                            "mode": {
+                              "type": "string"
+                            },
+                            "myRule": {
+                              "type": "boolean"
+                            },
+                            "observeOnly": {
+                              "type": "boolean"
+                            },
+                            "ownerGuidance": {
+                              "type": "string"
+                            },
+                            "paused": {
+                              "type": "boolean"
+                            },
+                            "recent": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeHistory"
+                              },
+                              "type": "array"
+                            },
+                            "senders": {
+                              "items": {
+                                "$ref": "#/components/schemas/WakeSender"
+                              },
+                              "type": "array"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "followUps",
+                            "observeOnly",
+                            "ownerGuidance",
+                            "version",
+                            "accountVersion",
+                            "canSetCeiling",
+                            "mode",
+                            "myRule",
+                            "managed",
+                            "futureMentions",
+                            "inherit",
+                            "guidance",
+                            "channels",
+                            "senders",
+                            "recent",
+                            "paused",
+                            "acceptsReplies"
+                          ],
+                          "title": "AgentWakeView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Set chat wake rules",
+        "tags": [
+          "agents"
+        ],
+        "x-operation-kind": "change"
       }
     },
     "/api/v2/w/{workspace}/ops/ai_analyze": {

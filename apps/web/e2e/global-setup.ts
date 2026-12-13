@@ -70,6 +70,8 @@ export default async function globalSetup() {
     AGENT_WORKSPACE_DATABASE_URL: `${databaseBase}/${databaseName}`,
     AGENT_WORKSPACE_SERVER_ADDR: `127.0.0.1:${ports.server}`,
     AGENT_WORKSPACE_WEBHOOK_ADDR: `127.0.0.1:${ports.webhook}`,
+    // The local dummy start-call receiver in agent-wakes.spec.ts.
+    AGENT_WORKSPACE_WEBHOOK_TRUSTED_ORIGINS: `http://127.0.0.1:${ports.server + 3}`,
     // The static-host spec serves the built app from its own origin (W1.38).
     AGENT_WORKSPACE_ALLOWED_ORIGINS: `${webOrigin},${staticOrigin}`,
     AGENT_WORKSPACE_PUBLIC_ORIGIN: webOrigin,

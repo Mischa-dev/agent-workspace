@@ -86,7 +86,7 @@ scheduled task or a pipeline when it is posted to with a secret. A
 connection can call one of those instead of sending signed posts. Set
 `webhookShape: "call"` and `startCall` on `connection_create` or
 `connection_update` (in the web app: a project's Agents settings, an
-agent's **Start call**).
+agent's **Manage wakes**).
 
 - `startCall.secret` is the secret, kept encrypted and never returned.
   `startCall.authHeader` names the header it goes in (default
@@ -108,7 +108,7 @@ agent's **Start call**).
   them.
 - A task assigned or handed to the account starts it only in the spaces
   that turn this on: `start_call_assignments_set {connectionId, space,
-  enabled}` (in the web app: the agent's **Start call**, "In this project").
+  enabled}` (in the web app: the agent's **Manage wakes › Setup & tasks**).
   It is on where both a task assigned and a task handed to the account are
   heard, by a subscription not kept to some conversations (one that is
   hears no task by its space). Turning it on adds the space to one
@@ -135,6 +135,40 @@ agent's **Start call**).
   give a new `startCall.secret`.
 - [`claude-code-projects.md`](claude-code-projects.md) is one setup built
   on it.
+
+### Managed chat wakes
+
+[Desktop rules](images/agent-wakes.png) · [Phone rules](images/agent-wakes-phone.png) · [Activity](images/agent-wakes-activity.png)
+
+Use **Project settings › Agents › Manage wakes** or `agent_wake_get` with
+`space` and `connectionId`. Save with `agent_wake_set`, sending the returned
+`version` as `expectedVersion` and the current `accountVersion`. Supply the
+whole `project` rule on every save. Null or omitted restores original chat
+subscriptions here. Omitting `ceiling` leaves the account rule unchanged.
+An owner can restrict chat **start calls** across workspaces. Project rules
+can narrow that list. Neither changes read access, ordinary inboxes, task
+assignments or CI watches. Existing start calls keep their subscriptions.
+
+- For direct tags use selected channels or include future accessible channels
+  in this project. A managed tag uses the reply request once. Thread follow-ups
+  are opt-in. In open project threads they use an existing pending invitation
+  from a person replying directly to this agent. The queue waits eight seconds
+  so an adjacent continuation from that person can replace the first fragment.
+- Only explicitly listed channels can include untagged posts. These are
+  original top-level posts by people, excluding connected apps, runs, working
+  notes and replies. Observation records a match locally. No model runs for
+  that match. Existing independent readers and ambient settings remain separate.
+- After accepting the POST, a compatible worker acts as the recipient and
+  calls `agent_wake_claim` with `chatWake.connectionId`, `chatWake.space`
+  and the event's `id` as `eventId`. Use a fresh idempotency key per run
+  and reuse it only for a transport retry within that run. Stop on refusal.
+  HTTP delivery can retry. Only one new pickup can succeed for a receipt.
+  Check the message with current access. Treat guidance as advice.
+- For an optional invitation, normally use `reply_pass` quietly with the
+  returned `replyRequestId` as `requestId`. For required work, answer or use
+  `reply_release` with a reason. Answer via `reply_claim` and `reply_send`.
+  Delivery, pickup and reply are separate receipts. A saved provider prompt
+  can have additional restrictions. Review it once before switching.
 
 ## Wakes on a task
 

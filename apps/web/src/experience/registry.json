@@ -635,7 +635,7 @@
       "id": "workspace.start_calls",
       "group": "workspace",
       "label": "Start calls",
-      "description": "An address that starts an agent when someone names it, on its card in settings.",
+      "description": "Manage an agent’s start calls, chat wake rules, activity and assigned tasks on its card in settings.",
       "default": true
     },
     {

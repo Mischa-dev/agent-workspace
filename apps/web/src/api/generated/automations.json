@@ -96,6 +96,12 @@
     "title": "Name the repositories an agent's setup is checked against"
   },
   {
+    "kind": "change",
+    "module": "agents",
+    "name": "agent_wake_claim",
+    "title": "Take a chat wake once"
+  },
+  {
     "kind": "suggest",
     "module": "suggestions",
     "name": "ai_analyze",
