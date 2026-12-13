@@ -142,3 +142,27 @@
   user-select: all;
   font: var(--t-code);
 }
+
+.aw-memory__context .aw-pagehead {
+  margin-bottom: var(--space-3);
+  gap: var(--space-2);
+}
+
+.aw-memory__context .aw-pagehead__title {
+  display: block;
+  min-height: 0;
+  overflow: hidden;
+  font: var(--t-ui-strong);
+  letter-spacing: normal;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.aw-memory__context .aw-pagehead__icon {
+  display: none;
+}
+
+.aw-memory__context .aw-pagehead__lede {
+  margin-top: var(--space-1);
+  font: var(--t-small);
+}

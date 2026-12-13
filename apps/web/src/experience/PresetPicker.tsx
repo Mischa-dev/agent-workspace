@@ -32,9 +32,11 @@ export default function PresetPicker({
   const [all, setAll] = useState(false)
   const shown = all ? choices : choices.filter((choice, index) => index < FIRST || Boolean(choice.tag) || choice.id === value)
   return (
-    <fieldset className="aw-presetpicker">
-      <legend className="aw-presetpicker__legend">What’s this project for?</legend>
-      <p className="aw-presetpicker__hint">It decides what the project shows and what it calls things. You can change it later in the project’s settings.</p>
+    <details className="aw-presetpicker">
+      <summary>
+        Project layout <span>{choices.find((choice) => choice.id === value)?.name ?? 'Workspace default'}</span>
+      </summary>
+      <p className="aw-presetpicker__hint">Choose which tools appear and what they’re called. You can change these in settings.</p>
       <PresetCards choices={shown} label="What’s this project for?" onChange={onChange} value={value} />
       {shown.length < choices.length ? (
         <div>
@@ -43,6 +45,6 @@ export default function PresetPicker({
           </Button>
         </div>
       ) : null}
-    </fieldset>
+    </details>
   )
 }

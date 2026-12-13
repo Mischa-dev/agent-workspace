@@ -1,12 +1,14 @@
 import { here, legacyPathOf } from '../app/href'
 import { useState, type FormEvent } from 'react'
 
+import { localDraftOwner, readLocal, writeLocal } from '../app/localDrafts'
 import { callOp } from '../api/ops'
 import { toastError } from '../app/mutations'
 import { atPhrase } from '../later/when'
 import {
   Button,
   ButtonLink,
+  IconButton,
   Menu,
   StatusChip,
   TextArea,
@@ -24,15 +26,19 @@ import { KIND_ICON } from './kinds'
 
 /** Answers a mention, DM or thread reply where it was said, without leaving the inbox (C2.10). */
 function ReplyInPlace({ conversationId, onSent, to }: { conversationId: string; onSent: () => void; to: string | null }) {
-  const [text, setText] = useState('')
+  const draftKey = `inbox-reply:${conversationId}`
+  const [text, setText] = useState(() => readLocal<string>(draftKey) ?? '')
   const [busy, setBusy] = useState(false)
   const send = (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault()
     const message = text.trim()
     if (!message || busy) return
+    const owner = localDraftOwner()
     setBusy(true)
     void callOp('message_send', { conversationId, text: message })
       .then(() => {
+        if (owner !== localDraftOwner()) return
+        if (readLocal(draftKey) === text) writeLocal(draftKey, null)
         setText('')
         showToast({ tone: 'success', title: to ? `Replied to ${to}` : 'Replied' })
         onSent()
@@ -46,7 +52,11 @@ function ReplyInPlace({ conversationId, onSent, to }: { conversationId: string; 
         id="inbox-reply"
         label="Reply"
         maxLength={4000}
-        onChange={(event) => setText(event.target.value)}
+        readOnly={busy}
+        onChange={(event) => {
+          setText(event.target.value)
+          writeLocal(draftKey, event.target.value || null)
+        }}
         onKeyDown={(event) => {
           // Enter sends, Shift+Enter starts a new line, as in the composer.
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -73,6 +83,7 @@ export function NotificationDetail({
   onBack,
   onOpen,
   onReplied,
+  replaceOnOpen,
   onSnooze,
   onToggleRead,
   onUnsnooze,
@@ -86,6 +97,7 @@ export function NotificationDetail({
   onOpen: () => void
   /** After a reply in place went out. */
   onReplied: () => void
+  replaceOnOpen: boolean
   onSnooze: (until: SnoozeTarget) => void
   onToggleRead: () => void
   onUnsnooze: () => void
@@ -105,6 +117,7 @@ export function NotificationDetail({
       <p className="aw-inbox__card-meta">
         <StatusChip icon={KIND_ICON[item.kind] ?? 'info'}>{item.projectName}</StatusChip>
         {item.subject.title === item.title || item.subject.title === item.request?.title ? null : <span>{item.subject.title}</span>}
+        <IconButton className="aw-inbox__close" icon="x" label="Close preview" onClick={onBack} />
       </p>
       {!requestTitle ? <h2 className="aw-inbox__card-title" id="inbox-detail-title">{item.title}</h2> : null}
       <p className="aw-inbox__card-when">
@@ -141,19 +154,19 @@ export function NotificationDetail({
             Open on GitHub
           </Button>
         ) : (
-          <ButtonLink to={item.href} variant="primary">
+          <ButtonLink replace={replaceOnOpen} to={item.href} variant="primary">
             Open
           </ButtonLink>
         )}
         {runPage ? (
-          <ButtonLink icon="activity" to={runPage}>
+          <ButtonLink replace={replaceOnOpen} icon="activity" to={runPage}>
             Open run
           </ButtonLink>
         ) : null}
         {item.batch ? (
-          <BatchLaunch batch={item.batch} reviewHref={item.launchHref} />
+          <BatchLaunch replaceOnOpen={replaceOnOpen} batch={item.batch} reviewHref={item.launchHref} />
         ) : item.launchHref ? (
-          <ButtonLink icon="play" to={item.launchHref}>
+          <ButtonLink replace={replaceOnOpen} icon="play" to={item.launchHref}>
             Launch
           </ButtonLink>
         ) : null}

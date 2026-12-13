@@ -26,6 +26,10 @@ test('draws on a whiteboard and the other tab sees it live', async ({ browser, p
   const watcher = await other.newPage()
   await watcher.goto(at(`/whiteboards/${boardId}`))
   await expect(canvas(watcher)).toBeVisible()
+  await watcher.locator('.zoom-in-button').click()
+  const zoom = watcher.locator('.reset-zoom-button')
+  await expect(zoom).not.toHaveText('100%')
+  const zoomBeforeEdit = await zoom.innerText()
   // The second tab learns of the change from the live stream and pulls it.
   const pulled = watcher.waitForResponse(
     async (response) =>
@@ -36,6 +40,14 @@ test('draws on a whiteboard and the other tab sees it live', async ({ browser, p
   await drawRectangle(page)
   await expect(page.getByText('All changes saved')).toBeVisible()
   await pulled
+  await expect(zoom).toHaveText(zoomBeforeEdit)
+  await watcher.getByRole('button', { name: 'Whiteboard actions' }).click()
+  await watcher.getByRole('menuitem', { name: 'Fit drawing' }).click()
+  await expect(zoom).toHaveText('100%')
+  await watcher.setViewportSize({ width: 390, height: 844 })
+  await expect(watcher.getByRole('button', { name: 'Drawing menu' })).toBeInViewport()
+  await expect(watcher.getByRole('link', { name: 'Whiteboards', exact: true }).last()).toBeInViewport()
+  await expect(watcher.getByRole('button', { name: 'Whiteboard actions' })).toBeInViewport()
 
   await page.reload()
   await expect(canvas(page)).toBeVisible()

@@ -94,7 +94,7 @@ export function HomePage() {
   useShellPage({ home: true, mainClassName: 'aw-main--page' })
 
   const newProject = (
-    <ButtonLink icon="plus" to={here('/projects/new')} variant="primary">
+    <ButtonLink icon="plus" to={here('/projects/new')} variant={noProjects ? 'primary' : 'ghost'}>
       New project
     </ButtonLink>
   )
@@ -102,8 +102,7 @@ export function HomePage() {
   return (
     <>
       <div className="aw-page aw-home">
-        {/* With no projects yet, the empty state below holds the one New project button. */}
-        <PageHeader actions={canCreate && !noProjects && homeOn('recent') ? newProject : null} title={homeGreeting(firstName(session.user.displayName), firstVisit)} />
+        <PageHeader title={homeGreeting(firstName(session.user.displayName), firstVisit)} />
         {notice && (
           <Banner className="aw-page__banner" tone="success">
             {notice}
@@ -124,52 +123,53 @@ export function HomePage() {
                 <ChatHome />
               </Suspense>
             ) : null}
-            {right.includes('capacity') ? <Capacity /> : null}
             {right.includes('tasks') ? <YourTasks /> : null}
             {homeOn('recent') ? (
-            <Section
-              actions={activeProjects.length > 0 ? <MoreLink to={here('/projects')}>All projects</MoreLink> : null}
-              id="recent-projects-heading"
-              title="Recent projects"
-            >
-              {projects.isPending && <ListSkeleton label="Loading your projects" rows={3} />}
-              {projects.isError && <ErrorState error={projects.error} onRetry={() => void projects.refetch()} title="Your projects didn’t load" />}
-              {noProjects && (
-                <EmptyState action={canCreate ? newProject : null} icon="home" title={canCreate ? 'Create your first project' : 'No projects yet'}>
-                  {canCreate
-                    ? 'A project holds its own channels, tasks, repositories and agents.'
-                    : 'Ask a workspace owner or admin to add you to a project.'}
-                </EmptyState>
-              )}
-              {recentProjects.length > 0 && (
-                <RowList label="Recent projects">
-                  {recentProjects.map((project) => (
-                    <Row
-                      actions={
-                        project.attentionCount > 0 ? (
-                          <span className="aw-home__waiting">
-                            <Badge count={project.attentionCount} />
-                            {project.attentionCount === 1 ? 'needs you' : 'need you'}
-                          </span>
-                        ) : (
-                          <Icon className="aw-row__chev" name="chevron-right" />
-                        )
-                      }
-                      className="aw-row--link"
-                      key={project.id}
-                      leading={<ProjectInitials project={project} size={36} />}
-                      meta={experience.shows('tech.task_keys') ? `${project.key} · ${openedLabel(project.navigation.lastOpenedAt)}` : openedLabel(project.navigation.lastOpenedAt)}
-                      title={
-                        <a className="aw-row__link" href={project.navigation.href} onClick={(event) => openProject(project, event)}>
-                          {project.name}
-                        </a>
-                      }
-                    />
-                  ))}
-                </RowList>
-              )}
-            </Section>
+              <Section
+                actions={activeProjects.length > 0 ? <MoreLink to={here('/projects')}>All projects</MoreLink> : null}
+                id="recent-projects-heading"
+                title="Recent projects"
+              >
+                {projects.isPending && <ListSkeleton label="Loading your projects" rows={3} />}
+                {projects.isError && <ErrorState error={projects.error} onRetry={() => void projects.refetch()} title="Your projects didn’t load" />}
+                {noProjects && (
+                  <EmptyState action={canCreate ? newProject : null} icon="home" title={canCreate ? 'Create your first project' : 'No projects yet'}>
+                    {canCreate
+                      ? 'A project holds its own channels, tasks, repositories and agents.'
+                      : 'Ask a workspace owner or admin to add you to a project.'}
+                  </EmptyState>
+                )}
+                {recentProjects.length > 0 && (
+                  <RowList flat label="Recent projects">
+                    {recentProjects.map((project) => (
+                      <Row
+                        actions={
+                          project.attentionCount > 0 ? (
+                            <span className="aw-home__waiting">
+                              <Badge count={project.attentionCount} />
+                              {project.attentionCount === 1 ? 'needs you' : 'need you'}
+                            </span>
+                          ) : (
+                            <Icon className="aw-row__chev" name="chevron-right" />
+                          )
+                        }
+                        className="aw-row--link"
+                        key={project.id}
+                        leading={<ProjectInitials project={project} size={32} />}
+                        meta={experience.shows('tech.task_keys') ? `${project.key} · ${openedLabel(project.navigation.lastOpenedAt)}` : openedLabel(project.navigation.lastOpenedAt)}
+                        title={
+                          <a className="aw-row__link" href={project.navigation.href} onClick={(event) => openProject(project, event)}>
+                            {project.name}
+                          </a>
+                        }
+                      />
+                    ))}
+                  </RowList>
+                )}
+                {canCreate && !noProjects ? <div>{newProject}</div> : null}
+              </Section>
             ) : null}
+            {right.includes('capacity') ? <Capacity /> : null}
           </div>
         </div>
       </div>

@@ -57,11 +57,19 @@
     color: var(--sidebar-active-fg);
   }
 
-  /* The current tab's icon sits on a pill, so where you are reads without colour alone. */
-  .aw-phonetabs__tab[aria-current='page'] > svg:first-child {
-    border-radius: var(--radius-full);
-    background: var(--sidebar-active-bg);
-    box-shadow: 0 0 0 var(--space-1) var(--sidebar-active-bg);
+  /* A short rule marks the active destination even without color. */
+  .aw-phonetabs__tab[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    width: 32px;
+    height: 3px;
+    border-radius: 0 0 var(--radius-xs) var(--radius-xs);
+    background: currentColor;
+  }
+
+  .aw-phonetabs__tab[aria-current='page'] > span {
+    font-weight: var(--weight-semibold);
   }
 
   .aw-phonetabs__badge {

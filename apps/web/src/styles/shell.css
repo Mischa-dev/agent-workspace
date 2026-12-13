@@ -106,10 +106,9 @@
 .aw-rail__divider {
   flex: none;
   width: 32px;
-  height: 2px;
-  margin: var(--space-1) 0;
-  border-radius: 1px;
-  background: var(--rail-tile);
+  height: 1px;
+  margin: var(--space-half) 0;
+  background: color-mix(in oklab, var(--rail-fg) 20%, transparent);
 }
 
 .aw-rail__loading {
@@ -167,7 +166,7 @@
 }
 
 .aw-tile--utility .aw-tile__face {
-  background: var(--rail-tile);
+  background: transparent;
   color: var(--rail-fg);
 }
 
@@ -182,6 +181,7 @@
   color: var(--on-accent);
 }
 
+.aw-tile--space:hover .aw-space-mark,
 .aw-tile--space:hover .aw-tile__face {
   filter: brightness(1.08);
 }
@@ -223,7 +223,7 @@
   transition: height var(--duration-standard) var(--ease-out);
 }
 
-.aw-tile.is-unread .aw-tile__indicator {
+.aw-tile.is-unread:not(:has(.aw-tile__badge)) .aw-tile__indicator {
   height: 8px;
 }
 
@@ -243,6 +243,7 @@
 }
 
 .aw-space-mark {
+  overflow: hidden;
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -297,7 +298,7 @@
   white-space: nowrap;
 }
 
-.aw-sidebar__title .aw-icon {
+.aw-sidebar__title > .aw-icon {
   flex: none;
   color: var(--sidebar-fg-muted);
 }
@@ -831,7 +832,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
   width: 100%;
   max-width: var(--size-page-wide);
   margin: 0 auto;
-  padding: var(--space-8) var(--space-6) var(--space-12);
+  padding: var(--space-6) var(--space-6) var(--space-12);
 }
 
 /* One column to read or fill in: forms, search results, pages and decisions. */
@@ -924,7 +925,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
 .aw-pagesection {
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-6) 0;
+  padding: var(--space-5) 0;
   border-top: 1px solid var(--content-border);
 }
 
@@ -934,7 +935,8 @@ button.aw-sidebar__title[aria-expanded="true"] {
 }
 
 /* The first section follows the header's own gap: no rule between a title and what it titles. */
-.aw-pagehead + .aw-pagesection {
+.aw-pagehead + .aw-pagesection,
+.aw-pagehead + [hidden] + .aw-pagesection {
   padding-top: 0;
   border-top: 0;
 }

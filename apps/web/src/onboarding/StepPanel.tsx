@@ -9,6 +9,7 @@ import { toastError } from '../app/mutations'
 import { useAuthenticatedSession } from '../auth/session'
 import { QuickLaunch } from '../launch/QuickLaunch'
 import { useCreateProject } from '../projects/hooks'
+import { ProjectIconPicker } from '../projects/ProjectIconPicker'
 import { projectKeyPattern, suggestKey } from '../projects/projectKey'
 import type { Project } from '../projects/types'
 import { findPage } from '../settings/registry'
@@ -23,7 +24,7 @@ type PanelProps = { onboarding: Onboarding; project: Project | null; projects: P
 type GoTo = (step: OnboardingStepId) => void
 
 const INTRO: Record<OnboardingStepId, string> = {
-  template: 'Say what this workspace is for and it starts with the right features on and a layout to match. Nothing is deleted if you change your mind later.',
+  template: 'Preview the features and layout before you choose. You can change them later.',
   workspace: 'This is the name everyone in the workspace sees. You can change it later in settings.',
   roles: 'Who can do what here, in plain words, and the role new people start with. Agents acting for someone never do more than that person.',
   project: 'A project holds its own tasks, channels, repositories and agents. Agents start work from a project’s tasks.',
@@ -220,6 +221,7 @@ function ProjectStep({ onboarding, project, projects }: PanelProps) {
   const create = useCreateProject()
   const inWorkspace = projects.filter((candidate) => candidate.organizationId === onboarding.organizationId && !candidate.archivedAt)
   const [name, setName] = useState('')
+  const [icon, setIcon] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())
   const [error, setError] = useState<string | null>(null)
   const key = suggestKey(name)
@@ -233,8 +235,9 @@ function ProjectStep({ onboarding, project, projects }: PanelProps) {
     }
     setError(null)
     try {
-      const created = await create.mutateAsync({ organizationId: onboarding.organizationId, key, name: name.trim(), idempotencyKey })
+      const created = await create.mutateAsync({ organizationId: onboarding.organizationId, key, name: name.trim(), ...(icon ? { icon } : {}), idempotencyKey })
       setName('')
+      setIcon('')
       setIdempotencyKey(crypto.randomUUID())
       change.mutate({ projectId: created.id })
     } catch (reason) {
@@ -272,6 +275,7 @@ function ProjectStep({ onboarding, project, projects }: PanelProps) {
             placeholder="e.g. Trident"
             value={name}
           />
+          <ProjectIconPicker disabled={create.isPending} onChange={setIcon} project={{ id: '', name, key, icon }} />
           <div className="aw-onboarding__actions">
             <Button busy={create.isPending} type="submit" variant={inWorkspace.length ? 'secondary' : 'primary'}>
               Create project

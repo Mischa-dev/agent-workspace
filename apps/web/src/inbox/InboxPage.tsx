@@ -14,7 +14,6 @@ import {
   Button,
   EmptyState,
   ErrorState,
-  Icon,
   Kbd,
   ListSkeleton,
   Menu,
@@ -126,6 +125,7 @@ export function InboxPage() {
   const [helpOpen, setHelpOpen] = useState(false)
   const [marking, setMarking] = useState(false)
   // Rows picked for one action on them all (C2.10): x picks, Shift+J and Shift+K extend.
+  const [choosing, setChoosing] = useState(false)
   const [picked, setPicked] = useState<Set<string>>(() => new Set())
   // In Unread, rows you read stay put until you leave the view, so you can still act on them.
   const [kept, setKept] = useState<Map<string, InboxNotification>>(() => new Map())
@@ -194,7 +194,17 @@ export function InboxPage() {
     returning.current = showingDetail
   }, [mobile, showingDetail])
 
+  const choosingRows = mobile && (choosing || pickedItems.length > 0)
+  const closePreview = () => {
+    setDetailOpen(false)
+    if (!mobile) {
+      listRef.current?.querySelector<HTMLElement>('[aria-current="true"] .aw-inbox__row-main')?.focus({ preventScroll: true })
+      setSelectedId(null)
+    }
+  }
+
   const resetSelection = () => {
+    setChoosing(false)
     setSelectedId(null)
     setDetailOpen(false)
     setKept(new Map())
@@ -211,19 +221,18 @@ export function InboxPage() {
     if ((key === 'view' && value === 'inbox') || (key === 'category' && value === 'all')) next.delete(key)
     else next.set(key, value)
     setParams(next, { replace: true })
-    setSelectedId(null)
-    setDetailOpen(false)
-    setKept(new Map())
-    setPicked(new Set())
+    resetSelection()
   }
 
-  const togglePick = (item: InboxNotification, on?: boolean) =>
+  const togglePick = (item: InboxNotification, on?: boolean) => {
+    setChoosing(false)
     setPicked((current) => {
       const next = new Set(current)
       if (on ?? !next.has(item.id)) next.add(item.id)
       else next.delete(item.id)
       return next
     })
+  }
 
   const undo = useCallback(
     (update: InboxUpdate) =>
@@ -405,9 +414,10 @@ export function InboxPage() {
     (item: InboxNotification) => {
       if (!item.read) setRead(item, true)
       if (isExternalHref(item.href)) window.open(item.href, '_blank', 'noopener,noreferrer')
-      else navigate(item.href)
+      // A phone preview adds a temporary entry so Back can dismiss it.
+      else navigate(item.href, { replace: mobile && showingDetail })
     },
-    [navigate, setRead],
+    [mobile, navigate, setRead, showingDetail],
   )
 
   const markedRead = (result: InboxUpdateResult): ToastInput | null =>
@@ -489,7 +499,8 @@ export function InboxPage() {
         event.preventDefault()
         select(current, true)
         window.requestAnimationFrame(() => document.getElementById('inbox-reply')?.focus())
-      } else if (key === 'Escape' && many) {
+      } else if (key === 'Escape' && (many || choosing)) {
+        setChoosing(false)
         setPicked(new Set())
       } else if (key === 'j' || key === 'ArrowDown') {
         event.preventDefault()
@@ -525,11 +536,8 @@ export function InboxPage() {
         // the same control for a key and a click, including a typed note.
         if (mobile && !showingDetail) select(current, true)
         else pageRef.current?.querySelector<HTMLButtonElement>('.aw-inbox__detail [data-request-approve]:enabled')?.click()
-      } else if (key === 'Escape' && detailOpen) {
-        setDetailOpen(false)
       } else if (key === 'Escape' && selected) {
-        // Beside the list, the preview closes back to its empty state.
-        setSelectedId(null)
+        closePreview()
       }
     }
     document.addEventListener('keydown', onKey)
@@ -537,9 +545,10 @@ export function InboxPage() {
   })
 
   useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  const openRow = (item: InboxNotification) => choosingRows ? togglePick(item) : select(item, true)
   const caughtUp = !inbox.isPending && !inbox.isError && notifications.length === 0
   const kinds = CATEGORIES.filter((option) => !option.module || experience.moduleOn(option.module))
-  const kindFilter = mobile ? (
+  const kindFilter = (
     <Menu
       items={kinds.map((option) => ({
         label: option.label,
@@ -553,11 +562,11 @@ export function InboxPage() {
         </Button>
       }
     />
-  ) : null
+  )
 
   return (
     <>
-      <div className="aw-page aw-page--full aw-inbox" data-density={density} data-detail-open={showingDetail ? 'true' : 'false'} ref={pageRef}>
+      <div className="aw-page aw-page--full aw-inbox" data-choosing={choosingRows} data-density={density} data-detail-open={showingDetail ? 'true' : 'false'} ref={pageRef}>
         <BackCloses close={() => setDetailOpen(false)} open={mobile && showingDetail} />
         <PageHeader
           actions={
@@ -569,32 +578,24 @@ export function InboxPage() {
           }
           icon="inbox"
           title="Inbox" />
-        {viewTabs ? (
-          <InboxViewTabs
-            filter={shown}
-            kindFilter={kindFilter}
-            onApply={applyFilter}
-            suggestedName={suggestedName(shown, filter.label, VIEWS.find((option) => option.value === view)?.label ?? 'Inbox')}
-          />
-        ) : null}
         <div className="aw-inbox__filters">
           <SegmentedControl label="Show" onChange={(value) => setFilter('view', value)} options={VIEWS} value={view} />
-          {mobile ? (viewTabs ? null : kindFilter) : (
-            <div aria-label="Kind" className="aw-inbox__chips" role="group">
-              {kinds.map((option) => (
-                <Button
-                  aria-pressed={option.value === category}
-                  className="aw-inbox__chip"
-                  key={option.value}
-                  onClick={() => setFilter('category', option.value)}
-                  size="sm"
-                  variant="ghost"
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-          )}
+          {viewTabs ? (
+            <InboxViewTabs
+              filter={shown}
+              kindFilter={kindFilter}
+              onApply={applyFilter}
+              suggestedName={suggestedName(shown, filter.label, VIEWS.find((option) => option.value === view)?.label ?? 'Inbox')}
+            />
+          ) : kindFilter}
+          {mobile && notifications.length ? (
+            <Button aria-pressed={choosingRows} onClick={() => {
+              if (choosingRows) setPicked(new Set())
+              setChoosing(!choosingRows)
+            }} size="sm" variant="ghost">
+              {choosingRows ? 'Cancel' : 'Select'}
+            </Button>
+          ) : null}
           <Button aria-expanded={helpOpen} className="aw-inbox__help-toggle" onClick={() => setHelpOpen((value) => !value)} size="sm" variant="ghost">
             Shortcuts
           </Button>
@@ -665,7 +666,7 @@ export function InboxPage() {
             <div aria-label="Notifications" className="aw-inbox__list" ref={listRef} role="group">
               {sections.map((section) =>
                 section.key === 'all' ? (
-                  <SubjectGroups groups={section.groups} heading="h2" key={section.key} onArchive={archive} onPick={togglePick} onRead={(item) => setRead(item, !item.read)} onSelect={(item) => select(item, true)} picked={picked} selectedId={selectedId} view={view} />
+                  <SubjectGroups groups={section.groups} heading="h2" key={section.key} onArchive={archive} onPick={togglePick} onRead={(item) => setRead(item, !item.read)} onSelect={openRow} picked={picked} selectedId={selectedId} view={view} />
                 ) : section.items.length === 0 && section.key === 'fyi' ? null : (
                   <section aria-labelledby={`inbox-${section.key}`} className="aw-inbox__section" key={section.key}>
                     <div className="aw-inbox__section-head">
@@ -694,7 +695,7 @@ export function InboxPage() {
                         )}
                       </p>
                     ) : (
-                      <SubjectGroups groups={section.groups} heading="h3" onArchive={archive} onPick={togglePick} onRead={(item) => setRead(item, !item.read)} onSelect={(item) => select(item, true)} picked={picked} selectedId={selectedId} view={view} />
+                      <SubjectGroups groups={section.groups} heading="h3" onArchive={archive} onPick={togglePick} onRead={(item) => setRead(item, !item.read)} onSelect={openRow} picked={picked} selectedId={selectedId} view={view} />
                     )}
                   </section>
                 ),
@@ -707,16 +708,17 @@ export function InboxPage() {
                 </div>
               ) : null}
             </div>
-            <aside aria-label="Preview" className="aw-inbox__detail">
-              {selected ? (
+            {selected ? (
+              <aside aria-label="Preview" className="aw-inbox__detail">
                 <NotificationDetail
                   item={selected}
+                  replaceOnOpen={mobile && showingDetail}
                   onAnswered={() => {
                     showToast({ tone: 'success', title: selected.actor ? `Sent to ${selected.actor.name}` : 'Answer sent' })
                     invalidateInbox(queryClient)
                   }}
                   onArchive={() => archive(selected)}
-                  onBack={() => setDetailOpen(false)}
+                  onBack={closePreview}
                   onOpen={() => open(selected)}
                   onReplied={() => {
                     if (!selected.read) setRead(selected, true)
@@ -726,13 +728,8 @@ export function InboxPage() {
                   onUnsnooze={() => unsnooze(selected)}
                   view={view}
                 />
-              ) : (
-                <div className="aw-inbox__detail-empty">
-                  <Icon name="inbox" size={24} />
-                  <p>Pick a notification, or press <Kbd>j</Kbd> to start.</p>
-                </div>
-              )}
-            </aside>
+              </aside>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -77,7 +77,7 @@ export function ProjectsPage() {
 
   return (
     <>
-      <div className="aw-page aw-page--reading">
+      <div className="aw-page">
         <PageHeader
           actions={
             canCreate ? (
@@ -140,7 +140,7 @@ export function ProjectsPage() {
           )
         ) : null}
         {shown === 'active' && projects.length > 0 ? (
-          <RowList label="Projects">
+          <RowList flat label="Projects">
             {projects.map((project) => (
               <Row
                 actions={
@@ -188,7 +188,7 @@ function ArchivedProjects({ projects }: { projects: Project[] }) {
       },
     )
   return (
-    <RowList label="Archived projects">
+    <RowList flat label="Archived projects">
       {projects.map((project) => (
         <Row
           actions={

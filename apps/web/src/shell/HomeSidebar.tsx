@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react'
 
-import { useWorkspaceHref } from '../app/workspace'
+import { useWorkspace, useWorkspaceHref } from '../app/workspace'
 import { useHomeExperience } from '../experience/layout'
 import { rowLabel, sidebarRows } from '../modules/registry'
 import { useInboxUnread } from './homeSpace'
@@ -13,9 +13,10 @@ export function HomeSidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; o
   const inboxUnread = useInboxUnread() ?? 0
   const experience = useHomeExperience()
   const href = useWorkspaceHref()
+  const workspace = useWorkspace()
   const badges = { inbox: inboxUnread }
   return (
-    <SidebarFrame id="project-sidebar" label="Home navigation" mobileOpen={mobileOpen} title="Home">
+    <SidebarFrame id="project-sidebar" label="Home navigation" mobileOpen={mobileOpen} title={workspace?.name ?? 'Home'}>
       <ul className="aw-section__list aw-sidebar__top">
         <SidebarLink end icon="home" label="Home" onNavigate={onNavigate} to={href('/home')} />
         {sidebarRows('home', experience).map((row) => (

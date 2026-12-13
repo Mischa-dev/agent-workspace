@@ -302,9 +302,15 @@
 
 /* The last chip in the row: add another reaction. */
 .aw-reaction--add {
-  border-style: dashed;
+  border-color: transparent;
   background: none;
   color: var(--content-fg-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .aw-msg:not(:hover, :focus-within) .aw-reaction--add:not([aria-expanded="true"]) {
+    opacity: 0;
+  }
 }
 
 .aw-reaction--add:hover,

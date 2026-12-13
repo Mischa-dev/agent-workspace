@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The UI tour (AWD-84): about 15 key screens at 1440 and 390 px, in light and
+# The UI tour (AWD-84): 21 key screens at 1440 and 390 px, in light and
 # dark, against a throwaway server seeded with a busy workspace.
 #
 #   tools/ui-tour/run.sh [--only <screen,...>]

@@ -163,10 +163,10 @@ composer stay put, the timeline scrolls and stays on the newest message.
 
 Phones (860px and below): the rail and sidebar open together as one drawer from
 the menu button, and it stays open when you pick a Project or Messages so the
-next tap chooses a channel. Conversation headers carry that button (a thread
-shows a back arrow to its channel instead); other pages get a thin bar with it
-and the name of the space you're in (the project, Home, Messages, Settings):
-the page's own header names the page, so the bar never repeats it. Details open as a drawer on the right when the page's own
+next tap chooses a channel. Channels keep the menu button. Inside a thread or direct conversation, the
+pinned back arrow returns to its parent and the composer takes the space of
+the bottom tabs. Other pages get a thin bar naming the project, workspace,
+Messages or Settings. The page header names the page. Details open as a drawer on the right when the page's own
 toggle is pressed. Swipe right to open the drawer, left to close it. Touch
 screens get 44px controls and menu items (40px buttons), no tooltips or
 hover-only controls, 16px fields (iOS zooms into smaller ones), and a tap on a
@@ -209,6 +209,23 @@ above it. A task reads like a document: the
 title and description are edited in place, a properties panel sits on the right
 (under the title below 1100px), and a save bar appears at the bottom only when
 there are unsaved edits.
+
+### Recognition and reading order
+
+- Render project identity with `ProjectInitials`. It understands a chosen
+  symbol and color, an existing emoji and the project key fallback. Pair it
+  with a name, or give an icon-only link the full accessible name. Let people
+  change the mark with `ProjectIconPicker` wherever they create a project.
+- In a work list, keep the title and its identifying key readable together.
+  If every item in the section belongs to one project, the section can name
+  it once. In mixed results each row needs its own context. Keep the fields
+  lined up even when a short title leaves room on its line.
+- Make the next action clear from the content. For example, a message preview
+  needs the sender and the words they wrote. An agent directory needs a way to
+  message the agent. Keep connection settings in management.
+- Opening a preview and returning should preserve the filter, selected row,
+  focus and unsent text. A phone's Back action should dismiss a preview once.
+  Check the whole trip, including Back after following a link in the preview.
 
 ## Components
 

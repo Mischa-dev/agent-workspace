@@ -164,7 +164,7 @@ export function HarnessForm({
             hint={
               list.runners.length === 0 ? (
                 <>
-                  No agent has a runner attached yet. Attach one in <Link to={here('/messages/agents')}>Agents</Link> first.
+                  No agent has a runner attached yet. Attach one in <Link to={here('/messages/agents?manage=1')}>Agents</Link> first.
                 </>
               ) : (
                 'The agent whose runner takes these runs.'

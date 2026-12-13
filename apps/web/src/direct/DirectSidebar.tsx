@@ -76,7 +76,7 @@ export function DirectSidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean;
       {overview.data && conversations.length === 0 ? (
         <p className="aw-sidebar__note">No conversations yet. Start one with New message.</p>
       ) : null}
-      {overview.data?.capabilities.manageAgents && experience.moduleOn('agents') ? (
+      {(overview.data?.capabilities.manageAgents || experience.shows('workspace.agent_directory')) && experience.moduleOn('agents') ? (
         <ul className="aw-section__list aw-sidebar__bottom">
           <SidebarLink icon="bot" label="Agents" onNavigate={onNavigate} to={here('/messages/agents')} />
         </ul>

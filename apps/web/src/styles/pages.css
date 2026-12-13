@@ -1503,3 +1503,21 @@
     break-inside: avoid;
   }
 }
+
+.aw-search__kind {
+  color: var(--content-fg-muted);
+  align-self: start;
+  margin-top: var(--space-1);
+}
+
+.aw-search__count {
+  display: block;
+  margin-bottom: var(--space-2);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-search__meta > span + span:not(.aw-chip)::before {
+  content: '·';
+  margin-inline-end: var(--space-2);
+}
