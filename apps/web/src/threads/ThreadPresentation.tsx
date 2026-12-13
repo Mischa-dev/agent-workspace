@@ -1,4 +1,4 @@
-import { RequestCard } from '../pieces/RequestCard'
+import { RequestAsker, RequestCard } from '../pieces/RequestCard'
 import { here } from '../app/href'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
@@ -141,30 +141,26 @@ export function RunCard({ actions, developerDetail = true, notes, run }: { actio
 /** A request the run raised: allow or deny, or answer a question. */
 export function ApprovalCard({
   approval,
-  canRespond,
-  onAnswered,
+  onRefresh,
   run,
+  titleAs,
 }: {
   approval: ThreadRequest
+  titleAs?: 'h2' | 'h3'
   /** The run asking, for its name. */
   run: Run | null
-  canRespond: boolean
-  onAnswered: () => void
+  onRefresh: () => Promise<void>
 }) {
-  const question = approval.kind !== 'approval'
   const agent = runAgent(run)
   return (
     <RequestCard
-      canAnswer={canRespond}
-      heading={
-        <span className="aw-request__asker">
-          <Avatar kind="agent" name={agent.name} seed={agent.seed} size={24} />
-          <span className="aw-card__title">{question ? `${agent.name} has a question` : `${agent.name} needs your approval`}</span>
-        </span>
-      }
+      canAnswer={approval.mayAnswer}
+      heading={<RequestAsker actor={{ ...agent, kind: 'agent' }} kind={approval.kind} />}
       key={approval.id}
-      onAnswered={onAnswered}
+      onAnswered={onRefresh}
+      onRefresh={onRefresh}
       request={approval}
+      titleAs={titleAs}
     />
   )
 }

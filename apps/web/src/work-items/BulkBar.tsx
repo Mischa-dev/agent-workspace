@@ -16,6 +16,8 @@ const ACTIONS: Array<{ field: PickerField; label: string; shortcut: string }> = 
 export function BulkBar({
   archived,
   busy,
+  canArchive,
+  canEdit,
   count,
   fields = ALL_FIELDS,
   onArchive,
@@ -29,6 +31,8 @@ export function BulkBar({
   /** Every selected task is archived, so restoring is the only change. */
   archived: boolean
   busy: boolean
+  canArchive: boolean
+  canEdit: boolean
   count: number
   /** What the project's layout shows: hidden fields get no button. */
   fields?: CardFields
@@ -52,13 +56,15 @@ export function BulkBar({
       <div className="aw-bulkbar__actions">
         {tooMany ? (
           <span className="aw-bulkbar__count">Bulk changes take up to {MAX_BULK} tasks at a time.</span>
-        ) : archived ? (
+        ) : archived && canArchive ? (
           <Button busy={busy} icon="archive" onClick={onRestore} size="sm" variant="ghost">
             Restore
           </Button>
+        ) : !canEdit && !canArchive && !onLaunch ? (
+          <span className="aw-bulkbar__count">No change applies to all selected tasks.</span>
         ) : (
           <>
-            {ACTIONS.filter((action) => pickerShown(action.field, fields)).map((action) => (
+            {ACTIONS.filter((action) => canEdit && pickerShown(action.field, fields)).map((action) => (
               <Button
                 aria-keyshortcuts={action.shortcut}
                 disabled={busy}
@@ -70,7 +76,7 @@ export function BulkBar({
                 {action.label}
               </Button>
             ))}
-            {onField ? (
+            {canEdit && onField ? (
               <Button aria-haspopup="dialog" disabled={busy} onClick={(event) => onField(event.currentTarget)} size="sm">
                 Field
               </Button>
@@ -80,12 +86,14 @@ export function BulkBar({
                 Launch
               </Button>
             ) : null}
-            {fields.dates ? (
+            {canEdit && fields.dates ? (
               <DatePicker className="aw-bulkbar__date" disabled={busy} label="Due date for selected" onChange={onDueDate} placeholder="Due date" value={null} />
             ) : null}
-            <Button busy={busy} icon="archive" onClick={onArchive} size="sm" variant="ghost">
-              Archive
-            </Button>
+            {canArchive ? (
+              <Button busy={busy} icon="archive" onClick={onArchive} size="sm" variant="ghost">
+                Archive
+              </Button>
+            ) : null}
           </>
         )}
       </div>

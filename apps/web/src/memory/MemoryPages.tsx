@@ -51,6 +51,7 @@ import type { Embed } from '../ui/markdown/parse'
 import { thingLink } from '../modules/references/thingLinks'
 import type { Piece, Thing, ThingDecl } from '../modules/contract'
 import { PieceView } from '../pieces/Pieces'
+import { useListKeys } from '../ui/listKeys'
 import pagesManifest from '../../../../modules/pages.json'
 import {
   createPage,
@@ -183,6 +184,17 @@ function pageThing(page: TreePage, base: string): Thing {
   }
 }
 
+/** Only the page-level list owns the navigation keys. Embedded lists leave them to their document. */
+function MemoryList({ decl, label, piece, things }: { decl: ThingDecl; label: string; piece: Piece; things: Thing[] }) {
+  const rows = useRef<HTMLDivElement>(null)
+  useListKeys(rows, '.aw-row__link')
+  return (
+    <div ref={rows}>
+      <PieceView decl={decl} label={label} piece={piece} things={things} />
+    </div>
+  )
+}
+
 function PagesList({ projectId, space }: { projectId: string; space?: boolean }) {
   const pages = useQuery({ queryKey: memoryKeys.pages(projectId), queryFn: () => listPages(projectId) })
   const [creating, setCreating] = useState<{ title: string } | null>(null)
@@ -241,7 +253,7 @@ function PagesList({ projectId, space }: { projectId: string; space?: boolean })
       ) : null}
       {pages.data && pages.data.pages.length > 0 ? (
         // AWD-98: drawn by the list piece every module uses.
-        <PieceView decl={PAGE_THING} label="Pages" piece={PAGE_LIST} things={pageTree(pages.data.pages).map((page) => pageThing(page, base))} />
+        <MemoryList decl={PAGE_THING} label="Pages" piece={PAGE_LIST} things={pageTree(pages.data.pages).map((page) => pageThing(page, base))} />
       ) : null}
       {creating ? <NewPageDialog hasGuide={hasGuide || Boolean(space)} initialTitle={creating.title} onClose={() => setCreating(null)} projectId={projectId} space={space} /> : null}
     </>
@@ -545,6 +557,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
           )
         }
         icon="list"
+        level={inChannel ? 2 : 1}
         title={current.title}
       >
         <Link to={pagesHref(projectId)}>All pages</Link>
@@ -646,9 +659,13 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
           title="Pages inside"
         >
           {current.children.length ? (
-            <RowList label="Pages inside">
+            <RowList flat label="Pages inside">
               {current.children.map((child) => (
-                <Row key={child.id} title={<Link to={projectLocationHref(projectId, { kind: 'page', pageId: child.id })}>{child.title}</Link>} />
+                <Row
+                  className="aw-row--link"
+                  key={child.id}
+                  title={<Link className="aw-row__link" to={projectLocationHref(projectId, { kind: 'page', pageId: child.id })}>{child.title}</Link>}
+                />
               ))}
             </RowList>
           ) : null}
@@ -1000,7 +1017,7 @@ function DecisionsList({ projectId }: { projectId: string }) {
         </EmptyState>
       ) : null}
       {decisions.data && decisions.data.decisions.length > 0 ? (
-        <PieceView decl={DECISION_THING} label="Decisions" piece={DECISION_LIST} things={decisions.data.decisions.map(decisionThing)} />
+        <MemoryList decl={DECISION_THING} label="Decisions" piece={DECISION_LIST} things={decisions.data.decisions.map(decisionThing)} />
       ) : null}
       {recording ? <RecordDecisionDialog onClose={() => setRecording(false)} projectId={projectId} /> : null}
     </>

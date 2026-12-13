@@ -18,3 +18,19 @@ export const COLUMN_PARTS: Partial<Record<string, PartId>> = {
   key: 'tech.task_keys',
   due: 'task.dates',
 }
+
+const FIELD_PARTS: Partial<Record<string, PartId>> = {
+  priority: 'task.priority',
+  labels: 'task.labels',
+  label: 'task.labels',
+  milestone: 'task.milestone',
+  type: 'task.type',
+  due: 'task.dates',
+}
+
+/** Only offer visible fields for filtering and grouping. Keep a value
+ * already present in the URL available so it can still be changed. */
+export function viewFieldOffered(experience: Experience, field: string, current?: string | null) {
+  const part = FIELD_PARTS[field]
+  return field === current || !part || experience.shows(part)
+}

@@ -40,13 +40,17 @@ export function useMessageSender({
   const [pending, setPending] = useState<{ conversationId: string; items: ComposerSubmission[] }>({ conversationId, items: [] })
   const [sent, setSent] = useState(0)
 
-  const send = async (submission: ComposerSubmission) => {
+  const send = async (submission: ComposerSubmission, source?: 'queue') => {
     const target = conversationId
-    setSent((count) => count + 1)
-    setPending((current) => ({
-      conversationId: target,
-      items: [...(current.conversationId === target ? current.items : []), submission],
-    }))
+    // A retry already has a row above the composer. It mustn't pull the
+    // reader back to the bottom every time the connection is tried.
+    if (source !== 'queue') {
+      setSent((count) => count + 1)
+      setPending((current) => ({
+        conversationId: target,
+        items: [...(current.conversationId === target ? current.items : []), submission],
+      }))
+    }
     try {
       const response = await sendConversationMessage({ conversationId: target, kind, ...submission })
       const entry = sentEntryFrom(response, target)
@@ -60,11 +64,13 @@ export function useMessageSender({
       }
       onSent?.()
     } finally {
-      setPending((current) =>
-        current.conversationId === target
-          ? { conversationId: target, items: current.items.filter((item) => item.idempotencyKey !== submission.idempotencyKey) }
-          : current,
-      )
+      if (source !== 'queue') {
+        setPending((current) =>
+          current.conversationId === target
+            ? { conversationId: target, items: current.items.filter((item) => item.idempotencyKey !== submission.idempotencyKey) }
+            : current,
+        )
+      }
     }
   }
 

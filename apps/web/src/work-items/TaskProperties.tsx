@@ -53,6 +53,9 @@ export function TaskProperties({
 
   // In pills, the fields people set less often wait behind More while they're empty.
   const tucked = (empty: boolean) => !rail && !more && !disabled && empty
+  const showPriority = experience.shows('task.priority')
+  const showDelegate = experience.shows('task.delegate')
+  const showLabels = experience.shows('task.labels')
   const showMilestone = experience.shows('task.milestone')
   const showDates = experience.shows('task.dates')
   const showEstimate = experience.shows('task.estimate')
@@ -61,18 +64,27 @@ export function TaskProperties({
   // included, so More counts what it hides (AWD-172).
   const customFields = useTaskCustomFields(item)
   const hidden = [
-    showMilestone && tucked(!item.milestone) ? 'Milestone' : null,
+    showPriority && tucked(item.priority === 'no_priority') ? 'Priority' : null,
+    showDelegate && !suggesting && tucked(!item.delegate) ? 'Delegate' : null,
+    showLabels && tucked(!item.labels.length) ? 'Labels' : null,
+    showMilestone && !suggesting && tucked(!item.milestone) ? 'Milestone' : null,
     showDates && tucked(!item.startDate) ? 'Start date' : null,
+    showDates && tucked(!item.dueDate) ? 'Due date' : null,
     showEstimate && tucked(item.estimate === null) ? 'Estimate' : null,
+  ].filter((name) => name !== null)
+  const moreFields = [
+    ...hidden,
     ...(showCustom ? customFields : [])
       .filter((custom) => tucked(isEmpty(item.fieldValues[custom.id])))
       .map((custom) => custom.name),
-  ].filter((name) => name !== null)
+  ]
   const group = useRef<HTMLDivElement>(null)
   const showMore = () => {
+    // Custom names can repeat a built-in label or contain selector punctuation.
+    const controls = () => Array.from(group.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? [])
+    const visible = new Set(controls())
     setMore(true)
-    // The button goes away, so focus moves to the first field it showed.
-    window.requestAnimationFrame(() => group.current?.querySelector<HTMLElement>(`[data-field="${hidden[0]}"] button`)?.focus())
+    window.requestAnimationFrame(() => controls().find((button) => !visible.has(button))?.focus())
   }
   // A workflow with one type doesn't need to say it on every task.
   const showType =
@@ -120,7 +132,7 @@ export function TaskProperties({
         </>,
       ),
     ),
-    experience.shows('task.priority')
+    showPriority && !hidden.includes('Priority')
       ? field(
           'Priority',
           pickerButton(
@@ -156,7 +168,7 @@ export function TaskProperties({
         !assignee,
       ),
     ),
-    experience.shows('task.delegate')
+    showDelegate && !hidden.includes('Delegate')
       ? field(
           'Delegate',
           pickerButton(
@@ -177,7 +189,7 @@ export function TaskProperties({
           ),
         )
       : null,
-    experience.shows('task.labels')
+    showLabels && !hidden.includes('Labels')
       ? field(
           'Labels',
           pickerButton(
@@ -223,7 +235,7 @@ export function TaskProperties({
             value={item.startDate}
           />,
         ),
-    showDates
+    showDates && !hidden.includes('Due date')
       ? field(
           'Due date',
           <>
@@ -267,11 +279,11 @@ export function TaskProperties({
         tucked={!rail && !more && !disabled}
       />
     ) : null,
-    hidden.length ? (
+    moreFields.length ? (
       <span className="aw-pills__item" key="more">
-        <button aria-label={`More fields: ${hidden.join(', ').toLowerCase()}`} className="aw-pill is-empty" onClick={showMore} type="button">
+        <button aria-label={`More fields: ${moreFields.join(', ').toLowerCase()}`} className="aw-pill is-empty" onClick={showMore} type="button">
           <Icon name="plus" size={14} />
-          More
+          More fields
         </button>
       </span>
     ) : null,

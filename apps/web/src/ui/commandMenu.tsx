@@ -2,7 +2,9 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type R
 import { createPortal } from 'react-dom'
 
 import { filterCommands, type CommandItem } from './commandModel'
+import { canFocus } from './focusRule'
 import { Icon } from './icons'
+import './commandMenu.css'
 
 function grouped(items: CommandItem[]) {
   const groups: { name: string; items: CommandItem[] }[] = []
@@ -55,7 +57,9 @@ export function CommandMenu({
   const active = ordered[Math.min(activeIndex, ordered.length - 1)]
 
   useEffect(() => {
-    restore.current = document.activeElement as HTMLElement | null
+    // Strict Mode can repeat setup while the input still has focus. Keep
+    // the opener from the first setup for the lifetime of this menu.
+    restore.current ??= document.activeElement as HTMLElement | null
     inputRef.current?.focus()
     const root = document.querySelector<HTMLElement>('#root')
     const rootWasInert = root?.hasAttribute('inert') ?? false
@@ -63,7 +67,7 @@ export function CommandMenu({
     return () => {
       if (!rootWasInert) root?.removeAttribute('inert')
       const target = restore.current
-      window.requestAnimationFrame(() => target?.isConnected && target.focus())
+      if (target?.isConnected && document.activeElement === document.body && canFocus(target)) target.focus({ preventScroll: true })
     }
   }, [])
 
@@ -83,13 +87,14 @@ export function CommandMenu({
 
   const run = (item: CommandItem | undefined) => {
     if (!item) return
-    // Let the menu give focus back before the command moves it somewhere new.
+    // A selected command chooses the next focus target.
     restore.current = null
     onClose()
     item.onSelect()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
     const count = ordered.length
     const move = (next: number) => {
       event.preventDefault()

@@ -9,22 +9,14 @@ import type { Project } from '../projects/types'
 import { useOptionalRealtime } from '../realtime/realtimeContext'
 import { syncThemeColor } from '../theme/themeColor'
 import { Banner, Icon } from '../ui'
+import { canTabTo, inOwnControl, overlayOpen, tabStops } from '../ui/focusRule'
 import { loadShellLazy } from './loadShellLazy'
 import { MenuButton } from './MenuButton'
-import { MOBILE_QUERY, ShellHeaderContext, isMobileWidth, useMobileWidth } from './mobileNavigation'
+import { MOBILE_QUERY, ShellHeaderContext, isMobileWidth, useMobileWidth, usePanelOverlay } from './mobileNavigation'
 import { ProjectRail } from './ProjectRail'
 import { ProjectSidebar } from './ProjectSidebar'
 import { useKeyboardViewport } from './useKeyboardViewport'
 import { useSwipe } from './useSwipe'
-
-const drawerFocusableSelector = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ')
 
 const PullToRefresh = lazy(() => loadShellLazy().then((module) => ({ default: module.PullToRefresh })))
 const HomeSidebar = lazy(() => loadShellLazy().then((module) => ({ default: module.HomeSidebar })))
@@ -60,6 +52,8 @@ export type ShellFrameProps = {
    * thread. On narrow screens the panel is a drawer, so it opens then.
    */
   contextKey?: string
+  /** A real parent route, or a pasted address whose temporary entry may have changed tabs. */
+  contextHistory?: 'route' | 'temporary' | 'replaced'
   /** Show the Messages sidebar (DMs and groups) instead of a project's. */
   direct?: boolean
   /** Show the Home sidebar (Inbox, My work, Later, Runs, Whiteboards). */
@@ -106,6 +100,7 @@ function useNavigationDrawer() {
 export function ShellFrame({
   children,
   context,
+  contextHistory,
   contextKey,
   direct = false,
   home = false,
@@ -124,9 +119,13 @@ export function ShellFrame({
   const navigation = useNavigationDrawer()
   const navOpen = navigation.open
   const setNavOpen = navigation.setOpen
+  const panelOverlay = usePanelOverlay()
   const [contextOpenState, setContextOpen] = useState(false)
   // A panel closed from inside (a thread's close button) closes its drawer too.
-  const contextOpen = contextOpenState && Boolean(context)
+  const contextOpen = panelOverlay && contextOpenState && Boolean(context)
+  // After a tab switch on a pasted link, dropping the temporary entry
+  // would restore the old tab. Keep it while docking until the panel closes.
+  const keepEntry = contextHistory === 'replaced' && Boolean(context)
   const shellRef = useRef<HTMLDivElement>(null)
   const mainRef = useRef<HTMLElement>(null)
   const navTriggerRef = useRef<HTMLElement | null>(null)
@@ -150,12 +149,13 @@ export function ShellFrame({
   // the drawer on narrow screens. Adjusting state while rendering, not in an
   // effect, avoids a second render pass.
   const [shownContextKey, setShownContextKey] = useState<string | undefined>(undefined)
-  if (contextKey !== shownContextKey) {
-    setShownContextKey(contextKey)
-    if (contextKey && isMobileWidth()) {
+  const drawerKey = panelOverlay ? contextKey : undefined
+  if (drawerKey !== shownContextKey) {
+    setShownContextKey(drawerKey)
+    if (drawerKey) {
       if (navOpen) setNavOpen(false)
       setContextOpen(true)
-    }
+    } else setContextOpen(false)
   }
   const realtime = useOptionalRealtime()
   const hasSidebar = Boolean(project) || direct || home
@@ -166,11 +166,15 @@ export function ShellFrame({
   }, [setNavOpen])
 
   const dismiss = useCallback(() => {
-    const trigger = navOpen ? navTriggerRef.current : contextTriggerRef.current
-    if (contextOpen) onContextDismiss?.()
+    const trigger = navOpen ? navTriggerRef.current : null
+    if ((contextOpen || keepEntry) && onContextDismiss) {
+      onContextDismiss()
+      // Keep listening for Back until a routed panel leaves the address.
+      if (contextHistory) return
+    }
     closeDrawers()
-    window.requestAnimationFrame(() => trigger?.focus())
-  }, [closeDrawers, contextOpen, navOpen, onContextDismiss])
+    if (trigger) window.requestAnimationFrame(() => trigger.focus({ preventScroll: true }))
+  }, [closeDrawers, contextHistory, contextOpen, keepEntry, navOpen, onContextDismiss])
 
   const openNavigation = useCallback(
     (trigger: HTMLElement | null) => {
@@ -185,23 +189,31 @@ export function ShellFrame({
 
   const shellHeader = useMemo(() => ({ openNavigation, navigationOpen: navOpen }), [navOpen, openNavigation])
 
-  // The details panel's trigger lives in the page header; remember what had
-  // focus when it opened (before focus moves into the drawer, below) so
-  // closing the drawer can return there.
+  // Keep the opener across resizes between a drawer and a docked thread.
+  // The main column is already inert at mount, so remember its last focus before that.
+  const rememberOpener = Boolean(context && (contextOpen || contextHistory))
   useEffect(() => {
-    if (contextOpen) contextTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  }, [contextOpen])
+    if (!rememberOpener) return undefined
+    const trigger = contextTriggerRef.current
+    return () => {
+      window.requestAnimationFrame(() => {
+        if (trigger?.isConnected && document.activeElement === document.body && canTabTo(trigger)) {
+          trigger.focus({ preventScroll: true })
+        }
+      })
+    }
+  }, [rememberOpener])
 
-  // Widening past the phone layout shows everything in place, so drop the drawers.
+  // Navigation is a column again before there is room to dock details.
   useEffect(() => {
-    if (!anyDrawerOpen || typeof window.matchMedia !== 'function') return undefined
+    if (!navOpen || typeof window.matchMedia !== 'function') return undefined
     const query = window.matchMedia(MOBILE_QUERY)
     const onChange = () => {
-      if (!query.matches) closeDrawers()
+      if (!query.matches) setNavOpen(false)
     }
     query.addEventListener?.('change', onChange)
     return () => query.removeEventListener?.('change', onChange)
-  }, [anyDrawerOpen, closeDrawers])
+  }, [navOpen, setNavOpen])
 
   useEffect(() => {
     const root = document.documentElement
@@ -216,16 +228,19 @@ export function ShellFrame({
     )
 
     const handleDrawerKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || overlayOpen()) return
+      if (event.target instanceof Element && event.target.closest('.aw-k-sheet, [role="menu"]')) return
       if (event.key === 'Escape') {
+        if (inOwnControl(event.target)) return
+        event.preventDefault()
         dismiss()
         return
       }
 
       if (event.key !== 'Tab') return
-      const drawerControls = drawers
-        .flatMap((drawer) => Array.from(drawer.querySelectorAll<HTMLElement>(drawerFocusableSelector)))
-        .filter((element) => element.tabIndex >= 0 && !element.closest('[inert], [aria-hidden="true"]'))
-      const focusable = closeButtonRef.current ? [...drawerControls, closeButtonRef.current] : drawerControls
+      const drawerControls = drawers.flatMap(tabStops)
+      const close = closeButtonRef.current
+      const focusable = navOpen && close && canTabTo(close) ? [...drawerControls, close] : drawerControls
       if (!focusable.length) return
 
       const currentIndex = focusable.indexOf(document.activeElement as HTMLElement)
@@ -266,6 +281,7 @@ export function ShellFrame({
   useEffect(() => {
     if (!navOpen && !contextOpen) return
     const focusTimer = window.setTimeout(() => {
+      if (overlayOpen()) return
       if (navOpen) {
         // Start where you are: the current channel or conversation, else the first destination.
         const target =
@@ -274,9 +290,13 @@ export function ShellFrame({
           document.querySelector<HTMLElement>('#project-rail a, #project-rail button')
         target?.focus()
       } else if (contextOpen) {
-        const contextRegion = document.querySelector<HTMLElement>('#context-region')
-        const focusTarget = contextCloseButtonRef.current ?? contextRegion
-        focusTarget?.focus()
+        const region = shellRef.current?.querySelector<HTMLElement>('#context-region')
+        if (!region || region.contains(document.activeElement)) return
+        // The panel's own Back or Close replaces the shell button. Its first
+        // other action can change a thread's outcome or edit a task.
+        const close = region.querySelector<HTMLElement>('.aw-panelclose') ?? contextCloseButtonRef.current
+        const target = close && canTabTo(close) ? close : tabStops(region)[0] ?? region
+        target.focus({ preventScroll: true })
       }
     }, 50)
     return () => window.clearTimeout(focusTimer)
@@ -284,9 +304,11 @@ export function ShellFrame({
 
   useSwipe(shellRef, {
     onSwipeLeft: () => {
+      if (overlayOpen()) return
       if (navOpen) dismiss()
     },
     onSwipeRight: (target) => {
+      if (overlayOpen()) return
       if (contextOpen) dismiss()
       else if (!navOpen && isMobileWidth() && target.closest('#main-workspace')) openNavigation(null)
     },
@@ -340,7 +362,7 @@ export function ShellFrame({
             </Suspense>
           </div>
         ) : null}
-        {hasSidebar ? (
+        {hasSidebar && !contextOpen ? (
           <Suspense fallback={null}>
             <ResizeEdge edge="sidebar" />
           </Suspense>
@@ -350,6 +372,9 @@ export function ShellFrame({
           data-region="content"
           id="main-workspace"
           inert={anyDrawerOpen}
+          onFocusCapture={(event) => {
+            if (event.currentTarget.contains(event.target)) contextTriggerRef.current = event.target
+          }}
           ref={mainRef}
           tabIndex={-1}
         >
@@ -366,8 +391,8 @@ export function ShellFrame({
             </div>
           )}
           {realtime?.connection === 'retrying' && (
-            <Banner className="aw-shell__banner" title="Reconnecting." tone="offline">
-              Live updates are paused for a moment. Anything you send still goes through.
+            <Banner className="aw-shell__banner" tone="offline">
+              Live updates paused. Reconnecting…
             </Banner>
           )}
           {/* Settings › General says the same with the date, so the shell stays quiet there (AWD-198). */}
@@ -390,13 +415,13 @@ export function ShellFrame({
             <PhoneTabs spaceId={project?.id ?? null} />
           </Suspense>
         ) : null}
-        {/* On a phone, back closes an open drawer or details sheet first. */}
-        {phone ? (
+        {/* Back closes an open drawer or details sheet first. */}
+        {panelOverlay || keepEntry ? (
           <Suspense fallback={null}>
-            <BackCloses close={dismiss} open={anyDrawerOpen} />
+            <BackCloses alsoOnDesktop close={dismiss} open={navOpen || keepEntry || (contextOpen && contextHistory !== 'route')} />
           </Suspense>
         ) : null}
-        {hasSidebar && context ? (
+        {hasSidebar && context && !panelOverlay ? (
           <Suspense fallback={null}>
             <ResizeEdge edge="panel" />
           </Suspense>
@@ -432,6 +457,7 @@ export function ShellFrame({
             className="aw-drawer-backdrop"
             onClick={dismiss}
             ref={closeButtonRef}
+            tabIndex={contextOpen ? -1 : undefined}
             type="button"
           />
         )}

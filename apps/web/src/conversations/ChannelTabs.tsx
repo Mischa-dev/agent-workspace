@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { isApiError } from '../api/errors'
@@ -7,6 +7,7 @@ import { queryKeys } from '../api/queryKeys'
 import { toastError } from '../app/mutations'
 import { createPage } from '../memory/api'
 import { IconButton, showToast } from '../ui'
+import { revealChoice } from '../ui/revealChoice'
 
 /**
  * A channel's tabs (C1.26): its messages, then each page shown on it, and
@@ -35,6 +36,7 @@ export function ChannelTabs({
     queryFn: () => callOp('conversation_tab_list', { conversationId: channelId }, { retries: 0 }),
   })
   const [busy, setBusy] = useState(false)
+  const messages = useRef<HTMLButtonElement>(null)
   const items = tabs.data?.tabs ?? []
   if (!canAdd && items.length === 0) return null
 
@@ -51,9 +53,13 @@ export function ChannelTabs({
       .finally(() => setBusy(false))
   }
   const remove = (pageId: string, title: string) => {
+    const trigger = document.activeElement
     void set(pageId, true)
       .then(() => {
-        if (selected === pageId) onSelect(null)
+        if (selected === pageId) {
+          onSelect(null)
+          if (document.activeElement === trigger || document.activeElement === document.body) messages.current?.focus({ preventScroll: true })
+        }
         showToast({ title: `“${title}” is no longer a tab`, onUndo: () => void set(pageId, false).catch(() => undefined) })
       })
       .catch((reason: unknown) => toastError('The tab wasn’t removed', reason))
@@ -61,24 +67,29 @@ export function ChannelTabs({
 
   return (
     <nav aria-label={`Tabs in #${channelName}`} className="aw-chtabs">
-      <button aria-current={selected === null ? 'page' : undefined} className="aw-chtabs__tab" onClick={() => onSelect(null)} type="button">
+      <button aria-current={selected === null ? 'page' : undefined} className="aw-chtabs__tab" onClick={() => onSelect(null)} ref={messages} type="button">
         Messages
       </button>
-      {items.map((tab) => (
-        <span className="aw-chtabs__item" key={tab.id}>
-          <button
-            aria-current={selected === tab.id ? 'page' : undefined}
-            className="aw-chtabs__tab"
-            onClick={() => onSelect(tab.id)}
-            type="button"
-          >
-            {tab.title}
-          </button>
-          {canAdd && selected === tab.id ? (
-            <IconButton icon="x" label={`Remove the ${tab.title} tab`} onClick={() => remove(tab.id, tab.title)} size="sm" />
-          ) : null}
-        </span>
-      ))}
+      {items.length ? (
+        <div className="aw-chtabs__pages">
+          {items.map((tab) => (
+            <span className="aw-chtabs__item" key={tab.id} ref={selected === tab.id ? revealChoice : undefined}>
+              <button
+                aria-current={selected === tab.id ? 'page' : undefined}
+                className="aw-chtabs__tab"
+                onClick={() => onSelect(tab.id)}
+                title={tab.title}
+                type="button"
+              >
+                {tab.title}
+              </button>
+              {canAdd && selected === tab.id ? (
+                <IconButton icon="x" label={`Remove the ${tab.title} tab`} onClick={() => remove(tab.id, tab.title)} size="sm" />
+              ) : null}
+            </span>
+          ))}
+        </div>
+      ) : null}
       {canAdd && items.length < 20 ? <IconButton disabled={busy} icon="plus" label="Add a page tab" onClick={add} size="sm" /> : null}
     </nav>
   )

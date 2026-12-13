@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 
 import { useProjectExperience } from '../experience/layout'
-import { Button, EmptyState, ErrorState, Icon, ListSkeleton, countLabel } from '../ui'
+import { Button, EmptyState, ErrorState, Icon, ListSkeleton, StatusChip, countLabel } from '../ui'
 import { Table, type TableColumn, type TableRow } from '../ui/pickers'
 import { useFields } from '../fields/api'
 import { FieldValueView } from '../fields/FieldValueView'
 import { fieldIdOf } from '../fields/fieldModel'
 import { FieldPicker, type PickerField, type PickResult } from './FieldPicker'
 import { pickerShown, useCardFields, type CardFields } from './cardFields'
-import { AssigneeMark, DoneToggle, DueDate, GroupHeader, PickerCell, TaskBadges } from './ListCells'
+import { AssigneeMark, DoneToggle, DueDate, GroupHeader, PickerCell, TaskBadges, TaskCheck, TaskLink } from './ListCells'
 import { LIST_COLUMNS } from './taskDisplay'
-import { workItemHref } from './links'
 import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 import { useCoarsePointer, usePhoneWidth } from '../ui/useCoarsePointer'
 import { tucksDone, withoutDone } from './doneModel'
@@ -20,7 +19,7 @@ import type { Notice } from './notice'
 import { useWorkItemGroups, useWorkItemPages } from './planningHooks'
 import { SelectionBar } from './SelectionBar'
 import { useDoneCount, useDoneItems } from './useDoneWork'
-import { emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent, pickerTargets, selectAll, toggleOne, type Selection } from './selectionModel'
+import { editableCard, emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent, pickerTargets, selectableCard, selectAll, toggleOne, type Selection } from './selectionModel'
 import { pageHasFocus, useOpenAsYouGo, useTaskShortcuts } from './shortcutKeys'
 import { editErrorMessage, useApplyPick } from './taskEdits'
 import type { WorkItemCard, WorkItemWorkflow } from './types'
@@ -63,27 +62,10 @@ function taskCells({
   onSelect: (card: WorkItemCard, event: MouseEvent<HTMLInputElement>) => void
   selected: boolean
 }): Record<string, ReactNode> {
-  const editable = !disabled && card.capabilities.edit && !card.archivedAt
+  const editable = !disabled && editableCard(card)
   const pick = (field: PickerField, anchor: HTMLElement) => onPick(card, field, anchor)
   return {
-    // A read-only list (archived project, viewer or worker role) has nothing to select for.
-    select: disabled ? null : (
-      // The whole cell is the hit area; the box is the kit checkbox.
-      <label className="aw-tasks__check">
-        <input
-          aria-label={`Select ${card.key}`}
-          checked={selected}
-          className="aw-check__input"
-          onChange={() => undefined}
-          onClick={(event) => onSelect(card, event)}
-          tabIndex={-1}
-          type="checkbox"
-        />
-        <span aria-hidden="true" className="aw-check__box">
-          <Icon name="check" size={12} />
-        </span>
-      </label>
-    ),
+    select: disabled || !selectableCard(card) ? null : <TaskCheck card={card} onClick={(event) => onSelect(card, event)} selected={selected} />,
     priority: editable ? (
       <PickerCell field="priority" label={`Priority of ${card.key}, change`} onPick={pick}>
         <PriorityIcon priority={card.priority} />
@@ -101,18 +83,8 @@ function taskCells({
     ),
     title: (
       <>
-        {twoLine ? (
-          <a className="aw-tasks__title is-twoline" href={workItemHref(card.projectId, card.id)} onClick={(event) => onOpen(card, event)} tabIndex={-1}>
-            <span className="aw-tasks__titletext">{card.title}</span>
-            <span className="aw-tasks__subline">{[fields.keys ? card.key : null, card.status.name].filter(Boolean).join(' · ')}</span>
-          </a>
-        ) : (
-          <a className="aw-tasks__title" href={workItemHref(card.projectId, card.id)} onClick={(event) => onOpen(card, event)} tabIndex={-1}>
-            {fields.keys ? <span className="aw-tasks__phonekey">{card.key} </span> : null}
-            {card.title}
-          </a>
-        )}
-        {card.archivedAt ? <span className="aw-worklist__tag">Archived</span> : null}
+        <TaskLink card={card} fields={fields} layout={twoLine ? 'phone' : 'row'} onClick={(event) => onOpen(card, event)} />
+        {card.archivedAt ? <StatusChip tone="muted">Archived</StatusChip> : null}
       </>
     ),
     details: <TaskBadges card={card} fields={fields} />,
@@ -153,7 +125,7 @@ export function WorkItemList({
   notify: (notice: Notice) => void
   onClearFilters: () => void
   onClosePanel: () => void
-  onManageLabels: () => void
+  onManageLabels?: () => void
   onOpenTask: (id: string) => void
   onToggleDone: () => void
   openTaskId: string | null
@@ -208,12 +180,13 @@ export function WorkItemList({
     [collapsed, done.hasMore, done.items, doneCount, groups.data, openItems, pages.hasNextPage, state.groupBy, state.showDone, tucked],
   )
   const cardsById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
-  const order = useMemo(() => visibleTaskIds(rows), [rows])
-  const selection = useMemo(() => keepLoaded(selectionState, new Set(cardsById.keys())), [cardsById, selectionState])
+  const selectable = useMemo(() => new Set(disabled ? [] : items.filter(selectableCard).map((card) => card.id)), [disabled, items])
+  const order = useMemo(() => visibleTaskIds(rows).filter((id) => selectable.has(id)), [rows, selectable])
+  const selection = useMemo(() => keepLoaded(selectionState, selectable), [selectable, selectionState])
   const phone = usePhoneWidth()
   const rowHeight = coarse ? 44 : 36
-  // Tasks take two lines on phones; group and loading rows keep one.
-  const taskRowHeight = phone ? 56 : rowHeight
+  // Allow a second title line and one status line without upsetting the virtual offsets.
+  const taskRowHeight = phone ? 68 : rowHeight
   const heights = useMemo(() => rows.map((row) => (row.kind === 'task' ? taskRowHeight : rowHeight)), [rowHeight, rows, taskRowHeight])
   const windowed = useWindowedRows(bodyRef, heights)
   const statusCategories = useMemo(() => new Map(workflow.statuses.map((status) => [status.id, status.semanticCategory])), [workflow.statuses])
@@ -240,6 +213,7 @@ export function WorkItemList({
   }, [doneLoadingVisible, fetchMoreDone])
 
   const focusable = useMemo(() => rows.filter((row) => row.kind !== 'loading'), [rows])
+  const rowKeys = useMemo(() => rows.map((row) => row.kind === 'loading' ? null : row.key), [rows])
   const currentKey = activeKey && rows.some((row) => row.key === activeKey) ? activeKey : null
 
   useEffect(() => {
@@ -313,13 +287,13 @@ export function WorkItemList({
   }
 
   const onRowSelect = (card: WorkItemCard, event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
-    if (disabled) return
+    if (!selectable.has(card.id)) return
     setSelection(pick(selection, card.id, order, { shift: event.shiftKey, toggle: event.metaKey || event.ctrlKey }))
   }
 
   useTaskShortcuts(!picker, (event) => {
     const key = event.key.toLowerCase()
-    if (!disabled && (event.metaKey || event.ctrlKey) && key === 'a' && bodyRef.current?.contains(document.activeElement)) {
+    if (order.length && (event.metaKey || event.ctrlKey) && key === 'a' && bodyRef.current?.contains(document.activeElement)) {
       setSelection(selectAll(order))
       if (order.length > MAX_BULK) notify({ tone: 'info', title: `Selected the first ${countLabel(MAX_BULK, 'task')}`, description: `Bulk changes take up to ${MAX_BULK} at a time.` })
       return true
@@ -345,11 +319,11 @@ export function WorkItemList({
       return true
     }
     const row = currentKey ? rowByKey(currentKey) : undefined
-    if (key === 'x' && row?.kind === 'task' && !disabled) {
+    if (key === 'x' && row?.kind === 'task' && selectable.has(row.item.id)) {
       setSelection(toggleOne(selection, row.item.id))
       return true
     }
-    if (key === 'enter' && row) {
+    if (key === 'enter' && row && pageHasFocus()) {
       if (row.kind === 'task') openNow(row.item.id)
       else if (row.kind === 'group') toggleGroup(row.groupKey)
       return true
@@ -379,7 +353,7 @@ export function WorkItemList({
     )
   }
 
-  const tableRows: TableRow[] = rows.slice(windowed.start, windowed.end).map((row, offset) => toTableRow(row, windowed.start + offset))
+  const tableRows: TableRow[] = rows.slice(windowed.start, windowed.end).map((row, offset) => toTableRow(row, windowed.start + offset + 1))
 
   function toTableRow(row: ListRow, index: number): TableRow {
     if (row.kind === 'loading') {
@@ -436,7 +410,7 @@ export function WorkItemList({
       key: row.key,
       index,
       height: taskRowHeight,
-      selected,
+      selected: selectable.has(card.id) ? selected : undefined,
       className: card.id === openTaskId ? 'is-open' : undefined,
       label: `${card.key} ${card.title}`,
       cells: {
@@ -481,18 +455,19 @@ export function WorkItemList({
       </p>
       <Table
         activeKey={currentKey}
-        ariaMultiselectable
+        ariaMultiselectable={selectable.size > 0}
         bodyRef={bodyRef}
         className="aw-tasks__table"
         columns={withCustomColumns(
           LIST_COLUMNS.filter(
             (column) =>
+              (column.id !== 'select' || selectable.size > 0) &&
               (column.id === 'select' || column.id === 'title' || !state.fields || state.fields.includes(column.id)) &&
               // The layout's hidden fields stay out whatever the view asks for.
               !(column.id === 'priority' && !fields.priority) &&
               !(column.id === 'key' && !fields.keys) &&
               !(column.id === 'due' && !fields.dates),
-          ),
+          ).map((column) => coarse && ['select', 'priority', 'status', 'assignee'].includes(column.id) ? { ...column, width: '44px' } : column),
           customColumns.map(({ key, field }) => ({ id: key, header: field.name, width: 'minmax(0, 120px)', hideOnPhone: true })),
         )}
         label="Tasks"
@@ -512,7 +487,7 @@ export function WorkItemList({
             else openNow(row.item.id)
           }
         }}
-        rowCount={rows.length}
+        rowKeys={rowKeys}
         rows={tableRows}
         spaceAfter={windowed.after}
         spaceBefore={windowed.before}

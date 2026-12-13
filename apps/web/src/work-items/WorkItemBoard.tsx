@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { queryKeys } from '../api/queryKeys'
+import { useBoardColumnPicker } from '../ui/BoardColumnPicker'
+import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { Button, ErrorState, Icon, IconButton, actorKind, Avatar, countLabel } from '../ui'
 import { ASSIGNEE_PAGE, listWorkItems, moveWorkItem, updateWorkItem } from './api'
 import { BoardCard } from './BoardCard'
@@ -18,7 +20,7 @@ import { priorityLabel } from './constants'
 import { useAssignableActors } from './hooks'
 import { useBoard, useInvalidateWorkItems, useMilestones } from './planningHooks'
 import { SelectionBar } from './SelectionBar'
-import { emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent, pickerTargets, selectAll, toggleOne, type Selection } from './selectionModel'
+import { editableCard, emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent, pickerTargets, selectableCard, selectAll, toggleOne, type Selection } from './selectionModel'
 import { pageHasFocus, useOpenAsYouGo, useTaskShortcuts } from './shortcutKeys'
 import { useDoneCount } from './useDoneWork'
 import { TaskGlyph } from './TaskGlyph'
@@ -27,6 +29,7 @@ import type { BoardColumn, WorkItem, WorkItemBoardResponse, WorkItemCard, WorkIt
 import { useBoardDrag, type DropTarget } from '../ui/useBoardDrag'
 import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 import './board.css'
+import { boardDropStep, boardNeighbor } from '../views/boardKeys'
 import { PICKER_KEYS } from '../views/viewKeys'
 import '../styles/work.css'
 
@@ -49,6 +52,7 @@ function splitDragId(dragId: string) {
  * selected for bulk changes, browsed with J and K, and added in place.
  */
 export function WorkItemBoard({
+  canCreate,
   disabled,
   notify,
   onClosePanel,
@@ -57,17 +61,20 @@ export function WorkItemBoard({
   onToggleDone,
   openTaskId,
   projectId,
+  showColumnPicker,
   state,
   workflow,
 }: {
+  canCreate: boolean
   disabled: boolean
   notify: (notice: Notice) => void
   onClosePanel: () => void
-  onManageLabels: () => void
+  onManageLabels?: () => void
   onOpenTask: (id: string) => void
   onToggleDone: () => void
   openTaskId: string | null
   projectId: string
+  showColumnPicker: boolean
   state: ListState
   workflow: WorkItemWorkflow
 }) {
@@ -88,6 +95,7 @@ export function WorkItemBoard({
   const scrollerRef = useRef<HTMLDivElement>(null)
   const ghostRef = useRef<HTMLDivElement>(null)
   const [focusedId, setFocusedId] = useState<string | null>(null)
+  const focusAfterDrop = useRef<string | null>(null)
   const [held, setHeld] = useState<{ dragId: string; target: DropTarget } | null>(null)
   const [announcement, setAnnouncement] = useState('')
   // A card's moves save in order, each with the version the last one left.
@@ -106,6 +114,8 @@ export function WorkItemBoard({
     setShownQuery(queryKey)
     setSelection(emptySelection)
     setComposing(null)
+    setHeld(null)
+    setFocusedId(null)
   }
 
   const columnsBy = board.data?.columnsBy ?? state.columnsBy
@@ -117,6 +127,13 @@ export function WorkItemBoard({
     [board.data, columnsBy, state.filters.includeDone, state.showDone, tucked, workflow],
   )
   const columns = useMemo(() => statusColumns?.visible ?? board.data?.columns ?? [], [board.data, statusColumns])
+  const phone = usePhoneWidth()
+  const choices = useMemo(() => columns.map(({ key, label, total }) => ({ key, label: label || 'None', count: total })), [columns])
+  const columnPicker = useBoardColumnPicker({
+    columns: phone && showColumnPicker ? choices : null,
+    scroller: scrollerRef,
+    inHeading: true,
+  })
   const otherDoneCount = useDoneCount(projectId, state.filters, workflow, tucked && state.columnsBy !== 'status')
   const doneCount = statusColumns ? statusColumns.doneTotal : otherDoneCount
   const milestones = useMilestones(projectId)
@@ -166,9 +183,9 @@ export function WorkItemBoard({
     [cellCards, columns, lanes],
   )
   // A task shown in two label columns is one selection.
-  const order = useMemo(() => [...new Set(readingOrder.map((entry) => entry.card.id))], [readingOrder])
   const cardsById = useMemo(() => new Map(readingOrder.map((entry) => [entry.card.id, entry.card])), [readingOrder])
-  const selection = useMemo(() => keepLoaded(selectionState, new Set(cardsById.keys())), [cardsById, selectionState])
+  const order = useMemo(() => disabled ? [] : [...cardsById.values()].filter(selectableCard).map((card) => card.id), [cardsById, disabled])
+  const selection = useMemo(() => keepLoaded(selectionState, new Set(order)), [order, selectionState])
   const selectedCards = useMemo(() => [...selection.ids].flatMap((id) => cardsById.get(id) ?? []), [cardsById, selection])
 
   const performMove = useCallback(
@@ -179,7 +196,7 @@ export function WorkItemBoard({
       const from = data.columns.find((column) => column.key === fromKey)
       const to = data.columns.find((column) => column.key === target.columnKey)
       const card = from?.items.find((item) => item.id === cardId)
-      if (!from || !to || !card) return
+      if (!from || !to || !card || !canMove || !editableCard(card)) return
       const lane = laneOf(card, state.lanes)
       const laneChanged = state.lanes !== 'none' && lane.key !== target.laneKey
       const sameColumn = from.key === to.key
@@ -274,15 +291,21 @@ export function WorkItemBoard({
           notify({ tone: 'danger', title: `${card.key} moved to ${to.label} but stayed in ${lane.label}`, description: editErrorMessage(laneError, 'The lane change') })
         })
         .catch((error) => {
+          const destination = dragIdFor(to.key, cardId)
+          if (document.activeElement?.getAttribute('data-drag-id') === destination || focusAfterDrop.current === destination) {
+            focusAfterDrop.current = dragId
+            setFocusedId(dragId)
+          }
           setAnnouncement(`${card.key} went back: the move didn’t save.`)
           notify({ tone: 'danger', title: `${card.key} went back to ${from.label}`, description: editErrorMessage(error, 'The move') })
         })
         .finally(() => void invalidate(projectId))
+      return dragIdFor(to.key, cardId)
     },
-    [boardKey, columnsBy, invalidate, laneDroppable, lanes, notify, projectId, queryClient, queueSave, state.lanes, workflow],
+    [boardKey, canMove, columnsBy, invalidate, laneDroppable, lanes, notify, projectId, queryClient, queueSave, state.lanes, workflow],
   )
 
-  const drag = useBoardDrag({ enabled: canMove, ghostRef, onDrop: performMove, scrollerRef })
+  const drag = useBoardDrag({ enabled: canMove && !held, ghostRef, onDrop: performMove, scrollerRef })
   const activeDrag = useMemo(
     () => (drag.drag ? { dragId: drag.drag.cardId, target: drag.drag.target, keyboard: false } : held ? { ...held, keyboard: true } : null),
     [drag.drag, held],
@@ -293,19 +316,28 @@ export function WorkItemBoard({
     return columns.find((column) => column.key === columnKey)?.items.find((item) => item.id === cardId) ?? null
   }, [activeDrag, columns])
 
+  // Skip unavailable destinations when carrying a card. A historical column
+  // can still receive the card it started with on the way back.
+  const source = activeDrag ? splitDragId(activeDrag.dragId).columnKey : null
+  const sourceLane = draggedCard ? laneOf(draggedCard, state.lanes).key : null
+  const allowed = columnsBy === 'status' && draggedCard ? allowedStatuses(workflow, draggedCard.status.id) : null
+  const acceptsColumn = (column: BoardColumn) =>
+    column.key === source || (column.droppable && (!allowed || allowed.some((status) => status.id === column.key)))
+  const acceptsLane = (key: string) => key === sourceLane || laneDroppable(key)
+  const targetColumn = activeDrag?.target && columns.find((column) => column.key === activeDrag.target?.columnKey)
+  const validTarget = targetColumn && activeDrag?.target && acceptsColumn(targetColumn) && acceptsLane(activeDrag.target.laneKey)
+  if (held && (!canMove || !draggedCard || !editableCard(draggedCard) || !validTarget)) {
+    setHeld(null)
+    setAnnouncement('The board changed. The move was canceled.')
+  }
+
   /** The cards of a cell as drawn, with the held card or a drop slot where it would land. */
   const entriesFor = (column: BoardColumn, laneKey: string): Entry[] => {
     const cards: Entry[] = cellCards(column, laneKey).map((card) => ({ card, dragId: dragIdFor(column.key, card.id) }))
-    if (!activeDrag) return cards
+    if (!activeDrag || !validTarget) return cards
     const without = cards.filter((entry) => !('card' in entry) || entry.dragId !== activeDrag.dragId)
     const target = activeDrag.target
-    const { columnKey: fromKey } = splitDragId(activeDrag.dragId)
-    const fromLane = draggedCard && state.lanes !== 'none' ? laneOf(draggedCard, state.lanes).key : laneKey
-    const blocked = (column.key !== fromKey && !column.droppable) || (laneKey !== fromLane && !laneDroppable(laneKey))
-    if (!target || target.columnKey !== column.key || target.laneKey !== laneKey || blocked) {
-      // Keep the held card visible in place while the pointer is outside every cell.
-      return activeDrag.keyboard || target ? without : cards
-    }
+    if (!target || target.columnKey !== column.key || target.laneKey !== laneKey) return without
     // Only a status board keeps the spot a card is dropped on; elsewhere the slot shows where it will land.
     const ordered = columnsBy !== 'status' && draggedCard
     const at = ordered
@@ -347,29 +379,31 @@ export function WorkItemBoard({
   // Keyboard: arrows between cards; Space picks a card up and drops it.
   const navigate = (dragId: string, key: string): DropTarget | null => {
     const { columnKey, cardId } = splitDragId(dragId)
-    const columnIndex = columns.findIndex((column) => column.key === columnKey)
-    const column = columns[columnIndex]
+    const column = columns.find((entry) => entry.key === columnKey)
     const card = column?.items.find((item) => item.id === cardId)
     if (!column || !card) return null
     const laneKey = state.lanes === 'none' ? 'all' : laneOf(card, state.lanes).key
     const cell = cellCards(column, laneKey)
     const index = cell.findIndex((item) => item.id === cardId)
     if (key === 'ArrowUp' || key === 'ArrowDown') return { columnKey, laneKey, index: index + (key === 'ArrowDown' ? 1 : -1) }
-    const step = key === 'ArrowRight' ? 1 : -1
-    for (let next = columnIndex + step; next >= 0 && next < columns.length; next += step) {
-      const nextCell = cellCards(columns[next], laneKey)
-      if (nextCell.length) return { columnKey: columns[next].key, laneKey, index: Math.min(index, nextCell.length - 1) }
-    }
-    return null
+    const next = boardNeighbor(columns, columnKey, key, (entry) => cellCards(entry, laneKey).length > 0)
+    return next ? { columnKey: next.key, laneKey, index: Math.min(index, cellCards(next, laneKey).length - 1) } : null
   }
 
-  useEffect(() => {
-    if (!held) return
-    const element = scrollerRef.current?.querySelector<HTMLElement>(`[data-drag-id="${CSS.escape(held.dragId)}"]`)
-    if (element && document.activeElement !== element) element.focus({ preventScroll: false })
-  })
+  // A crossing remounts the card. The optimistic update may land a render
+  // after the key press, so wait for the actual destination to appear.
+  useLayoutEffect(() => {
+    const id = held?.dragId ?? focusAfterDrop.current
+    if (!id) return
+    const element = scrollerRef.current?.querySelector<HTMLElement>(`[data-drag-id="${CSS.escape(id)}"]`)
+    if (!element) return
+    focusAfterDrop.current = null
+    if (document.activeElement !== element) element.focus({ preventScroll: true })
+    element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [held, readingOrder, focusedId])
 
   const focusCard = (dragId: string) => {
+    focusAfterDrop.current = null
     setFocusedId(dragId)
     window.requestAnimationFrame(() => scrollerRef.current?.querySelector<HTMLElement>(`[data-drag-id="${CSS.escape(dragId)}"]`)?.focus())
   }
@@ -385,26 +419,10 @@ export function WorkItemBoard({
 
   const moveHeld = (key: string) => {
     if (!held) return
-    const { target } = held
-    const columnIndex = columns.findIndex((column) => column.key === target.columnKey)
-    const column = columns[columnIndex]
-    if (!column) return
-    const size = cellCards(column, target.laneKey).filter((item) => dragIdFor(column.key, item.id) !== held.dragId).length
-    let next = target
-    if (key === 'ArrowUp' || key === 'ArrowDown') {
-      const index = target.index + (key === 'ArrowDown' ? 1 : -1)
-      const laneIndex = lanes.findIndex((lane) => lane.key === target.laneKey)
-      if (index < 0 && laneIndex > 0) {
-        const lane = lanes[laneIndex - 1]
-        next = { ...target, laneKey: lane.key, index: cellCards(column, lane.key).length }
-      } else if (index > size && laneIndex < lanes.length - 1) {
-        next = { ...target, laneKey: lanes[laneIndex + 1].key, index: 0 }
-      } else next = { ...target, index: Math.max(0, Math.min(size, index)) }
-    } else {
-      const other = columns[columnIndex + (key === 'ArrowRight' ? 1 : -1)]
-      if (!other) return
-      next = { columnKey: other.key, laneKey: target.laneKey, index: Math.min(target.index, cellCards(other, target.laneKey).length) }
-    }
+    const next = boardDropStep(held.target, key, columns, lanes, acceptsColumn, acceptsLane, (column, laneKey) =>
+      cellCards(column, laneKey).filter((item) => dragIdFor(column.key, item.id) !== held.dragId).length,
+    )
+    if (!next) return
     const label = columns.find((entry) => entry.key === next.columnKey)?.label ?? ''
     const laneLabel = lanes.find((lane) => lane.key === next.laneKey)?.label
     setHeld({ ...held, target: next })
@@ -414,7 +432,7 @@ export function WorkItemBoard({
   const onCardKeyDown = (event: KeyboardEvent<HTMLElement>, card: WorkItemCard, dragId: string) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const arrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']
-    if (held) return
+    if (held || drag.drag || event.isDefaultPrevented() || event.nativeEvent.isComposing) return
     if (arrows.includes(event.key)) {
       event.preventDefault()
       const target = navigate(dragId, event.key)
@@ -435,8 +453,10 @@ export function WorkItemBoard({
       if (column && next) browseTo(dragIdFor(column.key, next.id))
       return
     }
-    if (event.key === ' ' && canMove && card.capabilities.edit && !card.archivedAt) {
+    if (event.key === ' ' && canMove && editableCard(card)) {
       event.preventDefault()
+      if (event.repeat) return
+      following.cancel()
       // React commits the pick-up while this event is still bubbling, so the
       // window listener for a held card would see this same Space and drop it.
       event.stopPropagation()
@@ -462,27 +482,41 @@ export function WorkItemBoard({
   useEffect(() => {
     if (!held) return undefined
     const current = held
+    const cancel = () => {
+      setHeld(null)
+      setAnnouncement(`${draggedCard?.key ?? 'The card'} put back.`)
+    }
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      const { cardId } = splitDragId(current.dragId)
-      const card = columns.flatMap((column) => column.items).find((item) => item.id === cardId)
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return
+      if (event.key === 'Tab' || !scrollerRef.current?.contains(document.activeElement)) {
+        cancel()
+        return
+      }
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
         event.preventDefault()
         moveHeld(event.key)
       } else if (event.key === ' ' || event.key === 'Enter') {
         event.preventDefault()
-        performMove(current.dragId, current.target)
+        if (event.repeat) return
+        const moved = performMove(current.dragId, current.target)
+        focusAfterDrop.current = moved ?? current.dragId
+        setFocusedId(focusAfterDrop.current)
         setHeld(null)
-        focusCard(dragIdFor(current.target.columnKey, cardId))
+        if (!moved) setAnnouncement(`${draggedCard?.key ?? 'The card'} put back.`)
       } else if (event.key === 'Escape') {
         event.preventDefault()
-        setHeld(null)
-        setAnnouncement(`${card?.key ?? 'The card'} put back.`)
-        focusCard(current.dragId)
+        focusAfterDrop.current = current.dragId
+        cancel()
       }
     }
+    window.addEventListener('pointerdown', cancel, true)
+    window.addEventListener('blur', cancel)
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', cancel, true)
+      window.removeEventListener('blur', cancel)
+      window.removeEventListener('keydown', onKey)
+    }
   })
 
   /** Opens a picker for the card, or for the selection it's part of. False when there's nothing it could change. */
@@ -501,11 +535,14 @@ export function WorkItemBoard({
   const onSelect = (card: WorkItemCard, range: boolean) => setSelection(pick(selection, card.id, order, { shift: range, toggle: !range }))
 
   // The card J, K, X and the picker letters act on: the focused one, or the last one focused.
-  const current = focusedId ? (readingOrder.find((entry) => entry.dragId === focusedId) ?? null) : null
+  const focusedCardId = focusedId ? splitDragId(focusedId).cardId : null
+  const current = focusedId
+    ? readingOrder.find((entry) => entry.dragId === focusedId) ?? readingOrder.find((entry) => entry.card.id === focusedCardId)
+    : null
 
-  useTaskShortcuts(!picker && !held, (event) => {
+  useTaskShortcuts(!picker && !held && !drag.drag, (event) => {
     const key = event.key.toLowerCase()
-    if (canMove && (event.metaKey || event.ctrlKey) && key === 'a' && scrollerRef.current?.contains(document.activeElement)) {
+    if (order.length && (event.metaKey || event.ctrlKey) && key === 'a' && scrollerRef.current?.contains(document.activeElement)) {
       setSelection(selectAll(order))
       if (order.length > MAX_BULK) notify({ tone: 'info', title: `Selected the first ${countLabel(MAX_BULK, 'task')}`, description: `Bulk changes take up to ${MAX_BULK} at a time.` })
       return true
@@ -529,7 +566,7 @@ export function WorkItemBoard({
       browseTo(next.dragId)
       return true
     }
-    if (key === 'x' && current && canMove) {
+    if (key === 'x' && current && canMove && selectableCard(current.card)) {
       setSelection(toggleOne(selection, current.card.id))
       return true
     }
@@ -561,7 +598,7 @@ export function WorkItemBoard({
     )
   }
 
-  const canAdd = (column: BoardColumn) => canMove && column.droppable
+  const canAdd = (column: BoardColumn) => canCreate && column.droppable
 
   const closeComposer = (columnKey: string, refocus: boolean) => {
     setComposing(null)
@@ -598,8 +635,7 @@ export function WorkItemBoard({
   if (board.isPending) return <BoardSkeleton />
   if (board.isError && !board.data) return <ErrorState error={board.error} onRetry={() => void board.refetch()} title="The board didn’t load" />
 
-  const firstCard = columns.flatMap((column) => column.items.map((card) => dragIdFor(column.key, card.id)))[0] ?? null
-  const tabStop = focusedId ?? firstCard
+  const tabStop = held?.dragId ?? current?.dragId ?? readingOrder[0]?.dragId
   const columnCount = Math.max(1, columns.length)
   const doneToggle =
     tucked && (doneCount > 0 || state.showDone) ? (
@@ -629,11 +665,11 @@ export function WorkItemBoard({
         <div className="aw-tboard__body">
         <div className={state.lanes === 'none' ? 'aw-tboard__grid aw-tboard__grid--fill' : 'aw-tboard__grid'}>
           {columns.map((column) => (
-            <header className="aw-tboard__head" key={column.key}>
+            <header className="aw-tboard__head" data-board-column={column.key} key={column.key}>
               <div className="aw-tboard__headrow">
                 <ColumnMark assigneeKinds={assigneeKinds} column={column} columnsBy={columnsBy} />
-                <h2 className="aw-tboard__title">{column.label || 'None'}</h2>
-                <span className="aw-tboard__count">{column.total}</span>
+                <h2 className={columnPicker?.key === column.key ? 'visually-hidden' : 'aw-tboard__title'}>{column.label || 'None'}</h2>
+                {columnPicker?.key === column.key ? columnPicker.field : <span className="aw-tboard__count">{column.total}</span>}
                 {canAdd(column) ? (
                   <IconButton
                     aria-expanded={composing === column.key}
@@ -646,7 +682,7 @@ export function WorkItemBoard({
                   />
                 ) : null}
               </div>
-              {composing === column.key ? (
+              {canAdd(column) && composing === column.key ? (
                 <ColumnComposer
                   column={column}
                   columnsBy={columnsBy}
@@ -663,7 +699,7 @@ export function WorkItemBoard({
             <LaneRows key={lane.key} label={state.lanes === 'none' ? null : lane.label || 'None'}>
               {columns.map((column) => {
                 const entries = entriesFor(column, lane.key)
-                const isTarget = activeDrag?.target?.columnKey === column.key && activeDrag.target.laneKey === lane.key
+                const isTarget = validTarget && activeDrag?.target?.columnKey === column.key && activeDrag.target.laneKey === lane.key
                 return (
                   <section
                     aria-label={`${column.label || 'None'}${state.lanes === 'none' ? '' : `, ${lane.label || 'None'}`}`}
@@ -681,7 +717,7 @@ export function WorkItemBoard({
                           <BoardCard
                             card={entry.card}
                             dragId={entry.dragId}
-                            draggable={canMove && entry.card.capabilities.edit && !entry.card.archivedAt}
+                            draggable={canMove && editableCard(entry.card)}
                             fields={fields}
                             focused={entry.dragId === tabStop}
                             held={held?.dragId === entry.dragId}
@@ -695,7 +731,7 @@ export function WorkItemBoard({
                             }}
                             onPick={(card, field, anchor) => openPicker(field, anchor, card)}
                             onPointerDown={drag.onPointerDown}
-                            onSelect={canMove ? onSelect : undefined}
+                            onSelect={canMove && selectableCard(entry.card) ? onSelect : undefined}
                             open={entry.card.id === openTaskId}
                             selected={selection.ids.has(entry.card.id)}
                             showStatus={columnsBy !== 'status'}

@@ -98,12 +98,12 @@ export function TaskStart({
       ) : (
         <p className="aw-taskstart__state is-ready">
           <Icon name="circle-check" size={16} />
-          Ready to start
+          No blockers
         </p>
       )}
       {missing.length ? (
         <div className="aw-taskstart__missing">
-          <p className="aw-taskstart__hint">Before an agent can pick it up:</p>
+          <p className="aw-taskstart__hint">Before an agent can start</p>
           <ul className="aw-taskstart__fixes">
             {missing.map((check) => (
               <li key={check.id}>

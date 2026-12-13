@@ -24,11 +24,11 @@ export function saveLabel(state: SaveState) {
     case 'unsaved':
       return 'Unsaved changes'
     case 'offline':
-      return 'Offline: changes will save when you reconnect'
+      return 'Offline. Saves on reconnect.'
     case 'error':
-      return 'Changes aren’t saving. Retrying…'
+      return 'Save failed. Retrying…'
     case 'failed':
-      return 'Changes aren’t saving'
+      return 'Save failed'
   }
 }
 

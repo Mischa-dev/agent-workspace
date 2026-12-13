@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 
@@ -6,7 +6,7 @@ import { queryKeys } from '../api/queryKeys'
 import { useProjectConversationSidebar } from '../conversations/hooks'
 import { humanize } from '../projects/format'
 import { listRepositories } from '../repositories/api'
-import { Banner, Button, ConfirmDialog, Icon, IconButton, Row, RowList, SelectField, describeError } from '../ui'
+import { Banner, Button, ConfirmDialog, Icon, IconButton, Row, RowList, SelectField, describeError, describeLoadError } from '../ui'
 import {
   useMergeWorkItemPullRequest,
   useSetWorkItemPrimaryRepository,
@@ -112,11 +112,12 @@ export function TaskLinks({
   onAdding: (adding: boolean) => void
   threads?: boolean
 }) {
-  const conversations = useProjectConversationSidebar(item.projectId)
+  const open = adding && !disabled
+  const conversations = useProjectConversationSidebar(open && threads ? item.projectId : '')
   const repositories = useQuery({
     queryKey: queryKeys.repositoryPicker(item.projectId),
     queryFn: () => listRepositories(item.projectId),
-    enabled: Boolean(item.projectId) && adding && !disabled && code,
+    enabled: Boolean(item.projectId) && open && code,
   })
   const threadMutation = useSetWorkItemThreadLink()
   const repositoryMutation = useSetWorkItemRepositoryLink()
@@ -141,7 +142,25 @@ export function TaskLinks({
   const busy = threadMutation.isPending || repositoryMutation.isPending || primaryMutation.isPending || pullRequestMutation.isPending
   const failure = threadMutation.error ?? repositoryMutation.error ?? primaryMutation.error ?? pullRequestMutation.error
   const ids = { projectId: item.projectId, workItemId: item.id }
-  const open = adding && !disabled
+  const showThreads = threads && availableThreads.length > 0
+  const showRepositories = code && availableRepositories.length > 0
+  const loading = (threads && conversations.isPending) || (code && repositories.isPending)
+  const empty = (!threads || conversations.isSuccess) && (!code || repositories.isSuccess) && !showThreads && !showRepositories
+  const done = useRef<HTMLButtonElement>(null)
+  const choices = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    // When the trigger or the last choice disappears, keep a way out in reach.
+    if (!open || document.activeElement !== document.body) return
+    const first = choices.current?.querySelector<HTMLElement>('select, button') ?? done.current
+    first?.focus()
+  }, [open, loading, showThreads, showRepositories])
+  const closeWithEscape = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    onAdding(false)
+  }
+
   const linkedThreads = threads ? item.linkedThreads : []
   const linkedRepositories = code ? item.linkedRepositories : []
   const linkedPullRequests = code ? item.linkedPullRequests : []
@@ -151,11 +170,12 @@ export function TaskLinks({
     <TaskSection
       actions={
         disabled ? null : open ? (
-          <Button onClick={() => onAdding(false)} size="sm" variant="ghost">
+          <Button onClick={() => onAdding(false)} onKeyDown={closeWithEscape} ref={done} size="sm" variant="ghost">
             Done
           </Button>
         ) : (
           <IconButton
+            data-task-add="link"
             icon="plus"
             label={threads && code ? 'Link a thread or repository' : threads ? 'Link a thread' : 'Link a repository'}
             onClick={() => onAdding(true)}
@@ -167,6 +187,87 @@ export function TaskLinks({
       title="Links"
     >
       <div className="aw-links">
+        {open ? (
+          <div className="aw-links__add" onKeyDown={closeWithEscape} ref={choices}>
+            {loading ? <p className="aw-links__title" role="status">Loading links…</p> : null}
+            {threads && conversations.isError ? (
+              <Banner onRetry={() => void conversations.refetch()} title="Threads didn’t load." tone="warning">
+                {describeLoadError(conversations.error)}
+              </Banner>
+            ) : null}
+            {code && repositories.isError ? (
+              <Banner onRetry={() => void repositories.refetch()} title="Repositories didn’t load." tone="warning">
+                {describeLoadError(repositories.error)}
+              </Banner>
+            ) : null}
+            {empty ? (
+              <p className="aw-links__title" role="status">
+                {threads && code ? 'No threads or repositories to link.' : threads ? 'No threads to link.' : 'No repositories to link.'}
+              </p>
+            ) : null}
+            {showThreads ? (
+              <form
+                className="aw-inline-add"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (!threadId) return
+                  threadMutation.mutate({ ...ids, threadId, linked: true, idempotencyKey: crypto.randomUUID() }, { onSuccess: () => setThreadId('') })
+                }}
+              >
+                <SelectField
+                  aria-label="Thread to link"
+                  id={`thread-link-${item.id}`}
+                  onChange={(event) => setThreadId(event.target.value)}
+                  value={threadId}
+                >
+                  <option value="">Link a thread…</option>
+                  {availableThreads.map((thread) => (
+                    <option key={thread.id} value={thread.id}>
+                      #{thread.channelName} / {thread.name}
+                    </option>
+                  ))}
+                </SelectField>
+                <Button disabled={!threadId || busy} size="sm" type="submit">
+                  Link
+                </Button>
+              </form>
+            ) : null}
+            {showRepositories ? (
+              <form
+                className="aw-inline-add"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (!repositoryId) return
+                  repositoryMutation.mutate(
+                    { ...ids, repositoryId, expectedVersion: item.version, role: repositoryRole, idempotencyKey: crypto.randomUUID() },
+                    { onSuccess: () => setRepositoryId('') },
+                  )
+                }}
+              >
+                <SelectField
+                  aria-label="Repository to link"
+                  id={`repository-link-${item.id}`}
+                  onChange={(event) => setRepositoryId(event.target.value)}
+                  value={repositoryId}
+                >
+                  <option value="">Link a repository…</option>
+                  {availableRepositories.map((repository) => (
+                    <option key={repository.id} value={repository.id}>
+                      {repository.owner}/{repository.name}
+                    </option>
+                  ))}
+                </SelectField>
+                <SelectField aria-label="Repository role" onChange={(event) => setRepositoryRole(event.target.value as 'primary' | 'related')} value={repositoryRole}>
+                  <option value="related">Related</option>
+                  <option value="primary">Primary</option>
+                </SelectField>
+                <Button disabled={!repositoryId || busy} size="sm" type="submit">
+                  Link
+                </Button>
+              </form>
+            ) : null}
+          </div>
+        ) : null}
         {linkedThreads.length ? (
           <RowList label="Linked threads">
             {linkedThreads.map((thread) => (
@@ -354,68 +455,6 @@ export function TaskLinks({
             ? `It merges ${merging.headRef || 'its branch'} into ${merging.baseRef || 'its base'} on GitHub at the commit shown here. Linked tasks move once GitHub confirms it.`
             : null}
         </ConfirmDialog>
-
-        {open ? (
-          <div className="aw-links__add">
-            {threads ? (
-              <form
-                className="aw-inline-add"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  if (!threadId) return
-                  threadMutation.mutate({ ...ids, threadId, linked: true, idempotencyKey: crypto.randomUUID() }, { onSuccess: () => setThreadId('') })
-                }}
-              >
-                <SelectField aria-label="Thread to link" autoFocus id={`thread-link-${item.id}`} onChange={(event) => setThreadId(event.target.value)} value={threadId}>
-                  <option value="">Link a thread…</option>
-                  {availableThreads.map((thread) => (
-                    <option key={thread.id} value={thread.id}>
-                      #{thread.channelName} / {thread.name}
-                    </option>
-                  ))}
-                </SelectField>
-                <Button disabled={!threadId || busy} size="sm" type="submit">
-                  Link
-                </Button>
-              </form>
-            ) : null}
-            {code ? (
-              <form
-                className="aw-inline-add"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  if (!repositoryId) return
-                  repositoryMutation.mutate(
-                    { ...ids, repositoryId, expectedVersion: item.version, role: repositoryRole, idempotencyKey: crypto.randomUUID() },
-                    { onSuccess: () => setRepositoryId('') },
-                  )
-                }}
-              >
-                <SelectField
-                  aria-label="Repository to link"
-                  autoFocus={!threads}
-                  id={`repository-link-${item.id}`}
-                  onChange={(event) => setRepositoryId(event.target.value)}
-                  value={repositoryId}
-                >
-                  <option value="">{repositories.isPending ? 'Loading repositories…' : 'Link a repository…'}</option>
-                  {availableRepositories.map((repository) => (
-                    <option key={repository.id} value={repository.id}>
-                      {repository.owner}/{repository.name}
-                    </option>
-                  ))}
-                </SelectField>
-                <SelectField aria-label="Repository role" onChange={(event) => setRepositoryRole(event.target.value as 'primary' | 'related')} value={repositoryRole}>
-                  <option value="related">Related</option>
-                  <option value="primary">Primary</option>
-                </SelectField>
-                <Button disabled={!repositoryId || busy} size="sm" type="submit">
-                  Link
-                </Button>
-              </form>
-            ) : null}
-          </div>
-        ) : null}
       </div>
       {failure ? (
         describeError(failure).stale ? (

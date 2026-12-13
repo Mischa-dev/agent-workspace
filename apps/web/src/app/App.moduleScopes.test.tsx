@@ -175,6 +175,25 @@ describe('entry points follow the modules where they lead', () => {
     expect(window.location.pathname).toBe(`/w/mischa/s/${projectAId}/tasks/item-7`)
   })
 
+  it('names the recipient list for people alone when Agents is off', async () => {
+    withScopes({
+      home: ['agents'],
+      extra: (path) => path.startsWith('/api/v1/direct?') ? jsonResponse({
+        projectId: 'direct',
+        organizationId: organization.id,
+        conversations: [],
+        people: [{ id: 'reader', kind: 'human', displayName: 'Reader', handle: 'reader' }],
+        capabilities: { startConversation: true, manageAgents: false },
+      }) : undefined,
+    })
+    window.history.replaceState({}, '', '/w/-/messages')
+    render(<App />)
+    fireEvent.focus(await screen.findByRole('combobox', { name: 'To' }))
+    const people = await screen.findByRole('listbox')
+    expect(people).toHaveAccessibleName('People')
+    expect(within(people).getByRole('option')).toHaveTextContent('Reader')
+  })
+
   it('the command menu follows each entry’s own project, Home for the rest', async () => {
     const gamma = { ...projectB, id: '019fb600-0000-7000-8000-0000000000e1', key: 'GAMMA', name: 'Gamma Project' }
     const delta = { ...projectB, id: '019fb600-0000-7000-8000-0000000000e2', key: 'DELTA', name: 'Delta Project' }

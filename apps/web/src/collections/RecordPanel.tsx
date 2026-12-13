@@ -154,6 +154,7 @@ export function RecordPanel({
       {experience.shows('thing.proposals') ? <ProposedChanges
         canDecide={editable}
         enabled={editable || suggesting}
+        key={current.id}
         kind="record"
         onDecided={() => void record.refetch()}
         thingId={current.id}

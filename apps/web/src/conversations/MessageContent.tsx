@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
-import { thingLink } from '../modules/references/thingLinks'
+import { useReferenceShown } from '../modules/references/referenceModules'
+import { thingLink, type ThingAddress } from '../modules/references/thingLinks'
 import { Markdown } from '../ui/markdown/Markdown'
 import { parseMessageContent } from './messageContentModel'
 import type { ConversationActor, ConversationWorkItemChip } from './types'
@@ -12,6 +13,7 @@ type MessageContentProps = {
   actors: ConversationActor[]
   content: unknown
   fallbackPlainText: string
+  previews?: readonly ThingAddress[]
   workItems?: ConversationWorkItemChip[]
   /** Mentions of this actor are marked as mentions of you. */
   viewerId?: string
@@ -62,7 +64,8 @@ const PLACEHOLDER = /\uE000(\d+)\uE001/g
  * Message text as Markdown (lists, quotes, code, links; never HTML), with
  * people, agents and tasks as chips where they were picked.
  */
-export function MessageContent({ actors, content, fallbackPlainText, workItems = [], viewerId }: MessageContentProps) {
+export function MessageContent({ actors, content, fallbackPlainText, previews, workItems = [], viewerId }: MessageContentProps) {
+  const taskLinks = useReferenceShown('task')
   const parsed = parseMessageContent(content)
   // Text nodes can't hold the private-use placeholders themselves: the
   // server refuses control characters but not these, so drop any typed in.
@@ -90,11 +93,13 @@ export function MessageContent({ actors, content, fallbackPlainText, workItems =
           </span>
         )
       }
+      if (!taskLinks) return <span key={`chip-${index}`}>{item.key}{item.title ? ` · ${item.title}` : ''}</span>
       return (
         <Link
           aria-label={item.title ? `${item.key}: ${item.title}` : item.key}
           className="aw-workref"
           data-archived={Boolean(item.archivedAt)}
+          data-linked-kind="task"
           key={`chip-${index}`}
           title={item.title ?? item.key}
           to={item.href}
@@ -159,5 +164,6 @@ export function MessageContent({ actors, content, fallbackPlainText, workItems =
 
   const codeText = (value: string) => value.replace(PLACEHOLDER, (_, index: string) => chipText(Number(index)))
 
-  return <Markdown className="aw-content" codeText={codeText} renderLink={thingLink} renderText={renderText} source={source} />
+  const renderLink = (href: string, children: ReactNode, bare: boolean) => thingLink(href, children, bare, previews)
+  return <Markdown className="aw-content" codeText={codeText} renderLink={renderLink} renderText={renderText} source={source} />
 }

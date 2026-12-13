@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render as plainRender, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as plainRender, screen, waitFor } from '@testing-library/react'
 import type { ReactElement, ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -45,6 +45,42 @@ function type(value: string) {
 }
 
 describe('StructuredComposer', () => {
+  it('returns to a comment box once it is enabled and respects a later focus change', async () => {
+    let finish = () => {}
+    const submit = () => new Promise<void>((resolve) => { finish = resolve })
+    const editor = (disabled: boolean) => (
+      <>
+        <StructuredComposer disabled={disabled} onSubmit={submit} searchActors={vi.fn()} />
+        <button type="button">Back</button>
+      </>
+    )
+    const { rerender } = render(editor(false))
+    const box = type('A reviewed comment')
+    box.focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    rerender(editor(true))
+    box.blur()
+    await act(async () => finish())
+    rerender(editor(false))
+    expect(box).toHaveFocus()
+
+    type('Another comment')
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    const back = screen.getByRole('button', { name: 'Back' })
+    back.focus()
+    await act(async () => finish())
+    expect(back).toHaveFocus()
+  })
+
+  it('leaves the final Enter of an input method to the editor', () => {
+    const submit = vi.fn()
+    render(<StructuredComposer onSubmit={submit} searchActors={vi.fn()} />)
+    const box = type('確認')
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true })
+    expect(submit).not.toHaveBeenCalled()
+    expect(box).toHaveValue('確認')
+  })
+
   it('sends a message that is only a file once its upload finishes', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     let finish: (value: unknown) => void = () => undefined
@@ -153,7 +189,7 @@ describe('StructuredComposer', () => {
     // until the connection is back; otherwise the queue can empty before the
     // test sees it.
     let online = false
-    const onSubmit = vi.fn<(submission: { idempotencyKey: string }) => Promise<void>>(async () => {
+    const onSubmit = vi.fn<(submission: { idempotencyKey: string }, source?: 'queue') => Promise<void>>(async () => {
       if (!online) throw new TypeError('Failed to fetch')
     })
     const first = render(<StructuredComposer draftKey="channel-1" onSubmit={onSubmit} searchActors={vi.fn()} />)
@@ -164,6 +200,9 @@ describe('StructuredComposer', () => {
     expect(screen.getByLabelText('Message')).toHaveValue('Half written')
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
     expect(await screen.findByText('Half written', { selector: '.aw-composer__queued-text' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Not sent yet. Retrying automatically.')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Try now' })).toBeEnabled())
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Half written' }), 'queue')
     expect(screen.getByLabelText('Message')).toHaveValue('')
 
     online = true

@@ -25,7 +25,8 @@ describe('TablePiece', () => {
     const grid = screen.getByRole('grid', { name: 'Things' })
     expect(grid).toHaveAttribute('aria-rowcount', '10001')
     expect(grid.querySelectorAll('[role="row"]').length).toBeLessThan(60)
-    expect(screen.getByRole('row', { name: 'Thing 0' })).toBeInTheDocument()
+    expect(grid.querySelector('.aw-table__row--head')).toHaveAttribute('aria-rowindex', '1')
+    expect(screen.getByRole('row', { name: 'Thing 0' })).toHaveAttribute('aria-rowindex', '2')
     expect(screen.queryByRole('row', { name: 'Thing 9999' })).toBeNull()
   })
 
@@ -83,6 +84,8 @@ describe('TablePiece', () => {
     const header = screen.getByRole('row', { name: 'Ana, 3 rows, expanded' })
     fireEvent.keyDown(header, { key: 'Enter' })
     expect(onToggleGroup).toHaveBeenCalledWith('ana')
+    fireEvent.keyDown(header, { key: 'End' })
+    expect(screen.getByRole('row', { name: 'Brief' })).toHaveAttribute('tabindex', '0')
     expect(onLoadMore).toHaveBeenCalledOnce()
     expect(screen.getByText('Add a thing')).toBeVisible()
   })

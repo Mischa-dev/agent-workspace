@@ -16,7 +16,8 @@ import {
   plainPreview,
   showToast,
 } from '../ui'
-import { RequestCard } from '../pieces/RequestCard'
+import { RequestAsker } from '../pieces/RequestCard'
+import { RequestReview } from '../pieces/RequestReview'
 import { BatchLaunch } from './BatchLaunch'
 import { isExternalHref, snoozeMenu, type InboxNotification, type InboxView, type SnoozeTarget } from './api'
 import { KIND_ICON } from './kinds'
@@ -93,18 +94,19 @@ export function NotificationDetail({
   const external = isExternalHref(item.href)
   const preview = plainPreview(item.preview)
   const runPage = item.subject.kind === 'agent_run' ? here(`/runs/${encodeURIComponent(item.subject.id)}`) : null
+  const requestTitle = item.request?.title === item.title
   return (
-    <article aria-labelledby="inbox-detail-title" className="aw-inbox__card">
-      <Button className="aw-inbox__back" icon="arrow-left" onClick={onBack} variant="ghost">
-        Inbox
-      </Button>
+    <article aria-label={requestTitle ? item.title : undefined} aria-labelledby={requestTitle ? undefined : 'inbox-detail-title'} className="aw-inbox__card">
+      <div className="aw-inbox__return">
+        <Button className="aw-inbox__back" icon="arrow-left" onClick={onBack} variant="ghost">
+          Inbox
+        </Button>
+      </div>
       <p className="aw-inbox__card-meta">
         <StatusChip icon={KIND_ICON[item.kind] ?? 'info'}>{item.projectName}</StatusChip>
-        <span>{item.subject.title}</span>
+        {item.subject.title === item.title || item.subject.title === item.request?.title ? null : <span>{item.subject.title}</span>}
       </p>
-      <h2 className="aw-inbox__card-title" id="inbox-detail-title">
-        {item.title}
-      </h2>
+      {!requestTitle ? <h2 className="aw-inbox__card-title" id="inbox-detail-title">{item.title}</h2> : null}
       <p className="aw-inbox__card-when">
         <time dateTime={item.at} title={formatFullDate(item.at)}>
           {formatDateTime(item.at)}
@@ -117,8 +119,17 @@ export function NotificationDetail({
         ) : null}
       </p>
       {item.request ? (
-        <RequestCard key={item.request.id} onAnswered={onAnswered} request={item.request} variant="inline" />
-      ) : preview ? (
+        <RequestReview
+          heading={item.actor && item.kind === 'request_raised' ? (
+            <RequestAsker actor={{ ...item.actor, seed: item.actor.id }} kind={item.request.kind} />
+          ) : null}
+          key={item.request.id}
+          onAnswered={onAnswered}
+          summary={item.request}
+          titleAs={requestTitle ? 'h2' : 'h3'}
+          variant="inline"
+        />
+      ) : preview && preview !== item.title ? (
         <blockquote className="aw-inbox__quote">{preview}</blockquote>
       ) : null}
       {item.replyConversationId && !item.request && view !== 'archived' ? (

@@ -41,6 +41,22 @@ describe('pieces the app draws', () => {
     expect(await run(container)).toEqual([])
   })
 
+  it('shows a supplied task key once even when the card also requests it as a field', () => {
+    const decl = DECLARED_THINGS.find((entry) => entry.decl.kind === 'task')!.decl
+    const { container } = render(
+      <MemoryRouter>
+        <PieceView
+          decl={decl}
+          label="Review"
+          piece={{ type: 'card', thing: 'task', fields: ['key', 'status'] }}
+          things={[{ id: 't1', kind: 'task', module: 'tasks', title: 'Check totals', key: 'FIN-1', href: '/FIN-1', status: 'Ready' }]}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: 'FIN-1 Check totals' })).toBeVisible()
+    expect(container.textContent?.match(/FIN-1/g)).toHaveLength(1)
+  })
+
   it('a table says what each cell is, for its narrow form', () => {
     render(
       <MemoryRouter>
@@ -69,7 +85,7 @@ describe('pieces the app draws', () => {
               owner: { id: 'a', name: 'Ana' },
               fields: { tags: ['Guide', 'Not updated in months'], updatedAt: new Date().toISOString(), excerpt: 'How we work here.' },
             },
-            { id: 'p2', kind: 'page', module: 'pages', title: 'Notes', href: '/projects/x/pages/p2', fields: { tags: [], updatedAt: null, excerpt: '' } },
+            { id: 'p2', kind: 'page', module: 'pages', title: 'Notes', href: '/projects/x/pages/p2', owner: { id: 'b', name: 'Lee' }, fields: { tags: [], updatedAt: null, excerpt: '' } },
           ]}
         />
       </MemoryRouter>,
@@ -84,6 +100,7 @@ describe('pieces the app draws', () => {
     // No tags and no summary leave nothing behind.
     expect(second.querySelector('.aw-piece__chips')).toBeNull()
     expect(second.querySelector('.aw-piece__summary')).toBeNull()
+    expect(second.querySelector('dd')?.textContent).toBe('Lee')
     expect(await run(container)).toEqual([])
   })
 

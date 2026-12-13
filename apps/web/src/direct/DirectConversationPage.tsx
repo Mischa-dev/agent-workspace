@@ -1,7 +1,7 @@
 import { here } from '../app/href'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
@@ -9,6 +9,7 @@ import { toastError } from '../app/mutations'
 import { useAuthenticatedSession } from '../auth/session'
 import { continueConversation, getConversationTimeline, retryReplyRequest, stopAllReplies, stopReplyRequest } from '../conversations/api'
 import { ConversationHeader } from '../conversations/ConversationHeader'
+import { useConversationPanel } from '../conversations/useConversationPanel'
 import { useConversationTimeline } from '../conversations/useConversationTimeline'
 import { useMessageActions } from '../conversations/MessageActions'
 import { useReplyTarget } from '../conversations/replyTarget'
@@ -88,7 +89,7 @@ export function DirectConversationPage() {
   } | null>(null)
   const [leaving, setLeaving] = useState<string | null>(null)
   const [continuing, setContinuing] = useState(false)
-  const [searchParams, setSearchParams] = useSearchParams()
+  const { contextHistory, searchParams, showPanel } = useConversationPanel()
   const openThreadId = searchParams.get('thread')
   const threads = useThreads(projectId, conversationId)
   const refreshThreads = useRefreshThreads()
@@ -134,12 +135,7 @@ export function DirectConversationPage() {
     }
     return byMessage
   }, [threads.data])
-  const openThread = (threadId: string | null) => {
-    const next = new URLSearchParams(searchParams)
-    if (threadId) next.set('thread', threadId)
-    else next.delete('thread')
-    setSearchParams(next)
-  }
+  const openThread = (threadId: string | null) => showPanel('thread', threadId)
   // The exchange that stopped: a working note left after it isn't part of it.
   const lastEntry = entries.filter((entry) => !entry.message?.note).at(-1)
   const waitingForContinue = page?.agentTurnsRemaining === 0 && actorKind(lastEntry?.message?.author.kind ?? '') === 'agent'
@@ -268,6 +264,7 @@ export function DirectConversationPage() {
           />
         ) : undefined,
     contextKey: openThreadId ?? panel ?? undefined,
+    contextHistory,
     direct: true,
     mainClassName: 'aw-main--conversation',
     nested: true,
@@ -356,24 +353,12 @@ export function DirectConversationPage() {
   )
 
   const intro = isGroup ? (
-    <ConversationIntro icon="users" title={title}>
-      A group with {listNames(othersNames.length ? ['you', ...othersNames] : ['you'])}. Agents answer when they’re asked or mentioned, and can pass when
-      they have nothing to add.
+    <ConversationIntro>
+      Only group members can read this conversation.
+      {memberPeople.some((member) => member.kind === 'agent') ? ' Agents can reply when asked or mentioned.' : null}
     </ConversationIntro>
   ) : other && otherKind !== 'agent' ? (
-    // An agent's DM needs no introduction: the header already names it, and
-    // the line under each message says when it picks a reply up.
-    <ConversationIntro
-      mark={<Avatar kind={otherKind} name={other.displayName} seed={other.id} size={64} />}
-      title={
-        <>
-          {other.displayName}
-          <ActorTag kind={otherKind} />
-        </>
-      }
-    >
-      {`This is the beginning of your conversation with ${other.displayName}. Only the two of you can see it.`}
-    </ConversationIntro>
+    <ConversationIntro>Only the two of you can see this conversation.</ConversationIntro>
   ) : null
 
   const dialog = threadDialog?.conversationId === conversationId ? threadDialog : null
@@ -391,8 +376,10 @@ export function DirectConversationPage() {
         label={`Messages with ${title}`}
         olderKey={older.olderCount}
         onLoadOlder={() => void older.loadOlder()}
+        referenceLayout={tools.experience}
         revision={`${page?.highestSequence ?? 0}:${sender.pending.length}:${page?.replyRequests.map((request) => request.status).join(',') ?? ''}`}
         stickKey={sender.sent}
+        taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
       >
         {olderCursor ? <OlderMessagesButton busy={older.loading} onClick={() => void older.loadOlder()} /> : null}

@@ -525,6 +525,14 @@
       "label": "A banner"
     },
     {
+      "class": "aw-event",
+      "label": "A conversation event or run step"
+    },
+    {
+      "class": "aw-decision",
+      "label": "A question or proposed change"
+    },
+    {
       "class": "aw-toast",
       "label": "A toast"
     },
@@ -605,6 +613,10 @@
       "label": "A list piece: rows of things"
     },
     {
+      "class": "aw-columnpicker",
+      "label": "A board’s column picker"
+    },
+    {
       "class": "aw-pboard",
       "label": "A board piece: columns of cards"
     },
@@ -631,6 +643,10 @@
     {
       "class": "aw-request",
       "label": "A request to answer"
+    },
+    {
+      "class": "aw-rowlabel",
+      "label": "A row title and preview"
     },
     {
       "class": "aw-row",
@@ -665,8 +681,32 @@
       "label": "A conversation's header"
     },
     {
+      "class": "aw-chtabs",
+      "label": "A channel's page tabs"
+    },
+    {
       "class": "aw-timeline",
       "label": "A conversation's timeline"
+    },
+    {
+      "class": "aw-linkcards",
+      "label": "Linked items under a message"
+    },
+    {
+      "class": "aw-preview",
+      "label": "A web link preview"
+    },
+    {
+      "class": "aw-file",
+      "label": "An attached file"
+    },
+    {
+      "class": "aw-viewer",
+      "label": "An open picture"
+    },
+    {
+      "class": "aw-taskjump",
+      "label": "The jump to an earlier task"
     },
     {
       "class": "aw-cmdk",

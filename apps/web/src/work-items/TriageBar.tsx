@@ -5,8 +5,8 @@ import { callOp, type OpInput } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
 import { useOptionalRealtime } from '../realtime/realtimeContext'
 import { Button, Dialog, Kbd, TextArea, describeError, showToast } from '../ui'
+import { belongsElsewhere, overlayOpen } from '../ui/focusRule'
 import { TRIAGE_KEYS } from '../views/viewKeys'
-import { isTypingTarget } from './shortcutKeys'
 import { TaskSearchPicker } from './TaskSearchPicker'
 import { snoozeChoices } from './triageModel'
 
@@ -67,7 +67,7 @@ export function TriageBar({
   useEffect(() => {
     if (!ready) return undefined
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || isTypingTarget(event.target)) return
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || belongsElsewhere(event.target) || overlayOpen()) return
       const key = event.key.toLowerCase()
       if (key === TRIAGE_KEYS.accept) void decideRef.current({ action: 'accept' }, 'Accepted')
       else if (key === TRIAGE_KEYS.decline) setAsking('decline')

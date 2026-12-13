@@ -10,29 +10,15 @@ import {
   type RefObject,
 } from 'react'
 
-import { Bold, Code, Italic, TextQuote } from '../files/icons'
-import { Button, Icon, IconButton, Tooltip, type IconGlyph } from '../ui'
+import { Button, IconButton } from '../ui'
+import { MarkdownToolbar } from '../ui/markdown/MarkdownToolbar'
+import { markdownShortcut } from '../ui/markdown/markdownTools'
 import { Markdown } from '../ui/markdown/Markdown'
 import { applyEdit, formatEdit, type FormatAction } from '../ui/markdown/editing'
 import { thingLink } from '../modules/references/thingLinks'
 import { TaskNotice } from './TaskNotice'
 import type { WorkItem } from './types'
 import type { TaskSave } from './useTaskSave'
-
-const mod = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+'
-
-// The same buttons as the editor on pages, with the glyphs the message box already loads.
-const TOOLS: { action: FormatAction; label: string; icon: IconGlyph; shortcut?: string }[] = [
-  { action: 'bold', label: 'Bold', icon: Bold, shortcut: `${mod}B` },
-  { action: 'italic', label: 'Italic', icon: Italic, shortcut: `${mod}I` },
-  { action: 'code', label: 'Code', icon: Code },
-  { action: 'link', label: 'Link', icon: 'link', shortcut: `${mod}K` },
-  { action: 'bullet', label: 'Bulleted list', icon: 'list' },
-  { action: 'checklist', label: 'Checklist', icon: 'checklist' },
-  { action: 'quote', label: 'Quote', icon: TextQuote },
-]
-
-const SHORTCUTS: Record<string, FormatAction> = { b: 'bold', i: 'italic', k: 'link' }
 
 // Buttons inside the editor keep the text area focused, so pressing one never counts as leaving it.
 const keepFocus = (event: MouseEvent) => event.preventDefault()
@@ -175,7 +161,7 @@ export function TaskDescription({
       commit(true)
       return
     }
-    const action = event.shiftKey ? undefined : SHORTCUTS[event.key.toLowerCase()]
+    const action = event.shiftKey ? undefined : markdownShortcut(event.key)
     if (!action) return
     event.preventDefault()
     format(action)
@@ -286,15 +272,7 @@ export function TaskDescription({
             </p>
           ) : null}
           <div className="aw-taskdesc__foot">
-            <div aria-controls={id} aria-label="Formatting" className="aw-taskdesc__tools" role="toolbar">
-              {TOOLS.map(({ action, icon, label, shortcut }) => (
-                <Tooltip key={action} label={label} shortcut={shortcut}>
-                  <button aria-label={label} className="aw-iconbtn aw-iconbtn--sm" onClick={() => format(action)} onMouseDown={keepFocus} type="button">
-                    <Icon name={icon} size={15} />
-                  </button>
-                </Tooltip>
-              ))}
-            </div>
+            <MarkdownToolbar controls={id} onFormat={format} />
             {stopped ? null : (
               <span className="aw-taskdesc__actions">
                 <Button onClick={cancel} onMouseDown={keepFocus} size="sm" variant="ghost">

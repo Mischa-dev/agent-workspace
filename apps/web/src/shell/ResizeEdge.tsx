@@ -1,7 +1,8 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type PointerEvent } from 'react'
 
 import { PANEL_WIDTHS, SIDEBAR_WIDTHS, type WidthLimits } from '../theme/preferences'
 import { useTheme } from '../theme/themeContext'
+import './resizeEdge.css'
 
 type Edge = {
   label: string
@@ -24,6 +25,11 @@ const EDGES: Record<'sidebar' | 'panel', Edge> = {
 /** The arrow keys move an edge this far, and four times as far with Shift. */
 const KEY_STEP = 16
 
+function onResize(changed: () => void) {
+  window.addEventListener('resize', changed)
+  return () => window.removeEventListener('resize', changed)
+}
+
 /** As wide as the edge goes in this window, so the page between never disappears. */
 function widest({ limits, share }: Edge) {
   return Math.max(limits.standard, Math.min(limits.max, Math.round(window.innerWidth * share)))
@@ -41,17 +47,27 @@ export function ResizeEdge({ edge }: { edge: keyof typeof EDGES }) {
   const spec = EDGES[edge]
   const saved = edge === 'sidebar' ? theme.sidebarWidth : theme.panelWidth
   const save = edge === 'sidebar' ? theme.setSidebarWidth : theme.setPanelWidth
-  const current = Math.min(saved ?? spec.limits.standard, widest(spec))
+  const max = useSyncExternalStore(onResize, () => widest(spec))
+  const current = Math.min(saved ?? spec.limits.standard, max)
   const [dragging, setDragging] = useState(false)
-  const drag = useRef<{ pointer: number; x: number; width: number; moved: number | null } | null>(null)
+  const drag = useRef<{ pointer: number; x: number; width: number; moved: number | null; before: string } | null>(null)
+
+  // Rotating into a drawer can unmount the edge while the pointer is down.
+  useEffect(() => () => {
+    if (!drag.current) return
+    document.documentElement.style.setProperty(spec.variable, drag.current.before)
+    delete document.documentElement.dataset.resizing
+    drag.current = null
+  }, [spec])
 
   const clamp = (width: number) => Math.min(widest(spec), Math.max(spec.limits.min, Math.round(width)))
 
   const start = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return
+    if (event.button !== 0 || drag.current) return
     event.preventDefault()
     const width = document.getElementById(spec.controls)?.getBoundingClientRect().width || current
-    drag.current = { pointer: event.pointerId, x: event.clientX, width, moved: null }
+    const before = document.documentElement.style.getPropertyValue(spec.variable)
+    drag.current = { pointer: event.pointerId, x: event.clientX, width, moved: null, before }
     event.currentTarget.setPointerCapture(event.pointerId)
     document.documentElement.dataset.resizing = 'true'
     setDragging(true)
@@ -66,13 +82,15 @@ export function ResizeEdge({ edge }: { edge: keyof typeof EDGES }) {
     document.documentElement.style.setProperty(spec.variable, `${width}px`)
   }
 
-  const finish = () => {
+  const finish = (event: PointerEvent<HTMLDivElement>) => {
     const active = drag.current
-    if (!active) return
+    if (!active || active.pointer !== event.pointerId) return
     drag.current = null
     delete document.documentElement.dataset.resizing
     setDragging(false)
-    if (active.moved !== null) save(active.moved)
+    if (event.type === 'pointercancel' || event.type === 'lostpointercapture') {
+      document.documentElement.style.setProperty(spec.variable, active.before)
+    } else if (active.moved !== null) save(active.moved)
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -93,7 +111,7 @@ export function ResizeEdge({ edge }: { edge: keyof typeof EDGES }) {
       aria-controls={spec.controls}
       aria-label={spec.label}
       aria-orientation="vertical"
-      aria-valuemax={widest(spec)}
+      aria-valuemax={max}
       aria-valuemin={spec.limits.min}
       aria-valuenow={current}
       className={`aw-resize aw-resize--${edge}${dragging ? ' is-dragging' : ''}`}

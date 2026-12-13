@@ -1,22 +1,12 @@
 /* Suggested changes on a record or a task (T1.41). */
 .aw-proposed {
-  display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-md);
-  background: var(--surface-sunken);
-}
-
-.aw-proposed__heading {
-  margin: 0;
-  font: var(--t-label);
-  color: var(--content-fg);
+  margin-block: var(--space-1);
 }
 
 .aw-proposed__item {
   display: grid;
-  gap: var(--space-1);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1-5);
 }
 
 .aw-proposed__item + .aw-proposed__item {
@@ -24,8 +14,7 @@
   border-top: 1px solid var(--content-border);
 }
 
-.aw-proposed__by,
-.aw-proposed__note {
+.aw-proposed__by {
   margin: 0;
   font: var(--t-small);
   color: var(--content-fg-muted);
@@ -37,6 +26,9 @@
 }
 
 .aw-proposed__note {
+  margin: 0;
+  font: var(--t-ui);
+  white-space: pre-wrap;
   color: var(--content-fg);
 }
 
@@ -46,12 +38,14 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  font: var(--t-small);
+  font: var(--t-ui);
   overflow-wrap: anywhere;
 }
 
 .aw-proposed__name {
+  margin-inline-end: var(--space-1);
   color: var(--content-fg-muted);
+  font: var(--t-small);
 }
 
 .aw-proposed__fields del {

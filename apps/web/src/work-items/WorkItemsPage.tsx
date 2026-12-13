@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 
+import { can } from '../auth/can'
 import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
 import { NavigationSyncAlert } from '../projects/NavigationSyncAlert'
@@ -138,14 +139,16 @@ export function WorkItemsPage() {
   }
 
   const archived = Boolean(project.data.archivedAt)
-  // Viewers and workers read tasks but don't change them.
-  const readOnly = archived || !['owner', 'admin', 'member'].includes(project.data.role)
+  const canCreate = !archived && can(project.data, 'tasks.create')
+  const canEdit = !archived && can(project.data, 'tasks.edit')
+  const readOnly = archived || !(canEdit || can(project.data, 'tasks.edit_own') || can(project.data, 'tasks.delete'))
+  const manageLabels = canEdit && experience.shows('task.labels') ? () => setManagingLabels(true) : undefined
   const hasFilters = activeFilterKeys(state).length > 0 || Boolean(state.filters.q)
-  const newButton = readOnly ? null : (
+  const newButton = canCreate ? (
     <Button disabled={!workflow.data} icon="plus" onClick={() => setCreateOpen(true)} ref={createButtonRef} variant="primary">
       New {experience.word('task')}
     </Button>
-  )
+  ) : null
   const toggleDone = () => update((current) => ({ ...current, showDone: !current.showDone }), { replace: true })
   const viewSwitch = board ? (
     <SegmentedControl
@@ -183,7 +186,7 @@ export function WorkItemsPage() {
         ]
       : []),
     { id: 'done', label: shown.showDone ? `Hide done ${tasksWord}` : `Show done ${tasksWord}`, icon: 'circle-check', onSelect: toggleDone },
-    ...(readOnly ? [] : [{ id: 'labels', label: 'Manage labels…', icon: 'bookmark' as const, onSelect: () => setManagingLabels(true) }]),
+    ...(manageLabels ? [{ id: 'labels', label: 'Manage labels…', icon: 'bookmark' as const, onSelect: manageLabels }] : []),
     ] satisfies PageCommand[]
   ).map((command) => ({ ...command, id: `tasks-view:${command.id}` }))
   return (
@@ -201,7 +204,7 @@ export function WorkItemsPage() {
         ) : null}
         {triage ? (
           <Suspense fallback={null}>
-            <TriageBar disabled={readOnly} onDone={closeTask} projectId={projectId} taskId={state.task} />
+            <TriageBar disabled={!canEdit} onDone={closeTask} projectId={projectId} taskId={state.task} />
           </Suspense>
         ) : null}
         {workflow.isPending ? (view === 'board' ? <BoardSkeleton /> : <ListSkeleton label={`Loading ${experience.word('task', 'many')}`} rows={6} />) : null}
@@ -214,7 +217,7 @@ export function WorkItemsPage() {
             notify={notify}
             onClearFilters={() => update((current) => ({ ...current, filters: {} }))}
             onClosePanel={closeTask}
-            onManageLabels={() => setManagingLabels(true)}
+            onManageLabels={manageLabels}
             onOpenTask={openTask}
             onToggleDone={toggleDone}
             openTaskId={state.task}
@@ -226,21 +229,23 @@ export function WorkItemsPage() {
         {workflow.data && view === 'board' ? (
           <Suspense fallback={<BoardSkeleton />}>
             <WorkItemBoard
+              canCreate={canCreate}
               disabled={readOnly}
               notify={notify}
               onClosePanel={closeTask}
-              onManageLabels={() => setManagingLabels(true)}
+              onManageLabels={manageLabels}
               onOpenTask={openTask}
               onToggleDone={toggleDone}
               openTaskId={state.task}
               projectId={projectId}
+              showColumnPicker={experience.shows('task.board_columns')}
               state={state}
               workflow={workflow.data}
             />
           </Suspense>
         ) : null}
       </div>
-      {createOpen && workflow.data ? (
+      {createOpen && canCreate && workflow.data ? (
         <CreateWorkItemDialog
           onClose={() => setCreateOpen(false)}
           onCreated={(id) => {
@@ -252,7 +257,7 @@ export function WorkItemsPage() {
           workflow={workflow.data}
         />
       ) : null}
-      {managingLabels ? (
+      {managingLabels && manageLabels ? (
         <Suspense fallback={null}>
           <LabelManager onClose={() => setManagingLabels(false)} projectId={projectId} />
         </Suspense>

@@ -7,8 +7,9 @@
   flex-direction: column;
   min-width: 220px;
   max-width: min(360px, calc(100vw - 16px));
-  max-height: min(440px, calc(100dvh - 16px));
+  max-height: min(440px, calc(var(--app-height, 100dvh) - 2 * var(--space-2)));
   overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--space-1);
   border-radius: var(--radius-md);
   background: var(--surface-raised);
@@ -23,12 +24,12 @@
   /* On phones a picker is a sheet along the bottom, clear of the keyboard. */
   .aw-popover {
     top: auto !important;
-    right: 8px;
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    left: 8px !important;
+    right: max(var(--space-2), env(safe-area-inset-right));
+    bottom: calc(100dvh - var(--app-top, 0px) - var(--app-height, 100dvh) + var(--space-2) + var(--app-inset-bottom, env(safe-area-inset-bottom)));
+    left: max(var(--space-2), env(safe-area-inset-left)) !important;
     width: auto !important;
     max-width: none;
-    max-height: 70dvh;
+    max-height: calc(var(--app-height, 100dvh) * 0.7);
     box-shadow: var(--shadow-dialog);
   }
 }
@@ -275,6 +276,10 @@
   background: var(--surface-raised);
 }
 
+.aw-table__head:has(> .visually-hidden) {
+  border: 0;
+}
+
 .aw-table__row {
   display: grid;
   grid-template-columns: var(--aw-table-columns);
@@ -324,19 +329,6 @@
 .aw-table__empty {
   padding: var(--space-6);
   text-align: center;
-}
-
-/* A narrow table (on a phone, or beside a wide side panel) keeps the essentials. */
-.aw-table.is-narrow .aw-table__row {
-  grid-template-columns: var(--aw-table-columns-phone);
-}
-
-.aw-table.is-narrow .aw-table__row--full {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.aw-table.is-narrow .aw-table__cell.is-wide-only {
-  display: none;
 }
 
 @media (pointer: coarse) {

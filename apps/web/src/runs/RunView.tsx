@@ -1,7 +1,6 @@
 import { here } from '../app/href'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
@@ -11,13 +10,12 @@ import { threadHref } from '../launch/launchModel'
 import { usePageTitle } from '../shell/documentTitleModel'
 import { ApprovalCard } from '../threads/ThreadPresentation'
 import { RunCardActions } from '../threads/ThreadRunControls'
-import { useThread } from '../threads/threadTimeline'
+import { pendingRunRequest, useThread } from '../threads/threadTimeline'
 import { useThreadRunActions } from '../threads/useThreadRunActions'
 import {
   Banner,
   Button,
   ButtonLink,
-  DetailList,
   EmptyState,
   ErrorState,
   Icon,
@@ -28,11 +26,9 @@ import {
   StatusChip,
   countLabel,
   eventLabel,
-  formatDateTime,
-  formatFullDate,
   showToast,
 } from '../ui'
-import { workItemHref } from '../work-items/links'
+import { RunContext } from './RunContext'
 import { getRun, runKeys, viewRun, type RunDetail, type RunView } from './api'
 import { ReportedRun } from './ReportedRun'
 import { RunDiff } from './RunDiff'
@@ -68,7 +64,7 @@ export function RunView({ runId }: { runId: string }) {
       {notFound ? <RunNotFound /> : null}
       {view.isError && !notFound ? <ErrorState error={view.error} onRetry={() => void view.refetch()} title="The run didn’t load" /> : null}
       {view.data?.builtin ? <BuiltinRun changesTruncated={view.data.changesTruncated} runId={view.data.id} /> : null}
-      {view.data && !view.data.builtin ? <ReportedRunPage onRefresh={() => void view.refetch()} run={view.data} /> : null}
+      {view.data && !view.data.builtin ? <ReportedRunPage key={view.data.id} onRefresh={() => void view.refetch()} run={view.data} /> : null}
     </>
   )
 }
@@ -106,7 +102,7 @@ function BuiltinRun({ changesTruncated, runId }: { changesTruncated: boolean; ru
   if (run.isPending) return <PageSkeleton />
   if (notFound) return <RunNotFound />
   if (run.isError) return <ErrorState error={run.error} onRetry={() => void run.refetch()} title="The run didn’t load" />
-  return <RunBody changesTruncated={changesTruncated} run={run.data} />
+  return <RunBody changesTruncated={changesTruncated} key={run.data.id} run={run.data} />
 }
 
 /** Ticks while the run is live, so its running time keeps counting. */
@@ -147,7 +143,7 @@ function RunBody({ changesTruncated, run }: { changesTruncated: boolean; run: Ru
   const current = activeRun ? activeRun.id === run.id : latestRun?.id === run.id
   const later = (other: { createdAt: string }) => new Date(other.createdAt).getTime() > new Date(run.createdAt).getTime()
   const newer = activeRun && activeRun.id !== run.id ? activeRun : !activeRun && latestRun && latestRun.id !== run.id && later(latestRun) ? latestRun : null
-  const approval = timeline?.requests.find((candidate) => candidate.status === 'open' && candidate.runId === run.id) ?? null
+  const approval = pendingRunRequest(timeline?.requests.filter((candidate) => candidate.runId === run.id))
 
   // When the run moves on, the thread's view of it does too.
   const signature = `${run.state}:${run.updatedAt}`
@@ -188,35 +184,23 @@ function RunBody({ changesTruncated, run }: { changesTruncated: boolean; run: Ru
     cost,
   ].filter(Boolean)
 
-  const details: { label: string; value: ReactNode }[] = [{ label: 'Project', value: run.projectName }]
-  if (run.agentName) details.push({ label: 'Agent', value: run.agentName })
+  const details: { label: string; value: ReactNode }[] = []
   if (run.harnessName ?? run.harness) details.push({ label: 'Harness', value: run.harnessName ?? run.harness })
   // A run on the harness's own default says nothing worth a row (UI round 1).
   const model = [run.model, run.reasoning, run.speed].filter(Boolean).join(' · ')
   if (model) details.push({ label: 'Model', value: model })
-  if (run.taskId) {
-    details.push({ label: 'Task', value: <Link to={workItemHref(run.projectId, run.taskId)}>{runTitle({ ...run, threadName: null })}</Link> })
-  }
-  if (run.conversationId) {
-    details.push({ label: 'Thread', value: <Link to={threadHref(run.projectId, run.conversationId)}>{run.threadName ?? 'Open the thread'}</Link> })
-  }
   if (run.branch && experience.shows('tech.ids')) details.push({ label: 'Branch', value: <code>{run.branch}</code> })
   if (run.pullRequestUrl) {
     details.push({
       label: 'Pull request',
       value: (
         <a href={run.pullRequestUrl} rel="noreferrer" target="_blank">
-          {[run.pullRequestNumber ? `#${run.pullRequestNumber}` : 'Open on GitHub', run.pullRequestState ? eventLabel(run.pullRequestState) : null]
+          {[run.pullRequestNumber ? `#${run.pullRequestNumber}` : 'Open pull request', run.pullRequestState ? eventLabel(run.pullRequestState) : null]
             .filter(Boolean)
             .join(' · ')}
         </a>
       ),
     })
-  }
-  if (run.requestedByName) details.push({ label: 'Requested by', value: run.requestedByName })
-  details.push({ label: 'Requested', value: <time dateTime={run.createdAt} title={formatFullDate(run.createdAt)}>{formatDateTime(run.createdAt)}</time> })
-  if (run.finishedAt) {
-    details.push({ label: 'Finished', value: <time dateTime={run.finishedAt} title={formatFullDate(run.finishedAt)}>{formatDateTime(run.finishedAt)}</time> })
   }
 
   return (
@@ -256,8 +240,11 @@ function RunBody({ changesTruncated, run }: { changesTruncated: boolean; run: Ru
       {approval ? (
         <ApprovalCard
           approval={approval}
-          canRespond={approval.mayAnswer}
-          onAnswered={actions.answered}
+          onRefresh={() => {
+            void queryClient.invalidateQueries({ queryKey: runKeys.detail(run.id) })
+            void queryClient.invalidateQueries({ queryKey: runKeys.lists })
+            return actions.refreshRequests()
+          }}
           run={[activeRun, latestRun].find((candidate) => candidate?.id === run.id) ?? activeRun}
         />
       ) : run.state === 'blocked' && run.conversationId ? (
@@ -277,9 +264,7 @@ function RunBody({ changesTruncated, run }: { changesTruncated: boolean; run: Ru
           {run.failureReason}
         </Banner>
       ) : null}
-      <div className="aw-runs__details">
-        <DetailList items={details} />
-      </div>
+      <RunContext details={details} run={run} showThread={Boolean(approval) || run.state !== 'blocked'} />
       {/* Empty sections on a run still working are promises, not news: they appear once there's something in them. */}
       {experience.shows('tech.run_files') && !(live && !run.files?.length) ? (
         <Section id="run-files" title="Files changed">

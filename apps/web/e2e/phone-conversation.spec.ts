@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { expect, test } from '@playwright/test'
 
+import { spaceHref } from '../src/app/href'
 import { at } from './addresses'
 import { screenshotDir, seededValue, storageStatePath } from './environment'
 import { workspaceId, writer } from './support/done'
@@ -99,6 +100,35 @@ test('an open DM keeps its way out and says things once', async ({ page, context
   await page.screenshot({ path: `${screenshotDir}/awd271/messages-list.png` })
 })
 
+test('a pasted channel panel keeps one Back entry when changing tabs and docking', async ({ page }) => {
+  const channel = spaceHref(seededValue('E2E_PROJECT_ID'), `/channels/${seededValue('E2E_CHANNEL_ID')}`, 'smoke-org')
+  await page.goto(`${channel}?includeArchived=false&details=about`)
+  const details = page.getByRole('radiogroup', { name: 'Details' })
+  const pins = details.getByRole('radio', { name: 'Pins' })
+  await expect(details.getByRole('radio', { name: 'About' })).toHaveAttribute('aria-checked', 'true')
+  await expect.poll(() => page.evaluate(() => Boolean(window.history.state?.awSheet))).toBe(true)
+  const entries = await page.evaluate(() => history.length)
+  expect((await pins.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+  await pins.tap()
+  await expect(page).toHaveURL(/[?&]details=pins/)
+  await expect(pins).toHaveAttribute('aria-checked', 'true')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(page.locator('#main-workspace')).not.toHaveAttribute('inert')
+  await expect(pins).toHaveAttribute('aria-checked', 'true')
+  expect(await page.evaluate(() => history.length)).toBe(entries)
+  await page.getByRole('button', { name: 'Close details', exact: true }).click()
+  await expect(details).toHaveCount(0)
+  await expect(page).toHaveURL((url) => url.pathname === channel && url.search === '?includeArchived=false')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('navigation', { name: 'Main' })).toBeInViewport()
+  await page.getByRole('button', { name: 'Details', exact: true }).tap()
+  await pins.tap()
+  await expect(pins).toHaveAttribute('aria-checked', 'true')
+  await page.goBack()
+  await expect(details).toHaveCount(0)
+  await expect(page).toHaveURL((url) => url.pathname === channel && url.search === '?includeArchived=false')
+})
+
 test('a channel keeps the bar and its header pinned to the top edge', async ({ page }) => {
   await page.goto(`/projects/${seededValue('E2E_PROJECT_ID')}/channels/${seededValue('E2E_CHANNEL_ID')}`)
   await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible()
@@ -110,4 +140,38 @@ test('a channel keeps the bar and its header pinned to the top edge', async ({ p
     await page.emulateMedia({ colorScheme: theme })
     await page.screenshot({ path: `${screenshotDir}/awd271/channel-${theme}.png` })
   }
+})
+
+test('the channel and tabs share the usable height when the keyboard opens and closes', async ({ page }) => {
+  await page.goto(spaceHref(seededValue('E2E_PROJECT_ID'), `/channels/${seededValue('E2E_CHANNEL_ID')}`, 'smoke-org'))
+  const composer = page.getByRole('combobox', { name: /^Message #/ })
+  await expect(composer).toBeVisible()
+  // Simulate a cutout and home indicator. Chromium's ordinary phone
+  // viewport reports zero for both native safe-area environment variables.
+  await page.locator('.aw-shell').evaluate((shell) => {
+    shell.style.setProperty('--inset-top', '28px')
+    shell.style.setProperty('--inset-bottom', '34px')
+  })
+  const tabs = page.getByRole('navigation', { name: 'Main' })
+  const main = page.locator('#main-workspace')
+  const checkTabs = async () => {
+    await expect(tabs).toBeInViewport({ ratio: 1 })
+    await expect.poll(async () => {
+      const frame = await main.boundingBox()
+      const bar = await tabs.boundingBox()
+      return frame && bar ? Math.abs(frame.y + frame.height - bar.y) : Infinity
+    }).toBeLessThan(1)
+    const first = await tabs.getByRole('link').first().boundingBox()
+    expect(first && first.y + first.height).toBeLessThanOrEqual(844 - 34)
+    await expect(composer).toBeInViewport({ ratio: 1 })
+  }
+  await checkTabs()
+  await composer.tap()
+  await page.setViewportSize({ width: 390, height: 482 })
+  await expect(tabs).toBeHidden()
+  await expect(composer).toBeInViewport({ ratio: 1 })
+  const menu = page.getByRole('button', { name: /open navigation/i }).first()
+  expect((await menu.boundingBox())?.y).toBeGreaterThanOrEqual(28)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await checkTabs()
 })

@@ -1,4 +1,14 @@
 // What a request card (W1.24) shows, apart from the piece so the shell can read it without drawing.
+import { isApiError, isUnavailable } from '../api/errors'
+
+export function requestChanged(error: unknown) {
+  if (!isApiError(error)) return false
+  // Losing the addressed role is a field error on requestId. Keep ordinary
+  // text or option validation errors in the existing form.
+  const details = error.details as { field?: string } | undefined
+  return isUnavailable(error) || error.code === 'conflict' || error.status === 409 ||
+    (error.code === 'invalid_request' && details?.field === 'requestId')
+}
 
 /** What a request card shows: a question, an approval or a proposal someone raised, and its answer once given. */
 export type RequestCardData = {

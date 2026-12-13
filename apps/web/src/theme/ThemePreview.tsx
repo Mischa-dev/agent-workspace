@@ -31,7 +31,7 @@ function todayAt(hours: number, minutes: number) {
 /** A small, real rendering of the shell so the sidebar and rail colors show on this page too. */
 export function ThemePreview({ name, seed }: { name: string; seed: string }) {
   return (
-    <div aria-hidden="true" className="aw-themepreview">
+    <div className="aw-themepreview" inert>
       <div className="aw-themepreview__rail" data-region="rail">
         <span className="aw-tile aw-tile--utility is-active">
           <span className="aw-tile__indicator" />
