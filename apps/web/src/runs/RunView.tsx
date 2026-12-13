@@ -184,7 +184,9 @@ function RunBody({ changesTruncated, run }: { changesTruncated: boolean; run: Ru
     cost,
   ].filter(Boolean)
 
+  const hasResults = run.tests.lastFailed !== null || run.tests.passed + run.tests.failed + run.tests.skipped > 0
   const details: { label: string; value: ReactNode }[] = []
+  if (run.tests.runs && !hasResults) details.push({ label: 'Tests', value: `${countLabel(run.tests.runs, 'run')} · Results unavailable` })
   if (run.harnessName ?? run.harness) details.push({ label: 'Harness', value: run.harnessName ?? run.harness })
   // A run on the harness's own default says nothing worth a row (UI round 1).
   const model = [run.model, run.reasoning, run.speed].filter(Boolean).join(' · ')
@@ -271,7 +273,7 @@ function RunBody({ changesTruncated, run }: { changesTruncated: boolean; run: Ru
           <RunDiff live={live} run={{ ...run, changesTruncated }} />
         </Section>
       ) : null}
-      {run.tests.runs === 0 ? null : (
+      {run.tests.runs === 0 || !hasResults ? null : (
         <Section id="run-tests" title="Tests">
           <TestsSummary run={run} />
         </Section>
@@ -309,7 +311,7 @@ function RunBody({ changesTruncated, run }: { changesTruncated: boolean; run: Ru
           <pre className="aw-runs__pre aw-runs__prompt">{run.prompt}</pre>
         </Section>
       ) : null}
-      {usage ? (
+      {usage && (!live || run.usageByModel.length > 0) ? (
         <Section id="run-usage" title="Tokens and cost">
           <ModelUsageTable live={live} run={run} />
         </Section>

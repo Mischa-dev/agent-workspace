@@ -5,6 +5,7 @@ import { callOp } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
 import { here, spaceHref } from '../app/href'
 import { Banner, ButtonLink, Icon, Row, RowList, Section, countLabel } from '../ui'
+import { ProjectInitials } from './ProjectInitials'
 import type { Project } from './types'
 
 /**
@@ -49,7 +50,7 @@ export default function ProjectsInside({ project, tasks }: { project: Project; t
             actions={<Icon className="aw-row__chev" name="chevron-right" />}
             className="aw-row--link"
             key={child.id}
-            leading={<Icon className="aw-row__glyph" name="layers" />}
+            leading={<ProjectInitials project={child} />}
             meta={[
               child.depth > 1 ? `Inside ${inside.find((other) => other.id === child.parentId)?.name ?? 'another project'}` : null,
               tasks && child.tasks ? countLabel(child.tasks.open, 'open task') : null,
@@ -59,7 +60,7 @@ export default function ProjectsInside({ project, tasks }: { project: Project; t
               .join(' · ')}
             title={
               <Link className="aw-row__link" to={spaceHref(child.id)}>
-                {child.icon ? `${child.icon} ${child.name}` : child.name}
+                {child.name}
               </Link>
             }
           />

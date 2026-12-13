@@ -274,7 +274,7 @@
 /* A block someone changed recently (C1.10): outlined, who and when on hover. */
 .aw-live__doc .aw-live__edited {
   border-radius: var(--radius-sm);
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in oklab, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 2px var(--surface-raised), 0 0 0 4px color-mix(in oklab, var(--accent) 55%, transparent);
 }
 
 .aw-live__doc .aw-live__suggested {

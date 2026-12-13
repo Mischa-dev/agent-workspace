@@ -50,7 +50,7 @@ describe('App shell and Project navigation', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' })
     await waitFor(() => expect(searchButton).toHaveFocus())
 
-    const projectsButton = screen.getByRole('button', { name: 'Home: open navigation' })
+    const projectsButton = await screen.findByRole('button', { name: 'Mischa: open navigation' })
     fireEvent.click(projectsButton)
     expect(screen.getByRole('navigation', { name: 'Spaces' })).toHaveAttribute(
       'data-mobile-open',

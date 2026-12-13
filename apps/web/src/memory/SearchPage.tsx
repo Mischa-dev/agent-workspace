@@ -1,4 +1,4 @@
-import { ListFilter } from 'lucide-react'
+import { FileText, ListFilter, Paperclip } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -14,7 +14,9 @@ import {
   Banner,
   Button,
   EmptyState,
+  Icon,
   IconButton,
+  type IconGlyph,
   ListSkeleton,
   Menu,
   PageHeader,
@@ -65,6 +67,18 @@ const KIND_LABEL: Record<SearchHit['kind'], string> = {
   file: 'File',
   whiteboard: 'Board',
   sheet: 'Sheet',
+}
+
+const KIND_ICON: Record<SearchHit['kind'], IconGlyph> = {
+  page: FileText,
+  decision: 'bookmark',
+  thread: 'messages',
+  task: 'work',
+  record: 'layers',
+  message: 'message',
+  file: Paperclip,
+  whiteboard: 'whiteboard',
+  sheet: 'table',
 }
 
 /** The title and its status apart. Servers before `status` was its own field put it in the title's last brackets. */
@@ -184,7 +198,7 @@ export function SearchPage() {
   })
   const hits = results.data ?? []
   const oneProject = Boolean(projectId) || hits.every((hit) => hit.projectId === hits[0]?.projectId)
-  useShellPage({ mainClassName: 'aw-main--page', project: scope })
+  useShellPage({ home: !scope, mainClassName: 'aw-main--page', project: scope })
   const mobile = useMobileWidth()
   const filters = queryFilters(query)
   const shortcuts = QUICK_FILTERS.filter((quick) => !quick.module || experience.moduleOn(quick.module))
@@ -322,7 +336,7 @@ export function SearchPage() {
           </p>
         ) : null}
         <div aria-busy={results.isFetching} className="aw-search__results" ref={resultsRef}>
-          <span className="visually-hidden" role="status">
+          <span className={hits.length ? 'aw-search__count' : 'visually-hidden'} role="status">
             {results.isSuccess ? countLabel(hits.length, 'result') : ''}
           </span>
           {wrong.length ? (
@@ -363,6 +377,7 @@ export function SearchPage() {
                   <Row
                     className="aw-row--link"
                     key={`${hit.kind}:${hit.id}`}
+                    leading={<Icon className="aw-search__kind" name={KIND_ICON[hit.kind]} size={17} />}
                     meta={
                       <span className="aw-search__meta">
                         <span>{KIND_LABEL[hit.kind]}</span>

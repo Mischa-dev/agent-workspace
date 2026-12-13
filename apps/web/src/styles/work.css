@@ -66,8 +66,8 @@
   max-width: 160px;
   height: 20px;
   padding: 0 var(--space-1-5);
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
   font: var(--t-small);
   color: var(--content-fg);
 }

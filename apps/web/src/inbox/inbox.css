@@ -5,18 +5,18 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  margin-bottom: var(--space-3);
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--content-border);
 }
 
-/* Saved views (C2.11): a row of tabs above the filters. */
+/* Saved views and the kind and project filters share the same toolbar. */
 .aw-inbox__views {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-  margin-bottom: var(--space-3);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--content-border);
+  min-width: 0;
 }
 
 .aw-inbox__views:empty {
@@ -48,28 +48,6 @@
   display: none;
 }
 
-.aw-inbox__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-/* Kind filters: kit buttons drawn as pills, the chosen one in the accent. */
-.aw-btn.aw-inbox__chip {
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-full);
-  color: var(--content-fg-muted);
-}
-
-/* The chosen one's words in the content colour: the accent on its own soft
-   tint is too faint in the dark themes (W1.36's axe sweep). */
-.aw-btn.aw-inbox__chip[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--content-fg);
-  font-weight: var(--weight-semibold);
-}
-
 .aw-btn.aw-inbox__help-toggle {
   margin-left: auto;
   color: var(--content-fg-muted);
@@ -93,6 +71,10 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
   gap: var(--space-4);
   align-items: start;
+}
+
+.aw-inbox__panes:not(:has(.aw-inbox__detail)) {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .aw-inbox__list {
@@ -287,21 +269,6 @@
   scroll-padding-block: var(--space-2);
 }
 
-.aw-inbox__detail-empty {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-2);
-  padding: var(--space-10) var(--space-6);
-  color: var(--content-fg-muted);
-  font: var(--t-ui);
-  font-weight: var(--weight-regular);
-  text-align: center;
-}
-
-.aw-inbox__detail-empty p {
-  margin: 0;
-}
-
 .aw-inbox__card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -314,6 +281,10 @@
 
 .aw-inbox__return {
   display: none;
+}
+
+.aw-inbox__close {
+  margin-inline-start: auto;
 }
 
 .aw-inbox__card-meta {
@@ -376,10 +347,9 @@
 }
 
 @media (max-width: 860px) {
-  .aw-inbox__views {
-    margin-bottom: var(--space-2);
-    padding: 0;
-    border: 0;
+  .aw-inbox__filters {
+    gap: var(--space-1);
+    padding-bottom: var(--space-1);
   }
 
   .aw-inbox__views .aw-btn {
@@ -427,6 +397,7 @@
     margin-left: calc(-1 * var(--space-2));
   }
 
+  .aw-iconbtn.aw-inbox__close,
   .aw-btn.aw-inbox__help-toggle {
     display: none;
   }
@@ -485,6 +456,17 @@
   opacity: 0.6;
 }
 
+@media (max-width: 860px) {
+  .aw-inbox[data-choosing="false"] .aw-inbox__pick-target,
+  .aw-inbox[data-choosing="true"] .aw-inbox__row-action {
+    display: none;
+  }
+
+  .aw-inbox__filters {
+    gap: var(--space-1);
+  }
+}
+
 /* C2.10: picking several rows. The box shows on hover, focus, or once anything is picked. */
 .aw-inbox__pick-target {
   display: grid;
@@ -537,7 +519,7 @@
   }
 
   .aw-inbox__row-main .aw-rowlabel__detail {
-    -webkit-line-clamp: 1;
+    -webkit-line-clamp: 2;
   }
 
   .aw-inbox__when {

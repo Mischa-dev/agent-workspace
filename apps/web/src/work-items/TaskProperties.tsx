@@ -19,7 +19,7 @@ import { WorkItemLabels } from './WorkItemLabels'
 
 /**
  * The task's fields, each saved the moment it changes: labelled rows in the
- * full page's side rail, or a wrap of compact pills under the title in the
+ * full page's side rail, or a compact grid under the title in the
  * side panel and on phones.
  */
 export function TaskProperties({
@@ -99,6 +99,7 @@ export function TaskProperties({
       </div>
     ) : (
       <span className="aw-pills__item" data-field={label} key={label}>
+        <span aria-hidden="true" className="aw-fieldname">{label}</span>
         {value}
       </span>
     )

@@ -1,0 +1,85 @@
+.aw-project-icon,
+.aw-project-icon__trigger .aw-btn__label,
+.aw-symbols__preview {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.aw-project-icon__trigger.aw-btn {
+  height: auto;
+  padding: var(--space-1);
+  color: var(--link);
+}
+
+.aw-symbols {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.aw-symbols__preview {
+  padding: var(--space-3);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.aw-symbols__preview strong {
+  display: block;
+  font: var(--t-heading);
+}
+
+.aw-symbols__preview div > span {
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-symbols__grid,
+.aw-symbols__colors {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.aw-symbols__colors {
+  border-top: 1px solid var(--content-border);
+  padding-top: var(--space-3);
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0;
+}
+
+.aw-symbols__grid .aw-iconbtn,
+.aw-symbols__colors .aw-btn {
+  padding: 0;
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+}
+
+.aw-symbols__grid .aw-iconbtn[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
+  color: var(--link);
+}
+
+.aw-symbols__colors .aw-btn__label > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  background: var(--tile-bg);
+  color: var(--on-swatch);
+}
+
+@media (max-width: 420px) {
+  .aw-symbols__colors {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 350px) {
+  .aw-symbols__grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}

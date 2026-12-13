@@ -522,7 +522,7 @@ export function ThreadPage() {
           onReplyChange={reply.set}
           onSubmit={sender.send}
           replyTo={reply.target}
-          placeholder={`Reply in ${threadName}`}
+          placeholder="Reply in thread"
           searchActors={searchActors}
           searchWorkItems={searchWorkItems}
           toolbar={modeSwitch}

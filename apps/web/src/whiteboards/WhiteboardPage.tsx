@@ -12,6 +12,7 @@ import { useAuthenticatedSession } from '../auth/session'
 import { RecentEditsBar, RecentEditsToggle } from '../changes/RecentEdits'
 import { useRecentEdits } from '../changes/useRecentEdits'
 import { AnchoredThreadPanel } from '../discussion/AnchoredThreadPanel'
+import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { useShellPage } from '../shell/shellStore'
 import { ThingCommentsPanel } from '../discussion/ThingCommentsPanel'
 import { useProjectExperience, useWorkspaceExperience } from '../experience/layout'
@@ -96,6 +97,8 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   const [editors, setEditors] = useState<Editor[]>([])
   const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'purge' | 'comments' | 'proposals' | null>(null)
   // Suggest mode (C1.11): what's drawn here waits until it's sent as a proposal.
+  const phone = usePhoneWidth()
+  const fitRef = useRef<(() => void) | null>(null)
   const draftRef = useRef<DraftHandle | null>(null)
   const [draftCount, setDraftCount] = useState(0)
   const [sending, setSending] = useState(false)
@@ -222,7 +225,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   return (
     <div className="aw-wb">
       <header className="aw-wb__bar">
-        <Link className="aw-wb__back" to={here('/whiteboards')}>
+        <Link aria-label="Whiteboards" className="aw-wb__back" to={here('/whiteboards')}>
           <Icon name="arrow-left" size={16} />
           <span>Whiteboards</span>
         </Link>
@@ -261,22 +264,32 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
             <span className="aw-sr-only">Recently edited by {others.map((editor) => editor.name).join(', ')}</span>
           </span>
         ) : null}
-        {whiteboard.projectId && showsRecent ? <RecentEditsToggle on={allEdits} onChange={setAllEdits} /> : null}
+        {!phone && whiteboard.projectId && showsRecent ? <RecentEditsToggle on={allEdits} onChange={setAllEdits} /> : null}
         {proposals.length ? (
           <Button onClick={() => setPanel('proposals')} size="sm">
             {`Proposals (${proposals.length})`}
           </Button>
         ) : null}
-        {showComments ? (
+        {showComments && phone ? (
+          <IconButton icon="messages" label="Comments" onClick={() => setPanel(panel === 'comments' ? null : 'comments')} />
+        ) : showComments ? (
           <Button icon="messages" onClick={() => setPanel(panel === 'comments' ? null : 'comments')} size="sm">
             Comments
           </Button>
         ) : null}
-        <Button icon="link" onClick={() => setPanel('links')} size="sm">
-          {links.length ? `Linked (${links.length})` : 'Link'}
-        </Button>
+        {phone ? (
+          <IconButton icon="link" label={links.length ? `Linked (${links.length})` : 'Link'} onClick={() => setPanel('links')} />
+        ) : (
+          <Button icon="link" onClick={() => setPanel('links')} size="sm">
+            {links.length ? `Linked (${links.length})` : 'Link'}
+          </Button>
+        )}
         <Menu
           items={[
+            { label: 'Fit drawing', icon: 'search', onSelect: () => fitRef.current?.() },
+            ...(phone && whiteboard.projectId && showsRecent
+              ? [{ label: allEdits ? 'Hide recent edits' : 'Show recent edits', onSelect: () => setAllEdits(!allEdits) }]
+              : []),
             { label: 'Rename', icon: 'pencil', disabled: !editable, onSelect: () => setPanel('rename') },
             { label: 'History', icon: 'clock', onSelect: () => setPanel('history') },
             { label: 'Duplicate', icon: 'copy', onSelect: () => void duplicate() },
@@ -335,11 +348,12 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
           <RecentEditsBar canUndo={editable} change={recent.newest} kind="whiteboard" />
         </div>
       ) : null}
-      <div className="aw-wb__canvas">
+      <div className="aw-wb__canvas" ref={labelCanvasMenu}>
         <Suspense fallback={<PageSkeleton cards={1} decorative label="Loading the canvas" />}>
           <BoardCanvas
             dark={isDarkPreset(preset)}
             draftRef={draftRef}
+            fitRef={fitRef}
             editable={editable}
             edited={recent.shown}
             initial={scene.data}
@@ -446,4 +460,17 @@ function PurgeDialog({ id, onClose, onDeleted, title }: { id: string; onClose: (
       Its drawing, images and history go for good, and it comes off every task, project and page it’s on. Copies stay.
     </ConfirmDialog>
   )
+}
+
+// Excalidraw renders its own unlabelled trigger and replaces it on layout
+// changes. Scope the compatibility fix to the mounted canvas.
+function labelCanvasMenu(root: HTMLDivElement | null) {
+  if (!root) return
+  const label = () => {
+    root.querySelector('.main-menu-trigger:not([aria-label])')?.setAttribute('aria-label', 'Drawing menu')
+  }
+  label()
+  const observer = new MutationObserver(label)
+  observer.observe(root, { childList: true, subtree: true })
+  return () => observer.disconnect()
 }

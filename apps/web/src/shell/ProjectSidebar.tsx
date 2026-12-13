@@ -10,6 +10,7 @@ import { useProjectExperience } from '../experience/layout'
 import type { PartId } from '../experience/parts'
 import { rowLabel, sidebarRows } from '../modules/registry'
 import { useProjects, useSetRailOrder, useUpdateProjectNavigation } from '../projects/hooks'
+import { ProjectInitials } from '../projects/ProjectInitials'
 import type { Project } from '../projects/types'
 import { IconButton, showToast, type MenuEntry } from '../ui'
 import { projectSection } from './projectSections'
@@ -81,7 +82,6 @@ export function ProjectSidebar({
   const inside = projectsInside(open, project.id)
   const parent = project.parentId ? open.find((candidate) => candidate.id === project.parentId) : undefined
   const newInside = here(`/projects/new?inside=${encodeURIComponent(project.id)}`)
-  const named = (candidate: Project) => (candidate.icon ? `${candidate.icon} ${candidate.name}` : candidate.name)
   const togglePin = () => {
     updateNavigation
       .mutateAsync({ projectId: project.id, expectedVersion: project.navigation.version, navigation: project.navigation, pinned: !pinned })
@@ -136,7 +136,8 @@ export function ProjectSidebar({
       label={`${project.name} navigation`}
       menu={menu}
       mobileOpen={mobileOpen}
-      title={project.icon ? `${project.icon} ${project.name}` : project.name}
+      mark={project.icon ? <ProjectInitials project={project} size={22} /> : null}
+      title={project.name}
     >
       <ul className="aw-section__list aw-sidebar__top">
         {parent && experience.shows('area.subprojects') ? <SidebarLink icon="arrow-left" label={`Back to ${parent.name}`} onNavigate={onNavigate} to={spaceHref(parent.id)} /> : null}
@@ -155,9 +156,9 @@ export function ProjectSidebar({
           {inside.map((child) => (
             <SidebarLink
               badge={child.attentionCount || undefined}
-              icon="layers"
+              mark={<ProjectInitials project={child} size={20} />}
               key={child.id}
-              label={named(child)}
+              label={child.name}
               onNavigate={onNavigate}
               to={child.navigation.href || spaceHref(child.id)}
             />

@@ -227,7 +227,7 @@ fn refused(error: AppError) -> OpError {
         ),
         AppError::Validation("icon") => OpError::invalid(
             "icon",
-            "Give one emoji, or an empty string to take the icon away.",
+            "Give an emoji, a symbol and color like rocket:teal, or an empty string to remove the icon.",
         ),
         error => error.into(),
     }
@@ -835,7 +835,9 @@ pub struct SpaceCreateInput {
     /// Up to 500 characters on one line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// An emoji shown beside the name.
+    /// An emoji or symbol:color, such as rocket:teal.
+    /// Symbols: layers, rocket, compass, box, globe, flag, branch, terminal, bot, database, cpu, chart, palette, pen, camera, book, music, star, team, messages, board, folder, target, leaf.
+    /// Colors: indigo, blue, teal, green, rust, rose, orchid, slate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// `members` (the default: only its members find it) or `workspace`
@@ -1017,7 +1019,7 @@ pub struct SpaceUpdateInput {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// An emoji, or an empty string to take the icon away.
+    /// An emoji or symbol:color, such as rocket:teal. Use the same choices as space_create. Empty removes the icon.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     /// `members` or `workspace`; projects and team spaces only.
@@ -1058,8 +1060,7 @@ impl Operation for SpaceUpdate {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["space.updated"];
     const TITLE: &'static str = "Change a space";
-    const DESCRIPTION: &'static str = "Rename a space, or change its description, icon (an \
-        emoji) or who may find it. parentId moves it inside another project, clearParent moves \
+    const DESCRIPTION: &'static str = "Rename a space, or change its description, icon or who may find it. parentId moves it inside another project, clearParent moves \
         it back to the top, and people says whether it has its parent's people or its own. The \
         key stays. Pass expectedVersion from what you read. Returns the space.";
 

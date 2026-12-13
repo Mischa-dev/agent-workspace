@@ -10,6 +10,7 @@ export function SidebarFrame({
   id,
   label,
   menu,
+  mark,
   mobileOpen,
   title,
 }: {
@@ -18,6 +19,7 @@ export function SidebarFrame({
   id: string
   label: string
   menu?: MenuEntry[]
+  mark?: ReactNode
   mobileOpen: boolean
   title: string
 }) {
@@ -31,6 +33,7 @@ export function SidebarFrame({
             label={`${title} menu`}
             trigger={
               <button className="aw-sidebar__title" type="button">
+                {mark}
                 <span>{title}</span>
                 <Icon name="chevron-down" />
               </button>
@@ -133,6 +136,7 @@ export function SidebarLink({
   end,
   icon,
   label,
+  mark,
   meta,
   nested = false,
   onNavigate,
@@ -153,6 +157,7 @@ export function SidebarLink({
   icon?: IconName
   keep?: boolean
   label: string
+  mark?: ReactNode
   meta?: string
   nested?: boolean
   onNavigate?: () => void
@@ -169,7 +174,7 @@ export function SidebarLink({
     <>
       {nested ? null : (
         <span className="aw-item__lead">
-          {avatar ? <Avatar kind={avatar.kind} name={avatar.name} seed={avatar.seed} size={20} /> : icon ? <Icon name={icon} /> : null}
+          {mark ?? (avatar ? <Avatar kind={avatar.kind} name={avatar.name} seed={avatar.seed} size={20} /> : icon ? <Icon name={icon} /> : null)}
         </span>
       )}
       <RowLabel title={label} />

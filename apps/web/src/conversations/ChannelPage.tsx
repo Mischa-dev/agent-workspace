@@ -24,7 +24,7 @@ import type { ChannelDetailsTab } from './channelDetailsTabs'
 import { ChannelMembers } from './ChannelMembers'
 import { AmbientAgentsDialog } from './AmbientAgentsDialog'
 import { MemoryDialog } from './MemoryDialog'
-import { ChannelTabs } from './ChannelTabs'
+import { useChannelTabs } from './ChannelTabs'
 import { ChannelTopicDialog } from './ChannelTopicDialog'
 import { ConversationHeader } from './ConversationHeader'
 import { useProjectConversationSidebar } from './hooks'
@@ -275,6 +275,10 @@ export function ChannelPage() {
     projectId,
   })
   const restoreChannel = useRestoreConversation({ conversationId: channelId, kind: 'channel', label: `#${name}`, projectId })
+  const channelTabs = useChannelTabs({
+    enabled: Boolean(validBoundary && tabsShown), canAdd: canPost, channelId, channelName: name,
+    onSelect: selectTab, projectId, selected: pageTab,
+  })
   const canArchive = Boolean(validBoundary && page?.capabilities.archive)
   const canRestore = Boolean(validBoundary && page?.capabilities.restore)
   const restore = () => {
@@ -398,6 +402,7 @@ export function ChannelPage() {
         icon={isPrivate ? 'lock' : 'hash'}
         menu={[
           ...(canStartThread ? [{ label: 'Start a thread', icon: 'messages' as const, onSelect: () => startThread(null) }] : []),
+          ...channelTabs.firstPage,
           ...(details.data?.canEdit ? [{ label: 'Topic and settings', icon: 'pencil' as const, onSelect: () => setTopicOpen(true) }] : []),
           ...(browseShown && details.data?.joined ? [{ label: 'Leave channel', icon: 'arrow-left' as const, onSelect: () => joinChannel(false) }] : []),
           ...(memoryShown && validBoundary ? [{ label: 'Memory…', icon: 'pencil' as const, onSelect: () => setMemoryOpen(true) }] : []),
@@ -453,16 +458,7 @@ export function ChannelPage() {
         </Banner>
       ) : null}
       {tools.banner}
-      {validBoundary && tabsShown ? (
-        <ChannelTabs
-          canAdd={canPost}
-          channelId={channelId}
-          channelName={name}
-          onSelect={selectTab}
-          projectId={projectId}
-          selected={pageTab}
-        />
-      ) : null}
+      {channelTabs.strip}
       {validBoundary && !pageTab ? <PinnedBar canEdit={canPost} conversationId={channelId} projectId={projectId} /> : null}
       {pageTab && project.data ? (
         <section aria-label="Channel page" className="aw-channelpage" key={pageTab} tabIndex={0}>

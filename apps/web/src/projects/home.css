@@ -23,6 +23,11 @@
   color: var(--content-fg-muted);
 }
 
+/* Status stays on the second line even when one title happens to be short. */
+.aw-home .aw-piece__group .aw-row__title {
+  flex-basis: 100%;
+}
+
 /* Empty sections folded into one line: "Nothing needs you and no agents are working." */
 .aw-home__allquiet {
   margin: 0 0 var(--space-2);
@@ -37,34 +42,95 @@
   color: var(--content-fg-muted);
 }
 
-.aw-home__setup {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin-bottom: var(--space-6);
-  padding: var(--space-4);
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
+.aw-home__column > .aw-pagesection:first-child {
+  border: 0;
+  padding-top: 0;
 }
 
-.aw-home__setup-title {
-  margin: 0;
-  font: var(--t-ui-strong);
+.aw-home__column:empty {
+  display: none;
 }
 
-.aw-home__setup-text {
-  margin: var(--space-1) 0 0;
-  font: var(--t-small);
+.aw-home__column .aw-pagesection {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.aw-home__column .aw-pagesection__actions .aw-btn {
   color: var(--content-fg-muted);
 }
 
-.aw-home__setup-actions {
+.aw-home__setup,
+.aw-home__continue {
   display: flex;
+  align-items: center;
   gap: var(--space-2);
+}
+
+.aw-home__setup {
+  padding: var(--space-1) var(--space-2);
+  margin-bottom: var(--space-5);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+}
+
+.aw-home__continue {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  padding-inline: var(--space-1);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  text-decoration: none;
+}
+
+.aw-home__continue > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.aw-home__continue strong {
+  color: var(--content-fg);
+  font: var(--t-ui-strong);
+}
+
+.aw-home__continue:hover strong {
+  text-decoration: underline;
+}
+
+.aw-home__progress,
+.aw-home__next {
+  margin-inline-start: var(--space-3);
+}
+
+.aw-home__preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.aw-home__time {
+  align-self: start;
+  white-space: nowrap;
+  font: var(--t-caption);
+  color: var(--content-fg-muted);
+}
+
+@media (max-width: 860px) {
+  .aw-home__next {
+    display: block;
+    margin-inline-start: 0;
+  }
+
+  .aw-home__setup {
+    margin-bottom: var(--space-3);
+  }
+
+  .aw-home__continue {
+    min-height: 44px;
+  }
 }
 
 .aw-home__capacity {
