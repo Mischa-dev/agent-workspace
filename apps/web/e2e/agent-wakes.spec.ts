@@ -34,11 +34,55 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
   expect(made.ok(), `Fixture returned ${made.status()}`).toBeTruthy()
   const { connection, oneTimeCredential } = await made.json()
   const agent = asAgent(bare, oneTimeCredential.token)
-  const events: { id: string; chatWake: { connectionId: string; replyRequired: boolean } }[] = []
+  type Wake = { id: string; chatWake: { connectionId: string; replyRequired: boolean } }
+  const events: Wake[] = []
+  const take = async (event: Wake, key: string) => {
+    const response = await bare.post(`/api/v2/w/${workspace}/ops/agent_wake_claim`, {
+      headers: { authorization: `Bearer ${oneTimeCredential.token}`, 'idempotency-key': key },
+      data: { space, connectionId: event.chatWake.connectionId, eventId: event.id },
+    })
+    return { status: response.status(), retryAfter: response.headers()['retry-after'], body: await response.json() }
+  }
+  // Reproduce a fast receiver. Run pickup *inside* the POST handler,
+  // before returning 202, with both an optional post and a required tag.
+  const early = new Map<string, { key: string; result: Awaited<ReturnType<typeof take>> }>()
+  const finishEarly = async (wake: Wake) => {
+    const attempt = early.get(wake.id)!
+    expect(attempt.result).toMatchObject({
+      status: 503,
+      retryAfter: '1',
+      body: {
+        outcome: 'temporarily_unavailable',
+        code: 'delivery_pending',
+        retryCategory: 'retry',
+        details: { retryAfterSeconds: 1 },
+      },
+    })
+    expect(attempt.result.body.value).toBeUndefined()
+    // Acknowledge first. The worker retries only delivery_pending, never
+    // a refusal. Reuse the request key for the whole handling attempt.
+    for (let retry = 0; retry < 5; retry++) {
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      const result = await take(wake, attempt.key)
+      if (result.body.code === 'delivery_pending') continue
+      expect(result.body.outcome, JSON.stringify(result.body)).toBe('ok')
+      expect(result.body.replayed).not.toBe(true)
+      expect((await take(wake, randomUUID())).body.outcome).toBe('not_found')
+      return result.body.value as { replyRequestId: string; replyRequired: boolean }
+    }
+    throw new Error('No confirmed delivery after five retries')
+  }
   const receiver = createServer(async (req, res) => {
     let body = ''
     for await (const chunk of req) body += chunk
-    events.push(...JSON.parse(JSON.parse(body).text).events)
+    const incoming: Wake[] = JSON.parse(JSON.parse(body).text).events
+    for (const wake of incoming) {
+      if (events.length < 2) {
+        const key = randomUUID()
+        early.set(wake.id, { key, result: await take(wake, key) })
+      }
+      events.push(wake)
+    }
     res.writeHead(202).end()
   })
   await new Promise<void>((resolve) => receiver.listen(ports.server + 3, '127.0.0.1', resolve))
@@ -60,6 +104,7 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
           : { conversationId: room, text },
       })
       expect(sent.ok(), await sent.text()).toBeTruthy()
+      return (await sent.json()).value.messageId as string
     }
     const home = `/w/smoke-org/settings/spaces/${space}/agents`
     const open = async () => {
@@ -128,8 +173,14 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
       expect(listed.outcome).toBe('ok')
       return (listed.value as { messages: { id: string }[] }).messages.map((m) => m.id)
     }
-    await post('A quiet update')
-    const beforePreview = await channelMessages()
+    // message_list intentionally waits for older transactions to settle.
+    // Include the person's own post in each baseline before comparing IDs.
+    const snapshotAfter = async (id: string) => {
+      await expect.poll(channelMessages, { timeout: 20_000 }).toContain(id)
+      return channelMessages()
+    }
+    const beforePreviewId = await post('A quiet update')
+    const beforePreview = await snapshotAfter(beforePreviewId)
     await activity('Would observe · no call sent')
     expect(await channelMessages()).toEqual(beforePreview)
     expect(events).toHaveLength(0)
@@ -142,15 +193,13 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
     const wake = events[0]
     expect(wake.chatWake.replyRequired).toBe(false)
     const input = { space, eventId: wake.id, connectionId: wake.chatWake.connectionId }
-    const taken = await agent.call('agent_wake_claim', input, workspace)
-    expect(taken.outcome, JSON.stringify(taken)).toBe('ok')
-    expect(taken.value).toMatchObject({
+    const taken = await finishEarly(wake)
+    expect(taken).toMatchObject({
       replyRequired: false,
       ownerGuidance: 'Be concise.',
       guidance: 'Answer questions about releases. Stay quiet on progress updates.',
     })
-    expect((await agent.call('agent_wake_claim', input, workspace)).outcome).not.toBe('ok')
-    const requestId = (taken.value as { replyRequestId: string }).replyRequestId
+    const requestId = taken.replyRequestId
     const claimed = await agent.call('reply_claim', { requestId }, workspace)
     expect(claimed.outcome, JSON.stringify(claimed)).toBe('ok')
     const { generation } = (claimed.value as { request: { generation: number } }).request
@@ -173,11 +222,13 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
       return { requestId }
     }
     // Hold a separate explicit ask open while consuming a quiet invitation.
-    const openAsk = await takeNext(1)
+    const direct = await finishEarly(events[1])
+    expect(direct.replyRequired).toBe(true)
+    const openAsk = { requestId: direct.replyRequestId }
     expect(events[1].chatWake.replyRequired).toBe(true)
-    await post('Another FYI')
+    const beforePassId = await post('Another FYI')
     await expect.poll(() => events.length, { timeout: 20_000 }).toBe(3)
-    const beforePass = await channelMessages()
+    const beforePass = await snapshotAfter(beforePassId)
     const optional = await takeNext(2)
     expect(optional.requestId).not.toBe(openAsk.requestId)
     const read = await agent.call('reply_claim', optional, workspace)
@@ -189,12 +240,12 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
     expect((await agent.call('reply_release', { ...openAsk, reason: 'Timeline unavailable' }, workspace)).outcome).toBe('ok')
 
     // The receiver accepted this call but hasn't consumed the event.
-    await post('Hold this invitation')
+    const beforeDisableId = await post('Hold this invitation')
     await expect.poll(() => events.length, { timeout: 20_000 }).toBe(4)
     const held = { ...input, eventId: events[3].id }
     expect(events[3].chatWake.replyRequired).toBe(false)
     await activity('No pickup recorded')
-    const beforeDisable = await channelMessages()
+    const beforeDisable = await snapshotAfter(beforeDisableId)
     if (process.env.E2E_LOOK) await page.screenshot({ path: path.join(screenshotDir, 'wakes-activity.png') })
     await dialog.getByRole('radio', { name: 'Chat rules' }).click()
     await followUps.uncheck()
@@ -202,7 +253,7 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
     await save()
     for (let i = 0; i < 2; i++) {
       const refused = await agent.call('agent_wake_claim', held, workspace)
-      expect(refused.outcome).not.toBe('ok')
+      expect(refused.outcome).toBe('not_found')
       expect(refused.value).toBeUndefined()
     }
     await activity('No pickup recorded')

@@ -73,7 +73,10 @@ After claiming, check that the task is still assigned to you before doing
 the work. Leave a handoff instead if it changed.
 
 For an event with chatWake, use agent_wake_claim with its space,
-connectionId and the outer event id as eventId. Stop on failure. Read the
+connectionId and the outer event id as eventId. Use a fresh request ID per
+event and run. If the code is delivery_pending, wait one second and retry
+with the same request ID, up to five times. Stop on any other refusal or
+replay. Only process a successful pickup once. Read the
 message with your own access. Consider the current guidance. If replyRequired
 is false, usually call reply_pass quietly. Never post a pass or create a task
 for optional attention. For a required ask, answer or call reply_release with

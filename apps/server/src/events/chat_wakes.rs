@@ -70,9 +70,9 @@ pub(crate) async fn decisions(
           -- A delayed scan must never turn old dry-run traffic into paid calls.
           WHEN e.created_at < rule.optional_since THEN 'unavailable'
           -- The normal thread follower request must still be pending.
-          -- A direct reply may pick up one adjacent fragment from the
-          -- same person. The normal supersession of pending requests,
-          -- plus the short queue delay, yields a single handling attempt.
+          -- Walk back only through adjacent superseded invitations.
+          -- Stop at the first explicit addressee. Limit both each gap
+          -- and the whole burst so a long thread cannot extend it forever.
           WHEN rule.follow_ups AND c.kind='thread' AND c.thread_status='Open' AND NOT r.required AND NOT r.mentioned
             AND r.chain_depth=0 AND r.follows_request_id IS NULL
             AND sender.account_kind='person' AND m.via_oauth_grant_id IS NULL
@@ -84,19 +84,29 @@ pub(crate) async fn decisions(
               WHERE target.conversation_id=c.id AND target.author_actor_id=recipient.id
                 AND target.removed_at IS NULL AND conversation_visible_to(target.conversation_id,sender.id)
                 AND target.id=COALESCE(m.reply_to_message_id,(
-                  SELECT prev.reply_to_message_id FROM conversation_entries here
-                  JOIN conversation_entries prior ON prior.conversation_id=here.conversation_id
-                    AND prior.sequence=here.sequence-1
-                  JOIN messages prev ON prev.id=prior.message_id
-                  JOIN reply_requests old ON old.message_id=prev.id AND old.agent_actor_id=recipient.id
-                  WHERE here.message_id=m.id AND here.conversation_id=c.id
-                    AND prev.conversation_id=c.id AND conversation_visible_to(prev.conversation_id,recipient.id)
-                    AND prev.removed_at IS NULL AND prev.author_actor_id=sender.id
-                    AND prev.via_oauth_grant_id IS NULL AND prev.agent_run_id IS NULL AND prev.register='message'
-                    AND old.status='superseded' AND NOT old.mentioned
-                    AND prev.created_at>=rule.optional_since
-                    AND m.created_at BETWEEN prev.created_at AND prev.created_at+interval '8 seconds'
-                    AND NOT EXISTS (SELECT 1 FROM message_mentions tag WHERE tag.message_id=prev.id)
+                  WITH RECURSIVE fragments(seq,at_time,reply_to,depth) AS (
+                    SELECT here.sequence,m.created_at,m.reply_to_message_id,1
+                    FROM conversation_entries here
+                    WHERE here.message_id=m.id AND here.conversation_id=c.id
+                    UNION ALL
+                    SELECT prior.sequence,prev.created_at,prev.reply_to_message_id,f.depth+1
+                    FROM fragments f
+                    JOIN conversation_entries prior ON prior.conversation_id=c.id
+                      AND prior.sequence=f.seq-1
+                    JOIN messages prev ON prev.id=prior.message_id
+                    JOIN reply_requests old ON old.message_id=prev.id AND old.agent_actor_id=recipient.id
+                    WHERE f.reply_to IS NULL AND f.depth<8
+                      AND prev.conversation_id=c.id AND conversation_visible_to(prev.conversation_id,recipient.id)
+                      AND prev.removed_at IS NULL AND prev.author_actor_id=sender.id
+                      AND prev.via_oauth_grant_id IS NULL AND prev.agent_run_id IS NULL AND prev.register='message'
+                      AND old.status='superseded' AND NOT old.mentioned AND NOT old.required
+                      AND old.chain_depth=0 AND old.follows_request_id IS NULL
+                      AND prev.created_at>=rule.optional_since
+                      AND f.at_time BETWEEN prev.created_at AND prev.created_at+interval '8 seconds'
+                      AND m.created_at<=prev.created_at+interval '24 seconds'
+                      AND NOT EXISTS (SELECT 1 FROM message_mentions tag WHERE tag.message_id=prev.id)
+                  )
+                  SELECT reply_to FROM fragments WHERE reply_to IS NOT NULL
                 )))
             THEN 'followup'
           -- Only original top-level posts by people. No runs, connected
@@ -223,6 +233,15 @@ pub(crate) async fn history(
     Ok(rows)
 }
 
+#[derive(FromRow)]
+pub(crate) struct Receipt {
+    pub position: i64,
+    pub guidance: String,
+    pub owner_guidance: String,
+    pub attention: String,
+    pub pending: bool,
+}
+
 /// Lock the current receipt. Recheck relevance and visibility at pickup.
 pub(crate) async fn receipt(
     db: &mut PgConnection,
@@ -231,14 +250,16 @@ pub(crate) async fn receipt(
     space: Uuid,
     workspace: Uuid,
     account: Uuid,
-) -> Result<Option<(i64, String, String, String)>, AppError> {
-    Ok(sqlx::query_as::<_, (i64, String, String, String)>(
-                "SELECT e.position,w.guidance,a.wake_guidance,d.chat_attention FROM deliveries d
+) -> Result<Option<Receipt>, AppError> {
+    Ok(sqlx::query_as::<_, Receipt>(
+        "SELECT e.position,w.guidance,a.wake_guidance AS owner_guidance,
+                d.chat_attention AS attention,d.state='pending' AS pending
+             FROM deliveries d
              JOIN actors a ON a.id=$5 AND a.accepts_reply_requests
              JOIN events e ON e.position=d.event_position AND e.id=d.event_id
              JOIN agent_chat_wakes w ON w.connection_id=d.connection_id AND w.space_id=e.space_id AND w.workspace_id=e.workspace_id
              WHERE d.connection_id=$1 AND d.event_id=$2 AND e.space_id=$3 AND e.workspace_id=$4
-               AND d.state='delivered' AND d.wake_taken_at IS NULL AND d.chat_attention IN ('required','optional','followup')
+               AND d.state IN ('pending','delivered') AND d.wake_taken_at IS NULL AND d.chat_attention IN ('required','optional','followup')
                AND d.event_type IN ('reply.requested','reply.followup','message.created','message.mentioned')
                AND delivery_visible($5,e) AND delivery_still_relevant($5,e) FOR UPDATE OF d",
             )

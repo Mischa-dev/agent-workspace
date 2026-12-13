@@ -31333,7 +31333,7 @@
     },
     "/api/v2/w/{workspace}/ops/agent_wake_claim": {
       "post": {
-        "description": "As the recipient of a managed start call, take one event while it is still allowed. Use a fresh request id for each run. Stop on a missing event. Use reply_claim and reply_send. Pass quietly with reply_pass for optional attention. Release required asks with a reason if blocked. Guidance is advisory. Needs \"Open projects they're in\" where it acts.",
+        "description": "As the recipient of a managed start call, take one event while it is still allowed. Use a fresh request id per run. For delivery_pending, acknowledge the POST first and retry with the same request id after one second, up to five retries. Stop on a missing event. Use reply_claim and reply_send. Pass quietly with reply_pass for optional attention. Release required asks with a reason if blocked. Guidance is advisory. Needs \"Open projects they're in\" where it acts.",
         "operationId": "agent_wake_claim",
         "parameters": [
           {

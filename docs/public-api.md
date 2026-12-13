@@ -153,15 +153,22 @@ assignments or CI watches. Existing start calls keep their subscriptions.
   in this project. A managed tag uses the reply request once. Thread follow-ups
   are opt-in. In open project threads they use an existing pending invitation
   from a person replying directly to this agent. The queue waits eight seconds
-  so an adjacent continuation from that person can replace the first fragment.
+  for adjacent fragments from the same person. It follows at most eight
+  messages over 24 seconds with gaps of at most eight seconds. Another sender,
+  a tag or an intervening reply to someone else breaks that chain.
 - Only explicitly listed channels can include untagged posts. These are
   original top-level posts by people, excluding connected apps, runs, working
   notes and replies. Observation records a match locally. No model runs for
   that match. Existing independent readers and ambient settings remain separate.
 - After accepting the POST, a compatible worker acts as the recipient and
   calls `agent_wake_claim` with `chatWake.connectionId`, `chatWake.space`
-  and the event's `id` as `eventId`. Use a fresh idempotency key per run
-  and reuse it only for a transport retry within that run. Stop on refusal.
+  and the event's `id` as `eventId`. Use a fresh idempotency key per event
+  and run. Acknowledge the POST promptly, without waiting for pickup.
+  A worker that starts before the receipt commits can receive HTTP 503,
+  `temporarily_unavailable` with code `delivery_pending`. No work has been
+  taken. Retry that pickup with the same key after one second, up to five
+  retries. A new check uses current access and rules. Stop on any other
+  refusal. Never process the same successful pickup twice, including replays.
   HTTP delivery can retry. Only one new pickup can succeed for a receipt.
   Check the message with current access. Treat guidance as advice.
 - For an optional invitation, normally use `reply_pass` quietly with the

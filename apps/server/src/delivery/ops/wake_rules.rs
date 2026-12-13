@@ -557,7 +557,7 @@ impl Operation for AgentWakeClaim {
     const PERMISSION: Option<Perm> = Some(Perm::ProjectsView);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Take a chat wake once";
-    const DESCRIPTION: &'static str = "As the recipient of a managed start call, take one event while it is still allowed. Use a fresh request id for each run. Stop on a missing event. Use reply_claim and reply_send. Pass quietly with reply_pass for optional attention. Release required asks with a reason if blocked. Guidance is advisory.";
+    const DESCRIPTION: &'static str = "As the recipient of a managed start call, take one event while it is still allowed. Use a fresh request id per run. For delivery_pending, acknowledge the POST first and retry with the same request id after one second, up to five retries. Stop on a missing event. Use reply_claim and reply_send. Pass quietly with reply_pass for optional attention. Release required asks with a reason if blocked. Guidance is advisory.";
     type Input = AgentWakeClaimInput;
     type Output = WakeWork;
     async fn run(call: &mut OpCall<'_>, input: Self::Input) -> Result<Self::Output, OpError> {
@@ -590,10 +590,15 @@ impl Operation for AgentWakeClaim {
         {
             return Err(missing());
         }
-        let (position, guidance, owner_guidance, attention) =
-            chat::receipt(tx, id, event_id, space, workspace, account)
-                .await?
-                .ok_or_else(missing)?;
+        let chat::Receipt {
+            position,
+            guidance,
+            owner_guidance,
+            attention,
+            pending,
+        } = chat::receipt(tx, id, event_id, space, workspace, account)
+            .await?
+            .ok_or_else(missing)?;
         let event = crate::events::logged_at(tx, position)
             .await
             .map_err(AppError::from)?
@@ -622,6 +627,13 @@ impl Operation for AgentWakeClaim {
             .contains(&module.id)
         {
             return Err(missing());
+        }
+        // The receiver can run before the sender records its response.
+        // Return promptly after all current permission checks. Waiting here
+        // would hold the locks that the sender needs to confirm delivery.
+        // This refusal rolls back the request ID and creates no reply.
+        if pending {
+            return Err(OpError::DeliveryPending);
         }
         let conversation = event
             .access_thing_id

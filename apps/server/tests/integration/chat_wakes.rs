@@ -277,6 +277,7 @@ async fn chat_wakes_observe_pass_reply_and_group_a_correction() {
     post(&world, &room, "off", text("No more")).await;
     push(&state, &world, id).await;
     assert_eq!(events(&received).len(), 3);
+    check_followup_bursts(&world, &state, &received, id, thread, answer).await;
     // Both sides need current access. Losing the sender's project
     // membership after delivery invalidates even a known receipt.
     save(&world, id, rules(&room, false), Value::Null).await;
@@ -293,7 +294,7 @@ async fn chat_wakes_observe_pass_reply_and_group_a_correction() {
     assert_eq!(status, StatusCode::CREATED, "{sent}");
     push(&state, &world, id).await;
     let calls = events(&received);
-    assert_eq!(calls.len(), 4);
+    assert_eq!(calls.len(), 5);
     sqlx::query(
         "UPDATE project_memberships SET enabled=false WHERE project_id=$1::uuid AND actor_id=$2",
     )
@@ -302,8 +303,93 @@ async fn chat_wakes_observe_pass_reply_and_group_a_correction() {
     .execute(world.pool())
     .await
     .expect("withdraw membership");
-    assert_ne!(pickup(&world, id, &calls[3]).await["outcome"], "ok");
+    assert_ne!(pickup(&world, id, &calls[4]).await["outcome"], "ok");
     world.finish().await;
+}
+
+// Exercise the real supersession and delayed delivery path. Both people are
+// eligible here, so the sender control depends on adjacency, not the ceiling.
+async fn check_followup_bursts(
+    world: &Workspace,
+    state: &agent_workspace_server::AppState,
+    received: &Received,
+    id: Uuid,
+    thread: &str,
+    answer: Uuid,
+) {
+    let before = events(received).len();
+    let url = format!("/api/v1/conversations/{thread}/messages");
+    for case in ["three", "other-author", "other-recipient", "timeout"] {
+        let (status, sent) = send(
+            &world.app,
+            world.owner.browser.request(
+                "POST",
+                &url,
+                Some(case),
+                json!({"replyToMessageId":answer, "content":text("About the build")}),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{sent}");
+        push(state, world, id).await;
+        // No receiver is running between push calls in this fixture.
+        match case {
+            "three" => {
+                post(world, thread, "second-piece", text("from yesterday")).await;
+                push(state, world, id).await;
+                post(world, thread, "third-piece", text("in the desktop app")).await;
+            }
+            "other-author" => {
+                let (status, sent) = send(
+                    &world.app,
+                    world.people["lena"].browser.request(
+                        "POST",
+                        &url,
+                        Some("another-person"),
+                        json!({"content":text("New topic")}),
+                    ),
+                )
+                .await;
+                assert_eq!(status, StatusCode::CREATED, "{sent}");
+            }
+            "other-recipient" => {
+                post(
+                    world,
+                    thread,
+                    "different-tag",
+                    mention("Please check ", world.agents["pawn"].actor),
+                )
+                .await;
+                post(world, thread, "after-tag", text("the docs")).await;
+            }
+            "timeout" => {
+                tokio::time::sleep(std::time::Duration::from_secs(9)).await;
+                post(world, thread, "after-window", text("Something else")).await;
+            }
+            _ => unreachable!(),
+        }
+        push(state, world, id).await;
+        sqlx::query("UPDATE deliveries SET next_attempt_at=now() WHERE connection_id=$1 AND state='pending'")
+            .bind(id).execute(world.pool()).await.expect("advance delay");
+        push(state, world, id).await;
+        let calls = events(received);
+        assert_eq!(calls.len(), before + 1, "{case}: {calls:?}");
+        if case == "three" {
+            let wake = &calls[before];
+            assert_eq!(wake["chatWake"]["attention"], "followup");
+            let work = pickup(world, id, wake).await;
+            assert_eq!(work["outcome"], "ok", "{work}");
+            assert_eq!(work["value"]["replyRequired"], false);
+            let pass = agent(
+                world,
+                "reply_pass",
+                json!({"requestId":work["value"]["replyRequestId"]}),
+            )
+            .await;
+            assert_eq!(pass["outcome"], "ok", "{pass}");
+            assert_eq!(pickup(world, id, wake).await["outcome"], "not_found");
+        }
+    }
 }
 
 #[tokio::test]
@@ -388,8 +474,17 @@ async fn chat_wakes_bound_space_selection_and_recheck_queued_work() {
     post(&world, &room, "allowed", mention("On ", rook)).await;
     push(&state, &world, id).await;
     assert_eq!(events(&received).len(), 1);
+    // A 503 also leaves a pending receipt. It cannot release work while
+    // waiting, and ceases to be retryable as soon as policy is narrowed.
+    let waiting = events(&received).remove(0);
+    let early = pickup(&world, id, &waiting).await;
+    assert_eq!(early["outcome"], "temporarily_unavailable", "{early}");
+    assert_eq!(early["code"], "delivery_pending");
+    assert_eq!(early["retryCategory"], "retry");
+    assert!(early.get("value").is_none());
     project["senders"] = json!([world.people["lena"].actor]);
     save(&world, id, project, Value::Null).await;
+    assert_eq!(pickup(&world, id, &waiting).await["outcome"], "not_found");
     let due = sqlx::query(
         "UPDATE deliveries SET next_attempt_at=now() WHERE connection_id=$1 AND state='pending'",
     )
