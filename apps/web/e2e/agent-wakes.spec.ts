@@ -116,15 +116,22 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
       for (const width of [1440, 390]) {
         for (const colorScheme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme })
-          await page.setViewportSize({ width, height: width === 390 ? 844 : 960 })
+          await page.setViewportSize({ width, height: width === 390 ? 844 : 1120 })
           await expect(dialog).toBeVisible()
           expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBeTruthy()
           await page.screenshot({ path: path.join(screenshotDir, `wakes-${width}-${colorScheme}.png`) })
         }
       }
     }
+    const channelMessages = async () => {
+      const listed = await agent.call('message_list', { spaceId: space, conversationId: room }, workspace)
+      expect(listed.outcome).toBe('ok')
+      return (listed.value as { messages: { id: string }[] }).messages.map((m) => m.id)
+    }
     await post('A quiet update')
-    await activity('Observed · no call sent')
+    const beforePreview = await channelMessages()
+    await activity('Would observe · no call sent')
+    expect(await channelMessages()).toEqual(beforePreview)
     expect(events).toHaveLength(0)
     await dialog.getByRole('radio', { name: 'Chat rules' }).click()
     await dialog.getByLabel('Untagged posts').selectOption('useful')
@@ -154,7 +161,7 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
     )
     expect(sent.outcome, JSON.stringify(sent)).toBe('ok')
     await activity('Replied')
-    await post('Another FYI')
+    await post(' Please check the timeline.', true)
     await expect.poll(() => events.length, { timeout: 20_000 }).toBe(2)
     const takeNext = async (index: number) => {
       let requestId = ''
@@ -165,14 +172,42 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
       }).toPass({ timeout: 10_000 })
       return { requestId }
     }
-    const optional = await takeNext(1)
+    // Hold a separate explicit ask open while consuming a quiet invitation.
+    const openAsk = await takeNext(1)
+    expect(events[1].chatWake.replyRequired).toBe(true)
+    await post('Another FYI')
+    await expect.poll(() => events.length, { timeout: 20_000 }).toBe(3)
+    const beforePass = await channelMessages()
+    const optional = await takeNext(2)
+    expect(optional.requestId).not.toBe(openAsk.requestId)
+    const read = await agent.call('reply_claim', optional, workspace)
+    expect(read.outcome, JSON.stringify(read)).toBe('ok')
     expect((await agent.call('reply_pass', optional, workspace)).outcome).toBe('ok')
-    await activity('Declined')
+    await activity('Passed quietly')
+    expect(await channelMessages()).toEqual(beforePass)
+    expect((await agent.call('reply_claim', openAsk, workspace)).outcome).toBe('ok')
+    expect((await agent.call('reply_release', { ...openAsk, reason: 'Timeline unavailable' }, workspace)).outcome).toBe('ok')
+
+    // The receiver accepted this call but hasn't consumed the event.
+    await post('Hold this invitation')
+    await expect.poll(() => events.length, { timeout: 20_000 }).toBe(4)
+    const held = { ...input, eventId: events[3].id }
+    expect(events[3].chatWake.replyRequired).toBe(false)
+    await activity('No pickup recorded')
+    const beforeDisable = await channelMessages()
     if (process.env.E2E_LOOK) await page.screenshot({ path: path.join(screenshotDir, 'wakes-activity.png') })
     await dialog.getByRole('radio', { name: 'Chat rules' }).click()
     await followUps.uncheck()
     await channel.selectOption('tags')
     await save()
+    for (let i = 0; i < 2; i++) {
+      const refused = await agent.call('agent_wake_claim', held, workspace)
+      expect(refused.outcome).not.toBe('ok')
+      expect(refused.value).toBeUndefined()
+    }
+    await activity('No pickup recorded')
+    await expect(dialog.getByText('Passed quietly')).toHaveCount(1)
+    expect(await channelMessages()).toEqual(beforeDisable)
     await post('Another update')
     await page.reload()
     await open()
@@ -181,14 +216,14 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
     await expect(dialog.getByLabel('Untagged posts')).toHaveCount(0)
     // A required tag behind the disabled post proves the push cursor passed it.
     await post(' Can you check the release?', true)
-    await expect.poll(() => events.length, { timeout: 20_000 }).toBe(3)
-    expect(events[2].chatWake.replyRequired).toBe(true)
-    const required = await takeNext(2)
+    await expect.poll(() => events.length, { timeout: 20_000 }).toBe(5)
+    expect(events[4].chatWake.replyRequired).toBe(true)
+    const required = await takeNext(4)
     expect((await agent.call('reply_pass', required, workspace)).outcome).not.toBe('ok')
     const release = await agent.call('reply_release', { ...required, reason: 'Missing release notes' }, workspace)
     expect(release.outcome, JSON.stringify(release)).toBe('ok')
     await activity('Missing release notes')
-    expect(events).toHaveLength(3)
+    expect(events).toHaveLength(5)
     if (process.env.E2E_LOOK) await page.screenshot({ path: path.join(screenshotDir, 'wakes-results.png') })
     await dialog.getByRole('radio', { name: 'Setup & tasks' }).click()
     await dialog.getByRole('button', { name: 'Remove', exact: true }).click()

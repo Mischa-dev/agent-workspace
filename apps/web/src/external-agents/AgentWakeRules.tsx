@@ -53,7 +53,7 @@ export function AgentWakeRules({ call, name, projectId, tab }: Props) {
           </div>
           <p className="aw-quiet">
             Delivery means the address accepted a call. A reply can come from any connection. A routine can decline silently. Only
-            an explicit pass confirms a decline here.
+            an explicit pass confirms it chose to stay quiet.
           </p>
           {view.recent.length === 0 ? (
             <p>No recent requests or deliveries in this project.</p>
@@ -98,11 +98,11 @@ export function AgentWakeRules({ call, name, projectId, tab }: Props) {
 const attention: Record<string, string> = {
   required: 'Direct tag',
   optional: 'Optional',
-  observe: 'Observation',
+  observe: 'Preview',
   followup: 'Follow-up',
 }
 const delivery: Record<string, string> = {
-  observed: 'Observed · no call sent',
+  observed: 'Would observe · no call sent',
   pending: 'Queued',
   delivered: 'Delivered',
   failed: 'Delivery failed',
@@ -119,7 +119,7 @@ const currentFilter: Record<string, string> = {
 }
 const reply: Record<string, string> = {
   pending: 'No reply yet',
-  passed: 'Declined',
+  passed: 'Passed quietly',
   claimed: 'Reply claimed',
   replied: 'Replied',
   expired: 'Expired without a reply',
@@ -229,7 +229,7 @@ function Rules({ view, call, name, projectId }: Omit<Props, 'tab'> & { view: Age
         <span>
           {effective.length} eligible {effective.length === 1 ? 'sender' : 'senders'} · {count}{' '}
           {count === 1 ? 'channel' : 'channels'} for tags{future ? ' + future channels' : ''}
-          {!manual && all.length ? ` · ${all.length} ${observeOnly ? 'observed' : 'for optional replies'}` : ''}
+          {!manual && all.length ? ` · ${all.length} ${observeOnly ? 'in dry run' : 'for optional replies'}` : ''}
         </span>
       </div>
       <SelectField
