@@ -101,11 +101,30 @@ agent's **Start call**).
   address needs `startCall.secret` again. Changing the headers, or saving the
   same address to turn stopped calls back on, keeps it.
 - A start call usually starts something that costs, so one set up without
-  `subscriptions` hears only what names the account outright: a reply it
-  must give, a mention, a task assigned or handed to it. A subscription's
-  `reasons` list says this (`["reply_required", "mentioned", "assigned"]`);
-  any subscription can use it to hear only some reasons, and optional
-  replies in a group (`reply_welcome`) are left out unless you add them.
+  `subscriptions` hears only a reply it must give and a mention. A
+  subscription's `reasons` list says this (`["reply_required",
+  "mentioned"]`); any subscription can use it to hear only some reasons, and
+  optional replies in a group (`reply_welcome`) are left out unless you add
+  them.
+- A task assigned or handed to the account starts it only in the spaces
+  that turn this on: `start_call_assignments_set {connectionId, space,
+  enabled}` (in the web app: the agent's **Start call**, "In this project").
+  It is on where both a task assigned and a task handed to the account are
+  heard, by a subscription not kept to some conversations (one that is
+  hears no task by its space). Turning it on adds the space to one
+  assignment-only subscription;
+  turning it off takes the space out of every subscription that hears
+  assignments there and leaves mentions and replies as they were. A
+  subscription of the start call's own that names other spaces keeps
+  hearing assignments in them; one that names no space hears them
+  everywhere, so turning it off there turns it off in every space
+  (`wasEverywhere`; `agent_setup_get` says so beforehand as
+  `assignmentsEverywhere`). An app that turns it on binds the start call to its
+  grant, as `connection_update` does.
+  Turning it on needs the account to be a member of the space. Turning it
+  off is refused where assigned tasks there are all the start call's own
+  subscriptions hear: with none left it would hear its default, replies
+  and mentions in every space.
 - A failed call that answers with `Retry-After` (a `429` or `503`) is
   waited out, up to an hour: nothing more is sent to the address, and no
   attempt is spent, until then. A call is never made with no events. The receiver may see the same events twice after a failed
@@ -117,6 +136,51 @@ agent's **Start call**).
 - [`claude-code-projects.md`](claude-code-projects.md) is one setup built
   on it.
 
+## Wakes on a task
+
+Each time a task is assigned or handed to an account (other than by the
+account itself), the task keeps a receipt of that wake: `task_wake_list
+{taskId}` lists the latest 30, newest first, and the task page shows them
+under "Wake-ups". Each says:
+
+- `delivery`: whether the account had an address wakes are pushed to
+  (`expected`), and how far the push got: `queued`, `retrying`, `failed`
+  (given up), `skipped` (the account could no longer hear it) or `accepted`.
+  Accepted means the receiver answered that it took the call, not that work
+  started.
+- `claim`: `claimed` when a `task_claim` named this wake, `unverified`
+  when the account holds the task by a claim that didn't name the wake, or
+  `none`. A refused claim changes nothing, so it shows nothing here: the
+  refusal's code answered the caller.
+- `outcome`: what the account left on the task afterwards: `result` (moved
+  to review, checking or done), `blocker`, `handed_off`, `released`, or
+  `expired` when its claim ran out with nothing left.
+
+A receiver started by a wake passes the event's id to `task_claim` as
+`wake`. The server allows one claim per wake: a second claim naming it is
+refused with `wake_claimed`, and so is a claim for a wake that no longer
+stands, with a code that says why (`wake_reassigned`, `wake_superseded` when
+a newer wake told the account about the same task, `wake_moved`,
+`task_finished`, `task_blocked`, `task_archived`, `wake_other_task`,
+`wake_unknown`). A claim of a task the account already holds that names a
+wake is refused with `already_yours`, so a repeated start does the work
+once. A claim without `wake` works as it always has.
+
+## A project agent's setup
+
+`agent_setup_get {account?, space}` says whether an agent is ready to be
+started for a space's work, and why not: whether it is a member, its start
+call and whether that has ever been answered, whether mentions and
+assigned tasks in the space start it, and the repositories named for the
+space's work. Someone who manages the agent names those with
+`agent_setup_set {account, space, repositories}` (at most 10, `owner/name`);
+the agent reports what it can reach in each with `agent_setup_report
+{space, repository, read, write?}` (`verified` or `refused`). The
+server takes the report as the agent gives it: it says what the agent
+found, not what the code host allows. A second project is set up the same
+way from its own settings, and nothing set for one project carries to
+another ([`claude-code-projects.md`](claude-code-projects.md)).
+
 ## Event subscriptions over MCP
 
 An MCP client that speaks MCP Events can ask for the same push without a
@@ -127,7 +191,9 @@ then:
 - `events/list`: the events offered, each with the JSON Schema of its
   arguments and of its payload. Today these are the ones addressed to the
   subscriber: `reply.requested`, `reply.followup`, `reply.cancelled`,
-  `message.mentioned`, `task.assigned` and `task.delegated`. The only
+  `message.mentioned`, `task.assigned` and `task.delegated`, and the two
+  an account asks for with a repository watch (below):
+  `pull_request.checks_changed` and `workflow_run.completed`. The only
   argument is an optional `spaceId`.
 - `events/subscribe` with `{name, arguments, delivery: {mode: "webhook",
   url, secret}}`. The secret is the client's own, `whsec_` and the base64
@@ -174,6 +240,56 @@ Refusals use JSON-RPC errors: `-32011` no such event, `-32012` not allowed
 `http_5xx`, and `-32602` for malformed arguments. They appear on Settings ›
 Account › Webhooks as "Kept by an app", where the owner can delete them;
 the address and secret stay the app's to change.
+
+### Repository watches
+
+An account can ask to be woken about a repository without anyone
+mentioning it. `code_watch_set` (with "See code" in the repository's space)
+sets a watch, `code_watch_list` shows the caller's own (in the spaces the
+credential asking reaches), `code_watch_remove` ends one. A watch is its account's own: only that account is woken, a
+person's or an agent's alike, and the wake reaches whatever that account
+already listens with (an event subscription over MCP, a webhook connection,
+`event_list`). Its reason is `watched`.
+
+- `kind: "pull_request_checks"` wakes with `pull_request.checks_changed`
+  when the checks of an open pull request linked to a task or run fail or
+  pass on its head. `data` holds `watchId`, `pullRequestId`, `repositoryId`,
+  `repository` (owner/name), `number`, `headSha`, `checks` (`failure` or
+  `success`), `pending`, and `taskId` or `agentRunId` where it is linked.
+  It is a change of checks, not a finished build: `pending: true` means
+  another check on that head had not finished when a failure was seen. The
+  same result on the same head is told once; a new head, or the result
+  changing, is another event. With `task`, the watch hears only pull
+  requests linked to that task.
+- `kind: "workflow_run"` with `workflow` (the workflow's file in the
+  repository, such as `.github/workflows/release.yml`) wakes with
+  `workflow_run.completed` when one run of that workflow ends. `data` holds
+  `watchId`, `workflowRunId`, `repositoryId`, `repository`, `workflow`,
+  `hostRunId`, `runAttempt`, `headSha`, `conclusion`, `url`, and `taskId`
+  when the watch names one. The code host's webhook is only the signal: the
+  server asks the code host for that exact attempt again and tells nobody
+  until the answer says the same attempt of the same run and workflow has
+  ended. Each attempt is told once, however often it is reported; a re-run
+  of the same commit is a higher attempt and another event; an attempt
+  older than one already recorded wakes nobody. Where several spaces
+  connected the same repository through one installation, the run is told
+  in each of them that watches the workflow.
+- Whether the account may still hear is asked again when each event is
+  delivered: the watch must still be there, the repository still connected,
+  the account's role in the space (or a role given to one of its groups
+  there) must still let it see code, and a pull
+  request opened from a private conversation stays as private as the
+  conversation. An event that fails this is skipped, not kept for later.
+- A wake says what happened. It gives no right to merge, deploy or run
+  anything again: what the account may then do is what its role lets it do.
+- A start call set up without `subscriptions` is not started by a watch
+  (its reasons are replies and mentions). Add `"watched"` to a
+  subscription's `reasons` to have one start on these.
+- `ready` on a watch says whether the repository's code host reports that
+  kind of thing to the server now, and `notReadyBecause` says why not. For
+  workflow runs the GitHub App needs "Actions: read" and the "Workflow
+  run" event ([`compatibility/github-app.md`](compatibility/github-app.md)).
+  An account holds at most 100 watches in a space.
 
 ## One connection, several accounts
 

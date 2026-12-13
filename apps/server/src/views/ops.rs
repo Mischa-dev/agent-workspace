@@ -659,6 +659,7 @@ impl Operation for ViewDelete {
     const MODULE: &'static str = "collections";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const REMOVES_TARGET: bool = true;
     const EMITS: &'static [&'static str] = &["view.changed", "collection.updated"];
     const TITLE: &'static str = "Remove a view";
     const DESCRIPTION: &'static str = "Remove a view. The records it showed stay. Removing a \

@@ -151,6 +151,7 @@ pub async fn notify_context(
 ) -> Result<Option<NotifyContext>, AppError> {
     Ok(sqlx::query_as::<_, NotifyContext>(
         r#"
+        -- not null: project_id: a built-in run's conversation is in the run's space (agent_runs_conversation_repository_fk)
         SELECT conversation.project_id, run.conversation_id, run.requesting_actor_id,
                actor_can_access_project(run.requesting_actor_id, NULL, conversation.project_id)
                AND conversation_visible_to(run.conversation_id, run.requesting_actor_id)

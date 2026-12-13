@@ -930,6 +930,7 @@ pub async fn links(
 ) -> Result<Vec<LinkView>, AppError> {
     let mut links = sqlx::query_as::<_, LinkView>(
         r#"
+        -- not null: project_id: the link is joined to its target's project
         SELECT link.target_kind, link.target_id, link.target_project_id AS project_id,
                project.name AS project_name,
                CASE link.target_kind

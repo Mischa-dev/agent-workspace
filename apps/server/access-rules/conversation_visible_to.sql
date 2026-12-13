@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION conversation_visible_to(target uuid, viewer uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT COALESCE(
         (SELECT subject_visible_to(
                     COALESCE(parent.subject_kind, conversation.subject_kind),
@@ -17,4 +19,5 @@ AS $function$
          WHERE conversation.id = target
            AND COALESCE(parent.visibility, conversation.visibility) = 'subject'),
         conversation_member_visible(target, viewer))
-$function$;
+    );
+END$function$;

@@ -635,6 +635,7 @@ pub(crate) async fn complete_recovered_run(
 ) -> Result<(), AppError> {
     let (project_id, conversation_id) = sqlx::query_as::<_, (Uuid, Uuid)>(
         r#"
+            -- not null: project_id: a built-in run's conversation is in the run's space (agent_runs_conversation_repository_fk)
             SELECT c.project_id, ar.conversation_id
             -- visibility: the run worker reads its own run's conversation
             FROM agent_runs ar

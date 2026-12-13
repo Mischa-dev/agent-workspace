@@ -168,7 +168,8 @@ pub async fn is_install_token(pool: &sqlx::PgPool, token: &str) -> Result<bool, 
         return Ok(false);
     };
     let stored = sqlx::query_scalar::<_, Vec<u8>>(
-        "UPDATE builtin_host_installs SET last_seen_at = now() \
+        "-- not null: token_digest: an install with a token prefix has its digest (builtin_host_installs_check1)\n \
+        UPDATE builtin_host_installs SET last_seen_at = now() \
          WHERE token_prefix = $1 AND revoked_at IS NULL \
          RETURNING token_digest",
     )

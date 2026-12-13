@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION whiteboard_visible_to(target_whiteboard_id uuid, viewer_actor_id uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT EXISTS (
         SELECT 1
         FROM whiteboards board
@@ -30,4 +32,5 @@ AS $function$
           )
           AND doc_open_to(board.id, viewer_actor_id)
     )
-$function$;
+    );
+END$function$;

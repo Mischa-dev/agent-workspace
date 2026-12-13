@@ -695,7 +695,8 @@ impl Operation for SpaceTreeGet {
         let depth_of: std::collections::HashMap<Uuid, i32> =
             below.iter().map(|(id, _, depth)| (*id, *depth)).collect();
         let rows = sqlx::query_as::<_, InsideRow>(
-            "SELECT space.id, space.parent_space_id AS parent_id, space.key, \
+            "-- not null: parent_id: every space read is inside another (spaces::access::below)\n \
+            SELECT space.id, space.parent_space_id AS parent_id, space.key, \
                     space.name, space.description, space.icon, space.people_from_parent, \
                     (SELECT membership.role FROM project_memberships membership \
                       WHERE membership.project_id = space.id AND membership.actor_id = $2 \

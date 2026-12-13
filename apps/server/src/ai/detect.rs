@@ -289,11 +289,77 @@ async fn background_enabled(
         && effective.bool("ai.background_detection").unwrap_or(false))
 }
 
+/// Queues a look at each of a sweep's projects that has detection on, and
+/// says how many. A project that can't be queued is still first in line
+/// next round, so it mustn't stop the ones behind it.
+async fn queue_each(
+    state: &AppState,
+    sweep: &'static str,
+    mode: Mode,
+    projects: Vec<(Uuid, Uuid)>,
+) -> Result<usize, AppError> {
+    let mut queued = 0;
+    for (project_id, organization_id) in projects {
+        let one = async {
+            if !background_enabled(&state.pool, organization_id, project_id).await? {
+                return Ok(false);
+            }
+            request(
+                &state.pool,
+                organization_id,
+                project_id,
+                mode,
+                None,
+                Vec::new(),
+            )
+            .await?;
+            Ok::<_, AppError>(true)
+        };
+        match one.await {
+            Ok(now) => queued += usize::from(now),
+            Err(error) => jobs::row_failed(sweep, project_id, error)?,
+        }
+    }
+    Ok(queued)
+}
+
+/// Leaves out, in a sweep's own query, the projects [`background_enabled`]
+/// would refuse: `project` is one where no provider is chosen for it or its
+/// workspace, or the workspace's is cleared for it (a stored null, which
+/// the project's own value being the nearer one makes "none"), or detection
+/// is turned off for it, or for its workspace and not turned on again for
+/// it. A sweep takes 200 projects a round, those
+/// never looked at first, and a project with it off is never looked at: when
+/// the query took them too, 200 of them anywhere on the server filled every
+/// round and no other project got a turn. It never leaves out a project
+/// that has detection on, and [`background_enabled`] still decides.
+const DETECTION_MAY_BE_ON: &str = r#"
+    EXISTS (
+        SELECT 1 FROM settings chosen
+        WHERE chosen.organization_id = project.organization_id
+          AND chosen.key = 'ai.provider' AND chosen.value <> 'null'::jsonb
+          AND ((chosen.scope = 'project' AND chosen.project_id = project.id)
+               OR (chosen.scope = 'workspace' AND NOT EXISTS (
+                      SELECT 1 FROM settings cleared
+                      WHERE cleared.project_id = project.id AND cleared.scope = 'project'
+                        AND cleared.key = 'ai.provider'
+                        AND cleared.value = 'null'::jsonb))))
+    AND NOT EXISTS (
+        SELECT 1 FROM settings off
+        WHERE off.organization_id = project.organization_id
+          AND off.key = 'ai.background_detection' AND off.value = 'false'::jsonb
+          AND ((off.scope = 'project' AND off.project_id = project.id)
+               OR (off.scope = 'workspace' AND NOT EXISTS (
+                      SELECT 1 FROM settings own
+                      WHERE own.project_id = project.id AND own.scope = 'project'
+                        AND own.key = 'ai.background_detection'
+                        AND own.value = 'true'::jsonb))))"#;
+
 /// Queues an edit run for every project with tasks changed since its last
 /// run.
 pub async fn sweep(state: &AppState) -> Result<usize, AppError> {
     let projects = crate::db::scoped_one(&state.pool, async |connection| {
-        sqlx::query_as::<_, (Uuid, Uuid)>(
+        sqlx::query_as::<_, (Uuid, Uuid)>(&format!(
             r#"
         SELECT project.id, project.organization_id
         FROM projects project
@@ -302,6 +368,7 @@ pub async fn sweep(state: &AppState) -> Result<usize, AppError> {
           ON workspace.id = project.organization_id
          AND workspace.lifecycle NOT IN ('suspended', 'deleting')
         WHERE project.kind = 'standard' AND project.archived_at IS NULL
+          AND {DETECTION_MAY_BE_ON}
           AND EXISTS (
               SELECT 1 FROM task_rows item
               WHERE item.project_id = project.id AND item.archived_at IS NULL
@@ -309,34 +376,19 @@ pub async fn sweep(state: &AppState) -> Result<usize, AppError> {
           )
         ORDER BY scan.last_scan_at NULLS FIRST
         LIMIT 200
-        "#,
-        )
+        "#
+        ))
         .fetch_all(connection)
         .await
     })
     .await?;
-    let mut queued = 0;
-    for (project_id, organization_id) in projects {
-        if background_enabled(&state.pool, organization_id, project_id).await? {
-            request(
-                &state.pool,
-                organization_id,
-                project_id,
-                Mode::Edit,
-                None,
-                Vec::new(),
-            )
-            .await?;
-            queued += 1;
-        }
-    }
-    Ok(queued)
+    queue_each(state, SWEEP_KIND, Mode::Edit, projects).await
 }
 
 /// Queues the nightly run for every project that hasn't had one for a day.
 pub async fn nightly(state: &AppState) -> Result<usize, AppError> {
     let projects = crate::db::scoped_one(&state.pool, async |connection| {
-        sqlx::query_as::<_, (Uuid, Uuid)>(
+        sqlx::query_as::<_, (Uuid, Uuid)>(&format!(
             r#"
         SELECT project.id, project.organization_id
         FROM projects project
@@ -345,6 +397,7 @@ pub async fn nightly(state: &AppState) -> Result<usize, AppError> {
           ON workspace.id = project.organization_id
          AND workspace.lifecycle NOT IN ('suspended', 'deleting')
         WHERE project.kind = 'standard' AND project.archived_at IS NULL
+          AND {DETECTION_MAY_BE_ON}
           AND COALESCE(scan.last_nightly_at, '-infinity'::timestamptz) < now() - interval '20 hours'
           AND EXISTS (
               SELECT 1 FROM task_rows item
@@ -352,28 +405,13 @@ pub async fn nightly(state: &AppState) -> Result<usize, AppError> {
           )
         ORDER BY scan.last_nightly_at NULLS FIRST
         LIMIT 200
-        "#,
-        )
+        "#
+        ))
         .fetch_all(connection)
         .await
     })
     .await?;
-    let mut queued = 0;
-    for (project_id, organization_id) in projects {
-        if background_enabled(&state.pool, organization_id, project_id).await? {
-            request(
-                &state.pool,
-                organization_id,
-                project_id,
-                Mode::Nightly,
-                None,
-                Vec::new(),
-            )
-            .await?;
-            queued += 1;
-        }
-    }
-    Ok(queued)
+    queue_each(state, NIGHTLY_KIND, Mode::Nightly, projects).await
 }
 
 // ---------------------------------------------------------------------------

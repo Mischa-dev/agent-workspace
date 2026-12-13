@@ -63,7 +63,8 @@ pub(crate) async fn announce(
     conversation: Uuid,
 ) -> Result<(), AppError> {
     let (project, version) = sqlx::query_as::<_, (Uuid, i64)>(
-        "SELECT project_id, version FROM conversations WHERE id = $1 -- visibility: checked by the caller",
+        "SELECT COALESCE(project_id, direct_scope_id()), version FROM conversations \
+         WHERE id = $1 -- visibility: checked by the caller",
     )
     .bind(conversation)
     .fetch_one(&mut **tx)

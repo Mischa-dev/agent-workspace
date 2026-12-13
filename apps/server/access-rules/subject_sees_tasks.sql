@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION subject_sees_tasks(viewer uuid, space uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT EXISTS (
         SELECT 1 FROM project_memberships membership
         WHERE membership.project_id = space
@@ -14,4 +16,5 @@ AS $function$
           AND membership.enabled
           AND role_allows(membership.role, membership.role_id, 'tasks.view')
     )
-$function$;
+    );
+END$function$;

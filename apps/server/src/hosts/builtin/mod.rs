@@ -426,6 +426,7 @@ pub async fn move_detail(
     // Open screens showing the run's card in its thread refresh it.
     let place = sqlx::query_as::<_, (Uuid, Uuid)>(
         r#"
+        -- not null: project_id: a built-in run's conversation is in the run's space (agent_runs_conversation_repository_fk)
         SELECT conversation.project_id, conversation.id
         -- visibility: the run's own thread, to tell its open screens
         FROM agent_runs run

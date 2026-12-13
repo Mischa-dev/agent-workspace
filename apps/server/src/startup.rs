@@ -48,16 +48,19 @@ enum Waited {
 }
 
 async fn leases_exist(pool: &PgPool) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar::<_, bool>("SELECT to_regclass('leases') IS NOT NULL")
-        .fetch_one(crate::db::scoped(pool))
-        .await
+    crate::cluster::bookkeeping(
+        sqlx::query_scalar::<_, bool>("SELECT to_regclass('leases') IS NOT NULL")
+            .fetch_one(crate::db::scoped(pool)),
+    )
+    .await
 }
 
 /// Takes the lease for `holder`, or renews it; the lease when held.
 async fn take(pool: &PgPool, holder: Uuid) -> Result<Option<Taken>, sqlx::Error> {
     let sent = Instant::now();
-    let token = sqlx::query_scalar::<_, i64>(
-        r#"
+    let token = crate::cluster::bookkeeping(
+        sqlx::query_scalar::<_, i64>(
+            r#"
         INSERT INTO leases AS l (name, holder_instance_id, token, acquired_at, expires_at)
         VALUES ($1, $2, 1, now(), now() + make_interval(secs => $3))
         ON CONFLICT (name) DO UPDATE SET
@@ -72,24 +75,27 @@ async fn take(pool: &PgPool, holder: Uuid) -> Result<Option<Taken>, sqlx::Error>
         WHERE l.expires_at <= now() OR l.holder_instance_id = EXCLUDED.holder_instance_id
         RETURNING token
         "#,
+        )
+        .bind(LEASE)
+        .bind(holder)
+        .bind(TTL.as_secs_f64())
+        .fetch_optional(crate::db::scoped(pool)),
     )
-    .bind(LEASE)
-    .bind(holder)
-    .bind(TTL.as_secs_f64())
-    .fetch_optional(crate::db::scoped(pool))
     .await?;
     Ok(token.map(|token| Taken { token, sent }))
 }
 
 async fn release(pool: &PgPool, holder: Uuid, token: i64) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE leases SET expires_at = now() \
+    crate::cluster::bookkeeping(
+        sqlx::query(
+            "UPDATE leases SET expires_at = now() \
          WHERE name = $1 AND holder_instance_id = $2 AND token = $3 AND expires_at > now()",
+        )
+        .bind(LEASE)
+        .bind(holder)
+        .bind(token)
+        .execute(crate::db::scoped(pool)),
     )
-    .bind(LEASE)
-    .bind(holder)
-    .bind(token)
-    .execute(crate::db::scoped(pool))
     .await?;
     Ok(())
 }
@@ -155,13 +161,15 @@ where
 /// have left the lease in its name, and the other servers need not wait for
 /// that to run out.
 async fn let_go(pool: &PgPool, holder: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE leases SET expires_at = now() \
+    crate::cluster::bookkeeping(
+        sqlx::query(
+            "UPDATE leases SET expires_at = now() \
          WHERE name = $1 AND holder_instance_id = $2 AND expires_at > now()",
+        )
+        .bind(LEASE)
+        .bind(holder)
+        .execute(crate::db::scoped(pool)),
     )
-    .bind(LEASE)
-    .bind(holder)
-    .execute(crate::db::scoped(pool))
     .await?;
     Ok(())
 }

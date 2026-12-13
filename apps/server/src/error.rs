@@ -163,9 +163,16 @@ impl AppError {
         }
     }
 
+    /// Whether the database couldn't be reached at all, as opposed to it
+    /// refusing one statement: nothing else will work either until it is
+    /// back.
+    pub fn database_unreachable(&self) -> bool {
+        matches!(self, Self::Database(error) if database_unreachable(error))
+    }
+
     pub fn log_category(&self) -> &'static str {
         match self {
-            Self::Database(_) => "database",
+            Self::Database(error) => database_category(error),
             Self::AuthenticationRequired => "authentication_required",
             Self::InvalidCredentials => "invalid_credentials",
             Self::Forbidden => "forbidden",
@@ -236,6 +243,66 @@ impl AppError {
             error.code().map(|value| value.into_owned()),
             error.constraint().map(str::to_owned),
         )
+    }
+}
+
+/// What kind of database failure this is, for logs and a job's last error.
+///
+/// A statement PostgreSQL refused is "database": its SQLSTATE and constraint
+/// say the rest, and PostgreSQL logged it too. The others happen in the
+/// driver, where no database log sees them, so each gets a name of its own:
+/// a background round that fails the same way every few seconds is found by
+/// its name, not by guessing.
+fn database_category(error: &sqlx::Error) -> &'static str {
+    match error {
+        sqlx::Error::ColumnDecode { source, .. }
+            if source.is::<sqlx::error::UnexpectedNullError>() =>
+        {
+            "database_null_read"
+        }
+        sqlx::Error::ColumnDecode { .. }
+        | sqlx::Error::Decode(_)
+        | sqlx::Error::ColumnNotFound(_)
+        | sqlx::Error::ColumnIndexOutOfBounds { .. }
+        | sqlx::Error::TypeNotFound { .. } => "database_decode",
+        sqlx::Error::Encode(_) => "database_encode",
+        sqlx::Error::RowNotFound => "database_row_not_found",
+        sqlx::Error::PoolTimedOut => "database_pool_timeout",
+        sqlx::Error::PoolClosed => "database_pool_closed",
+        sqlx::Error::Io(_) | sqlx::Error::Tls(_) | sqlx::Error::WorkerCrashed => {
+            "database_connection"
+        }
+        sqlx::Error::Protocol(_) => "database_protocol",
+        _ => "database",
+    }
+}
+
+/// Whether the failure is the database being out of reach, not the
+/// statement: no connection to be had, a connection that broke, or
+/// PostgreSQL saying it is shutting down, starting up or full (SQLSTATE
+/// class 08, 57P01 to 57P03, 53300).
+fn database_unreachable(error: &sqlx::Error) -> bool {
+    match error {
+        sqlx::Error::PoolTimedOut
+        | sqlx::Error::PoolClosed
+        | sqlx::Error::Io(_)
+        | sqlx::Error::Tls(_)
+        | sqlx::Error::WorkerCrashed => true,
+        sqlx::Error::Database(refused) => refused.code().is_some_and(|code| {
+            code.starts_with("08") || matches!(&*code, "57P01" | "57P02" | "57P03" | "53300")
+        }),
+        _ => false,
+    }
+}
+
+/// The column a read failed on, when the failure is one: its name or its
+/// place in the query's output, which is the query's own text and never a
+/// row's content.
+fn database_column(error: &sqlx::Error) -> Option<&str> {
+    match error {
+        sqlx::Error::ColumnDecode { index, .. } => Some(index),
+        sqlx::Error::ColumnNotFound(name) => Some(name),
+        _ => None,
     }
 }
 
@@ -467,17 +534,32 @@ impl IntoResponse for AppError {
                     })
                     .unwrap_or((None, None));
                 error!(
+                    category = database_category(&error),
                     database_code = database_code.as_deref().unwrap_or("unavailable"),
                     database_constraint = database_constraint.as_deref().unwrap_or("unavailable"),
+                    database_column = database_column(&error).unwrap_or("unavailable"),
                     "request database operation failed"
                 );
                 crate::metrics::server_error("database");
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "internal_error",
-                    "The request could not be completed.",
-                    None,
-                )
+                if database_unreachable(&error) {
+                    // The database is restarting, failing over or out of
+                    // connections: nothing is wrong with the request, and
+                    // the same request works in a moment. Operations
+                    // already answer this way.
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "temporarily_unavailable",
+                        "The server can't answer right now. Try again in a moment.",
+                        Some(2),
+                    )
+                } else {
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal_error",
+                        "The request could not be completed.",
+                        None,
+                    )
+                }
             }
             Self::Internal(invariant) => {
                 error!(invariant, "request invariant failed");
@@ -594,6 +676,60 @@ mod tests {
 
         assert!(!body.contains("synthetic credential"));
         assert!(body.contains("\"code\":\"internal_error\""));
+    }
+
+    #[tokio::test]
+    async fn a_database_out_of_reach_asks_the_caller_to_try_again() {
+        for error in [
+            sqlx::Error::PoolTimedOut,
+            sqlx::Error::Io(std::io::Error::from(std::io::ErrorKind::ConnectionReset)),
+        ] {
+            let response = AppError::Database(error).into_response();
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::SERVICE_UNAVAILABLE
+            );
+            assert_eq!(
+                response
+                    .headers()
+                    .get(axum::http::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok()),
+                Some("2")
+            );
+            let body = to_bytes(response.into_body(), 16_384).await.expect("body");
+            let body = String::from_utf8(body.to_vec()).expect("UTF-8");
+            assert!(
+                body.contains("\"code\":\"temporarily_unavailable\""),
+                "{body}"
+            );
+        }
+        // A statement that failed is still the server's own fault.
+        let response = AppError::Database(sqlx::Error::RowNotFound).into_response();
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
+
+    #[test]
+    fn a_driver_side_database_failure_is_named_in_the_log_category() {
+        let null_read = AppError::Database(sqlx::Error::ColumnDecode {
+            index: "project_id".to_owned(),
+            source: Box::new(sqlx::error::UnexpectedNullError),
+        });
+        assert_eq!(null_read.log_category(), "database_null_read");
+        assert_eq!(
+            AppError::Database(sqlx::Error::PoolTimedOut).log_category(),
+            "database_pool_timeout"
+        );
+        assert_eq!(
+            AppError::Database(sqlx::Error::RowNotFound).log_category(),
+            "database_row_not_found"
+        );
+        let AppError::Database(error) = &null_read else {
+            unreachable!()
+        };
+        assert_eq!(super::database_column(error), Some("project_id"));
     }
 
     #[tokio::test]

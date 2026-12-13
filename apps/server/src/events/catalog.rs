@@ -654,6 +654,31 @@ pub static PULL_REQUEST_CLOSED: EventType = fact(
     "A linked pull request was closed",
 )
 .automatable();
+/// AWD-281: a wake for one account that watches the pull request's
+/// repository. It says the checks' result changed on a head, which is not
+/// the same as every check having finished.
+pub static PULL_REQUEST_CHECKS_CHANGED: EventType = addressed(
+    "pull_request.checks_changed",
+    "code",
+    Some("pull_request"),
+    "Checks changed on a linked pull request you watch",
+);
+/// AWD-282: a wake for one account that watches the workflow: one attempt
+/// of one run ended, read again from the code host before anybody is told.
+pub static WORKFLOW_RUN_COMPLETED: EventType = addressed(
+    "workflow_run.completed",
+    "code",
+    Some("workflow_run"),
+    "A workflow you watch finished",
+);
+/// An account set or ended one of its own repository watches: for that
+/// account alone, so its other sessions read its watches again.
+pub static CODE_WATCH_CHANGED: EventType = signal(
+    "code_watch.changed",
+    "code",
+    Some("code_watch"),
+    "Someone's repository watches changed",
+);
 
 // --- automations -----------------------------------------------------------
 /// An outside service's delivery to an incoming hook checked out (K3.26).
@@ -927,6 +952,14 @@ pub static CONNECTION_CHANGED: EventType = signal(
     Some("connection"),
     "A connection of yours was added, changed or removed",
 );
+/// What an agent's setup in a space is checked against changed, or the
+/// agent reported what it can reach (AWD-284): ids only, for the space.
+pub static AGENT_SETUP_CHANGED: EventType = signal(
+    "agent_setup.changed",
+    "agents",
+    Some("agent_setup"),
+    "An agent's setup in a space was changed or checked",
+);
 pub static CONNECTED_APP_AGENTS_CHANGED: EventType = signal(
     "connected_app.agents_changed",
     "agents",
@@ -1083,6 +1116,9 @@ pub fn catalog() -> &'static [&'static EventType] {
         &PULL_REQUEST_CHECKS_PASSED,
         &PULL_REQUEST_MERGED,
         &PULL_REQUEST_CLOSED,
+        &PULL_REQUEST_CHECKS_CHANGED,
+        &WORKFLOW_RUN_COMPLETED,
+        &CODE_WATCH_CHANGED,
         &INCOMING_HOOK_RECEIVED,
         &LINK_CREATED,
         &LINK_DELETED,
@@ -1127,6 +1163,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &SCHEDULE_CHANGED,
         &CONNECTION_PUSH_DISABLED,
         &CONNECTION_CHANGED,
+        &AGENT_SETUP_CHANGED,
         &CONNECTED_APP_AGENTS_CHANGED,
         &ACCOUNT_MANAGERS_CHANGED,
         &ACCOUNT_ACCESS_CHANGED,

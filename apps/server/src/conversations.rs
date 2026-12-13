@@ -3875,6 +3875,7 @@ pub(crate) async fn task_discussion_hidden(
 ) -> Result<bool, AppError> {
     let space = sqlx::query_scalar::<_, Uuid>(
         r#"
+        -- not null: project_id: a task's comments are in the task's space
         SELECT discussion.project_id
         FROM conversations place
         LEFT JOIN conversations parent ON parent.id = place.parent_channel_id

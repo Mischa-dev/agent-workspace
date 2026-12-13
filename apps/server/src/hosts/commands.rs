@@ -865,20 +865,23 @@ async fn sweep_here(pool: &PgPool) -> Result<usize, AppError> {
     .fetch_all(&mut *transaction)
     .await?;
     for row in &overdue {
-        let host = sqlx::query_as::<_, HostRow>(&format!(
-            "SELECT {HOST_COLUMNS} FROM hosts host WHERE host.id = $1"
-        ))
-        .bind(row.host_id)
-        .fetch_one(&mut *transaction)
+        let done = crate::jobs::row_apart(&mut transaction, SWEEP_KIND, row.id, async |apart| {
+            let host = sqlx::query_as::<_, HostRow>(&format!(
+                "SELECT {HOST_COLUMNS} FROM hosts host WHERE host.id = $1"
+            ))
+            .bind(row.host_id)
+            .fetch_one(&mut **apart)
+            .await?;
+            uncertain(
+                apart,
+                &host,
+                row,
+                "The host didn't acknowledge the start in time.",
+            )
+            .await
+        })
         .await?;
-        uncertain(
-            &mut transaction,
-            &host,
-            row,
-            "The host didn't acknowledge the start in time.",
-        )
-        .await?;
-        changed += 1;
+        changed += usize::from(done.is_some());
     }
     changed += sqlx::query(
         r#"

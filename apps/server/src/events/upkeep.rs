@@ -84,7 +84,8 @@ pub async fn add_partition(pool: &PgPool, lower: i64) -> Result<(), AppError> {
         .execute(&mut *transaction)
         .await?;
     sqlx::query(
-        "WITH moved AS (DELETE FROM events_default WHERE position >= $1 AND position < $2 RETURNING *) \
+        "-- outside the schema: a temporary table made just above\n \
+        WITH moved AS (DELETE FROM events_default WHERE position >= $1 AND position < $2 RETURNING *) \
          INSERT INTO events_moving SELECT * FROM moved",
     )
     .bind(lower)
@@ -102,9 +103,12 @@ pub async fn add_partition(pool: &PgPool, lower: i64) -> Result<(), AppError> {
         .bind(&name)
         .execute(&mut *transaction)
         .await?;
-    sqlx::query("INSERT INTO events SELECT * FROM events_moving")
-        .execute(&mut *transaction)
-        .await?;
+    sqlx::query(
+        "-- outside the schema: events_moving is the temporary table made above
+         INSERT INTO events SELECT * FROM events_moving",
+    )
+    .execute(&mut *transaction)
+    .await?;
     transaction.commit().await?;
     Ok(())
 }

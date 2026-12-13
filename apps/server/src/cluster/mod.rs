@@ -37,6 +37,17 @@ pub use leases::{Lease, LeaseName, while_held};
 
 use crate::error::AppError;
 
+/// Runs a statement of the server's own bookkeeping: its instances and its
+/// leases, which belong to no workspace. It runs in the scope that sees
+/// global tables only, whatever scope the caller has. Begun with no scope
+/// at all, each of these logged, on every start, the warning that is there
+/// to catch work that forgot its scope.
+pub(crate) fn bookkeeping<F: std::future::Future>(
+    future: F,
+) -> impl std::future::Future<Output = F::Output> {
+    crate::tenancy::scoped(crate::tenancy::Tenancy::Anonymous, future)
+}
+
 /// The default time to live of a lease.
 pub const LEASE_TTL: Duration = Duration::from_secs(15);
 
@@ -112,7 +123,7 @@ impl Cluster {
         ttl: Duration,
     ) -> Result<Self, AppError> {
         let id = InstanceId::new();
-        crate::db::scoped_one(&pool, async |connection| {
+        bookkeeping(crate::db::scoped_one(&pool, async |connection| {
             sqlx::query(
                 "INSERT INTO server_instances (id, roles, label, release) VALUES ($1, $2, $3, $4)",
             )
@@ -122,7 +133,7 @@ impl Cluster {
             .bind(env!("CARGO_PKG_VERSION"))
             .execute(&mut *connection)
             .await
-        })
+        }))
         .await?;
         Ok(Self {
             inner: Arc::new(Inner {
@@ -414,25 +425,28 @@ impl Cluster {
     }
 
     pub async fn mark_draining(&self) -> Result<(), AppError> {
-        crate::db::scoped_one(&self.inner.pool, async |connection| {
-            sqlx::query(
+        bookkeeping(crate::db::scoped_one(
+            &self.inner.pool,
+            async |connection| {
+                sqlx::query(
             "UPDATE server_instances SET draining_at = coalesce(draining_at, now()) WHERE id = $1",
         )
         .bind(self.inner.id.0)
         .execute(&mut *connection).await
-        })
+            },
+        ))
         .await?;
         Ok(())
     }
 
     pub async fn mark_stopped(&self) -> Result<(), AppError> {
-        crate::db::scoped_one(&self.inner.pool, async |connection| sqlx::query(
+        bookkeeping(crate::db::scoped_one(&self.inner.pool, async |connection| sqlx::query(
             "UPDATE server_instances \
              SET draining_at = coalesce(draining_at, now()), stopped_at = coalesce(stopped_at, now()) \
              WHERE id = $1",
         )
         .bind(self.inner.id.0)
-        .execute(&mut *connection).await).await?;
+        .execute(&mut *connection).await)).await?;
         Ok(())
     }
 

@@ -131,9 +131,12 @@ pub struct AppConfig {
     pub database_listen_url: Option<SecretString>,
     pub database_max_connections: u32,
     /// Prepared statements each connection keeps
-    /// (`AGENT_WORKSPACE_DATABASE_STATEMENT_CACHE`, default 100). 0 when the
-    /// database URL goes through a transaction-mode pooler, which can't keep
-    /// a connection's statements between transactions (ruling R24).
+    /// (`AGENT_WORKSPACE_DATABASE_STATEMENT_CACHE`, default 500). One
+    /// request runs a hundred or more different statements, so a smaller
+    /// number has PostgreSQL plan the same queries again on every request.
+    /// Never 0: the driver then names every statement it prepares and
+    /// closes none, so each stays on its connection. Behind a
+    /// transaction-mode pooler the pooler keeps them (ruling R24).
     pub database_statement_cache: usize,
     pub data_root: PathBuf,
     pub data_quota_bytes: u64,
@@ -301,6 +304,7 @@ impl Profile {
         match self {
             Self::Small => &[
                 ("DATABASE_MAX_CONNECTIONS", "4"),
+                ("DATABASE_STATEMENT_CACHE", "250"),
                 ("JOB_CONCURRENCY", "1"),
                 ("LINK_PREVIEWS", "false"),
             ],
@@ -778,11 +782,22 @@ impl AppConfig {
                 reason: "use at most 80 characters".into(),
             });
         }
-        let database_statement_cache = parse::<usize>(values, "DATABASE_STATEMENT_CACHE", "100")?;
+        let database_statement_cache = parse::<usize>(values, "DATABASE_STATEMENT_CACHE", "500")?;
+        if database_statement_cache == 0 {
+            return Err(ConfigError::Invalid {
+                key: format!("{PREFIX}DATABASE_STATEMENT_CACHE"),
+                reason: "0 is not supported: with no kept statements every query leaves a \
+                         prepared statement on its database connection that is never closed. \
+                         Behind a transaction-mode pooler keep the default and turn on the \
+                         pooler's own prepared statements (PgBouncer 1.21 or later: \
+                         max_prepared_statements)"
+                    .into(),
+            });
+        }
         if database_statement_cache > 10_000 {
             return Err(ConfigError::Invalid {
                 key: format!("{PREFIX}DATABASE_STATEMENT_CACHE"),
-                reason: "must be between 0 and 10000".into(),
+                reason: "must be between 1 and 10000".into(),
             });
         }
         let lease_seconds = parse::<u64>(values, "LEASE_SECONDS", "15")?;
@@ -2279,17 +2294,43 @@ mod tests {
     }
 
     #[test]
+    fn no_kept_statements_is_refused_with_what_to_do_instead() {
+        let mut values = base_values();
+        values.insert(
+            "AGENT_WORKSPACE_DATABASE_STATEMENT_CACHE".to_owned(),
+            "0".to_owned(),
+        );
+        let Err(refused) = AppConfig::from_values(&values) else {
+            panic!("0 is refused");
+        };
+        let refused = refused.to_string();
+        assert!(refused.contains("max_prepared_statements"), "{refused}");
+        values.insert(
+            "AGENT_WORKSPACE_DATABASE_STATEMENT_CACHE".to_owned(),
+            "1".to_owned(),
+        );
+        assert_eq!(
+            AppConfig::from_values(&values)
+                .expect("1 is the least")
+                .database_statement_cache,
+            1
+        );
+    }
+
+    #[test]
     fn a_profile_sets_defaults_that_variables_still_override() {
         let mut values = base_values();
         let standard = AppConfig::from_values(&values).expect("standard");
         assert_eq!(standard.profile, Profile::Standard);
         assert_eq!(standard.database_max_connections, 10);
+        assert_eq!(standard.database_statement_cache, 500);
         assert_eq!(standard.job_concurrency, 4);
         assert!(standard.link_previews);
 
         values.insert("AGENT_WORKSPACE_PROFILE".to_owned(), "small".to_owned());
         let small = AppConfig::from_values(&values).expect("small");
         assert_eq!(small.database_max_connections, 4);
+        assert_eq!(small.database_statement_cache, 250);
         assert_eq!(small.job_concurrency, 1);
         assert!(!small.link_previews);
         values.insert("AGENT_WORKSPACE_JOB_CONCURRENCY".to_owned(), "3".to_owned());

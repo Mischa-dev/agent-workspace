@@ -52,9 +52,26 @@ pub async fn connect(config: &crate::config::AppConfig) -> Result<PgPool, sqlx::
     }
     PgPoolOptions::new()
         .max_connections(config.database_max_connections)
+        .max_lifetime(CONNECTION_LIFETIME)
         .connect_with(options)
         .await
 }
+
+/// How long a pooled connection is kept before it is replaced.
+///
+/// PostgreSQL keeps a prepared statement and its plan with the connection.
+/// On a new connection every statement is parsed again, and PostgreSQL
+/// plans each of its first five runs from scratch before it settles on a
+/// plan to keep; the pool hands its connections out in turn, so a statement
+/// has to run about six times per connection before it is cheap everywhere.
+/// The driver's default replaces every connection after 30 minutes, which
+/// on anything but a busy server means most requests run on connections
+/// that have not got there yet (a task list in a project with 48,000 tasks:
+/// 330 ms on a new connection, 17 ms once its plans are kept). A day keeps
+/// the plans and still returns whatever a connection's PostgreSQL process
+/// has gathered. A connection that is broken is replaced when it is next
+/// taken, whatever its age.
+const CONNECTION_LIFETIME: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 
 /// The role the server is connected as, and whether PostgreSQL lets it past
 /// the row rules: a superuser, or a role with `BYPASSRLS`, is never bound by
@@ -206,11 +223,19 @@ async fn begin_scoped(
     crate::metrics::tenancy_transaction(tenancy.as_ref().map_or("unscoped", Tenancy::kind));
     // Strict (H1.63): row rules refuse every tenant row outside the scope,
     // and a transaction with no scope at all sees none.
+    //
+    // JIT compilation is off for the transaction. PostgreSQL compiles a
+    // query it estimates as dear (over `jit_above_cost`, 100,000), again on
+    // every run, and the row rules on each table push a query that reads a
+    // page of rows over that: the inbox's list spent 340 ms compiling and
+    // 24 ms running. Nothing here reads enough rows to earn that back. It
+    // rides on the statement that sets the scope, for the transaction only
+    // (rule 14).
     match tenancy {
         Some(tenancy) => {
             pool.begin_with(format!(
                 "BEGIN{mode}; SELECT set_config('app.tenancy', '{}', true), \
-                 set_config('app.tenancy_strict', 'on', true)",
+                 set_config('app.tenancy_strict', 'on', true), set_config('jit', 'off', true)",
                 tenancy.setting()
             ))
             .await
@@ -218,7 +243,8 @@ async fn begin_scoped(
         None => {
             observe_unscoped(caller);
             pool.begin_with(format!(
-                "BEGIN{mode}; SELECT set_config('app.tenancy_strict', 'on', true)"
+                "BEGIN{mode}; SELECT set_config('app.tenancy_strict', 'on', true), \
+                 set_config('jit', 'off', true)"
             ))
             .await
         }

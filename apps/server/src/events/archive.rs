@@ -272,7 +272,8 @@ pub async fn load(connection: &mut PgConnection, rows: Vec<Value>) -> Result<(),
         .await?;
     for chunk in rows.chunks(5_000) {
         sqlx::query(
-            "INSERT INTO events_archived \
+            "-- outside the schema: a temporary table made just above\n \
+            INSERT INTO events_archived \
              SELECT * FROM jsonb_populate_recordset(NULL::events_archived, $1)",
         )
         .bind(Value::Array(chunk.to_vec()))

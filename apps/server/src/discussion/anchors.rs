@@ -255,6 +255,7 @@ pub async fn follow_sheet_moves(
     }
     let threads = sqlx::query_as::<_, (Uuid, Value)>(
         r#"
+        -- not null: anchor: only threads whose anchor names the tab are read
         -- visibility: the sheet's own write moving its threads' anchors; nothing is read out
         SELECT thread.id, thread.anchor
         FROM conversations thread

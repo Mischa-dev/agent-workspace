@@ -408,6 +408,7 @@ impl Operation for CommentList {
         }
         let (space_id, message_count, unread) = sqlx::query_as::<_, (Uuid, i64, bool)>(
             r#"
+            -- not null: project_id: actor_can_access_project is false where there is no space
             SELECT conversation.project_id, conversation.next_entry_sequence - 1,
                    conversation.last_message_sequence
                        > COALESCE(read_state.highest_seen_sequence, 0)

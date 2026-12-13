@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION conversation_member_visible(target uuid, viewer uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT EXISTS (
         SELECT 1
         FROM conversations c
@@ -65,4 +67,5 @@ AS $function$
                              AND m.actor_id = viewer))
           END
     )
-$function$;
+    );
+END$function$;

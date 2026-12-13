@@ -238,6 +238,7 @@ pub async fn lock_place(
 ) -> Result<Option<Place>, AppError> {
     let row = sqlx::query_as::<_, (String, Uuid, Uuid)>(
         r#"
+        -- not null: project_id: a built-in run's conversation is in the run's space (agent_runs_conversation_repository_fk)
         SELECT run.state, run.conversation_id, conversation.project_id
         -- visibility: the run's own thread, to write its steps
         FROM agent_runs run

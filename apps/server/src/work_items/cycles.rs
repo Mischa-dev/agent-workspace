@@ -763,10 +763,18 @@ pub async fn run_due(
     .fetch_all(crate::db::scoped(pool))
     .await?;
     for (space_id, actor_id) in &due {
-        let mut transaction = crate::db::scoped_tx(pool).await?;
-        let actor = acting_actor(&mut transaction, *space_id, *actor_id, job_id).await?;
-        plan(&mut transaction, *space_id, today, actor.as_ref()).await?;
-        transaction.commit().await?;
+        // A space whose plan fails stays first in line (its day isn't
+        // noted), so it mustn't stop the spaces behind it.
+        let planned = async {
+            let mut transaction = crate::db::scoped_tx(pool).await?;
+            let actor = acting_actor(&mut transaction, *space_id, *actor_id, job_id).await?;
+            plan(&mut transaction, *space_id, today, actor.as_ref()).await?;
+            transaction.commit().await?;
+            Ok::<_, AppError>(())
+        };
+        if let Err(error) = planned.await {
+            crate::jobs::row_failed(PLAN_KIND, *space_id, error)?;
+        }
     }
     Ok(due.len())
 }

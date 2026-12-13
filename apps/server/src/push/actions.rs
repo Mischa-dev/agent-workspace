@@ -509,10 +509,13 @@ async fn read_conversation(
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     let conversation = sqlx::query_as::<_, (Uuid, i64)>(
         r#"
-        SELECT conversation.project_id, conversation.next_entry_sequence - 1
+        SELECT COALESCE(conversation.project_id, direct_scope_id()),
+               conversation.next_entry_sequence - 1
         FROM conversations conversation
         WHERE conversation.id = $1
-          AND actor_can_access_project($2, NULL, conversation.project_id)
+          -- A DM or group is in no space: who reads it is its members.
+          AND (conversation.project_id IS NULL
+               OR actor_can_access_project($2, NULL, conversation.project_id))
           AND conversation_readable_by(conversation.id, $2)
         "#,
     )

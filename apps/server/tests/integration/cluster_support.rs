@@ -270,11 +270,10 @@ pub(crate) struct Cluster {
 
 const NAMES: [&str; 4] = ["A", "B", "C", "D"];
 
-/// What a transaction-mode pooler in front of PostgreSQL needs (K5.17).
-pub(crate) const POOLER: [(&str, &str); 2] = [
-    ("AGENT_WORKSPACE_DATABASE_STATEMENT_CACHE", "0"),
-    ("AGENT_WORKSPACE_DATABASE_LISTEN_URL", "off"),
-];
+/// What a transaction-mode pooler in front of PostgreSQL takes away
+/// (K5.17): the listener. Prepared statements stay, since the pooler keeps
+/// them itself.
+pub(crate) const POOLER: [(&str, &str); 1] = [("AGENT_WORKSPACE_DATABASE_LISTEN_URL", "off")];
 
 /// Whether this run is the pooler run: frames that only the listener
 /// carries between instances (sign-outs, streamed text, module switches)
@@ -376,8 +375,8 @@ impl Cluster {
             ("AGENT_WORKSPACE_DRAIN_SECONDS".to_owned(), "0".to_owned()),
         ]);
         // `AGENT_WORKSPACE_TEST_POOLER=1` runs the suite the way a
-        // transaction-mode pooler needs (K5.17): no prepared statements kept
-        // and no listener, so everything runs on polls.
+        // transaction-mode pooler needs (K5.17): no listener, so
+        // everything runs on polls.
         if pooler_run() {
             values.extend(
                 POOLER
