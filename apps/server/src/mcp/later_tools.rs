@@ -392,19 +392,20 @@ pub(crate) async fn later_save(
                             "This connection reaches no workspace to keep a reminder in.",
                         ));
                     };
-                    if crate::modules::state::by_workspace(&mut connection, principal.actor_id)
-                        .await?
-                        .get(&workspace)
-                        .is_some_and(|modules| !modules.contains("inbox"))
-                    {
-                        return Ok(ToolResult::module_off("later_save", "Inbox"));
-                    }
+                    let mut inbox_off =
+                        crate::modules::state::by_workspace(&mut connection, principal.actor_id)
+                            .await?
+                            .get(&workspace)
+                            .is_some_and(|modules| !modules.contains("inbox"));
                     drop(connection);
                     if let Some(space) = space
-                        && inbox_within(state, principal.actor_id, Some(vec![space]))
-                            .await?
-                            .is_empty()
+                        && !inbox_off
                     {
+                        inbox_off = inbox_within(state, principal.actor_id, Some(vec![space]))
+                            .await?
+                            .is_empty();
+                    }
+                    if inbox_off {
                         return Ok(ToolResult::module_off("later_save", "Inbox"));
                     }
                     filing_workspace = Some(workspace);
