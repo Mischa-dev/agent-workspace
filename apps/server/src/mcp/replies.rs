@@ -384,6 +384,16 @@ const INBOX_ITEM_SELECT: &str = r#"
     CROSS JOIN LATERAL place_profile(message.project_id, message.author_actor_id) author_membership
 "#;
 
+/// How far the caller's credential reaches (`access::Bounds`): every
+/// request query binds it, so a request in a DM or space beyond a token's
+/// workspace is neither listed nor claimed, answered or released.
+fn reach(principal: &McpPrincipal) -> crate::access::Bounds {
+    crate::access::Bounds::current(
+        principal.actor_id,
+        super::common::confined_project(principal),
+    )
+}
+
 fn agent_identity(principal: &McpPrincipal) -> Option<Uuid> {
     (principal.actor_kind == ActorKind::ExternalAgent) // kind-check: mechanical (reply requests are addressed to an agent's connection)
         .then_some(principal.external_agent_connection_id)
@@ -437,6 +447,7 @@ pub(crate) async fn inbox_list(
                    THEN agent_connection_can_reach_direct($1)
                    ELSE agent_connection_can_access($1, request.project_id) END
           AND COALESCE(request.project_id, direct_scope_id()) = ANY($4)
+          AND credential_reaches(request.project_id, request.conversation_id, $6::uuid[], $7::uuid[])
           AND request.agent_actor_id = $2
           AND request.status IN ('pending', 'claimed')
           AND conversation.archived_at IS NULL
@@ -450,6 +461,8 @@ pub(crate) async fn inbox_list(
     .bind(paging.fetch())
     .bind(&shown)
     .bind(paging.offset)
+    .bind(reach(principal).spaces)
+    .bind(reach(principal).direct)
     .fetch_all(&mut *transaction)
     .await;
     let (requests, next_cursor) = match requests {
@@ -699,11 +712,13 @@ pub(crate) async fn reply_send(
         return ReplyToolResult::invalid("clientRequestId");
     };
     let conversation_id = match sqlx::query_scalar::<_, Uuid>(
-        "SELECT COALESCE(thread_id, conversation_id) FROM reply_requests WHERE id = $1 AND COALESCE(project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND agent_actor_id = $3",
+        "SELECT COALESCE(thread_id, conversation_id) FROM reply_requests WHERE id = $1 AND COALESCE(project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND credential_reaches(project_id, conversation_id, $4::uuid[], $5::uuid[]) AND agent_actor_id = $3",
     )
     .bind(request_id)
     .bind(principal.project_id)
     .bind(principal.actor_id)
+    .bind(reach(principal).spaces)
+    .bind(reach(principal).direct)
     .fetch_optional(crate::db::scoped(&state.pool))
     .await
     {
@@ -872,7 +887,7 @@ pub(crate) async fn reply_progress(
             lease_expires_at = now() + make_interval(mins => $6), updated_at = now()
         FROM conversations conversation
         WHERE request.id = $1
-          AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id())
+          AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND credential_reaches(request.project_id, request.conversation_id, $7::uuid[], $8::uuid[])
           AND request.agent_actor_id = $3
           AND request.generation = $4
           AND request.status = 'claimed'
@@ -889,6 +904,8 @@ pub(crate) async fn reply_progress(
     .bind(generation)
     .bind(status)
     .bind(LEASE_MINUTES)
+    .bind(reach(principal).spaces)
+    .bind(reach(principal).direct)
     .fetch_optional(&mut *transaction)
     .await;
     let (conversation_id, thread_id, lease_expires_at) = match updated {
@@ -985,7 +1002,7 @@ async fn resolve(
         r#"
         UPDATE reply_requests
         SET status = $4, reason = $5, lease_expires_at = NULL, updated_at = now()
-        WHERE id = $1 AND COALESCE(project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND agent_actor_id = $3
+        WHERE id = $1 AND COALESCE(project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND credential_reaches(project_id, conversation_id, $7::uuid[], $8::uuid[]) AND agent_actor_id = $3
           AND status IN ('pending', 'claimed')
           AND ($6::integer IS NULL OR generation = $6)
           AND ($4 <> 'passed' OR required = false)
@@ -998,6 +1015,8 @@ async fn resolve(
     .bind(status)
     .bind(&reason)
     .bind(generation)
+    .bind(reach(principal).spaces)
+    .bind(reach(principal).direct)
     .fetch_optional(&mut *transaction)
     .await;
     let (conversation_id, thread_id) = match resolved {
@@ -1066,12 +1085,14 @@ async fn conflict_reason(
         SELECT request.status, message.removed_at IS NOT NULL, request.reason
         FROM reply_requests request
         JOIN messages message ON message.id = request.message_id
-        WHERE request.id = $1 AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND request.agent_actor_id = $3
+        WHERE request.id = $1 AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND credential_reaches(request.project_id, request.conversation_id, $4::uuid[], $5::uuid[]) AND request.agent_actor_id = $3
         "#,
     )
     .bind(request_id)
     .bind(principal.project_id)
     .bind(principal.actor_id)
+    .bind(reach(principal).spaces)
+    .bind(reach(principal).direct)
     .fetch_optional(executor)
     .await
     .ok()
@@ -1094,12 +1115,14 @@ async fn unusable<T>(
         SELECT request.status, request.required, message.removed_at IS NOT NULL, request.reason
         FROM reply_requests request
         JOIN messages message ON message.id = request.message_id
-        WHERE request.id = $1 AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND request.agent_actor_id = $3
+        WHERE request.id = $1 AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND credential_reaches(request.project_id, request.conversation_id, $4::uuid[], $5::uuid[]) AND request.agent_actor_id = $3
         "#,
     )
     .bind(request_id)
     .bind(principal.project_id)
     .bind(principal.actor_id)
+    .bind(reach(principal).spaces)
+    .bind(reach(principal).direct)
     .fetch_optional(executor)
     .await;
     let message = match current {
@@ -1146,13 +1169,15 @@ pub(crate) async fn claim_in(
                request.thread_id, request.status
         FROM reply_requests request
         JOIN conversations conversation ON conversation.id = request.conversation_id
-        WHERE request.id = $1 AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id())
+        WHERE request.id = $1 AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND credential_reaches(request.project_id, request.conversation_id, $4::uuid[], $5::uuid[])
           AND request.agent_actor_id = $3
         "#,
     )
     .bind(request_id)
     .bind(project_id)
     .bind(agent_id)
+    .bind(crate::access::Bounds::current(agent_id, None).spaces)
+    .bind(crate::access::Bounds::current(agent_id, None).direct)
     .fetch_optional(&mut **transaction)
     .await?;
     if let Some((channel_id, message_id, kind, None, status)) = place
@@ -1176,7 +1201,7 @@ pub(crate) async fn claim_in(
             updated_at = now()
         FROM conversations conversation
         WHERE request.id = $1
-          AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id())
+          AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND credential_reaches(request.project_id, request.conversation_id, $5::uuid[], $6::uuid[])
           AND request.agent_actor_id = $3
           AND request.status IN ('pending', 'claimed')
           AND conversation.id = request.conversation_id
@@ -1189,6 +1214,8 @@ pub(crate) async fn claim_in(
     .bind(project_id)
     .bind(agent_id)
     .bind(LEASE_MINUTES)
+    .bind(crate::access::Bounds::current(agent_id, None).spaces)
+    .bind(crate::access::Bounds::current(agent_id, None).direct)
     .fetch_optional(&mut **transaction)
     .await?)
 }
