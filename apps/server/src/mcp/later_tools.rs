@@ -180,6 +180,30 @@ async fn within(state: &AppState, principal: &McpPrincipal) -> Result<Option<Vec
     Ok(Some(reached))
 }
 
+/// Lane A: the workspace a person's plain reminder is kept in, with its own
+/// space: their default workspace, unless the credential's limit (a token,
+/// an app's) leaves that workspace's own space out; then the workspace the
+/// call acts in, when the limit reaches its own space. `None` when the
+/// credential reaches neither, so nothing is filed out of its reach.
+async fn reminder_place(
+    connection: &mut sqlx::PgConnection,
+    principal: &McpPrincipal,
+    home: Uuid,
+) -> Result<Option<(Uuid, Option<Uuid>)>, AppError> {
+    let Some(reached) = crate::access::Bounds::current(principal.actor_id, None).spaces else {
+        let space = crate::spaces::workspace::find(connection, home).await?;
+        return Ok(Some((home, space)));
+    };
+    for workspace in [Some(home), principal.workspace_id].into_iter().flatten() {
+        if let Some(space) = crate::spaces::workspace::find(connection, workspace).await?
+            && reached.contains(&space)
+        {
+            return Ok(Some((workspace, Some(space))));
+        }
+    }
+    Ok(None)
+}
+
 /// AWD-75: of `within` (or, when it's everywhere, every project the caller
 /// has saved or scheduled something in), the projects where Inbox is on for
 /// them. Later follows Inbox in each item's own project.
@@ -317,15 +341,7 @@ pub(crate) async fn later_save(
         }
     };
     let result = async {
-        // A person's credential held to some workspaces (a token) files a
-        // plain reminder in the workspace the call acts in, which it
-        // reaches, not their default one, which it may not (Lane A).
-        let filing_workspace = (human
-            && crate::access::Bounds::current(principal.actor_id, None)
-                .spaces
-                .is_some())
-        .then_some(principal.workspace_id)
-        .flatten();
+        let mut filing_workspace = None;
         let work_item_id = match arguments.task.as_deref() {
             None => None,
             Some(task) => match resolve_task(state, principal, task).await? {
@@ -352,14 +368,12 @@ pub(crate) async fn later_save(
             }
             // AWD-75: a person's plain reminder is kept in their home
             // workspace, so Inbox must be on there, not only somewhere. With
-            // no home workspace, saving answers as it always has. A
-            // credential held to some workspaces (a token) keeps it in its
-            // own workspace instead, which it reaches.
+            // no home workspace, saving answers as it always has.
             if human {
                 let home = match crate::notification_settings::home_workspace(
                     &state.pool,
                     principal.actor_id,
-                    filing_workspace,
+                    None,
                 )
                 .await
                 {
@@ -369,13 +383,31 @@ pub(crate) async fn later_save(
                 };
                 if let Some(home) = home {
                     let mut connection = crate::db::scoped_tx(&state.pool).await?;
+                    // Lane A: where the credential reaches it, and Inbox
+                    // must be on in the space it is kept in.
+                    let Some((workspace, space)) =
+                        reminder_place(&mut connection, principal, home).await?
+                    else {
+                        return Ok(ToolResult::denied(
+                            "This connection reaches no workspace to keep a reminder in.",
+                        ));
+                    };
                     if crate::modules::state::by_workspace(&mut connection, principal.actor_id)
                         .await?
-                        .get(&home)
+                        .get(&workspace)
                         .is_some_and(|modules| !modules.contains("inbox"))
                     {
                         return Ok(ToolResult::module_off("later_save", "Inbox"));
                     }
+                    drop(connection);
+                    if let Some(space) = space
+                        && inbox_within(state, principal.actor_id, Some(vec![space]))
+                            .await?
+                            .is_empty()
+                    {
+                        return Ok(ToolResult::module_off("later_save", "Inbox"));
+                    }
+                    filing_workspace = Some(workspace);
                 }
             }
         }

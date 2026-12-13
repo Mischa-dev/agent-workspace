@@ -638,31 +638,13 @@ pub async fn save(
                 (organization_id, project_id)
             };
             // Nothing is filed where the saving credential can't reach (Lane
-            // A): read back, it would answer not found yet still fire. A
-            // space its limit leaves out files in the space the credential
-            // was made in, when that is reached; else nothing is saved.
-            let reached = {
-                let spaces = crate::access::Bounds::current(saver.actor_id, None).spaces;
-                move |space: Uuid| spaces.as_ref().is_none_or(|spaces| spaces.contains(&space))
-            };
-            let (organization_id, project_id) = if reached(project_id) {
-                (organization_id, project_id)
-            } else {
-                let project_id = saver
-                    .project_id
-                    .filter(|space| reached(*space))
-                    .ok_or(AppError::NotFound("project"))?;
-                let organization_id = sqlx::query_scalar::<_, Uuid>(
-                    "SELECT organization_id FROM projects WHERE id = $2 AND actor_can_access_project($1, $3, id)",
-                )
-                .bind(saver.actor_id)
-                .bind(project_id)
-                .bind(saver.connection_id)
-                .fetch_optional(&mut *transaction)
-                .await?
-                .ok_or(AppError::NotFound("project"))?;
-                (organization_id, project_id)
-            };
+            // A): read back, it would answer not found yet still fire.
+            if crate::access::Bounds::current(saver.actor_id, None)
+                .spaces
+                .is_some_and(|spaces| !spaces.contains(&project_id))
+            {
+                return Err(AppError::NotFound("project"));
+            }
             upsert(
                 &mut transaction,
                 saver.actor_id,
