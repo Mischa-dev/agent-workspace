@@ -330,8 +330,8 @@ async fn search_finds_words_through_the_index() {
     assert!(
         marked,
         "the test database's text match isn't marked leakproof: run the migrations as a \
-         superuser, or as one run `ALTER FUNCTION pg_catalog.ts_match_vq(tsvector, tsquery) \
-         LEAKPROOF` in template1 (tools/cloud/setup.sh does)"
+         superuser, or mark it in template1 as one (tools/cloud/setup.sh and \
+         tools/ci/postgres-role.sh do)"
     );
     let dm = world.conversations["lena+rook"]
         .parse::<Uuid>()
