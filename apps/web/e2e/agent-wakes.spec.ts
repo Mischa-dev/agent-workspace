@@ -139,7 +139,10 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
     await dialog.getByLabel('Start with required replies in this project').check()
     await dialog.getByRole('button', { name: 'Save start call' }).click()
     await scope.selectOption('future')
-    await dialog.getByLabel('Who can wake Muse across workspaces').selectOption('team')
+    const ceiling = dialog.getByLabel('Who can wake Muse across workspaces')
+    await ceiling.selectOption('selected')
+    await expect(dialog.getByRole('button', { name: 'Save wake rules' })).toBeDisabled()
+    await ceiling.selectOption('team')
     const followUps = dialog.getByLabel('Follow direct replies in active threads')
     await expect(followUps).not.toBeChecked()
     await followUps.check()
@@ -276,6 +279,48 @@ test('Manage wakes saves, observes quietly, invites one reply and switches back 
     await activity('Missing release notes')
     expect(events).toHaveLength(5)
     if (process.env.E2E_LOOK) await page.screenshot({ path: path.join(screenshotDir, 'wakes-results.png') })
+    // A second space has one sender who isn't in this project. Set that
+    // selection through the normal operation, then edit it here in the GUI.
+    const op = async (name: string, data: Record<string, unknown>) => {
+      const response = await request.post(`/api/v2/w/${workspace}/ops/${name}`, { headers: headers(randomUUID()), data })
+      expect(response.ok(), `Fixture ${name} returned ${response.status()}`).toBeTruthy()
+      return (await response.json()).value
+    }
+    const other = await op('space_create', { name: 'Outside sender', key: `WA${tag.toUpperCase()}` })
+    const second = await request.post(`/api/v1/projects/${other.id}/external-agents`, {
+      headers: headers(),
+      data: { connectionName: 'Elsewhere', displayName: 'Elsewhere', handle: `else-${tag}`, role: 'member', scopes: ['read'] },
+    })
+    expect(second.ok()).toBeTruthy()
+    const outside = (await second.json()).connection.actorId
+    const connectionId = wake.chatWake.connectionId
+    const elsewhere = await op('agent_wake_get', { space: other.id, connectionId })
+    await op('agent_wake_set', {
+      space: other.id,
+      connectionId,
+      expectedVersion: elsewhere.version,
+      accountVersion: elsewhere.accountVersion,
+      ceiling: { mode: 'selected', senders: [outside], guidance: '' },
+    })
+    await page.reload()
+    await open()
+    await expect(dialog.getByText(/Senders selected outside/)).toBeVisible()
+    await expect(dialog.getByText(/Elsewhere/)).toHaveCount(0)
+    await dialog.getByText('Account guidance', { exact: true }).click()
+    await dialog.getByLabel('Default response guidance').fill('Keep this selection.')
+    await save()
+    const me = dialog.getByRole('checkbox', { name: /Smoke Tester/ })
+    await me.check()
+    await save()
+    await me.uncheck()
+    await save()
+    await page.reload()
+    await open()
+    await expect(me).not.toBeChecked()
+    await dialog.getByText('Account guidance · set', { exact: true }).click()
+    await expect(dialog.getByLabel('Default response guidance')).toHaveValue('Keep this selection.')
+    const retained = await op('agent_wake_get', { space: other.id, connectionId })
+    expect(retained.senders).toContainEqual(expect.objectContaining({ id: outside, selected: true }))
     await dialog.getByRole('radio', { name: 'Setup & tasks' }).click()
     await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
     await page

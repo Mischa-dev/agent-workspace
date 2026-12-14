@@ -743,6 +743,7 @@ async fn sender(
                 None => None,
             };
             Ok(Ok(MessageCommandActor {
+                automated: true,
                 actor_id: row.author_actor_id,
                 actor_kind: "human".to_owned(),
                 mcp_credential: None,
@@ -773,6 +774,7 @@ async fn sender(
             .await?;
             Ok(match credential_id {
                 Some(credential_id) => Ok(MessageCommandActor {
+                    automated: true,
                     actor_id: row.author_actor_id,
                     actor_kind: "external_agent".to_owned(),
                     mcp_credential: Some(MessageMcpCredential {

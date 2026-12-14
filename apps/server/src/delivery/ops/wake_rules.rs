@@ -104,6 +104,9 @@ pub struct AgentWakeView {
     version: i64,
     account_version: i64,
     can_set_ceiling: bool,
+    /// Only the ceiling editor sees whether selections outside this list remain.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retains_other_senders: Option<bool>,
     mode: String,
     my_rule: bool,
     managed: bool,
@@ -190,6 +193,7 @@ async fn load(
         follow_ups: bool,
         observe_only: bool,
         owner_guidance: String,
+        selection_size: Option<i32>,
     }
     let Policy {
         mode,
@@ -203,6 +207,7 @@ async fn load(
         follow_ups,
         observe_only,
         owner_guidance,
+        selection_size,
     } = sqlx::query_as::<_, Policy>(
         "SELECT a.wake_mode AS mode, a.wake_version AS account_version,
                 COALESCE(a.wake_owner=$4,false) AS my_rule,
@@ -212,6 +217,7 @@ async fn load(
                 w.senders IS NULL AS inherit, COALESCE(w.guidance,'') AS guidance,
                 COALESCE(w.follow_ups,false) AS follow_ups,
                 COALESCE(w.observe_only,true) AS observe_only,
+                CASE WHEN $5 AND a.wake_mode='selected' THEN (SELECT count(DISTINCT sid)::int FROM unnest(a.wake_senders) sid) END AS selection_size,
                 CASE WHEN $5 THEN a.wake_guidance ELSE '' END AS owner_guidance
          FROM actors a LEFT JOIN agent_chat_wakes w ON w.connection_id=$2 AND w.space_id=$3
          WHERE a.id=$1",
@@ -277,6 +283,8 @@ async fn load(
         version: c.version,
         account_version,
         can_set_ceiling,
+        retains_other_senders: selection_size
+            .map(|size| size as usize > senders.iter().filter(|s| s.selected).count()),
         my_rule,
         accepts_replies,
         mode,
@@ -395,9 +403,6 @@ impl Operation for AgentWakeSet {
             }
             let mut ids = checked(ceiling.senders, &members)?;
             if ceiling.mode == "selected" {
-                if ids.is_empty() {
-                    return Err(OpError::invalid("senders", "Select at least one sender."));
-                }
                 let others = sqlx::query_scalar::<_, Uuid>(
                     "SELECT unnest(wake_senders) FROM actors WHERE id=$1 AND wake_mode='selected'",
                 )
@@ -406,6 +411,9 @@ impl Operation for AgentWakeSet {
                 .await
                 .map_err(AppError::from)?;
                 ids.extend(others.into_iter().filter(|id| !members.contains(id)));
+                if ids.is_empty() {
+                    return Err(OpError::invalid("senders", "Select at least one sender."));
+                }
                 if ids.len() > 500 {
                     return Err(OpError::invalid(
                         "senders",
@@ -436,8 +444,21 @@ impl Operation for AgentWakeSet {
                 .filter(|ch| ch.accessible)
                 .map(|ch| ch.id)
                 .collect::<Vec<_>>();
-            let mentions = checked(project.mentions, &channels)?;
-            let all = checked(project.all_messages, &channels)?;
+            let mut mentions = checked(project.mentions, &channels)?;
+            let mut all = checked(project.all_messages, &channels)?;
+            // Only edit the channels available to both accounts. Preserve
+            // the rest without putting their identities in the response.
+            if let Some((old_mentions, old_all)) = sqlx::query_as::<_, (Vec<Uuid>, Vec<Uuid>)>(
+                "SELECT mentions,all_messages FROM agent_chat_wakes WHERE connection_id=$1 AND space_id=$2 AND workspace_id=$3",
+            )
+            .bind(id).bind(space).bind(workspace)
+            .fetch_optional(&mut **tx).await.map_err(AppError::from)? {
+                mentions.extend(old_mentions.into_iter().filter(|id| !channels.contains(id)));
+                all.extend(old_all.into_iter().filter(|id| !channels.contains(id)));
+                if mentions.len() > 500 || all.len() > 500 {
+                    return Err(OpError::invalid("project", "Select up to 500 channels per list, including saved channels outside this view."));
+                }
+            }
             let senders = project
                 .senders
                 .map(|ids| checked(ids, &members))
@@ -467,17 +488,22 @@ impl Operation for AgentWakeSet {
                 ));
             }
             sqlx::query(
-                "INSERT INTO agent_chat_wakes (workspace_id,space_id,connection_id,future_mentions,mentions,all_messages,senders,guidance,follow_ups,observe_only)
+                "INSERT INTO agent_chat_wakes AS old (workspace_id,space_id,connection_id,future_mentions,mentions,all_messages,senders,guidance,follow_ups,observe_only)
                  VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
                  ON CONFLICT (connection_id,space_id) DO UPDATE SET
                     future_mentions=$4,mentions=$5,all_messages=$6,senders=$7,
                     guidance=$8,follow_ups=$9,observe_only=$10,
                     optional_since=CASE WHEN
-                      (agent_chat_wakes.future_mentions,agent_chat_wakes.mentions,
-                       agent_chat_wakes.all_messages,agent_chat_wakes.senders,
-                       agent_chat_wakes.follow_ups,agent_chat_wakes.observe_only)
-                      IS DISTINCT FROM ($4,$5,$6,$7,$9,$10)
-                    THEN now() ELSE agent_chat_wakes.optional_since END",
+                      (old.future_mentions,old.senders,old.follow_ups,old.observe_only)
+                      IS DISTINCT FROM ($4,$7,$9,$10)
+                    THEN now() ELSE old.optional_since END,
+                    channel_since=COALESCE((
+                      SELECT jsonb_object_agg(ch, CASE
+                        WHEN (ch=ANY($5),ch=ANY($6)) IS DISTINCT FROM
+                             (ch=ANY(old.mentions),ch=ANY(old.all_messages))
+                        THEN to_jsonb(now()) ELSE old.channel_since->ch::text END)
+                      FROM unnest($5 || $6) ch
+                    ), '{}'::jsonb)",
             )
             .bind(workspace)
             .bind(space)

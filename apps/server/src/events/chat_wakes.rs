@@ -10,7 +10,9 @@ use serde::Serialize;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
-use crate::{error::AppError, events::LoggedEvent};
+use crate::{
+    accounts::AccountKind, error::AppError, events::LoggedEvent, policy::OptionalChatWake,
+};
 
 pub(crate) fn chat_event(event: &LoggedEvent) -> bool {
     event.event_type.starts_with("message.")
@@ -47,7 +49,17 @@ pub(crate) async fn decisions(
             .map(|p| (p, "manual".to_owned()))
             .collect());
     }
-    Ok(sqlx::query_as::<_, (i64, String)>(
+    #[derive(FromRow)]
+    struct Candidate {
+        position: i64,
+        decision: String,
+        space_id: Option<Uuid>,
+        sender_id: Option<Uuid>,
+        author_kind: Option<String>,
+        can_post: bool,
+        automated: bool,
+    }
+    let candidates = sqlx::query_as::<_, Candidate>(
         r#"
         SELECT e.position, CASE
           WHEN NOT COALESCE(chat_sender_allowed(recipient, sender), false) THEN 'account'
@@ -55,9 +67,7 @@ pub(crate) async fn decisions(
           WHEN sender.id IS NULL OR sender.id = recipient.id OR channel.id IS NULL
             OR m.removed_at IS NOT NULL OR e.created_at < rule.enabled_at
             OR NOT conversation_visible_to(c.id, sender.id)
-            OR NOT EXISTS (SELECT 1 FROM project_memberships author
-                           WHERE author.actor_id=sender.id AND author.project_id=e.space_id
-                             AND author.enabled)
+            OR author.actor_id IS NULL
             OR NOT conversation_visible_to(c.id, recipient.id)
             OR NOT EXISTS (SELECT 1 FROM project_memberships seat
                            WHERE seat.actor_id = recipient.id AND seat.project_id = e.space_id
@@ -66,17 +76,16 @@ pub(crate) async fn decisions(
           WHEN rule.senders IS NOT NULL AND NOT sender.id = ANY(rule.senders) THEN 'project'
           WHEN e.type IN ('reply.requested','reply.followup') AND r.mentioned
             AND (rule.future_mentions OR channel.id = ANY(rule.mentions || rule.all_messages))
-            THEN 'required'
+            THEN CASE WHEN r.required THEN 'required' ELSE 'optional_tag' END
           -- A delayed scan must never turn old dry-run traffic into paid calls.
-          WHEN e.created_at < rule.optional_since THEN 'unavailable'
+          WHEN e.created_at < cutoff.since THEN 'unavailable'
           -- The normal thread follower request must still be pending.
           -- Walk back only through adjacent superseded invitations.
           -- Stop at the first explicit addressee. Limit both each gap
           -- and the whole burst so a long thread cannot extend it forever.
           WHEN rule.follow_ups AND c.kind='thread' AND c.thread_status='Open' AND NOT r.required AND NOT r.mentioned
             AND r.chain_depth=0 AND r.follows_request_id IS NULL
-            AND sender.account_kind='person' AND m.via_oauth_grant_id IS NULL
-            AND m.agent_run_id IS NULL AND m.register='message'
+            AND m.register='message'
             AND (rule.future_mentions OR channel.id=ANY(rule.mentions || rule.all_messages))
             AND NOT EXISTS (SELECT 1 FROM message_mentions tag WHERE tag.message_id=m.id)
             AND EXISTS (
@@ -98,10 +107,10 @@ pub(crate) async fn decisions(
                     WHERE f.reply_to IS NULL AND f.depth<8
                       AND prev.conversation_id=c.id AND conversation_visible_to(prev.conversation_id,recipient.id)
                       AND prev.removed_at IS NULL AND prev.author_actor_id=sender.id
-                      AND prev.via_oauth_grant_id IS NULL AND prev.agent_run_id IS NULL AND prev.register='message'
+                      AND NOT prev.automated AND prev.via_oauth_grant_id IS NULL AND prev.agent_run_id IS NULL AND prev.register='message'
                       AND old.status='superseded' AND NOT old.mentioned AND NOT old.required
                       AND old.chain_depth=0 AND old.follows_request_id IS NULL
-                      AND prev.created_at>=rule.optional_since
+                      AND prev.created_at>=cutoff.since
                       AND f.at_time BETWEEN prev.created_at AND prev.created_at+interval '8 seconds'
                       AND m.created_at<=prev.created_at+interval '24 seconds'
                       AND NOT EXISTS (SELECT 1 FROM message_mentions tag WHERE tag.message_id=prev.id)
@@ -112,8 +121,7 @@ pub(crate) async fn decisions(
           -- Only original top-level posts by people. No runs, connected
           -- apps, working notes, own posts or bot-to-bot ambient replies.
           WHEN e.type = 'message.created' AND c.id = channel.id
-            AND channel.id = ANY(rule.all_messages) AND sender.account_kind = 'person'
-            AND m.via_oauth_grant_id IS NULL AND m.agent_run_id IS NULL
+            AND channel.id = ANY(rule.all_messages)
             AND m.register = 'message' AND m.reply_to_message_id IS NULL
             AND NOT EXISTS (SELECT 1 FROM message_mentions tag
                             WHERE tag.message_id = m.id AND tag.actor_id = recipient.id)
@@ -122,7 +130,10 @@ pub(crate) async fn decisions(
                               AND tagged.mentioned)
             THEN CASE WHEN rule.observe_only THEN 'observe' ELSE 'optional' END
           ELSE 'channel'
-        END
+        END AS decision, e.space_id, sender.id AS sender_id, sender.account_kind AS author_kind,
+        COALESCE(role_allows(author.role,author.role_id,$3),false) AS can_post,
+        (m.automated IS NOT FALSE OR m.via_oauth_grant_id IS NOT NULL OR m.agent_run_id IS NOT NULL
+         OR m.author_actor_id IS DISTINCT FROM sender.id) AS automated
         FROM events e
         JOIN agent_connections ac ON ac.id = $1 AND ac.push_shape = 'call'
         JOIN actors recipient ON recipient.id = ac.account_id
@@ -136,20 +147,52 @@ pub(crate) async fn decisions(
         LEFT JOIN actors sender ON sender.id = CASE
             WHEN e.type IN ('reply.requested','reply.followup') THEN m.author_actor_id
             ELSE COALESCE(e.actor_account_id, m.author_actor_id) END
+        LEFT JOIN project_memberships author ON author.actor_id=sender.id
+            AND author.project_id=e.space_id AND author.enabled
         LEFT JOIN conversations c ON c.id = m.conversation_id AND c.project_id = e.space_id
             AND c.archived_at IS NULL AND conversation_visible_to(c.id,recipient.id)
         LEFT JOIN conversations channel ON channel.id = COALESCE(c.parent_channel_id,c.id)
             AND channel.kind = 'channel' AND channel.project_id = e.space_id
             AND channel.archived_at IS NULL AND conversation_visible_to(channel.id,recipient.id)
+        CROSS JOIN LATERAL (
+            SELECT greatest(rule.optional_since,
+                CASE WHEN c.kind='channel' OR NOT rule.future_mentions
+                     THEN (rule.channel_since->>channel.id::text)::timestamptz END) AS since
+        ) cutoff
         WHERE e.position = ANY($2)
         "#,
     )
     .bind(connection)
     .bind(positions)
+    .bind(OptionalChatWake::PERMISSION.key())
     .fetch_all(db)
-    .await?
-    .into_iter()
-    .collect())
+    .await?;
+    let mut decisions = HashMap::with_capacity(candidates.len());
+    for candidate in candidates {
+        let mut decision = candidate.decision;
+        // A direct tag (including an optional working note) is addressed
+        // work. Only unsolicited attention requires this extra permission.
+        if matches!(decision.as_str(), "observe" | "optional" | "followup") {
+            let allowed = match (
+                candidate.sender_id,
+                candidate.space_id,
+                candidate.author_kind,
+            ) {
+                (Some(sender), Some(space), Some(kind)) => OptionalChatWake::allows(
+                    AccountKind::parse(&kind)?,
+                    candidate.can_post
+                        && !crate::access::limit_hides(sender, space, OptionalChatWake::PERMISSION),
+                    candidate.automated,
+                ),
+                _ => false,
+            };
+            if !allowed {
+                decision = "channel".into();
+            }
+        }
+        decisions.insert(candidate.position, decision);
+    }
+    Ok(decisions)
 }
 
 pub(crate) fn wants(
@@ -162,7 +205,7 @@ pub(crate) fn wants(
     }
     match decisions.get(&event.position).map(String::as_str) {
         Some("manual") => subscription,
-        Some("required" | "optional" | "followup" | "observe") => true,
+        Some("required" | "optional_tag" | "optional" | "followup" | "observe") => true,
         _ => false,
     }
 }
@@ -253,13 +296,14 @@ pub(crate) async fn receipt(
 ) -> Result<Option<Receipt>, AppError> {
     Ok(sqlx::query_as::<_, Receipt>(
         "SELECT e.position,w.guidance,a.wake_guidance AS owner_guidance,
+                -- not null: attention: the chat_attention IN predicate excludes unclassified deliveries
                 d.chat_attention AS attention,d.state='pending' AS pending
              FROM deliveries d
              JOIN actors a ON a.id=$5 AND a.accepts_reply_requests
              JOIN events e ON e.position=d.event_position AND e.id=d.event_id
              JOIN agent_chat_wakes w ON w.connection_id=d.connection_id AND w.space_id=e.space_id AND w.workspace_id=e.workspace_id
              WHERE d.connection_id=$1 AND d.event_id=$2 AND e.space_id=$3 AND e.workspace_id=$4
-               AND d.state IN ('pending','delivered') AND d.wake_taken_at IS NULL AND d.chat_attention IN ('required','optional','followup')
+               AND d.state IN ('pending','delivered') AND d.wake_taken_at IS NULL AND d.chat_attention IN ('required','optional_tag','optional','followup')
                AND d.event_type IN ('reply.requested','reply.followup','message.created','message.mentioned')
                AND delivery_visible($5,e) AND delivery_still_relevant($5,e) FOR UPDATE OF d",
             )

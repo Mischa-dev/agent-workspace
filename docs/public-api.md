@@ -143,22 +143,31 @@ agent's **Manage wakes**).
 Use **Project settings › Agents › Manage wakes** or `agent_wake_get` with
 `space` and `connectionId`. Save with `agent_wake_set`, sending the returned
 `version` as `expectedVersion` and the current `accountVersion`. Supply the
-whole `project` rule on every save. Null or omitted restores original chat
-subscriptions here. Omitting `ceiling` leaves the account rule unchanged.
+whole `project` rule on every save. Send the channel lists for the channels
+both you and the agent can access. Other saved channels stay in place.
+Null or omitted `project` removes all project rules, including hidden ones,
+and restores original chat subscriptions here. Omitting `ceiling` leaves
+the account rule unchanged. In selected mode the ceiling editor can clear
+the local list when `retainsOtherSenders` is true. The resulting list must
+contain 1 to 500 accounts across all spaces.
 An owner can restrict chat **start calls** across workspaces. Project rules
 can narrow that list. Neither changes read access, ordinary inboxes, task
 assignments or CI watches. Existing start calls keep their subscriptions.
 
 - For direct tags use selected channels or include future accessible channels
-  in this project. A managed tag uses the reply request once. Thread follow-ups
-  are opt-in. In open project threads they use an existing pending invitation
+  in this project. A managed tag uses the reply request once. A working-note
+  tag (`optional_tag`) keeps its optional request and can pass quietly.
+  Thread follow-ups are opt-in. In open project threads they use an existing pending invitation
   from a person replying directly to this agent. The queue waits eight seconds
   for adjacent fragments from the same person. It follows at most eight
   messages over 24 seconds with gaps of at most eight seconds. Another sender,
   a tag or an intervening reply to someone else breaks that chain.
 - Only explicitly listed channels can include untagged posts. These are
-  original top-level posts by people, excluding connected apps, runs, working
-  notes and replies. Observation records a match locally. No model runs for
+  original top-level posts by people, excluding connected apps, automations,
+  runs, working notes and replies. Both these posts and thread follow-ups
+  need a person with `channels.post` sending directly. Check
+  `permissions_get` with a space for `optionalChatWakes`. The current sender
+  and channel rules still apply. Observation records a match locally. No model runs for
   that match. Existing independent readers and ambient settings remain separate.
 - After accepting the POST, a compatible worker acts as the recipient and
   calls `agent_wake_claim` with `chatWake.connectionId`, `chatWake.space`

@@ -1104,11 +1104,11 @@ export type AgentWakeClaimOutput = { attention: string; conversationId: string; 
 
 export type AgentWakeGetInput = { connectionId: string; space: string }
 
-export type AgentWakeGetOutput = { acceptsReplies: boolean; accountVersion: number; canSetCeiling: boolean; channels: WakeChannel[]; followUps: boolean; futureMentions: boolean; guidance: string; inherit: boolean; managed: boolean; mode: string; myRule: boolean; observeOnly: boolean; ownerGuidance: string; paused: boolean; recent: WakeHistory[]; senders: WakeSender[]; version: number }
+export type AgentWakeGetOutput = { acceptsReplies: boolean; accountVersion: number; canSetCeiling: boolean; channels: WakeChannel[]; followUps: boolean; futureMentions: boolean; guidance: string; inherit: boolean; managed: boolean; mode: string; myRule: boolean; observeOnly: boolean; ownerGuidance: string; paused: boolean; recent: WakeHistory[]; retainsOtherSenders?: boolean | null; senders: WakeSender[]; version: number }
 
 export type AgentWakeSetInput = { accountVersion: number; ceiling?: WakeCeiling | null; connectionId: string; expectedVersion: number; project?: ProjectWakes | null; space: string }
 
-export type AgentWakeSetOutput = { acceptsReplies: boolean; accountVersion: number; canSetCeiling: boolean; channels: WakeChannel[]; followUps: boolean; futureMentions: boolean; guidance: string; inherit: boolean; managed: boolean; mode: string; myRule: boolean; observeOnly: boolean; ownerGuidance: string; paused: boolean; recent: WakeHistory[]; senders: WakeSender[]; version: number }
+export type AgentWakeSetOutput = { acceptsReplies: boolean; accountVersion: number; canSetCeiling: boolean; channels: WakeChannel[]; followUps: boolean; futureMentions: boolean; guidance: string; inherit: boolean; managed: boolean; mode: string; myRule: boolean; observeOnly: boolean; ownerGuidance: string; paused: boolean; recent: WakeHistory[]; retainsOtherSenders?: boolean | null; senders: WakeSender[]; version: number }
 
 export type AiAnalyzeInput = { check?: boolean | null; criteria?: boolean | null; projectId: string; taskId?: string | null }
 
@@ -2088,7 +2088,7 @@ export type PeopleSearchOutput = { nextCursor?: string | null; people: PersonFou
 
 export type PermissionsGetInput = { account?: string | null; spaceId?: string | null }
 
-export type PermissionsGetOutput = { actorId: string; managedAgentLimit?: string[] | null; personalAgentLimit?: string[] | null; project?: ScopePermissions | null; workspace: ScopePermissions }
+export type PermissionsGetOutput = { actorId: string; managedAgentLimit?: string[] | null; optionalChatWakes?: boolean | null; personalAgentLimit?: string[] | null; project?: ScopePermissions | null; workspace: ScopePermissions }
 
 export type PersonCreateInput = { displayName: string; handle: string; roleId?: string | null }
 

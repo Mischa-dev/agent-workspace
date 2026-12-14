@@ -77,7 +77,7 @@ async fn receiver() -> (String, Received) {
 }
 
 /// Sequences staged events and runs due jobs until both are quiet.
-async fn pump(state: &AppState) {
+pub(super) async fn pump(state: &AppState) {
     let registry = jobs::default_registry();
     let options = WorkerOptions {
         concurrency: 1,

@@ -741,6 +741,7 @@ pub(crate) async fn reply_send(
     match append_message_command_with(
         state,
         MessageCommandActor {
+            automated: true,
             actor_id: principal.actor_id,
             actor_kind: "external_agent".to_owned(),
             mcp_credential: Some(MessageMcpCredential {

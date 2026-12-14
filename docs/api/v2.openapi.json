@@ -31856,6 +31856,13 @@
                               },
                               "type": "array"
                             },
+                            "retainsOtherSenders": {
+                              "description": "Only the ceiling editor sees whether selections outside this list remain.",
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
                             "senders": {
                               "items": {
                                 "$ref": "#/components/schemas/WakeSender"
@@ -32072,6 +32079,13 @@
                                 "$ref": "#/components/schemas/WakeHistory"
                               },
                               "type": "array"
+                            },
+                            "retainsOtherSenders": {
+                              "description": "Only the ceiling editor sees whether selections outside this list remain.",
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
                             },
                             "senders": {
                               "items": {
@@ -32385,6 +32399,13 @@
                               },
                               "type": "array"
                             },
+                            "retainsOtherSenders": {
+                              "description": "Only the ceiling editor sees whether selections outside this list remain.",
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
                             "senders": {
                               "items": {
                                 "$ref": "#/components/schemas/WakeSender"
@@ -32601,6 +32622,13 @@
                                 "$ref": "#/components/schemas/WakeHistory"
                               },
                               "type": "array"
+                            },
+                            "retainsOtherSenders": {
+                              "description": "Only the ceiling editor sees whether selections outside this list remain.",
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
                             },
                             "senders": {
                               "items": {
@@ -131293,6 +131321,13 @@
                                 "null"
                               ]
                             },
+                            "optionalChatWakes": {
+                              "description": "May this account's own manual posts invite optional attention in\nthis space? Apps cannot exercise this. Channel and sender rules still apply.",
+                              "type": [
+                                "boolean",
+                                "null"
+                              ]
+                            },
                             "personalAgentLimit": {
                               "description": "Their own limit on their apps, if they set one.",
                               "items": {
@@ -131466,6 +131501,13 @@
                               },
                               "type": [
                                 "array",
+                                "null"
+                              ]
+                            },
+                            "optionalChatWakes": {
+                              "description": "May this account's own manual posts invite optional attention in\nthis space? Apps cannot exercise this. Channel and sender rules still apply.",
+                              "type": [
+                                "boolean",
                                 "null"
                               ]
                             },

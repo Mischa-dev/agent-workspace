@@ -1900,6 +1900,7 @@ pub(super) fn message_actor(principal: &McpPrincipal) -> Result<MessageCommandAc
                 return Err("This agent connection can't send messages.");
             };
             Ok(MessageCommandActor {
+                automated: principal.authentication_class != "password_session",
                 actor_id: principal.actor_id,
                 actor_kind: "external_agent".to_owned(),
                 mcp_credential: Some(MessageMcpCredential {
@@ -1915,6 +1916,7 @@ pub(super) fn message_actor(principal: &McpPrincipal) -> Result<MessageCommandAc
             })
         }
         ActorKind::Human => Ok(MessageCommandActor {
+            automated: principal.authentication_class != "password_session",
             actor_id: principal.actor_id,
             actor_kind: "human".to_owned(),
             mcp_credential: None,

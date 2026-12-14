@@ -283,6 +283,7 @@ impl From<&OpContext> for crate::whiteboards::Caller {
 impl From<&OpContext> for crate::conversations::MessageCommandActor {
     fn from(ctx: &OpContext) -> Self {
         Self {
+            automated: !matches!(ctx.edge, Edge::Web { .. }),
             actor_id: ctx.caller.account_id,
             actor_kind: actor_kind_key(ctx.caller.kind).to_owned(),
             mcp_credential: match (&ctx.edge, ctx.caller.connection_id) {
