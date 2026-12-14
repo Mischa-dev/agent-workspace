@@ -782,17 +782,8 @@ pub(super) async fn cards(
             item.estimate, item.blocked_reason,
             {FIELD_VALUES_COLUMNS},
             {OPEN_BLOCKER_COUNT} AS open_blocker_count,
-            (SELECT count(*) FROM task_rows child
-              WHERE child.project_id = item.project_id
-                AND child.parent_work_item_id = item.id AND child.archived_at IS NULL
-            ) AS subtask_count,
-            (SELECT count(*) FROM task_rows child
-               JOIN work_item_statuses child_status
-                 ON child_status.project_id = child.project_id AND child_status.id = child.status_id
-              WHERE child.project_id = item.project_id
-                AND child.parent_work_item_id = item.id AND child.archived_at IS NULL
-                AND child_status.semantic_category IN ('completed', 'canceled')
-            ) AS subtasks_done,
+            children.total AS subtask_count,
+            children.done AS subtasks_done,
             (SELECT jsonb_build_object('id', claimer.id, 'kind', claimer.kind,
                                        'displayName', COALESCE(claimer_membership.display_name, 'Unknown'),
                                        'handle', COALESCE(claimer_membership.handle, ''),
@@ -805,6 +796,19 @@ pub(super) async fn cards(
               WHERE claim.work_item_id = item.id AND claim.expires_at > now()
             ) AS claimed_by
         {BASE_FROM}
+        -- Its subtasks, counted in one read: two subqueries over the task
+        -- view cost PostgreSQL twice the planning on every new connection.
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS total,
+                   count(*) FILTER (
+                       WHERE child_status.semantic_category IN ('completed', 'canceled')
+                   ) AS done
+            FROM task_rows child
+            LEFT JOIN work_item_statuses child_status
+              ON child_status.project_id = child.project_id AND child_status.id = child.status_id
+            WHERE child.project_id = item.project_id
+              AND child.parent_work_item_id = item.id AND child.archived_at IS NULL
+        ) children
         LEFT JOIN actors assignee_actor ON assignee_actor.id = assignee.actor_id
         WHERE item.project_id = $1 AND item.id = ANY($2)
         "#
