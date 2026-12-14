@@ -79,7 +79,7 @@ export function AgentProjectSetup({
             ? `${name} is started for tasks assigned or handed to it in any project it is in, by a setting that names no project.`
             : assigned
               ? `A task assigned to ${name} in this project starts it, once per assignment.`
-              : `Off by default: mentions and replies still start ${name}. This changes tasks in this project only.`
+              : `This changes assigned tasks in this project only. Chat rules stay the same.`
         }
         disabled={assignments.isPending || !call || (!view.member && !assigned)}
         label="Start it when it’s assigned a task here"
@@ -98,7 +98,7 @@ export function AgentProjectSetup({
         title={`Stop assigned tasks starting ${name} in every project?`}
       >
         Its start call hears assigned tasks by a setting that names no project, so this turns them off in every project it is
-        in. Turn them back on project by project afterwards. Mentions and replies still start it.
+        in. Turn them back on project by project afterwards. Chat rules stay the same.
       </ConfirmDialog>
       <div>
         <p className="aw-row__meta">Repositories for this project’s work</p>

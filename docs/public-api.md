@@ -86,7 +86,7 @@ scheduled task or a pipeline when it is posted to with a secret. A
 connection can call one of those instead of sending signed posts. Set
 `webhookShape: "call"` and `startCall` on `connection_create` or
 `connection_update` (in the web app: a project's Agents settings, an
-agent's **Start call**).
+agent's **Manage wakes**).
 
 - `startCall.secret` is the secret, kept encrypted and never returned.
   `startCall.authHeader` names the header it goes in (default
@@ -108,7 +108,7 @@ agent's **Start call**).
   them.
 - A task assigned or handed to the account starts it only in the spaces
   that turn this on: `start_call_assignments_set {connectionId, space,
-  enabled}` (in the web app: the agent's **Start call**, "In this project").
+  enabled}` (in the web app: the agent's **Manage wakes › Setup & tasks**).
   It is on where both a task assigned and a task handed to the account are
   heard, by a subscription not kept to some conversations (one that is
   hears no task by its space). Turning it on adds the space to one
@@ -135,6 +135,56 @@ agent's **Start call**).
   give a new `startCall.secret`.
 - [`claude-code-projects.md`](claude-code-projects.md) is one setup built
   on it.
+
+### Managed chat wakes
+
+[Desktop rules](images/agent-wakes.png) · [Phone rules](images/agent-wakes-phone.png) · [Activity](images/agent-wakes-activity.png)
+
+Use **Project settings › Agents › Manage wakes** or `agent_wake_get` with
+`space` and `connectionId`. Save with `agent_wake_set`, sending the returned
+`version` as `expectedVersion` and the current `accountVersion`. Supply the
+whole `project` rule on every save. Send the channel lists for the channels
+both you and the agent can access. Other saved channels stay in place.
+Null or omitted `project` removes all project rules, including hidden ones,
+and restores original chat subscriptions here. Omitting `ceiling` leaves
+the account rule unchanged. In selected mode the ceiling editor can clear
+the local list when `retainsOtherSenders` is true. The resulting list must
+contain 1 to 500 accounts across all spaces.
+An owner can restrict chat **start calls** across workspaces. Project rules
+can narrow that list. Neither changes read access, ordinary inboxes, task
+assignments or CI watches. Existing start calls keep their subscriptions.
+
+- For direct tags use selected channels or include future accessible channels
+  in this project. A managed tag uses the reply request once. A working-note
+  tag (`optional_tag`) keeps its optional request and can pass quietly.
+  Thread follow-ups are opt-in. In open project threads they use an existing pending invitation
+  from a person replying directly to this agent. The queue waits eight seconds
+  for adjacent fragments from the same person. It follows at most eight
+  messages over 24 seconds with gaps of at most eight seconds. Another sender,
+  a tag or an intervening reply to someone else breaks that chain.
+- Only explicitly listed channels can include untagged posts. These are
+  original top-level posts by people, excluding connected apps, automations,
+  runs, working notes and replies. Both these posts and thread follow-ups
+  need a person with `channels.post` sending directly. Check
+  `permissions_get` with a space for `optionalChatWakes`. The current sender
+  and channel rules still apply. Observation records a match locally. No model runs for
+  that match. Existing independent readers and ambient settings remain separate.
+- After accepting the POST, a compatible worker acts as the recipient and
+  calls `agent_wake_claim` with `chatWake.connectionId`, `chatWake.space`
+  and the event's `id` as `eventId`. Use a fresh idempotency key per event
+  and run. Acknowledge the POST promptly, without waiting for pickup.
+  A worker that starts before the receipt commits can receive HTTP 503,
+  `temporarily_unavailable` with code `delivery_pending`. No work has been
+  taken. Retry that pickup with the same key after one second, up to five
+  retries. A new check uses current access and rules. Stop on any other
+  refusal. Never process the same successful pickup twice, including replays.
+  HTTP delivery can retry. Only one new pickup can succeed for a receipt.
+  Check the message with current access. Treat guidance as advice.
+- For an optional invitation, normally use `reply_pass` quietly with the
+  returned `replyRequestId` as `requestId`. For required work, answer or use
+  `reply_release` with a reason. Answer via `reply_claim` and `reply_send`.
+  Delivery, pickup and reply are separate receipts. A saved provider prompt
+  can have additional restrictions. Review it once before switching.
 
 ## Wakes on a task
 

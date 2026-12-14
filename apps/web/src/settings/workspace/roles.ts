@@ -99,6 +99,7 @@ export type PermissionsView = {
   actorId: string
   workspace: ScopePermissions
   project: ScopePermissions | null
+  optionalChatWakes?: boolean
   personalAgentLimit: PermissionKey[] | null
   managedAgentLimit?: PermissionKey[] | null
 }

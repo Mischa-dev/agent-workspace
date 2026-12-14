@@ -46,6 +46,8 @@ pub enum OpError {
     TooLarge {
         limit_bytes: usize,
     },
+    /// A receiver started before its POST was acknowledged. Nothing was taken.
+    DeliveryPending,
     /// Logged with the operation's name; never leaks detail.
     Unavailable,
 }
@@ -128,7 +130,7 @@ impl OpError {
             Self::LimitReached { .. } => "limit_reached",
             Self::WorkspaceSuspended => "workspace_suspended",
             Self::TooLarge { .. } => "too_large",
-            Self::Unavailable => "temporarily_unavailable",
+            Self::DeliveryPending | Self::Unavailable => "temporarily_unavailable",
         }
     }
 
@@ -155,7 +157,7 @@ impl OpError {
             Self::RateLimited { .. } => RetryCategory::Wait,
             Self::LimitReached { .. } | Self::WorkspaceSuspended => RetryCategory::DoNotRetry,
             Self::TooLarge { .. } => RetryCategory::FixInput,
-            Self::Unavailable => RetryCategory::Retry,
+            Self::DeliveryPending | Self::Unavailable => RetryCategory::Retry,
         }
     }
 
@@ -170,7 +172,7 @@ impl OpError {
             Self::LimitReached { .. } => StatusCode::PAYMENT_REQUIRED,
             Self::WorkspaceSuspended => StatusCode::LOCKED,
             Self::TooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
-            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Self::DeliveryPending | Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 
@@ -192,6 +194,7 @@ impl OpError {
             Self::TooLarge { limit_bytes } => {
                 format!("That's too large: the limit is {limit_bytes} bytes.").into()
             }
+            Self::DeliveryPending => "Delivery is pending. Acknowledge the POST now, then retry this pickup with the same request ID in one second.".into(),
             Self::Unavailable => "Agent Workspace couldn't finish that. Try again shortly.".into(),
         }
     }
@@ -205,6 +208,10 @@ impl OpError {
         });
         let mut details = serde_json::Map::new();
         match self {
+            Self::DeliveryPending => {
+                body["code"] = "delivery_pending".into();
+                details.insert("retryAfterSeconds".into(), 1.into());
+            }
             Self::Invalid { field, .. } => body["field"] = field.as_ref().into(),
             Self::Denied { reason, .. } => {
                 let code = match reason {

@@ -39,6 +39,7 @@ pub const TENANT_TABLES: &[(&str, &str)] = &[
     ("agent_sessions", ORGANIZATION_ID),
     ("agent_setup_links", WORKSPACE_ID),
     ("agent_setup_repositories", WORKSPACE_ID),
+    ("agent_chat_wakes", WORKSPACE_ID),
     ("ai_plan_import_items", WORKSPACE_ID),
     ("ai_plan_imports", ORGANIZATION_ID),
     ("ai_project_scans", ORGANIZATION_ID),

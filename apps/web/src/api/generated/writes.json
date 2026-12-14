@@ -85,6 +85,16 @@
     "title": "Name the repositories an agent's setup is checked against"
   },
   {
+    "kind": "change",
+    "name": "agent_wake_claim",
+    "title": "Take a chat wake once"
+  },
+  {
+    "kind": "change",
+    "name": "agent_wake_set",
+    "title": "Set chat wake rules"
+  },
+  {
     "kind": "suggest",
     "name": "ai_analyze",
     "title": "Run AI analysis"

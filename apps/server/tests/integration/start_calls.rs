@@ -115,7 +115,7 @@ pub(super) async fn owner_op(world: &Workspace, name: &str, input: Value) -> (St
 
 /// Points a connection at the local receiver, which only an origin the
 /// operator trusts reaches, and returns a state that trusts it.
-async fn point_at(
+pub(super) async fn point_at(
     world: &Workspace,
     connection: Uuid,
     origin: &str,

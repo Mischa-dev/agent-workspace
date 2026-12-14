@@ -141,11 +141,23 @@ pub async fn hears_mentions(
     workspace_id: Uuid,
     space_id: Uuid,
 ) -> Result<bool, AppError> {
+    if let Some(enabled) = sqlx::query_scalar::<_, bool>(
+        "SELECT future_mentions OR cardinality(mentions)>0 OR cardinality(all_messages)>0
+         FROM agent_chat_wakes WHERE connection_id=$1 AND workspace_id=$2 AND space_id=$3",
+    )
+    .bind(delivery.id)
+    .bind(workspace_id)
+    .bind(space_id)
+    .fetch_optional(&mut *connection)
+    .await?
+    {
+        return Ok(enabled);
+    }
     Ok(connections::subscriptions(connection, delivery)
         .await?
         .iter()
         .any(|subscription| {
-            subscription
+            (subscription
                 .kinds
                 .iter()
                 .any(|pattern| catalogue::matches(pattern, "message.mentioned"))
@@ -153,6 +165,14 @@ pub async fn hears_mentions(
                     .reasons
                     .as_ref()
                     .is_none_or(|reasons| reasons.iter().any(|reason| reason == "mentioned"))
+                || subscription
+                    .kinds
+                    .iter()
+                    .any(|pattern| catalogue::matches(pattern, "reply.requested"))
+                    && subscription
+                        .reasons
+                        .as_ref()
+                        .is_none_or(|reasons| reasons.iter().any(|r| r == "reply_required")))
                 && in_space(subscription, workspace_id, space_id).is_some()
         }))
 }
