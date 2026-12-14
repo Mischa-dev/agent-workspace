@@ -60,9 +60,10 @@
   margin: 0;
 }
 
-/* "by Ana" runs on from the date before it. */
-.aw-piece__meta-item--by {
-  margin-left: calc(0.3em - var(--space-3));
+/* Keep "Edited 5 min ago by Ana" together without pulling a wrapped
+   name into the gutter. */
+.aw-piece__meta:has(.aw-piece__meta-item--by) {
+  column-gap: var(--space-1);
 }
 
 .aw-piece__chips {
@@ -111,6 +112,30 @@
 
 .aw-piece__group + .aw-piece__group {
   margin-top: var(--space-4);
+}
+
+/* On lists, let the edit time and author share the title line when
+   there's space. Keep the excerpt on its own line at every width. */
+.aw-piece__group .aw-row__main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+}
+
+.aw-piece__group .aw-row__meta {
+  display: contents;
+}
+
+.aw-piece__group .aw-piece__meta {
+  font: var(--t-caption);
+}
+
+.aw-piece__group .aw-piece__summary {
+  flex-basis: 100%;
+  min-width: 0;
+  color: var(--content-fg);
 }
 
 .aw-piece__group-title {

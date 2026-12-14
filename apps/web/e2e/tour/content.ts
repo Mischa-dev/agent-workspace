@@ -8,9 +8,9 @@ export const tourProject = {
 
 /** Other projects, so the rail and Home look like a workspace that's been used. */
 export const otherProjects = [
-  { key: 'WEB', name: 'Customer portal' },
-  { key: 'OPS', name: 'Field operations and on-call rotation' },
-  { key: 'HR', name: 'Hiring 2027' },
+  { key: 'WEB', icon: 'globe:blue', name: 'Customer portal' },
+  { key: 'OPS', icon: 'compass:rust', name: 'Field operations and on-call rotation' },
+  { key: 'HR', icon: 'team:orchid', name: 'Hiring 2027' },
 ]
 
 export type TourPerson = { loginName: string; displayName: string }

@@ -11,19 +11,6 @@
   color: var(--content-fg-muted);
 }
 
-.aw-linkbtn {
-  border: 0;
-  background: none;
-  padding: 0;
-  font-weight: var(--weight-bold);
-  color: var(--link);
-  cursor: pointer;
-}
-
-.aw-linkbtn:hover {
-  text-decoration: underline;
-}
-
 /* Buttons */
 .aw-btn {
   display: inline-flex;
@@ -160,6 +147,28 @@
   cursor: not-allowed;
 }
 
+/* One scrollable row, with a focus ring inside the scrollport. */
+.aw-format {
+  display: flex;
+  gap: var(--space-half);
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.aw-format .aw-iconbtn:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+@media (pointer: coarse) {
+  .aw-format .aw-iconbtn {
+    width: var(--size-control-lg);
+    height: var(--size-control-lg);
+  }
+}
+
 /* Tooltip */
 .aw-tip {
   display: inline-flex;
@@ -177,7 +186,8 @@
   color: var(--tooltip-fg);
   font: var(--t-caption);
   font-weight: var(--weight-semibold);
-  white-space: nowrap;
+  max-width: min(40ch, calc(100vw - 2 * var(--space-2)));
+  overflow-wrap: anywhere;
   pointer-events: none;
   box-shadow: var(--shadow-popover);
   animation: aw-pop var(--duration-standard) var(--ease-out);
@@ -193,12 +203,6 @@
 @media (hover: none) {
   .aw-tooltip {
     display: none;
-  }
-}
-
-@media (pointer: coarse) {
-  .aw-menu__item {
-    min-height: 44px;
   }
 }
 
@@ -397,8 +401,8 @@
   max-width: 100%;
   min-width: 0;
   height: 20px;
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-full);
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-xs);
   font: var(--t-tag);
   white-space: nowrap;
   overflow: hidden;
@@ -425,18 +429,35 @@
   color: var(--agent);
 }
 
+/* The signal colors are intended for the page background. On their own
+   tint they can be too faint for small text, so keep them on the icon. */
+.aw-chip--warning,
+.aw-chip--success,
+.aw-chip--danger {
+  color: var(--content-fg);
+}
+
 .aw-chip--warning {
   background: var(--warning-soft);
+}
+
+.aw-chip--warning .aw-icon {
   color: var(--warning);
 }
 
 .aw-chip--success {
   background: var(--success-soft);
+}
+
+.aw-chip--success .aw-icon {
   color: var(--success);
 }
 
 .aw-chip--danger {
   background: var(--danger-soft);
+}
+
+.aw-chip--danger .aw-icon {
   color: var(--danger);
 }
 
@@ -448,7 +469,7 @@
   flex-direction: column;
   min-width: 220px;
   max-width: min(320px, calc(100vw - 16px));
-  max-height: min(70dvh, 480px);
+  max-height: min(calc(var(--app-height, 100dvh) * 0.7), 480px);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: var(--space-1);
@@ -476,6 +497,12 @@
   cursor: pointer;
 }
 
+@media (pointer: coarse) {
+  .aw-menu__item {
+    min-height: 44px;
+  }
+}
+
 .aw-menu__item .aw-icon {
   color: var(--content-fg-muted);
 }
@@ -483,9 +510,8 @@
 .aw-menu__label {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  padding-block: var(--space-1);
+  overflow-wrap: anywhere;
 }
 
 .aw-menu__item kbd {
@@ -540,16 +566,151 @@
   color: var(--content-fg-muted);
 }
 
+/* The same visual language for tools, status and supporting evidence. */
+.aw-event {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  column-gap: var(--space-2);
+  padding-block: var(--space-2);
+  color: var(--content-fg);
+  overflow-wrap: anywhere;
+}
+
+.aw-event__icon {
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  color: var(--content-fg-muted);
+}
+
+.aw-event.is-agent .aw-event__icon {
+  color: var(--agent);
+}
+
+.aw-event.is-success .aw-event__icon {
+  color: var(--success);
+}
+
+.aw-event.is-warning .aw-event__icon {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.aw-event.is-danger .aw-event__icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.aw-event__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.aw-event__line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font: var(--t-ui);
+}
+
+.aw-event__line time {
+  flex: none;
+  color: var(--content-fg-muted);
+  font: var(--t-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-event__line code {
+  color: var(--content-fg);
+  font: var(--t-code-sm);
+  white-space: pre-wrap;
+}
+
+.aw-event--compact .aw-event__line {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-event__line strong {
+  color: var(--content-fg);
+  font-weight: var(--weight-semibold);
+}
+
+/* A decision keeps its question, evidence and actions in reading order. */
+.aw-decision {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-width: 0;
+  padding-block: var(--space-1);
+  padding-inline-start: var(--space-3);
+  border-inline-start: 2px solid var(--content-border);
+  color: var(--content-fg);
+  font: var(--t-ui);
+  overflow-wrap: anywhere;
+}
+
+.aw-decision[data-attention] {
+  border-inline-start-color: var(--warning);
+}
+
+.aw-decision__context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-decision__title {
+  margin: 0;
+  font: var(--t-ui-strong);
+  white-space: pre-wrap;
+}
+
+.aw-decision .aw-btn {
+  max-width: 100%;
+  min-height: var(--size-control);
+  height: auto;
+  padding-block: var(--space-1);
+  white-space: normal;
+}
+
+.aw-decision .aw-btn--sm {
+  min-height: var(--size-control-sm);
+}
+
+@media (pointer: coarse) {
+  .aw-decision .aw-btn {
+    min-height: var(--size-control-lg);
+  }
+}
+
+.aw-decision .aw-btn__label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* Dialog */
 .aw-dialog-layer {
   position: fixed;
-  inset: 0;
+  inset: var(--app-top, 0px) 0 auto;
+  height: var(--app-height, 100dvh);
   z-index: var(--layer-modal);
   display: grid;
   /* A track no wider than the screen, so a dialog's max-width holds on phones. */
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
-  padding: var(--space-4);
+  padding: max(var(--space-4), env(safe-area-inset-top)) max(var(--space-4), env(safe-area-inset-right))
+    max(var(--space-4), var(--app-inset-bottom, env(safe-area-inset-bottom))) max(var(--space-4), env(safe-area-inset-left));
   --r-focus: var(--focus-ring);
 }
 
@@ -565,13 +726,52 @@
   display: flex;
   flex-direction: column;
   max-width: 100%;
-  max-height: calc(100dvh - 32px);
+  max-height: 100%;
   overflow: hidden;
   background: var(--surface-raised);
   color: var(--content-fg);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-dialog);
   animation: aw-rise var(--duration-slow) var(--ease-out);
+}
+
+.aw-dialog-layer--top {
+  place-items: start center;
+}
+
+@media (min-width: 861px) {
+  .aw-dialog-layer--top {
+    padding-top: max(12vh, env(safe-area-inset-top));
+  }
+}
+
+.aw-dialog-layer--detail {
+  place-items: stretch end;
+  padding: 0;
+}
+
+.aw-dialog--detail {
+  width: min(100%, 580px);
+  min-height: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--app-inset-bottom, env(safe-area-inset-bottom)) 0;
+  border-radius: 0;
+  background: var(--content-bg);
+}
+
+.aw-dialog--detail > .aw-dialog__body {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  overscroll-behavior: contain;
+  scroll-padding-block: calc(var(--size-header) + var(--space-2)) var(--space-3);
+}
+
+@media (max-width: 860px) {
+  .aw-dialog--detail {
+    width: 100%;
+    padding-left: env(safe-area-inset-left);
+  }
 }
 
 .aw-dialog__head {
@@ -599,6 +799,7 @@
 
 .aw-dialog__body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   /* Rows take their content's height, so a scrolling body never squeezes a banner. */
   grid-auto-rows: max-content;
   gap: var(--space-4);
@@ -608,6 +809,7 @@
 
 .aw-dialog__foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-5) var(--space-5);
@@ -621,6 +823,25 @@
   align-content: start;
   gap: var(--space-1-5);
   min-width: 0;
+}
+
+.aw-field.aw-columnpicker {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  max-width: 100%;
+  min-width: min(100%, 14rem);
+}
+
+.aw-columnpicker .aw-field__control--select {
+  min-width: 0;
+}
+
+.aw-columnpicker.aw-field--compact .aw-field__control--select select {
+  height: calc(var(--size-control-lg) - 2px);
+  text-overflow: ellipsis;
 }
 
 .aw-field__label {
@@ -713,7 +934,6 @@
 /* Compact fields: toolbars, rows and inline forms. */
 .aw-field--inline .aw-field__control,
 .aw-field--compact .aw-field__control,
-.aw-worktools .aw-field__control,
 .aw-inline-add .aw-field__control {
   min-height: var(--size-control);
   padding: 0 var(--space-2-5);
@@ -723,8 +943,6 @@
 .aw-field--inline .aw-field__control select,
 .aw-field--compact .aw-field__control input,
 .aw-field--compact .aw-field__control select,
-.aw-worktools .aw-field__control input,
-.aw-worktools .aw-field__control select,
 .aw-inline-add .aw-field__control input,
 .aw-inline-add .aw-field__control select {
   height: calc(var(--size-control) - 2px);
@@ -733,14 +951,12 @@
 
 .aw-field--inline .aw-field__control--select select,
 .aw-field--compact .aw-field__control--select select,
-.aw-worktools .aw-field__control--select select,
 .aw-inline-add .aw-field__control--select select {
   padding-right: var(--space-5);
 }
 
 .aw-field--inline .aw-field__control--select > .aw-icon,
 .aw-field--compact .aw-field__control--select > .aw-icon,
-.aw-worktools .aw-field__control--select > .aw-icon,
 .aw-inline-add .aw-field__control--select > .aw-icon {
   right: 10px;
 }
@@ -871,6 +1087,17 @@
   box-shadow: var(--shadow-popover);
 }
 
+.aw-seg__opt:focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+@media (pointer: coarse) {
+  .aw-seg__opt {
+    min-width: var(--size-control-lg);
+    min-height: var(--size-control-lg);
+  }
+}
+
 /* Feedback */
 .aw-banner {
   display: flex;
@@ -959,16 +1186,20 @@
 }
 
 .aw-intro {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
   max-width: var(--size-measure);
-  padding: var(--space-12) var(--space-4) var(--space-4);
+  padding: var(--space-6) var(--space-4) var(--space-4);
 }
 
 .aw-intro__tile {
   display: grid;
   place-items: center;
-  width: var(--size-avatar-lg);
-  height: var(--size-avatar-lg);
-  border-radius: var(--radius-lg);
+  width: var(--size-avatar);
+  height: var(--size-avatar);
+  border-radius: var(--radius-md);
   background: var(--accent-soft);
   color: var(--accent);
 }
@@ -978,22 +1209,48 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin: var(--space-4) 0 var(--space-1);
-  font: var(--t-display);
-  letter-spacing: -0.015em;
+  margin: 0;
+  font: var(--t-title);
+  overflow-wrap: anywhere;
 }
 
 .aw-intro__text {
+  grid-column: 1 / -1;
   margin: 0;
   font: var(--t-body);
+  overflow-wrap: anywhere;
   color: var(--content-fg-muted);
 }
 
 .aw-intro__actions {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin-top: var(--space-4);
+}
+
+.aw-intro--context {
+  display: flex;
+  flex-wrap: wrap;
+  padding-block: var(--space-3);
+}
+
+.aw-intro--context .aw-intro__text {
+  font: var(--t-small);
+}
+
+@media (pointer: coarse) {
+  .aw-intro__actions .aw-btn {
+    min-height: var(--size-control-lg);
+  }
+}
+
+:root[data-keyboard='open'] .aw-intro {
+  padding-block: var(--space-2);
+}
+
+:root[data-keyboard='open'] .aw-intro__text {
+  font: var(--t-small);
 }
 
 .aw-empty {

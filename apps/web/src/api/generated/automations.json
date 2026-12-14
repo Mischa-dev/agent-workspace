@@ -84,6 +84,24 @@
     "title": "Resume agent"
   },
   {
+    "kind": "create",
+    "module": "agents",
+    "name": "agent_setup_report",
+    "title": "Report what you can reach from where you run"
+  },
+  {
+    "kind": "change",
+    "module": "agents",
+    "name": "agent_setup_set",
+    "title": "Name the repositories an agent's setup is checked against"
+  },
+  {
+    "kind": "change",
+    "module": "agents",
+    "name": "agent_wake_claim",
+    "title": "Take a chat wake once"
+  },
+  {
     "kind": "suggest",
     "module": "suggestions",
     "name": "ai_analyze",
@@ -130,6 +148,18 @@
     "module": "channels",
     "name": "channel_update",
     "title": "Change channel"
+  },
+  {
+    "kind": "change",
+    "module": "code",
+    "name": "code_watch_remove",
+    "title": "Stop watching a repository"
+  },
+  {
+    "kind": "change",
+    "module": "code",
+    "name": "code_watch_set",
+    "title": "Watch a repository"
   },
   {
     "kind": "create",
@@ -1234,6 +1264,12 @@
     "module": "workspace",
     "name": "space_update",
     "title": "Change a space"
+  },
+  {
+    "kind": "change",
+    "module": "agents",
+    "name": "start_call_assignments_set",
+    "title": "Start a call when a task is assigned"
   },
   {
     "kind": "change",

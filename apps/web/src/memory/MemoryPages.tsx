@@ -51,6 +51,7 @@ import type { Embed } from '../ui/markdown/parse'
 import { thingLink } from '../modules/references/thingLinks'
 import type { Piece, Thing, ThingDecl } from '../modules/contract'
 import { PieceView } from '../pieces/Pieces'
+import { useListKeys } from '../ui/listKeys'
 import pagesManifest from '../../../../modules/pages.json'
 import {
   createPage,
@@ -183,6 +184,17 @@ function pageThing(page: TreePage, base: string): Thing {
   }
 }
 
+/** Only the page-level list owns the navigation keys. Embedded lists leave them to their document. */
+function MemoryList({ decl, label, piece, things }: { decl: ThingDecl; label: string; piece: Piece; things: Thing[] }) {
+  const rows = useRef<HTMLDivElement>(null)
+  useListKeys(rows, '.aw-row__link')
+  return (
+    <div ref={rows}>
+      <PieceView decl={decl} label={label} piece={piece} things={things} />
+    </div>
+  )
+}
+
 function PagesList({ projectId, space }: { projectId: string; space?: boolean }) {
   const pages = useQuery({ queryKey: memoryKeys.pages(projectId), queryFn: () => listPages(projectId) })
   const [creating, setCreating] = useState<{ title: string } | null>(null)
@@ -241,7 +253,7 @@ function PagesList({ projectId, space }: { projectId: string; space?: boolean })
       ) : null}
       {pages.data && pages.data.pages.length > 0 ? (
         // AWD-98: drawn by the list piece every module uses.
-        <PieceView decl={PAGE_THING} label="Pages" piece={PAGE_LIST} things={pageTree(pages.data.pages).map((page) => pageThing(page, base))} />
+        <MemoryList decl={PAGE_THING} label="Pages" piece={PAGE_LIST} things={pageTree(pages.data.pages).map((page) => pageThing(page, base))} />
       ) : null}
       {creating ? <NewPageDialog hasGuide={hasGuide || Boolean(space)} initialTitle={creating.title} onClose={() => setCreating(null)} projectId={projectId} space={space} /> : null}
     </>
@@ -490,6 +502,9 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   // has it open; Edit details still opens the form for its title, settings
   // and Markdown.
   const live = canEdit && !current.archived && experience.shows('page.live_editing')
+  // Preserve the document and editable heading exactly as authored. Where
+  // it already starts with the title, the shell only needs a compact label.
+  const hasTitleHeading = !viewing && !editing && current.body.trimStart().split('\n', 1)[0].trim() === `# ${current.title}`
   const read = (
     <Markdown
       className="aw-doc"
@@ -520,43 +535,46 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
           <SharePageDialog onClose={() => setSharing(false)} page={current} />
         </Suspense>
       ) : null}
-      <PageHeader
-        actions={
-          editing ? null : (
-            <>
-              {live && showsRecent ? <RecentEditsToggle on={allEdits} onChange={setAllEdits} /> : null}
-              {showsSharing && canEdit && !current.archived ? (
-                <Button icon="users" onClick={() => setSharing(true)}>
-                  Share
-                </Button>
-              ) : null}
-              {canEdit && !live ? (
-                <Button icon="pencil" onClick={() => setEditing(true)} variant="primary">
-                  Edit
-                </Button>
-              ) : !canEdit && suggestOnly && !current.archived ? (
-                <Button icon="pencil" onClick={() => setEditing(true)}>
-                  Suggest edits
-                </Button>
-              ) : null}
-              {/* The rest sits in one menu, so a long title keeps its row. */}
-              {moreItems.length ? <Menu items={moreItems} label="More page actions" placement="bottom-end" trigger={<IconButton icon="more" label="More page actions" />} /> : null}
-            </>
-          )
-        }
-        icon="list"
-        title={current.title}
-      >
-        <Link to={pagesHref(projectId)}>All pages</Link>
-        {current.ancestors.map((ancestor) => (
-          <span key={ancestor.id}>
-            {' / '}
-            <Link to={projectLocationHref(projectId, { kind: 'page', pageId: ancestor.id })}>{ancestor.title}</Link>
-          </span>
-        ))}
-        {' · '}Version {current.version} · edited <When at={current.updatedAt} />
-        {current.updatedBy ? ` by ${current.updatedBy}` : ''}
-      </PageHeader>
+      <div className={hasTitleHeading ? 'aw-memory__context' : undefined}>
+        <PageHeader
+          actions={
+            editing ? null : (
+              <>
+                {live && showsRecent ? <RecentEditsToggle on={allEdits} onChange={setAllEdits} /> : null}
+                {showsSharing && canEdit && !current.archived ? (
+                  <Button icon="users" onClick={() => setSharing(true)}>
+                    Share
+                  </Button>
+                ) : null}
+                {canEdit && !live ? (
+                  <Button icon="pencil" onClick={() => setEditing(true)} variant="primary">
+                    Edit
+                  </Button>
+                ) : !canEdit && suggestOnly && !current.archived ? (
+                  <Button icon="pencil" onClick={() => setEditing(true)}>
+                    Suggest edits
+                  </Button>
+                ) : null}
+                {/* The rest sits in one menu, so a long title keeps its row. */}
+                {moreItems.length ? <Menu items={moreItems} label="More page actions" placement="bottom-end" trigger={<IconButton icon="more" label="More page actions" />} /> : null}
+              </>
+            )
+          }
+          icon="list"
+          level={inChannel ? 2 : 1}
+          title={current.title}
+        >
+          <Link to={pagesHref(projectId)}>All pages</Link>
+          {current.ancestors.map((ancestor) => (
+            <span key={ancestor.id}>
+              {' / '}
+              <Link to={projectLocationHref(projectId, { kind: 'page', pageId: ancestor.id })}>{ancestor.title}</Link>
+            </span>
+          ))}
+          {' · '}Version {current.version} · edited <When at={current.updatedAt} />
+          {current.updatedBy ? ` by ${current.updatedBy}` : ''}
+        </PageHeader>
+      </div>
       {current.stale ? (
         <Banner tone="warning" title="Nobody has touched this in months.">
           Check it’s still right before relying on it.
@@ -646,9 +664,13 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
           title="Pages inside"
         >
           {current.children.length ? (
-            <RowList label="Pages inside">
+            <RowList flat label="Pages inside">
               {current.children.map((child) => (
-                <Row key={child.id} title={<Link to={projectLocationHref(projectId, { kind: 'page', pageId: child.id })}>{child.title}</Link>} />
+                <Row
+                  className="aw-row--link"
+                  key={child.id}
+                  title={<Link className="aw-row__link" to={projectLocationHref(projectId, { kind: 'page', pageId: child.id })}>{child.title}</Link>}
+                />
               ))}
             </RowList>
           ) : null}
@@ -1000,7 +1022,7 @@ function DecisionsList({ projectId }: { projectId: string }) {
         </EmptyState>
       ) : null}
       {decisions.data && decisions.data.decisions.length > 0 ? (
-        <PieceView decl={DECISION_THING} label="Decisions" piece={DECISION_LIST} things={decisions.data.decisions.map(decisionThing)} />
+        <MemoryList decl={DECISION_THING} label="Decisions" piece={DECISION_LIST} things={decisions.data.decisions.map(decisionThing)} />
       ) : null}
       {recording ? <RecordDecisionDialog onClose={() => setRecording(false)} projectId={projectId} /> : null}
     </>

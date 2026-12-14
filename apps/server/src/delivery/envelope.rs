@@ -29,6 +29,11 @@ impl Lookups {
         connection: &mut PgConnection,
         delivered: &[Delivered],
     ) -> Result<Self, AppError> {
+        // A read that found nothing (every wake-up of a connection the new
+        // events aren't for) asks the database nothing here.
+        if delivered.is_empty() {
+            return Ok(Self::default());
+        }
         let mut workspaces = delivered
             .iter()
             .map(|item| item.event.workspace_id)
@@ -110,6 +115,10 @@ pub fn envelope(
         "requestedBy": event.requested_by_account_id.map(account),
         "data": data(item),
     });
+    if let Some(attention) = &item.attention {
+        body["chatWake"] = json!({"connectionId":delivery.id,"space":event.space_id,"attention":attention,
+            "replyRequired":attention=="required","operation":"agent_wake_claim"});
+    }
     if item.reason == Reason::Own {
         body["self"] = Value::Bool(true);
     }

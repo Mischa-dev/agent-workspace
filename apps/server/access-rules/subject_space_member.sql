@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION subject_space_member(viewer uuid, space uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT EXISTS (
         SELECT 1
         FROM projects project
@@ -21,4 +23,5 @@ AS $function$
         JOIN actors actor ON actor.id = viewer AND actor.status = 'active'
         WHERE project.id = space AND project.archived_at IS NULL
     )
-$function$;
+    );
+END$function$;

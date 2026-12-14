@@ -371,6 +371,7 @@ pub(crate) async fn comment_revisions(
 
 pub(crate) fn browser_message_actor(principal: &AuthenticatedActor) -> MessageCommandActor {
     MessageCommandActor {
+        automated: false,
         actor_id: principal.actor_id,
         actor_kind: principal.actor_kind.clone(),
         mcp_credential: None,

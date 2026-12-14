@@ -130,3 +130,15 @@ WHERE space.nspname = 'public' AND pg_get_userbyid(routine.proowner) <> 'aw_app'
   AND NOT EXISTS (SELECT 1 FROM pg_depend made
                   WHERE made.classid = 'pg_proc'::regclass AND made.objid = routine.oid
                     AND made.deptype = 'e');
+
+-- Lets search use its full-text indexes under row security. PostgreSQL
+-- only turns a condition into an index lookup on a table with row rules
+-- when its function is marked LEAKPROOF, and the text match behind
+-- `tsvector @@ tsquery` isn't marked, so every search read every row the
+-- caller could see. The match returns true or false and raises no error
+-- that depends on the row it reads (only on the query's own shape, or out
+-- of memory, as `=` on text can), so marking it reveals nothing; every row
+-- still passes the row rules before anyone sees it. It is kept in this
+-- database's catalog, not in a dump: run this file again after a restore.
+-- Settings > Workspace > Server says whether it is on.
+ALTER FUNCTION pg_catalog.ts_match_vq(tsvector, tsquery) LEAKPROOF;

@@ -1,3 +1,4 @@
+import { FileText, ListFilter, Paperclip } from 'lucide-react'
 import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -7,6 +8,7 @@ import { isApiError } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
 import { useWorkspaceId } from '../app/workspace'
 import { useProjects } from '../projects/hooks'
+import { useMobileWidth } from '../shell/mobileNavigation'
 import { useShellPage } from '../shell/shellStore'
 import {
   Banner,
@@ -14,12 +16,15 @@ import {
   EmptyState,
   Icon,
   IconButton,
+  type IconGlyph,
   ListSkeleton,
+  Menu,
   PageHeader,
   Row,
   RowList,
   StatusChip,
   TextField,
+  countLabel,
   showToast,
   describeLoadError,
   formatFullDate,
@@ -64,6 +69,18 @@ const KIND_LABEL: Record<SearchHit['kind'], string> = {
   sheet: 'Sheet',
 }
 
+const KIND_ICON: Record<SearchHit['kind'], IconGlyph> = {
+  page: FileText,
+  decision: 'bookmark',
+  thread: 'messages',
+  task: 'work',
+  record: 'layers',
+  message: 'message',
+  file: Paperclip,
+  whiteboard: 'whiteboard',
+  sheet: 'table',
+}
+
 /** The title and its status apart. Servers before `status` was its own field put it in the title's last brackets. */
 function titleAndStatus(hit: SearchHit): { title: string; status: string | null } {
   if (hit.status !== undefined) return { title: hit.title, status: hit.status }
@@ -77,10 +94,18 @@ function titleAndStatus(hit: SearchHit): { title: string; status: string | null 
   return { title: hit.title, status: null }
 }
 
-/** Filters offered as one click under the box, when they aren't in the query already. */
+/** A page is also a record in its space's Pages collection, with the same
+ * ID. Prefer the page when both matched. Record-only searches keep the row. */
+function visibleResults({ hits }: { hits: SearchHit[] }) {
+  const identity = (hit: SearchHit) => `${hit.workspaceId}:${hit.projectId}:${hit.id}`
+  const pages = new Set(hits.filter((hit) => hit.kind === 'page').map(identity))
+  return hits.filter((hit) => hit.kind !== 'record' || !pages.has(identity(hit)))
+}
+
+/** Keep each shortcut next to the module that supplies it. */
 const QUICK_FILTERS = [
   { token: 'from:me', label: 'From you' },
-  { token: 'is:dm', label: 'In DMs' },
+  { token: 'is:dm', label: 'In DMs', module: 'messages' },
   { token: 'is:unread', label: 'Unread' },
   { token: 'is:saved', label: 'Saved' },
   { token: 'has:file', label: 'Has a file' },
@@ -102,6 +127,18 @@ function Snippet({ text }: { text: string }) {
     else parts.push(part.replaceAll(START, '').replaceAll(STOP, ''))
   }
   return <p className="aw-row__text aw-search__snippet">{parts}</p>
+}
+
+function SearchTips({ active, channels, tasks }: { active: boolean; channels: boolean; tasks: boolean }) {
+  return (
+    <details className="aw-search__help" open={!active}>
+      <summary>Search tips</summary>
+      Narrow with <code>from:@name</code>
+      {channels ? <>, <code>in:#channel</code></> : null}
+      , <code>during:2026-10</code>, <code>has:link</code>
+      {tasks ? <>, <code>is:unread</code> or <code>kind:task</code></> : <> or <code>is:unread</code></>}.
+    </details>
+  )
 }
 
 /** Search everything you can see: messages, threads, tasks, pages, decisions and files by name. */
@@ -136,6 +173,7 @@ export function SearchPage() {
       if (workspaceId) search.set('workspaceId', workspaceId)
       return requestJson<{ hits: SearchHit[] }>(`/api/v1/search?${search}`, { signal })
     },
+    select: visibleResults,
     // A filter typed wrong is shown on its chip, not sent.
     enabled: query.trim().length > 0 && parseSearchQuery(query).errors.length === 0,
     retry: (count, error) => !(isApiError(error) && error.status < 500) && count < 2,
@@ -148,11 +186,23 @@ export function SearchPage() {
     next.set('q', draft.trim())
     setParams(next)
   }
-  // Down and Up (or J and K) step through the results once you leave the box.
+  // Down from the field skips the filters. Escape from a result resumes editing the query.
+  const input = useRef<HTMLInputElement>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
-  useListKeys(resultsRef, '.aw-row__link')
-  useShellPage({ mainClassName: 'aw-main--page', project: scope })
+  useListKeys(resultsRef, '.aw-row__link', {
+    onEscape: () => {
+      if (!resultsRef.current?.contains(document.activeElement)) return false
+      input.current?.focus()
+      return true
+    },
+  })
+  const hits = results.data ?? []
+  const oneProject = Boolean(projectId) || hits.every((hit) => hit.projectId === hits[0]?.projectId)
+  useShellPage({ home: !scope, mainClassName: 'aw-main--page', project: scope })
+  const mobile = useMobileWidth()
   const filters = queryFilters(query)
+  const shortcuts = QUICK_FILTERS.filter((quick) => !quick.module || experience.moduleOn(quick.module))
+  const active = (token: string) => filters.find((filter) => filter.token.toLowerCase() === token)
   const savedSearches = useSavedSearches()
   const setSaved = useSetSavedSearch()
   const saved = savedSearches.data?.searches ?? []
@@ -166,6 +216,8 @@ export function SearchPage() {
     )
   const forget = (id: string) => void setSaved({ savedSearchId: id, delete: true }).catch(failed('The saved search wasn’t removed'))
   const searchFor = (next: string) => {
+    // Removing the only term also removes the filter menu's trigger.
+    if (!next.trim()) input.current?.focus()
     const search = new URLSearchParams(params)
     search.set('q', next)
     setParams(search)
@@ -178,7 +230,21 @@ export function SearchPage() {
   return (
     <>
       <div className="aw-page aw-page--reading">
-        <PageHeader icon="search" title="Search" />
+        <PageHeader
+          actions={query.trim() ? (
+            savedHere ? (
+              <Button icon="star" onClick={() => forget(savedHere.id)} size="sm" variant="ghost">
+                Saved · remove
+              </Button>
+            ) : (
+              <Button icon="star" onClick={saveThis} size="sm">
+                Save search
+              </Button>
+            )
+          ) : null}
+          icon="search"
+          title="Search"
+        />
         <form className="aw-inline-form aw-search__form" onSubmit={submit} role="search">
           <TextField
             aria-label={scope ? `Search ${scope.name}` : 'Search'}
@@ -186,7 +252,15 @@ export function SearchPage() {
             id="search-query"
             maxLength={200}
             onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowDown' || event.nativeEvent.isComposing || draft.trim() !== query.trim()) return
+              const first = resultsRef.current?.querySelector<HTMLElement>('.aw-row__link')
+              if (!first) return
+              event.preventDefault()
+              first.focus()
+            }}
             placeholder="theming decision, AWD-12, “exact phrase”, from:@name…"
+            ref={input}
             value={draft}
           />
           <Button disabled={!draft.trim()} icon="search" type="submit" variant="primary">
@@ -196,34 +270,46 @@ export function SearchPage() {
         <div className="aw-search__filters">
           {filters.length ? (
             <ul aria-label="Filters in this search" className="aw-search__chips">
-              {filters.map((filter) => (
-                <li className={filter.ok ? 'aw-search__chip' : 'aw-search__chip aw-search__chip--wrong'} key={filter.token}>
-                  <span title={filter.ok ? filter.token : 'This filter takes other values.'}>{describeFilter(filter)}</span>
-                  <button aria-label={`Remove filter: ${describeFilter(filter)}`} onClick={() => searchFor(withoutToken(query, filter.token))} type="button">
-                    <Icon name="x" size={12} />
-                  </button>
+              {filters.map((filter, index) => (
+                <li key={`${filter.token}:${index}`}>
+                  <Button
+                    aria-label={`Remove filter: ${describeFilter(filter)}`}
+                    className={filter.ok ? 'aw-search__chip' : 'aw-search__chip aw-search__chip--wrong'}
+                    iconEnd="x"
+                    onClick={(event) => {
+                      searchFor(withoutToken(query, filter.token))
+                      if (!event.detail) input.current?.focus()
+                    }}
+                    size="sm"
+                    title={filter.ok ? filter.token : 'This filter takes other values.'}
+                  >
+                    {describeFilter(filter)}
+                  </Button>
                 </li>
               ))}
             </ul>
           ) : null}
-          {query.trim()
-            ? QUICK_FILTERS.filter((quick) => !filters.some((filter) => filter.token.toLowerCase() === quick.token)).map((quick) => (
-                <Button icon="plus" key={quick.token} onClick={() => searchFor(withToken(query, quick.token))} size="sm" variant="ghost">
-                  {quick.label}
-                </Button>
-              ))
-            : null}
-          {query.trim() ? (
-            savedHere ? (
-              <Button icon="star" onClick={() => forget(savedHere.id)} size="sm" variant="ghost">
-                Saved · remove
+          {query.trim() && mobile ? (
+            <Menu
+              items={shortcuts.map(({ token, label }) => {
+                const filter = active(token)
+                return {
+                  label,
+                  checked: Boolean(filter),
+                  onSelect: () => searchFor(filter ? withoutToken(query, filter.token) : withToken(query, token)),
+                }
+              })}
+              label="Search filters"
+              trigger={<Button icon={ListFilter} iconEnd="chevron-down" size="sm">Filter</Button>}
+            />
+          ) : query.trim() ? (
+            shortcuts.filter((quick) => !active(quick.token)).map((quick) => (
+              <Button icon="plus" key={quick.token} onClick={() => searchFor(withToken(query, quick.token))} size="sm" variant="ghost">
+                {quick.label}
               </Button>
-            ) : (
-              <Button icon="star" onClick={saveThis} size="sm" variant="secondary">
-                Save search
-              </Button>
-            )
+            ))
           ) : null}
+          <SearchTips active={Boolean(query.trim())} channels={channelsOn} tasks={tasksOn} />
         </div>
         {!query.trim() && saved.length ? (
           <section aria-label="Saved searches" className="aw-search__saved">
@@ -239,25 +325,6 @@ export function SearchPage() {
             </ul>
           </section>
         ) : null}
-        <p className="aw-search__help">
-          Narrow with <code>from:@name</code>
-          {channelsOn ? (
-            <>
-              , <code>in:#channel</code>
-            </>
-          ) : null}
-          , <code>during:2026-10</code>, <code>has:link</code>
-          {tasksOn ? (
-            <>
-              , <code>is:unread</code> or <code>kind:task</code>
-            </>
-          ) : (
-            <>
-              {' '}or <code>is:unread</code>
-            </>
-          )}
-          .
-        </p>
         {projectId ? (
           <p className="aw-search__scope">
             <span>
@@ -268,7 +335,10 @@ export function SearchPage() {
             </Button>
           </p>
         ) : null}
-        <div className="aw-search__results" ref={resultsRef}>
+        <div aria-busy={results.isFetching} className="aw-search__results" ref={resultsRef}>
+          <span className={hits.length ? 'aw-search__count' : 'visually-hidden'} role="status">
+            {results.isSuccess ? countLabel(hits.length, 'result') : ''}
+          </span>
           {wrong.length ? (
             <Banner role="note" title={`${wrong.join(', ')} isn’t a filter this search knows.`} tone="warning">
               Fix it or take it out to search. The filters are from:, in:, during:, on:, before:, after:, has:, is: and kind:.
@@ -280,7 +350,7 @@ export function SearchPage() {
               {describeLoadError(results.error)}
             </Banner>
           ) : null}
-          {results.data && results.data.hits.length === 0 ? (
+          {results.data && hits.length === 0 ? (
             <EmptyState
               action={
                 projectId ? (
@@ -296,28 +366,26 @@ export function SearchPage() {
             </EmptyState>
           ) : null}
           {/* An answer needs words to answer, not only filters. */}
-          {answers.shows('search.answers') && parseSearchQuery(query).text.trim() && results.data && results.data.hits.length > 0 ? <SearchAnswer key={`${workspaceId ?? ''}:${projectId}:${query}`} projectId={projectId} query={query} /> : null}
-          {results.data && results.data.hits.length > 0 ? (
-            <RowList label="Results">
-              {results.data.hits.map((hit, _index, hits) => {
-                // A project's name on every row says nothing when every hit is in it.
-                const oneProject = Boolean(projectId) || hits.every((other) => other.projectName === hits[0]?.projectName)
+          {answers.shows('search.answers') && parseSearchQuery(query).text.trim() && hits.length > 0 ? <SearchAnswer key={`${workspaceId ?? ''}:${projectId}:${query}`} projectId={projectId} query={query} /> : null}
+          {hits.length > 0 ? (
+            <RowList flat label="Results">
+              {hits.map((hit) => {
                 const { status, title } = titleAndStatus(hit)
+                const context = new Set([oneProject ? null : hit.projectName, hit.conversationName, hit.author])
+                context.delete(title)
                 return (
                   <Row
                     className="aw-row--link"
                     key={`${hit.kind}:${hit.id}`}
+                    leading={<Icon className="aw-search__kind" name={KIND_ICON[hit.kind]} size={17} />}
                     meta={
                       <span className="aw-search__meta">
-                        <StatusChip tone={hit.kind === 'decision' || hit.kind === 'page' ? 'agent' : 'muted'}>{KIND_LABEL[hit.kind]}</StatusChip>
+                        <span>{KIND_LABEL[hit.kind]}</span>
                         {status ? <StatusChip tone="muted">{capitalized(status)}</StatusChip> : null}
-                        <span>
-                          {[oneProject ? null : hit.projectName, hit.conversationName, hit.author].filter(Boolean).join(' · ')}
-                          {oneProject && !hit.conversationName && !hit.author ? '' : ' · '}
-                          <time dateTime={hit.at} title={formatFullDate(hit.at)}>
-                            {formatRelative(hit.at)}
-                          </time>
-                        </span>
+                        {Array.from(context, (name) => name ? <span key={name}>{name}</span> : null)}
+                        <time dateTime={hit.at} title={formatFullDate(hit.at)}>
+                          {formatRelative(hit.at)}
+                        </time>
                       </span>
                     }
                     title={
@@ -326,7 +394,7 @@ export function SearchPage() {
                       </Link>
                     }
                   >
-                    {hit.snippet ? <Snippet text={hit.snippet} /> : null}
+                    {hit.snippet && hit.snippet.replaceAll('**', '').trim() !== title.trim() ? <Snippet text={hit.snippet} /> : null}
                   </Row>
                 )
               })}

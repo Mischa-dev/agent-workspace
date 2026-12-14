@@ -14,6 +14,7 @@ type Pending = {
   offsetY: number
   width: number
   timer: number | undefined
+  touchTarget?: EventTarget
 }
 
 const MOUSE_SLOP = 4
@@ -27,10 +28,10 @@ const SPEED = 14
  * above the point. Cards carry `data-drag-id` (column and task, since a task
  * can show in two label columns).
  */
-export function targetAt(x: number, y: number, draggedId: string): DropTarget | null {
+export function targetAt(x: number, y: number, draggedId: string, board?: HTMLElement | null): DropTarget | null {
   const element = document.elementFromPoint(x, y)
   const cell = element?.closest<HTMLElement>('[data-drop-cell]')
-  if (!cell) return null
+  if (!cell || (board && !board.contains(cell))) return null
   const cards = [...cell.querySelectorAll<HTMLElement>('[data-drag-id]')].filter((card) => card.dataset.dragId !== draggedId)
   let index = cards.length
   for (let position = 0; position < cards.length; position += 1) {
@@ -76,23 +77,43 @@ export function useBoardDrag({
     ghost.style.transform = `translate(${pointer.current.x - current.offsetX}px, ${pointer.current.y - current.offsetY}px)`
   }, [ghostRef])
 
+  // Touch events stay with the element under the finger at touchstart.
+  // Picking up the card replaces it with a drop slot, so those events can
+  // no longer bubble to the board. Block scrolling only after the hold.
+  const onTouchMove = useCallback((event: Event) => {
+    if (dragging.current && event.cancelable) event.preventDefault()
+  }, [])
+
   const finish = useCallback(() => {
     const current = pending.current
     if (current?.timer) window.clearTimeout(current.timer)
+    current?.touchTarget?.removeEventListener('touchmove', onTouchMove)
     pending.current = null
     dragging.current = null
     setDrag(null)
-  }, [])
+  }, [onTouchMove])
 
   const start = useCallback(() => {
     const current = pending.current
     if (!current) return
-    const state: DragState = { cardId: current.cardId, target: targetAt(pointer.current.x, pointer.current.y, current.cardId), width: current.width }
+    const target = targetAt(pointer.current.x, pointer.current.y, current.cardId, scrollerRef.current)
+    const state: DragState = { cardId: current.cardId, target, width: current.width }
     dragging.current = state
     setDrag(state)
     if (current.pointerType === 'touch') navigator.vibrate?.(10)
     window.requestAnimationFrame(moveGhost)
-  }, [moveGhost])
+  }, [moveGhost, scrollerRef])
+
+  // Edge scrolling can put another column under a stationary pointer.
+  const updateTarget = useCallback(() => {
+    const state = dragging.current
+    if (!state) return
+    const target = targetAt(pointer.current.x, pointer.current.y, state.cardId, scrollerRef.current)
+    const previous = state.target
+    if (target?.columnKey === previous?.columnKey && target?.laneKey === previous?.laneKey && target?.index === previous?.index) return
+    dragging.current = { ...state, target }
+    setDrag(dragging.current)
+  }, [scrollerRef])
 
   useEffect(() => {
     if (!enabled) return undefined
@@ -111,16 +132,7 @@ export function useBoardDrag({
         return
       }
       moveGhost()
-      const target = targetAt(event.clientX, event.clientY, current.cardId)
-      const previous = dragging.current.target
-      if (
-        target?.columnKey !== previous?.columnKey ||
-        target?.laneKey !== previous?.laneKey ||
-        target?.index !== previous?.index
-      ) {
-        dragging.current = { ...dragging.current, target }
-        setDrag(dragging.current)
-      }
+      updateTarget()
     }
     const onUp = (event: PointerEvent) => {
       const current = pending.current
@@ -128,34 +140,34 @@ export function useBoardDrag({
       const state = dragging.current
       if (state) {
         suppressClick.current = Date.now()
-        if (state.target && event.type === 'pointerup') onDropRef.current(state.cardId, state.target)
+        if (event.type === 'pointerup') {
+          const target = targetAt(event.clientX, event.clientY, state.cardId, scrollerRef.current)
+          if (target) onDropRef.current(state.cardId, target)
+        }
       }
       finish()
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && dragging.current) {
+      if (event.key === 'Escape' && pending.current) {
         event.preventDefault()
         suppressClick.current = Date.now()
         finish()
       }
     }
-    // Once a card is held, a finger moves it instead of scrolling the page.
-    const onTouchMove = (event: TouchEvent) => {
-      if (dragging.current) event.preventDefault()
-    }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
     window.addEventListener('pointercancel', onUp)
+    window.addEventListener('blur', finish)
     window.addEventListener('keydown', onKey)
-    document.addEventListener('touchmove', onTouchMove, { passive: false })
     return () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      window.removeEventListener('blur', finish)
       window.removeEventListener('keydown', onKey)
-      document.removeEventListener('touchmove', onTouchMove)
+      if (pending.current) finish()
     }
-  }, [enabled, finish, moveGhost, start])
+  }, [enabled, finish, moveGhost, scrollerRef, start, updateTarget])
 
   // Scroll the board sideways near its edges, and up and down whichever
   // scrolls that way: the board on a wide screen, the page on a phone.
@@ -166,31 +178,36 @@ export function useBoardDrag({
     const tick = () => {
       const { x, y } = pointer.current
       const board = scrollerRef.current
+      const left = board?.scrollLeft
       if (board) {
         const rect = board.getBoundingClientRect()
         if (x < rect.left + EDGE) board.scrollLeft -= SPEED
         else if (x > rect.right - EDGE) board.scrollLeft += SPEED
       }
       const vertical = board && board.scrollHeight > board.clientHeight ? board : (board?.closest<HTMLElement>('#main-workspace') ?? null)
+      const top = vertical?.scrollTop
       if (vertical) {
         const rect = vertical.getBoundingClientRect()
         if (y < rect.top + EDGE) vertical.scrollTop -= SPEED
         else if (y > rect.bottom - EDGE) vertical.scrollTop += SPEED
       }
+      if (left !== board?.scrollLeft || top !== vertical?.scrollTop) updateTarget()
       frame = window.requestAnimationFrame(tick)
     }
     frame = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(frame)
-  }, [active, scrollerRef])
+  }, [active, scrollerRef, updateTarget])
 
   const onPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLElement>, cardId: string) => {
-      if (!enabled || event.button !== 0 || pending.current) return
+      if (!enabled || event.button !== 0 || event.isPrimary === false || pending.current) return
       if ((event.target as HTMLElement).closest('button, a, input, label, select, textarea')) {
         // Links and buttons inside a card still start a drag with a mouse, but not a tap.
         if (event.pointerType !== 'mouse' || !(event.target as HTMLElement).closest('a')) return
       }
       const rect = event.currentTarget.getBoundingClientRect()
+      const touchTarget = event.pointerType === 'touch' ? event.target : undefined
+      touchTarget?.addEventListener('touchmove', onTouchMove, { passive: false })
       pointer.current = { x: event.clientX, y: event.clientY }
       pending.current = {
         cardId,
@@ -201,10 +218,11 @@ export function useBoardDrag({
         offsetX: event.clientX - rect.left,
         offsetY: event.clientY - rect.top,
         width: rect.width,
-        timer: event.pointerType === 'touch' ? window.setTimeout(start, LONG_PRESS) : undefined,
+        touchTarget,
+        timer: touchTarget ? window.setTimeout(start, LONG_PRESS) : undefined,
       }
     },
-    [enabled, start],
+    [enabled, onTouchMove, start],
   )
 
   /** True right after a drag, so the click that ends it doesn't open the card. */

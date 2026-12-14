@@ -1,11 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 
 import './pickers.css'
-import { popoverPosition, type PopoverPlacement } from './popoverModel'
-
-const fields = 'input:not([disabled]), textarea:not([disabled]), select:not([disabled])'
-const focusable = `${fields}, button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])`
+import { canFocus, resumeTab, tabStops } from './focusRule'
+import type { PopoverPlacement } from './popoverModel'
+import { useAnchoredPosition } from './useAnchoredPosition'
 
 /**
  * A small floating panel tied to an anchor, such as a picker. It isn't modal:
@@ -40,48 +39,24 @@ export function Popover({
   width?: number
 }) {
   const panel = useRef<HTMLDivElement>(null)
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
+  const position = useAnchoredPosition(anchor, panel, open, placement)
   const closeRef = useRef(onClose)
   const id = useId()
   useEffect(() => {
     closeRef.current = onClose
   }, [onClose])
 
-  useLayoutEffect(() => {
-    if (!open || !anchor) return undefined
-    const update = () => {
-      const element = panel.current
-      if (!element) return
-      setPosition(
-        popoverPosition(
-          anchor.getBoundingClientRect(),
-          { width: element.offsetWidth, height: element.offsetHeight },
-          placement,
-          { width: window.innerWidth, height: window.innerHeight },
-        ),
-      )
-    }
-    update()
-    const frame = window.requestAnimationFrame(update)
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
-    if (panel.current) observer?.observe(panel.current)
-    window.addEventListener('resize', update)
-    window.addEventListener('scroll', update, true)
-    return () => {
-      window.cancelAnimationFrame(frame)
-      observer?.disconnect()
-      window.removeEventListener('resize', update)
-      window.removeEventListener('scroll', update, true)
-    }
-  }, [anchor, open, placement])
-
   // Focus moves in once per opening, when the panel has its place: until then
   // it's hidden, and a hidden panel can't take focus.
   const placed = position !== null
   useEffect(() => {
-    if (!open || !placed) return
-    const target = initialFocus?.current ?? panel.current?.querySelector<HTMLElement>(fields) ?? panel.current?.querySelector<HTMLElement>(focusable) ?? panel.current
-    target?.focus({ preventScroll: true })
+    if (!open || !placed || !panel.current) return
+    const preferred = initialFocus?.current
+    const controls = tabStops(panel.current)
+    const target = preferred && canFocus(preferred)
+      ? preferred
+      : controls.find((control) => control.matches('input, textarea, select')) ?? controls[0] ?? panel.current
+    target.focus({ preventScroll: true })
     // The focus target is read once, as the panel shows.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, placed])
@@ -101,7 +76,7 @@ export function Popover({
       // into another field keeps it there.
       window.requestAnimationFrame(() => {
         const active = document.activeElement
-        if (anchor?.isConnected && (!active || active === document.body)) anchor.focus({ preventScroll: true })
+        if (anchor?.isConnected && (!active || active === document.body) && canFocus(anchor)) anchor.focus({ preventScroll: true })
       })
     }
     // The anchor is read once per opening.
@@ -116,10 +91,18 @@ export function Popover({
       data-region="content"
       id={id}
       onKeyDown={(event) => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return
         if (event.key === 'Escape') {
           event.preventDefault()
           event.stopPropagation()
           closeRef.current()
+        } else if (event.key === 'Tab' && returnFocus && anchor) {
+          const controls = tabStops(event.currentTarget)
+          const edge = event.shiftKey ? controls[0] : controls.at(-1)
+          if (!edge || event.target === edge || event.target === event.currentTarget) {
+            resumeTab(anchor, event)
+            closeRef.current()
+          }
         }
       }}
       ref={panel}

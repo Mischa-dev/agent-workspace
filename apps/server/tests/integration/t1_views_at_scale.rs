@@ -389,6 +389,17 @@ async fn ten_thousand_tasks_page_by_every_field_on_index_paths() {
                 "SELECT count(*) FROM task_rows item JOIN work_item_statuses status ON status.id = item.status_id WHERE item.project_id = '{project_id}' AND status.semantic_category = 'started' AND item.archived_at IS NULL"
             )),
         ),
+        (
+            "not finished",
+            filtered(
+                tasks::STATUS,
+                FieldOp::CategoryIsNot,
+                &["completed", "canceled"],
+            ),
+            Some(format!(
+                "SELECT count(*) FROM task_rows item JOIN work_item_statuses status ON status.id = item.status_id WHERE item.project_id = '{project_id}' AND status.semantic_category NOT IN ('completed', 'canceled') AND item.archived_at IS NULL"
+            )),
+        ),
     ] {
         agent_workspace_server::views::definition::check(&config, &definitions)
             .unwrap_or_else(|problem| panic!("{name}: {problem}"));
@@ -435,4 +446,100 @@ async fn ten_thousand_tasks_page_by_every_field_on_index_paths() {
         .expect("groups");
     assert_eq!(groups[0].label, "Ops");
     assert_eq!(groups[0].count, 2000);
+    drop(connection);
+
+    // A project that has run for years: its oldest tasks are finished, more
+    // of them than one ranking loads (5,000). What is ready is still found.
+    // The ranking once read the 5,000 lowest-numbered tasks whatever their
+    // status, so here it saw finished tasks only and answered with nothing.
+    sqlx::query(
+        "UPDATE work_items SET status_id = (SELECT id FROM work_item_statuses \
+           WHERE project_id = $1 AND semantic_category = 'completed' ORDER BY position LIMIT 1) \
+         WHERE project_id = $1 AND number <= 5200",
+    )
+    .bind(project_id)
+    .execute(pool)
+    .await
+    .expect("finish the oldest 5,200");
+    let waiting = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM task_rows item JOIN work_item_statuses status ON status.id = item.status_id \
+         WHERE item.project_id = $1 AND status.semantic_category IN ('backlog', 'unstarted') \
+           AND item.blocked_reason IS NULL AND item.archived_at IS NULL",
+    )
+    .bind(project_id)
+    .fetch_one(pool)
+    .await
+    .expect("not started");
+    assert!(waiting > 0);
+    let (status, ready) = send(
+        &setup.app,
+        setup.browser.request(
+            "GET",
+            &format!("/api/v1/projects/{project}/ai/ready?limit=200"),
+            None,
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ready}");
+    assert_eq!(
+        ready["total"], waiting,
+        "every task that can start is ranked"
+    );
+    let listed = ready["tasks"].as_array().expect("tasks");
+    assert_eq!(listed.len(), 200);
+
+    // The graph loads open tasks first and fills what room is left with
+    // finished ones, oldest first, so the newest finished task is past the
+    // cut. An open task waits on it: the graph still has a node for it,
+    // since it draws the dependency.
+    let (blocker, blocked) = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT (SELECT id FROM task_rows WHERE project_id = $1 AND milestone_id = $2 \
+                   AND number <= 5200 ORDER BY number DESC LIMIT 1), \
+                (SELECT item.id FROM task_rows item \
+                 JOIN work_item_statuses status ON status.id = item.status_id \
+                 WHERE item.project_id = $1 AND item.milestone_id = $2 AND item.number > 5200 \
+                   AND status.semantic_category NOT IN ('completed', 'canceled') \
+                 ORDER BY item.number LIMIT 1)",
+    )
+    .bind(project_id)
+    .bind(milestone)
+    .fetch_one(pool)
+    .await
+    .expect("a finished and an open task of the milestone");
+    sqlx::query(
+        "INSERT INTO links (workspace_id, from_thing_id, to_thing_id, kind, origin, \
+             created_by_account_id) \
+         SELECT thing.workspace_id, $1, $2, 'blocks', 'explicit', item.created_by_actor_id \
+         FROM things thing JOIN task_rows item ON item.id = thing.id WHERE thing.id = $1",
+    )
+    .bind(blocker)
+    .bind(blocked)
+    .execute(pool)
+    .await
+    .expect("the open task waits on the finished one");
+    let (status, graph) = send(
+        &setup.app,
+        setup.browser.request(
+            "GET",
+            &format!("/api/v1/projects/{project}/ai/graph?milestoneId={milestone}"),
+            None,
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{graph}");
+    let has = |list: &str, field: &str, id: Uuid| {
+        graph[list]
+            .as_array()
+            .expect("list")
+            .iter()
+            .any(|entry| entry[field] == id.to_string())
+    };
+    assert!(has("edges", "from", blocker), "the dependency is drawn");
+    assert!(
+        has("nodes", "id", blocker),
+        "and the finished task it starts at has its node"
+    );
+    assert!(has("nodes", "id", blocked));
 }

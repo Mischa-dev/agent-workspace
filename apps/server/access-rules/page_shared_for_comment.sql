@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION page_shared_for_comment(target_page uuid, viewer uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT EXISTS (
         SELECT 1 FROM thing_grants grant_row
         JOIN organization_memberships membership
@@ -19,4 +21,5 @@ AS $function$
           AND grant_row.level IN ('comment', 'edit')
           AND grant_row.revoked_at IS NULL
           AND (grant_row.expires_at IS NULL OR grant_row.expires_at > now()))
-$function$;
+    );
+END$function$;

@@ -151,7 +151,12 @@ fn answer(mut answer: Answer) -> Response {
     }
     let retry_after = answer.body["details"]["retryAfterSeconds"]
         .as_u64()
-        .filter(|_| answer.status == StatusCode::TOO_MANY_REQUESTS);
+        .filter(|_| {
+            matches!(
+                answer.status,
+                StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+            )
+        });
     let mut response = (answer.status, Json(answer.body)).into_response();
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));

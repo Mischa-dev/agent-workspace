@@ -25,8 +25,13 @@ names a provider; this page names none either.
   (leases instead), no hand-written `PREPARE`, and no transaction held
   across a network call. `LISTEN`/`NOTIFY` only makes things faster: with
   `AGENT_WORKSPACE_DATABASE_LISTEN_URL=off` everything still happens, on
-  polls. Behind a transaction-mode pooler set
-  `AGENT_WORKSPACE_DATABASE_STATEMENT_CACHE=0`.
+  polls. A transaction-mode pooler must keep prepared statements for its
+  clients (PgBouncer 1.21 or later, `max_prepared_statements`); the
+  server's own statement cache stays on. PostgreSQL keeps a statement's
+  plan with the connection, so the server keeps its pooled connections for
+  a day; a pooler that replaces its PostgreSQL connections sooner
+  (PgBouncer's `server_lifetime` is an hour unless set) pays for the
+  planning again each time.
 - **The live contract** (`docs/contracts/live.md`, K5.19). Browsers' live
   connections can be served by any service that passes the contract's
   conformance suite. With `AGENT_WORKSPACE_LIVE_URL` set, one `work` process
@@ -74,8 +79,8 @@ Designed and its contracts tested; built only when the numbers say so.
   implementing the live contract; one `work` process publishes to it.
 - `api` in containers that stop when idle and answer within a second of
   starting (an `api`-only process starts cold and runs no migrations).
-- PostgreSQL through a transaction-mode pooler (statement cache 0, listener
-  off or pointed straight at the database).
+- PostgreSQL through a transaction-mode pooler that keeps prepared
+  statements (listener off or pointed straight at the database).
 - `work` with `AGENT_WORKSPACE_WORK_LOOP=off`, driven by an outside timer
   calling the tick.
 

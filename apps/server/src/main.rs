@@ -70,6 +70,8 @@ async fn main() -> anyhow::Result<()> {
     }
     let config = Arc::new(AppConfig::load().context("load application configuration")?);
     init_tracing(&config.log_filter)?;
+    // Each live connection holds an open file; see `open_files`.
+    let open_files = agent_workspace_server::open_files::raise();
     agent_workspace_server::link_previews::set_server_switch(config.link_previews);
     // The link that opens first-run setup with the code filled in. It reads
     // this process's data root and nothing else: no database, no migration.
@@ -783,6 +785,7 @@ async fn main() -> anyhow::Result<()> {
         environment = %config.environment,
         roles = ?roles.names(),
         builtin_host = roles.work && config.builtin_host,
+        open_files,
         "Agent Workspace server listening"
     );
     if roles.api {

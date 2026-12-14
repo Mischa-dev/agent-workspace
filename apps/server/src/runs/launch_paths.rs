@@ -433,7 +433,11 @@ pub async fn reply_of(
         FROM runs run
         JOIN launches launch ON launch.id = run.launch_id
         JOIN reply_requests request
-          ON request.message_id = COALESCE(run.cause_message_id, launch.source_message_id)
+          -- CASE, not COALESCE: under row rules a comparison with COALESCE
+          -- can't use the index, and the join read every request.
+          ON request.message_id = CASE WHEN run.cause_message_id IS NULL
+                                       THEN launch.source_message_id
+                                       ELSE run.cause_message_id END
          AND request.agent_actor_id = run.account_id
         WHERE run.id = $1
           AND NOT EXISTS (

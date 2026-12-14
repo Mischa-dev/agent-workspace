@@ -1,3 +1,4 @@
+import type { InboxNotification } from './api'
 import type { IconName } from '../ui'
 
 /** The icon each notification kind shows on its row and preview. */
@@ -39,3 +40,10 @@ export const FAILURE_KINDS = new Set([
   'capacity_limit_reached',
   'connection_problem',
 ])
+
+/** Keep group names and other context, only shortening the stock DM title. */
+export function notificationTitle(item: InboxNotification) {
+  return item.kind === 'direct_message' && item.actor && item.title === `${item.actor.name} messaged you`
+    ? item.actor.name
+    : item.title
+}

@@ -58,6 +58,7 @@ export type BoardCanvasProps = {
   paused?: boolean
   /** How many elements the unsent drawing changes. */
   onDraft?: (count: number) => void
+  fitRef?: MutableRefObject<(() => void) | null>
   draftRef?: MutableRefObject<DraftHandle | null>
   /** Elements someone changed recently, by id (C1.10): outlined in their name. */
   edited?: ReadonlyMap<string, Outline>
@@ -86,6 +87,7 @@ export default function BoardCanvas({
   paused = false,
   onDraft,
   draftRef,
+  fitRef,
   edited,
   showPeers = true,
   onSelection,
@@ -416,8 +418,25 @@ export default function BoardCanvas({
     if (moved && mine.current) present({})
   }, [present])
 
+  const fit = useCallback(() => {
+    const board = api.current
+    if (!board || !board.getSceneElements().length) return
+    board.scrollToContent(board.getSceneElements(), { fitToViewport: true, viewportZoomFactor: 0.95, maxZoom: 1 })
+  }, [])
+  useEffect(() => {
+    if (!fitRef) return
+    fitRef.current = fit
+    return () => { fitRef.current = null }
+  }, [fit, fitRef])
+  // Frame the first view on small screens. Live edits should never reset a
+  // reader's zoom, or move someone who opened an empty board and began drawing.
+  const frameInitial = useRef(initial.elements.length > 0)
   const onChange = useCallback(
     (elements: readonly Element[], appState: AppState) => {
+      if (frameInitial.current && elements.length && appState.width > 0) {
+        frameInitial.current = false
+        if (appState.width <= 640) fit()
+      }
       watch(elements, appState)
       if (suggesting) {
         const drafted = unsaved(asStored(elements), known)
@@ -436,7 +455,7 @@ export default function BoardCanvas({
       window.clearTimeout(saveTimer.current)
       saveTimer.current = window.setTimeout(() => void save(), SAVE_DELAY_MS)
     },
-    [editable, known, save, suggesting, watch],
+    [editable, fit, known, save, suggesting, watch],
   )
 
   // Live changes from people and agents.
@@ -544,7 +563,6 @@ export default function BoardCanvas({
           if (leader) follow(leader.presence)
         })
         void loadFiles(initial.elements)
-        showEdited()
       }}
       initialData={{
         elements: restoreElements(asElements(initial.elements), null),

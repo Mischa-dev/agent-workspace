@@ -66,8 +66,16 @@ function pointer(type: string, x: number, y: number) {
   return event
 }
 
+const scrollToDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo')
+const hitTestDescriptor = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+
 afterEach(() => {
   cleanup()
+  if (scrollToDescriptor) Object.defineProperty(HTMLElement.prototype, 'scrollTo', scrollToDescriptor)
+  else Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo')
+  if (hitTestDescriptor) Object.defineProperty(document, 'elementFromPoint', hitTestDescriptor)
+  else Reflect.deleteProperty(document, 'elementFromPoint')
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -78,7 +86,9 @@ describe('BoardPiece', () => {
     fireEvent.click(within(column('To do')).getByRole('button', { name: 'Move Write the brief' }))
     fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Done' }))
     expect(onMove).toHaveBeenCalledWith(data.cards[0], 'done')
-    expect(within(column('Done')).getByRole('link', { name: 'Write the brief' })).toBeVisible()
+    const moved = within(column('Done')).getByRole('link', { name: 'Write the brief' })
+    expect(moved).toBeVisible()
+    expect(moved).toHaveFocus()
     expect(within(column('To do')).queryByRole('link', { name: 'Write the brief' })).toBeNull()
   })
 
@@ -93,6 +103,7 @@ describe('BoardPiece', () => {
     expect(column('Doing')).toHaveClass('is-target')
     fireEvent.keyDown(link, { key: ' ' })
     expect(onMove).toHaveBeenCalledWith(data.cards[1], 'doing')
+    expect(within(column('Doing')).getByRole('link', { name: 'Book the room' })).toHaveFocus()
 
     // Escape puts a picked-up card back without moving it.
     onMove.mockClear()
@@ -108,6 +119,7 @@ describe('BoardPiece', () => {
     const onMove = vi.fn(() => Promise.resolve<BoardMoveResult>(true))
     board(onMove)
     const card = within(column('To do')).getByText('Write the brief').closest('li') as HTMLElement
+    expect(within(card).getByRole('link')).toHaveAttribute('draggable', 'false')
     const done = column('Done')
     Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: () => done })
     act(() => {
@@ -128,7 +140,23 @@ describe('BoardPiece', () => {
     fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'Done' }))
     expect(await screen.findByText('That column is locked.')).toBeVisible()
     await waitFor(() => expect(within(column('To do')).getByRole('link', { name: 'Write the brief' })).toBeVisible())
+    expect(within(column('To do')).getByRole('link', { name: 'Write the brief' })).toHaveFocus()
     expect(within(column('Done')).queryByRole('link', { name: 'Write the brief' })).toBeNull()
+  })
+
+  it('leaves focus alone when the reader has already moved on before a refusal', async () => {
+    let refuse!: (value: BoardMoveResult) => void
+    const waiting = new Promise<BoardMoveResult>((resolve) => { refuse = resolve })
+    board(() => waiting)
+    const link = within(column('To do')).getByRole('link', { name: 'Book the room' })
+    link.focus()
+    for (const key of [' ', 'ArrowRight', ' ']) fireEvent.keyDown(link, { key })
+    expect(within(column('Doing')).getByRole('link', { name: 'Book the room' })).toHaveFocus()
+    const next = within(column('To do')).getByRole('link', { name: 'Write the brief' })
+    next.focus()
+    await act(async () => refuse(false))
+    expect(within(column('To do')).getByRole('link', { name: 'Book the room' })).toBeVisible()
+    expect(next).toHaveFocus()
   })
 
   it('loads more of one column at a time', () => {
@@ -139,6 +167,18 @@ describe('BoardPiece', () => {
     expect(more).toHaveBeenCalledOnce()
     // Without onMove nothing moves.
     expect(screen.queryByRole('button', { name: /^Move / })).toBeNull()
+  })
+
+  it('connects the column chooser when the first render is narrow, before any resize', () => {
+    vi.stubGlobal('innerWidth', 390)
+    const scrollTo = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollTo', { configurable: true, value: scrollTo })
+    board()
+    const picker = screen.getByRole('combobox', { name: 'Column' })
+    scrollTo.mockClear()
+    fireEvent.change(picker, { target: { value: 'done' } })
+    expect(scrollTo).toHaveBeenCalledOnce()
+    expect(picker).toHaveValue('done')
   })
 
   it('shows one column at a time when narrow, with a switcher', () => {
@@ -163,6 +203,5 @@ describe('BoardPiece', () => {
     fireEvent.change(switcher, { target: { value: 'done' } })
     expect(scrollTo).toHaveBeenCalled()
     expect(switcher).toHaveValue('done')
-    vi.unstubAllGlobals()
   })
 })

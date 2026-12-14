@@ -1470,6 +1470,8 @@ pub(crate) async fn rename_conversation(
 
 #[derive(Clone, Debug)]
 pub(crate) struct MessageCommandActor {
+    /// Trusted send path, independent of the author a rule acts as.
+    pub(crate) automated: bool,
     pub(crate) actor_id: Uuid,
     pub(crate) actor_kind: String,
     pub(crate) mcp_credential: Option<MessageMcpCredential>,
@@ -1745,9 +1747,9 @@ pub(crate) async fn append_message_command_with(
         INSERT INTO messages (
             id, project_id, conversation_id, author_actor_id,
             content_version, content, plain_text, via_oauth_grant_id, forwarded_message_id,
-            reply_to_message_id, may_notify_everyone, agent_run_id, register
+            reply_to_message_id, may_notify_everyone, agent_run_id, register, automated
         )
-        VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12)
+        VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12, $13)
         "#,
     )
     .bind(message_id)
@@ -1762,6 +1764,7 @@ pub(crate) async fn append_message_command_with(
     .bind(notify_everyone)
     .bind(extras.agent_run_id)
     .bind(if note { "note" } else { "message" })
+    .bind(actor.automated)
     .execute(&mut *transaction)
     .await?;
     insert_message_projections(

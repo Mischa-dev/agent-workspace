@@ -622,6 +622,7 @@ function AgentCard({
 }) {
   const active = connection.status === 'active'
   const [editing, setEditing] = useState(false)
+  const [managing, setManaging] = useState(false)
   const [scoping, setScoping] = useState(false)
   const [secret, setSecret] = useState<string | null>(null)
   // A2.10: a paused agent is asked nothing new and its changes do nothing.
@@ -703,6 +704,11 @@ function AgentCard({
         </OneTimeValue>
       ) : null}
       {scoping ? <AgentScopeDialog accountId={connection.actorId} name={connection.displayName} onClose={() => setScoping(false)} /> : null}
+      {active && startCallShown && managing ? (
+        <Dialog dirty onClose={() => setManaging(false)} open title={`How ${connection.displayName} gets work`} width={680}>
+          <AgentStartCall accountId={connection.actorId} name={connection.displayName} projectId={projectId} />
+        </Dialog>
+      ) : null}
       {active && editing ? (
         <div className="aw-agentcard__edit">
           <AgentEditForm
@@ -711,13 +717,15 @@ function AgentCard({
             onSecret={setSecret}
             projectId={projectId}
           />
-          {startCallShown ? <AgentStartCall accountId={connection.actorId} name={connection.displayName} /> : null}
           <WorkOsAgentSettings connection={connection} />
           {budgetsShown ? <AgentBudgets accountId={connection.actorId} name={connection.displayName} /> : null}
         </div>
       ) : null}
       {connection.status !== 'removed' && (
         <footer className="aw-card__actions aw-agentcard__actions">
+          {active && startCallShown ? (
+            <Button onClick={() => setManaging(true)} size="sm">Manage wakes</Button>
+          ) : null}
           {active ? (
             editing ? null : (
               <Button icon="pencil" onClick={() => setEditing(true)} size="sm" variant="ghost">

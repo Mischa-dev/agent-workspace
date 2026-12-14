@@ -5,7 +5,10 @@
 
 CREATE OR REPLACE FUNCTION role_is_guest(role uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT COALESCE((SELECT tier = 'guest' FROM workspace_roles WHERE id = role), false)
-$function$;
+    );
+END$function$;

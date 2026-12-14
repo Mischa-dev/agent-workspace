@@ -2,13 +2,21 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { callOp, opKey, opPrefix } from '../api/ops'
-import { Button, ConfirmDialog, ErrorState, ListSkeleton, StatusChip, describeError, showToast } from '../ui'
+import { Button, ConfirmDialog, ErrorState, Icon, ListSkeleton, StatusChip, type IconName, describeError, showToast } from '../ui'
 import { refreshAfterTemplate } from './api'
 import './templates.css'
 
 // M1.17: what a workspace is for. First run asks it; Settings › Modules can
 // change it later. A shape turns modules on and off, sets the starting
 // layout and adds starter channels and pages; it never deletes anything.
+
+const shapeIcons: Record<string, IconName> = {
+  'shapes.team': 'users',
+  'shapes.just_me': 'bot',
+  'shapes.friends': 'messages',
+  'shapes.documents': 'folder',
+  'shapes.blank': 'plus',
+}
 
 type Changing = { id: string; name: string; changes: string[] }
 
@@ -46,23 +54,28 @@ export function ShapePicker({ canChange, organizationId }: { canChange: boolean;
 
   return (
     <>
-      <ul aria-label="What this workspace is for" className="aw-templates">
+      <ul aria-label="What this workspace is for" className="aw-shapes">
         {shapes.data.entries.map((shape) => (
-          <li className="aw-card aw-templates__card" key={shape.id}>
-            <div className="aw-templates__head">
-              <h3 className="aw-templates__name">{shape.name}</h3>
-              {current === shape.id ? <StatusChip tone="success">This workspace</StatusChip> : null}
+          <li className="aw-shapes__row" key={shape.id}>
+            <Icon name={shapeIcons[shape.id] ?? 'layers'} size={20} />
+            <div>
+              <div className="aw-templates__head">
+                <h3 className="aw-templates__name">{shape.name}</h3>
+                {current === shape.id ? <StatusChip tone="success">This workspace</StatusChip> : null}
+              </div>
+              <p className="aw-templates__description">{shape.description}</p>
             </div>
-            <p className="aw-templates__description">{shape.description}</p>
             {canChange ? (
               <div className="aw-templates__actions">
                 <Button
+                  aria-label={`Choose ${shape.name}`}
+                  iconEnd="chevron-right"
                   disabled={preview.isPending || set.isPending}
                   onClick={() => preview.mutate({ id: shape.id, name: shape.name })}
                   size="sm"
-                  variant={current ? undefined : shape.id === 'shapes.team' ? 'primary' : undefined}
+                  variant="ghost"
                 >
-                  {preview.isPending && preview.variables?.id === shape.id ? 'Checking…' : `Choose ${shape.name}`}
+                  {preview.isPending && preview.variables?.id === shape.id ? 'Checking…' : 'Choose'}
                 </Button>
               </div>
             ) : null}
@@ -83,8 +96,7 @@ export function ShapePicker({ canChange, organizationId }: { canChange: boolean;
         title={asking ? `Set up as ${asking.name}?` : 'Change what this workspace is for?'}
         tone="primary"
       >
-        {asking?.changes.length ? asking.changes.join(' ') : 'The workspace already matches it.'} Nothing is deleted: a module
-        turned off is only hidden, and you can change this again any time.
+        {asking?.changes.length ? asking.changes.join(' ') : 'The workspace already matches it.'} Turning off a feature hides its content. You can turn it back on at any time.
       </ConfirmDialog>
     </>
   )

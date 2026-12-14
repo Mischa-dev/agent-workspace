@@ -3,7 +3,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -15,12 +14,14 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 
+import { canFocus, resumeTab } from './focusRule'
 import { Icon, type IconGlyph } from './icons'
 import { Badge } from './identity'
+import type { Placement } from './popoverModel'
+import { useAnchoredPosition } from './useAnchoredPosition'
+import { useModalFocus } from './useModalFocus'
 
-export type Placement = 'top' | 'bottom' | 'right' | 'bottom-start' | 'bottom-end' | 'top-start' | 'right-start'
-
-const GAP = 6
+export type { Placement } from './popoverModel'
 
 /** `element.matches`, treating a selector the browser can't parse as a match. */
 function safeMatches(element: Element, selector: string) {
@@ -29,54 +30,6 @@ function safeMatches(element: Element, selector: string) {
   } catch {
     return true
   }
-}
-
-function place(anchor: HTMLElement, floating: HTMLElement | null, placement: Placement) {
-  const a = anchor.getBoundingClientRect()
-  const f = floating?.getBoundingClientRect()
-  const width = f?.width ?? 0
-  const height = f?.height ?? 0
-  let top = a.bottom + GAP
-  let left = a.left
-  if (placement === 'top' || placement === 'top-start') top = a.top - height - GAP
-  if (placement === 'right' || placement === 'right-start') {
-    left = a.right + GAP + 4
-    top = placement === 'right' ? a.top + a.height / 2 - height / 2 : a.top
-  }
-  if (placement === 'top' || placement === 'bottom') left = a.left + a.width / 2 - width / 2
-  if (placement === 'bottom-end') left = a.right - width
-  // Flip below an anchor near the top, and above one near the bottom.
-  if ((placement === 'top' || placement === 'top-start') && top < 4) top = a.bottom + GAP
-  if (placement.startsWith('bottom') && top + height > window.innerHeight - 4 && a.top - height - GAP > 4) {
-    top = a.top - height - GAP
-  }
-  left = Math.max(4, Math.min(left, window.innerWidth - width - 4))
-  top = Math.max(4, Math.min(top, window.innerHeight - height - 4))
-  return { top, left }
-}
-
-/** Fixed-position coordinates next to an anchor, kept in the viewport and updated on scroll. */
-function useAnchoredPosition(
-  anchor: HTMLElement | null,
-  floating: RefObject<HTMLElement | null>,
-  open: boolean,
-  placement: Placement,
-) {
-  const [position, setPosition] = useState<{ top: number; left: number } | null>(null)
-  useLayoutEffect(() => {
-    if (!open || !anchor) return undefined
-    const update = () => setPosition(place(anchor, floating.current, placement))
-    // Measure after the floating element has rendered once, so its size is known.
-    const frame = window.requestAnimationFrame(update)
-    window.addEventListener('resize', update)
-    window.addEventListener('scroll', update, true)
-    return () => {
-      window.cancelAnimationFrame(frame)
-      window.removeEventListener('resize', update)
-      window.removeEventListener('scroll', update, true)
-    }
-  }, [anchor, floating, open, placement])
-  return open ? position : null
 }
 
 type TriggerProps = {
@@ -193,7 +146,9 @@ export function Menu({
   const close = useCallback(
     (returnFocus = true) => {
       setOpen(false)
-      if (returnFocus) window.requestAnimationFrame(() => anchor?.focus())
+      if (returnFocus) window.requestAnimationFrame(() => {
+        if (anchor?.isConnected && document.activeElement === document.body && canFocus(anchor)) anchor.focus({ preventScroll: true })
+      })
     },
     [anchor],
   )
@@ -217,15 +172,19 @@ export function Menu({
     }
     if (position && !focusedOnOpen.current) {
       focusedOnOpen.current = true
-      panel.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus()
+      const first = Array.from(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []).find(canFocus)
+      const target = first ?? panel.current
+      target?.focus()
     }
   }, [open, position])
 
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const entries = [...(panel.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? [])]
+    if (event.defaultPrevented || event.nativeEvent.isComposing) return
+    const entries = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]')).filter(canFocus)
     const index = entries.indexOf(document.activeElement as HTMLElement)
     const go = (next: number) => {
       event.preventDefault()
+      if (!entries.length) return
       entries[(next + entries.length) % entries.length]?.focus()
     }
     if (event.key === 'ArrowDown') go(index + 1)
@@ -236,7 +195,10 @@ export function Menu({
       event.preventDefault()
       event.stopPropagation()
       close()
-    } else if (event.key === 'Tab') close(false)
+    } else if (event.key === 'Tab') {
+      if (anchor) resumeTab(anchor, event)
+      close(false)
+    }
   }
 
   const triggerElement = cloneElement(trigger, {
@@ -263,6 +225,7 @@ export function Menu({
               ref={panel}
               role="menu"
               style={position ? { top: position.top, left: position.left } : { visibility: 'hidden' }}
+              tabIndex={-1}
             >
               {items.map((item, index) => {
                 if ('separator' in item) return <div className="aw-menu__sep" key={index} role="separator" />
@@ -289,7 +252,7 @@ export function Menu({
                       // Focus goes back to the trigger before the action runs, so a
                       // dialog it opens remembers the trigger and returns focus there.
                       setOpen(false)
-                      anchor?.focus()
+                      anchor?.focus({ preventScroll: true })
                       item.onSelect()
                     }}
                     role={checkable ? 'menuitemcheckbox' : 'menuitem'}
@@ -313,13 +276,11 @@ export function Menu({
   )
 }
 
-const focusableSelector =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-
 /** A modal for one short task. Traps focus, closes on Escape, restores focus on close. */
 export function Dialog({
   children,
   description,
+  detail = false,
   dirty = false,
   footer,
   onClose,
@@ -331,6 +292,8 @@ export function Dialog({
 }: {
   children?: ReactNode
   description?: ReactNode
+  /** A side sheet whose detail view supplies its own pinned bar and Close or Back button. */
+  detail?: boolean
   /** Something typed would be lost: a click outside doesn't close it (Escape, Cancel and ✕ still do). */
   dirty?: boolean
   footer?: ReactNode
@@ -343,85 +306,42 @@ export function Dialog({
   title: string
   width?: number
 }) {
-  const panel = useRef<HTMLDivElement>(null)
-  const restore = useRef<HTMLElement | null>(null)
-  const returnRef = useRef(returnFocus)
-  const closeRef = useRef(onClose)
-  const dirtyRef = useRef(dirty)
+  const panel = useModalFocus({ detail, onClose, open, returnFocus })
   const titleId = useId()
   const descriptionId = useId()
-  useEffect(() => {
-    closeRef.current = onClose
-    returnRef.current = returnFocus
-    dirtyRef.current = dirty
-  }, [dirty, onClose, returnFocus])
-
-  useEffect(() => {
-    if (!open) return undefined
-    restore.current = document.activeElement as HTMLElement | null
-    const root = document.querySelector<HTMLElement>('#root')
-    const rootWasInert = root?.hasAttribute('inert') ?? false
-    root?.setAttribute('inert', '')
-    const first =
-      panel.current?.querySelector<HTMLElement>('[data-autofocus]') ??
-      panel.current?.querySelector<HTMLElement>('.aw-dialog__body input:not([type="hidden"]):not([disabled]), .aw-dialog__body textarea:not([disabled]), .aw-dialog__body select:not([disabled])') ??
-      panel.current?.querySelector<HTMLElement>('.aw-dialog__foot .aw-btn:not(.aw-btn--danger):not([disabled])') ??
-      panel.current?.querySelector<HTMLElement>(focusableSelector)
-    first?.focus()
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        closeRef.current()
-        return
-      }
-      if (event.key !== 'Tab' || !panel.current) return
-      const controls = [...panel.current.querySelectorAll<HTMLElement>(focusableSelector)]
-      if (!controls.length) return
-      const firstControl = controls[0]
-      const lastControl = controls[controls.length - 1]
-      if (event.shiftKey && document.activeElement === firstControl) {
-        event.preventDefault()
-        lastControl.focus()
-      } else if (!event.shiftKey && document.activeElement === lastControl) {
-        event.preventDefault()
-        firstControl.focus()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      if (!rootWasInert) root?.removeAttribute('inert')
-      const target = returnRef.current?.current ?? restore.current
-      window.requestAnimationFrame(() => target?.focus())
-    }
-  }, [open])
 
   if (!open) return null
   return createPortal(
-    <div className="aw-dialog-layer">
+    <div className={detail ? 'aw-dialog-layer aw-dialog-layer--detail' : 'aw-dialog-layer'}>
       <div
         className="aw-scrim"
         onMouseDown={() => {
-          if (!dirtyRef.current) closeRef.current()
+          if (!dirty) onClose()
         }}
       />
       <div
         aria-describedby={description ? descriptionId : undefined}
-        aria-labelledby={titleId}
+        aria-label={detail ? title : undefined}
+        aria-labelledby={detail ? undefined : titleId}
         aria-modal="true"
-        className="aw-dialog"
+        className={detail ? 'aw-dialog aw-dialog--detail' : 'aw-dialog'}
+        data-focus-layer=""
+        data-region="content"
         ref={panel}
         role="dialog"
-        style={{ width }}
+        style={detail ? undefined : { width }}
+        tabIndex={-1}
       >
-        <header className="aw-dialog__head">
-          <h2 className="aw-dialog__title" id={titleId}>
-            {title}
-          </h2>
-          <button aria-label="Close" className="aw-iconbtn aw-iconbtn--sm" onClick={() => closeRef.current()} type="button">
-            <Icon name="x" />
-          </button>
-        </header>
+        {detail ? null : (
+          <header className="aw-dialog__head">
+            <h2 className="aw-dialog__title" id={titleId}>
+              {title}
+            </h2>
+            <button aria-label="Close" className="aw-iconbtn aw-iconbtn--sm" onClick={() => onClose()} type="button">
+              <Icon name="x" />
+            </button>
+          </header>
+        )}
         {description ? (
           <p className="aw-dialog__desc" id={descriptionId}>
             {description}

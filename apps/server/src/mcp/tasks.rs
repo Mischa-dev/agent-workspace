@@ -40,7 +40,6 @@ use crate::{
         record_audit, validate_assignee, validate_priority,
     },
     work_item_labels::{self, echo},
-    work_item_planning::{HAS_OPEN_BLOCKER, OPEN_BLOCKER_COUNT},
     work_items::decode_work_item_timeline_cursor,
 };
 
@@ -244,45 +243,54 @@ pub(crate) struct TaskSummary {
 
 /// The planning columns of a task line: blocked (marked or by an unfinished
 /// dependency), how many unfinished tasks it waits on, whether it's ready,
-/// its due date, milestone and acceptance criteria progress.
+/// its due date, milestone and acceptance criteria progress. They read
+/// [`TASK_PLANNING_JOINS`], which the query's FROM must hold after `item`
+/// and its `status`.
 fn task_planning_columns() -> String {
-    format!(
-        r#"
-        (item.blocked_reason IS NOT NULL OR {HAS_OPEN_BLOCKER}) AS blocked,
-        {OPEN_BLOCKER_COUNT} AS open_blocker_count,
-        ({READY}) AS ready,
+    r#"
+        (item.blocked_reason IS NOT NULL OR blockers.open_count > 0) AS blocked,
+        blockers.open_count AS open_blocker_count,
+        (item.archived_at IS NULL
+         AND status.semantic_category NOT IN ('completed', 'canceled')
+         AND item.blocked_reason IS NULL
+         AND blockers.open_count = 0) AS ready,
         item.due_date::text AS due_date,
         ({OVERDUE}) AS overdue,
         (SELECT milestone.name FROM project_milestones milestone
           WHERE milestone.project_id = item.project_id AND milestone.id = item.milestone_id) AS milestone,
-        (SELECT CASE WHEN count(*) > 0 THEN count(*) FILTER (WHERE criterion.completed) END
-           FROM work_item_acceptance_criteria criterion
-          WHERE criterion.project_id = item.project_id
-            AND criterion.work_item_id = item.id) AS criteria_done,
-        (SELECT NULLIF(count(*), 0) FROM work_item_acceptance_criteria criterion
-          WHERE criterion.project_id = item.project_id
-            AND criterion.work_item_id = item.id) AS criteria_total
+        CASE WHEN criteria.total > 0 THEN criteria.done END AS criteria_done,
+        NULLIF(criteria.total, 0) AS criteria_total
         "#
-    )
+    .replace("{OVERDUE}", OVERDUE)
 }
 
-/// SQL for a task row aliased `item` with its `status`: ready to start.
-const READY: &str = r#"
-    item.archived_at IS NULL
-    AND status.semantic_category NOT IN ('completed', 'canceled')
-    AND item.blocked_reason IS NULL
-    AND NOT EXISTS (SELECT 1
-       FROM task_dependencies ready_dependency
-       JOIN task_rows ready_blocker
-         ON ready_blocker.project_id = ready_dependency.blocking_project_id
-        AND ready_blocker.id = ready_dependency.blocking_work_item_id
-       JOIN work_item_statuses ready_status
-         ON ready_status.project_id = ready_blocker.project_id
-        AND ready_status.id = ready_blocker.status_id
-      WHERE ready_dependency.project_id = item.project_id
-        AND ready_dependency.blocked_work_item_id = item.id
-        AND ready_blocker.archived_at IS NULL
-        AND ready_status.semantic_category NOT IN ('completed', 'canceled'))
+/// What [`task_planning_columns`] reads, each looked up once per task: its
+/// unfinished blockers (the count
+/// [`crate::work_item_planning::OPEN_BLOCKER_COUNT`] gives) and its
+/// acceptance criteria. Written once rather than in each column, so
+/// PostgreSQL plans the blocker lookup once, not three times: planning this
+/// query took 33 ms on every run until a connection kept its plan.
+const TASK_PLANNING_JOINS: &str = r#"
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS open_count
+            FROM task_dependencies dependency
+            JOIN task_rows blocker
+              ON blocker.project_id = dependency.blocking_project_id
+             AND blocker.id = dependency.blocking_work_item_id
+            JOIN work_item_statuses blocker_status
+              ON blocker_status.project_id = blocker.project_id
+             AND blocker_status.id = blocker.status_id
+            WHERE dependency.project_id = item.project_id
+              AND dependency.blocked_work_item_id = item.id
+              AND blocker.archived_at IS NULL
+              AND blocker_status.semantic_category NOT IN ('completed', 'canceled')
+        ) blockers
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS total, count(*) FILTER (WHERE criterion.completed) AS done
+            FROM work_item_acceptance_criteria criterion
+            WHERE criterion.project_id = item.project_id
+              AND criterion.work_item_id = item.id
+        ) criteria
 "#;
 
 /// SQL for a task row aliased `item` with its `status`: past due, unfinished.
@@ -1174,13 +1182,7 @@ async fn list_tasks(
                item.title, status.name AS status, status.semantic_category AS status_group,
                item_type.name AS task_type, item.priority,
                assignee.display_name AS assignee,
-               CASE WHEN item.archived_at IS NOT NULL THEN 0::bigint
-                    ELSE 1 + (SELECT count(*) FROM task_rows peer
-                              WHERE peer.project_id = item.project_id
-                                AND peer.status_id = item.status_id
-                                AND peer.archived_at IS NULL
-                                AND (peer.board_rank, peer.id) < (item.board_rank, item.id))
-               END AS board_position,
+               0::bigint AS board_position,
                claimer.display_name AS claimed_by, project.name AS project,
                item.version, item.updated_at::text AS updated_at,
                item.archived_at IS NOT NULL AS archived,
@@ -1192,6 +1194,7 @@ async fn list_tasks(
           ON status.project_id = item.project_id AND status.id = item.status_id
         JOIN work_item_types item_type
           ON item_type.project_id = item.project_id AND item_type.id = item.type_id
+        {TASK_PLANNING_JOINS}
         LEFT JOIN work_item_claims claim
           ON claim.work_item_id = item.id AND claim.expires_at > now()
         LEFT JOIN project_memberships assignee
@@ -1205,6 +1208,10 @@ async fn list_tasks(
     .bind(&ids)
     .fetch_all(&mut *transaction)
     .await?;
+    let positions = board_positions(&mut transaction, &ids).await?;
+    for task in &mut tasks {
+        task.board_position = positions.get(&task.id).copied().unwrap_or(0);
+    }
     field_tools::fill_summary_fields(&mut transaction, &mut tasks).await?;
     transaction.commit().await?;
     Ok(Ok(TaskListValue {
@@ -1212,6 +1219,50 @@ async fn list_tasks(
         total,
         next_cursor: page.next_cursor,
     }))
+}
+
+/// Where each of `ids` sits in its status column on the board, 1 at the
+/// top, by the task's ID as text; an archived task has no place and is left
+/// out.
+///
+/// Each column the tasks are in is numbered once, from its top down to the
+/// lowest of them, off the column's index. Counting the tasks ahead of each
+/// listed task, one query per row, read the column again for every row (a
+/// page of 50 finished tasks in a project with 47,000 of them took six
+/// seconds), and numbering whole columns made the first page of a board
+/// pay for a backlog of thousands.
+async fn board_positions(
+    connection: &mut sqlx::PgConnection,
+    ids: &[Uuid],
+) -> Result<HashMap<String, i64>, AppError> {
+    let placed = sqlx::query_as::<_, (String, i64)>(
+        r#"
+        SELECT placed.id::text, placed.position
+        FROM (
+            SELECT peer.id,
+                   row_number() OVER (
+                       PARTITION BY peer.project_id, peer.status_id
+                       ORDER BY peer.board_rank, peer.id
+                   ) AS position
+            FROM (
+                SELECT project_id, status_id, max(board_rank) AS last_rank
+                FROM task_rows
+                WHERE id = ANY($1) AND archived_at IS NULL
+                GROUP BY project_id, status_id
+            ) listed
+            JOIN task_rows peer
+              ON peer.project_id = listed.project_id
+             AND peer.status_id = listed.status_id
+             AND peer.board_rank <= listed.last_rank
+            WHERE peer.archived_at IS NULL
+        ) placed
+        WHERE placed.id = ANY($1)
+        "#,
+    )
+    .bind(ids)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(placed.into_iter().collect())
 }
 
 /// One field clause.
@@ -2012,6 +2063,7 @@ pub(crate) async fn task_open(
               ON status.project_id = item.project_id AND status.id = item.status_id
             JOIN work_item_types item_type
               ON item_type.project_id = item.project_id AND item_type.id = item.type_id
+            {TASK_PLANNING_JOINS}
             LEFT JOIN project_memberships assignee
               ON assignee.project_id = item.project_id AND assignee.actor_id = item.assignee_actor_id
             WHERE item.parent_work_item_id = $1 AND item.archived_at IS NULL

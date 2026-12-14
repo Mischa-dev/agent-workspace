@@ -77,3 +77,22 @@
     padding-left: 0;
   }
 }
+
+.aw-docs__tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.aw-docs__tools > :first-child {
+  flex: 1 1 20rem;
+  min-width: 0;
+  max-width: 30rem;
+}
+
+.aw-docs__rows.aw-rows--flat .aw-docs__row {
+  padding-inline-start: calc(var(--space-1) + min(var(--doc-depth, 0), 6) * var(--space-3));
+}

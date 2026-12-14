@@ -19,6 +19,25 @@ const widths = [
 
 test.use({ storageState: storageStatePath })
 
+test('gallery answers stay in the example and reset to the first choice', async ({ page }) => {
+  let submissions = 0
+  await page.route('**/ops/request_respond', (route) => {
+    submissions++
+    return route.abort()
+  })
+  await page.goto('/design-system/pieces')
+  const sample = page.locator('[data-sample="request.approval"]')
+  const approve = sample.getByRole('button', { name: 'Approve' })
+  await approve.press('Enter')
+  await expect(sample.getByRole('status')).toHaveText('Answered: Approve')
+  await expect(sample.getByRole('status')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(sample.getByRole('button', { name: 'Reset example' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(approve).toBeFocused()
+  expect(submissions).toBe(0)
+})
+
 /** Samples with something that runs past the right edge of the page, or of its piece. */
 async function cutOff(page: Page) {
   return page.evaluate(() => {

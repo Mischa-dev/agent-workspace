@@ -373,6 +373,52 @@
     "destructive": false,
     "emits": [],
     "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "agents",
+    "name": "agent_setup_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "An agent's setup in a space"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "agent_setup.changed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "agents",
+    "name": "agent_setup_report",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Report what you can reach from where you run"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "agent_setup.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "agent_setup_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Name the repositories an agent's setup is checked against"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
     "kind": "query",
     "long": false,
     "module": "agents",
@@ -395,6 +441,52 @@
     "preview": false,
     "proposable": false,
     "title": "List usage by agent"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "connection.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "agent_wake_claim",
+    "permission": "projects.view",
+    "preview": false,
+    "proposable": false,
+    "title": "Take a chat wake once"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "agents",
+    "name": "agent_wake_get",
+    "permission": "agents.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Inspect chat wake rules"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "connection.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "agent_wake_set",
+    "permission": "agents.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Set chat wake rules"
   },
   {
     "automation": true,
@@ -849,6 +941,52 @@
     "preview": false,
     "proposable": false,
     "title": "Change channel"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "code",
+    "name": "code_watch_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "What you watch in repositories"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "code_watch.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "code",
+    "name": "code_watch_remove",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Stop watching a repository"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "code_watch.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "code",
+    "name": "code_watch_set",
+    "permission": "code.view",
+    "preview": false,
+    "proposable": false,
+    "title": "Watch a repository"
   },
   {
     "automation": true,
@@ -6039,6 +6177,22 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "connection.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "start_call_assignments_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Start a call when a task is assigned"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "account.status_changed"
     ],
     "idempotent": true,
@@ -6478,6 +6632,20 @@
     "preview": true,
     "proposable": false,
     "title": "Update many tasks"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "tasks",
+    "name": "task_wake_list",
+    "permission": "tasks.view",
+    "preview": false,
+    "proposable": false,
+    "title": "What became of a task's wakes"
   },
   {
     "automation": true,

@@ -15,6 +15,12 @@ function explicitCapability(value: unknown, name: string) {
   return asRecord(value)[name] === true
 }
 
+/** The single prompt beside the composer gives priority to this reader's turn. */
+export function pendingRunRequest(requests: readonly ThreadRequest[] = []) {
+  const open = requests.filter((request) => request.status === 'open' && request.runId)
+  return open.find((request) => request.mayAnswer) ?? open[0]
+}
+
 export function normalizeTimeline(value: unknown): Timeline {
   const record = asRecord(value)
   const durable = normalizeTimelinePage(value)

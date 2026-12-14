@@ -5,27 +5,24 @@
 }
 
 @media (max-width: 860px) {
+  /* Keep the tab bar outside the scrolling viewport. With an overlaid bar,
+     the last focused row could be in the viewport but behind a tab. */
+  .aw-shell:has(> .aw-phonetabs) {
+    grid-template-rows: minmax(0, 1fr) auto;
+    padding-bottom: 0;
+  }
+
   .aw-phonetabs {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: calc(var(--layer-sticky) + 1);
+    grid-row: 2;
     display: flex;
     padding-bottom: var(--inset-bottom, 0px);
     border-top: 1px solid var(--sidebar-border);
     background: var(--sidebar-bg);
   }
 
-  .aw-shell:has(> .aw-phonetabs) > .aw-main {
-    padding-bottom: calc(var(--size-phonetabs) + var(--inset-bottom, 0px));
-  }
-
   /* While typing, the keyboard needs the room; the tabs come back when it closes. */
   :root[data-keyboard='open'] .aw-phonetabs {
     display: none;
-  }
-
-  :root[data-keyboard='open'] .aw-shell:has(> .aw-phonetabs) > .aw-main {
-    padding-bottom: 0;
   }
 
   :root {
@@ -60,11 +57,19 @@
     color: var(--sidebar-active-fg);
   }
 
-  /* The current tab's icon sits on a pill, so where you are reads without colour alone. */
-  .aw-phonetabs__tab[aria-current='page'] > svg:first-child {
-    border-radius: var(--radius-full);
-    background: var(--sidebar-active-bg);
-    box-shadow: 0 0 0 var(--space-1) var(--sidebar-active-bg);
+  /* A short rule marks the active destination even without color. */
+  .aw-phonetabs__tab[aria-current='page']::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    width: 32px;
+    height: 3px;
+    border-radius: 0 0 var(--radius-xs) var(--radius-xs);
+    background: currentColor;
+  }
+
+  .aw-phonetabs__tab[aria-current='page'] > span {
+    font-weight: var(--weight-semibold);
   }
 
   .aw-phonetabs__badge {
@@ -76,19 +81,12 @@
 
 /* Toasts sit above the bar rather than over it. */
 @media (max-width: 860px) {
-  :root:has(.aw-phonetabs) {
+  :root:not([data-keyboard='open']):has(.aw-shell:not([data-drawer]) > .aw-phonetabs) {
     --toast-offset: var(--size-phonetabs);
   }
 }
 
 /* An open drawer or sheet covers the bar. */
 .aw-shell[data-drawer] > .aw-phonetabs {
-  display: none;
-}
-
-/* On a phone (640px, the phone breakpoint) a detail (a thread, a task) opens as a full-screen sheet; back closes it. */
-@media (max-width: 640px) {
-  .aw-shell > .aw-panel {
-    width: 100vw;
-  }
+  visibility: hidden;
 }

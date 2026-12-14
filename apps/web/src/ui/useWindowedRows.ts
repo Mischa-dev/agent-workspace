@@ -95,7 +95,7 @@ export function useWindowedRows(listRef: RefObject<HTMLElement | null>, heights:
   const scrollToIndex = useCallback(
     (index: number, margin = 40) => {
       const list = listRef.current
-      if (!list || index < 0 || index >= offsets.length - 1) return
+      if (!list || index < 0 || index >= offsets.length - 1 || !list.getClientRects().length) return
       const parent = scrollParent(list)
       const viewportHeight = parent?.clientHeight || window.innerHeight
       const frameTop = parent?.getBoundingClientRect().top ?? 0
@@ -103,7 +103,14 @@ export function useWindowedRows(listRef: RefObject<HTMLElement | null>, heights:
       const rowTop = listTop + offsets[index]
       const rowBottom = listTop + offsets[index + 1]
       let delta = 0
-      if (rowTop < margin) delta = rowTop - margin
+      // The table header can sit below the pinned phone navigation. Its
+      // computed inset includes the safe area, even when it isn't stuck yet.
+      const header = list.previousElementSibling
+      const style = header && getComputedStyle(header)
+      const inset = header && style?.position === 'sticky'
+        ? Math.max(margin, (Number.parseFloat(style.top) || 0) + header.getBoundingClientRect().height)
+        : margin
+      if (rowTop < inset) delta = rowTop - inset
       else if (rowBottom > viewportHeight - 8) delta = rowBottom - viewportHeight + 8
       if (!delta) return
       if (parent) parent.scrollTop += delta

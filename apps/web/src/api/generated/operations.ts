@@ -94,6 +94,8 @@ export type ButtonStepView = { arguments: Record<string, unknown>; operation: st
 
 export type ButtonView = { label: string; steps: ButtonStepView[] }
 
+export type CallWakes = { assignments: boolean; assignmentsEverywhere: boolean; connectionId: string }
+
 export type CandidateField = { id: string; name: string; options?: string[]; takesValue: boolean }
 
 export type CarriedValue = { field: string; followsMove?: boolean; targetField: string; taskId: string; taskKey: string; value: unknown }
@@ -574,6 +576,8 @@ export type ProjectHeader = { id: string; key: string; name: string; role: strin
 
 export type ProjectTemplateLine = { archived: boolean; canEdit: boolean; channels: string[]; createdBy?: string | null; description: string; id: string; labels: number; name: string; settings: number; sourceProject?: string | null; statuses: string[]; taskTemplates: number; types: string[]; version: number }
 
+export type ProjectWakes = { allMessages: string[]; followUps: boolean; futureMentions: boolean; guidance: string; mentions: string[]; observeOnly: boolean; senders?: string[] | null }
+
 export type ProposalView = { appliedVersion?: number | null; author?: string | null; authorId: string; baseVersion: number; change: unknown; createdAt: string; decidedAt?: string | null; decidedBy?: string | null; decisionNote?: string | null; id: string; note?: string | null; operation: string; preview: unknown; spaceId: string; status: string; thingId: string; thingKind: string; thingTitle?: string | null }
 
 export type ProposedCellLine = { after: string; before: string; cell: string; tab: string }
@@ -735,6 +739,12 @@ export type SentMessage = { conversationId: string; idempotentReplay: boolean; m
 export type SettingCapabilities = { manageOwn: boolean; manageProject: boolean; manageWorkspace: boolean }
 
 export type Settings = { enabled: boolean; lengthDays: number; rollOver: boolean; startsOnWeekday: number; upcoming: number; version: number }
+
+export type SetupRepository = { read: string; reportedAt?: string | null; repository: string; write: string }
+
+export type SetupStartCall = { answered: boolean; connectionId: string; lastDeliveredAt?: string | null; lastTest?: LastTest | null; name: string; state: string }
+
+export type SetupWakes = { assignments: boolean; assignmentsEverywhere: boolean; calls: CallWakes[]; mentions: boolean }
 
 export type ShapeChannel = { name: string; private?: boolean }
 
@@ -918,6 +928,28 @@ export type ViewSort = { column: string; descending?: boolean }
 
 export type ViewWrite = { chart?: ChartWrite | null; columns?: ColumnWrite[] | null; dateField?: string | null; endField?: string | null; filters?: FilterWrite[] | null; groupBucket?: DateBucket | null; groupBy?: string | null; name?: string | null; position?: number | null; remove?: boolean | null; sort?: SortWrite[] | null; titleWidth?: number | null; type?: string | null; view?: string | null }
 
+export type WakeAccount = { id: string; name: string }
+
+export type WakeCeiling = { guidance: string; mode: string; senders: string[] }
+
+export type WakeChannel = { accessible: boolean; allMessages: boolean; id: string; manualMentions: boolean; mentions: boolean; name: string }
+
+export type WakeClaim = { at?: string | null; state: string }
+
+export type WakeDelivery = { at?: string | null; attempts: number; expected: boolean; state: string; status?: number | null }
+
+export type WakeHistory = { at: string; attention?: string | null; channel: string; currentFilter?: string | null; delivery: string; reason?: string | null; reply?: string | null; taken: boolean }
+
+export type WakeOutcome = { at?: string | null; state: string }
+
+export type WakeSender = { allowed: boolean; handle: string; here: boolean; id: string; kind: string; me: boolean; mine: boolean; name: string; selected: boolean }
+
+export type WakeView = { account: WakeAccount; askedBy?: WakeAccount | null; at: string; claim: WakeClaim; delivery: WakeDelivery; eventId: string; kind: string; outcome: WakeOutcome }
+
+export type WatchKind = "pull_request_checks" | "workflow_run"
+
+export type WatchView = { createdAt: string; event: string; id: string; kind: WatchKind; notReadyBecause?: string | null; ready: boolean; repository: string; repositoryId: string; spaceId: string; taskId?: string | null; workflow?: string | null }
+
 export type WatcherRef = { handle: string; kind: string; name: string }
 
 export type WhiteboardLine = { createdAt: string; createdBy?: string | null; deleted: boolean; elementCount: number; id: string; isTemplate: boolean; linkCount: number; organizationId: string; organizationName: string; projectId?: string | null; projectName?: string | null; sceneSeq: number; sceneUpdatedAt: string; title: string; updatedAt: string; updatedBy?: string | null; updatedByKind?: string | null; url: string; version: number }
@@ -1046,6 +1078,18 @@ export type AgentScopeGetInput = { account: string }
 
 export type AgentScopeGetOutput = { accountId: string; alsoInOtherWorkspaces: boolean; connections: number; displayName?: string | null; follows: number; handle?: string | null; managers: ScopeAccount[]; privateConversations: ScopeConversation[]; readsWithConsent: boolean; spaces: ScopeSpace[]; workspaceRole: string }
 
+export type AgentSetupGetInput = { account?: string | null; space: string }
+
+export type AgentSetupGetOutput = { account: string; accountId: string; member: boolean; notReadyBecause: string[]; ready: boolean; repositories: SetupRepository[]; spaceId: string; startCall?: SetupStartCall | null; wakes: SetupWakes }
+
+export type AgentSetupReportInput = { read: string; repository: string; space: string; write?: string | null }
+
+export type AgentSetupReportOutput = { account: string; accountId: string; member: boolean; notReadyBecause: string[]; ready: boolean; repositories: SetupRepository[]; spaceId: string; startCall?: SetupStartCall | null; wakes: SetupWakes }
+
+export type AgentSetupSetInput = { account: string; repositories: string[]; space: string }
+
+export type AgentSetupSetOutput = { account: string; accountId: string; member: boolean; notReadyBecause: string[]; ready: boolean; repositories: SetupRepository[]; spaceId: string; startCall?: SetupStartCall | null; wakes: SetupWakes }
+
 export type AgentTemplateListInput = { spaceId?: string | null }
 
 export type AgentTemplateListOutput = { templates: AgentTemplateView[] }
@@ -1053,6 +1097,18 @@ export type AgentTemplateListOutput = { templates: AgentTemplateView[] }
 export type AgentUsageListInput = { days?: number | null }
 
 export type AgentUsageListOutput = { accounts: AgentUsageLine[]; days: number; notTiedToARun: UnattributedUsageLine[] }
+
+export type AgentWakeClaimInput = { connectionId: string; eventId: string; space: string }
+
+export type AgentWakeClaimOutput = { attention: string; conversationId: string; guidance: string; messageId: string; ownerGuidance: string; replyRequestId: string; replyRequired: boolean }
+
+export type AgentWakeGetInput = { connectionId: string; space: string }
+
+export type AgentWakeGetOutput = { acceptsReplies: boolean; accountVersion: number; canSetCeiling: boolean; channels: WakeChannel[]; followUps: boolean; futureMentions: boolean; guidance: string; inherit: boolean; managed: boolean; mode: string; myRule: boolean; observeOnly: boolean; ownerGuidance: string; paused: boolean; recent: WakeHistory[]; retainsOtherSenders?: boolean | null; senders: WakeSender[]; version: number }
+
+export type AgentWakeSetInput = { accountVersion: number; ceiling?: WakeCeiling | null; connectionId: string; expectedVersion: number; project?: ProjectWakes | null; space: string }
+
+export type AgentWakeSetOutput = { acceptsReplies: boolean; accountVersion: number; canSetCeiling: boolean; channels: WakeChannel[]; followUps: boolean; futureMentions: boolean; guidance: string; inherit: boolean; managed: boolean; mode: string; myRule: boolean; observeOnly: boolean; ownerGuidance: string; paused: boolean; recent: WakeHistory[]; retainsOtherSenders?: boolean | null; senders: WakeSender[]; version: number }
 
 export type AiAnalyzeInput = { check?: boolean | null; criteria?: boolean | null; projectId: string; taskId?: string | null }
 
@@ -1173,6 +1229,18 @@ export type ChannelListOutput = { channels: BrowsedChannel[] }
 export type ChannelUpdateInput = { autoJoin?: boolean | null; channelId: string; description?: string | null; expectedVersion?: number | null; topic?: string | null; workingNotes?: boolean | null }
 
 export type ChannelUpdateOutput = { archived: boolean; autoJoin: boolean; canEdit: boolean; canManage: boolean; description?: string | null; id: string; joined: boolean; memberCount: number; name: string; private: boolean; spaceId: string; topic?: string | null; version: number; workingNotes: boolean }
+
+export type CodeWatchListInput = { space?: string | null }
+
+export type CodeWatchListOutput = { watches: WatchView[] }
+
+export type CodeWatchRemoveInput = { id: string }
+
+export type CodeWatchRemoveOutput = { id: string; removed: boolean }
+
+export type CodeWatchSetInput = { kind: WatchKind; repository: string; task?: string | null; workflow?: string | null }
+
+export type CodeWatchSetOutput = { created: boolean; watch: WatchView }
 
 export type CollectionCreateInput = { actsLikeTask?: boolean | null; clientRequestId?: string | null; description?: string | null; fields?: FieldWrite[] | null; name?: string | null; position?: number | null; projectId: string; startStatus?: string | null; taskStatuses?: string[] | null; titleName?: string | null; views?: ViewWrite[] | null }
 
@@ -2020,7 +2088,7 @@ export type PeopleSearchOutput = { nextCursor?: string | null; people: PersonFou
 
 export type PermissionsGetInput = { account?: string | null; spaceId?: string | null }
 
-export type PermissionsGetOutput = { actorId: string; managedAgentLimit?: string[] | null; personalAgentLimit?: string[] | null; project?: ScopePermissions | null; workspace: ScopePermissions }
+export type PermissionsGetOutput = { actorId: string; managedAgentLimit?: string[] | null; optionalChatWakes?: boolean | null; personalAgentLimit?: string[] | null; project?: ScopePermissions | null; workspace: ScopePermissions }
 
 export type PersonCreateInput = { displayName: string; handle: string; roleId?: string | null }
 
@@ -2526,6 +2594,10 @@ export type SpaceUpdateInput = { clearParent?: boolean; description?: string | n
 
 export type SpaceUpdateOutput = { archived: boolean; description: string; icon?: string | null; id: string; key: string; kind: StoredKind; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; url: string; version: number; visibility: SpaceVisibility; workspaceId: string }
 
+export type StartCallAssignmentsSetInput = { connectionId: string; enabled: boolean; space: string }
+
+export type StartCallAssignmentsSetOutput = { connection: ConnectionView; enabled: boolean; everywhere: boolean; spaceId: string; wasEverywhere: boolean }
+
 export type StatusDeleteInput = { account?: string | null; workspaceOnly?: boolean }
 
 export type StatusDeleteOutput = { cleared: boolean }
@@ -2542,7 +2614,7 @@ export type TaskArchiveInput = { expectedVersion: number; taskId: string }
 
 export type TaskArchiveOutput = { activityId?: string | null; changedFields: string[]; idempotentReplay: boolean; key?: string | null; labels?: string[] | null; message?: string | null; proposalId?: string | null; proposed?: unknown[]; resultId: string; url?: string | null; version: number; workItemId: string }
 
-export type TaskClaimInput = { minutes?: number | null; note?: string | null; taskId: string }
+export type TaskClaimInput = { minutes?: number | null; note?: string | null; taskId: string; wake?: string | null }
 
 export type TaskClaimOutput = { claimedAt: string; claimedBy: string; expiresAt: string; handoff?: HandoffNote | null; note?: string | null; taskId: string }
 
@@ -2637,6 +2709,10 @@ export type TaskUpdateOutput = { activityId?: string | null; changedFields: stri
 export type TaskUpdateManyInput = { addLabels?: string[] | null; archived?: boolean | null; assignee?: string | null; clearAssignee?: boolean | null; clientRequestId?: string | null; dueDate?: string | null; expectedVersions?: Record<string, number> | null; fields?: Record<string, unknown> | null; milestone?: string | null; preview?: boolean | null; priority?: string | null; projectId?: string | null; removeLabels?: string[] | null; status?: string | null; taskIds: string[]; type?: string | null }
 
 export type TaskUpdateManyOutput = { changedCount: number; idempotentReplay?: boolean; notes?: string[]; preview: boolean; tasks: UpdatedTask[]; unchangedCount: number }
+
+export type TaskWakeListInput = { taskId: string }
+
+export type TaskWakeListOutput = { taskId: string; wakes: WakeView[] }
 
 export type TaskWatchSetInput = { taskId: string; watching?: boolean | null }
 
@@ -2919,8 +2995,14 @@ export type Operations = {
   agent_register_decide: { input: AgentRegisterDecideInput; output: AgentRegisterDecideOutput }
   agent_resume: { input: AgentResumeInput; output: AgentResumeOutput }
   agent_scope_get: { input: AgentScopeGetInput; output: AgentScopeGetOutput }
+  agent_setup_get: { input: AgentSetupGetInput; output: AgentSetupGetOutput }
+  agent_setup_report: { input: AgentSetupReportInput; output: AgentSetupReportOutput }
+  agent_setup_set: { input: AgentSetupSetInput; output: AgentSetupSetOutput }
   agent_template_list: { input: AgentTemplateListInput; output: AgentTemplateListOutput }
   agent_usage_list: { input: AgentUsageListInput; output: AgentUsageListOutput }
+  agent_wake_claim: { input: AgentWakeClaimInput; output: AgentWakeClaimOutput }
+  agent_wake_get: { input: AgentWakeGetInput; output: AgentWakeGetOutput }
+  agent_wake_set: { input: AgentWakeSetInput; output: AgentWakeSetOutput }
   ai_analyze: { input: AiAnalyzeInput; output: AiAnalyzeOutput }
   ai_suggestion_decide: { input: AiSuggestionDecideInput; output: AiSuggestionDecideOutput }
   ai_suggestions_list: { input: AiSuggestionsListInput; output: AiSuggestionsListOutput }
@@ -2951,6 +3033,9 @@ export type Operations = {
   channel_leave: { input: ChannelLeaveInput; output: ChannelLeaveOutput }
   channel_list: { input: ChannelListInput; output: ChannelListOutput }
   channel_update: { input: ChannelUpdateInput; output: ChannelUpdateOutput }
+  code_watch_list: { input: CodeWatchListInput; output: CodeWatchListOutput }
+  code_watch_remove: { input: CodeWatchRemoveInput; output: CodeWatchRemoveOutput }
+  code_watch_set: { input: CodeWatchSetInput; output: CodeWatchSetOutput }
   collection_create: { input: CollectionCreateInput; output: CollectionCreateOutput }
   collection_get: { input: CollectionGetInput; output: CollectionGetOutput }
   collection_list: { input: CollectionListInput; output: CollectionListOutput }
@@ -3289,6 +3374,7 @@ export type Operations = {
   space_template_update: { input: SpaceTemplateUpdateInput; output: SpaceTemplateUpdateOutput }
   space_tree_get: { input: SpaceTreeGetInput; output: SpaceTreeGetOutput }
   space_update: { input: SpaceUpdateInput; output: SpaceUpdateOutput }
+  start_call_assignments_set: { input: StartCallAssignmentsSetInput; output: StartCallAssignmentsSetOutput }
   status_delete: { input: StatusDeleteInput; output: StatusDeleteOutput }
   status_list: { input: StatusListInput; output: StatusListOutput }
   status_set: { input: StatusSetInput; output: StatusSetOutput }
@@ -3317,6 +3403,7 @@ export type Operations = {
   task_restore: { input: TaskRestoreInput; output: TaskRestoreOutput }
   task_update: { input: TaskUpdateInput; output: TaskUpdateOutput }
   task_update_many: { input: TaskUpdateManyInput; output: TaskUpdateManyOutput }
+  task_wake_list: { input: TaskWakeListInput; output: TaskWakeListOutput }
   task_watch_set: { input: TaskWatchSetInput; output: TaskWatchSetOutput }
   template_create: { input: TemplateCreateInput; output: TemplateCreateOutput }
   template_list: { input: TemplateListInput; output: TemplateListOutput }

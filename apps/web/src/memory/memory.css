@@ -29,9 +29,21 @@
 
 /* Room for the live editor's toolbar (live/live.css .aw-live__bar and the
    gap under it) while the editor loads, so the page doesn't jump. */
+.aw-live,
+.aw-memory__live-wait {
+  --page-tool-size: var(--size-control-sm);
+}
+
+@media (pointer: coarse) {
+  .aw-live,
+  .aw-memory__live-wait {
+    --page-tool-size: var(--size-control-lg);
+  }
+}
+
 .aw-memory__live-wait {
   max-width: var(--size-measure);
-  padding-top: calc(var(--size-control-sm) + 2 * var(--space-1) + 2px + var(--space-3));
+  padding-top: calc(var(--page-tool-size) + 2 * var(--space-1) + 2px + var(--space-3));
 }
 
 /* An old version, scrolled to when it opens, under the sticky header. */
@@ -129,4 +141,28 @@
   overflow-wrap: anywhere;
   user-select: all;
   font: var(--t-code);
+}
+
+.aw-memory__context .aw-pagehead {
+  margin-bottom: var(--space-3);
+  gap: var(--space-2);
+}
+
+.aw-memory__context .aw-pagehead__title {
+  display: block;
+  min-height: 0;
+  overflow: hidden;
+  font: var(--t-ui-strong);
+  letter-spacing: normal;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.aw-memory__context .aw-pagehead__icon {
+  display: none;
+}
+
+.aw-memory__context .aw-pagehead__lede {
+  margin-top: var(--space-1);
+  font: var(--t-small);
 }

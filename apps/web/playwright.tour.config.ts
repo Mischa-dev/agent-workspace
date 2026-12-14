@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test'
 import baseConfig from './playwright.config'
 
 // The UI tour (AWD-84): the same throwaway server as the smoke tests, seeded
-// with a busy workspace (e2e/tour/seed.ts), then about 15 key screens at 1440
+// with a busy workspace (e2e/tour/seed.ts), then 21 key screens at 1440
 // and 390 px in light and dark. Run it with tools/ui-tour/run.sh; it isn't
 // part of CI.
 process.env.E2E_SEED = 'tour'

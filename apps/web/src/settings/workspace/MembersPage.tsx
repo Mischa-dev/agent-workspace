@@ -83,6 +83,7 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
   const organizationId = workspace?.id ?? ''
   const manager = can(workspace, 'members.manage')
   const queryClient = useQueryClient()
+  const [inviting, setInviting] = useState(false)
   const [search, setSearch] = useState('')
   const [removing, setRemoving] = useState<WorkspaceMember | null>(null)
   const [limiting, setLimiting] = useState<WorkspaceMember | null>(null)
@@ -156,11 +157,23 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
 
   return (
     <>
-      <PageHeader icon="users" title="Members">
+      <PageHeader
+        icon="users"
+        title="Members"
+        actions={manager ? (
+          <Button aria-expanded={inviting} icon={inviting ? 'x' : 'user-plus'} onClick={() => setInviting(!inviting)}
+            variant={inviting ? 'secondary' : 'primary'}>
+            {inviting ? 'Close invitations' : 'Invite'}
+          </Button>
+        ) : null}
+      >
         {agentsOn ? `People and agents in ${workspace.name}.` : `People in ${workspace.name}.`}
-        {projectsOn ? ' Anyone here can be added to any of its projects.' : null}
       </PageHeader>
-      {manager && <InviteSection organizationId={organizationId} projectsOn={projectsOn} roles={roles.data} />}
+      {manager ? (
+        <div hidden={!inviting}>
+          <InviteSection organizationId={organizationId} projectsOn={projectsOn} roles={roles.data} />
+        </div>
+      ) : null}
       <Section
         actions={total > 8 ? (
           <TextField
@@ -174,12 +187,12 @@ export default function MembersPage({ workspace }: SettingsPageProps) {
           />
         ) : null}
         id="workspace-members-heading"
-        title={total ? `Members (${total})` : 'Members'}
+        title={total ? `Directory (${total})` : 'Directory'}
       >
         {manager && projectsOn ? (
           <Checkbox
             checked={applyToProjects}
-            description="Giving someone a role also gives it to them in each of their projects, except where they’re the owner."
+            description="Applies to all their projects except those they own."
             label="Change their project roles too"
             onChange={setApplyToProjects}
           />
@@ -510,7 +523,7 @@ function InviteSection({
           </SelectField>
         </div>
         <TextField
-          hint="Only people who manage the workspace see it, to remember who the link is for."
+          hint="Only workspace managers can see this note."
           id="workspace-invite-note"
           label="Note (optional)"
           maxLength={200}

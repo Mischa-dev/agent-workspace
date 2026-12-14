@@ -51,16 +51,20 @@ const REQUIRED_EVENTS: [&str; 5] = [
     "check_suite",
     "check_run",
 ];
-const PERMITTED_EVENTS: [&str; 6] = [
+const PERMITTED_EVENTS: [&str; 7] = [
     "push",
     "pull_request",
     "pull_request_review",
     "check_suite",
     "check_run",
     "repository",
+    // Optional: a finished workflow run, for the accounts that watch its
+    // workflow (AWD-282). It needs "Actions: read" beside it.
+    "workflow_run",
 ];
 
 mod connect;
+mod workflow_runs;
 pub(crate) use connect::add_picked_repository_as;
 
 pub fn router() -> Router<AppState> {
@@ -439,6 +443,8 @@ enum InstallationTokenScope {
     PullRequestsMerge,
     ChecksRead,
     IssuesRead,
+    /// Reading one workflow run attempt (AWD-282).
+    ActionsRead,
 }
 
 impl InstallationTokenScope {
@@ -471,6 +477,10 @@ impl InstallationTokenScope {
             Self::IssuesRead => json!({
                 "metadata": "read",
                 "issues": "read"
+            }),
+            Self::ActionsRead => json!({
+                "metadata": "read",
+                "actions": "read"
             }),
             Self::ChecksRead => json!({
                 "metadata": "read",
@@ -2016,7 +2026,8 @@ pub(crate) async fn queue_refresh_in(
     Ok(Queued { view, new: true })
 }
 
-pub(crate) async fn drain_jobs(state: &AppState) -> Result<(), AppError> {
+#[doc(hidden)]
+pub async fn drain_jobs(state: &AppState) -> Result<(), AppError> {
     // GitHub's job queue holds jobs of every workspace.
     crate::tenancy::system("github.jobs", Box::pin(drain_jobs_here(state))).await
 }
@@ -2116,6 +2127,29 @@ async fn drain_jobs_here(state: &AppState) -> Result<(), AppError> {
                         "GitHub pull-request synchronization job processing failed"
                     );
                     fail_pull_request_sync_job(state, &job, "job_processing_failed", false).await?;
+                }
+                None => lost_lease(job_id),
+            }
+            continue;
+        }
+        if let Some(job) = workflow_runs::claim(state).await? {
+            let job_id = job.job_id;
+            match while_leased(
+                state,
+                job.job_id,
+                job.claim_id,
+                workflow_runs::process(state, &job),
+            )
+            .await
+            {
+                Some(Ok(())) => {}
+                Some(Err(error)) => {
+                    tracing::error!(
+                        %job_id,
+                        error_category = error.log_category(),
+                        "GitHub workflow-run job processing failed"
+                    );
+                    workflow_runs::fail(state, &job, "job_processing_failed", false).await?;
                 }
                 None => lost_lease(job_id),
             }
@@ -3737,6 +3771,10 @@ async fn process_pull_request_sync_job(
 
 struct PullRequestReviewProjection {
     checks_state: &'static str,
+    /// Some check on this head had not finished. A failed check makes
+    /// `checks_state` failure while others still run, so failure and
+    /// pending can both be true.
+    checks_pending: bool,
     review_state: &'static str,
     mergeability_state: &'static str,
     requested_reviewers: Vec<String>,
@@ -3939,6 +3977,7 @@ fn validate_and_reduce_review_projection(
     };
     Ok(PullRequestReviewProjection {
         checks_state,
+        checks_pending: has_pending_check,
         review_state,
         mergeability_state,
         requested_reviewers,
@@ -4160,30 +4199,61 @@ async fn complete_pull_request_sync_job(
     enqueue_pull_request_invalidations(&mut transaction, job).await?;
     emit_pull_request_facts(
         &mut transaction,
-        job,
-        &before,
-        (
-            canonical_state,
-            projection.checks_state,
-            &pull_request.head.sha,
-        ),
+        (&before.0, &before.1, &before.2),
+        PullRequestSynced {
+            project_id: job.project_id,
+            pull_request_id: job.pull_request_id,
+            state: canonical_state,
+            checks: projection.checks_state,
+            checks_pending: projection.checks_pending,
+            head_sha: &pull_request.head.sha,
+        },
     )
     .await?;
     transaction.commit().await?;
     Ok(())
 }
 
+/// A pull request as a sync just read it from the code host.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub struct PullRequestSynced<'a> {
+    pub project_id: Uuid,
+    pub pull_request_id: Uuid,
+    /// `open`, `closed` or `merged`.
+    pub state: &'a str,
+    /// `unknown`, `pending`, `failure` or `success`.
+    pub checks: &'a str,
+    /// Some check on the head had not finished.
+    pub checks_pending: bool,
+    pub head_sha: &'a str,
+}
+
 /// The pull request's facts in the event log (K3.7), for webhooks and
 /// automations: merged or closed, or its checks failing or passing on a
 /// new head, when this sync changed that and the pull request is linked to
 /// a task or run here. Keyed by what they say, so a repeat lands once.
-async fn emit_pull_request_facts(
-    transaction: &mut Transaction<'_, Postgres>,
-    job: &ClaimedPullRequestSyncJob,
-    (state_before, checks_before, head_before): &(String, String, String),
-    (state, checks, head): (&str, &str, &str),
+///
+/// A change of its checks also wakes the accounts that watch the
+/// repository (AWD-281), each with an event of its own
+/// (`code_host::watches`): the same change, so the same sync read twice
+/// wakes nobody twice, and a webhook about an older head changes nothing
+/// because the sync reads the pull request as it is now.
+#[doc(hidden)]
+pub async fn emit_pull_request_facts(
+    transaction: &mut sqlx::PgConnection,
+    (state_before, checks_before, head_before): (&str, &str, &str),
+    synced: PullRequestSynced<'_>,
 ) -> Result<(), AppError> {
     use crate::events::catalog;
+    let PullRequestSynced {
+        project_id,
+        pull_request_id,
+        state,
+        checks,
+        checks_pending,
+        head_sha: head,
+    } = synced;
     let ty = match state {
         "merged" if state_before != "merged" => &catalog::PULL_REQUEST_MERGED,
         "closed" if state_before != "closed" => &catalog::PULL_REQUEST_CLOSED,
@@ -4208,24 +4278,40 @@ async fn emit_pull_request_facts(
              ORDER BY link.agent_run_id LIMIT 1)
         "#,
     )
-    .bind(job.project_id)
-    .bind(job.pull_request_id)
-    .fetch_one(&mut **transaction)
+    .bind(project_id)
+    .bind(pull_request_id)
+    .fetch_one(&mut *transaction)
     .await?;
     if work_item.is_none() && run.is_none() {
         return Ok(());
     }
     crate::events::emit(
-        transaction,
-        crate::events::NewEvent::thing(ty, job.project_id, "pull_request", job.pull_request_id)
-            .payload(serde_json::json!({
+        &mut *transaction,
+        crate::events::NewEvent::thing(ty, project_id, "pull_request", pull_request_id).payload(
+            serde_json::json!({
                 "state": if matches!(state, "merged" | "closed") { state } else { checks },
                 "headSha": head,
                 "workItemId": work_item,
                 "agentRunId": run,
-            })),
+            }),
+        ),
     )
     .await?;
+    if !matches!(state, "merged" | "closed") {
+        crate::code_host::watches::checks_changed(
+            &mut *transaction,
+            crate::code_host::watches::ChecksChange {
+                space_id: project_id,
+                pull_request_id,
+                checks,
+                pending: checks_pending,
+                head_sha: head,
+                task_id: work_item,
+                agent_run_id: run,
+            },
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -5290,6 +5376,7 @@ async fn receive_webhook_inner(
         "push" => "push_reconcile",
         "pull_request" => "pull_request_sync",
         "pull_request_review" | "check_suite" | "check_run" => "check_review_sync",
+        "workflow_run" => "workflow_run_sync",
         _ => return Err(WebhookError::Unknown),
     };
     sqlx::query(
@@ -5443,6 +5530,8 @@ fn allowed_webhook_action(event: &str, action: Option<&str>) -> bool {
             action,
             Some("created" | "rerequested" | "completed" | "requested_action")
         ),
+        // Only a finished run is of use: nobody is told a run started.
+        "workflow_run" => matches!(action, Some("completed")),
         _ => false,
     }
 }
@@ -5476,6 +5565,14 @@ fn bounded_job_payload(
             ("check_run_id", "/check_run/id"),
             ("head_sha", "/check_run/head_sha"),
             ("number", "/check_run/pull_requests/0/number"),
+        ]
+        .as_slice(),
+        "workflow_run" => [
+            ("run_id", "/workflow_run/id"),
+            ("run_attempt", "/workflow_run/run_attempt"),
+            ("workflow_path", "/workflow_run/path"),
+            ("head_sha", "/workflow_run/head_sha"),
+            ("conclusion", "/workflow_run/conclusion"),
         ]
         .as_slice(),
         "installation" | "installation_repositories" => [].as_slice(),
@@ -6416,9 +6513,60 @@ mod tests {
         installation.events.pop();
         installation.events.push("repository".to_owned());
         assert!(validate_installation(&config, &installation).is_ok());
+        // Workflow runs, with the read access they need (AWD-282).
+        installation.events.push("workflow_run".to_owned());
+        installation
+            .permissions
+            .insert("actions".to_owned(), "read".to_owned());
+        assert!(validate_installation(&config, &installation).is_ok());
+        installation
+            .permissions
+            .insert("actions".to_owned(), "write".to_owned());
+        assert!(validate_installation(&config, &installation).is_err());
+        installation.permissions.remove("actions");
+        installation.events.pop();
         installation.events.pop();
         installation.repository_selection = "all".to_owned();
         assert!(validate_installation(&config, &installation).is_err());
+    }
+
+    /// AWD-282: only a finished workflow run is taken, and its job keeps
+    /// the run's numbers and nothing a person wrote.
+    #[test]
+    fn a_workflow_run_webhook_is_taken_when_finished_and_kept_small() {
+        assert!(allowed_webhook_action("workflow_run", Some("completed")));
+        for action in [Some("requested"), Some("in_progress"), None] {
+            assert!(!allowed_webhook_action("workflow_run", action));
+        }
+        let payload = bounded_job_payload(
+            "workflow_run",
+            Some("completed"),
+            &json!({
+                "action": "completed",
+                "workflow_run": {
+                    "id": 30433642,
+                    "run_attempt": 2,
+                    "path": ".github/workflows/release.yml",
+                    "head_sha": "a".repeat(40),
+                    "conclusion": "success",
+                    "name": "Release",
+                    "display_title": "words a person wrote",
+                    "head_commit": { "message": "words a person wrote" },
+                },
+            }),
+        )
+        .expect("payload");
+        assert_eq!(
+            payload,
+            json!({
+                "action": "completed",
+                "run_id": 30433642,
+                "run_attempt": 2,
+                "workflow_path": ".github/workflows/release.yml",
+                "head_sha": "a".repeat(40),
+                "conclusion": "success",
+            })
+        );
     }
 
     #[test]

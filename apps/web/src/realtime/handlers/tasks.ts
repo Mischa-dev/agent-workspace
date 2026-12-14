@@ -31,6 +31,8 @@ const workItemUpdated: Handler = (event) => {
   const projectId = event.projectId
   return [
     { id: `task-timeline:${workItemId}`, filters: { queryKey: queryKeys.workItemTimeline(projectId, workItemId) } },
+    // An assignment, a claim, a blocker or a move on stamps the task's wake-ups.
+    { id: `task-wakes:${workItemId}`, filters: { queryKey: queryKeys.workItemWakes(projectId, workItemId) } },
     myWork,
     dashboards,
     // A parent's overview counts the tasks of the projects inside it.

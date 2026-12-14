@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { listQuery, parametersFromRemembered, readListState, rememberedState, withFilter, writeListState } from './listModel'
 import { buildListRows, visibleTaskIds, type ListRow } from './listRows'
-import { emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent, pickerTargets, selectAll } from './selectionModel'
+import { editableCard, emptySelection, keepLoaded, MAX_BULK, pick, pickerCurrent, pickerTargets, selectableCard, selectAll } from './selectionModel'
 import type { WorkItemCard } from './types'
 
 function card(id: string, group?: string): WorkItemCard {
@@ -162,6 +162,16 @@ describe('bulk selection', () => {
     expect(ids(pickerTargets([a, b], c))).toEqual(['c'])
     expect(ids(pickerTargets([a, b]))).toEqual(['a', 'b'])
     expect(pickerTargets([], locked)).toEqual([])
+  })
+
+  it('separates selecting for archive or restore from moving a card', () => {
+    const readOnly = { ...card('a'), capabilities: { view: true, edit: false, archive: false } }
+    const restore = { ...card('b'), archivedAt: '2026-10-19T00:00:00Z' }
+    const archiveOnly = { ...card('c'), capabilities: { view: true, edit: false, archive: true } }
+    const editOnly = { ...card('d'), capabilities: { view: true, edit: true, archive: false } }
+    const mixed = [readOnly, restore, archiveOnly, editOnly]
+    expect(mixed.filter(selectableCard)).toEqual([restore, archiveOnly, editOnly])
+    expect(mixed.filter(editableCard)).toEqual([editOnly])
   })
 
   it('shows the values of one task, and only the labels every selected task has', () => {

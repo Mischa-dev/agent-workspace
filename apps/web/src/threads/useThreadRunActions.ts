@@ -114,7 +114,10 @@ export function useThreadRunActions({
 
   // A request card answers for itself (pieces/RequestCard); the thread reads its timeline again.
   const queryClient = useQueryClient()
-  const answered = () => void queryClient.invalidateQueries({ queryKey: queryKeys.timeline(projectId, threadId, includeArchived) })
+  const refreshRequests = () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.inbox })
+    return queryClient.invalidateQueries({ queryKey: queryKeys.timeline(projectId, threadId, includeArchived) })
+  }
 
   const interrupt = () => {
     const runId = activeRun?.id
@@ -219,7 +222,7 @@ export function useThreadRunActions({
     prompt,
     publishLastRun,
     refreshPullRequest,
-    answered,
+    refreshRequests,
     retryLastRun,
     startRun,
   }

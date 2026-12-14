@@ -163,6 +163,13 @@ impl AppError {
         }
     }
 
+    /// Whether the database couldn't be reached at all, as opposed to it
+    /// refusing one statement: nothing else will work either until it is
+    /// back.
+    pub fn database_unreachable(&self) -> bool {
+        matches!(self, Self::Database(error) if database_unreachable(error))
+    }
+
     pub fn log_category(&self) -> &'static str {
         match self {
             Self::Database(error) => database_category(error),
@@ -267,6 +274,24 @@ fn database_category(error: &sqlx::Error) -> &'static str {
         }
         sqlx::Error::Protocol(_) => "database_protocol",
         _ => "database",
+    }
+}
+
+/// Whether the failure is the database being out of reach, not the
+/// statement: no connection to be had, a connection that broke, or
+/// PostgreSQL saying it is shutting down, starting up or full (SQLSTATE
+/// class 08, 57P01 to 57P03, 53300).
+fn database_unreachable(error: &sqlx::Error) -> bool {
+    match error {
+        sqlx::Error::PoolTimedOut
+        | sqlx::Error::PoolClosed
+        | sqlx::Error::Io(_)
+        | sqlx::Error::Tls(_)
+        | sqlx::Error::WorkerCrashed => true,
+        sqlx::Error::Database(refused) => refused.code().is_some_and(|code| {
+            code.starts_with("08") || matches!(&*code, "57P01" | "57P02" | "57P03" | "53300")
+        }),
+        _ => false,
     }
 }
 
@@ -516,12 +541,25 @@ impl IntoResponse for AppError {
                     "request database operation failed"
                 );
                 crate::metrics::server_error("database");
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    "internal_error",
-                    "The request could not be completed.",
-                    None,
-                )
+                if database_unreachable(&error) {
+                    // The database is restarting, failing over or out of
+                    // connections: nothing is wrong with the request, and
+                    // the same request works in a moment. Operations
+                    // already answer this way.
+                    (
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "temporarily_unavailable",
+                        "The server can't answer right now. Try again in a moment.",
+                        Some(2),
+                    )
+                } else {
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal_error",
+                        "The request could not be completed.",
+                        None,
+                    )
+                }
             }
             Self::Internal(invariant) => {
                 error!(invariant, "request invariant failed");
@@ -638,6 +676,39 @@ mod tests {
 
         assert!(!body.contains("synthetic credential"));
         assert!(body.contains("\"code\":\"internal_error\""));
+    }
+
+    #[tokio::test]
+    async fn a_database_out_of_reach_asks_the_caller_to_try_again() {
+        for error in [
+            sqlx::Error::PoolTimedOut,
+            sqlx::Error::Io(std::io::Error::from(std::io::ErrorKind::ConnectionReset)),
+        ] {
+            let response = AppError::Database(error).into_response();
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::SERVICE_UNAVAILABLE
+            );
+            assert_eq!(
+                response
+                    .headers()
+                    .get(axum::http::header::RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok()),
+                Some("2")
+            );
+            let body = to_bytes(response.into_body(), 16_384).await.expect("body");
+            let body = String::from_utf8(body.to_vec()).expect("UTF-8");
+            assert!(
+                body.contains("\"code\":\"temporarily_unavailable\""),
+                "{body}"
+            );
+        }
+        // A statement that failed is still the server's own fault.
+        let response = AppError::Database(sqlx::Error::RowNotFound).into_response();
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
     }
 
     #[test]

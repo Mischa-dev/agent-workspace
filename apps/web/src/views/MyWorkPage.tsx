@@ -197,11 +197,14 @@ function TaskSection({
   const more = section.total - section.items.length
   // The projects the shown rows come from; the rest are most likely there too.
   const projects = [...new Map(section.items.map((task) => [task.projectId, task.projectName])).entries()]
+  // Rows keep their order (including keyboard navigation). When the entire
+  // section comes from one project, name it once above the list.
+  const commonProject = projects.length === 1 && !more ? projects[0][1] : null
   const moreHref = (projectId: string) => `${workItemsHref(projectId)}?${new URLSearchParams(moreFilter(actorId)).toString()}`
   return (
-    <Section description={description} id={id} title={section.total ? `${title} · ${section.total}` : title}>
+    <Section description={commonProject ?? description} id={id} title={section.total ? `${title} · ${section.total}` : title}>
       <ListPiece
-        aside={(task) => <TaskAside showClaim={showClaim} task={task} />}
+        aside={(task) => <TaskAside showClaim={showClaim} showProject={!commonProject} task={task} />}
         density="compact"
         empty={<p className="aw-mywork__none">{empty}</p>}
         isOpen={(task) => task.id === openTaskId}
@@ -258,7 +261,7 @@ function TaskTitle({ onOpen, open, task }: { onOpen: OpenTask; open: boolean; ta
   )
 }
 
-function TaskAside({ showClaim, task }: { showClaim: boolean; task: MyWorkTask }) {
+function TaskAside({ showClaim, showProject, task }: { showClaim: boolean; showProject: boolean; task: MyWorkTask }) {
   const experience = useProjectExperience(task.projectId)
   const claimer = actorKind(task.claimedByKind ?? 'human') === 'person'
   return (
@@ -269,7 +272,7 @@ function TaskAside({ showClaim, task }: { showClaim: boolean; task: MyWorkTask }
           {task.claimedByName}
         </StatusChip>
       ) : null}
-      <span className="aw-mywork__project">{task.projectName}</span>
+      {showProject ? <span className="aw-mywork__project">{task.projectName}</span> : null}
       {task.dueDate && experience.shows('task.dates') ? (
         <span className={task.overdue ? 'aw-mywork__due is-overdue' : 'aw-mywork__due'}>
           {task.overdue ? 'Overdue · ' : ''}

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
 import { requestJson } from '../api/client'
@@ -26,14 +26,14 @@ import type { ConversationActor, ConversationTimelineEntry, ConversationWorkItem
 import { useFirstUnread } from '../conversations/useFirstUnread'
 import { useLiveOlderEntries } from '../conversations/useLiveOlderEntries'
 import { useMessageSender } from '../conversations/useMessageSender'
-import { useProjectExperience } from '../experience/layout'
 import { useConversationTools } from '../later/useConversationTools'
 import { useStream } from '../realtime/realtimeContext'
 import { Banner, ErrorState, Icon, IconButton, MessageSkeleton } from '../ui'
+import { inOwnControl, overlayOpen } from '../ui/focusRule'
 import { uploadFile } from '../files/api'
 import { ApprovalCard, RunBadge } from './ThreadPresentation'
 import { runAgent } from './runAgent'
-import { normalizeTimeline, useThread } from './threadTimeline'
+import { normalizeTimeline, pendingRunRequest, useThread } from './threadTimeline'
 import { useThreadRunActions } from './useThreadRunActions'
 import { useRevealInThread } from './useRevealInThread'
 import '../styles/conversation.css'
@@ -75,8 +75,8 @@ export function ThreadPanel({
   viewer: { actorId: string; displayName: string }
 }) {
   const location = useLocation()
+  const closeButton = useRef<HTMLButtonElement>(null)
   const thread = useThread(projectId, threadId, false)
-  const typingShown = useProjectExperience(projectId).shows('talk.typing')
   const refreshThreads = useRefreshThreads()
   const stream = useStream(threadId)
   const page = thread.timeline.data
@@ -160,14 +160,16 @@ export function ThreadPanel({
   const tools = useConversationTools({
     canPost,
     conversationId: threadId,
+    directThread: members !== undefined,
     kind: 'thread',
     latestMessageId: [...entries].reverse().find((entry) => entry.message)?.message?.id,
     projectId,
   })
+  const typingShown = tools.experience.shows('talk.typing')
   const runActions = useThreadRunActions({ entries, includeArchived: false, projectId, threadId, timeline })
   const activeRun = timeline?.activeRun ?? null
   const latestTerminalRun = timeline?.latestTerminalRun ?? null
-  const pendingApproval = timeline?.requests.find((request) => request.status === 'open' && Boolean(request.runId))
+  const pendingApproval = pendingRunRequest(timeline?.requests)
   const writer = runAgent(activeRun)
 
   const requestsByMessage = useMemo(() => groupReplyRequests(timeline?.replyRequests ?? []), [timeline?.replyRequests])
@@ -190,9 +192,24 @@ export function ThreadPanel({
   const conversation = timeline?.conversation ?? null
   const streaming = Object.entries(stream)
   return (
-    <aside aria-label="Thread" className="context-drawer aw-threadpanel">
+    <aside
+      aria-label="Thread"
+      className="context-drawer aw-threadpanel"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || overlayOpen()) return
+        // First leave the editor, with the draft intact. Escape in a
+        // suggestion list or a quoted reply has already been handled.
+        if (event.target instanceof HTMLTextAreaElement && event.target.closest('[data-composer]')) {
+          event.preventDefault()
+          closeButton.current?.focus({ preventScroll: true })
+        } else if (!inOwnControl(event.target)) {
+          event.preventDefault()
+          onClose()
+        }
+      }}
+    >
       <div className="aw-threadpanel__head">
-        <h2 className="aw-threadpanel__title">{conversation?.name ?? 'Thread'}</h2>
+        <h2 className="aw-threadpanel__title" title={conversation?.name ?? undefined}>{conversation?.name ?? 'Thread'}</h2>
         <RunBadge run={activeRun} />
         {conversation ? (
           <ThreadStatusButton
@@ -214,7 +231,7 @@ export function ThreadPanel({
             <Icon name="external" size={16} />
           </Link>
         ) : null}
-        <IconButton className="aw-panelclose" icon="x" label="Close thread" onClick={onClose} size="sm" />
+        <IconButton className="aw-panelclose" icon="x" label="Close thread" onClick={onClose} ref={closeButton} size="sm" />
       </div>
       {conversation?.threadOutcome ? <p className="aw-threadpanel__outcome">{conversation.threadOutcome}</p> : null}
       <ConversationTimeline
@@ -225,8 +242,10 @@ export function ThreadPanel({
         label="Thread messages"
         olderKey={older.olderCount}
         onLoadOlder={() => void older.loadOlder()}
+        referenceLayout={tools.experience}
         revision={`${timeline?.highestSequence ?? 0}:${sender.pending.length}:${streaming.map(([, text]) => text).join('').length}:${pendingApproval?.id ?? ''}`}
         stickKey={sender.sent}
+        taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
       >
         {thread.timeline.isPending ? <MessageSkeleton label="Loading thread" rows={2} /> : null}
@@ -280,9 +299,9 @@ export function ThreadPanel({
           <div className="aw-timeline__card">
             <ApprovalCard
               approval={pendingApproval}
-              canRespond={pendingApproval.mayAnswer}
-              onAnswered={runActions.answered}
+              onRefresh={runActions.refreshRequests}
               run={[activeRun, latestTerminalRun].find((run) => run?.id === pendingApproval.runId) ?? activeRun}
+              titleAs="h3"
             />
           </div>
         ) : null}

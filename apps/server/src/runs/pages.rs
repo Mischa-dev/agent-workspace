@@ -165,7 +165,11 @@ const LINE_SELECT: &str = r#"
         LIMIT 1
     ) task_link ON true
     LEFT JOIN task_rows task
-      ON task.id = COALESCE(run.work_item_id, task_link.work_item_id) AND task.archived_at IS NULL
+      -- CASE, not COALESCE: under row rules a comparison with COALESCE can't
+      -- use the index, and the join read every task.
+      ON task.id = CASE WHEN run.work_item_id IS NULL THEN task_link.work_item_id
+                        ELSE run.work_item_id END
+     AND task.archived_at IS NULL
     LEFT JOIN LATERAL (
         SELECT sum(row.input_tokens) AS input_tokens,
                sum(row.output_tokens) AS output_tokens,

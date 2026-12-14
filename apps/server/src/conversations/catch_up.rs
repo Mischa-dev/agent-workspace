@@ -286,8 +286,10 @@ impl Operation for MessageList {
                                OR (COALESCE(parent.subject_kind, conversation.subject_kind) = 'record'
                                    AND EXISTS (
                                        SELECT 1 FROM task_rows item
-                                       WHERE item.id = COALESCE(parent.subject_id,
-                                                                conversation.subject_id))))
+                                       -- CASE, not COALESCE: see read_state::UNREAD_SQL.
+                                       WHERE item.id = CASE WHEN parent.subject_id IS NULL
+                                                            THEN conversation.subject_id
+                                                            ELSE parent.subject_id END)))
                               IS NOT TRUE)
                   AND message.written_in < $11
                   AND ($12::bigint IS NULL

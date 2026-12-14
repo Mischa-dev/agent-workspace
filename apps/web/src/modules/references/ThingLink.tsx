@@ -7,10 +7,15 @@ import type { ThingAddress } from './thingLinks'
 // downloads it; until it does, the link is the one that was written.
 const ThingChip = lazy(() => import('./ThingChip'))
 
-export function ThingLink({ address, bare, children }: { address: ThingAddress; bare: boolean; children: ReactNode }) {
+export type ThingLinkProps = { address: ThingAddress; bare: boolean; children: ReactNode; previewed?: boolean }
+
+export function ThingLink({ address, bare, children, previewed }: ThingLinkProps) {
+  // Keep the author's sentence intact. The live preview below it owns the
+  // title, current status and assignee. Bare addresses still need a name.
+  if (previewed && !bare) return <Link to={address.path}>{children}</Link>
   return (
     <Suspense fallback={<Link to={address.path}>{children}</Link>}>
-      <ThingChip address={address} bare={bare}>
+      <ThingChip address={address} bare={bare} previewed={previewed}>
         {children}
       </ThingChip>
     </Suspense>

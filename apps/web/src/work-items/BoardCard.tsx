@@ -2,11 +2,9 @@ import { memo, type KeyboardEvent, type MouseEvent, type PointerEvent } from 're
 
 import { FieldValueView } from '../fields/FieldValueView'
 import { isEmpty, type FieldDefinition } from '../fields/fieldModel'
-import { Icon } from '../ui'
 import type { CardFields } from './cardFields'
-import { AssigneeMark, DueDate, TaskBadges } from './ListCells'
+import { AssigneeMark, DueDate, PickerCell, TaskBadges, TaskCheck, TaskLink } from './ListCells'
 import type { PickerField } from './FieldPicker'
-import { workItemHref } from './links'
 import type { WorkItemCard } from './types'
 import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 
@@ -49,10 +47,12 @@ export const BoardCard = memo(function BoardCard({
   selected: boolean
   showStatus: boolean
 }) {
-  const editable = draggable && card.capabilities.edit && !card.archivedAt
+  const editable = draggable
+  const pick = (field: PickerField, anchor: HTMLElement) => onPick(card, field, anchor)
   return (
     <li
-      aria-describedby="board-drag-help"
+      aria-current={open || undefined}
+      aria-describedby={draggable ? 'board-drag-help' : undefined}
       aria-label={`${card.key} ${card.title}${selected ? ', selected' : ''}`}
       className={['aw-tcard', held ? 'is-held' : '', open ? 'is-open' : '', selected ? 'is-selected' : '', draggable ? 'is-draggable' : ''].filter(Boolean).join(' ')}
       data-drag-id={dragId}
@@ -72,72 +72,39 @@ export const BoardCard = memo(function BoardCard({
       }}
       onFocus={(event) => event.target === event.currentTarget && onFocus(dragId)}
       onKeyDown={(event) => event.target === event.currentTarget && onKeyDown(event, card, dragId)}
-      onPointerDown={(event) => onPointerDown(event, dragId)}
+      onPointerDown={draggable ? (event) => onPointerDown(event, dragId) : undefined}
       tabIndex={focused ? 0 : -1}
     >
-      {onSelect ? (
-        // The box sits on the card's corner, so it takes no room from the card.
-        <label className="aw-tcard__check">
-          <input
-            aria-label={`Select ${card.key}`}
-            checked={selected}
-            className="aw-check__input"
-            onChange={() => undefined}
-            onClick={(event) => onSelect(card, event.shiftKey)}
-            tabIndex={-1}
-            type="checkbox"
-          />
-          <span aria-hidden="true" className="aw-check__box">
-            <Icon name="check" size={12} />
-          </span>
-        </label>
+      {showStatus || fields.keys || (fields.dates && card.dueDate) || onSelect ? (
+        <div className="aw-tcard__top">
+          {!showStatus ? null : editable ? (
+            <PickerCell field="status" label={`Status of ${card.key}: ${card.status.name}, change`} onPick={pick}>
+              <StatusIcon category={card.status.semanticCategory} label={card.status.name} />
+            </PickerCell>
+          ) : (
+            <StatusIcon category={card.status.semanticCategory} label={card.status.name} />
+          )}
+          {fields.keys ? <span className="aw-tcard__key">{card.key}</span> : null}
+          {fields.dates && card.dueDate ? <DueDate card={card} /> : null}
+          {onSelect ? <TaskCheck card={card} onClick={(event) => onSelect(card, event.shiftKey)} selected={selected} /> : null}
+        </div>
       ) : null}
-      <div className="aw-tcard__top">
-        {showStatus ? <StatusIcon category={card.status.semanticCategory} label={card.status.name} /> : null}
-        {fields.keys ? <span className="aw-tcard__key">{card.key}</span> : null}
-        {fields.dates ? (
-          <span className="aw-tcard__due">
-            <DueDate card={card} />
-          </span>
-        ) : null}
-      </div>
-      {/* Not natively draggable: the browser's own link drag would cancel the pointer drag. */}
-      <a
-        className="aw-tcard__title"
-        draggable={false}
-        href={workItemHref(card.projectId, card.id)}
-        onClick={(event) => event.preventDefault()}
-        tabIndex={-1}
-      >
-        {card.title}
-      </a>
+      <TaskLink card={card} fields={fields} layout="board" onClick={(event) => event.preventDefault()} />
       <CardCustomFields card={card} fields={fields.custom} />
       <div className="aw-tcard__meta">
         {!fields.priority ? null : editable ? (
-          <button
-            aria-label={`Priority of ${card.key}, change`}
-            className="aw-tasks__cellbtn"
-            onClick={(event) => onPick(card, 'priority', event.currentTarget)}
-            tabIndex={-1}
-            type="button"
-          >
+          <PickerCell field="priority" label={`Priority of ${card.key}, change`} onPick={pick}>
             <PriorityIcon priority={card.priority} />
-          </button>
+          </PickerCell>
         ) : (
           <PriorityIcon priority={card.priority} />
         )}
         <TaskBadges card={card} compact fields={fields} />
         <span className="aw-tcard__assignee">
           {editable ? (
-            <button
-              aria-label={card.assignee ? `Assigned to ${card.assignee.displayName}, change` : `Assign ${card.key}`}
-              className="aw-tasks__cellbtn"
-              onClick={(event) => onPick(card, 'assignee', event.currentTarget)}
-              tabIndex={-1}
-              type="button"
-            >
+            <PickerCell field="assignee" label={card.assignee ? `Assigned to ${card.assignee.displayName}, change` : `Assign ${card.key}`} onPick={pick}>
               <AssigneeMark card={card} size={20} />
-            </button>
+            </PickerCell>
           ) : (
             <AssigneeMark card={card} size={20} />
           )}

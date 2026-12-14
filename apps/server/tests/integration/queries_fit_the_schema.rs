@@ -32,9 +32,10 @@
 //! for the migrated schema (it reads a temporary table it made, or runs
 //! before the migrations do) says so with `-- outside the schema: <why>`.
 //!
-//! What it can't see: SQL built with `format!` or kept in a constant, rows
-//! decoded by hand with `row.get`, and the unit tests at the foot of a
-//! file.
+//! A query kept in a string constant, or put together by `format!` from
+//! nothing but string constants, is read the same way. What it can't see:
+//! SQL built from anything else at run time, rows decoded by hand with
+//! `row.get`, and the unit tests at the foot of a file.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
@@ -95,9 +96,10 @@ async fn queries_fit_the_schema() {
         })
         .collect();
     let rows = RowTypes::read(&sources);
+    let constants = Constants::read(&sources);
     let sites: Vec<Site> = sources
         .iter()
-        .flat_map(|(file, source)| sites(file, source))
+        .flat_map(|(file, source)| sites(file, source, &constants))
         .collect();
     assert!(
         sites.len() > 1000,
@@ -391,7 +393,7 @@ fn rust_files(folder: &Path, found: &mut Vec<PathBuf>) {
 }
 
 /// The queries of one file whose SQL is a string literal.
-fn sites(file: &str, source: &str) -> Vec<Site> {
+fn sites(file: &str, source: &str, constants: &Constants) -> Vec<Site> {
     let mut found = Vec::new();
     for (opening, typed) in [
         ("query_as::<_, ", true),
@@ -424,7 +426,7 @@ fn sites(file: &str, source: &str) -> Vec<Site> {
             } else {
                 (Shape::Untyped, start)
             };
-            if let Some(sql) = string_literal(&source[argument..]) {
+            if let Some(sql) = query_text(&source[argument..], file, constants) {
                 found.push(Site {
                     file: file.to_owned(),
                     line,
@@ -475,6 +477,102 @@ fn split_types(types: &str) -> Vec<String> {
         found.push(current.trim().to_owned());
     }
     found
+}
+
+/// The SQL a query call is given, when the source spells it out: a string
+/// literal, a string constant, or a `format!` that only puts string
+/// constants into a literal (`format!("{RULE_SELECT} WHERE rule.id = $1")`).
+/// None for anything built at run time.
+fn query_text(argument: &str, file: &str, constants: &Constants) -> Option<String> {
+    let argument = argument.trim_start();
+    if let Some(literal) = string_literal(argument) {
+        return Some(literal);
+    }
+    let argument = argument.strip_prefix('&').unwrap_or(argument).trim_start();
+    if let Some(formatted) = argument.strip_prefix("format!(") {
+        let template = string_literal(formatted)?;
+        return filled(&template, file, constants);
+    }
+    let name: String = argument
+        .chars()
+        .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == '_')
+        .collect();
+    let after = argument[name.len()..].trim_start();
+    if name.is_empty() || !(after.starts_with(')') || after.starts_with(',')) {
+        return None;
+    }
+    constants.value(file, &name).map(str::to_owned)
+}
+
+/// A `format!` template with each `{NAME}` replaced by that constant's
+/// text. None when a hole is anything but a string constant this can find.
+fn filled(template: &str, file: &str, constants: &Constants) -> Option<String> {
+    let mut sql = String::new();
+    let mut rest = template;
+    while let Some(at) = rest.find(['{', '}']) {
+        sql.push_str(&rest[..at]);
+        let brace = &rest[at..];
+        if brace.starts_with("{{") || brace.starts_with("}}") {
+            sql.push_str(&brace[..1]);
+            rest = &brace[2..];
+            continue;
+        }
+        let end = brace.find('}')?;
+        sql.push_str(constants.value(file, &brace[1..end])?);
+        rest = &brace[end + 1..];
+    }
+    sql.push_str(rest);
+    Some(sql)
+}
+
+/// The string constants of the source (`const NAME: &str = "..."`), by
+/// file, and by name alone where only one file has that name.
+struct Constants {
+    by_file: HashMap<String, HashMap<String, String>>,
+    unique: HashMap<String, Option<String>>,
+}
+
+impl Constants {
+    fn read(sources: &[(String, String)]) -> Self {
+        let mut by_file: HashMap<String, HashMap<String, String>> = HashMap::new();
+        let mut unique: HashMap<String, Option<String>> = HashMap::new();
+        for (file, source) in sources {
+            let mut from = 0;
+            while let Some(at) = source[from..].find("const ") {
+                let start = from + at + "const ".len();
+                from = start;
+                let Some((name, rest)) = source[start..].split_once(':') else {
+                    continue;
+                };
+                let rest = rest.trim_start();
+                let Some(rest) = rest
+                    .strip_prefix("&str")
+                    .or_else(|| rest.strip_prefix("&'static str"))
+                else {
+                    continue;
+                };
+                let Some(value) = rest.trim_start().strip_prefix('=').and_then(string_literal)
+                else {
+                    continue;
+                };
+                let name = name.trim().to_owned();
+                unique
+                    .entry(name.clone())
+                    .and_modify(|seen| *seen = None)
+                    .or_insert_with(|| Some(value.clone()));
+                by_file.entry(file.clone()).or_default().insert(name, value);
+            }
+        }
+        Self { by_file, unique }
+    }
+
+    fn value(&self, file: &str, name: &str) -> Option<&str> {
+        self.by_file
+            .get(file)
+            .and_then(|constants| constants.get(name))
+            .or_else(|| self.unique.get(name).and_then(Option::as_ref))
+            .map(String::as_str)
+    }
 }
 
 /// The string literal `text` starts with (raw or not), as the string it

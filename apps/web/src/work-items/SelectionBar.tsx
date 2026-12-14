@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
+import { can } from '../auth/can'
 import { useProjectExperience } from '../experience/layout'
 import { useFields } from '../fields/api'
 import type { FieldDefinition, FieldValue } from '../fields/fieldModel'
 import { LazyLaunchDialog as LaunchDialog } from '../launch/LazyLaunchDialog'
 import { launchSummary, launchesHref } from '../launch/launchModel'
+import { useProject } from '../projects/hooks'
 import { countLabel } from '../ui'
 import { ComboboxList, Popover } from '../ui/pickers'
 import { BulkBar } from './BulkBar'
@@ -15,6 +17,7 @@ import { FieldEditor } from '../fields/FieldEditor'
 import type { Notice } from './notice'
 import { bulkUpdateWorkItems } from './planningApi'
 import { useInvalidateWorkItems } from './planningHooks'
+import { editableCard } from './selectionModel'
 import { editErrorMessage } from './taskEdits'
 import type { BulkChanges, WorkItemCard } from './types'
 
@@ -41,7 +44,11 @@ export function SelectionBar({
   const invalidate = useInvalidateWorkItems()
   const fields = useCardFields(projectId)
   const experience = useProjectExperience(projectId)
-  const launch = experience.shows('task.runs')
+  const project = useProject(projectId)
+  const launch = experience.shows('task.runs') && can(project.data, 'runs.launch')
+  const editable = selected.every(editableCard)
+  const archived = selected.length > 0 && selected.every((card) => Boolean(card.archivedAt))
+  const canArchive = selected.every((card) => card.capabilities.archive && Boolean(card.archivedAt) === archived)
   const projectFields = useFields({ projectId })
   const customFields = experience.shows('task.custom_fields') ? (projectFields.data?.fields ?? []).filter((field) => !field.archived) : []
   const navigate = useNavigate()
@@ -126,15 +133,17 @@ export function SelectionBar({
   return (
     <>
       <BulkBar
-        archived={selected.length > 0 && selected.every((card) => Boolean(card.archivedAt))}
+        archived={archived}
         busy={saving || busy}
+        canArchive={canArchive}
+        canEdit={editable}
         count={selected.length}
         fields={fields}
         onArchive={() => void archive()}
         onClear={onClear}
         onDueDate={(value) => void setDueDate(value)}
         onField={customFields.length ? setChoosing : undefined}
-        onLaunch={launch ? () => setLaunching(selected.filter((card) => !card.archivedAt)) : undefined}
+        onLaunch={launch && selected.every((card) => !card.archivedAt) ? () => setLaunching([...selected]) : undefined}
         onPick={onPick}
         onRestore={() => void restore()}
       />

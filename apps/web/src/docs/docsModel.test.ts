@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { DocEntry } from '../api/generated/operations'
-import { docRows, folderChoices } from './docsModel'
+import { docRows, folderChoices, indexedDocs } from './docsModel'
 
 const entry = (id: string, kind: DocEntry['kind'], parentId?: string): DocEntry => ({
   id,
@@ -39,5 +39,23 @@ describe('the Docs tree', () => {
     expect(folderChoices(entries).map((choice) => choice.label)).toEqual(['Design', 'Design / Sketches'])
     expect(folderChoices(entries, 'Design')).toEqual([])
     expect(folderChoices(entries, 'Sketches').map((choice) => choice.id)).toEqual(['Design'])
+  })
+})
+
+describe('finding documents', () => {
+  const label = (kind: DocEntry['kind']) => kind === 'page' ? 'Draft' : kind
+
+  it('matches title, path and the layout’s own names through closed folders', () => {
+    expect(indexedDocs(entries, '  DESIGN board ', false, label)).toMatchObject([
+      { entry: { id: 'Board' }, depth: 0, path: 'Design / Sketches', parents: ['Design', 'Sketches'] },
+    ])
+    expect(indexedDocs(entries, 'draft', false, label).map((row) => row.path)).toEqual(['', ''])
+    expect(indexedDocs(entries, 'gone', false, label)).toEqual([])
+  })
+
+  it('sorts recent documents across folders without opening the tree or changing the input', () => {
+    const updated = [...entries, { ...entry('Report', 'page', 'Design'), updatedAt: '2026-12-02T00:00:00Z' }]
+    expect(indexedDocs(updated, '', true, label).map((row) => row.entry.id)).toEqual(['Report', 'Board', 'Budget', 'Notes', 'Orphan'])
+    expect(docRows(updated, new Set()).map((row) => row.entry.id)).toEqual(['Design', 'Notes', 'Orphan'])
   })
 })

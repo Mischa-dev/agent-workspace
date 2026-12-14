@@ -187,6 +187,12 @@ pub trait Operation: Send + Sync + 'static {
     /// dispatcher reserves its request id, and keeps the answer, in short
     /// transactions of their own around it rather than one held across it.
     const OWN_TRANSACTION: bool = false;
+    /// It removes the thing its input names as its target, for good: a
+    /// retry can't find the thing, so the dispatcher gives it the first
+    /// call's kept answer instead of "not found" (`answered_before`). Only
+    /// where a finished call means the thing is gone: not an archive or a
+    /// move to the trash, which leave something to find or to restore.
+    const REMOVES_TARGET: bool = false;
     /// The kind of thing the workspace's guards see it change, when its
     /// target is wider than what it writes (a bulk record write aimed at
     /// its space is still a change to records).

@@ -71,7 +71,7 @@ export function CommandCenter() {
       if (project) go(projectPath(project.id, rest))
       else openCommandMenu()
     }
-    const handlers: Record<ShellAction, () => void> = {
+    const handlers: Record<Exclude<ShellAction, 'mark-read'>, () => void> = {
       'command-menu': () => openCommandMenu(),
       'shortcut-sheet': openShortcutSheet,
       'create-task': () => {
@@ -82,7 +82,6 @@ export function CommandCenter() {
       },
       search: () => go(hrefRef.current('/search')),
       'mark-all-read': openMarkAllRead,
-      'mark-read': () => window.dispatchEvent(new Event(MARK_READ_EVENT)),
       'all-unreads': () => go(hrefRef.current('/inbox?view=unread')),
       'all-threads': () => go(hrefRef.current('/threads')),
       'previous-conversation': () => moveInSidebar(-1, false),
@@ -98,14 +97,14 @@ export function CommandCenter() {
     }
     // W1.13: a module's G keys open its registered pages.
     const registered = new Map(moduleShortcuts().map((shortcut) => [shortcut.action as string, shortcut]))
-    const run = (action: ShortcutAction) => {
+    const run = (action: Exclude<ShortcutAction, 'mark-read'>) => {
       const shortcut = registered.get(action)
       if (shortcut) {
         if (shortcut.inProject) inProject(shortcut.path)
         else go(hrefRef.current(shortcut.path))
         return
       }
-      if (action in handlers) handlers[action as ShellAction]()
+      if (action in handlers) handlers[action as keyof typeof handlers]()
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return
@@ -113,6 +112,12 @@ export function CommandCenter() {
       if (!action) return
       const { project, home } = experienceRef.current
       if (!shortcutOn(action, project, home)) return
+      // Leave Escape for the page (e.g. cancel a board move) unless an open
+      // conversation has something to mark read.
+      if (action === 'mark-read') {
+        if (!window.dispatchEvent(new Event(MARK_READ_EVENT, { cancelable: true }))) event.preventDefault()
+        return
+      }
       event.preventDefault()
       // One sheet: it lists the task list and board keys too, so a page's own
       // "?" listener (on window, after this one) doesn't open a second.

@@ -7,6 +7,7 @@
 //! effects inside the caller's transaction.
 
 pub mod claims;
+pub mod wakes;
 
 use std::collections::HashMap;
 
@@ -640,16 +641,7 @@ pub async fn create_work_item_with_id(
         }
     };
     let board_rank = match command.board_placement {
-        None => {
-            sqlx::query_scalar::<_, i64>(
-                "SELECT COALESCE(max(board_rank), 0) + $3 FROM task_rows WHERE project_id = $1 AND status_id = $2",
-            )
-            .bind(actor.project_id)
-            .bind(status_id)
-            .bind(BOARD_RANK_STEP)
-            .fetch_one(&mut **transaction)
-            .await?
-        }
+        None => bottom_of_column(transaction, actor.project_id, status_id).await?,
         Some(placement) => {
             match place_in_column(
                 transaction,
@@ -998,17 +990,7 @@ pub async fn update_locked_work_item(
         // A task whose status changes goes to the bottom of its new column,
         // where new tasks go, rather than wherever its old rank lands.
         None if status_id != current.status_id => {
-            place_in_column(
-                transaction,
-                actor.project_id,
-                status_id,
-                current.id,
-                Some((current.status_id, current.board_rank)),
-                BoardPlacement::Bottom,
-            )
-            .await?
-            .map_err(|_| AppError::Internal("place a task at the bottom of its column"))?
-            .board_rank
+            bottom_of_column(transaction, actor.project_id, status_id).await?
         }
         None => current.board_rank,
     };
@@ -1116,6 +1098,31 @@ pub async fn update_locked_work_item(
     {
         add_watcher(transaction, actor.project_id, current.id, delegate).await?;
         emit_delegated(transaction, actor, current.id, delegate).await?;
+    }
+    // What whoever was woken for this task left on it: a blocker, or a
+    // result (put up for review or checking, or finished).
+    if blocked_reason != current.blocked_reason && blocked_reason.is_some() {
+        wakes::outcome(
+            transaction,
+            current.id,
+            actor.actor_id,
+            None,
+            wakes::Outcome::Blocker,
+        )
+        .await?;
+    } else if status_id != current.status_id
+        && wakes::status_category(transaction, status_id)
+            .await?
+            .is_some_and(|category| wakes::is_result(&category))
+    {
+        wakes::outcome(
+            transaction,
+            current.id,
+            actor.actor_id,
+            None,
+            wakes::Outcome::Result,
+        )
+        .await?;
     }
     // The title and field values are the record's (crate::task_records);
     // the rest is the task's own.
@@ -1643,6 +1650,35 @@ pub async fn ranks_for_placement(
     rebalance_column(transaction, project_id, rows).await?;
     allocate_board_ranks(rows, index, count)?
         .ok_or(AppError::Internal("allocate Work Item board rank"))
+}
+
+/// The rank that puts a task below everything in the `status_id` column:
+/// where a new task goes, and one whose status changes. It reads the last
+/// rank from the column's index and locks nothing. The callers hold the
+/// project lock, which is what orders a column's writers; `place_in_column`
+/// reads and locks the whole column, which for a task finished in a project
+/// with 47,000 finished tasks was 47,000 rows locked to learn one number.
+/// An archived task's rank counts too, which only leaves a gap.
+pub async fn bottom_of_column(
+    transaction: &mut Transaction<'_, Postgres>,
+    project_id: Uuid,
+    status_id: Uuid,
+) -> Result<i64, AppError> {
+    let last = sqlx::query_scalar::<_, i64>(
+        r#"
+        SELECT board_rank FROM task_rows
+        WHERE project_id = $1 AND status_id = $2
+        ORDER BY board_rank DESC, id DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(project_id)
+    .bind(status_id)
+    .fetch_optional(&mut **transaction)
+    .await?
+    .unwrap_or(0);
+    last.checked_add(BOARD_RANK_STEP)
+        .ok_or(AppError::Internal("board rank past the end of its range"))
 }
 
 /// Ranks `work_item_id` in the `status_id` column without writing the task's
@@ -2882,7 +2918,7 @@ async fn emit_assigned(
     work_item_id: Uuid,
     assignee: Uuid,
 ) -> Result<(), AppError> {
-    crate::events::emit(
+    let event = crate::events::emit(
         transaction,
         crate::events::NewEvent::thing(
             &crate::events::catalog::TASK_ASSIGNED,
@@ -2895,7 +2931,17 @@ async fn emit_assigned(
         .payload(serde_json::json!({ "taskId": work_item_id, "assigneeId": assignee })),
     )
     .await?;
-    Ok(())
+    // What becomes of telling them is kept on the task (`wakes`).
+    wakes::open(
+        transaction,
+        actor.project_id,
+        work_item_id,
+        event,
+        wakes::WakeKind::Assigned,
+        assignee,
+        actor.actor_id,
+    )
+    .await
 }
 
 /// Records that `actor` triaged a task (T1.23): when and by whom, and the
@@ -3061,7 +3107,7 @@ async fn emit_delegated(
     work_item_id: Uuid,
     delegate: Uuid,
 ) -> Result<(), AppError> {
-    crate::events::emit(
+    let event = crate::events::emit(
         transaction,
         crate::events::NewEvent::thing(
             &crate::events::catalog::TASK_DELEGATED,
@@ -3074,7 +3120,16 @@ async fn emit_delegated(
         .payload(serde_json::json!({ "taskId": work_item_id, "delegateId": delegate })),
     )
     .await?;
-    Ok(())
+    wakes::open(
+        transaction,
+        actor.project_id,
+        work_item_id,
+        event,
+        wakes::WakeKind::Delegated,
+        delegate,
+        actor.actor_id,
+    )
+    .await
 }
 
 pub fn conflict_kind(current: &LockedWorkItem, expected_version: i64) -> Option<ConflictKind> {

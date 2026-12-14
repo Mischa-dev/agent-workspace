@@ -180,6 +180,22 @@
       "default": true
     },
     {
+      "id": "task.quick_comment",
+      "group": "task",
+      "label": "Comment shortcut",
+      "description": "Jump to the comment box from the top of a task.",
+      "within": ["area.tasks"],
+      "default": true
+    },
+    {
+      "id": "task.board_columns",
+      "group": "task",
+      "label": "Board column picker",
+      "description": "Jump to another column on a narrow task board.",
+      "within": ["area.board"],
+      "default": true
+    },
+    {
       "id": "task.priority",
       "group": "task",
       "label": "Priority",
@@ -257,6 +273,13 @@
       "default": true
     },
     {
+      "id": "task.wakes",
+      "group": "task",
+      "label": "Wake-ups",
+      "description": "Who a task woke, whether it reached them, and what they left on it.",
+      "default": true
+    },
+    {
       "id": "task.runs",
       "group": "task",
       "label": "Runs",
@@ -289,6 +312,14 @@
       "group": "talk",
       "label": "Agent mentions",
       "description": "Agents among the suggestions when you type @.",
+      "default": true
+    },
+    {
+      "id": "talk.task_preview",
+      "group": "talk",
+      "label": "Linked task details",
+      "description": "Jump to a linked task, open its details over the conversation and return to the same message.",
+      "within": ["area.tasks"],
       "default": true
     },
     {
@@ -559,6 +590,13 @@
       "default": true
     },
     {
+      "id": "workspace.agent_directory",
+      "group": "workspace",
+      "label": "Agent directory",
+      "description": "Agents you can message, with their recent activity and shared tasks.",
+      "default": true
+    },
+    {
       "id": "workspace.inbox_triage",
       "group": "workspace",
       "label": "Needs you and FYI",
@@ -597,7 +635,7 @@
       "id": "workspace.start_calls",
       "group": "workspace",
       "label": "Start calls",
-      "description": "An address that starts an agent when someone names it, on its card in settings.",
+      "description": "Manage an agent’s start calls, chat wake rules, activity and assigned tasks on its card in settings.",
       "default": true
     },
     {
@@ -637,8 +675,10 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
+        "task.board_columns",
         "area.milestones",
         "area.docs",
         "area.pages",
@@ -652,6 +692,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.task_preview",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",
@@ -697,8 +738,10 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
+        "task.board_columns",
         "area.docs",
         "area.pages",
         "area.collections",
@@ -709,6 +752,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.task_preview",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",
@@ -773,8 +817,10 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
+        "task.board_columns",
         "area.files",
         "task.priority",
         "task.delegate",
@@ -782,6 +828,7 @@
         "task.custom_fields",
         "task.dates",
         "talk.agent_mentions",
+        "talk.task_preview",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",
@@ -806,6 +853,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.docs",
         "area.pages",
@@ -819,6 +867,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.task_preview",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",
@@ -863,6 +912,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.docs",
         "area.pages",
@@ -881,6 +931,7 @@
         "talk.slash_commands",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.task_preview",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",
@@ -926,8 +977,10 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
+        "task.board_columns",
         "area.milestones",
         "area.docs",
         "area.pages",
@@ -938,6 +991,7 @@
         "task.milestone",
         "task.dates",
         "talk.scheduling",
+        "talk.task_preview",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",
@@ -982,8 +1036,10 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
+        "task.board_columns",
         "area.timeline",
         "area.milestones",
         "area.docs",
@@ -1001,6 +1057,7 @@
         "task.dependencies",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.task_preview",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",
@@ -1044,8 +1101,10 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
+        "task.board_columns",
         "area.timeline",
         "area.docs",
         "area.pages",
@@ -1056,6 +1115,7 @@
         "task.dates",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.task_preview",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",
@@ -1100,8 +1160,10 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
+        "task.board_columns",
         "area.docs",
         "area.pages",
         "area.collections",
@@ -1119,6 +1181,7 @@
         "talk.slash_commands",
         "talk.scheduling",
         "talk.agent_mentions",
+        "talk.task_preview",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",
@@ -1170,8 +1233,10 @@
       "tone": "Planning work: scope, order and dates. Plan the tasks, don't start doing them.",
       "only": [
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.board",
+        "task.board_columns",
         "area.timeline",
         "area.milestones",
         "area.planning",
@@ -1189,6 +1254,7 @@
         "task.dependencies",
         "task.criteria",
         "task.suggestions",
+        "talk.task_preview",
         "talk.threads",
         "talk.sidebar_sections",
         "talk.replies",
@@ -1222,6 +1288,7 @@
       "only": [
         "area.chat",
         "area.tasks",
+        "task.quick_comment",
         "area.subprojects",
         "area.timeline",
         "area.milestones",
@@ -1232,6 +1299,7 @@
         "task.delegate",
         "task.milestone",
         "task.dates",
+        "talk.task_preview",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",

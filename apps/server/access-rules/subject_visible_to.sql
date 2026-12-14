@@ -5,8 +5,10 @@
 
 CREATE OR REPLACE FUNCTION subject_visible_to(target_kind text, target_id uuid, viewer uuid)
 RETURNS boolean
-LANGUAGE sql STABLE
-AS $function$
+LANGUAGE plpgsql STABLE
+AS $function$#variable_conflict use_column
+BEGIN
+    RETURN (
     SELECT CASE target_kind
         WHEN 'whiteboard' THEN whiteboard_visible_to(target_id, viewer)
         WHEN 'task' THEN EXISTS (
@@ -39,4 +41,5 @@ AS $function$
               AND doc_open_to(record.id, viewer))
         ELSE false
     END
-$function$;
+    );
+END$function$;

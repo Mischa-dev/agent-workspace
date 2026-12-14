@@ -1,16 +1,40 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { callOp, newRequestId } from '../api/ops'
 import type { RequestRespondOutput } from '../api/generated/operations'
 import { toastError } from '../app/toastError'
-import { Banner, Button, StatusChip, TextArea } from '../ui'
-import { settledText, type RequestAnswer, type RequestCardData } from './requestModel'
+import { Avatar, Banner, Button, Decision, StatusChip, TextArea, eventLabel, type ActorKind } from '../ui'
+import { keepReplyInView } from '../ui/keepReplyInView'
+import { useTextareaHeight } from '../ui/useTextareaHeight'
+import { requestChanged, settledText, type RequestAnswer, type RequestCardData } from './requestModel'
 import './request.css'
 
 export type { RequestAnswer, RequestCardData } from './requestModel'
 
+/** Who asked, where the request is shown apart from its original message. */
+export function RequestAsker({ actor, kind }: { actor: { name: string; seed: string; kind: ActorKind }; kind: string }) {
+  return (
+    <span className="aw-request__asker">
+      <Avatar kind={actor.kind} name={actor.name} seed={actor.seed} size={24} />
+      <span>{actor.name} · {eventLabel(kind)}</span>
+    </span>
+  )
+}
+
 const isApprove = (option: { id: string; style?: string | null }) => (option.style ?? option.id) === 'approve'
 const isDeny = (option: { id: string; style?: string | null }) => (option.style ?? option.id) === 'deny'
+
+type RequestProps<Receipt extends RequestCardData> = {
+  request: RequestCardData
+  heading?: ReactNode
+  titleAs?: 'h2' | 'h3' | 'h4'
+  canAnswer: boolean
+  onAnswered?: (request: Receipt) => void | Promise<void>
+  onRefresh?: () => Promise<unknown>
+  /** `card` stands on its own (a thread, a run); `inline` sits inside something that already frames it (an inbox item). */
+  variant?: 'card' | 'inline'
+  waitingNote?: string
+}
 
 /**
  * A request for an answer (W1.24): pick one of its answers or type your own.
@@ -22,44 +46,84 @@ const isDeny = (option: { id: string; style?: string | null }) => (option.style 
  * `heading` names who asks (an agent's name and mark); `canAnswer` is false
  * for someone the request doesn't ask, who sees it waiting.
  */
-export function RequestCard({
-  request,
+export function RequestCard(props: RequestProps<RequestRespondOutput>) {
+  return (
+    <RequestView
+      {...props}
+      respond={(answer, requestId) => callOp('request_respond', { requestId: props.request.id, ...answer }, { requestId })}
+    />
+  )
+}
+
+/** The pieces gallery supplies its own answer so a sample can never make a real request. */
+export function RequestView<Receipt extends RequestCardData>({
+  request: source,
+  respond,
   heading,
-  canAnswer = true,
+  titleAs,
+  canAnswer,
   onAnswered,
+  onRefresh,
   variant = 'card',
-  waitingNote = 'This waits on whoever it asks; they answer it here or from their inbox.',
-}: {
-  request: RequestCardData
-  heading?: ReactNode
-  canAnswer?: boolean
-  onAnswered?: (request: RequestRespondOutput) => void
-  /** `card` stands on its own (a thread, a run); `inline` sits inside something that already frames it (an inbox item). */
-  variant?: 'card' | 'inline'
-  waitingNote?: string
+  waitingNote = 'Waiting for a reply from the person or agent asked.',
+}: RequestProps<Receipt> & {
+  respond: (answer: RequestAnswer, requestId: string) => Promise<Receipt>
 }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
+  const [receipt, setReceipt] = useState<Receipt | null>(null)
+  const request = source.status === 'open' && receipt?.id === source.id ? receipt : source
+  const form = useRef<HTMLFormElement>(null)
+  const confirmation = useRef<HTMLDivElement>(null)
+  const sender = useRef<HTMLElement | null>(null)
   // One request id per answer, kept across a retry of the same answer.
-  const pending = useRef<{ key: string; id: string } | null>(null)
+  const pending = useRef<{ signature: string; id: string } | null>(null)
   const open = request.status === 'open'
   const question = request.kind !== 'approval'
   const typed = text.trim()
-  const titleId = `request-${request.id}`
+  const reply = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const allowsText = open && canAnswer && (request.allowText || !request.options.length)
+  useTextareaHeight(input, allowsText ? text : null)
+  useEffect(() => keepReplyInView(input.current, reply.current), [allowsText])
+
+  useLayoutEffect(() => {
+    if (!sender.current || (busy && open)) return
+    // Disabling the button can leave focus on the document. Respect a
+    // reader who has already moved on while the request was in flight.
+    if (document.activeElement === document.body || document.activeElement === sender.current) {
+      const target = open ? sender.current : confirmation.current
+      target?.focus()
+    }
+    sender.current = null
+  }, [busy, open])
 
   const send = async (key: string, answer: RequestAnswer) => {
-    if (busy) return
-    if (pending.current?.key !== key) pending.current = { key, id: newRequestId() }
+    if (busy || !open || !canAnswer) return
+    const signature = JSON.stringify([request.id, answer.optionId, answer.text])
+    if (pending.current?.signature !== signature) pending.current = { signature, id: newRequestId() }
+    const active = document.activeElement
+    sender.current = active instanceof HTMLElement && form.current?.contains(active) ? active : null
     setBusy(key)
+    let answered: Receipt
     try {
-      const answered = await callOp('request_respond', { requestId: request.id, ...answer }, { requestId: pending.current.id })
-      pending.current = null
-      setText('')
-      onAnswered?.(answered)
+      answered = await respond(answer, pending.current.id)
     } catch (reason) {
       toastError('Your answer wasn’t sent', reason)
+      if (requestChanged(reason)) {
+        await onRefresh?.().catch((error: unknown) => toastError('This request didn’t refresh', error))
+      }
+      return
     } finally {
       setBusy(null)
+    }
+    pending.current = null
+    setText('')
+    setReceipt(answered)
+    try {
+      await onAnswered?.(answered)
+    } catch (error) {
+      toastError('Your answer was sent, but this view didn’t refresh', error)
     }
   }
 
@@ -72,16 +136,18 @@ export function RequestCard({
           event.preventDefault()
           if (typed) void send('text', { text: typed })
         }}
+        ref={form}
       >
         {request.options.length ? (
           <div aria-label={question ? 'Suggested answers' : 'Answers'} className="aw-request__options" data-part="request-options" role="group">
             {/* An offered answer is an answer: it sends straight away, with any words typed. */}
             {request.options.map((option, index) => (
               <Button
-                busy={busy === option.id}
+                busy={busy === `option:${option.id}`}
+                data-request-approve={isApprove(option) || undefined}
                 disabled={busy !== null}
                 key={option.id}
-                onClick={() => void send(option.id, typed ? { optionId: option.id, text: typed } : { optionId: option.id })}
+                onClick={() => void send(`option:${option.id}`, typed ? { optionId: option.id, text: typed } : { optionId: option.id })}
                 type="button"
                 variant={isDeny(option) ? 'danger' : isApprove(option) || index === 0 ? 'primary' : 'secondary'}
               >
@@ -90,65 +156,59 @@ export function RequestCard({
             ))}
           </div>
         ) : null}
-        {request.allowText || !request.options.length ? (
-          <>
+        {allowsText ? (
+          <div className="aw-request__reply" ref={reply}>
             <TextArea
               disabled={busy !== null}
-              hint={request.options.length ? 'Typed words go with the answer you pick, or on their own with Send.' : undefined}
-              id={`request-answer-${request.id}`}
+              hint={request.options.length ? 'Choosing an answer sends your note too.' : undefined}
               label={request.options.length ? 'Or answer in your own words' : 'Your answer'}
               maxLength={4000}
               onChange={(event) => setText(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && typed) {
+                if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && typed && !event.nativeEvent.isComposing && !event.repeat) {
                   event.preventDefault()
                   void send('text', { text: typed })
                 }
               }}
-              rows={3}
+              ref={input}
+              rows={request.options.length ? 1 : 3}
               value={text}
             />
-            <div className="aw-request__send">
-              <Button busy={busy === 'text'} disabled={busy !== null || !typed} icon="send" type="submit" variant={request.options.length ? 'secondary' : 'primary'}>
-                Send
-              </Button>
-            </div>
-          </>
+            <Button busy={busy === 'text'} disabled={busy !== null || !typed} icon="send" type="submit" variant={request.options.length ? 'secondary' : 'primary'}>
+              Send
+            </Button>
+          </div>
         ) : null}
       </form>
     ) : (
       <p className="aw-request__note">{waitingNote}</p>
     )
   ) : (
-    <Banner tone={request.status === 'answered' ? 'success' : 'info'}>{settledText(request)}</Banner>
+    <Banner ref={confirmation} tabIndex={-1} tone={request.status === 'answered' ? 'success' : 'info'}>
+      {settledText(request)}
+    </Banner>
   )
 
-  if (variant === 'inline') {
-    return (
-      <div className="aw-request aw-request--inline" data-part="request-card" data-status={request.status}>
-        <blockquote className="aw-request__question" id={titleId}>
-          {request.title}
-        </blockquote>
-        {request.detail ? <p className="aw-request__detail">{request.detail}</p> : null}
-        {body}
-      </div>
-    )
-  }
   return (
-    <section aria-labelledby={titleId} className="aw-card aw-request" data-part="request-card" data-status={request.status}>
-      <header className="aw-card__head">
-        {heading ? <div className="aw-card__titles">{heading}</div> : null}
-        {open ? (
+    <Decision
+      aria-busy={busy !== null}
+      attention={open && canAnswer}
+      className="aw-request"
+      context={heading}
+      data-part="request-card"
+      data-status={request.status}
+      status={
+        variant === 'card' && open && canAnswer ? (
           <StatusChip icon={question ? 'circle-help' : 'shield-check'} tone="warning">
             Needs you
           </StatusChip>
-        ) : null}
-      </header>
-      <p className="aw-request__question" id={titleId}>
-        {request.title}
-      </p>
-      {request.detail ? <p className="aw-request__detail">{request.detail}</p> : null}
+        ) : null
+      }
+      title={request.title}
+      titleAs={titleAs}
+    >
+      {request.detail && request.detail !== request.title ? <p className="aw-request__detail">{request.detail}</p> : null}
       {body}
-    </section>
+    </Decision>
   )
 }

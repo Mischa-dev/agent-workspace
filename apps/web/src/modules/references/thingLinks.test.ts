@@ -52,6 +52,7 @@ describe('thingAt and the manifests', () => {
     expect(thingAt(`/w/acme/dm/${id}`, origin)?.kind).toBe('conversation')
     expect(thingAt(`/w/acme/whiteboards/${id}`, origin)?.kind).toBe('whiteboard')
     expect(thingAt(`/w/acme/s/${project}/tasks/${id}`, origin)?.kind).toBe('task')
+    expect(thingAt(`/w/acme/t/task/${id}`, origin)).toMatchObject({ kind: 'task', id: id.toLowerCase() })
     expect(thingAt(`/w/acme/s/${project}/chat/${id}`, origin)?.kind).toBe('channel')
     expect(thingAt(`/w/acme/s/${project}`, origin)).toMatchObject({ kind: 'project', id: project })
   })

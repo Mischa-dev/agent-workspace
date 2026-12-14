@@ -10,6 +10,16 @@ export type Selection = { ids: ReadonlySet<string>; anchor: string | null }
 
 export const emptySelection: Selection = { ids: new Set(), anchor: null }
 
+/** Only active, editable tasks can take a field change or a board move. */
+export function editableCard(card: WorkItemCard) {
+  return card.capabilities.edit && !card.archivedAt
+}
+
+/** Someone who can only archive or restore can still select for that action. */
+export function selectableCard(card: WorkItemCard) {
+  return editableCard(card) || card.capabilities.archive
+}
+
 export function toggleOne(selection: Selection, id: string): Selection {
   const ids = new Set(selection.ids)
   if (ids.has(id)) ids.delete(id)
@@ -69,7 +79,7 @@ export function keepLoaded(selection: Selection, loaded: ReadonlySet<string>): S
  */
 export function pickerTargets(selected: readonly WorkItemCard[], card?: WorkItemCard): WorkItemCard[] {
   const targets = card && !selected.some((entry) => entry.id === card.id) ? [card] : selected.length ? selected : card ? [card] : []
-  return targets.filter((target) => target.capabilities.edit && !target.archivedAt)
+  return targets.filter(editableCard)
 }
 
 /** What a picker shows as already chosen: the task's values when there's one, and the labels every target has. */

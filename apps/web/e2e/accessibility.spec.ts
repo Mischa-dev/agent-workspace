@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
 
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
 import { seededValue, storageStatePath } from './environment'
+import { axeFindings } from './support/accessibility'
 import { writer } from './support/done'
 import { at } from './addresses'
 
@@ -17,7 +18,6 @@ import { at } from './addresses'
 test.use({ storageState: storageStatePath })
 
 const SRC = path.join(process.cwd(), 'src')
-const AXE = readFileSync(path.join(process.cwd(), 'node_modules/axe-core/axe.min.js'), 'utf8')
 
 /** Every registered route that needs no id but the seeded project's. */
 function registeredPaths(): string[] {
@@ -34,17 +34,6 @@ function registeredPaths(): string[] {
     }
   }
   return [...found].sort()
-}
-
-async function axeFindings(page: Page) {
-  await page.addScriptTag({ content: AXE })
-  return page.evaluate(async () => {
-    const axe = (window as unknown as { axe: { run: (context: Document, options: unknown) => Promise<{ violations: { id: string; impact: string | null; nodes: { target: unknown }[] }[] }> } }).axe
-    const result = await axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa'] } })
-    return result.violations
-      .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
-      .map((violation) => `${violation.id} (${violation.impact}): ${violation.nodes.map((node) => JSON.stringify(node.target)).join(', ')}`)
-  })
 }
 
 const SIZES = [

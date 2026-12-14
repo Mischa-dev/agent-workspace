@@ -13,6 +13,7 @@ import { PendingMessages } from '../conversations/Timeline'
 import type { ConversationActor } from '../conversations/types'
 import { ExternalAgentSettings } from '../external-agents/ExternalAgentSettings'
 import { useProjects } from '../projects/hooks'
+import { useMobileWidth } from '../shell/mobileNavigation'
 import { useShellPage } from '../shell/shellStore'
 import {
   ActorTag,
@@ -27,14 +28,16 @@ import {
   ListSkeleton,
   PageHeader,
   Row,
+  RowLabel,
   RowList,
   SelectField,
   TextField,
   actorKind,
   describeError,
-  formatRelative,
+  formatFullDate,
+  formatRelativeShort,
 } from '../ui'
-import { usePhoneWidth } from '../ui/useCoarsePointer'
+import AgentDirectory from './AgentDirectory'
 import { conversationTitle, createGroup, directQueryKey, openDm, useDirectOverview } from './api'
 import '../styles/pages.css'
 
@@ -178,24 +181,31 @@ export function MessagesPage() {
 
   useShellPage({ direct: true, mainClassName: 'aw-main--conversation' })
   // On a phone the list of conversations is a menu away, so the Messages tab leads with it.
-  const phone = usePhoneWidth()
+  const phone = useMobileWidth()
   const recent = phone && chosen.length === 0 ? (overview.data?.conversations ?? []) : []
   // On a phone this page is also the Messages tab: your conversations stay
   // listed even when there is no one new you can start one with.
   const recentList =
     recent.length > 0 ? (
       <div className="aw-newchat__recent">
-        <RowList label="Your conversations">
+        <RowList flat label="Your conversations">
           {recent.map((conversation) => {
             const other = conversation.members.find((member) => member.id !== session.user.actorId)
+            const unread = conversation.unread && !conversation.muted
+            const name = conversationTitle(conversation, session.user.actorId)
             return (
               <Row
-                actions={
-                  !conversation.muted && conversation.unreadMessages > 0 ? (
-                    <Badge count={conversation.unreadMessages} label={`${conversation.unreadMessages} unread`} />
-                  ) : undefined
+                aside={
+                  <span className="aw-newchat__activity">
+                    <time dateTime={conversation.lastActivityAt} title={formatFullDate(conversation.lastActivityAt)}>
+                      {formatRelativeShort(conversation.lastActivityAt)}
+                    </time>
+                    {!conversation.muted && conversation.unreadMessages > 0 ? (
+                      <Badge count={conversation.unreadMessages} label={`${conversation.unreadMessages} unread`} />
+                    ) : null}
+                  </span>
                 }
-                className="aw-row--link"
+                className={unread ? 'aw-row--link is-unread' : 'aw-row--link'}
                 key={conversation.id}
                 leading={
                   conversation.kind === 'dm' && other ? (
@@ -204,10 +214,13 @@ export function MessagesPage() {
                     <Icon name={conversation.kind === 'group' ? 'users' : 'message'} size={18} />
                   )
                 }
-                meta={formatRelative(conversation.lastActivityAt)}
                 title={
                   <Link className="aw-row__link" to={here(`/messages/${encodeURIComponent(conversation.id)}`)}>
-                    {conversationTitle(conversation, session.user.actorId)}
+                    {unread ? <span className="visually-hidden">Unread: </span> : null}
+                    <RowLabel
+                      detail={conversation.muted ? 'Muted' : conversation.kind === 'group' ? listNames(conversation.members.map((member) => member.displayName)) : other ? `@${other.handle}` : null}
+                      title={name}
+                    />
                   </Link>
                 }
               />
@@ -265,7 +278,7 @@ export function MessagesPage() {
             />
           </div>
           {showList ? (
-            <ul aria-label="People and agents" className="aw-newchat__list" id={`${listId}-list`} role="listbox">
+            <ul aria-label={agentsOn ? 'People and agents' : 'People'} className="aw-newchat__list" id={`${listId}-list`} role="listbox">
               {matches.length === 0 ? (
                 <li className="aw-newchat__none" role="presentation">
                   No one matches “{query.trim()}”.
@@ -301,7 +314,7 @@ export function MessagesPage() {
           <EmptyState
             action={
               manageAgents ? (
-                <ButtonLink icon="bot" to={here('/messages/agents')} variant="primary">
+                <ButtonLink icon="bot" to={here('/messages/agents?manage=1')} variant="primary">
                   Add an agent
                 </ButtonLink>
               ) : undefined
@@ -327,7 +340,7 @@ export function MessagesPage() {
                   </ButtonLink>
                 ) : undefined
               }
-              mark={<Avatar kind={onlyKind} name={only.displayName} seed={only.id} size={64} />}
+              mark={<Avatar kind={onlyKind} name={only.displayName} seed={only.id} size={36} />}
               title={
                 <>
                   {only.displayName}
@@ -349,7 +362,7 @@ export function MessagesPage() {
             recentList
           ) : (
             <ConversationIntro icon="compose" title="New message">
-              Choose who it’s to above: {agentsOn ? 'one person or agent' : 'one person'} for a direct message, or several for a group.
+              Choose {agentsOn ? 'one person or agent' : 'one person'} for a direct message, or several for a group.
             </ConversationIntro>
           )
         ) : null}
@@ -395,11 +408,17 @@ export function AgentsPage() {
   const overview = useDirectOverview()
   const projects = useProjects()
   const queryClient = useQueryClient()
+  const [params] = useSearchParams()
+  const directory = useHomeExperience().shows('workspace.agent_directory')
   const [place, setPlace] = useState<string | null>(null)
   // A token on screen, or a change on its way, belongs to the place it was made in.
   const [placeHeld, setPlaceHeld] = useState(false)
-  // New agents should appear in the people list as soon as you leave here.
-  useEffect(() => () => void queryClient.invalidateQueries({ queryKey: directQueryKey }), [queryClient])
+  const manage = Boolean(overview.data?.capabilities.manageAgents)
+  const settings = manage && (!directory || params.has('manage'))
+  // Switching back to the directory keeps this page mounted.
+  useEffect(() => {
+    if (settings) return () => void queryClient.invalidateQueries({ queryKey: directQueryKey })
+  }, [queryClient, settings])
   const spaceId = overview.data?.workspaceSpaceId ?? ''
   const places = [
     { id: spaceId, name: 'The workspace' },
@@ -412,8 +431,13 @@ export function AgentsPage() {
   return (
     <>
       <div className="aw-page">
-        <PageHeader icon="bot" title="Agents" />
-        {overview.data?.capabilities.manageAgents ? (
+        <PageHeader icon="bot" title={settings ? 'Manage agents' : 'Agents'}
+          actions={manage && directory && !placeHeld ? (
+            <ButtonLink icon={settings ? 'arrow-left' : 'settings'} to={here(settings ? '/messages/agents' : '/messages/agents?manage=1')}>
+              {settings ? 'Directory' : 'Manage agents'}
+            </ButtonLink>
+          ) : null} />
+        {settings ? (
           <>
             {places.length > 1 ? (
               <div className="aw-agentplace">
@@ -439,8 +463,12 @@ export function AgentsPage() {
             ) : null}
             <ExternalAgentSettings key={shown} onBusy={setPlaceHeld} projectId={shown} />
           </>
+        ) : overview.isError ? (
+          <ErrorState error={overview.error} onRetry={() => void overview.refetch()} title="Agents didn’t load" />
+        ) : overview.data && directory ? (
+          <AgentDirectory key={overview.data.organizationId} overview={overview.data} />
         ) : overview.data ? (
-          <Banner tone="info">Only the workspace owner can add and manage agents.</Banner>
+          <Banner tone="info">The agent directory is hidden in this layout.</Banner>
         ) : overview.isPending ? (
           <ListSkeleton label="Loading agents" rows={2} avatars />
         ) : null}

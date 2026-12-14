@@ -93,7 +93,7 @@ function FieldValueView({ decl, id, thing }: { decl: ThingDecl; id: string; thin
   return <span className="aw-piece__value">{text}</span>
 }
 
-function ThingTitle({ thing }: { thing: Thing }) {
+function ThingTitle({ thing, row = false }: { thing: Thing; row?: boolean }) {
   const title = thing.key ? (
     <>
       <span className="aw-piece__key">{thing.key}</span> {thing.title}
@@ -101,12 +101,13 @@ function ThingTitle({ thing }: { thing: Thing }) {
   ) : (
     thing.title
   )
+  const className = row ? 'aw-piece__title aw-row__link' : 'aw-piece__title'
   return thing.href.startsWith('/') ? (
-    <Link className="aw-piece__title" to={thing.href}>
+    <Link className={className} data-linked-kind={thing.kind} to={thing.href}>
       {title}
     </Link>
   ) : (
-    <a className="aw-piece__title" href={thing.href} rel="noreferrer" target="_blank">
+    <a className={className} href={thing.href} rel="noreferrer" target="_blank">
       {title}
     </a>
   )
@@ -122,16 +123,17 @@ function Meta({ decl, piece, thing, summaries = true }: { decl: ThingDecl; piece
   return (
     <dl className="aw-piece__meta">
       {shownFields(piece)
+        // ThingTitle already prints the key on lists, boards and cards.
+        .filter((id) => id !== 'key' || !thing.key)
         .filter((id) => summaries || !isSummary(decl, id))
+        // Join people to dates only when the date is actually shown.
+        .filter((id) => fieldText(fieldOf(decl, id), rawValue(thing, id)) !== null)
         .map((id, index, ids) => {
           const field = fieldOf(decl, id)
           // A date or a link says what it is ("Edited 5 min ago", "In #design"); other values speak for themselves.
           const named = field.type === 'date' || field.type === 'link'
           // Who, right after when, reads "Edited 5 min ago by Ana".
           const by = field.type === 'person' && index > 0 && fieldOf(decl, ids[index - 1]).type === 'date'
-          const value = rawValue(thing, id)
-          // In a row or a card, a field with nothing to show leaves nothing behind (a table cell still says "None").
-          if (fieldText(field, value) === null) return null
           return (
             <div className={by ? 'aw-piece__meta-item aw-piece__meta-item--by' : 'aw-piece__meta-item'} key={id}>
               <dt className={named ? 'aw-piece__label' : 'visually-hidden'}>{field.label}</dt>
@@ -186,6 +188,7 @@ function Empty({ decl }: { decl: ThingDecl }) {
 function ListPiece({ decl, label, piece, things }: PieceProps) {
   if (!things.length) return <Empty decl={decl} />
   const grouped = groups(piece, decl, things)
+  const metadata = piece.groupBy ? { ...piece, fields: shownFields(piece).filter((id) => id !== piece.groupBy) } : piece
   return (
     <section aria-label={label}>
       {grouped.map((group) => (
@@ -197,13 +200,14 @@ function ListPiece({ decl, label, piece, things }: PieceProps) {
             label={group.title || label}
             meta={(thing) => (
               <>
-                <Meta decl={decl} piece={piece} summaries={false} thing={thing} />
+                <Meta decl={decl} piece={metadata} summaries={false} thing={thing} />
                 <Summaries decl={decl} piece={piece} thing={thing} />
               </>
             )}
             // Each row can be linked to, as #<kind>-<id>.
             rowId={(thing) => `${thing.kind}-${thing.id}`}
-            title={(thing) => <ThingTitle thing={thing} />}
+            title={(thing) => <ThingTitle row thing={thing} />}
+            wholeRow
           />
         </div>
       ))}

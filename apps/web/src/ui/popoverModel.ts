@@ -1,24 +1,35 @@
 export type PopoverPlacement = 'bottom-start' | 'bottom-end' | 'top-start' | 'right-start'
+export type Placement = PopoverPlacement | 'top' | 'bottom' | 'right'
+type Size = { width: number; height: number }
 
 const GAP = 6
 const EDGE = 8
 
-/** Fixed coordinates beside an anchor, flipped and clamped to stay in the viewport. */
-export function popoverPosition(anchor: DOMRect, size: { width: number; height: number }, placement: PopoverPlacement, viewport: { width: number; height: number }) {
-  let top = anchor.bottom + GAP
+/** Fixed coordinates live in the layout viewport. The keyboard may pan the
+ * smaller visible rectangle away from its origin, in either direction. */
+export function popoverPosition(anchor: DOMRect, size: Size, placement: Placement, viewport: Size & { top?: number; left?: number }) {
+  const x = viewport.left ?? 0
+  const y = viewport.top ?? 0
+  const end = x + viewport.width - EDGE
+  const bottom = y + viewport.height - EDGE
+  const above = anchor.top - size.height - GAP
+  const below = anchor.bottom + GAP
+  let top = placement.startsWith('top') ? above : below
   let left = anchor.left
   if (placement === 'bottom-end') left = anchor.right - size.width
-  if (placement === 'top-start') top = anchor.top - size.height - GAP
-  if (placement === 'right-start') {
+  if (placement === 'top' || placement === 'bottom') left += (anchor.width - size.width) / 2
+  if (placement === 'right' || placement === 'right-start') {
     left = anchor.right + GAP
-    top = anchor.top
+    if (left + size.width > end && anchor.left - size.width - GAP >= x + EDGE) left = anchor.left - size.width - GAP
+    top = placement === 'right' ? anchor.top + (anchor.height - size.height) / 2 : anchor.top
+  } else if (placement.startsWith('bottom') && below + size.height > bottom && above >= y + EDGE) {
+    top = above
+  } else if (placement.startsWith('top') && above < y + EDGE) {
+    top = below
   }
-  if (placement.startsWith('bottom') && top + size.height > viewport.height - EDGE && anchor.top - size.height - GAP > EDGE) {
-    top = anchor.top - size.height - GAP
+  return {
+    top: Math.max(y + EDGE, Math.min(top, bottom - size.height)),
+    left: Math.max(x + EDGE, Math.min(left, end - size.width)),
   }
-  if (placement === 'top-start' && top < EDGE) top = anchor.bottom + GAP
-  left = Math.max(EDGE, Math.min(left, viewport.width - size.width - EDGE))
-  top = Math.max(EDGE, Math.min(top, viewport.height - size.height - EDGE))
-  return { top, left }
 }
 

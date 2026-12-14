@@ -85,6 +85,65 @@ Results, traces of failed tests, the HTML report and `server.log` go to
 `apps/web/e2e-output/` (gitignored). `npx playwright show-report e2e-output/report`
 from `apps/web` opens the report.
 
+### Review the conversation and the work it links to
+
+These commands are for an isolated test host with a disposable PostgreSQL
+instance. On project machines, follow
+[the build controls](../../../docs/operations/build-machines.md) first.
+Use the pinned tools, Python 3, `createdb`, `dropdb` and an installed Chromium
+as above. In a shell at the repository root set `E2E_DATABASE_BASE` to the
+test instance's connection URL without a database name. **Every Playwright
+invocation force-drops and recreates the named database.** Run one at a time.
+
+```bash
+set -eu
+: "${E2E_DATABASE_BASE:?Set the disposable test database base URL}"
+export E2E_DATABASE_NAME="aw_e2e_review_$$"
+export CI=1 CARGO_BUILD_JOBS=2 RUST_TEST_THREADS=2 CARGO_INCREMENTAL=0
+export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+export NODE_OPTIONS=--max-old-space-size=2048 AW_WEB_SINGLE_WORKER=1
+corepack pnpm install --frozen-lockfile
+corepack pnpm check
+corepack pnpm check:assets
+cargo build -p agent-workspace-server
+
+corepack pnpm --filter @agent-workspace/web exec playwright test \
+  --project=chromium --workers=1 --global-timeout=1200000 \
+  e2e/conversation-review.spec.ts e2e/reading.spec.ts e2e/board-movement.spec.ts \
+  e2e/gallery.spec.ts e2e/offline.spec.ts e2e/phone.spec.ts \
+  e2e/phone-conversation.spec.ts e2e/working-notes.spec.ts e2e/keyboard.spec.ts \
+  e2e/fields.spec.ts e2e/files.spec.ts e2e/pieces.spec.ts e2e/smoke.spec.ts
+corepack pnpm --filter @agent-workspace/web exec playwright test \
+  --project=desktop --project=phone --workers=1 --global-timeout=600000 \
+  e2e/done/07-agents-at-a-glance.spec.ts e2e/done/08-modules.spec.ts
+corepack pnpm --filter @agent-workspace/web exec playwright test \
+  --project=chromium --workers=1 --global-timeout=1200000 e2e/accessibility.spec.ts
+corepack pnpm --filter @agent-workspace/web exec playwright test \
+  --config=playwright.tour.config.ts --workers=1 --global-timeout=1800000
+```
+
+The browser projects use separate contexts and one worker. The keyboard,
+pointer and rejected board moves each start in a fresh space. Check the
+runner's skip count separately from passes. Each invocation replaces its
+test report, so inspect a failure before running the next command.
+
+Compare these artifacts under `apps/web/e2e-output/` between revisions,
+keeping each revision's PNGs separate. Leave session state and traces local.
+
+| Folder | What to inspect |
+| --- | --- |
+| `screenshots/review/` | Follow the ledger message, read the evidence and proposed change, comment, then return to the same line and send the draft. Check attachments while typing, inbox and run requests, offline retry, thread widths, list and board. |
+| `screenshots/gallery/` | Check the same decision, tool output, labels and controls in every preset at compact density with large text. Compare the custom theme's light and dark token and CSS overrides before and after a preview. |
+| `tour/index.html` | Compare the busy workspace at 390×844 and 1440×900 in light and dark, including channels, pages, navigation, search and settings. |
+
+For the original conversation alone, on a prepared baseline revision with
+the synthetic fixture run
+`corepack pnpm --filter @agent-workspace/web exec playwright test --project=chromium --workers=1 --global-timeout=600000 e2e/conversation-review.spec.ts`.
+The tour command works on either revision. The phone tests emulate Chromium
+viewports. A shorter content viewport checks the space left for typing.
+Check the installed app, native keyboard, safe areas, focus, scrolling and
+system Back on real devices as well.
+
 ### Speed (release host only)
 
 `perf.spec.ts` (W1.33) times the built app on an emulated mid-range phone (4x
@@ -134,6 +193,3 @@ Flows from the roadmap item that wait for other work to land:
 - [ ] Start a run on the demo adapter from a task and watch it finish
       (needs the demo adapter; the server must then run with
       `AGENT_WORKSPACE_DEMO_EXECUTOR=true`, which is development-only, as here).
-- [ ] Read the inbox: something addressed to the seeded User shows up, opens,
-      and is marked read.
-- [ ] Add the inbox and a run page to the light/dark screenshots.
