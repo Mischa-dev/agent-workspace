@@ -15,6 +15,13 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries `/app/LICENSE`.
 
+- **Search uses its indexes** once the database's administrator runs
+  `deploy/redhat/app-role.sql` again (on the Red Hat host,
+  `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`
+  without a password file), and again after any restore. It marks the
+  full-text match leakproof, which only a superuser can do
+  (`docs/operations/database-role.md`, "Search's indexes"). Without it
+  search works as before, reading everything; `preflight` warns.
 - **Upgrading from an earlier build** needs the steps on the deploy notes
   ("At the deploy"): let the old server drain before stopping it, then
   start the new one, which converts existing rows once as it migrates.

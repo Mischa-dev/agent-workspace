@@ -299,3 +299,87 @@ async fn the_event_feeds_scan_keeps_its_plan() {
     );
     assert_eq!(mode, "auto", "the rest of the transaction plans as usual");
 }
+
+/// Search looks a message's words up in the index, however many messages
+/// there are. Under row rules PostgreSQL does that only for a function
+/// marked leakproof, and the text match isn't by default, so each search
+/// read every message its caller could see: 0.7 s at 400,000 messages,
+/// whatever the words. `app-role.sql` (and, as a superuser, the migrations)
+/// mark it; a test database made by `tools/cloud/setup.sh` has it from
+/// `template1`.
+#[tokio::test]
+async fn search_finds_words_through_the_index() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .agent("rook", "member")
+        .dm("lena", "rook")
+        .build("read_plans_search")
+        .await
+    else {
+        return;
+    };
+    let pool = world.pool();
+    let marked = sqlx::query_scalar::<_, bool>(
+        "SELECT proleakproof FROM pg_proc \
+         WHERE oid = 'pg_catalog.ts_match_vq(tsvector, tsquery)'::regprocedure",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("text match");
+    assert!(
+        marked,
+        "the test database's text match isn't marked leakproof: run the migrations as a \
+         superuser, or as one run `ALTER FUNCTION pg_catalog.ts_match_vq(tsvector, tsquery) \
+         LEAKPROOF` in template1 (tools/cloud/setup.sh does)"
+    );
+    let dm = world.conversations["lena+rook"]
+        .parse::<Uuid>()
+        .expect("conversation");
+    // A long history in other words. The rows are written directly, with
+    // the triggers off: only their number matters here.
+    sqlx::raw_sql("ALTER TABLE messages DISABLE TRIGGER USER")
+        .execute(pool)
+        .await
+        .expect("triggers off");
+    sqlx::query(
+        "INSERT INTO messages (id, conversation_id, author_actor_id, content, plain_text,
+                               workspace_id)
+         SELECT gen_random_uuid(), conversation.id, $2,
+                '{\"version\": 1, \"nodes\": []}'::jsonb, 'earlier talk ' || n::text,
+                conversation.workspace_id
+         FROM conversations conversation, generate_series(1, 20000) n
+         WHERE conversation.id = $1",
+    )
+    .bind(dm)
+    .bind(world.agents["rook"].actor)
+    .execute(pool)
+    .await
+    .expect("history");
+    sqlx::raw_sql("ALTER TABLE messages ENABLE TRIGGER USER; ANALYZE messages")
+        .execute(pool)
+        .await
+        .expect("triggers on");
+
+    let plan = as_job(world.organization, async {
+        agent_workspace_server::search::explain(
+            pool,
+            world.people["lena"].actor,
+            &[agent_workspace_server::spaces::DIRECT],
+            "needle",
+            &[agent_workspace_server::search::SearchKind::Messages],
+        )
+        .await
+        .expect("explain")
+    })
+    .await;
+    let mut conditions = Vec::new();
+    index_conditions(&plan[0]["Plan"], "messages", &mut conditions);
+    assert!(
+        conditions
+            .iter()
+            .any(|condition| condition.contains("search_vector @@")),
+        "the words are not looked up in the index: {conditions:?}\n{plan:#}"
+    );
+    world.finish().await;
+}

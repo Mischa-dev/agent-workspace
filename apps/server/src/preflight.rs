@@ -98,6 +98,26 @@ pub async fn run(config: &AppConfig, pool: &PgPool) -> anyhow::Result<Report> {
         ),
     }
 
+    // Search looks its words up in its indexes only where the text match is
+    // marked LEAKPROOF (deploy/redhat/app-role.sql); without it every search
+    // reads everything its caller may see.
+    let indexed = sqlx::query_scalar::<_, bool>(
+        "SELECT proleakproof FROM pg_proc \
+         WHERE oid = 'pg_catalog.ts_match_vq(tsvector, tsquery)'::regprocedure",
+    )
+    .fetch_one(crate::db::scoped(pool))
+    .await?;
+    if indexed {
+        report.push(Level::Ok, "search looks words up in its indexes");
+    } else {
+        report.push(
+            Level::Warn,
+            "search reads every message and task it may show, because the database's text match \
+             isn't marked leakproof; run deploy/redhat/app-role.sql as the database's \
+             administrator (docs/operations/database-role.md)",
+        );
+    }
+
     for (name, version) in crate::hosts::builtin::preflight::harness_programs(config).await {
         match version {
             Some(version) => report.push(Level::Ok, format!("{name} CLI: {version}")),

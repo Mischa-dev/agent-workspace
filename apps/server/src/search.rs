@@ -408,6 +408,60 @@ pub async fn search(
     filter: &SearchFilter,
     limit: i64,
 ) -> Result<Vec<SearchHit>, AppError> {
+    match find(pool, viewer, projects, text, kinds, filter, limit, false).await? {
+        Found::Hits(mut hits) => {
+            for hit in &mut hits {
+                hit.link(addresses);
+            }
+            Ok(hits)
+        }
+        Found::Plan(_) => Ok(Vec::new()),
+    }
+}
+
+/// PostgreSQL's plan for the statement [`search`] runs, as JSON (`EXPLAIN
+/// (FORMAT JSON)`), for the tests that hold its index use; `Null` when
+/// nothing would be searched.
+pub async fn explain(
+    pool: &PgPool,
+    viewer: Uuid,
+    projects: &[Uuid],
+    text: &str,
+    kinds: &[SearchKind],
+) -> Result<serde_json::Value, AppError> {
+    match find(
+        pool,
+        viewer,
+        projects,
+        text,
+        kinds,
+        &SearchFilter::default(),
+        20,
+        true,
+    )
+    .await?
+    {
+        Found::Plan(plan) => Ok(plan),
+        Found::Hits(_) => Ok(serde_json::Value::Null),
+    }
+}
+
+enum Found {
+    Hits(Vec<SearchHit>),
+    Plan(serde_json::Value),
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn find(
+    pool: &PgPool,
+    viewer: Uuid,
+    projects: &[Uuid],
+    text: &str,
+    kinds: &[SearchKind],
+    filter: &SearchFilter,
+    limit: i64,
+    explain: bool,
+) -> Result<Found, AppError> {
     let text = text.trim();
     if (text.is_empty() && !filter.narrows()) || text.chars().count() > MAX_QUERY_CHARACTERS {
         return Err(AppError::Validation("query"));
@@ -423,7 +477,7 @@ pub async fn search(
     );
     let kinds = kinds.as_slice();
     if kinds.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Found::Hits(Vec::new()));
     }
     // AWD-75: each kind searches only where its module is on.
     let modules = {
@@ -478,6 +532,20 @@ pub async fn search(
     } else {
         Vec::new()
     };
+    // A task's words are matched across its title and its description as one
+    // document, which no index holds; the tasks with any of the query's words
+    // in either are found through each column's own index first.
+    let task_words = if kinds.contains(&SearchKind::Tasks) && !looks_like_task_key(text) {
+        let tree = sqlx::query_scalar::<_, Option<String>>(
+            "SELECT querytree(search_tsquery('english', $1))",
+        )
+        .bind(text)
+        .fetch_one(crate::db::scoped(pool))
+        .await?;
+        tree.as_deref().and_then(any_of_the_words)
+    } else {
+        None
+    };
     // One query: each kind's source finds its best matches against its own
     // indexed column with its own access rule, and one ranking orders them
     // all (K3.18).
@@ -513,34 +581,61 @@ pub async fn search(
         let parameter = format!("${}", FIRST_PROJECTS_PARAMETER + arm_projects.len());
         arms.push(format!(
             "({})",
-            kind.source().trim().replace("{projects}", &parameter)
+            kind.source()
+                .trim()
+                .replace("{no_words}", if text.is_empty() { "true" } else { "false" })
+                .replace(
+                    "{task_candidates}",
+                    if task_words.is_some() {
+                        TASK_CANDIDATES_SQL
+                    } else {
+                        ""
+                    }
+                )
+                .replace("{projects}", &parameter)
         ));
         arm_projects.push(projects);
     }
     if arms.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Found::Hits(Vec::new()));
     }
     let sql = format!(
         "SELECT * FROM ({}) hit ORDER BY hit.rank DESC, hit.at COLLATE \"C\" DESC LIMIT $7",
         arms.join("\nUNION ALL\n")
     );
-    let mut query = sqlx::query_as::<_, SearchHit>(&sql)
-        .bind(viewer)
-        .bind(text)
-        .bind(filter.conversation_ids.as_deref())
-        .bind(filter.author_ids.as_deref())
-        .bind(filter.since)
-        .bind(filter.until)
-        .bind(limit)
-        .bind(&task_projects[..])
-        .bind(&conversation_projects[..])
-        .bind(&board_workspaces[..])
-        .bind(&filter.flags[..])
-        .bind(filter.workspace);
-    for projects in &arm_projects {
-        query = query.bind(&projects[..]);
+    macro_rules! bound {
+        ($query:expr) => {{
+            let mut query = $query
+                .bind(viewer)
+                .bind(text)
+                .bind(filter.conversation_ids.as_deref())
+                .bind(filter.author_ids.as_deref())
+                .bind(filter.since)
+                .bind(filter.until)
+                .bind(limit)
+                .bind(&task_projects[..])
+                .bind(&conversation_projects[..])
+                .bind(&board_workspaces[..])
+                .bind(&filter.flags[..])
+                .bind(filter.workspace)
+                .bind(task_words.as_deref());
+            for projects in &arm_projects {
+                query = query.bind(&projects[..]);
+            }
+            query
+        }};
     }
-    let mut hits = query.fetch_all(crate::db::scoped(pool)).await?;
+    if explain {
+        let explained = format!("EXPLAIN (FORMAT JSON) {sql}");
+        return Ok(Found::Plan(
+            bound!(sqlx::query_scalar::<_, serde_json::Value>(&explained))
+                .fetch_one(crate::db::scoped(pool))
+                .await?,
+        ));
+    }
+    let mut hits = bound!(sqlx::query_as::<_, SearchHit>(&sql))
+        .fetch_all(crate::db::scoped(pool))
+        .await?;
     // A DM or group is in no space, so a credential's limit can't narrow it
     // by `projects`: a kept one follows its workspace's limit, as opening it
     // would (`access::direct_grant_allows`).
@@ -552,10 +647,7 @@ pub async fn search(
                 crate::policy::Permission::ProjectsView,
             )
     });
-    for hit in &mut hits {
-        hit.link(addresses);
-    }
-    Ok(hits)
+    Ok(Found::Hits(hits))
 }
 
 // Every source shares the query's parameters: $1 viewer, $2 text ('' when
@@ -570,9 +662,79 @@ pub async fn search(
 // threads and files read $12, the one workspace a search is kept to, for
 // DMs and groups kept there (personal ones, in the direct scope, show in
 // every workspace, as they do in Messages; a space's rows are kept by
-// `{projects}`). `{projects}`
-// becomes the source's own list of projects, from $13 on.
-const FIRST_PROJECTS_PARAMETER: usize = 13;
+// `{projects}`), and tasks read $13, any of the query's words
+// (`any_of_the_words`). `{projects}` becomes the source's own list of
+// projects, from $14 on. `{no_words}` is `true` when only filters narrow
+// the search, and `false` otherwise, so the planner keeps the words'
+// condition whole and can look it up in the column's index; the text
+// match may be checked before the row rules because it is marked
+// LEAKPROOF (deploy/redhat/app-role.sql).
+const FIRST_PROJECTS_PARAMETER: usize = 14;
+
+/// The tasks with any of the query's words in their title or their
+/// description, each found through its column's index: a superset of the
+/// tasks the whole query matches, which the source then checks against
+/// the two as one document.
+const TASK_CANDIDATES_SQL: &str = r#"
+      AND item.id IN (
+          SELECT candidate.id FROM task_rows candidate
+          WHERE candidate.record_search_vector @@ $13::tsquery
+            AND candidate.project_id = ANY({projects})
+          UNION
+          SELECT candidate.id FROM task_rows candidate
+          WHERE candidate.description_vector @@ $13::tsquery
+            AND candidate.project_id = ANY({projects}))"#;
+
+/// Whether the search could be a task's key (`FLT-204`), which finds the
+/// task whatever its words.
+fn looks_like_task_key(text: &str) -> bool {
+    text.rsplit_once('-').is_some_and(|(key, number)| {
+        !key.is_empty()
+            && !number.is_empty()
+            && number.chars().all(|c| c.is_ascii_digit())
+            && !key.chars().any(char::is_whitespace)
+    })
+}
+
+/// A query that matches whatever has any of the words of `tree`, the
+/// indexable part of a query as PostgreSQL's `querytree` gives it (its
+/// negated words left out): each word, with its prefix and weight marks,
+/// joined by `|`. None when it has no word, as for a query of only
+/// negated words, which no index can narrow.
+fn any_of_the_words(tree: &str) -> Option<String> {
+    let mut words = Vec::new();
+    let mut chars = tree.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\'' {
+            continue;
+        }
+        let mut word = String::from('\'');
+        loop {
+            match chars.next() {
+                // An unclosed word: not a query PostgreSQL wrote.
+                None => return None,
+                Some('\'') if chars.peek() == Some(&'\'') => {
+                    chars.next();
+                    word.push_str("''");
+                }
+                Some('\'') => {
+                    word.push('\'');
+                    break;
+                }
+                Some(other) => word.push(other),
+            }
+        }
+        if chars.peek() == Some(&':') {
+            chars.next();
+            word.push(':');
+            while let Some(mark) = chars.next_if(|mark| matches!(mark, '*' | 'A'..='D')) {
+                word.push(mark);
+            }
+        }
+        words.push(word);
+    }
+    (!words.is_empty()).then(|| words.join(" | "))
+}
 
 const MESSAGES_SQL: &str = r#"
     WITH query AS (SELECT search_tsquery('english', $2) AS q)
@@ -601,7 +763,7 @@ const MESSAGES_SQL: &str = r#"
     LEFT JOIN projects project ON project.id = message.project_id
     CROSS JOIN LATERAL (SELECT message.project_id IS NULL AS direct) space
     LEFT JOIN LATERAL place_profile(message.project_id, message.author_actor_id) author ON true
-    WHERE ($2 = '' OR message.search_vector @@ query.q)
+    WHERE ({no_words} OR message.search_vector @@ query.q)
       AND message.removed_at IS NULL
       AND COALESCE(message.project_id, direct_scope_id()) = ANY({projects})
       AND ($12::uuid IS NULL OR message.project_id IS NOT NULL OR conversation.workspace_id IN ($12, direct_scope_id()))
@@ -666,7 +828,7 @@ const THREADS_SQL: &str = r#"
     LEFT JOIN projects project ON project.id = thread.project_id
     CROSS JOIN LATERAL (SELECT thread.project_id IS NULL AS direct) space
     WHERE thread.kind = 'thread'
-      AND ($2 = ''
+      AND ({no_words}
            OR to_tsvector('english', thread.name || ' ' || COALESCE(thread.thread_outcome, '')) @@ query.q)
       AND COALESCE(thread.project_id, direct_scope_id()) = ANY({projects})
       AND ($12::uuid IS NULL OR thread.project_id IS NOT NULL OR thread.workspace_id IN ($12, direct_scope_id()))
@@ -708,6 +870,7 @@ const TASKS_SQL: &str = r#"
     -- document (task_rows.search_vector joins the two), so a search whose
     -- words are split between the title and the description still finds it.
     WHERE (item.search_vector @@ query.q OR key.matches)
+      {task_candidates}
       AND item.project_id = ANY({projects})
       AND item.archived_at IS NULL
       AND $3::uuid[] IS NULL
@@ -1132,4 +1295,35 @@ async fn search_http(
     )
     .await?;
     Ok(Json(SearchResponse { hits }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{any_of_the_words, looks_like_task_key};
+
+    #[test]
+    fn any_of_the_words_keeps_every_word_and_its_marks() {
+        assert_eq!(
+            any_of_the_words("'row' & 'secur' & ( 'agent' <-> 'run' ) & 'proj':*").as_deref(),
+            Some("'row' | 'secur' | 'agent' | 'run' | 'proj':*")
+        );
+        assert_eq!(
+            any_of_the_words("'it''s':*AB <2> 'x'").as_deref(),
+            Some("'it''s':*AB | 'x'")
+        );
+        // Only negated words: nothing an index can narrow.
+        assert_eq!(any_of_the_words("T"), None);
+        assert_eq!(any_of_the_words(""), None);
+        assert_eq!(any_of_the_words("'unclosed"), None);
+    }
+
+    #[test]
+    fn a_task_key_is_told_from_words() {
+        assert!(looks_like_task_key("FLT-204"));
+        assert!(looks_like_task_key("awd-3"));
+        assert!(!looks_like_task_key("row security"));
+        assert!(!looks_like_task_key("follow-up"));
+        assert!(!looks_like_task_key("the AWD-3"));
+        assert!(!looks_like_task_key("-3"));
+    }
 }

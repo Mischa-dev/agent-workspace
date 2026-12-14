@@ -120,6 +120,14 @@ SELECT format('CREATE ROLE %I LOGIN CREATEDB PASSWORD %L', '${db_user}', '${db_p
 SELECT format('CREATE DATABASE %I OWNER %I', '${db_name}', '${db_user}')
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = '${db_name}') \gexec
 SQL
+  # Search's full-text match, marked as deploy/redhat/app-role.sql marks it
+  # on a host, in template1 (so every test database made later has it) and
+  # in the test database.
+  local database
+  for database in template1 "${db_name}"; do
+    as_postgres "${psql[@]:0:${#psql[@]}-1}" "${database}" \
+      -c 'ALTER FUNCTION pg_catalog.ts_match_vq(tsvector, tsquery) LEAKPROOF'
+  done
 }
 
 export_database_url() {
