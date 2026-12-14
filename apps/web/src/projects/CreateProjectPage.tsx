@@ -10,6 +10,7 @@ import { useShellPage } from '../shell/shellStore'
 import { Banner, Button, ButtonLink, ErrorState, PageHeader, SelectField, TextField, describeError, showToast } from '../ui'
 import { listProjectTemplates, viewKeys } from '../views/api'
 import { useCreateProject, useProject, useProjects, useSwitchProject } from './hooks'
+import { ProjectIconPicker } from './ProjectIconPicker'
 import { projectKeyPattern, suggestKey } from './projectKey'
 import '../styles/pages.css'
 import { here, spaceHref } from '../app/href'
@@ -31,6 +32,7 @@ export function CreateProjectPage() {
     () => session.organizations.filter((organization) => ['owner', 'admin'].includes(organization.role.toLocaleLowerCase())),
     [session.organizations],
   )
+  const [icon, setIcon] = useState('')
   const [name, setName] = useState('')
   const [typedKey, setTypedKey] = useState<string | null>(null)
   // The new project goes in the workspace in the address when the person can
@@ -97,7 +99,7 @@ export function CreateProjectPage() {
             : null
   const canCreate = session.user.capabilities.createProject && creatableOrganizations.length > 0
 
-  useShellPage({ mainClassName: 'aw-main--page' })
+  useShellPage({ home: true, mainClassName: 'aw-main--page' })
 
   if (!canCreate) {
     return (
@@ -133,6 +135,7 @@ export function CreateProjectPage() {
         organizationId,
         key: normalizedKey,
         name: name.trim(),
+        ...(icon ? { icon } : {}),
         ...(template ? { templateId: template.id } : {}),
         ...(parent ? { parentId: parent.id, people } : {}),
         idempotencyKey,
@@ -178,6 +181,8 @@ export function CreateProjectPage() {
               label="Workspace"
               onChange={(event) => {
                 setOrganizationId(event.target.value)
+                setTemplateId('')
+                setPreset(null)
                 // A parent belongs to one workspace.
                 setParentId('')
               }}
@@ -190,6 +195,8 @@ export function CreateProjectPage() {
               ))}
             </SelectField>
           )}
+          <ProjectIconPicker disabled={createProject.isPending} onChange={setIcon}
+            project={{ id: '', name, key: keyValid ? normalizedKey : '', icon }} />
           <TextField
             autoFocus
             hint={creatableOrganizations.length === 1 && organizationName ? `It will belong to ${organizationName}.` : undefined}
@@ -223,14 +230,14 @@ export function CreateProjectPage() {
               hint={
                 parent
                   ? `It shows in ${parent.name}’s sidebar, with its own tasks and channels.`
-                  : 'Put it inside another project when it is one part of that project’s work.'
+                  : 'Choose a parent project to share its people and sidebar.'
               }
               id="project-inside"
               label="Inside"
               onChange={(event) => setParentId(event.target.value)}
               value={parent?.id ?? ''}
             >
-              <option value="">Nothing, it stands on its own</option>
+              <option value="">No parent project</option>
               {parents
                 .filter((project) => project.organizationId === organizationId)
                 .map((project) => (

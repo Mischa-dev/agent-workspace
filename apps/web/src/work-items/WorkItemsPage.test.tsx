@@ -82,6 +82,7 @@ const project = {
   name: 'Agent Workspace',
   archivedAt: null,
   role: 'owner',
+  permissions: ['tasks.view', 'tasks.create', 'tasks.edit', 'tasks.delete', 'tasks.comment'],
   version: 1,
   attentionCount: 0,
   capabilities: { view: true, manage: true, archive: true, navigationWrite: true },
@@ -176,6 +177,7 @@ function stubApi(board: unknown = { columnsBy: 'status', columns: [] }) {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       requests.push(url)
+      if (url.endsWith('/ops/proposal_list')) return json({ outcome: 'ok', value: { proposals: [] } })
       if (url.includes('/readiness')) return json({ ready: true, readyForAgents: true, checks: [] })
       if (url.endsWith('/ai')) return json({ configured: false, pendingSuggestions: 0, runs: [] })
       if (url.includes('/work-items/board')) return json(board)
@@ -190,6 +192,32 @@ function stubApi(board: unknown = { columnsBy: 'status', columns: [] }) {
 
 function listRequests() {
   return requests.filter((url) => /\/work-items(\?|$)/.test(url))
+}
+
+function projectWith(permissions: string[]) {
+  vi.mocked(useProject).mockReturnValue({
+    data: { ...project, role: 'reviewer', permissions: ['tasks.view', ...permissions] },
+    isPending: false,
+    isError: false,
+    isSuccess: true,
+  } as unknown as ReturnType<typeof useProject>)
+}
+
+function boardWith(capabilities: typeof card.capabilities) {
+  stubApi({
+    columnsBy: 'status',
+    columns: [{
+      key: card.status.id,
+      label: card.status.name,
+      status: card.status,
+      items: [{ ...card, capabilities }],
+      hasMore: false,
+      total: 1,
+      nextCursor: null,
+      filter: { statusId: card.status.id },
+    }],
+  })
+  renderPage(`${listPath}?view=board`)
 }
 
 const launchPlan = {
@@ -289,7 +317,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-function renderPage(path = `/projects/${projectId}/work-items`) {
+const listPath = `/projects/${projectId}/work-items`
+function renderPage(path = listPath) {
   const container = document.createElement('div')
   container.id = 'root'
   document.body.append(container)
@@ -390,23 +419,38 @@ describe('Work Items list', () => {
     await waitFor(() => expect(trigger).toHaveFocus())
   })
 
+  it('allows creating in a column without offering a move or selection for a read-only card', async () => {
+    projectWith(['tasks.create'])
+    boardWith({ view: true, edit: false, archive: false })
+    const tile = await screen.findByRole('listitem', { name: `${card.key} ${card.title}` })
+    expect(screen.getByRole('button', { name: 'Add a task to Backlog' })).toBeEnabled()
+    expect(within(tile).queryByRole('checkbox')).toBeNull()
+    expect(tile).not.toHaveAttribute('aria-describedby')
+    fireEvent.keyDown(tile, { key: ' ' })
+    expect(screen.queryByText(/Picked up/)).toBeNull()
+  })
+
+  it('offers an archive-only selection without also granting edit, launch or create controls', async () => {
+    projectWith(['tasks.delete'])
+    boardWith({ view: true, edit: false, archive: true })
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select AW-1' }))
+    const bulk = within(screen.getByRole('toolbar', { name: 'Change selected tasks' }))
+    expect(bulk.getByRole('button', { name: 'Archive' })).toBeEnabled()
+    expect(bulk.queryByRole('button', { name: 'Status' })).toBeNull()
+    expect(bulk.queryByRole('button', { name: 'Launch' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add a task to Backlog' })).toBeNull()
+  })
+
+  it('keeps task editing available without granting creation through a link or the header', async () => {
+    projectWith(['tasks.edit'])
+    renderPage(`${listPath}?create=task`)
+    expect(await screen.findByRole('button', { name: 'Priority of AW-1, change' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'New task' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'New task' })).toBeNull()
+  })
+
   it('shows the board with a column per status', async () => {
-    stubApi({
-      columnsBy: 'status',
-      columns: [
-        {
-          key: 'status-a',
-          label: 'Backlog',
-          status: { id: 'status-a', name: 'Backlog', semanticCategory: 'backlog' },
-          items: [card],
-          hasMore: false,
-          total: 1,
-          nextCursor: null,
-          filter: { statusId: 'status-a' },
-        },
-      ],
-    })
-    renderPage(`/projects/${projectId}/work-items?view=board`)
+    boardWith(card.capabilities)
 
     const column = await screen.findByRole('region', { name: 'Backlog' })
     expect(column).toHaveTextContent(hostileTitle)

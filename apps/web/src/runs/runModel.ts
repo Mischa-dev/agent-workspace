@@ -301,7 +301,10 @@ export function splitPatch(patch: string): PatchFile[] {
   return files
 }
 
-export function runTitle(run: Pick<RunSummary, 'taskKey' | 'taskTitle' | 'threadName'> & { title?: string | null }) {
+export function runTitle(run: Pick<RunSummary, 'taskKey' | 'taskTitle' | 'threadName'> & { title?: string | null; builtin?: boolean }) {
+  // Reported runs have names of their own. Several can work on one task.
+  // A built-in run's title is just the first line of its prompt.
+  if (!run.builtin && run.title && run.title !== 'Run' && run.title !== run.taskTitle) return run.title
   if (run.taskKey && run.taskTitle) return `${run.taskKey} ${run.taskTitle}`
   return run.taskTitle ?? run.threadName ?? run.title ?? 'Run'
 }

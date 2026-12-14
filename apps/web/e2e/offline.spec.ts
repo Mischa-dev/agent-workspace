@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test'
 
-import { seededValue, storageStatePath } from './environment'
+import { spaceHref } from '../src/app/href'
+import { screenshotDir, seededValue, storageStatePath } from './environment'
+import { freshSpace } from './support/review'
 
 // W1.31, reading offline: a person turns it on for themselves, opens a page
 // and a channel, loses the connection and opens the app again, and both
@@ -9,6 +11,52 @@ import { seededValue, storageStatePath } from './environment'
 // service worker does for an installed app.
 
 test.use({ storageState: storageStatePath })
+
+test.describe('queued replies on a narrow phone', () => {
+  test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' })
+
+  test('retrying preserves the reading position and posts one copy', async ({ page }) => {
+    const { op, projectId } = await freshSpace(page, 'Import reports')
+    const { id } = await op('channel_create', { projectId, name: 'site-reports', autoJoin: true })
+    const row = (batch: number) => `Batch ${batch} reconciled. The delivery time and shipping address match the original invoice.`
+    for (let batch = 1; batch <= 16; batch++) await op('message_send', { conversationId: id, text: row(batch) })
+    await page.goto(spaceHref(projectId, `/channels/${id}`, 'smoke-org'))
+    const log = page.getByRole('log', { name: /Messages in/ })
+    await expect(log.getByText(row(16), { exact: true })).toBeInViewport()
+
+    const keys = new Set<string>()
+    let disconnected = true
+    await page.route('**/ops/message_send', (route) => {
+      keys.add(route.request().headers()['idempotency-key'])
+      return disconnected ? route.abort('internetdisconnected') : route.continue()
+    })
+    const composer = page.getByRole('combobox', { name: 'Message #site-reports' })
+    const reply = 'Confirmed the invoice date for batch four. Hold the address update until Friday.'
+    await composer.fill(reply)
+    await page.getByRole('button', { name: 'Send message', exact: true }).tap()
+    const retry = page.getByRole('button', { name: 'Try now' })
+    const waiting = page.getByRole('list', { name: 'Waiting to send' })
+    await expect(waiting.getByText(reply, { exact: true })).toBeVisible()
+    await expect(retry).toBeEnabled()
+    await expect(retry).toBeInViewport({ ratio: 1 })
+    await expect(log.getByText(reply, { exact: true })).toHaveCount(0)
+    const earlier = log.getByText(row(4), { exact: true })
+    await earlier.evaluate((node) => node.scrollIntoView({ block: 'center' }))
+    await expect(earlier).toBeInViewport()
+    const before = await earlier.evaluate((node) => node.getBoundingClientRect().top)
+    await page.screenshot({ path: `${screenshotDir}/review/queued-320.png` })
+    disconnected = false
+    await retry.tap()
+    await expect(waiting).toHaveCount(0)
+    await expect(log.getByText(reply, { exact: true })).toHaveCount(1)
+    await expect.poll(() => earlier.evaluate((node, top) => Math.abs(node.getBoundingClientRect().top - top), before)).toBeLessThan(3)
+    expect(keys.size).toBe(1)
+    expect([...keys][0]).toBeTruthy()
+    await page.reload()
+    await expect(log.getByText(reply, { exact: true })).toHaveCount(1)
+    await expect(waiting).toHaveCount(0)
+  })
+})
 
 async function writer(page: Page) {
   const csrf = (await page.context().cookies()).find((cookie) => cookie.name.endsWith('agent_workspace_csrf'))?.value ?? ''

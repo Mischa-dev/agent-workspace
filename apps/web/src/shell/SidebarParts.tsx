@@ -1,7 +1,7 @@
 import { Children, isValidElement, useId, useState, type LiHTMLAttributes, type ReactElement, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router-dom'
 
-import { Avatar, Badge, Dots, Icon, IconButton, Menu, type ActorKind, type IconName, type MenuEntry } from '../ui'
+import { Avatar, Badge, Dots, Icon, IconButton, Menu, RowLabel, type ActorKind, type IconName, type MenuEntry } from '../ui'
 
 /** The sidebar column: a header with the space name and its menu, then the scrolling list. */
 export function SidebarFrame({
@@ -10,6 +10,7 @@ export function SidebarFrame({
   id,
   label,
   menu,
+  mark,
   mobileOpen,
   title,
 }: {
@@ -18,6 +19,7 @@ export function SidebarFrame({
   id: string
   label: string
   menu?: MenuEntry[]
+  mark?: ReactNode
   mobileOpen: boolean
   title: string
 }) {
@@ -31,6 +33,7 @@ export function SidebarFrame({
             label={`${title} menu`}
             trigger={
               <button className="aw-sidebar__title" type="button">
+                {mark}
                 <span>{title}</span>
                 <Icon name="chevron-down" />
               </button>
@@ -133,6 +136,7 @@ export function SidebarLink({
   end,
   icon,
   label,
+  mark,
   meta,
   nested = false,
   onNavigate,
@@ -153,6 +157,7 @@ export function SidebarLink({
   icon?: IconName
   keep?: boolean
   label: string
+  mark?: ReactNode
   meta?: string
   nested?: boolean
   onNavigate?: () => void
@@ -169,10 +174,10 @@ export function SidebarLink({
     <>
       {nested ? null : (
         <span className="aw-item__lead">
-          {avatar ? <Avatar kind={avatar.kind} name={avatar.name} seed={avatar.seed} size={20} /> : icon ? <Icon name={icon} /> : null}
+          {mark ?? (avatar ? <Avatar kind={avatar.kind} name={avatar.name} seed={avatar.seed} size={20} /> : icon ? <Icon name={icon} /> : null)}
         </span>
       )}
-      <span className="aw-item__label">{label}</span>
+      <RowLabel title={label} />
       {attentionLabel ? <span className="visually-hidden">, {attentionLabel}</span> : null}
       {attention || badge || meta ? (
         <span className="aw-item__trail">

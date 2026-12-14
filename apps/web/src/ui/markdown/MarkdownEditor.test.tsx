@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { MarkdownEditor } from './MarkdownEditor'
 
@@ -15,6 +15,25 @@ function Harness({ initial }: { initial: string }) {
 }
 
 describe('MarkdownEditor', () => {
+  afterEach(cleanup)
+
+  it('keeps composition in the field and moves the Tab stop with keyboard focus', () => {
+    render(<Harness initial="Delivery" />)
+    const field = screen.getByRole('textbox', { name: 'Description' })
+    fireEvent.keyDown(field, { key: 'b', ctrlKey: true, isComposing: true })
+    expect(field).toHaveValue('Delivery')
+    const bold = screen.getByRole('button', { name: 'Bold' })
+    const italic = screen.getByRole('button', { name: 'Italic' })
+    expect(bold.tabIndex).toBe(0)
+    expect(italic.tabIndex).toBe(-1)
+    fireEvent.keyDown(bold, { key: 'ArrowRight', isComposing: true })
+    expect(italic).not.toHaveFocus()
+    fireEvent.keyDown(bold, { key: 'ArrowRight' })
+    expect(italic).toHaveFocus()
+    expect(italic.tabIndex).toBe(0)
+    expect(bold.tabIndex).toBe(-1)
+  })
+
   it('formats the selection from the toolbar and shortcuts, and previews', () => {
     render(<Harness initial="ship it" />)
     const field = screen.getByRole('textbox', { name: 'Description' }) as HTMLTextAreaElement

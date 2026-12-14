@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -21,7 +22,9 @@ import { whenChoices } from '../later/when'
 import {
   ActorTag,
   Avatar,
+  Banner,
   Button,
+  FormattingToolbar,
   Icon,
   IconButton,
   Kbd,
@@ -34,6 +37,7 @@ import {
   type IconName,
 } from '../ui'
 import { applyEdit, formatEdit, type FormatAction } from '../ui/markdown/editing'
+import { useTextareaHeight } from '../ui/useTextareaHeight'
 import {
   activeTrigger,
   BLANK_MESSAGE_CONTENT,
@@ -74,7 +78,9 @@ type StructuredComposerProps = {
   /** Replaces the text box, for example "This channel is archived." */
   disabledReason?: ReactNode
   label?: string
-  onSubmit: (submission: ComposerSubmission) => Promise<void>
+  /** Let a pinned action focus this box, only while the composer is available. */
+  onInputRef?: (input: HTMLTextAreaElement | null) => void
+  onSubmit: (submission: ComposerSubmission, source?: 'queue') => Promise<void>
   placeholder?: string
   searchActors: (query: string) => Promise<ConversationActor[]>
   searchWorkItems?: (query: string) => Promise<ConversationWorkItemReference[]>
@@ -206,6 +212,7 @@ function ComposerBox({
   disabled = false,
   disabledReason,
   label = 'Message',
+  onInputRef,
   onSubmit,
   placeholder = 'Message',
   searchActors,
@@ -232,6 +239,10 @@ function ComposerBox({
   focusOnOpen = false,
 }: StructuredComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const attachInput = useCallback((input: HTMLTextAreaElement | null) => {
+    textareaRef.current = input
+    onInputRef?.(input)
+  }, [onInputRef])
   // Choosing Reply on a message puts the cursor here, ready to answer it.
   const replyingToId = replyTo?.messageId
   useEffect(() => {
@@ -254,6 +265,7 @@ function ComposerBox({
   const [workItems, setWorkItems] = useState<ConversationWorkItemChip[]>(initialDraft?.workItems ?? saved?.workItems ?? [])
   const [queued, setQueued] = useState<QueuedSend[]>(() => (draftKey ? (readLocal<QueuedSend[]>(`unsent:${draftKey}`) ?? []) : []))
   const flushing = useRef(false)
+  const [retrying, setRetrying] = useState(false)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -274,6 +286,15 @@ function ComposerBox({
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [sending, setBusy] = useState(false)
+  const returnAfterSend = useRef(false)
+  useLayoutEffect(() => {
+    if (sending || disabled || !returnAfterSend.current) return
+    returnAfterSend.current = false
+    // A comment can be disabled until the refreshed activity arrives.
+    // Leave the reader alone if they already moved to another control.
+    const active = document.activeElement
+    if (active === document.body || wrapRef.current?.contains(active)) textareaRef.current?.focus()
+  }, [disabled, sending])
   const [scheduling, setScheduling] = useState(false)
   const busy = sending || scheduling
   const [error, setError] = useState<ComposerError | null>(null)
@@ -333,6 +354,7 @@ function ComposerBox({
   const flush = async () => {
     if (flushing.current) return
     flushing.current = true
+    setRetrying(true)
     try {
       for (const item of [...queuedRef.current]) {
         try {
@@ -344,7 +366,7 @@ function ComposerBox({
             // Still a reply: the same key with the same request, so a send
             // that did reach the server replays instead of conflicting.
             replyTo: item.replyTo,
-          })
+          }, 'queue')
           queue((current) => current.filter((entry) => entry.idempotencyKey !== item.idempotencyKey))
         } catch (reason) {
           if (isConnectionError(reason)) break
@@ -355,6 +377,7 @@ function ComposerBox({
       }
     } finally {
       flushing.current = false
+      setRetrying(false)
     }
   }
   const flushRef = useRef(flush)
@@ -383,13 +406,21 @@ function ComposerBox({
     textRef.current = text
   })
   const slashMatches = commands && onCommand && !trigger && !slashClosed ? suggestSlashCommands(text, commands) : []
-
+  const listId = `${id}-suggestions`
+  const activeOption = slashMatches.length ? `${listId}-${slashActive}` : trigger && suggestions.length ? `${listId}-${active}` : undefined
   useLayoutEffect(() => {
-    const element = textareaRef.current
-    if (!element) return
-    element.style.height = 'auto'
-    element.style.height = `${Math.min(element.scrollHeight, 280)}px`
-  }, [text])
+    if (!activeOption) return
+    const item = document.getElementById(activeOption)
+    const list = item?.parentElement
+    if (!item || !list) return
+    // Keep the active choice visible without scrolling the conversation behind it.
+    if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop
+    else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight
+    }
+  }, [activeOption])
+
+  useTextareaHeight(textareaRef, disabledReason ? null : text)
 
   // An editor opens with the caret after the text; a conversation, with the
   // cursor in its box (with a mouse or trackpad).
@@ -660,8 +691,8 @@ function ComposerBox({
         setError({ kind: 'send', text: sendFailure(reason) })
       })
       .finally(() => {
+        returnAfterSend.current = true
         setBusy(false)
-        queueMicrotask(() => textareaRef.current?.focus())
       })
   }
 
@@ -726,6 +757,7 @@ function ComposerBox({
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing) return
     const format = shortcutAction(event)
     if (format) {
       event.preventDefault()
@@ -791,7 +823,7 @@ function ComposerBox({
       return
     }
     // On a touch screen Enter makes a new line, as in Slack's apps; the button sends.
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !coarsePointer()) {
+    if (event.key === 'Enter' && !event.shiftKey && !coarsePointer()) {
       event.preventDefault()
       submit()
     }
@@ -808,7 +840,6 @@ function ComposerBox({
     )
   }
 
-  const listId = `${id}-suggestions`
   const remaining = MAX_MESSAGE_SCALAR_VALUES - scalarValues
 
   return (
@@ -825,24 +856,26 @@ function ComposerBox({
       ref={wrapRef}
     >
       {queued.length ? (
-        <div aria-label="Waiting to send" className="aw-composer__queued" role="list">
-          {queued.map((item) => (
-            <div className="aw-composer__queued-item" key={item.idempotencyKey} role="listitem">
-              <Icon name="clock" size={14} />
-              <span className="aw-composer__queued-text">
-                {item.text || (item.attachments?.length ? countLabel(item.attachments.length, 'file') : '')}
-              </span>
-              <Button onClick={() => editQueued(item)} size="sm" variant="ghost">
-                Edit
-              </Button>
-            </div>
-          ))}
-          <p aria-live="polite" className="aw-composer__queued-note">
-            {queued.length === 1 ? 'Not sent yet.' : `${countLabel(queued.length, 'message')} not sent yet.`} No connection. {queued.length === 1 ? 'It sends' : 'They send'} when you’re back online with this conversation open.{' '}
-            <Button onClick={() => void flush()} size="sm" variant="ghost">
-              Try now
-            </Button>
-          </p>
+        <div className="aw-composer__queued">
+          <Banner
+            action={<Button busy={retrying} onClick={() => void flush()} size="sm" variant="ghost">Try now</Button>}
+            title={queued.length === 1 ? 'Not sent yet.' : `${countLabel(queued.length, outbox?.kind === 'comment' ? 'comment' : 'message')} not sent yet.`}
+            tone="offline"
+          >
+            Retrying automatically.
+          </Banner>
+          <div aria-label="Waiting to send" className="aw-composer__waiting" role="list">
+            {queued.map((item) => (
+              <div className="aw-composer__queued-item" key={item.idempotencyKey} role="listitem">
+                <span className="aw-composer__queued-text">
+                  {item.text || (item.attachments?.length ? countLabel(item.attachments.length, 'file') : '')}
+                </span>
+                <Button disabled={retrying} onClick={() => editQueued(item)} size="sm" variant="ghost">
+                  Edit
+                </Button>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
       {toolbar ? <div className="aw-composer__toolbar">{toolbar}</div> : null}
@@ -855,7 +888,7 @@ function ComposerBox({
           </div>
         ) : null}
         {formatting ? (
-          <div aria-label="Formatting" className="aw-composer__formats" role="toolbar">
+          <FormattingToolbar className="aw-composer__formats" controls={id}>
             {FORMATS.map((format) => (
               <IconButton
                 disabled={disabled || busy}
@@ -868,7 +901,7 @@ function ComposerBox({
                 size="sm"
               />
             ))}
-          </div>
+          </FormattingToolbar>
         ) : null}
         {slashMatches.length ? (
           <div aria-label="Commands" className="aw-mentions" id={listId} role="listbox">
@@ -946,9 +979,7 @@ function ComposerBox({
           {label}
         </label>
         <textarea
-          aria-activedescendant={
-            slashMatches.length ? `${listId}-${slashActive}` : trigger && suggestions.length ? `${listId}-${active}` : undefined
-          }
+          aria-activedescendant={activeOption}
           aria-autocomplete="list"
           aria-controls={trigger || slashMatches.length ? listId : undefined}
           aria-expanded={Boolean(trigger) || slashMatches.length > 0}
@@ -970,7 +1001,7 @@ function ComposerBox({
             if (trigger) updateTrigger(element.value, element.selectionStart ?? element.value.length)
           }}
           placeholder={placeholder}
-          ref={textareaRef}
+          ref={attachInput}
           role="combobox"
           rows={1}
           value={text}

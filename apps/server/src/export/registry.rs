@@ -740,6 +740,14 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "agent_setup_links",
                 "a credential or one-time link; never exported (connections are listed in needs/connections.jsonl)",
             ),
+            (
+                "agent_setup_repositories",
+                "what an agent reported it could reach from where it ran; checked again after import",
+            ),
+            (
+                "agent_chat_wakes",
+                "start call rules belong to a destination reconnected after import",
+            ),
             ("deliveries", "a delivery log"),
             (
                 "external_agent_connections",
@@ -1161,6 +1169,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
             },
         ],
         not_exported: &[
+            (
+                "wake_receipts",
+                "what became of a wake on this server (its delivery and claim); not carried over",
+            ),
             (
                 "work_item_claims",
                 "runtime state of this server (queues, leases, retries)",
@@ -1748,6 +1760,19 @@ pub const DECLARATIONS: &[ExportDecl] = &[
         after: &["projects", "channels", "tasks"],
         kinds: &[
             KindDecl {
+                kind: "code_watches",
+                table: "code_watches",
+                references: &[
+                    ("space_id", "projects"),
+                    ("account_id", "actors"),
+                    ("repository_id", "repositories"),
+                    ("task_id", "work_items"),
+                    ("created_by_account_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
                 kind: "github_pull_request_automation_results",
                 table: "github_pull_request_automation_results",
                 references: &[
@@ -1868,6 +1893,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
             },
         ],
         not_exported: &[
+            (
+                "code_workflow_runs",
+                "what a code host reported about its own runs, read from it again",
+            ),
             (
                 "github_connect_attempts",
                 "runtime state of this server (queues, leases, retries)",

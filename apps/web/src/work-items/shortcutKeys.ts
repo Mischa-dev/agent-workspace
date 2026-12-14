@@ -1,19 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react'
 
-import { isMobileWidth } from '../shell/mobileNavigation'
+import { isPanelOverlay } from '../shell/mobileNavigation'
+import { belongsElsewhere, overlayOpen } from '../ui/focusRule'
 import { viewKeys } from '../views/viewKeys'
 
 /** The task list's and board's keys, from the one list of view keys (T1.27). */
 export const LIST_SHORTCUTS: Array<{ keys: string[]; label: string }> = viewKeys('list')
 export const BOARD_SHORTCUTS: Array<{ keys: string[]; label: string }> = viewKeys('board')
-
-/** True when a key press belongs to something else: a field, a menu, a dialog or a picker. */
-export function isTypingTarget(target: EventTarget | null) {
-  if (!(target instanceof HTMLElement)) return false
-  if (target.isContentEditable) return true
-  if (target.closest('input, textarea, select, [role="dialog"], [role="menu"], .aw-popover, #context-region')) return true
-  return false
-}
 
 /**
  * True when nothing in particular has focus (the page itself, or its main
@@ -31,7 +24,7 @@ const FOLLOW_DELAY_MS = 120
 /**
  * Opens what the keyboard selection lands on in the side panel, once it stops
  * for a moment, so holding an arrow key doesn't load every task on the way.
- * On a phone the panel would cover the list, so Enter opens it there.
+ * Where the panel would cover the list, Enter opens it instead.
  */
 export function useOpenAsYouGo<T = string>(open: (target: T) => void) {
   const openRef = useRef(open)
@@ -44,8 +37,10 @@ export function useOpenAsYouGo<T = string>(open: (target: T) => void) {
     () => ({
       follow(target: T) {
         window.clearTimeout(timer.current)
-        if (isMobileWidth()) return
-        timer.current = window.setTimeout(() => openRef.current(target), FOLLOW_DELAY_MS)
+        if (isPanelOverlay()) return
+        timer.current = window.setTimeout(() => {
+          if (!isPanelOverlay() && !overlayOpen()) openRef.current(target)
+        }, FOLLOW_DELAY_MS)
       },
       /** Forget a pending open: Escape, a click or Enter came first. */
       cancel() {
@@ -68,9 +63,8 @@ export function useTaskShortcuts(enabled: boolean, handler: (event: KeyboardEven
   useEffect(() => {
     if (!enabled) return undefined
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey) return
-      if (isTypingTarget(event.target)) return
-      if (document.querySelector('.aw-dialog-layer, .aw-popover')) return
+      if (event.defaultPrevented || event.altKey || event.isComposing) return
+      if (belongsElsewhere(event.target) || overlayOpen()) return
       if (handlerRef.current(event)) event.preventDefault()
     }
     window.addEventListener('keydown', onKeyDown)

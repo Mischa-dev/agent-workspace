@@ -1,4 +1,4 @@
-import { Children, Fragment, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
+import { Children, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react'
 import { Maximize2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -18,6 +18,7 @@ import {
   showToast,
   type MenuEntry,
 } from '../ui'
+import { keepReplyInView } from '../ui/keepReplyInView'
 import { queryKeys } from '../api/queryKeys'
 import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
@@ -59,6 +60,7 @@ const LinkedWhiteboards = lazy(() =>
 const LabelManager = lazy(() => import('./LabelManager').then((module) => ({ default: module.LabelManager })))
 // Links load the first time a task has one.
 const ReferencedIn = lazy(() => import('../modules/references/ReferencedIn'))
+const TaskWakes = lazy(() => import('./TaskWakes').then((module) => ({ default: module.TaskWakes })))
 const TaskLinks = lazy(() => import('./TaskLinks').then((module) => ({ default: module.TaskLinks })))
 // What to do about a save that stopped loads only when one does.
 const TaskSaveNotices = lazy(() => import('./TaskSaveNotices').then((module) => ({ default: module.TaskSaveNotices })))
@@ -78,6 +80,7 @@ export function TaskDetail({
   onOpenTask,
   projectArchived,
   projectId,
+  replaceOnExpand,
   taskId,
 }: {
   layout: TaskLayout
@@ -85,6 +88,8 @@ export function TaskDetail({
   onOpenTask: OpenTask
   projectArchived: boolean
   projectId: string
+  /** The preview has its own Back entry. A full page takes its place. */
+  replaceOnExpand?: boolean
   taskId: string
 }) {
   const item = useWorkItem(projectId, taskId)
@@ -95,7 +100,7 @@ export function TaskDetail({
   }, [])
   if (item.isPending || workflow.isPending) {
     return (
-      <TaskFrame layout={layout} onClose={onClose} projectId={projectId}>
+      <TaskFrame busy layout={layout} onClose={onClose} projectId={projectId}>
         <DocumentSkeleton label={`Loading ${experience.word('task')}`} paragraphs={2} />
       </TaskFrame>
     )
@@ -119,17 +124,18 @@ export function TaskDetail({
       onClose={onClose}
       onOpenTask={onOpenTask}
       projectArchived={projectArchived}
+      replaceOnExpand={replaceOnExpand}
       workflow={workflow.data}
     />
   )
 }
 
-function TaskFrame({ children, layout, onClose, projectId }: { children: ReactNode; layout: TaskLayout; onClose?: () => void; projectId: string }) {
+function TaskFrame({ busy, children, layout, onClose, projectId }: { busy?: boolean; children: ReactNode; layout: TaskLayout; onClose?: () => void; projectId: string }) {
   const experience = useProjectExperience(projectId)
   return (
     <ThingDetail
       as={layout}
-      busy
+      busy={busy}
       className={`aw-task aw-task--${layout}`}
       eyebrow={<TaskWhere layout={layout} projectId={projectId} />}
       label={experience.label('task')}
@@ -185,6 +191,7 @@ function TaskDetailBody({
   onClose,
   onOpenTask,
   projectArchived,
+  replaceOnExpand,
   workflow,
 }: {
   item: WorkItem
@@ -192,6 +199,7 @@ function TaskDetailBody({
   onClose?: () => void
   onOpenTask: OpenTask
   projectArchived: boolean
+  replaceOnExpand?: boolean
   workflow: WorkItemWorkflow
 }) {
   const changeable = !projectArchived && !item.archivedAt
@@ -201,6 +209,9 @@ function TaskDetailBody({
   const disabled = !changeable || !item.capabilities.edit
   const fieldsLocked = disabled && !suggesting
   const root = useRef<HTMLDivElement>(null)
+  const commentAction = useRef<HTMLButtonElement>(null)
+  const [commentBox, setCommentBox] = useState<HTMLTextAreaElement | null>(null)
+  useEffect(() => keepReplyInView(commentBox), [commentBox])
   const wide = useWide(root, layout === 'page')
   const editDescription = useRef<(() => void) | null>(null)
   const files = useRef<TaskFilesHandle | null>(null)
@@ -210,6 +221,15 @@ function TaskDetailBody({
   const archive = useArchive(item, projectArchived)
   const claim = useClaimTask()
   const [adding, setAdding] = useState<Adding>(null)
+  // A first addition starts in the compact row. Once saved, its trigger
+  // lives in the section header. Leave focus alone on a click or Tab away.
+  const toggleAdding = (kind: NonNullable<Adding>, on: boolean, restore = true) => {
+    setAdding(on ? kind : null)
+    if (on || !restore) return
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === document.body) root.current?.querySelector<HTMLButtonElement>(`[data-task-add="${kind}"]`)?.focus()
+    })
+  }
   const [dependency, setDependency] = useState<DependencyRequest | null>(null)
   const [parentAnchor, setParentAnchor] = useState<HTMLElement | null>(null)
   const [moving, setMoving] = useState(false)
@@ -232,7 +252,7 @@ function TaskDetailBody({
   const [boardDialog, setBoardDialog] = useState<'new' | 'link' | null>(null)
   const [managingLabels, setManagingLabels] = useState(false)
   const [dropping, setDropping] = useState(false)
-  useEditShortcut(!fieldsLocked, editDescription, layout)
+  useEditShortcut(!fieldsLocked, editDescription, layout, root)
 
   // The layout decides which sections a task shows; hidden ones stay as they are, just out of sight.
   const experience = useProjectExperience(item.projectId)
@@ -245,6 +265,7 @@ function TaskDetailBody({
     files: experience.shows('area.files'),
     whiteboards: experience.shows('area.whiteboards'),
     runs: experience.shows('task.runs'),
+    wakes: experience.shows('task.wakes'),
     suggestions: experience.shows('task.suggestions'),
     references: experience.shows('page.references'),
   }
@@ -336,9 +357,18 @@ function TaskDetailBody({
           </>
         ) : null}
       </span>
+      {commentBox && experience.shows('task.quick_comment') ? (
+        <IconButton
+          icon="message"
+          label="Jump to comment box"
+          onClick={() => commentBox.focus()}
+          ref={commentAction}
+          side="bottom"
+        />
+      ) : null}
       {layout === 'panel' ? (
         <Tooltip label="Open full page" side="bottom">
-          <Link aria-label="Open full page" className="aw-iconbtn aw-iconbtn--md" to={workItemHref(item.projectId, item.id)}>
+          <Link aria-label="Open full page" className="aw-iconbtn aw-iconbtn--md" replace={replaceOnExpand} to={workItemHref(item.projectId, item.id)}>
             <Icon name={Maximize2} size={16} />
           </Link>
         </Tooltip>
@@ -351,7 +381,7 @@ function TaskDetailBody({
 
   const notices = (
     <div className="aw-task__notices">
-      {projectArchived && layout === 'page' ? (
+      {projectArchived && (layout === 'page' || replaceOnExpand) ? (
         <TaskNotice icon="archive" title="This project is archived, so its tasks can’t change." tone="muted" />
       ) : null}
       {item.archivedAt ? (
@@ -416,34 +446,34 @@ function TaskDetailBody({
   const addRow = disabled ? null : (
     <AddRow>
       {!item.subtasks.length && adding !== 'subtask' ? (
-        <button aria-label="Add a subtask" className="aw-taskadd__item" onClick={() => setAdding('subtask')} type="button">
+        <Button aria-label="Add a subtask" data-task-add="subtask" onClick={() => setAdding('subtask')} size="sm" variant="ghost">
           subtask
-        </button>
+        </Button>
       ) : null}
       {shown.dependencies && !item.blockedBy.length && !item.blocks.length && !item.relations.length ? (
         <DependencyMenu
           onChoose={setDependency}
           trigger={
-            <button aria-label="Add a dependency" className="aw-taskadd__item" type="button">
+            <Button aria-label="Add a dependency" size="sm" variant="ghost">
               dependency
-            </button>
+            </Button>
           }
         />
       ) : null}
       {shown.criteria && !item.acceptanceCriteria.length && adding !== 'criterion' ? (
-        <button aria-label="Add an acceptance criterion" className="aw-taskadd__item" onClick={() => setAdding('criterion')} type="button">
+        <Button aria-label="Add an acceptance criterion" data-task-add="criterion" onClick={() => setAdding('criterion')} size="sm" variant="ghost">
           criterion
-        </button>
+        </Button>
       ) : null}
       {canLink && !hasLinks && adding !== 'link' ? (
-        <button aria-label="Add a link" className="aw-taskadd__item" onClick={() => setAdding('link')} type="button">
+        <Button aria-label="Add a link" data-task-add="link" onClick={() => setAdding('link')} size="sm" variant="ghost">
           link
-        </button>
+        </Button>
       ) : null}
       {shown.files && taskFiles.isSuccess && !ownFiles.length ? (
-        <button aria-label="Attach a file" className="aw-taskadd__item" onClick={() => files.current?.choose()} type="button">
+        <Button aria-label="Attach a file" onClick={() => files.current?.choose()} size="sm" variant="ghost">
           file
-        </button>
+        </Button>
       ) : null}
       {shown.whiteboards && boards === 0 ? (
         <Menu
@@ -453,9 +483,9 @@ function TaskDetailBody({
           ]}
           label="Add a whiteboard"
           trigger={
-            <button aria-label="Add a whiteboard" className="aw-taskadd__item" type="button">
+            <Button aria-label="Add a whiteboard" size="sm" variant="ghost">
               whiteboard
-            </button>
+            </Button>
           }
         />
       ) : null}
@@ -513,6 +543,13 @@ function TaskDetailBody({
         }}
         onDragOver={onDragOver}
         onDrop={onDrop}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+          if (event.target !== commentBox || !commentAction.current) return
+          event.preventDefault()
+          event.stopPropagation()
+          commentAction.current.focus({ preventScroll: true })
+        }}
         ref={root}
       >
         <div className="aw-task__column">
@@ -523,8 +560,9 @@ function TaskDetailBody({
             {item.parent ? <ParentLine keys={keys} onOpenTask={onOpenTask} parent={item.parent} /> : null}
             <TitleField disabled={fieldsLocked} item={item} save={save} />
             {wide ? null : properties}
+            {layout === 'panel' ? notices : null}
           </div>
-          {notices}
+          {layout === 'page' ? notices : null}
           <div className="aw-task__text">
             <TaskDescription disabled={fieldsLocked} editRef={editDescription} item={item} save={save} />
             {addRow}
@@ -533,14 +571,19 @@ function TaskDetailBody({
             adding={adding === 'subtask'}
             disabled={disabled}
             item={item}
-            onAdding={(on) => setAdding(on ? 'subtask' : null)}
+            onAdding={(on, restore) => toggleAdding('subtask', on, restore)}
             onOpen={onOpenTask}
           />
           {shown.dependencies ? (
             <TaskDependencies disabled={disabled} item={item} onOpen={onOpenTask} onRequest={setDependency} request={dependency} save={save} />
           ) : null}
           {shown.criteria ? (
-            <AcceptanceCriteria adding={adding === 'criterion'} disabled={disabled} item={item} onAdding={(on) => setAdding(on ? 'criterion' : null)} />
+            <AcceptanceCriteria
+              adding={adding === 'criterion'}
+              disabled={disabled}
+              item={item}
+              onAdding={(on, restore) => toggleAdding('criterion', on, restore)}
+            />
           ) : null}
           {hasLinks || (canLink && adding === 'link') ? (
             <Suspense fallback={null}>
@@ -549,12 +592,17 @@ function TaskDetailBody({
                 code={shown.codeLinks}
                 disabled={disabled}
                 item={item}
-                onAdding={(on) => setAdding(on ? 'link' : null)}
+                onAdding={(on) => toggleAdding('link', on)}
                 threads={shown.threadLinks}
               />
             </Suspense>
           ) : null}
           {shown.files ? <TaskFiles disabled={disabled} handle={files} item={item} /> : null}
+          {shown.wakes ? (
+            <Suspense fallback={null}>
+              <TaskWakes projectId={item.projectId} taskId={item.id} />
+            </Suspense>
+          ) : null}
           {shown.whiteboards ? (
             <Suspense fallback={null}>
               <LinkedWhiteboards
@@ -580,7 +628,7 @@ function TaskDetailBody({
             </Suspense>
           ) : null}
           <Suspense fallback={<MessageSkeleton label="Loading activity" rows={2} />}>
-            <TaskActivity item={item} projectArchived={projectArchived} />
+            <TaskActivity item={item} onCommentBox={setCommentBox} projectArchived={projectArchived} />
           </Suspense>
         </div>
         {wide ? (
@@ -654,19 +702,8 @@ function AddRow({ children }: { children: ReactNode }) {
   if (!items.length) return null
   return (
     <div aria-label="Add to this task" className="aw-taskadd" role="group">
-      <span aria-hidden="true" className="aw-taskadd__label">
-        Add
-      </span>
-      {items.map((child, index) => (
-        <Fragment key={index}>
-          {index ? (
-            <span aria-hidden="true" className="aw-taskadd__dot">
-              ·
-            </span>
-          ) : null}
-          {child}
-        </Fragment>
-      ))}
+      <span aria-hidden="true">Add</span>
+      <div className="aw-taskadd__items">{items}</div>
     </div>
   )
 }

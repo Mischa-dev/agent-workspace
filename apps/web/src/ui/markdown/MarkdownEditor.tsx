@@ -1,8 +1,8 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Bold, Code, Italic, Link, List, ListChecks, Quote, type LucideIcon } from 'lucide-react'
 
 import { SegmentedControl, TextArea } from '../controls'
-import { Tooltip } from '../overlays'
+import { MarkdownToolbar } from './MarkdownToolbar'
+import { markdownShortcut } from './markdownTools'
 import { Markdown } from './Markdown'
 import { applyEdit, formatEdit, type FormatAction, type TextEdit } from './editing'
 import '../../styles/conversation.css'
@@ -23,21 +23,6 @@ export type MarkdownEditorProps = {
   /** Passed to the preview, see `Markdown`. */
   taskHref?: (key: string) => string | null
 }
-
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
-const mod = isMac ? '⌘' : 'Ctrl+'
-
-const TOOLS: { action: FormatAction; label: string; icon: LucideIcon; shortcut?: string }[] = [
-  { action: 'bold', label: 'Bold', icon: Bold, shortcut: `${mod}B` },
-  { action: 'italic', label: 'Italic', icon: Italic, shortcut: `${mod}I` },
-  { action: 'code', label: 'Code', icon: Code },
-  { action: 'link', label: 'Link', icon: Link, shortcut: `${mod}K` },
-  { action: 'bullet', label: 'Bulleted list', icon: List },
-  { action: 'checklist', label: 'Checklist', icon: ListChecks },
-  { action: 'quote', label: 'Quote', icon: Quote },
-]
-
-const SHORTCUTS: Record<string, FormatAction> = { b: 'bold', i: 'italic', k: 'link' }
 
 /** A Markdown text area with a formatting toolbar and a preview. */
 export function MarkdownEditor({
@@ -93,8 +78,8 @@ export function MarkdownEditor({
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
-    const action = SHORTCUTS[event.key.toLowerCase()]
+    if (event.nativeEvent.isComposing || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+    const action = markdownShortcut(event.key)
     if (!action) return
     event.preventDefault()
     format(action)
@@ -107,25 +92,7 @@ export function MarkdownEditor({
           {label}
         </span>
         <div className="aw-md-editor__controls">
-          {mode === 'write' ? (
-            <div aria-controls={id} aria-label="Formatting" className="aw-md-editor__tools" role="toolbar">
-              {TOOLS.map(({ action, icon: Glyph, label: toolLabel, shortcut }) => (
-                <Tooltip key={action} label={toolLabel} shortcut={shortcut}>
-                  <button
-                    aria-label={toolLabel}
-                    className="aw-iconbtn aw-iconbtn--sm"
-                    disabled={disabled}
-                    // Keep the text area's selection when a tool is clicked.
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => format(action)}
-                    type="button"
-                  >
-                    <Glyph aria-hidden size={16} />
-                  </button>
-                </Tooltip>
-              ))}
-            </div>
-          ) : null}
+          {mode === 'write' ? <MarkdownToolbar controls={id} disabled={disabled} onFormat={format} /> : null}
           <SegmentedControl
             label="Editor mode"
             onChange={setMode}

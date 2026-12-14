@@ -3515,6 +3515,8 @@ mod tests {
     const NOT_TOOL_NAMES: &[&str] = &[
         // The thing, where `run_request` makes "request" a verb.
         "pull_request",
+        // The thing a workflow's run is, and the watch kind named for it.
+        "workflow_run",
     ];
 
     /// Creates that don't take a `clientRequestId` yet. The list only

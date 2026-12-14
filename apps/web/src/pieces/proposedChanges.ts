@@ -71,5 +71,5 @@ export function useFieldProposals(kind: ProposableKind, id: string, enabled: boo
       createdAt: proposal.createdAt,
       fields: proposedFields(proposal.change),
     }))
-  return proposals
+  return { proposals, query }
 }

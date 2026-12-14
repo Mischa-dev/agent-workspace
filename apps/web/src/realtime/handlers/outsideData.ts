@@ -11,8 +11,22 @@ const connectionChanged: Handler = () => [opAnswers('data_connection_list'), opA
 /** The Docs tree changed: a folder, where something sits, or who can see it. */
 const docTreeChanged: Handler = () => [opAnswers('doc_list'), opAnswers('doc_access_get')]
 
+/** An agent's setup in a space changed, or the agent reported what it reaches: that space's setups only. */
+const agentSetupChanged: Handler = (event) => [
+  {
+    id: `op:agent_setup_get:${event.projectId}`,
+    filters: {
+      predicate: (query) =>
+        query.queryKey[0] === 'op' &&
+        query.queryKey[2] === 'agent_setup_get' &&
+        (query.queryKey[3] as { space?: unknown } | undefined)?.space === event.projectId,
+    },
+  },
+]
+
 export const outsideDataHandlers: Record<string, Handler> = {
   'data_query.changed': queryChanged,
   'data_connection.changed': connectionChanged,
   'doc.tree_changed': docTreeChanged,
+  'agent_setup.changed': agentSetupChanged,
 }

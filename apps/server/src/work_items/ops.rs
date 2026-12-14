@@ -55,6 +55,7 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ProjectUpdatePost>()
         .add::<claims::TaskClaim>()
         .add::<claims::TaskRelease>()
+        .add::<claims::TaskWakeList>()
         .add::<claims::TaskClaimNext>()
         .add::<claims::TaskFinish>();
     planning::register_ops(registry);

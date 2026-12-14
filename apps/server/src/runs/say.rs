@@ -165,6 +165,7 @@ pub async fn post(state: &AppState, run_id: Uuid, activity_id: &str) -> Result<(
     let posted = crate::conversations::append_message_command_with(
         state,
         MessageCommandActor {
+            automated: true,
             actor_id: run.account_id,
             actor_kind: kind,
             mcp_credential: None,

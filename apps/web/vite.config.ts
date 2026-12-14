@@ -49,6 +49,7 @@ function excalidrawAssets(): Plugin {
 // ownership it asks for: `virtual:modules/slots/<kind>` is that kind's
 // [pattern, module] claims, in module and then manifest order;
 // `virtual:modules/switchable` the modules that can be off, and
+// `virtual:modules/thing-owners` the module declaring each kind of thing,
 // `virtual:modules/names` each module's name. One module per kind, so the
 // first page load doesn't carry the palette's or Home's claims.
 const SLOT_KINDS = ['pages', 'parts', 'sidebar', 'home', 'settings', 'palette', 'shortcuts', 'slash', 'setup'] as const
@@ -56,7 +57,12 @@ const manifestsDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '
 
 // A slash command is a name, or (C2.24) a command that runs an operation.
 type SlashEntry = string | { name: string }
-type Manifest = { name?: string; switchable?: boolean; slots?: Record<string, Array<string | SlashEntry> | undefined> }
+type Manifest = {
+  name?: string
+  switchable?: boolean
+  slots?: Record<string, Array<string | SlashEntry> | undefined>
+  things?: Array<{ kind: string }>
+}
 
 const claimOf = (entry: string | SlashEntry) => (typeof entry === 'string' ? entry : entry.name)
 
@@ -83,6 +89,10 @@ function moduleProjections(): Plugin {
       for (const { file } of manifests) this.addWatchFile(file)
       if (what === 'switchable') {
         return `export default ${JSON.stringify(manifests.filter(({ manifest }) => manifest.switchable === true).map(({ id }) => id))}`
+      }
+      if (what === 'thing-owners') {
+        const things = manifests.flatMap(({ id, manifest }) => (manifest.things ?? []).map(({ kind }) => [kind, id]))
+        return `export default ${JSON.stringify(Object.fromEntries(things))}`
       }
       if (what === 'slash-commands') {
         // The commands that run an operation, with their module (C2.24).
@@ -192,6 +202,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
+    // Keep the root check command usable on a single-worker test host.
+    ...(process.env.AW_WEB_SINGLE_WORKER === '1' ? { fileParallelism: false, maxWorkers: 1, maxConcurrency: 1 } : {}),
     // Playwright owns e2e/*.spec.ts; vitest would try to run them otherwise.
     exclude: [...configDefaults.exclude, 'e2e/**'],
     // Full-App tests take 0.1 to 2.5 seconds on an idle machine (W1.34

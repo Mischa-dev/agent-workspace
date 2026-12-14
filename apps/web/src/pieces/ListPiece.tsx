@@ -1,6 +1,7 @@
 import type { AnchorHTMLAttributes, ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
+import { Row, RowList } from '../ui/page'
 import './list.css'
 
 // The list piece (W1.28): one row for each item, in the owner's order. A row
@@ -62,29 +63,27 @@ export function ListPiece<T>({
   wholeRow = false,
 }: ListPieceProps<T>) {
   if (items.length === 0) return <>{empty}</>
-  // Built on the kit's row list (`.aw-rows`, `.aw-row`), so a piece's rows and the app's own row lists are one surface.
-  const classes = ['aw-rows', 'aw-list-piece', `aw-list-piece--${density}`, className ?? '']
+  const classes = ['aw-list-piece', `aw-list-piece--${density}`, className ?? '']
   return (
-    <ul aria-label={labelledBy ? undefined : label} aria-labelledby={labelledBy} className={classes.filter(Boolean).join(' ')} data-piece="list">
+    <RowList aria-labelledby={labelledBy} className={classes.filter(Boolean).join(' ')} data-piece="list" flat label={labelledBy ? undefined : label}>
       {items.map((item) => {
-        const lead = leading?.(item)
-        const under = meta?.(item)
         const glance = aside?.(item)
-        const own = actions?.(item)
-        const rowClasses = ['aw-row', 'aw-list-piece__row', wholeRow ? 'aw-row--link' : '', isOpen?.(item) ? 'is-open' : '', isDone?.(item) ? 'is-done' : '']
+        const rowClasses = ['aw-list-piece__row', wholeRow ? 'aw-row--link' : '', isOpen?.(item) ? 'is-open' : '', isDone?.(item) ? 'is-done' : '']
         return (
-          <li className={rowClasses.filter(Boolean).join(' ')} data-part="list-row" id={rowId?.(item)} key={itemKey(item)}>
-            {lead ? <span className="aw-row__lead">{lead}</span> : null}
-            <div className="aw-row__main">
-              <div className="aw-row__title">{title(item)}</div>
-              {under ? <div className="aw-row__meta">{under}</div> : null}
-            </div>
-            {glance ? <div className="aw-list-piece__aside">{glance}</div> : null}
-            {own ? <div className="aw-row__actions">{own}</div> : null}
-          </li>
+          <Row
+            actions={actions?.(item)}
+            aside={glance ? <div className="aw-list-piece__aside">{glance}</div> : null}
+            className={rowClasses.filter(Boolean).join(' ')}
+            data-part="list-row"
+            id={rowId?.(item)}
+            key={itemKey(item)}
+            leading={leading?.(item)}
+            meta={meta?.(item)}
+            title={title(item)}
+          />
         )
       })}
-    </ul>
+    </RowList>
   )
 }
 

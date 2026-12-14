@@ -20,13 +20,16 @@ use super::support::{
 /// Text no call may carry.
 const SECRET_WORD: &str = "pangolin";
 /// The receiver's secret, as its owner pastes it.
-const TOKEN: &str = "tok_start_7f3a9c";
+pub(super) const TOKEN: &str = "tok_start_7f3a9c";
 
-type Received = Arc<Mutex<Vec<(HeaderMap, String)>>>;
+pub(super) type Received = Arc<Mutex<Vec<(HeaderMap, String)>>>;
 
 /// A receiver on this machine that keeps what it is sent and answers
 /// `answer` (with `Retry-After` when given). Returns its origin.
-async fn receiver(answer: StatusCode, retry_after: Option<&'static str>) -> (String, Received) {
+pub(super) async fn receiver(
+    answer: StatusCode,
+    retry_after: Option<&'static str>,
+) -> (String, Received) {
     let received = Received::default();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -56,14 +59,14 @@ async fn receiver(answer: StatusCode, retry_after: Option<&'static str>) -> (Str
     (origin, received)
 }
 
-fn mention(text: &str, actor: Uuid) -> Value {
+pub(super) fn mention(text: &str, actor: Uuid) -> Value {
     json!({ "version": 1, "nodes": [
         { "type": "text", "text": text },
         { "type": "mention", "actorId": actor }
     ]})
 }
 
-async fn post(world: &Workspace, conversation: &str, key: &str, content: Value) {
+pub(super) async fn post(world: &Workspace, conversation: &str, key: &str, content: Value) {
     let (status, sent) = send(
         &world.app,
         world.owner.browser.request(
@@ -77,7 +80,7 @@ async fn post(world: &Workspace, conversation: &str, key: &str, content: Value) 
     assert_eq!(status, StatusCode::CREATED, "{sent}");
 }
 
-async fn channel(world: &Workspace, name: &str) -> String {
+pub(super) async fn channel(world: &Workspace, name: &str) -> String {
     let (status, made) = send(
         &world.app,
         world.owner.browser.request(
@@ -97,7 +100,7 @@ async fn channel(world: &Workspace, name: &str) -> String {
 }
 
 /// One operation as the workspace's owner; its status and answer.
-async fn owner_op(world: &Workspace, name: &str, input: Value) -> (StatusCode, Value) {
+pub(super) async fn owner_op(world: &Workspace, name: &str, input: Value) -> (StatusCode, Value) {
     send(
         &world.app,
         world.owner.browser.request(
@@ -112,7 +115,7 @@ async fn owner_op(world: &Workspace, name: &str, input: Value) -> (StatusCode, V
 
 /// Points a connection at the local receiver, which only an origin the
 /// operator trusts reaches, and returns a state that trusts it.
-async fn point_at(
+pub(super) async fn point_at(
     world: &Workspace,
     connection: Uuid,
     origin: &str,
@@ -131,7 +134,11 @@ async fn point_at(
     }
 }
 
-async fn push(state: &agent_workspace_server::AppState, world: &Workspace, connection: Uuid) {
+pub(super) async fn push(
+    state: &agent_workspace_server::AppState,
+    world: &Workspace,
+    connection: Uuid,
+) {
     agent_workspace_server::events::catch_up(world.pool())
         .await
         .expect("sequence events");
@@ -144,7 +151,7 @@ async fn push(state: &agent_workspace_server::AppState, world: &Workspace, conne
 }
 
 /// A start call for `account`, made by the owner; its answer.
-async fn start_call_for(world: &Workspace, account: Uuid) -> Value {
+pub(super) async fn start_call_for(world: &Workspace, account: Uuid) -> Value {
     let (status, made) = owner_op(
         world,
         "connection_create",
@@ -163,7 +170,7 @@ async fn start_call_for(world: &Workspace, account: Uuid) -> Value {
     made["value"].clone()
 }
 
-fn id_of(written: &Value) -> Uuid {
+pub(super) fn id_of(written: &Value) -> Uuid {
     written["connection"]["id"]
         .as_str()
         .expect("connection")
@@ -195,10 +202,11 @@ async fn a_start_call_sends_its_secret_in_a_header_and_ids_only() {
     );
     assert!(written.get("webhookSecret").is_none(), "{written}");
     assert!(!written.to_string().contains(TOKEN), "{written}");
-    // Left to itself, it hears only what names the account outright.
+    // Left to itself, it hears a reply it must give and a mention. A task
+    // given to it starts it only where that was turned on.
     assert_eq!(
         written["connection"]["subscriptions"][0]["reasons"],
-        json!(["reply_required", "mentioned", "assigned"]),
+        json!(["reply_required", "mentioned"]),
         "{written}"
     );
     // The secret is in no column of the connection.
@@ -336,7 +344,7 @@ async fn a_start_call_sends_its_secret_in_a_header_and_ids_only() {
 }
 
 /// Assigns a task through the same operation a person uses in the workspace.
-async fn assign(world: &Workspace, project: &str, account: Uuid, title: &str) -> String {
+pub(super) async fn assign(world: &Workspace, project: &str, account: Uuid, title: &str) -> String {
     let (status, made) = owner_op(
         world,
         "task_create",
@@ -626,6 +634,21 @@ async fn a_start_call_does_not_retry_an_assignment_outside_its_new_scope() {
     let (origin, received) = receiver(StatusCode::SERVICE_UNAVAILABLE, None).await;
     let connection = id_of(&start_call_for(&world, rook).await);
     let state = point_at(&world, connection, &origin).await;
+    // Assigned tasks start a call only where they were asked for.
+    let (status, heard) = owner_op(
+        &world,
+        "connection_update",
+        json!({
+            "connectionId": connection,
+            "subscriptions": [{
+                "spaceIds": [world.project("WORK")],
+                "kinds": ["task.assigned"],
+                "reasons": ["assigned"],
+            }],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{heard}");
     assign(&world, "WORK", rook, "Originally in scope").await;
     push(&state, &world, connection).await;
     assert_eq!(received.lock().expect("lock").len(), 1);

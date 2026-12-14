@@ -442,6 +442,7 @@ async fn act(state: &AppState, request: ActRequest) -> Result<ActResponse, AppEr
                     append_message_command(
                         state,
                         MessageCommandActor {
+                            automated: false,
                             actor_id: actor.actor_id,
                             actor_kind: "human".to_owned(),
                             mcp_credential: None,

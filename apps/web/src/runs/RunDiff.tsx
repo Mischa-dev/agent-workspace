@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import { Banner, Button, ListSkeleton, describeError } from '../ui'
 import { getRunDiff, runKeys, type RunDetail } from './api'
@@ -25,6 +25,7 @@ export function RunDiff({
 }) {
   const { files } = run
   const [wanted, setWanted] = useState(false)
+  const diffId = useId()
   const queryClient = useQueryClient()
   const diff = useQuery({ queryKey: runKeys.diff(run.id), queryFn: () => getRunDiff(run.id), enabled: wanted })
 
@@ -68,32 +69,32 @@ export function RunDiff({
           </li>
         ))}
       </ul>
-      {!wanted ? (
-        <Button icon="branch" onClick={() => setWanted(true)}>
-          Show the diff
-        </Button>
-      ) : null}
-      {wanted && diff.isPending ? <ListSkeleton label="Loading the diff" rows={3} /> : null}
-      {diff.isError ? (
-        <Banner onRetry={() => void diff.refetch()} tone="danger" title="The diff didn’t load.">
-          {describeError(diff.error).message}
-        </Banner>
-      ) : null}
-      {diff.data?.state === 'unavailable' ? (
-        <Banner tone="info">This run didn’t report its diff.</Banner>
-      ) : null}
-      {tooBig ? (
-        <Banner tone="warning" title="The diff is too big to show here.">
-          {patches.length > 0 ? 'Only the first part is shown. ' : null}Open the branch or pull request to read all of it.
-        </Banner>
-      ) : null}
-      {patches.length > 0 ? (
-        <div className="aw-rundiff__patches">
-          {patches.map((patch) => (
-            <PatchView key={patch.path} patch={patch} />
-          ))}
-        </div>
-      ) : null}
+      <Button aria-controls={diffId} aria-expanded={wanted} icon="branch" onClick={() => setWanted(!wanted)}>
+        {wanted ? 'Hide the diff' : 'Show the diff'}
+      </Button>
+      <div hidden={!wanted} id={diffId}>
+        {wanted && diff.isPending ? <ListSkeleton label="Loading the diff" rows={3} /> : null}
+        {diff.isError ? (
+          <Banner onRetry={() => void diff.refetch()} tone="danger" title="The diff didn’t load.">
+            {describeError(diff.error).message}
+          </Banner>
+        ) : null}
+        {diff.data?.state === 'unavailable' ? (
+          <Banner tone="info">This run didn’t report its diff.</Banner>
+        ) : null}
+        {tooBig ? (
+          <Banner tone="warning" title="The diff is too big to show here.">
+            {patches.length > 0 ? 'Only the first part is shown. ' : null}Open the branch or pull request to read all of it.
+          </Banner>
+        ) : null}
+        {patches.length > 0 ? (
+          <div className="aw-rundiff__patches">
+            {patches.map((patch) => (
+              <PatchView key={patch.path} patch={patch} />
+            ))}
+          </div>
+        ) : null}
+      </div>
     </>
   )
 }
@@ -108,9 +109,11 @@ function lineClass(line: string) {
 
 function PatchView({ patch }: { patch: PatchFile }) {
   const [open, setOpen] = useState(true)
+  const id = useId()
   return (
     <div className="aw-rundiff__patch">
       <Button
+        aria-controls={open ? id : undefined}
         aria-expanded={open}
         className="aw-rundiff__toggle"
         icon={open ? 'chevron-down' : 'chevron-right'}
@@ -121,7 +124,7 @@ function PatchView({ patch }: { patch: PatchFile }) {
         <code>{patch.path}</code>
       </Button>
       {open ? (
-        <pre className="aw-runs__pre aw-rundiff__pre">
+        <pre aria-label={`Changes to ${patch.path}`} className="aw-runs__pre aw-rundiff__pre" id={id} role="region" tabIndex={0}>
           {/* One block per line, inside a box as wide as the longest, so a line's colour runs the full width when scrolled. */}
           <span className="aw-rundiff__lines">
             {patch.text.split('\n').map((line, index) => (

@@ -15,6 +15,7 @@
 pub mod activity;
 pub mod archive;
 pub mod catalog;
+pub(crate) mod chat_wakes;
 pub mod consumer;
 pub mod notice;
 mod route;

@@ -25,6 +25,12 @@ export function offersSignIn(method: string) {
   return started.signInMethods?.includes(method) ?? true
 }
 
+// Sign-in policy is enforced by the host. An absent answer still uses the
+// standard sign-in screen, as on older deployments.
+export function oidcOnly() {
+  return started.signInMethods?.length === 1 && started.signInMethods[0] === 'oidc'
+}
+
 // A static host may serve the file with any type, and a missing one as the
 // app's index.html: whatever doesn't parse is no answer.
 const read = (url: string): Promise<Answer> =>

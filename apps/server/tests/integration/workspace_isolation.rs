@@ -3725,6 +3725,91 @@ async fn check_token(
         "A's token changed B's saved items"
     );
 
+    // A plain reminder saved through A's token is filed in A, which the
+    // token reaches, not in B (the account's default workspace): it reads
+    // back at once, and nothing is filed where the token can't see it.
+    let (_, body) = call_tool(
+        app,
+        &token,
+        &session,
+        "later_save",
+        json!({"text": "Filed through A's token"}),
+    )
+    .await;
+    let reminder = structured(&body);
+    assert!(
+        succeeded(&reminder["outcome"]),
+        "later_save through A's token: {body}"
+    );
+    let filed_in = sqlx::query_scalar::<_, uuid::Uuid>(
+        "SELECT organization_id FROM saved_items WHERE actor_id = $1 AND note = $2",
+    )
+    .bind(b_owner)
+    .bind("Filed through A's token")
+    .fetch_all(pool)
+    .await
+    .expect("the reminder saved through A's token");
+    assert_eq!(
+        filed_in,
+        vec![a.organization],
+        "filed outside A's token's reach"
+    );
+    // A token held to one space reaches neither workspace's own space: its
+    // plain reminder is refused, not filed in its space, where Inbox may be
+    // off, nor anywhere it can't see.
+    let (status, made) = send_json(
+        app,
+        b.browser.request(
+            "POST",
+            &format!("/api/v2/w/{}/ops/credential_create", a.organization),
+            Some("b-owner-in-a-space"),
+            json!({"name": "one space", "space": a.project, "reach": "space"}),
+        ),
+    )
+    .await;
+    assert_eq!(made["outcome"], "ok", "{status} {made}");
+    let secret = made["value"]["secret"].as_str().expect("secret");
+    let (status, exchanged) = send_json(
+        app,
+        Request::builder()
+            .method("POST")
+            .uri("/oauth/token")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(format!(
+                "grant_type=client_credentials&client_secret={}",
+                url_encode(secret)
+            )))
+            .expect("token request"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{exchanged}");
+    let space_token = exchanged["access_token"]
+        .as_str()
+        .expect("token")
+        .to_owned();
+    let space_session = initialize(app, &space_token).await.expect("token MCP");
+    let (_, body) = call_tool(
+        app,
+        &space_token,
+        &space_session,
+        "later_save",
+        json!({"text": "Filed through one space"}),
+    )
+    .await;
+    assert!(
+        !succeeded(&structured(&body)["outcome"]),
+        "later_save through a one-space token: {body}"
+    );
+    let filed = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM saved_items WHERE actor_id = $1 AND note = $2",
+    )
+    .bind(b_owner)
+    .bind("Filed through one space")
+    .fetch_one(pool)
+    .await
+    .expect("reminders saved through the one-space token");
+    assert_eq!(filed, 0, "a refused reminder was filed anyway");
+
     // A message saved and one scheduled in a DM: while the DM is kept in B,
     // A's token doesn't see them in Later; once it's the account's own
     // personal DM, it does, and can change them.

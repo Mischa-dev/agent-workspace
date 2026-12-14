@@ -24,6 +24,7 @@ import {
   type WorkflowDraft,
 } from './workflowModel'
 import './work.css'
+import './workflow.css'
 
 /** A save refused because the workflow changed since it was read (workflow_update answers a conflict). */
 const changedElsewhere = (error: unknown) => isApiError(error) && (error.code === 'conflict' || error.code === 'version_conflict')

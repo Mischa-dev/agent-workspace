@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 
 import { useWorkspaceId } from '../app/workspace'
 import { useProjects } from '../projects/hooks'
@@ -13,10 +13,12 @@ import { currentView, useInboxViews, useSetInboxView, type InboxDensity, type In
  */
 export function InboxViewTabs({
   filter,
+  kindFilter,
   onApply,
   suggestedName,
 }: {
   filter: InboxFilter
+  kindFilter?: ReactNode
   onApply: (filter: InboxFilter) => void
   suggestedName: string
 }) {
@@ -81,9 +83,11 @@ export function InboxViewTabs({
 
   return (
     <div aria-label="Inbox views" className="aw-inbox__views" role="group">
-      <Button aria-pressed={everything} className="aw-inbox__view" onClick={() => onApply({ view: 'inbox', category: 'all', spaces: [] })} size="sm" variant="ghost">
-        Everything
-      </Button>
+      {list.length || !everything ? (
+        <Button aria-pressed={everything} className="aw-inbox__view" onClick={() => onApply({ view: 'inbox', category: 'all', spaces: [] })} size="sm" variant="ghost">
+          Everything
+        </Button>
+      ) : null}
       {list.map((saved) => {
         const on = current?.id === saved.id
         return (
@@ -103,6 +107,7 @@ export function InboxViewTabs({
           </span>
         )
       })}
+      {kindFilter}
       <SpacesFilter onChange={(spaces) => onApply({ ...filter, spaces })} spaces={filter.spaces} />
       {!current && !everything ? (
         <Button icon="plus" onClick={() => setSaving('new')} size="sm" variant="ghost">

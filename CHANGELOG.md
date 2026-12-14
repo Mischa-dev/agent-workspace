@@ -15,6 +15,13 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries `/app/LICENSE`.
 
+- **Search uses its indexes** once the database's administrator runs
+  `deploy/redhat/app-role.sql` again (on the Red Hat host,
+  `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`
+  without a password file), and again after any restore. It marks the
+  full-text match leakproof, which only a superuser can do
+  (`docs/operations/database-role.md`, "Search's indexes"). Without it
+  search works as before, reading everything; `preflight` warns.
 - **Upgrading from an earlier build** needs the steps on the deploy notes
   ("At the deploy"): let the old server drain before stopping it, then
   start the new one, which converts existing rows once as it migrates.
@@ -37,6 +44,31 @@ an open source licence.
   posting to an address with a kept secret in a header, instead of a signed
   webhook (`docs/public-api.md`, "Start calls"; a project's Agents
   settings). Two migrations, nothing to do by hand.
+- Repository watches: an account can ask to be woken, without a mention,
+  when the checks of a linked pull request change and when a workflow it
+  names finishes (`code_watch_set`; `docs/public-api.md`, "Repository
+  watches"). One migration. Check changes need nothing by hand. To hear
+  finished workflow runs, give the GitHub App the "Actions: read-only"
+  permission and the "Workflow run" event, accept the permission on each
+  installation, and link the installation again in the space's GitHub
+  settings (`docs/compatibility/github-app.md`, "Webhook boundary").
+- Wakes on a task: each assignment or handover keeps a receipt of whether
+  the wake was delivered, whether a claim took it, and the result or
+  blocker left after it, shown on the task as "Wake-ups"
+  (`task_wake_list`). `task_claim` takes the wake's id, and the server allows
+  one claim per wake. One migration.
+- **Start calls are no longer started by assigned tasks by default**, only
+  by mentions and required replies. A project turns assigned tasks on for
+  an agent's start call in its Agents settings ("In this project"), or
+  with `start_call_assignments_set`. The migration takes assignments out of
+  the subscription the server saved for a start call set up without its
+  own (no filters, replies, mentions and assignments); one with any other
+  subscriptions keeps them as they are. After upgrading, turn assigned
+  tasks back on in each project that should have them.
+- An agent's per-project setup check (`agent_setup_get`, `agent_setup_set`,
+  `agent_setup_report`; the same "In this project" panel) says whether a
+  project agent is ready and what is missing
+  (`docs/claude-code-projects.md`, "Set up a second project").
 - Database connections keep 500 prepared statements each (was 100; a
   request runs more than that, so PostgreSQL planned the same queries again
   on every request). **If you set

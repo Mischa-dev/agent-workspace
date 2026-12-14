@@ -5,18 +5,22 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  margin-bottom: var(--space-5);
+  padding-bottom: var(--space-3);
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--content-border);
 }
 
-/* Saved views (C2.11): a row of tabs above the filters. */
+/* Saved views and the kind and project filters share the same toolbar. */
 .aw-inbox__views {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1);
-  margin-bottom: var(--space-3);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--content-border);
+  min-width: 0;
+}
+
+.aw-inbox__views:empty {
+  display: none;
 }
 
 .aw-inbox__view-tab {
@@ -40,30 +44,8 @@
   padding-block: var(--space-1-5);
 }
 
-.aw-inbox[data-density='compact'] .aw-inbox__row-preview {
+.aw-inbox[data-density='compact'] .aw-rowlabel__detail {
   display: none;
-}
-
-.aw-inbox__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-/* Kind filters: kit buttons drawn as pills, the chosen one in the accent. */
-.aw-btn.aw-inbox__chip {
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-full);
-  color: var(--content-fg-muted);
-}
-
-/* The chosen one's words in the content colour: the accent on its own soft
-   tint is too faint in the dark themes (W1.36's axe sweep). */
-.aw-btn.aw-inbox__chip[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--content-fg);
-  font-weight: var(--weight-semibold);
 }
 
 .aw-btn.aw-inbox__help-toggle {
@@ -87,21 +69,29 @@
 .aw-inbox__panes {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
-  gap: var(--space-5);
+  gap: var(--space-4);
   align-items: start;
 }
 
+.aw-inbox__panes:not(:has(.aw-inbox__detail)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .aw-inbox__list {
+  container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
 }
 
+.aw-inbox__subjects {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .aw-inbox__group {
-  overflow: hidden;
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
+  min-width: 0;
 }
 
 .aw-inbox__group-title {
@@ -109,7 +99,7 @@
   justify-content: space-between;
   gap: var(--space-3);
   margin: 0;
-  padding: var(--space-2) var(--space-4);
+  padding: var(--space-1-5) var(--space-2);
   border-bottom: 1px solid var(--content-border);
   background: var(--surface-sunken);
   font: var(--t-caption);
@@ -142,6 +132,7 @@
   align-items: stretch;
 }
 
+.aw-inbox__group + .aw-inbox__group,
 .aw-inbox__row + .aw-inbox__row {
   border-top: 1px solid var(--content-border);
 }
@@ -155,10 +146,10 @@
   display: flex;
   flex: 1;
   align-items: flex-start;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-width: 0;
-  min-height: 56px;
-  padding: var(--space-2-5) var(--space-2) var(--space-2-5) var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
   border: 0;
   background: none;
   color: inherit;
@@ -208,21 +199,7 @@
   color: var(--danger);
 }
 
-.aw-inbox__row-text {
-  display: grid;
-  flex: 1;
-  gap: var(--space-half);
-  min-width: 0;
-}
-
-.aw-inbox__row-title {
-  overflow: hidden;
-  color: var(--content-fg-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.aw-inbox__row.is-unread .aw-inbox__row-title {
+.aw-inbox__row.is-unread .aw-rowlabel__title {
   color: var(--content-fg);
   font-weight: var(--weight-semibold);
 }
@@ -232,13 +209,20 @@
   font-weight: var(--weight-regular);
 }
 
-.aw-inbox__row-preview {
-  display: -webkit-box;
-  overflow: hidden;
+.aw-inbox__when {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-half);
+  max-width: min(30%, 18ch);
   color: var(--content-fg-muted);
-  font: var(--t-small);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  font: var(--t-caption);
+}
+
+.aw-inbox__space {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .aw-inbox__time {
@@ -246,9 +230,6 @@
   flex: none;
   align-items: center;
   gap: 3px;
-  margin-top: var(--space-half);
-  color: var(--content-fg-muted);
-  font: var(--t-caption);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -282,40 +263,28 @@
 .aw-inbox__detail {
   position: sticky;
   top: var(--space-4);
-}
-
-.aw-inbox__detail-empty {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-2);
-  padding: var(--space-10) var(--space-6);
-  border: 1px dashed var(--content-border);
-  border-radius: var(--radius-md);
-  color: var(--content-fg-muted);
-  font: var(--t-ui);
-  font-weight: var(--weight-regular);
-  text-align: center;
-}
-
-.aw-inbox__detail-empty p {
-  margin: 0;
+  min-width: 0;
+  max-height: calc(var(--app-height, 100dvh) - var(--space-8));
+  overflow-y: auto;
+  scroll-padding-block: var(--space-2);
 }
 
 .aw-inbox__card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   min-width: 0;
-  padding: var(--space-5);
-  border: 1px solid var(--content-border);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-card);
+  padding: var(--space-3) var(--space-2) var(--space-5) var(--space-4);
+  border-inline-start: 1px solid var(--content-border);
+  overflow-wrap: anywhere;
 }
 
-.aw-btn.aw-inbox__back {
+.aw-inbox__return {
   display: none;
-  justify-self: start;
-  margin-left: calc(-1 * var(--space-2));
+}
+
+.aw-inbox__close {
+  margin-inline-start: auto;
 }
 
 .aw-inbox__card-meta {
@@ -378,6 +347,15 @@
 }
 
 @media (max-width: 860px) {
+  .aw-inbox__filters {
+    gap: var(--space-1);
+    padding-bottom: var(--space-1);
+  }
+
+  .aw-inbox__views .aw-btn {
+    min-height: var(--size-control-lg);
+  }
+
   .aw-inbox__panes {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -385,6 +363,13 @@
   .aw-inbox__detail {
     display: none;
     position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .aw-inbox__card {
+    border: 0;
+    padding: 0;
   }
 
   .aw-inbox[data-detail-open='true'] .aw-inbox__detail {
@@ -398,10 +383,21 @@
     display: none;
   }
 
-  .aw-btn.aw-inbox__back {
-    display: inline-flex;
+  .aw-inbox__return {
+    position: sticky;
+    top: var(--aw-sticky-top, 0px);
+    z-index: var(--layer-sticky);
+    display: block;
+    background: var(--content-bg);
+    box-shadow: 0 0 0 var(--space-1) var(--content-bg);
   }
 
+  .aw-btn.aw-inbox__back {
+    min-height: 44px;
+    margin-left: calc(-1 * var(--space-2));
+  }
+
+  .aw-iconbtn.aw-inbox__close,
   .aw-btn.aw-inbox__help-toggle {
     display: none;
   }
@@ -414,6 +410,7 @@
 /* Needs you, then FYI (AWD-61): each a heading with its count over its groups. */
 .aw-inbox__section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -459,13 +456,30 @@
   opacity: 0.6;
 }
 
+@media (max-width: 860px) {
+  .aw-inbox[data-choosing="false"] .aw-inbox__pick-target,
+  .aw-inbox[data-choosing="true"] .aw-inbox__row-action {
+    display: none;
+  }
+
+  .aw-inbox__filters {
+    gap: var(--space-1);
+  }
+}
+
 /* C2.10: picking several rows. The box shows on hover, focus, or once anything is picked. */
+.aw-inbox__pick-target {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  cursor: pointer;
+}
+
 .aw-inbox__pick {
-  flex: none;
-  align-self: center;
   width: 16px;
   height: 16px;
-  margin: 0 0 0 var(--space-3);
+  margin: 0;
+  cursor: pointer;
   accent-color: var(--accent);
   opacity: 0;
 }
@@ -475,6 +489,45 @@
 .aw-inbox__pick:checked,
 .aw-inbox__list:has(.aw-inbox__pick:checked) .aw-inbox__pick {
   opacity: 1;
+}
+
+@media (pointer: coarse), (hover: none) {
+  .aw-inbox__pick-target {
+    flex-basis: 44px;
+    min-height: 44px;
+  }
+
+  .aw-inbox__pick {
+    opacity: 1;
+  }
+}
+
+@container (max-width: 480px) {
+  /* Keep the title readable with the actions on either side. */
+  .aw-inbox__row-main {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-half) var(--space-1-5);
+  }
+
+  .aw-inbox[data-density='detailed'] .aw-rowlabel__title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+  }
+
+  .aw-inbox__row-main .aw-rowlabel__detail {
+    -webkit-line-clamp: 2;
+  }
+
+  .aw-inbox__when {
+    display: flex;
+    grid-column: 3;
+    gap: var(--space-2);
+    max-width: 100%;
+  }
 }
 
 .aw-inbox__row.is-picked {

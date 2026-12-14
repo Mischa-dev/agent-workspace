@@ -1,17 +1,23 @@
 import type { CSSProperties } from 'react'
 
-import { swatchFor } from '../ui'
-import type { Project } from './types'
+import { Icon, swatchFor } from '../ui'
+import { projectSymbol, symbols } from './projectSymbols'
 
-/** A Project's icon, else its key, on its color: the same tile the rail shows. */
-export function ProjectInitials({ project, size = 28 }: { project: Project; size?: number }) {
+export type ProjectMark = { id: string; key: string; icon?: string | null }
+
+/** Space tree rows, the rail, search results and the picker all use this mark. */
+export function ProjectInitials({ project, size = 28 }: { project: ProjectMark; size?: number }) {
+  const mark = projectSymbol(project.icon)
+  const swatch = mark?.swatch ?? swatchFor(project.id)
   return (
     <span
       aria-hidden="true"
       className="aw-space-mark"
-      style={{ '--tile-bg': `var(--swatch-${swatchFor(project.id)})`, '--mark-size': `${size}px` } as CSSProperties}
+      data-symbol={mark?.symbol}
+      style={{ '--tile-bg': `var(--swatch-${swatch})`, '--mark-size': `${size}px` } as CSSProperties}
     >
-      {project.icon || project.key.slice(0, 2)}
+      {mark ? <Icon name={symbols[mark.symbol]} size={Math.round(size * 0.58)} /> :
+        project.icon || (project.key ? project.key.slice(0, 2) : <Icon name="folder" size={20} />)}
     </span>
   )
 }

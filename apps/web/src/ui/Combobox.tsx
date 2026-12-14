@@ -106,7 +106,8 @@ export function ComboboxList({
     else if (event.key === 'Enter') {
       event.preventDefault()
       if (count) choose(activeIndex)
-    } else if (event.key === 'Tab' && onClose) {
+    } else if (event.key === 'Tab' && onClose && !event.currentTarget.closest('.aw-popover')) {
+      // In a popover, Tab still needs to reach any footer actions.
       onClose()
     }
   }

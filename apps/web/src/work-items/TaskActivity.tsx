@@ -129,7 +129,15 @@ function groupTimeline(entries: WorkItemTimelineEntry[], viewerId: string | null
 }
 
 /** Comments and changes, oldest first, with the comment box at the end; long runs of changes fold away. */
-export function TaskActivity({ item, projectArchived }: { item: WorkItem; projectArchived: boolean }) {
+export function TaskActivity({
+  item,
+  onCommentBox,
+  projectArchived,
+}: {
+  item: WorkItem
+  onCommentBox?: (input: HTMLTextAreaElement | null) => void
+  projectArchived: boolean
+}) {
   const timeline = useWorkItemTimeline(item.projectId, item.id)
   const experience = useProjectExperience(item.projectId)
   // Pages come newest first; the list reads oldest to newest, so older pages go on top.
@@ -363,6 +371,7 @@ export function TaskActivity({ item, projectArchived }: { item: WorkItem; projec
           disabled={createComment.isPending}
           draftKey={`comment:${item.id}`}
           label="Add a comment"
+          onInputRef={onCommentBox}
           outbox={{ kind: 'comment', projectId: item.projectId, workItemId: item.id, href: workItemHref(item.projectId, item.id) }}
           onReplyChange={replies ? setReplying : undefined}
           onSubmit={async ({ attachments, content, idempotencyKey, replyTo, text }) => {

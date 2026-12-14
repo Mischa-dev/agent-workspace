@@ -11,6 +11,7 @@ import { useDirectOverview } from '../direct/api'
 import { useHomeExperience } from '../experience/layout'
 import { projectLocationHref } from '../projects/locations'
 import { useProjects, useSetRailOrder, useSwitchProject } from '../projects/hooks'
+import { ProjectInitials } from '../projects/ProjectInitials'
 import type { Project } from '../projects/types'
 import { Avatar, Badge, Icon, Menu, Tooltip, initials, showToast, swatchFor, type IconName } from '../ui'
 import { useOptionalRealtime } from '../realtime/realtimeContext'
@@ -72,7 +73,7 @@ function UtilityTile({
   to: string
 }) {
   return (
-    <Tooltip label={label} side="right">
+    <Tooltip label={badge ? `${label} · ${badge} unread` : label} side="right">
       <Link
         aria-current={active ? 'page' : undefined}
         aria-label={badge ? `${label}, ${badge} unread` : label}
@@ -84,7 +85,7 @@ function UtilityTile({
         <TileFace>
           <Icon name={icon} size={20} />
         </TileFace>
-        {badge ? <Badge className="aw-tile__badge" count={badge} max={9} /> : null}
+        {badge && !active && icon === 'home' ? <Badge className="aw-tile__badge" count={badge} max={9} /> : null}
       </Link>
     </Tooltip>
   )
@@ -172,7 +173,7 @@ export function ProjectRail({
   const href = useWorkspaceHref()
   const several = session.organizations.length > 1
   const direct = useDirectOverview()
-  const unreadConversations = direct.data?.conversations.filter((conversation) => conversation.unread).length ?? 0
+  const unreadConversations = direct.data?.conversations.filter((conversation) => conversation.unread && !conversation.muted).length ?? 0
   const switchProject = useSwitchProject()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -268,76 +269,76 @@ export function ProjectRail({
   return (
     <>
       <nav aria-label="Spaces" className="aw-rail" data-mobile-open={mobileOpen} data-region="rail" id="project-rail">
-        {/* The switcher belongs to the account, not to a workspace's layout: a
-            layout can't hide the way out of its own workspace. */}
-        {several && workspace ? (
-          <>
-            <WorkspaceSwitcher current={workspace} onNavigate={onSpaceSelected} projects={openProjects} workspaces={session.organizations} />
-            <span className="aw-rail__divider" role="separator" />
-          </>
-        ) : null}
-        <UtilityTile
-          active={homeActive}
-          badge={needsYou}
-          icon="home"
-          label="Home"
-          onClick={onSpaceSelected}
-          to={href('/home')}
-        />
-        {experience.moduleOn('messages') ? (
+        <div className="aw-rail__places">
+          {/* The switcher belongs to the account, not to a workspace's layout: a
+              layout can't hide the way out of its own workspace. */}
+          {several && workspace ? (
+            <>
+              <WorkspaceSwitcher current={workspace} onNavigate={onSpaceSelected} projects={openProjects} workspaces={session.organizations} />
+              <span className="aw-rail__divider" role="separator" />
+            </>
+          ) : null}
           <UtilityTile
-            active={inMessages}
-            badge={unreadConversations}
-            icon="message"
-            label="Messages"
+            active={homeActive}
+            badge={needsYou}
+            icon="home"
+            label="Home"
             onClick={onSpaceSelected}
-            to={href('/messages')}
+            to={href('/home')}
           />
-        ) : null}
-        <span className="aw-rail__divider" role="separator" />
-        {/* Where Projects is off and no space shows, there's nothing to list (W1.39). */}
-        {experience.moduleOn('projects') || visibleProjects.length > 0 ? (
-          <div
-            aria-label={experience.moduleOn('projects') ? 'Pinned and recent projects' : 'Pinned and recent spaces'}
-            className="aw-rail__projects project-list"
-            data-dragging={drag ? 'true' : undefined}
-            onDragLeave={(event) => {
-              if (drag?.over && !event.currentTarget.contains(event.relatedTarget as Node | null)) setDrag({ ...drag, over: null })
-            }}
-            onDragOver={dragOver}
-            onDrop={drop}
-            role="group"
-          >
-            {projectsQuery.isPending ? <span aria-label="Loading projects" className="aw-rail__loading" role="status" /> : null}
-            {visibleProjects.map((project) => {
-              const active = project.id === litProjectId
-              const dropMark = drag?.over?.id === project.id && drag.id !== project.id ? (drag.over.after ? ' is-drop-after' : ' is-drop-before') : ''
-              return (
-                <Tooltip key={project.id} label={project.name} side="right">
-                  <a
-                    aria-current={active ? 'page' : undefined}
-                    aria-label={`${project.name}${project.attentionCount ? `, ${project.attentionCount} unread` : ''}`}
-                    className={`aw-tile aw-tile--space${active ? ' is-active' : ''}${project.attentionCount ? ' is-unread' : ''}${drag?.id === project.id ? ' is-dragging' : ''}${dropMark}`}
-                    data-rail-project={project.id}
-                    href={projectHref(project)}
-                    onClick={(event) => selectProject(project, event)}
-                    onDragEnd={() => setDrag(null)}
-                    onDragStart={(event) => startDrag(event, project)}
-                  >
-                    <TileFace swatch={swatchFor(project.id)}>{project.icon || project.key.slice(0, 2)}</TileFace>
-                    {project.attentionCount > 0 ? (
-                      <Badge className="aw-tile__badge" count={project.attentionCount} max={9} />
-                    ) : null}
-                  </a>
-                </Tooltip>
-              )
-            })}
-          </div>
-        ) : null}
-        {user.capabilities.createProject && experience.moduleOn('projects') ? (
-          <UtilityTile icon="plus" label="New project" onClick={onNavigate} to={href('/projects/new')} />
-        ) : null}
-        <span className="aw-rail__spacer" />
+          {experience.moduleOn('messages') ? (
+            <UtilityTile
+              active={inMessages}
+              badge={unreadConversations}
+              icon="message"
+              label="Messages"
+              onClick={onSpaceSelected}
+              to={href('/messages')}
+            />
+          ) : null}
+          <span className="aw-rail__divider" role="separator" />
+          {/* Where Projects is off and no space shows, there's nothing to list (W1.39). */}
+          {experience.moduleOn('projects') || visibleProjects.length > 0 ? (
+            <div
+              aria-label={experience.moduleOn('projects') ? 'Pinned and recent projects' : 'Pinned and recent spaces'}
+              className="aw-rail__projects project-list"
+              data-dragging={drag ? 'true' : undefined}
+              onDragLeave={(event) => {
+                if (drag?.over && !event.currentTarget.contains(event.relatedTarget as Node | null)) setDrag({ ...drag, over: null })
+              }}
+              onDragOver={dragOver}
+              onDrop={drop}
+              role="group"
+            >
+              {projectsQuery.isPending ? <span aria-label="Loading projects" className="aw-rail__loading" role="status" /> : null}
+              {visibleProjects.map((project) => {
+                const active = project.id === litProjectId
+                const dropMark = drag?.over?.id === project.id && drag.id !== project.id ? (drag.over.after ? ' is-drop-after' : ' is-drop-before') : ''
+                return (
+                  <Tooltip key={project.id} label={project.name} side="right">
+                    <a
+                      aria-current={active ? 'page' : undefined}
+                      aria-label={`${project.name}${project.attentionCount ? `, ${project.attentionCount} unread` : ''}`}
+                      className={`aw-tile aw-tile--space${active ? ' is-active' : ''}${project.attentionCount ? ' is-unread' : ''}${drag?.id === project.id ? ' is-dragging' : ''}${dropMark}`}
+                      data-rail-project={project.id}
+                      href={projectHref(project)}
+                      onClick={(event) => selectProject(project, event)}
+                      onDragEnd={() => setDrag(null)}
+                      onDragStart={(event) => startDrag(event, project)}
+                    >
+                      <span aria-hidden="true" className="aw-tile__indicator" />
+                      <ProjectInitials project={project} size={36} />
+
+                    </a>
+                  </Tooltip>
+                )
+              })}
+            </div>
+          ) : null}
+          {user.capabilities.createProject && experience.moduleOn('projects') ? (
+            <UtilityTile icon="plus" label="New project" onClick={onNavigate} to={href('/projects/new')} />
+          ) : null}
+        </div>
         <Tooltip label="Go anywhere or run a command" shortcut="⌘K" side="right">
           <button
             aria-expanded={commandMenuOpen}

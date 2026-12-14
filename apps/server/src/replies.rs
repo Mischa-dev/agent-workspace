@@ -1651,3 +1651,42 @@ async fn mark_unresponsive_here(pool: &PgPool) -> Result<(), AppError> {
     transaction.commit().await?;
     Ok(())
 }
+
+/// Optional attention was already delivered by a managed start call.
+/// Give its receiver the usual claim/pass/send protocol, without emitting
+/// another wake or superseding any pending explicit ask. Never reopen a
+/// request that someone has already handled.
+pub(crate) async fn optional_chat_request(
+    tx: &mut Transaction<'_, Postgres>,
+    space: Uuid,
+    conversation: Uuid,
+    message: Uuid,
+    account: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    let id = sqlx::query_scalar::<_, Uuid>(
+                "INSERT INTO reply_requests (id,project_id,conversation_id,message_id,agent_actor_id,required)
+         SELECT $1,$2,$3,$4,$5,false FROM actors a
+         WHERE a.id=$5 AND a.accepts_reply_requests AND a.status='active'
+           AND conversation_visible_to($3,$5)
+         ON CONFLICT (message_id,agent_actor_id) DO NOTHING RETURNING id",
+            )
+    .bind(Uuid::now_v7())
+    .bind(space)
+    .bind(conversation)
+    .bind(message)
+    .bind(account)
+    .fetch_optional(&mut **tx).await?;
+    if id.is_some() {
+        notify(tx, space, conversation).await?;
+        return Ok(id);
+    }
+    Ok(sqlx::query_scalar(
+                "SELECT id FROM reply_requests WHERE message_id=$1 AND agent_actor_id=$2
+        AND conversation_id=$3 AND project_id=$4 AND status='pending' AND NOT required AND NOT mentioned",
+            )
+    .bind(message)
+    .bind(account)
+    .bind(conversation)
+    .bind(space)
+    .fetch_optional(&mut **tx).await?)
+}

@@ -85,6 +85,7 @@ async fn upload_to_conversation(
         return Err(AppError::Validation("for"));
     }
     let actor = MessageCommandActor {
+        automated: false,
         actor_id: principal.actor_id,
         actor_kind: principal.actor_kind.clone(),
         mcp_credential: None,

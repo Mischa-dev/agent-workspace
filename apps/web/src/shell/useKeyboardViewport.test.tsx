@@ -8,6 +8,7 @@ function Editor() {
   return (
     <>
       <textarea aria-label="Composer" />
+      <button type="button">Send</button>
       <input aria-label="Read-only field" readOnly />
     </>
   )
@@ -80,6 +81,20 @@ describe('the touch keyboard viewport', () => {
 
     resize(490, 490)
     expect(root.dataset.keyboard).toBe('open')
+  })
+
+  it('keeps tabs off Send between a focus change and the end of the keyboard resize', () => {
+    screen.getByRole('textbox', { name: 'Composer' }).focus()
+    resize(490, 490, window)
+    screen.getByRole('button', { name: 'Send' }).focus()
+    flushFrame()
+    expect(root.dataset.keyboard).toBe('open')
+    resize(550, 550)
+    expect(root.dataset.keyboard).toBe('open')
+    resize(800, 800)
+    expect(root.dataset.keyboard).toBeUndefined()
+    resize(490, 490)
+    expect(root.dataset.keyboard).toBeUndefined()
   })
 
   it('follows the iOS pan without requiring a layout resize', () => {

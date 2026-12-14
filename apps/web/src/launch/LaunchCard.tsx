@@ -31,7 +31,7 @@ export function LaunchCard({ embedded = false, item }: { embedded?: boolean; ite
   // Each reason links to the settings page that fixes it.
   const unavailable = !data ? null : !harness ? (
     <>
-      This project can’t start runs yet: it needs somewhere to run an agent.{' '}
+      Choose where agents run in this project.{' '}
       <Link to={`${projectSettingsHref(item.projectId, 'runs')}#environments`}>Set up runs</Link>
     </>
   ) : accounts.length === 0 ? (

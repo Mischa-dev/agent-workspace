@@ -1,12 +1,14 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+
 import { useShellPage } from '../shell/shellStore'
-import { PageHeader, Section, showToast } from '../ui'
+import { Button, PageHeader, Section, showToast } from '../ui'
 import type { Piece } from '../modules/contract'
 import { moduleName } from '../modules/names'
 import { PanelBlocks } from './blocks/PanelBlocks'
 import { SAMPLE_PANEL } from './blocks/sample'
 import { DECLARED_THINGS, EVERY_PIECE, embedsByModule } from './declared'
 import { PieceView } from './Pieces'
-import { RequestCard, type RequestCardData } from './RequestCard'
+import { RequestView, type RequestCardData } from './RequestCard'
 import { sampleThings } from './sample'
 
 // The pieces gallery (AWD-75): every piece a module's manifest declares,
@@ -76,6 +78,44 @@ const SAMPLE_REQUESTS: { id: string; label: string; request: RequestCardData; ca
   },
 ]
 
+function SampleRequest({ request, canAnswer = true, inline }: (typeof SAMPLE_REQUESTS)[number]) {
+  const root = useRef<HTMLDivElement>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [answered, setAnswered] = useState(false)
+  useLayoutEffect(() => {
+    if (attempt) root.current?.querySelector<HTMLElement>('form button, form textarea')?.focus()
+  }, [attempt])
+  return (
+    <div data-piece="request" ref={root}>
+      <RequestView
+        canAnswer={canAnswer}
+        key={attempt}
+        onAnswered={() => setAnswered(true)}
+        request={request}
+        respond={(answer) => Promise.resolve({
+          ...request,
+          status: 'answered',
+          answer: { ...answer, label: request.options.find((option) => option.id === answer.optionId)?.label },
+        })}
+        titleAs="h4"
+        variant={inline ? 'inline' : 'card'}
+      />
+      {answered ? (
+        <Button
+          onClick={() => {
+            setAnswered(false)
+            setAttempt((value) => value + 1)
+          }}
+          size="sm"
+          variant="ghost"
+        >
+          Reset example
+        </Button>
+      ) : null}
+    </div>
+  )
+}
+
 export function PieceGallery() {
   useShellPage({ mainClassName: 'aw-main--page' })
   const task = DECLARED_THINGS.find((entry) => entry.decl.kind === 'task')?.decl
@@ -102,13 +142,11 @@ export function PieceGallery() {
           </div>
         ))}
       </Section>
-      <Section description="Someone asks; you pick an answer or type one. The same card in the inbox, a thread, a run and a task." title="Request card">
+      <Section description="Pick an answer or type one. Your answers stay in this example." title="Request card">
         {SAMPLE_REQUESTS.map((sample) => (
           <div className="aw-piece-sample" data-sample={sample.id} key={sample.id}>
             <h3 className="aw-piece-sample__title">{sample.label}</h3>
-            <div data-piece="request">
-              <RequestCard canAnswer={sample.canAnswer} request={sample.request} variant={sample.inline ? 'inline' : 'card'} />
-            </div>
+            <SampleRequest {...sample} />
           </div>
         ))}
       </Section>

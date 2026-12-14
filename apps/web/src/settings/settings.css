@@ -191,18 +191,8 @@
   margin-top: var(--space-half);
 }
 
-.aw-settings__result > span {
-  display: grid;
-  min-width: 0;
-}
-
-.aw-settings__result-title {
+.aw-settings__result .aw-rowlabel__title {
   font: var(--t-ui-strong);
-}
-
-.aw-settings__result-detail {
-  font: var(--t-caption);
-  color: var(--content-fg-muted);
 }
 
 .aw-settings__noresults {
@@ -607,6 +597,9 @@
 
   .aw-settings.is-nav-open .aw-settings__nav {
     display: grid;
+    max-height: calc(var(--app-height, 100dvh) - var(--aw-sticky-top, 0px) - var(--size-control-lg) - var(--space-8));
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .aw-settings__content {

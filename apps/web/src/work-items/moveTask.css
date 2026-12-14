@@ -7,12 +7,12 @@
 .aw-move__lede {
   margin: 0 0 var(--space-2);
   color: var(--content-fg-muted);
-  font-size: var(--t-small);
+  font: var(--t-small);
 }
 
 .aw-move__section h3 {
   margin: 0 0 var(--space-1-5);
-  font-size: var(--t-ui);
+  font: var(--t-ui-strong);
 }
 
 .aw-move__heading {
@@ -32,7 +32,7 @@
 .aw-move__list li {
   padding: var(--space-half) 0;
   color: var(--content-fg);
-  font-size: var(--t-small);
+  font: var(--t-small);
   overflow-wrap: anywhere;
 }
 
@@ -46,7 +46,7 @@
 }
 
 .aw-move__what {
-  font-size: var(--t-small);
+  font: var(--t-small);
   overflow-wrap: anywhere;
 }
 
@@ -57,8 +57,7 @@
 
 .aw-move__key {
   color: var(--content-fg-muted);
-  font-family: var(--font-mono, inherit);
-  font-size: var(--t-code);
+  font: var(--t-code);
 }
 
 .aw-move__how {
@@ -71,7 +70,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-1);
-  font-size: var(--t-small);
+  font: var(--t-small);
   overflow-wrap: anywhere;
 }
 

@@ -1,8 +1,80 @@
-import { forwardRef, type ReactNode } from 'react'
+import { forwardRef, useId, type ComponentPropsWithoutRef, type ReactNode } from 'react'
 
 import { Button } from './controls'
 import { describeLoadError } from './errorText'
 import { Icon, type IconName } from './icons'
+import { formatFullDate, formatTime } from './time'
+
+/** A single event. Its short summary stays visible above any supporting evidence. */
+export function ActivityRow({
+  actor,
+  children,
+  compact,
+  createdAt,
+  evidence,
+  icon,
+  tone = 'muted',
+}: {
+  actor?: string
+  children: ReactNode
+  compact?: boolean
+  createdAt?: string
+  evidence?: ReactNode
+  icon: IconName
+  tone?: 'muted' | 'agent' | 'danger' | 'success' | 'warning'
+}) {
+  return (
+    <div className={`aw-event is-${tone}${compact ? ' aw-event--compact' : ''}`}>
+      <span aria-hidden className="aw-event__icon">
+        <Icon name={icon} size={14} />
+      </span>
+      <div className="aw-event__main">
+        <div className="aw-event__line">
+          <span>{actor ? <strong>{actor} </strong> : null}{children}</span>
+          {createdAt ? <time dateTime={createdAt} title={formatFullDate(createdAt)}>{formatTime(createdAt)}</time> : null}
+        </div>
+        {evidence}
+      </div>
+    </div>
+  )
+}
+
+/** A question or proposed change. Only mark it for attention when this reader can act. */
+export function Decision({
+  attention = false,
+  children,
+  className,
+  context,
+  status,
+  title,
+  titleAs: Heading = 'h2',
+  ...props
+}: ComponentPropsWithoutRef<'section'> & {
+  attention?: boolean
+  context?: ReactNode
+  status?: ReactNode
+  title: string
+  titleAs?: 'h2' | 'h3' | 'h4'
+}) {
+  const titleId = useId()
+  return (
+    <section
+      {...props}
+      aria-labelledby={titleId}
+      className={['aw-decision', className].filter(Boolean).join(' ')}
+      data-attention={attention || undefined}
+    >
+      {context || status ? (
+        <header className="aw-decision__context">
+          {context}
+          {status}
+        </header>
+      ) : null}
+      <Heading className="aw-decision__title" id={titleId}>{title}</Heading>
+      {children}
+    </section>
+  )
+}
 
 export type BannerTone = 'info' | 'warning' | 'danger' | 'success' | 'agent' | 'offline'
 
@@ -94,16 +166,22 @@ export function ConversationIntro({
   icon?: IconName
   /** Replaces the icon tile, for example with an avatar. */
   mark?: ReactNode
-  title: ReactNode
+  /** For a new conversation. Open conversations already have a pinned title. */
+  title?: ReactNode
 }) {
+  if (!title && !children && !actions) return null
   return (
-    <section className="aw-intro">
-      {mark ?? (
-        <span className="aw-intro__tile">
-          <Icon name={icon} size={28} />
-        </span>
-      )}
-      <h2 className="aw-intro__title">{title}</h2>
+    <section className={title ? 'aw-intro' : 'aw-intro aw-intro--context'}>
+      {title ? (
+        <>
+          {mark ?? (
+            <span className="aw-intro__tile">
+              <Icon name={icon} size={20} />
+            </span>
+          )}
+          <h2 className="aw-intro__title">{title}</h2>
+        </>
+      ) : null}
       {children ? <p className="aw-intro__text">{children}</p> : null}
       {actions ? <div className="aw-intro__actions">{actions}</div> : null}
     </section>

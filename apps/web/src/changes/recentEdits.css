@@ -5,9 +5,11 @@
   border: var(--border-width) solid var(--content-border);
   border-radius: var(--radius-md);
   color: var(--content-fg);
-  display: inline-flex;
-  flex-wrap: wrap;
-  font-size: var(--t-small);
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font: var(--t-small);
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
 }
@@ -21,5 +23,5 @@
 
 .aw-recent-edits__note {
   color: var(--content-fg-muted);
-  flex-basis: 100%;
+  grid-column: 1 / -1;
 }

@@ -35,3 +35,12 @@ export class ApiError extends Error {
 export function isApiError(error: unknown): error is ApiError {
   return error instanceof ApiError
 }
+
+/** A missing record or a refusal invalidates its preview. A transient
+ * connection failure still permits reading the last available content. */
+export function isUnavailable(error: unknown) {
+  return isApiError(error) && (
+    error.code === 'not_found' || error.code === 'permission_denied' ||
+    error.status === 401 || error.status === 403 || error.status === 404 || error.status === 410
+  )
+}

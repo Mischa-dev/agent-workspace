@@ -13,12 +13,17 @@ import { workspaceId, writer } from '../support/done'
 test.use({ storageState: storageStatePath })
 
 async function fromMenu(page: Page, text: string, item: RegExp) {
+  const touch = test.info().project.use.hasTouch
+  const activate = touch ? 'tap' : 'click'
   // On a phone the last toast can sit over the message, and stays while the pointer is on it.
-  for (const dismiss of await page.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Dismiss' }).all()) await dismiss.click()
+  for (const dismiss of await page.getByRole('region', { name: 'Notifications' }).getByRole('button', { name: 'Dismiss' }).all()) await dismiss[activate]()
   const message = page.getByRole('article').filter({ hasText: text }).last()
-  await message.hover()
-  await message.getByRole('toolbar', { name: 'Message actions' }).getByRole('button', { name: /more/i }).click()
-  await page.getByRole('menuitem', { name: item }).click()
+  // Tap the message itself, clear of the links to things already made from it.
+  if (touch) await message.locator('.aw-content').filter({ hasText: text }).tap()
+  else await message.hover()
+  const more = message.getByRole('toolbar', { name: 'Message actions' }).getByRole('button', { name: /more/i })
+  await more[activate]()
+  await page.getByRole('menuitem', { name: item })[activate]()
   return page.getByRole('dialog')
 }
 

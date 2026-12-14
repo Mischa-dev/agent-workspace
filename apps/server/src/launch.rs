@@ -2379,6 +2379,7 @@ async fn hand_off(
     let outcome = crate::conversations::append_message_command(
         state,
         crate::conversations::MessageCommandActor {
+            automated: true,
             actor_id: caller.actor_id,
             actor_kind: actor_kind.to_owned(),
             // An agent posts with its own credential; a person needs none.

@@ -12,6 +12,7 @@ import {
 
 import { Icon, type IconGlyph, type IconName } from './icons'
 import { Tooltip } from './overlays'
+import { revealChoice } from './revealChoice'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 
@@ -304,6 +305,7 @@ export function SegmentedControl<T extends string>({
           data-value={option.value}
           key={option.value}
           onClick={() => onChange(option.value)}
+          ref={option.value === value ? revealChoice : undefined}
           role="radio"
           tabIndex={option.value === value ? 0 : -1}
           type="button"

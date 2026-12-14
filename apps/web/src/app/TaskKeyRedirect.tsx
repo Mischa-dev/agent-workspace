@@ -1,39 +1,22 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 
 import { useShellPage } from '../shell/shellStore'
-import { parseTaskKey } from '../shell/shortcuts'
-import { useProjectByKey } from '../shell/useProjectByKey'
 import { Button, EmptyState, ErrorState, PageSkeleton } from '../ui'
-import { searchWorkItemReferences } from '../work-items/api'
-import { queryKeys } from '../api/queryKeys'
+import { useTaskByKey } from '../work-items/useTaskByKey'
 import { CURRENT_WORKSPACE, spaceHref, workspaceHref } from './href'
 
 /** `/AWD-12` opens task 12 of the project whose key is AWD. */
 export function TaskKeyRedirect() {
   const navigate = useNavigate()
   const { taskKey = '' } = useParams()
-  const parsed = parseTaskKey(taskKey)
   // Keys repeat across organizations: when they do, the person picks one.
   const [chosenId, setChosenId] = useState<string | null>(null)
-  const byKey = useProjectByKey(parsed?.projectKey ?? null, chosenId)
-  const { project } = byKey
+  const { parsed, byKey, project, lookup, loading } = useTaskByKey(taskKey, chosenId)
   useShellPage({ mainClassName: 'aw-main--page', project: project ?? undefined })
-  const lookup = useQuery({
-    queryKey: queryKeys.taskKey(project?.id ?? '', parsed?.key ?? ''),
-    queryFn: async () => {
-      if (!project || !parsed) return null
-      const matches = await searchWorkItemReferences(project.id, parsed.key)
-      return matches.find((match) => match.key.toUpperCase() === parsed.key) ?? null
-    },
-    enabled: Boolean(project && parsed),
-    retry: false,
-  })
 
   if (lookup.data) return <Navigate replace to={lookup.data.href} />
 
-  const loading = Boolean(parsed) && (byKey.pending || (Boolean(project) && lookup.isPending))
   const failed = Boolean(parsed) && !loading && Boolean(byKey.error || lookup.isError)
   const choosing = Boolean(parsed) && !loading && !failed && !project && byKey.matches.length > 1
   const retry = () => {
