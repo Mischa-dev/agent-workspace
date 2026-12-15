@@ -547,3 +547,39 @@
   color: var(--content-fg-muted);
   font-size: 0.875em;
 }
+
+/* Video and audio played in place (AWD-321): the player, then the name and
+   size to download it. A video keeps its own shape inside 480 by 360. */
+.aw-file--media {
+  flex-direction: column;
+  align-items: stretch;
+  width: min(100%, 480px);
+  padding: var(--space-2);
+}
+
+.aw-file--media.is-audio {
+  width: min(100%, 360px);
+}
+
+.aw-file__player {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--radius-sm);
+}
+
+video.aw-file__player {
+  /* Until the video says its shape, the common one. */
+  aspect-ratio: 16 / 9;
+  max-height: 360px;
+  background: var(--surface-sunken);
+  object-fit: contain;
+}
+
+.aw-file__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-inline: var(--space-1);
+}
