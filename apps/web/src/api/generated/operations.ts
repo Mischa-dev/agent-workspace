@@ -162,7 +162,7 @@ export type Content = { body?: Record<string, unknown> | null; key: string; kind
 
 export type ContentKind = "switches" | "layout" | "role" | "space" | "channels" | "module" | "collection" | "form" | "automation" | "page" | "skill" | "agent" | "theme"
 
-export type ContextMessage = { at: string; author: string; authorId: string; edited?: boolean; id: string; removed?: boolean; text: string; trust: string }
+export type ContextMessage = { at: string; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; removed?: boolean; text: string; trust: string }
 
 export type ConversationDetail = { id: string; kind: string; members?: string[] | null; name: string; outcome?: string | null; parent?: ParentRef | null; projectId: string; status?: string | null; url: string }
 
@@ -308,6 +308,8 @@ export type FormatWrite = { align?: string | null; bold?: boolean | null; clear?
 
 export type FormulaView = { result: ResultType; source: string }
 
+export type ForwardQuote = { at?: string | null; author?: string | null; messageId: string; note: string; place?: string | null; removed?: boolean; shared?: boolean; text?: string | null; trust?: string | null; unavailable?: boolean }
+
 export type GroupLine = { count: number; name: string; value?: number | null }
 
 export type GroupView = { description: string; handle: string; id: string; memberCount: number; memberIds?: string[] | null; name: string }
@@ -420,7 +422,7 @@ export type LinkedThread = { id: string; name: string; url: string }
 
 export type ListedConversation = { aboutId?: string | null; aboutKind?: string | null; id: string; kind: string; name: string; parentId?: string | null }
 
-export type ListedMessage = { at: string; author: string; authorId?: string | null; conversationId: string; edited?: boolean; id: string; note?: boolean; replyToMessageId?: string | null; text: string }
+export type ListedMessage = { at: string; author: string; authorId?: string | null; conversationId: string; edited?: boolean; forwarded?: SharedForward | null; forwardedMessageId?: string | null; id: string; note?: boolean; replyToMessageId?: string | null; text: string }
 
 export type MadeTask = { elementId: string; id: string; key: string; title: string }
 
@@ -440,7 +442,7 @@ export type Mention = { at: string; conversationId: string; from: string; in: st
 
 export type MessageContent = { nodes: MessageNode[]; version: number }
 
-export type MessageItem = { at: string; attachments?: FileSummary[]; author: string; authorId?: string | null; editedAt?: string | null; forwarded?: ReplyQuote | null; id?: string | null; note?: boolean; reactions?: ReactionSummary[]; removed?: boolean; removedBy?: string | null; replyTo?: ReplyQuote | null; revision?: number | null; sequence: number; text: string; threads?: ThreadRef[]; truncated?: boolean; trust: string; via?: string | null }
+export type MessageItem = { at: string; attachments?: FileSummary[]; author: string; authorId?: string | null; editedAt?: string | null; forwarded?: ForwardQuote | null; id?: string | null; note?: boolean; reactions?: ReactionSummary[]; removed?: boolean; removedBy?: string | null; replyTo?: ReplyQuote | null; revision?: number | null; sequence: number; text: string; threads?: ThreadRef[]; truncated?: boolean; trust: string; via?: string | null }
 
 export type MessageNode = { text: string; type: "text" } | { actorId: string; type: "mention" } | { type: "work_item_ref"; workItemId: string }
 
@@ -753,6 +755,8 @@ export type ShapePage = { guide?: boolean; markdown?: string; title: string }
 export type ShareLevel = "see" | "comment" | "edit"
 
 export type SharedAccount = { account: string; displayName: string; expiresAt?: string | null; level: ShareLevel }
+
+export type SharedForward = { at: string; author: string; place: string; removed?: boolean; text: string; trust: string }
 
 export type SharedLink = { expiresAt?: string | null; id: string; public: boolean }
 
@@ -1870,7 +1874,7 @@ export type MessageDraftSetInput = { conversationId: string; draft?: unknown; sa
 
 export type MessageDraftSetOutput = { draft?: DraftView | null; keptNewer: boolean }
 
-export type MessageForwardInput = { conversationId: string; messageId: string; text?: string | null }
+export type MessageForwardInput = { conversationId: string; messageId: string; shareText?: boolean; text?: string | null }
 
 export type MessageForwardOutput = { conversationId: string; idempotentReplay: boolean; messageId: string; sentAt: string; sequence: number; text: string }
 

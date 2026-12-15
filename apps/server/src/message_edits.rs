@@ -398,12 +398,8 @@ async fn locked_entry(
         viewer,
     )
     .await?;
-    crate::forwarding::attach_forwards(
-        &mut **transaction,
-        std::slice::from_mut(&mut entry),
-        viewer,
-    )
-    .await?;
+    crate::forwarding::attach_forwards(transaction, std::slice::from_mut(&mut entry), viewer)
+        .await?;
     Ok(entry)
 }
 
@@ -717,6 +713,9 @@ pub(crate) async fn apply_removal(
     if updated.rows_affected() != 1 {
         return Err(AppError::Internal("remove a locked message").into());
     }
+    // What was shared of it in forwards, and what it shared as a forward
+    // itself, goes with it (AWD-323).
+    crate::forwarding::withdraw_copies(transaction, locked.id).await?;
     let runs = sqlx::query_scalar::<_, Uuid>("SELECT redact_run_prompt_copies($1)")
         .bind(locked.id)
         .fetch_all(&mut **transaction)
@@ -1201,12 +1200,14 @@ async fn get_message(
         principal.actor_id,
     )
     .await?;
+    let mut quotes = crate::db::scoped_tx(&state.pool).await?;
     crate::forwarding::attach_forwards(
-        &state.pool,
+        &mut quotes,
         std::slice::from_mut(&mut entry),
         principal.actor_id,
     )
     .await?;
+    quotes.commit().await?;
     crate::later::attach_saved(
         &state.pool,
         std::slice::from_mut(&mut entry),

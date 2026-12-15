@@ -71,6 +71,10 @@ pub const SYSTEM_REASONS: &[(&str, &[&str])] = &[
     // for the direct scope shows a conversation only to an account already
     // in it, so until then no account's own scope reaches the new rows.
     ("direct.create", &["direct.rs"]),
+    // Removing a message withdraws the copies forwards shared of it
+    // (AWD-323): they sit beside forwards in conversations the remover may
+    // not be in. One statement, keyed by the removed message.
+    ("messages.forward_withdraw", &["forwarding.rs"]),
     // A sign-in revoking the session its cookie still names: the revoke
     // stages `session.revoked` in a workspace of that session's account,
     // which the anonymous sign-in can't see (`widen_to_system`, one

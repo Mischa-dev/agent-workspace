@@ -273,6 +273,14 @@ pub(crate) struct ContextMessage {
     /// Changed since it was sent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     edited: bool,
+    #[serde(skip)]
+    forwarded_message_id: Option<Uuid>,
+    /// The message this one forwards, quoted as you may see it now or as
+    /// its forwarder shared it (AWD-323): someone else's words, to read as
+    /// data.
+    #[sqlx(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    forwarded: Option<super::talk::ForwardQuote>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -526,7 +534,7 @@ pub(crate) async fn reply_claim(
     let recent = sqlx::query_as::<_, ContextMessage>(
         r#"
         SELECT message_id, author, author_kind, author_handle, author_id,
-               'content' AS trust, text, created_at, removed, edited
+               'content' AS trust, text, created_at, removed, edited, forwarded_message_id
         FROM (
             SELECT message.id::text AS message_id,
                    membership.display_name AS author,
@@ -538,6 +546,8 @@ pub(crate) async fn reply_claim(
                    message.created_at::text AS created_at,
                    message.removed_at IS NOT NULL AS removed,
                    message.edited_at IS NOT NULL AS edited,
+                   CASE WHEN message.removed_at IS NULL THEN message.forwarded_message_id END
+                       AS forwarded_message_id,
                    -1::bigint AS sequence
             FROM conversations thread
             JOIN messages message ON message.id = thread.origin_message_id
@@ -557,6 +567,8 @@ pub(crate) async fn reply_claim(
                    message.created_at::text AS created_at,
                    message.removed_at IS NOT NULL AS removed,
                    message.edited_at IS NOT NULL AS edited,
+                   CASE WHEN message.removed_at IS NULL THEN message.forwarded_message_id END
+                       AS forwarded_message_id,
                    entry.sequence
             FROM conversation_entries entry
             JOIN messages message ON message.id = entry.message_id
@@ -641,6 +653,8 @@ pub(crate) async fn reply_claim(
     {
         return ReplyToolResult::unavailable();
     }
+    let mut recent_messages = recent_messages;
+    attach_forward_quotes(state, principal, context_id, &mut recent_messages).await;
     let instructions = match (
         request.follows_request_id.is_some(),
         request.required,
@@ -660,6 +674,50 @@ pub(crate) async fn reply_claim(
             run,
             memory,
         },
+    }
+}
+
+/// The forwards among a claim's context, quoted for the agent as
+/// message_list quotes them (AWD-323). The claim is already made: a quote
+/// that can't be read now shows as unavailable rather than failing it.
+async fn attach_forward_quotes(
+    state: &AppState,
+    principal: &McpPrincipal,
+    context_id: Uuid,
+    messages: &mut [ContextMessage],
+) {
+    let sources = messages
+        .iter()
+        .filter_map(|message| message.forwarded_message_id)
+        .collect::<Vec<_>>();
+    if sources.is_empty() {
+        return;
+    }
+    let forwards = messages
+        .iter()
+        .filter(|message| message.forwarded_message_id.is_some())
+        .filter_map(|message| message.message_id.parse::<Uuid>().ok())
+        .collect::<Vec<_>>();
+    let quotes = super::talk::agent_quotes(state, principal, context_id, &sources)
+        .await
+        .unwrap_or_default();
+    let copies = crate::forwarding::shared_copies(crate::db::scoped(&state.pool), &forwards)
+        .await
+        .unwrap_or_default();
+    for message in messages.iter_mut() {
+        let Some(source) = message.forwarded_message_id else {
+            continue;
+        };
+        let copy = message
+            .message_id
+            .parse::<Uuid>()
+            .ok()
+            .and_then(|forward| copies.get(&forward));
+        message.forwarded = Some(super::talk::forward_quote(
+            source,
+            quotes.get(&source),
+            copy,
+        ));
     }
 }
 
