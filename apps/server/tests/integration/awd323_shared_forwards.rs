@@ -281,16 +281,32 @@ async fn a_shared_forward_reads_in_the_destination_and_nothing_else_of_its_sourc
     assert_eq!(quote["available"], true, "{quote}");
     assert_eq!(quote["text"], UNSHARED);
 
-    // An agent catching up on the space reads the shared text too.
-    let caught_up = tool(
-        app,
-        &cosmo.token,
-        &cosmo.session,
-        "message_list",
-        json!({"spaceId": world.project("WORK"), "conversationId": channel}),
-    )
-    .await;
-    assert_eq!(caught_up["outcome"], "ok", "{caught_up}");
+    // An agent catching up on the space reads the shared text too. A
+    // message shows there once every write that began before it has
+    // finished, other tests' writes too (as awd220_catch_up waits).
+    let mut caught_up = json!({});
+    for _ in 0..200 {
+        caught_up = tool(
+            app,
+            &cosmo.token,
+            &cosmo.session,
+            "message_list",
+            json!({"spaceId": world.project("WORK"), "conversationId": channel}),
+        )
+        .await;
+        assert_eq!(caught_up["outcome"], "ok", "{caught_up}");
+        let listed = caught_up["value"]["messages"]
+            .as_array()
+            .is_some_and(|messages| {
+                messages
+                    .iter()
+                    .any(|message| message["id"] == channel_shared.as_str())
+            });
+        if listed {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     let listed = caught_up["value"]["messages"]
         .as_array()
         .expect("messages")
