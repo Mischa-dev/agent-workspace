@@ -18,6 +18,7 @@
           "code",
           "runs",
           "agents",
+          "knowledge",
           "automations",
           "suggestions"
         ]
