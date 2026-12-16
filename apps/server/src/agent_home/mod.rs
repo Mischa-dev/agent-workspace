@@ -300,7 +300,7 @@ pub async fn set_pin(
             r#"
             INSERT INTO agent_home_pins (workspace_id, account_id, agent_id, position)
             VALUES ($1, $2, $3, COALESCE($4, (
-                SELECT COALESCE(max(position) + 1, 0) FROM agent_home_pins
+                SELECT LEAST(COALESCE(max(position) + 1, 0), 999) FROM agent_home_pins
                 WHERE workspace_id = $1 AND account_id = $2)))
             ON CONFLICT (workspace_id, account_id, agent_id)
             DO UPDATE SET position = COALESCE($4, agent_home_pins.position)

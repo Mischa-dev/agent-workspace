@@ -112,6 +112,7 @@ async fn pins_are_ones_own_and_views_are_the_agents() {
         .person("lena", "member")
         .person("mara", "member")
         .agent("rook", "member")
+        .agent("wren", "member")
         .build("agent_home_pins_views")
         .await
     else {
@@ -189,6 +190,30 @@ async fn pins_are_ones_own_and_views_are_the_agents() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{managed}");
+
+    // A pin at the last place leaves room for the next one.
+    let (status, last) = op(
+        &world,
+        mara,
+        "agent_home_pin_set",
+        json!({"agent": agent, "pinned": true, "position": 999}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{last}");
+    let wren = world.agents["wren"].actor.to_string();
+    let (status, next) = op(
+        &world,
+        mara,
+        "agent_home_pin_set",
+        json!({"agent": wren, "pinned": true}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{next}");
+    assert_eq!(
+        next["value"]["agents"].as_array().map(Vec::len),
+        Some(2),
+        "{next}"
+    );
 
     let (_, unpinned) = op(
         &world,
