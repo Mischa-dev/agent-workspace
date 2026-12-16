@@ -224,6 +224,24 @@ async fn pins_are_ones_own_and_views_are_the_agents() {
         "{next}"
     );
 
+    // An agent whose account is turned off drops off the list, and its pin
+    // can still be taken off.
+    sqlx::query("UPDATE actors SET status = 'disabled' WHERE id = $1")
+        .bind(world.agents["wren"].actor)
+        .execute(world.pool())
+        .await
+        .expect("turn wren off");
+    let (_, listed) = op(&world, mara, "agent_home_pin_list", json!({})).await;
+    assert!(!mentions(&listed, &wren), "{listed}");
+    let (status, gone) = op(
+        &world,
+        mara,
+        "agent_home_pin_set",
+        json!({"agent": wren, "pinned": false}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{gone}");
+
     let (_, unpinned) = op(
         &world,
         lena,

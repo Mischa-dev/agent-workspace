@@ -302,7 +302,11 @@ impl Operation for AgentHomePinSet {
                 "Pin another agent; your own home is always yours.",
             ));
         }
-        agent_card(call, agent).await?;
+        // Unpinning needs no home: a pin of an agent that has gone can
+        // always be taken off.
+        if input.pinned {
+            agent_card(call, agent).await?;
+        }
         let (workspace, viewer) = (call.ctx.workspace_id, call.account_id());
         let tx = call.tx().await?;
         super::set_pin(

@@ -278,6 +278,14 @@ pub struct PinRow {
     pub position: i32,
 }
 
+/// SQL that holds when `pin`'s agent is still here: an enabled member with
+/// an active account. Pins that fail it are hidden, take no slot and are
+/// the first to go when the list is full.
+const PIN_AGENT_HERE: &str = "EXISTS (SELECT 1 FROM organization_memberships membership \
+     JOIN actors account ON account.id = membership.actor_id AND account.status = 'active' \
+     WHERE membership.organization_id = pin.workspace_id \
+       AND membership.actor_id = pin.agent_id AND membership.enabled)";
+
 /// `account`'s pinned agents in `workspace`, in their order; agents no
 /// longer in the workspace are left out.
 pub async fn pins(
@@ -289,10 +297,7 @@ pub async fn pins(
         r#"
         SELECT pin.agent_id, COALESCE({name}, 'Agent') AS name, pin.position
         FROM agent_home_pins pin
-        JOIN organization_memberships membership
-          ON membership.organization_id = pin.workspace_id
-         AND membership.actor_id = pin.agent_id AND membership.enabled
-        WHERE pin.workspace_id = $1 AND pin.account_id = $2
+        WHERE pin.workspace_id = $1 AND pin.account_id = $2 AND {PIN_AGENT_HERE}
         ORDER BY pin.position, pin.created_at, pin.agent_id
         LIMIT {MAX_PINS}
         "#,
@@ -325,14 +330,11 @@ pub async fn set_pin(
         .bind(account)
         .execute(&mut **transaction)
         .await?;
-        let count = sqlx::query_scalar::<_, i64>(
+        let count = sqlx::query_scalar::<_, i64>(&format!(
             // As `pins` lists them: an agent no longer here takes no slot.
             "SELECT count(*) FROM agent_home_pins pin \
-             JOIN organization_memberships membership \
-               ON membership.organization_id = pin.workspace_id \
-              AND membership.actor_id = pin.agent_id AND membership.enabled \
-             WHERE pin.workspace_id = $1 AND pin.account_id = $2",
-        )
+             WHERE pin.workspace_id = $1 AND pin.account_id = $2 AND {PIN_AGENT_HERE}"
+        ))
         .bind(workspace)
         .bind(account)
         .fetch_one(&mut **transaction)
@@ -342,15 +344,13 @@ pub async fn set_pin(
         }
         // A slot an agent no longer here held is taken back for good, so
         // that agent coming back can't push this pin off the list.
-        sqlx::query(
+        sqlx::query(&format!(
             "DELETE FROM agent_home_pins pin \
              WHERE pin.workspace_id = $1 AND pin.account_id = $2 AND pin.agent_id <> $3 \
                AND (SELECT count(*) FROM agent_home_pins kept \
                     WHERE kept.workspace_id = $1 AND kept.account_id = $2) >= $4 \
-               AND NOT EXISTS (SELECT 1 FROM organization_memberships membership \
-                               WHERE membership.organization_id = pin.workspace_id \
-                                 AND membership.actor_id = pin.agent_id AND membership.enabled)",
-        )
+               AND NOT {PIN_AGENT_HERE}"
+        ))
         .bind(workspace)
         .bind(account)
         .bind(agent)
