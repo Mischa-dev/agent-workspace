@@ -280,6 +280,8 @@ describe('layout registry', () => {
       'direct/DirectSidebar.tsx',
       'shell/BuiltModuleRows.tsx',
       'shell/HomeSidebar.tsx',
+      // A connected module's tabs: each is the part `panel.<module>.<panel>`, filtered by useModulePanels.
+      'shell/ModulePanelRows.tsx',
       'shell/ProjectSidebar.tsx',
       'shell/ProjectTabs.tsx',
     ])

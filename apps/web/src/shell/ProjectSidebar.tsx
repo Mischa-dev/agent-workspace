@@ -23,6 +23,7 @@ const SidebarAgents = lazy(() => import('../agents/SidebarAgents'))
 const ChannelCreator = lazy(() => import('./ChannelCreator'))
 const SidebarSections = lazy(() => import('../conversations/SidebarSections'))
 const BuiltModuleRows = lazy(() => import('./BuiltModuleRows'))
+const ModulePanelRows = lazy(() => import('./ModulePanelRows'))
 
 const attentionMarks: Partial<Record<SidebarThread['attention'], SidebarAttention>> = {
   response_required: 'needs-you',
@@ -145,6 +146,7 @@ export function ProjectSidebar({
         {topRows}
         <Suspense fallback={null}>
           <BuiltModuleRows onNavigate={onNavigate} project={project} />
+          <ModulePanelRows onNavigate={onNavigate} project={project} />
         </Suspense>
       </ul>
       {inside.length && experience.shows('area.subprojects') ? (
