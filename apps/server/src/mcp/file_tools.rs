@@ -128,22 +128,6 @@ pub(crate) async fn message_attachments(
     Ok(summaries(rows))
 }
 
-/// As `message_attachments`, on a connection the caller holds (inside its
-/// transaction, so a busy pool can't keep it waiting on a second one).
-pub(crate) async fn message_attachments_on(
-    connection: &mut sqlx::PgConnection,
-    message_ids: &[Uuid],
-) -> Result<HashMap<Uuid, Vec<FileSummary>>, AppError> {
-    if message_ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let rows = sqlx::query_as::<_, AttachmentRow>(MESSAGE_ATTACHMENTS)
-        .bind(message_ids)
-        .fetch_all(&mut *connection)
-        .await?;
-    Ok(summaries(rows))
-}
-
 const MESSAGE_ATTACHMENTS: &str = r#"
         SELECT message_id, id, name, content_type, byte_size, image_width, image_height
         FROM files
