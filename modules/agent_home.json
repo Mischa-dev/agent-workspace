@@ -1,0 +1,41 @@
+{
+  "id": "agent_home",
+  "name": "Agent homes",
+  "description": "Pin any agent in Messages: it opens as its own place, with its chat, side chats, an Activity timeline of what it is doing and has done, and the views it declares for itself.",
+  "version": 1,
+  "order": 125,
+  "kind": "core",
+  "switchable": true,
+  "needs": ["messages", "agents"],
+  "worksWith": ["runs", "tasks"],
+  "permissions": [],
+  "tools": {
+    "agent_home_get": "describe",
+    "agent_home_pin_list": "query",
+    "agent_home_pin_set": "change",
+    "agent_home_views_set": "change",
+    "agent_activity_list": "query"
+  },
+  "routes": [],
+  "events": { "emits": ["agent_home.pins_changed", "agent_home.views_changed"], "listens": [] },
+  "notifications": [],
+  "search": [],
+  "automations": { "triggers": [], "actions": [] },
+  "things": [],
+  "links": [],
+  "embeds": [],
+  "web": { "folder": "agent-home" },
+  "slots": {
+    "pages": ["/messages/agent/:agentId", "/messages/agent/:agentId/:entry"],
+    "parts": ["talk.agent_homes"],
+    "sidebar": [],
+    "home": [],
+    "settings": [],
+    "palette": [],
+    "shortcuts": [],
+    "slash": [],
+    "setup": []
+  },
+  "settings": [],
+  "nouns": []
+}
