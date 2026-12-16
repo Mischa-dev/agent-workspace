@@ -56,6 +56,24 @@ export function useAgentHome(agentId: string) {
   })
 }
 
+/**
+ * Whether this agent has a home here that you can open: its own home read,
+ * which needs no member directory. False while loading, for an agent of
+ * another workspace, or where homes don't show.
+ */
+export function useHasAgentHome(agentId: string | null): boolean {
+  const workspaceId = useWorkspaceId()
+  const shown = useAgentHomesShown()
+  const home = useQuery({
+    queryKey: agentHomeKeys.home(agentId ?? '', workspaceId),
+    queryFn: ({ signal }) => callOp('agent_home_get', { agent: agentId ?? '' }, { workspaceId: workspaceId ?? undefined, signal, retries: 0 }),
+    enabled: shown && Boolean(agentId && workspaceId),
+    staleTime: 60_000,
+    retry: false,
+  })
+  return shown && home.isSuccess
+}
+
 /** Pin or unpin an agent; the pins and the home refresh after. */
 export function usePinAgent() {
   const queryClient = useQueryClient()
