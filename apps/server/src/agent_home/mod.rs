@@ -328,6 +328,23 @@ pub async fn set_pin(
         if count >= MAX_PINS && !is_pinned(transaction, workspace, account, agent).await? {
             return Err(AppError::Validation("pins"));
         }
+        // A slot an agent no longer here held is taken back for good, so
+        // that agent coming back can't push this pin off the list.
+        sqlx::query(
+            "DELETE FROM agent_home_pins pin \
+             WHERE pin.workspace_id = $1 AND pin.account_id = $2 AND pin.agent_id <> $3 \
+               AND (SELECT count(*) FROM agent_home_pins kept \
+                    WHERE kept.workspace_id = $1 AND kept.account_id = $2) >= $4 \
+               AND NOT EXISTS (SELECT 1 FROM organization_memberships membership \
+                               WHERE membership.organization_id = pin.workspace_id \
+                                 AND membership.actor_id = pin.agent_id AND membership.enabled)",
+        )
+        .bind(workspace)
+        .bind(account)
+        .bind(agent)
+        .bind(MAX_PINS)
+        .execute(&mut **transaction)
+        .await?;
         sqlx::query(
             r#"
             INSERT INTO agent_home_pins (workspace_id, account_id, agent_id, position)
