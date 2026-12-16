@@ -534,7 +534,7 @@ pub(crate) async fn reply_claim(
     let recent = sqlx::query_as::<_, ContextMessage>(
         r#"
         SELECT message_id, author, author_kind, author_handle, author_id,
-               'content' AS trust, text, created_at, removed, edited
+               'content' AS trust, text, created_at, removed, edited, reply_to_message_id
         FROM (
             SELECT message.id::text AS message_id,
                    membership.display_name AS author,
