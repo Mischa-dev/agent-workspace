@@ -960,6 +960,14 @@ pub static AGENT_SETUP_CHANGED: EventType = signal(
     Some("agent_setup"),
     "An agent's setup in a space was changed or checked",
 );
+/// An agent reported a machine it runs on, or one was forgotten (the
+/// Machine view of its home): ids only, the report stays in its row.
+pub static MACHINE_CHANGED: EventType = signal(
+    "machine.changed",
+    "agents",
+    None,
+    "An agent's machine report arrived or was forgotten",
+);
 pub static CONNECTED_APP_AGENTS_CHANGED: EventType = signal(
     "connected_app.agents_changed",
     "agents",
@@ -1164,6 +1172,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &CONNECTION_PUSH_DISABLED,
         &CONNECTION_CHANGED,
         &AGENT_SETUP_CHANGED,
+        &MACHINE_CHANGED,
         &CONNECTED_APP_AGENTS_CHANGED,
         &ACCOUNT_MANAGERS_CHANGED,
         &ACCOUNT_ACCESS_CHANGED,

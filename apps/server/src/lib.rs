@@ -76,6 +76,7 @@ pub mod layouts;
 pub mod limits;
 pub mod link_previews;
 pub mod links;
+pub mod machines;
 pub mod mail;
 pub mod maintenance_lease;
 pub mod mcp;

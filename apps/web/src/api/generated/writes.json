@@ -676,6 +676,16 @@
   },
   {
     "kind": "change",
+    "name": "machine_delete",
+    "title": "Forget a machine"
+  },
+  {
+    "kind": "create",
+    "name": "machine_report",
+    "title": "Report the machine you run on"
+  },
+  {
+    "kind": "change",
     "name": "memory_page_set",
     "title": "Write memory"
   },

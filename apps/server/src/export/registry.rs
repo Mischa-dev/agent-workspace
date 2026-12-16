@@ -745,6 +745,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "what an agent reported it could reach from where it ran; checked again after import",
             ),
             (
+                "agent_machines",
+                "what an agent last reported about the machine it runs on; sent again by the agent",
+            ),
+            (
                 "agent_chat_wakes",
                 "start call rules belong to a destination reconnected after import",
             ),

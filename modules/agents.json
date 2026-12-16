@@ -33,6 +33,9 @@
     "host_agent_bind": "change",
     "host_agent_unbind": "change",
     "host_unlink": "change",
+    "machine_report": "create",
+    "machine_list": "query",
+    "machine_delete": "change",
     "agent_offer_list": "query",
     "assistant_get": "describe",
     "agent_offer_start": "create",
@@ -77,7 +80,7 @@
     "/api/v1/host/*",
     "/api/v1/events*"
   ],
-  "events": { "emits": ["agent.paused", "agent.resumed", "account.managers_changed", "account.ref_changed", "reply.requested", "reply.followup", "reply.cancelled", "schedule.due", "connection.push_disabled", "connection.changed", "connected_app.agents_changed", "schedule.changed", "guards.changed", "agent_setup.changed"], "listens": ["message.created", "task.updated", "run.finished"] },
+  "events": { "emits": ["agent.paused", "agent.resumed", "account.managers_changed", "account.ref_changed", "reply.requested", "reply.followup", "reply.cancelled", "schedule.due", "connection.push_disabled", "connection.changed", "connected_app.agents_changed", "schedule.changed", "guards.changed", "agent_setup.changed", "machine.changed"], "listens": ["message.created", "task.updated", "run.finished"] },
   "notifications": ["connection_problem", "agent_unresponsive"],
   "search": [],
   "automations": { "triggers": [], "actions": ["ask_agent"] },
@@ -87,7 +90,7 @@
   "web": { "folder": "agents" },
   "slots": {
     "pages": ["/messages/agents", "/assistant"],
-    "parts": ["area.agents", "workspace.agent_directory", "talk.agent_mentions", "workspace.hosts", "workspace.budgets", "workspace.start_calls", "task.wakes", "workspace.assistant"],
+    "parts": ["area.agents", "workspace.agent_directory", "talk.agent_mentions", "workspace.hosts", "agent_home.machine", "workspace.budgets", "workspace.start_calls", "task.wakes", "workspace.assistant"],
     "sidebar": [],
     "home": [],
     "settings": ["project/agents", "workspace/hosts", "account/hosts", "account/webhooks"],
