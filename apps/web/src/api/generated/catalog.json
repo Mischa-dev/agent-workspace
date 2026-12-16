@@ -173,7 +173,7 @@
     "long": false,
     "module": "agent_home",
     "name": "agent_home_list",
-    "permission": null,
+    "permission": "directory.view",
     "preview": false,
     "proposable": false,
     "title": "List agents with a home"

@@ -163,7 +163,8 @@ impl Operation for AgentHomeList {
     const NAME: &'static str = "agent_home_list";
     const KIND: OpKind = OpKind::Query;
     const MODULE: &'static str = "agent_home";
-    const PERMISSION: Option<Perm> = None;
+    // The same as the member directory it lists from.
+    const PERMISSION: Option<Perm> = Some(Perm::DirectoryView);
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List agents with a home";
     const DESCRIPTION: &'static str = "The agents that have a home in Messages in this \

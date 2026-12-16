@@ -24688,7 +24688,7 @@
     },
     "/api/v2/w/{workspace}/ops/agent_home_list": {
       "post": {
-        "description": "The agents that have a home in Messages in this workspace: every agent or app that is a member here, by name. Open one with agent_home_get.",
+        "description": "The agents that have a home in Messages in this workspace: every agent or app that is a member here, by name. Open one with agent_home_get. Needs \"See the workspace member directory\" where it acts.",
         "operationId": "agent_home_list",
         "parameters": [
           {
