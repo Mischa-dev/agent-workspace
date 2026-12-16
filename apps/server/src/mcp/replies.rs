@@ -273,6 +273,14 @@ pub(crate) struct ContextMessage {
     /// Changed since it was sent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     edited: bool,
+    /// The message this one replies to (quotes), when it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to_message_id: Option<String>,
+    /// Files sent with it (file_get reads one; with link: true, a download
+    /// link). A message can be files alone, with no text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[sqlx(skip)]
+    attachments: Vec<super::file_tools::FileSummary>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -538,6 +546,7 @@ pub(crate) async fn reply_claim(
                    message.created_at::text AS created_at,
                    message.removed_at IS NOT NULL AS removed,
                    message.edited_at IS NOT NULL AS edited,
+                   message.reply_to_message_id::text AS reply_to_message_id,
                    -1::bigint AS sequence
             FROM conversations thread
             JOIN messages message ON message.id = thread.origin_message_id
@@ -557,6 +566,7 @@ pub(crate) async fn reply_claim(
                    message.created_at::text AS created_at,
                    message.removed_at IS NOT NULL AS removed,
                    message.edited_at IS NOT NULL AS edited,
+                   message.reply_to_message_id::text AS reply_to_message_id,
                    entry.sequence
             FROM conversation_entries entry
             JOIN messages message ON message.id = entry.message_id
@@ -580,6 +590,16 @@ pub(crate) async fn reply_claim(
     let (Ok(request), Ok(recent_messages), Ok(session)) = (request, recent, session) else {
         return ReplyToolResult::from_failure(ReadFailure::Database("reply_claim_context"));
     };
+    // Files go with the messages they were sent with; a removed message's
+    // files went with it.
+    let shown: Vec<Uuid> = recent_messages
+        .iter()
+        .filter(|message| !message.removed)
+        .filter_map(|message| message.message_id.parse().ok())
+        .collect();
+    let Ok(mut attachments) = super::file_tools::message_attachments(state, &shown).await else {
+        return ReplyToolResult::from_failure(ReadFailure::Database("reply_claim_context"));
+    };
     // Written the way every message is (AWD-228 3.4).
     let recent_messages = recent_messages
         .into_iter()
@@ -589,6 +609,9 @@ pub(crate) async fn reply_claim(
                 &message.author_handle,
                 Some(&message.author_kind),
             );
+            if let Ok(id) = message.message_id.parse::<Uuid>() {
+                message.attachments = attachments.remove(&id).unwrap_or_default();
+            }
             message
         })
         .collect::<Vec<_>>();
