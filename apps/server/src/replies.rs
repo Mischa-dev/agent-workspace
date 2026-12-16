@@ -835,6 +835,49 @@ pub(crate) async fn complete_with_reply(
     }
 }
 
+/// Close more of the agent's requests in a conversation with a reply it
+/// already sent there (reply_send's alsoAnswers): follow-ups it took into
+/// that answer. Only requests still open, claimed with a live lease or not
+/// yet claimed, and only in that same conversation or thread. Gives each one
+/// closed with its generation; any other id is left as it was.
+pub(crate) async fn complete_also_answered(
+    transaction: &mut Transaction<'_, Postgres>,
+    request_ids: &[Uuid],
+    agent_actor_id: Uuid,
+    conversation_id: Uuid,
+    reply_message_id: Uuid,
+) -> Result<Vec<(Uuid, i32)>, AppError> {
+    if request_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let updated = sqlx::query_as::<_, (Uuid, i32, Uuid, Uuid, Option<Uuid>)>(
+        r#"
+        UPDATE reply_requests
+        SET status = 'replied', reply_message_id = $4, lease_expires_at = NULL,
+            updated_at = now()
+        WHERE id = ANY($1) AND agent_actor_id = $2
+          AND COALESCE(thread_id, conversation_id) = $3
+          AND (status = 'pending'
+               OR (status = 'claimed' AND lease_expires_at > clock_timestamp()))
+        RETURNING id, generation, COALESCE(project_id, direct_scope_id()), conversation_id,
+                  thread_id
+        "#,
+    )
+    .bind(request_ids)
+    .bind(agent_actor_id)
+    .bind(conversation_id)
+    .bind(reply_message_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    if let Some(&(_, _, project_id, request_conversation_id, thread_id)) = updated.first() {
+        notify_request(transaction, project_id, request_conversation_id, thread_id).await?;
+    }
+    Ok(updated
+        .into_iter()
+        .map(|(id, generation, ..)| (id, generation))
+        .collect())
+}
+
 /// Keep the agent's claimed request open after an interim message, renewing
 /// its lease. Fails like `complete_with_reply` when the claim is gone, so the
 /// caller's transaction rolls the message back.
