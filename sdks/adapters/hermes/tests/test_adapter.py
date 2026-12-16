@@ -421,6 +421,50 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.workspace.named("reply_release"), [])
 
+    async def test_a_queued_turn_run_inside_the_one_before_answers_its_own_request(self):
+        # Hermes v2026.9 drains a queued prompt inside the opener's task: the
+        # opener's answer, then the follow-up's start and complete hooks, then
+        # the follow-up's answer as the opener's final delivery, then the
+        # opener's complete hook.
+        self.workspace.texts["r2"] = "/queue tidy the changelog"
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        [opener] = self.adapter.handled
+        [queued] = self.adapter.queued
+        token = adapter_module._HANDING_OVER.set(self.adapter._held["r1"])  # the opener's task
+        try:
+            await self.adapter.send(CONVERSATION, "The build is green.")
+            await self.adapter.on_processing_start(queued)
+            await self.adapter.send(CONVERSATION, "Tidying.", metadata={"_interim_send": True})
+            await self.adapter.on_processing_complete(queued, Outcome.SUCCESS)
+            await self.adapter.send(CONVERSATION, "Changelog tidied.")
+            await self.adapter.on_processing_complete(opener, Outcome.SUCCESS)
+        finally:
+            adapter_module._HANDING_OVER.reset(token)
+
+        sends = self.workspace.named("reply_send")
+        self.assertEqual(
+            [(s["requestId"], s["text"], s["final"], s.get("alsoAnswers")) for s in sends],
+            [
+                ("r2", "Queued for the next turn.", False, None),
+                ("r2", "Tidying.", False, None),
+                ("r1", "The build is green.", True, None),
+                ("r2", "Changelog tidied.", True, None),
+            ],
+        )
+        self.assertEqual(self.workspace.named("reply_release"), [])
+        self.assertEqual((self.adapter._held, self.adapter._answering), ({}, {}))
+
+    async def test_stop_on_a_turn_lets_go_of_what_was_steered_into_it(self):
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        await self.hear(reply_event("reply.cancelled", "r1", "e3"))
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.CANCELLED)
+
+        releases = self.workspace.named("reply_release")
+        self.assertEqual([r["requestId"] for r in releases], ["r2"])
+        self.assertEqual(self.adapter._held, {})
+
     async def test_when_hermes_queues_follow_ups_each_gets_its_own_answer(self):
         busy_mode = adapter_module._hermes_busy_mode
         adapter_module._hermes_busy_mode = lambda: "queue"

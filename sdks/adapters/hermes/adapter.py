@@ -118,6 +118,14 @@ class Held:
     started: bool = False
     # A /queue prompt: its turn comes later; it never joins the one running.
     queued: bool = False
+    # Being handed to Hermes beside a running turn, right now: what Hermes
+    # sends meanwhile (a command's reply) answers it.
+    in_hand_over: bool = False
+    # The turn this one's turn ran inside: Hermes runs a queued follow-up
+    # within the turn before it, and delivers its answer as that turn ends.
+    parent: Optional[str] = None
+    # How its turn ended, kept until the turn it ran inside ends too.
+    outcome: Optional[str] = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -316,11 +324,13 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             message_id=request_id,
             timestamp=datetime.datetime.now(datetime.timezone.utc),
         )
+        held.in_hand_over = beside_turn
         token = _HANDING_OVER.set(held)
         try:
             await self.handle_message(event)
         finally:
             _HANDING_OVER.reset(token)
+            held.in_hand_over = False
         accepted = getattr(event, "_gateway_accepted", None)
         if held.started or accepted is True or (not beside_turn and accepted is None):
             return  # a turn of its own: on_processing_complete closes it
@@ -395,11 +405,18 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             return SendResult(success=False, error=str(error), retryable=_retryable(error))
 
     def _answering_for(self, chat_id: str) -> Optional[Held]:
-        """The request a send in this conversation answers: the one being
-        handed over in this task (a command answered inline, or a turn's own
-        task), else the turn the conversation is answering."""
+        """The request a send in this conversation answers: one being handed
+        over beside a running turn, in this task (a command answered on the
+        spot), else the turn Hermes started last here. Not the task's own
+        request: Hermes runs a queued follow-up's turn in the task of the turn
+        before it."""
         held = _HANDING_OVER.get()
-        if held is not None and held.conversation_id == chat_id and not (held.stopped or held.finished):
+        if (
+            held is not None
+            and held.in_hand_over
+            and held.conversation_id == chat_id
+            and not (held.stopped or held.finished)
+        ):
             return held
         return self._held.get(self._answering.get(chat_id, ""))
 
@@ -426,10 +443,14 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
     async def on_processing_start(self, event: MessageEvent) -> None:
         """Hermes starts a turn for a request: the conversation's answers go to
-        it now. For a follow-up Hermes queued, this is when its turn comes."""
+        it now. For a follow-up Hermes queued, this is when its turn comes,
+        possibly inside the turn before it, which is still open."""
         held = self._held.get(event.message_id or "")
         if held is None or held.stopped or held.finished:
             return
+        running = self._held.get(self._answering.get(held.conversation_id, ""))
+        if running is not None and running is not held and not running.finished:
+            held.parent = running.request_id
         held.started = True
         held.joined = False
         self._answering[held.conversation_id] = held.request_id
@@ -438,13 +459,23 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         held = self._held.get(event.message_id or "")
         if held is None:
             return
+        outcome_name = getattr(outcome, "value", str(outcome))
+        if held.parent and held.parent in self._held:
+            # Ran inside another turn: Hermes delivers its answer as that turn
+            # ends, so it is closed then.
+            held.outcome = outcome_name
+            return
+        await self._close(held, outcome_name)
+
+    async def _close(self, held: Held, outcome_name: str) -> None:
+        """A turn is over: its answer closes its request and the follow-ups
+        steered into it; then the turns that ran inside it are closed."""
         joined = self._joined(held)
+        inner = [other for other in self._held.values() if other.parent == held.request_id]
         async with held.lock:
             if held.stopped or held.finished:
-                self._forget(held)
-                return
-            outcome_name = getattr(outcome, "value", str(outcome))
-            if outcome_name == "success" and held.pending is not None:
+                await self._release_all(joined, "Stopped before the agent answered.")
+            elif outcome_name == "success" and held.pending is not None:
                 answered = await self._flush_final(held, joined)
                 if answered is None:
                     await self._finish(held, release="The agent's answer couldn't be sent.")
@@ -468,6 +499,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 await self._finish(held, release="The agent hit an error and stopped.")
                 await self._release_all(joined, "The agent hit an error and stopped.")
         self._forget(held)
+        for turn in inner:
+            turn.parent = None
+            await self._close(turn, turn.outcome or outcome_name)
 
     def _joined(self, turn: Held) -> list:
         """The follow-ups Hermes steered into this turn: handed over while it
