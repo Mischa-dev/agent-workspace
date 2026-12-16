@@ -54,7 +54,7 @@ export default function MachineView({ agentId }: AgentHomeViewProps) {
       ) : machines.isError ? (
         <ErrorState error={machines.error} onRetry={() => void machines.refetch()} title="The machine report didn’t load" />
       ) : machines.data.machines.length ? (
-        machines.data.machines.map((machine) => <MachineCard agentId={agentId} key={machine.id} machine={machine} />)
+        machines.data.machines.map((machine) => <MachineCard agentId={agentId} key={machine.id} loadedAt={machines.dataUpdatedAt} machine={machine} />)
       ) : (
         <EmptyState icon="terminal" title="No machine reported yet">
           An agent that runs on a machine of its own can show it here by sending a machine report (the machine_report tool)
@@ -65,7 +65,7 @@ export default function MachineView({ agentId }: AgentHomeViewProps) {
   )
 }
 
-function MachineCard({ agentId, machine }: { agentId: string; machine: Machine }) {
+function MachineCard({ agentId, loadedAt, machine }: { agentId: string; loadedAt: number; machine: Machine }) {
   const queryClient = useQueryClient()
   const [forgetting, setForgetting] = useState(false)
   const forget = useMutation({
@@ -75,7 +75,8 @@ function MachineCard({ agentId, machine }: { agentId: string; machine: Machine }
   })
   const r = readReport(machine.report)
   const m = r.machine
-  const stale = Date.now() - Date.parse(machine.reportedAt) > STALE_AFTER_MS
+  // Measured from when this view last asked, so it reads the same on every draw.
+  const stale = loadedAt - Date.parse(machine.reportedAt) > STALE_AFTER_MS
   const memory = m.memory?.totalMb ? `${Math.round(((m.memory.totalMb - (m.memory.freeMb ?? 0)) / m.memory.totalMb) * 100)}% used of ${Math.round(m.memory.totalMb / 1024)} GB` : 'unknown'
   const running = r.processes.filter((p) => p.state === 'running').length
   return (
@@ -131,7 +132,7 @@ function MachineCard({ agentId, machine }: { agentId: string; machine: Machine }
                 <Row
                   aside={<StatusChip tone={stateTone(process.state)}>{process.state ?? 'unknown'}</StatusChip>}
                   key={`p-${process.name}`}
-                  meta={[process.role && process.role !== 'process' ? process.role : null, process.since ? `since ${formatRelative(process.since)}` : null, process.restarts ? `${process.restarts} restarts` : null, process.why].filter(Boolean).join(' · ')}
+                  meta={[process.role && process.role !== 'process' ? process.role : null, process.since ? `since ${formatRelative(process.since)}` : null, process.restarts ? `${process.restarts} ${process.restarts === 1 ? 'restart' : 'restarts'}` : null, process.why].filter(Boolean).join(' · ')}
                   title={process.name}
                 >
                   {process.command ? <code className="aw-machine__code">{process.command}</code> : null}
