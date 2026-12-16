@@ -63,9 +63,24 @@ _HANDING_OVER: contextvars.ContextVar[Optional["Held"]] = contextvars.ContextVar
 
 
 def _is_command(text: str) -> bool:
-    """A slash command (/approve, /stop, ...). Hermes runs these while a turn
-    is still going, so they never wait behind one."""
+    """A slash command (/approve, /stop, ...)."""
     return text.lstrip().startswith("/")
+
+
+# /queue's subcommands that are answered on the spot; anything else after it
+# is a prompt Hermes runs as a turn of its own later.
+_QUEUE_SUBCOMMANDS = {"list", "edit", "rm", "move", "clear"}
+
+
+def _queues_a_turn(text: str) -> bool:
+    """``/queue <prompt>`` (or ``/q``): Hermes says it's queued now and answers
+    it later, in a turn of its own under the same request."""
+    words = text.strip().split()
+    return (
+        len(words) > 1
+        and words[0].lower().split("@")[0] in ("/queue", "/q")
+        and words[1].lower() not in _QUEUE_SUBCOMMANDS
+    )
 
 
 def _runner():
@@ -95,6 +110,14 @@ class Held:
     sent: int = 0
     stopped: bool = False
     finished: bool = False
+    # Handed to Hermes while it was answering another request here, and not
+    # (yet) a turn of its own: Hermes steered it into that turn, so that
+    # turn's answer answers it too.
+    joined: bool = False
+    # Hermes started a turn for it (on_processing_start).
+    started: bool = False
+    # A /queue prompt: its turn comes later; it never joins the one running.
+    queued: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -119,9 +142,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         self._answering: Dict[str, str] = {}
         # Requests being claimed now: the stream and the pick-up can name one twice.
         self._claiming: set = set()
-        # Requests claimed in a conversation that is still answering an
-        # earlier one: each is handed over, in order, once the one before ends.
-        self._waiting: Dict[str, list] = {}
+        # Whether the server takes reply_send's alsoAnswers (older ones don't).
+        self._also_answers = True
         # Requests stopped while their claim was still on its way.
         self._cancelled_while_claiming: set = set()
         # The last pick-up came back full: more may wait behind it.
@@ -247,20 +269,16 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             await self._finish(held, release="This agent only answers the people it's set up for.")
             return
         self._held[request_id] = held
-        if conversation_id in self._answering:
-            if _is_command(_runner().strip_leading_mentions(_asked_text(request, asked))):
-                # /approve, /deny, /stop: Hermes runs them while the turn before
-                # is still going (that turn may be waiting on this very answer).
-                await self._hand_over(held, claim, beside_turn=True)
-                return
-            self._waiting.setdefault(conversation_id, []).append((held, claim))
-            return
-        await self._hand_over(held, claim)
+        # Never held back: a message while Hermes is working is Hermes's to
+        # handle (steer it into the turn, run a command like /approve that the
+        # turn may be waiting on, or queue it), as on any other platform.
+        await self._hand_over(held, claim, beside_turn=conversation_id in self._answering)
 
     async def _hand_over(self, held: Held, claim: Dict[str, Any], beside_turn: bool = False) -> None:
-        """Gives Hermes a claimed request as a message; the conversation's
-        answers go to it until its turn ends. A command handed over
-        ``beside_turn`` leaves the running turn in charge of the conversation."""
+        """Gives Hermes a claimed request as a message. When it starts a turn,
+        the conversation's answers go to it until the turn ends. One handed over
+        ``beside_turn`` (Hermes is answering another request here) joins that
+        turn unless Hermes answers it on the spot or gives it a turn of its own."""
         request = claim["request"]
         request_id = held.request_id
         conversation_id = held.conversation_id
@@ -269,17 +287,22 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             {},
         )
         author_id = asked.get("authorId") or ""
-        if not beside_turn:
-            self._answering[conversation_id] = request_id
         text = _runner().strip_leading_mentions(_asked_text(request, asked))
+        if beside_turn:
+            held.joined = True
+            # A turn of its own later: /queue <prompt>, or any message when
+            # Hermes queues follow-ups instead of steering them in.
+            held.queued = _queues_a_turn(text) or (not _is_command(text) and _hermes_busy_mode() == "queue")
+        else:
+            self._answering[conversation_id] = request_id
+        # The conversation the answer goes to is Hermes's chat: a tag in a
+        # channel and the follow-ups in its thread then share one session.
         source = self.build_source(
             chat_id=conversation_id,
             chat_name=request.get("conversationName") or None,
             chat_type="dm" if request.get("conversationKind") == "dm" else "group",
             user_id=author_id or None,
             user_name=asked.get("author") or request.get("messageAuthor") or None,
-            thread_id=request.get("threadId"),
-            parent_chat_id=request["conversationId"] if request.get("threadId") else None,
             message_id=request.get("messageId"),
             # Workspace already decided this person may reach the agent here.
             role_authorized=True,
@@ -298,11 +321,24 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             await self.handle_message(event)
         finally:
             _HANDING_OVER.reset(token)
-        if _is_command(text) and getattr(event, "_gateway_accepted", True) is False:
-            # Hermes answered the command inline instead of starting a turn, so
-            # it will never report this one complete: close it here, or the
-            # conversation stays busy and nothing after it is answered.
+        accepted = getattr(event, "_gateway_accepted", None)
+        if held.started or accepted is True or (not beside_turn and accepted is None):
+            return  # a turn of its own: on_processing_complete closes it
+        if not beside_turn:
+            # Hermes took no turn for it (a command answered on the spot) and
+            # will report none: close it, or the conversation stays busy.
             await self._settle(held)
+        elif _is_command(text) and not held.queued and held.pending is not None:
+            # A command answered on the spot ("Approved"): that is its answer.
+            # Hermes reports no turn for it, so nothing else would close it.
+            await self._settle(held)
+        else:
+            # Steered into the running turn (whose answer closes it too, in
+            # on_processing_complete) or queued for a turn of its own (which
+            # does). What Hermes said about it ("Queued") goes out now.
+            async with held.lock:
+                if not (held.stopped or held.finished):
+                    await self._flush_retrying(held, final=False)
 
     async def _cancelled(self, request_id: str) -> None:
         """A person pressed Stop: the work ends and nothing more is sent."""
@@ -314,13 +350,6 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             return
         held.stopped = True
         held.pending = None
-        waiting = self._waiting.get(held.conversation_id) or []
-        if any(queued is held for queued, _ in waiting):
-            # Never handed over: let it go now.
-            waiting[:] = [entry for entry in waiting if entry[0] is not held]
-            await self._finish(held, release="Stopped before the agent started.")
-            self._held.pop(request_id, None)
-            return
         if held.session_key:
             try:
                 await self.cancel_session_processing(held.session_key)
@@ -339,6 +368,10 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         metadata: Optional[Dict[str, Any]] = None,
     ) -> SendResult:
         held = self._answering_for(chat_id)
+        if held is not None and held.finished and not held.stopped:
+            # Its request is answered already (a queued follow-up that Hermes
+            # answers on its own after all): say it in the conversation.
+            held = None
         try:
             if held is None:
                 args: Dict[str, Any] = {"conversationId": chat_id, "text": content, "clientRequestId": _client_id()}
@@ -391,39 +424,80 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         except Exception as error:  # noqa: BLE001
             logger.debug("Agent Workspace: reply_progress_report failed: %r", error)
 
+    async def on_processing_start(self, event: MessageEvent) -> None:
+        """Hermes starts a turn for a request: the conversation's answers go to
+        it now. For a follow-up Hermes queued, this is when its turn comes."""
+        held = self._held.get(event.message_id or "")
+        if held is None or held.stopped or held.finished:
+            return
+        held.started = True
+        held.joined = False
+        self._answering[held.conversation_id] = held.request_id
+
     async def on_processing_complete(self, event: MessageEvent, outcome) -> None:
         held = self._held.get(event.message_id or "")
         if held is None:
             return
+        joined = self._joined(held)
         async with held.lock:
             if held.stopped or held.finished:
                 self._forget(held)
                 return
             outcome_name = getattr(outcome, "value", str(outcome))
             if outcome_name == "success" and held.pending is not None:
-                if await self._flush_retrying(held, final=True):
-                    held.finished = True
-                else:
+                answered = await self._flush_final(held, joined)
+                if answered is None:
                     await self._finish(held, release="The agent's answer couldn't be sent.")
+                    await self._release_all(joined, "The agent's answer couldn't be sent.")
+                else:
+                    held.finished = True
+                    for follow_up in joined:
+                        if follow_up.request_id in answered:
+                            follow_up.finished = True
+                            self._forget(follow_up)
+                    # An older server: they close on their own, pointing up.
+                    await self._release_all(
+                        [f for f in joined if f.request_id not in answered],
+                        "Answered together with the message before it.",
+                    )
             elif outcome_name == "success":
                 await self._finish(held, release="The agent finished without an answer.")
+                await self._release_all(joined, "The agent finished without an answer.")
             else:
                 await self._flush_retrying(held, final=False)
                 await self._finish(held, release="The agent hit an error and stopped.")
+                await self._release_all(joined, "The agent hit an error and stopped.")
         self._forget(held)
 
+    def _joined(self, turn: Held) -> list:
+        """The follow-ups Hermes steered into this turn: handed over while it
+        ran, never a turn of their own, not answered on the spot."""
+        return [
+            other
+            for other in self._held.values()
+            if other is not turn
+            and other.conversation_id == turn.conversation_id
+            and other.joined
+            and not (other.started or other.queued or other.stopped or other.finished)
+        ]
+
+    async def _release_all(self, requests: list, reason: str) -> None:
+        for request in requests:
+            if not (request.stopped or request.finished):
+                await self._finish(request, release=reason)
+            self._forget(request)
+
     async def _settle(self, held: Held) -> None:
-        """Closes a request Hermes handled without a turn (a command answered
-        inline): its reply is the answer, and the conversation moves on."""
+        """Closes a request Hermes answered on the spot, without a turn: what
+        it said is the answer."""
         async with held.lock:
             if not (held.stopped or held.finished):
-                if held.pending is not None:
-                    if await self._flush_retrying(held, final=True):
-                        held.finished = True
-                    else:
-                        await self._finish(held, release="The agent's answer couldn't be sent.")
-                else:
+                if held.pending is None:
                     await self._finish(held, release="Handled as a command, with nothing to say.")
+                elif await self._flush_retrying(held, final=True):
+                    held.finished = True
+                else:
+                    await self._finish(held, release="The agent's answer couldn't be sent.")
         self._forget(held)
 
     async def get_chat_info(self, chat_id: str) -> Dict[str, Any]:
@@ -437,25 +511,48 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
     # -- Helpers ----------------------------------------------------------
 
-    async def _flush(self, held: Held, final: bool) -> None:
+    async def _flush(self, held: Held, final: bool, also_answers: tuple = ()) -> list:
         """Sends the buffered text. It stays buffered, with the same
         clientRequestId, until the send succeeds, so a send that fails (or
-        whose answer is lost) can be made again without saying it twice."""
+        whose answer is lost) can be made again without saying it twice. A
+        final one also closes ``also_answers``; gives the ones it closed."""
         if held.pending is None:
-            return
-        await asyncio.to_thread(
-            self._call,
-            "reply_send",
-            {
-                "requestId": held.request_id,
-                "generation": held.generation,
-                "text": held.pending,
-                "final": final,
-                "clientRequestId": held.pending_id,
-            },
-        )
+            return []
+        arguments = {
+            "requestId": held.request_id,
+            "generation": held.generation,
+            "text": held.pending,
+            "final": final,
+            "clientRequestId": held.pending_id,
+        }
+        if final and also_answers and self._also_answers:
+            arguments["alsoAnswers"] = list(also_answers)
+        try:
+            value = await asyncio.to_thread(self._call, "reply_send", arguments)
+        except Exception as error:  # noqa: BLE001
+            if "alsoAnswers" not in arguments or not _refused_also_answers(error):
+                raise
+            # A server from before alsoAnswers: answer this one alone (and if
+            # that is refused too, it wasn't alsoAnswers that was wrong).
+            arguments.pop("alsoAnswers")
+            value = await asyncio.to_thread(self._call, "reply_send", arguments)
+            self._also_answers = False
         held.pending = held.pending_id = None
         held.sent += 1
+        return list((value or {}).get("alsoAnswered") or [])
+
+    async def _flush_final(self, held: Held, joined: list) -> Optional[list]:
+        """The turn's answer, closing the follow-ups it took in too. Gives the
+        ones closed with it, or None when the answer couldn't be sent."""
+        ids = tuple(follow_up.request_id for follow_up in joined)
+        for attempt in range(3):
+            try:
+                return await self._flush(held, final=True, also_answers=ids)
+            except Exception as error:  # noqa: BLE001  (a network or server failure)
+                logger.warning("Agent Workspace: reply_send failed (try %d): %r", attempt + 1, error)
+                if attempt < 2:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+        return None
 
     async def _flush_retrying(self, held: Held, final: bool, attempts: int = 3) -> bool:
         """`_flush`, tried again a few times; whether the text went out."""
@@ -485,23 +582,6 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         self._pick_up_more()
         if self._answering.get(held.conversation_id) == held.request_id:
             self._answering.pop(held.conversation_id, None)
-            waiting = self._waiting.get(held.conversation_id) or []
-            if waiting:
-                asyncio.ensure_future(self._next(held.conversation_id))
-
-    async def _next(self, conversation_id: str) -> None:
-        """Hands over the next request waiting in a conversation; one stopped
-        while it waited is let go."""
-        waiting = self._waiting.get(conversation_id) or []
-        while waiting and conversation_id not in self._answering:
-            held, claim = waiting.pop(0)
-            if held.stopped:
-                await self._finish(held, release="Stopped before the agent started.")
-                self._held.pop(held.request_id, None)
-                continue
-            await self._hand_over(held, claim)
-        if not waiting:
-            self._waiting.pop(conversation_id, None)
 
     def _call(self, name: str, arguments: Dict[str, Any]) -> Any:
         return _runner().unwrap(self._tools.call_tool(name, arguments))
@@ -509,6 +589,24 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
 def _asked(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return _runner().asked(event)
+
+
+def _hermes_busy_mode() -> str:
+    """Hermes's ``display.busy_input_mode`` (steer, queue or interrupt), or ""
+    when this Hermes doesn't say."""
+    try:
+        from gateway.run import GatewayRunner
+
+        return str(GatewayRunner._load_busy_input_mode())
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _refused_also_answers(error: BaseException) -> bool:
+    """A server from before reply_send's alsoAnswers refuses the argument
+    (not the reply): an invalid request, or one naming the field."""
+    outcome = getattr(error, "outcome", None) or (error.args[0] if error.args else None)
+    return outcome in ("invalid_request", "invalid_arguments", "invalid_params") or "alsoAnswers" in repr(error)
 
 
 def _asked_text(request: Dict[str, Any], asked: Dict[str, Any]) -> str:

@@ -39,11 +39,17 @@ Optional settings:
   Hermes marks as mid-turn (an approval prompt, a status line) go out at once.
   A turn that ends with nothing to say, or fails, gives the request back with a
   reason so people aren't left waiting.
-- **One turn per conversation.** A follow-up waits for the turn before it.
-  A command (`/approve`, `/deny`, `/stop`, anything starting with `/`) doesn't:
-  Hermes runs it while the turn is going, which is how a turn waiting for an
-  approval gets one. When Hermes answers a command without starting a turn, its
-  reply answers the command's request and the conversation moves on.
+- **Messages while the agent works** reach Hermes at once, as on any chat
+  platform; Hermes's `display.busy_input_mode` decides what happens. With
+  `steer` (recommended), a follow-up joins the running turn, and the turn's
+  answer closes the follow-up's request too (`reply_send` `alsoAnswers`). A
+  command (`/approve`, `/deny`, `/stop`, `/status`) runs at once, which is how
+  a turn waiting for an approval gets one; its reply answers it. `/queue
+  <prompt>` says it's queued and is answered by a turn of its own later. With
+  `queue` or `interrupt`, each follow-up gets its own turn after the one
+  running.
+- **Threads.** A tag in a channel and the follow-ups in its thread are one
+  Hermes chat (the thread), so they share a session.
 - **Typing** shows as the agent's status line on the request.
 - **Stop.** When a person presses Stop, the plugin stops Hermes's work on that
   conversation and drops anything it sends afterwards.
@@ -62,8 +68,9 @@ Built and tested against Hermes Agent **v2026.8.3** (package `0.20.0`, commit
 `gateway.session.build_session_key` and `ctx.register_platform`. Newer Hermes
 (seen on v2026.9.24, upstream `f62d4c15`) also calls
 `reauthorize_native_roles`, marks mid-turn sends with the `_interim_send`
-metadata key, and leaves `MessageEvent._gateway_accepted` false for a command
-it answers inline; the plugin uses these when present. When Hermes
+metadata key, and leaves `MessageEvent._gateway_accepted` false for a message
+it doesn't start a turn for; the plugin uses these when present. It overrides
+`on_processing_start`, so Hermes reports each queued follow-up's turn. When Hermes
 changes any of these, update the stand-ins in `tests/test_adapter.py` with
 the new version.
 

@@ -85,6 +85,10 @@ def _install_gateway():
             self.platform = platform
             self.handled = []
             self.answered_inline = []
+            self.steered = []
+            self.queued = []
+            # Hermes v2026.8.3 sets no _gateway_accepted on the event.
+            self.legacy = False
             self.cancelled = []
             self.connected = False
             self.fatal = None
@@ -103,19 +107,39 @@ def _install_gateway():
             return SessionSource(self.platform, chat_id, chat_name, chat_type, user_id, user_name,
                                  thread_id, parent_chat_id, message_id, role_authorized)
 
+        def _accepted(self, event, value):
+            if not self.legacy:
+                event._gateway_accepted = value
+
         async def handle_message(self, event):
-            # Hermes v2026.9 answers a bypass command (/approve, /deny, /stop)
-            # inline: it starts no turn, leaves _gateway_accepted False, and
-            # never runs on_processing_complete for it.
+            # As Hermes v2026.9 does. A bypass command (/approve, /deny, /stop)
+            # is answered inline: no turn, _gateway_accepted False, and no
+            # on_processing_complete for it.
+            chat = event.source.chat_id
             if event.text in getattr(self, "inline_commands", {}):
-                event._gateway_accepted = False
+                self._accepted(event, False)
                 self.answered_inline.append(event)
                 reply = self.inline_commands[event.text]
                 if reply:
-                    await self.send(event.source.chat_id, reply, reply_to=event.message_id)
+                    await self.send(chat, reply, reply_to=event.message_id)
                 return
-            event._gateway_accepted = True
+            busy = any(e.source.chat_id == chat and not getattr(e, "_done", False) for e in self.handled)
+            if busy:
+                # busy_input_mode steer: text joins the running turn; /queue
+                # <prompt> is acknowledged and becomes a turn of its own later.
+                self._accepted(event, False)
+                if event.text.split()[0] in ("/queue", "/q"):
+                    self.queued.append(event)
+                    await self.send(chat, "Queued for the next turn.", reply_to=event.message_id)
+                else:
+                    self.steered.append(event)
+                return
+            self._accepted(event, True)
             self.handled.append(event)
+            await self.on_processing_start(event)
+
+        async def on_processing_start(self, event):
+            pass
 
         async def cancel_session_processing(self, session_key, **_):
             self.cancelled.append(session_key)
@@ -181,6 +205,10 @@ class FakeWorkspace:
         self.failing = {}
         # What the person wrote, by request id, where it isn't the default.
         self.texts = {}
+        # Fields of a request's claim, by request id, where not the default.
+        self.requests = {}
+        # A server from before reply_send's alsoAnswers.
+        self.before_also_answers = False
 
     def call_tool(self, name, arguments):
         self.calls.append((name, dict(arguments)))
@@ -204,12 +232,17 @@ class FakeWorkspace:
                         "messageAuthor": "Ada",
                         "messageExcerpt": text,
                         "threadId": None,
+                        **self.requests.get(arguments["requestId"], {}),
                     },
                     "recentMessages": [{"id": MESSAGE, "author": "Ada", "authorId": ASKER, "text": text}],
                     "instructions": "",
                     "session": None,
                 }
             )
+        if name == "reply_send" and "alsoAnswers" in arguments:
+            if self.before_also_answers:
+                return {"outcome": "invalid_request", "message": "unknown field `alsoAnswers`"}
+            return ok({"messageId": f"m{len(self.calls)}", "alsoAnswered": list(arguments["alsoAnswers"])})
         if name in ("reply_send", "message_send"):
             return ok({"messageId": f"m{len(self.calls)}"})
         return ok({})
@@ -239,11 +272,25 @@ class Config:
     extra = {}
 
 
+def track_turns(adapter):
+    """A turn the plugin is told is over is over for the stand-in gateway too."""
+    complete = adapter.on_processing_complete
+
+    async def on_processing_complete(event, outcome):
+        event._done = True
+        await complete(event, outcome)
+
+    adapter.on_processing_complete = on_processing_complete
+    return adapter
+
+
 class PluginTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.workspace = FakeWorkspace()
         self.channel = FakeChannel()
-        self.adapter = adapter_module.AgentWorkspaceAdapter(Config(), tools=self.workspace, channel=self.channel)
+        self.adapter = track_turns(
+            adapter_module.AgentWorkspaceAdapter(Config(), tools=self.workspace, channel=self.channel)
+        )
         self.assertTrue(await self.adapter.connect())
 
     async def asyncTearDown(self):
@@ -305,38 +352,139 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sends[0]["clientRequestId"], sends[1]["clientRequestId"])
         self.assertEqual(self.workspace.named("reply_release"), [])
 
-    async def test_a_follow_up_waits_for_the_turn_before_it(self):
+    async def test_a_follow_up_mid_turn_is_steered_in_and_answered_with_it(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.adapter.send(CONVERSATION, "Renaming it.", metadata={"_interim_send": True})
         await self.hear(reply_event("reply.requested", "r2", "e2"))
-        # Claimed, but not handed over while r1 is being answered.
+        # Hermes has it at once: no waiting behind the turn.
+        self.assertEqual([event.message_id for event in self.adapter.steered], ["r2"])
         self.assertEqual([event.message_id for event in self.adapter.handled], ["r1"])
-        await self.adapter.send(CONVERSATION, "Two tasks are left.")
+        await self.adapter.send(CONVERSATION, "Renamed it to Download, in blue.")
         await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
-        await self.hear({})
 
         sends = self.workspace.named("reply_send")
-        self.assertEqual([(s["requestId"], s["text"]) for s in sends], [("r1", "Two tasks are left.")])
+        self.assertEqual(
+            [(s["requestId"], s["final"], s.get("alsoAnswers")) for s in sends],
+            [("r1", False, None), ("r1", True, ["r2"])],
+        )
         self.assertEqual(self.workspace.named("reply_release"), [])
-        self.assertEqual([event.message_id for event in self.adapter.handled], ["r1", "r2"])
+        self.assertEqual(self.adapter._held, {})
+        self.assertEqual(self.adapter._answering, {})
+
+    async def test_against_an_older_server_a_steered_follow_up_is_closed_pointing_up(self):
+        self.workspace.before_also_answers = True
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        await self.adapter.send(CONVERSATION, "Done.")
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+
+        sends = self.workspace.named("reply_send")
+        self.assertEqual([("alsoAnswers" in s, s["final"]) for s in sends], [(True, True), (False, True)])
+        self.assertEqual(sends[0]["clientRequestId"], sends[1]["clientRequestId"])
+        releases = self.workspace.named("reply_release")
+        self.assertEqual([r["requestId"] for r in releases], ["r2"])
+        # Asked once: the next turn doesn't try again.
+        await self.hear(reply_event("reply.requested", "r3", "e3"))
+        await self.hear(reply_event("reply.requested", "r4", "e4"))
+        await self.adapter.send(CONVERSATION, "Again.")
+        await self.adapter.on_processing_complete(self.adapter.handled[1], Outcome.SUCCESS)
+        self.assertNotIn("alsoAnswers", self.workspace.named("reply_send")[-1])
+
+    async def test_a_turn_that_fails_gives_back_what_was_steered_into_it(self):
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.FAILURE)
+        releases = self.workspace.named("reply_release")
+        self.assertEqual([r["requestId"] for r in releases], ["r1", "r2"])
+        self.assertEqual(self.adapter._held, {})
+
+    async def test_a_queued_prompt_says_so_now_and_gets_its_own_turn_later(self):
+        self.workspace.texts["r2"] = "/queue tidy the changelog"
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        [queued] = self.adapter.queued
+        await self.adapter.send(CONVERSATION, "Done with the first.")
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+        # Its own turn, after: Hermes runs it under the same request.
+        await self.adapter.on_processing_start(queued)
+        await self.adapter.send(CONVERSATION, "Changelog tidied.")
+        await self.adapter.on_processing_complete(queued, Outcome.SUCCESS)
+
+        sends = self.workspace.named("reply_send")
+        self.assertEqual(
+            [(s["requestId"], s["text"], s["final"], s.get("alsoAnswers")) for s in sends],
+            [
+                ("r2", "Queued for the next turn.", False, None),
+                ("r1", "Done with the first.", True, None),
+                ("r2", "Changelog tidied.", True, None),
+            ],
+        )
+        self.assertEqual(self.workspace.named("reply_release"), [])
+
+    async def test_when_hermes_queues_follow_ups_each_gets_its_own_answer(self):
+        busy_mode = adapter_module._hermes_busy_mode
+        adapter_module._hermes_busy_mode = lambda: "queue"
+        self.addCleanup(setattr, adapter_module, "_hermes_busy_mode", busy_mode)
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        [follow_up] = self.adapter.steered  # the stand-in doesn't tell them apart
+        await self.adapter.send(CONVERSATION, "First answer.")
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+        await self.adapter.on_processing_start(follow_up)
+        await self.adapter.send(CONVERSATION, "Second answer.")
+        await self.adapter.on_processing_complete(follow_up, Outcome.SUCCESS)
+
+        sends = self.workspace.named("reply_send")
+        self.assertEqual(
+            [(s["requestId"], s["final"], s.get("alsoAnswers")) for s in sends],
+            [("r1", True, None), ("r2", True, None)],
+        )
+
+    async def test_a_tag_in_a_channel_and_its_thread_follow_ups_share_a_session(self):
+        thread = "thread-1"
+        self.workspace.requests["r1"] = {"replyConversationId": thread, "threadId": thread}
+        self.workspace.requests["r2"] = {"conversationId": thread, "replyConversationId": thread}
+        self.adapter.inline_commands = {"/approve": "Approved."}
+        self.workspace.texts["r2"] = "/approve"
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+
+        [opened] = self.adapter.handled
+        [approved] = self.adapter.answered_inline
+        self.assertEqual((opened.source.chat_id, approved.source.chat_id), (thread, thread))
+        key = adapter_module._session_key
+        self.assertEqual(key(self.adapter, opened.source), key(self.adapter, approved.source))
+        self.assertEqual(self.workspace.named("reply_send")[0]["requestId"], "r2")
 
     async def test_a_command_mid_turn_reaches_hermes_at_once_and_answers_itself(self):
         # The turn is waiting for /approve: queueing it behind the turn deadlocks.
-        self.adapter.inline_commands = {"/approve always": "Approved."}
-        # In a channel the command comes after a mention.
-        self.workspace.texts["r2"] = "@helper /approve always"
-        await self.hear(reply_event("reply.requested", "r1", "e1"))
-        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        # Hermes v2026.8.3 (legacy) says nothing about accepting it; v2026.9 does.
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                self.workspace.calls.clear()
+                self.adapter.handled.clear()
+                self.adapter.answered_inline.clear()
+                self.adapter.legacy = legacy
+                self.adapter.inline_commands = {"/approve always": "Approved."}
+                # In a channel the command comes after a mention.
+                self.workspace.texts["r2"] = "@helper /approve always"
+                await self.hear(reply_event("reply.requested", "r1", "e1"))
+                await self.hear(reply_event("reply.requested", "r2", "e2"))
 
-        self.assertEqual([event.message_id for event in self.adapter.answered_inline], ["r2"])
-        sends = self.workspace.named("reply_send")
-        self.assertEqual([(s["requestId"], s["text"], s["final"]) for s in sends], [("r2", "Approved.", True)])
+                self.assertEqual([event.message_id for event in self.adapter.answered_inline], ["r2"])
+                sends = self.workspace.named("reply_send")
+                self.assertEqual([(s["requestId"], s["text"], s["final"]) for s in sends], [("r2", "Approved.", True)])
 
-        # The turn still owns the conversation and its answer closes r1.
-        await self.adapter.send(CONVERSATION, "Ran it.")
-        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
-        sends = self.workspace.named("reply_send")
-        self.assertEqual([(s["requestId"], s["final"]) for s in sends], [("r2", True), ("r1", True)])
-        self.assertEqual(self.workspace.named("reply_release"), [])
+                # The turn still owns the conversation and its answer closes r1 alone.
+                await self.adapter.send(CONVERSATION, "Ran it.")
+                await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+                sends = self.workspace.named("reply_send")
+                self.assertEqual(
+                    [(s["requestId"], s["final"], s.get("alsoAnswers")) for s in sends],
+                    [("r2", True, None), ("r1", True, None)],
+                )
+                self.assertEqual(self.workspace.named("reply_release"), [])
+                self.assertEqual(self.adapter._held, {})
 
     async def test_a_command_hermes_answers_inline_frees_the_conversation(self):
         # Tonight's hang: the turn ends, /approve waiting behind it is handed
@@ -354,7 +502,7 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         releases = self.workspace.named("reply_release")
         self.assertEqual([r["requestId"] for r in releases], ["r2"])
         self.assertEqual([event.message_id for event in self.adapter.handled], ["r1", "r3"])
-        self.assertNotIn(CONVERSATION, self.adapter._waiting)
+        self.assertEqual(self.adapter._answering, {CONVERSATION: "r3"})
 
     async def test_an_interim_send_goes_out_at_once(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
@@ -429,15 +577,19 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
             return call(name, arguments)
 
         workspace.call_tool = inbox
-        adapter = adapter_module.AgentWorkspaceAdapter(Config(), tools=workspace, channel=FakeChannel())
+        adapter = track_turns(adapter_module.AgentWorkspaceAdapter(Config(), tools=workspace, channel=FakeChannel()))
         await adapter.connect()
-        # One conversation answers one request at a time.
+        # One turn at a time in the conversation; what arrives meanwhile is
+        # steered into it and answered with it.
         for _ in range(400):
             await asyncio.sleep(0.005)
             for event in list(adapter.handled):
                 if event.message_id not in answered:
                     answered.add(event.message_id)
+                    adapter._held[event.message_id].pending = "Done."
                     await adapter.on_processing_complete(event, Outcome.SUCCESS)
+                    for send in workspace.named("reply_send"):
+                        answered.update(send.get("alsoAnswers") or [])
             if len(answered) == len(backlog):
                 break
         await adapter.disconnect()
