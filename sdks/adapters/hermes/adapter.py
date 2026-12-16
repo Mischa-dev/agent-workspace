@@ -326,9 +326,12 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             {},
         )
         author_id = asked.get("authorId") or ""
-        # The reply request routes the turn. Leading mentions still belong to
-        # the message, including tags for other agents in the room.
+        # Keep mentions in conversation text. Explicit slash commands use the
+        # existing Hermes syntax, which allows an initial Workspace mention.
         text = _asked_text(request, asked)
+        command_text = _runner().strip_leading_mentions(text)
+        if _is_command(command_text):
+            text = command_text
         # The conversation the answer goes to is Hermes's chat: a tag in a
         # channel and the follow-ups in its thread then share one session.
         source = self.build_source(
