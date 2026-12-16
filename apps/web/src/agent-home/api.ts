@@ -45,9 +45,9 @@ export function usePinAgent() {
   return useMutation({
     mutationFn: ({ agentId, pinned }: { agentId: string; pinned: boolean }) =>
       callOp('agent_home_pin_set', { agent: agentId, pinned }, { workspaceId: workspaceId ?? undefined }),
-    onSuccess: (pins) => {
+    onSuccess: (pins, { agentId }) => {
       queryClient.setQueryData(agentHomeKeys.pins(workspaceId), pins)
-      void queryClient.invalidateQueries({ queryKey: agentHomeKeys.homesAll() })
+      void queryClient.invalidateQueries({ queryKey: agentHomeKeys.home(agentId, workspaceId) })
     },
   })
 }

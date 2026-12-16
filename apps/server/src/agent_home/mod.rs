@@ -355,14 +355,18 @@ pub async fn set_views(
     .fetch_optional(&mut **transaction)
     .await?
     .unwrap_or(0);
+    let conflict = |current_version| AppError::VersionConflict {
+        resource: "agent home views",
+        current_version,
+    };
     if let Some(expected) = expected
         && expected != current
     {
-        return Err(AppError::VersionConflict {
-            resource: "agent home views",
-            current_version: current,
-        });
+        return Err(conflict(current));
     }
+    // The check holds in the write too: two first writers both read no
+    // row (nothing to lock), and the second meets the first's row here.
+    let checked = expected.map(|_| current);
     let version = sqlx::query_scalar::<_, i64>(
         r#"
         INSERT INTO agent_home_views (workspace_id, agent_id, views, updated_by_account_id)
@@ -370,6 +374,7 @@ pub async fn set_views(
         ON CONFLICT (workspace_id, agent_id) DO UPDATE
            SET views = EXCLUDED.views, version = agent_home_views.version + 1,
                updated_by_account_id = EXCLUDED.updated_by_account_id, updated_at = now()
+         WHERE $5::bigint IS NULL OR agent_home_views.version = $5
         RETURNING version
         "#,
     )
@@ -377,8 +382,10 @@ pub async fn set_views(
     .bind(agent)
     .bind(value)
     .bind(writer)
-    .fetch_one(&mut **transaction)
-    .await?;
+    .bind(checked)
+    .fetch_optional(&mut **transaction)
+    .await?
+    .ok_or_else(|| conflict(current + 1))?;
     events::emit(
         transaction,
         NewEvent {
