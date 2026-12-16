@@ -314,7 +314,12 @@ pub async fn set_pin(
 ) -> Result<bool, AppError> {
     let changed = if pinned {
         let count = sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM agent_home_pins WHERE workspace_id = $1 AND account_id = $2",
+            // As `pins` lists them: an agent no longer here takes no slot.
+            "SELECT count(*) FROM agent_home_pins pin \
+             JOIN organization_memberships membership \
+               ON membership.organization_id = pin.workspace_id \
+              AND membership.actor_id = pin.agent_id AND membership.enabled \
+             WHERE pin.workspace_id = $1 AND pin.account_id = $2",
         )
         .bind(workspace)
         .bind(account)
