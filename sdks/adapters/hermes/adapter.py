@@ -27,6 +27,7 @@ Configuration (environment, or ``gateway.platforms.agent_workspace.extra``)::
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import datetime
 import logging
 import os
@@ -51,6 +52,20 @@ PLATFORM = "agent_workspace"
 MAX_MESSAGE_LENGTH = 30_000
 # How many waiting requests one pick-up reads (the most inbox_list gives).
 INBOX_PAGE = 50
+# Hermes marks a mid-turn send (an approval prompt, a status line) with this
+# metadata key: it is never the turn's last message, so it goes out at once.
+INTERIM_SEND = "_interim_send"
+# The request whose handing over is running in this task. A command Hermes
+# answers inline sends from here; a turn's task inherits its own request.
+_HANDING_OVER: contextvars.ContextVar[Optional["Held"]] = contextvars.ContextVar(
+    "agent_workspace_handing_over", default=None
+)
+
+
+def _is_command(text: str) -> bool:
+    """A slash command (/approve, /stop, ...). Hermes runs these while a turn
+    is still going, so they never wait behind one."""
+    return text.lstrip().startswith("/")
 
 
 def _runner():
@@ -233,13 +248,19 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             return
         self._held[request_id] = held
         if conversation_id in self._answering:
+            if _is_command(_runner().strip_leading_mentions(_asked_text(request, asked))):
+                # /approve, /deny, /stop: Hermes runs them while the turn before
+                # is still going (that turn may be waiting on this very answer).
+                await self._hand_over(held, claim, beside_turn=True)
+                return
             self._waiting.setdefault(conversation_id, []).append((held, claim))
             return
         await self._hand_over(held, claim)
 
-    async def _hand_over(self, held: Held, claim: Dict[str, Any]) -> None:
+    async def _hand_over(self, held: Held, claim: Dict[str, Any], beside_turn: bool = False) -> None:
         """Gives Hermes a claimed request as a message; the conversation's
-        answers go to it until its turn ends."""
+        answers go to it until its turn ends. A command handed over
+        ``beside_turn`` leaves the running turn in charge of the conversation."""
         request = claim["request"]
         request_id = held.request_id
         conversation_id = held.conversation_id
@@ -248,8 +269,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             {},
         )
         author_id = asked.get("authorId") or ""
-        self._answering[conversation_id] = request_id
-        text = _runner().strip_leading_mentions(asked.get("text") or request.get("messageExcerpt") or "")
+        if not beside_turn:
+            self._answering[conversation_id] = request_id
+        text = _runner().strip_leading_mentions(_asked_text(request, asked))
         source = self.build_source(
             chat_id=conversation_id,
             chat_name=request.get("conversationName") or None,
@@ -271,7 +293,16 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             message_id=request_id,
             timestamp=datetime.datetime.now(datetime.timezone.utc),
         )
-        await self.handle_message(event)
+        token = _HANDING_OVER.set(held)
+        try:
+            await self.handle_message(event)
+        finally:
+            _HANDING_OVER.reset(token)
+        if _is_command(text) and getattr(event, "_gateway_accepted", True) is False:
+            # Hermes answered the command inline instead of starting a turn, so
+            # it will never report this one complete: close it here, or the
+            # conversation stays busy and nothing after it is answered.
+            await self._settle(held)
 
     async def _cancelled(self, request_id: str) -> None:
         """A person pressed Stop: the work ends and nothing more is sent."""
@@ -307,7 +338,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         reply_to: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> SendResult:
-        held = self._held.get(self._answering.get(chat_id, ""))
+        held = self._answering_for(chat_id)
         try:
             if held is None:
                 args: Dict[str, Any] = {"conversationId": chat_id, "text": content, "clientRequestId": _client_id()}
@@ -321,12 +352,34 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 await self._flush(held, final=False)
                 held.pending = content
                 held.pending_id = _client_id()
-                return SendResult(success=True, message_id=held.pending_id)
+                message_id = held.pending_id
+                if (metadata or {}).get(INTERIM_SEND):
+                    # Never the last one (an approval prompt, a status line): the
+                    # person may need to see it now, so it doesn't wait.
+                    await self._flush(held, final=False)
+                return SendResult(success=True, message_id=message_id)
         except Exception as error:  # noqa: BLE001
             return SendResult(success=False, error=str(error), retryable=_retryable(error))
 
+    def _answering_for(self, chat_id: str) -> Optional[Held]:
+        """The request a send in this conversation answers: the one being
+        handed over in this task (a command answered inline, or a turn's own
+        task), else the turn the conversation is answering."""
+        held = _HANDING_OVER.get()
+        if held is not None and held.conversation_id == chat_id and not (held.stopped or held.finished):
+            return held
+        return self._held.get(self._answering.get(chat_id, ""))
+
+    async def reauthorize_native_roles(self, source) -> bool:
+        """Hermes (from v2026.9) asks the adapter again before it runs a message
+        marked ``role_authorized``; without an answer it refuses every one with
+        permission_denied. Workspace already decided this person may reach the
+        agent here, so only the allow-list can still say no."""
+        user_id = getattr(source, "user_id", None) or ""
+        return not self.allowed_users or user_id in self.allowed_users
+
     async def send_typing(self, chat_id: str, metadata=None) -> None:
-        held = self._held.get(self._answering.get(chat_id, ""))
+        held = self._answering_for(chat_id)
         if held is None or held.stopped or held.finished:
             return
         try:
@@ -357,6 +410,20 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             else:
                 await self._flush_retrying(held, final=False)
                 await self._finish(held, release="The agent hit an error and stopped.")
+        self._forget(held)
+
+    async def _settle(self, held: Held) -> None:
+        """Closes a request Hermes handled without a turn (a command answered
+        inline): its reply is the answer, and the conversation moves on."""
+        async with held.lock:
+            if not (held.stopped or held.finished):
+                if held.pending is not None:
+                    if await self._flush_retrying(held, final=True):
+                        held.finished = True
+                    else:
+                        await self._finish(held, release="The agent's answer couldn't be sent.")
+                else:
+                    await self._finish(held, release="Handled as a command, with nothing to say.")
         self._forget(held)
 
     async def get_chat_info(self, chat_id: str) -> Dict[str, Any]:
@@ -442,6 +509,12 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
 def _asked(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return _runner().asked(event)
+
+
+def _asked_text(request: Dict[str, Any], asked: Dict[str, Any]) -> str:
+    """What the person wrote, from the claim (the excerpt if the message
+    itself isn't among the recent ones)."""
+    return asked.get("text") or request.get("messageExcerpt") or ""
 
 
 def _session_key(adapter: BasePlatformAdapter, source: Any) -> Optional[str]:
