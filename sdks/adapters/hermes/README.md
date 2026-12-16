@@ -55,6 +55,13 @@ Optional settings:
 - **Files.** Files Hermes sends (documents, images, video, voice, `MEDIA:`
   paths) are uploaded and attached to the answer, the caption as its text.
   Files over 4 MiB go up through an upload link.
+- **What people send.** Files a person attaches (pictures, voice notes,
+  documents, video) are fetched into Hermes's media cache, so Hermes sees the
+  picture, transcribes the voice note or reads the document; a message can be
+  files alone. When the message replies to (quotes) another, Hermes gets the
+  quoted text too. Needs a server whose claims list `attachments` and
+  `replyToMessageId`, and whose `file_get` takes `link`; older ones give text
+  only.
 - **Long answers** are split at 20,000 characters, Workspace's limit.
 - **Edits and deletes.** Hermes can change or take back what it sent: still
   buffered (the turn's latest message), it's replaced or dropped in place;

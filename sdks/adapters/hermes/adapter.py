@@ -59,6 +59,9 @@ MAX_STATUS_LENGTH = 200
 # A sent message is edited at most this often: Hermes edits a progress
 # message many times a turn, and each edit is a revision people can see.
 EDIT_INTERVAL_SECONDS = 1.5
+# Files a person sends that Hermes gets, per message, and the largest fetched.
+MAX_INBOUND_FILES = 10
+MAX_INBOUND_BYTES = 64 * 1024 * 1024
 # Files up to this size go up in one call; larger ones through an upload link.
 INLINE_FILE_BYTES = 4 * 1024 * 1024
 # How many waiting requests one pick-up reads (the most inbox_list gives).
@@ -348,14 +351,26 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             held.queued = _queues_a_turn(text) or (not _is_command(text) and _hermes_busy_mode() == "queue")
         else:
             self._answering[held.session_key] = request_id
+        media = await self._fetch_files(asked.get("attachments") or [])
         event = MessageEvent(
             text=text,
-            message_type=MessageType.TEXT,
+            message_type=_message_type(media),
             source=source,
             raw_message={"requestId": request_id, "claim": claim},
             message_id=request_id,
             timestamp=datetime.datetime.now(datetime.timezone.utc),
         )
+        if media:
+            event.media_urls = [path for path, _, _ in media]
+            event.media_types = [mime for _, mime, _ in media]
+            event.media_filenames = [name for _, _, name in media]
+        quoted = _quoted(claim, asked)
+        if quoted is not None:
+            # What the person replied to, so "this" in their message means something.
+            event.reply_to_message_id = quoted.get("id")
+            event.reply_to_text = quoted.get("text") or None
+            event.reply_to_author_id = quoted.get("authorId") or None
+            event.reply_to_author_name = quoted.get("author") or None
         held.in_hand_over = beside_turn
         token = _HANDING_OVER.set(held)
         try:
@@ -381,6 +396,34 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             async with held.lock:
                 if not (held.stopped or held.finished):
                     await self._flush_retrying(held, final=False)
+
+    async def _fetch_files(self, attachments: list) -> list:
+        """The files a person sent, saved where Hermes keeps media: (path,
+        type, name) each, for vision, transcription and documents. One that can't be
+        fetched is left out (the text still says what was sent)."""
+        media = []
+        for attachment in attachments[:MAX_INBOUND_FILES]:
+            file_id = attachment.get("fileId")
+            if not file_id or int(attachment.get("size") or 0) > MAX_INBOUND_BYTES:
+                continue
+            try:
+                media.append(await asyncio.to_thread(self._fetch_file, attachment))
+            except Exception as error:  # noqa: BLE001
+                logger.warning("Agent Workspace: couldn't fetch %s: %r", attachment.get("name"), error)
+        return media
+
+    def _fetch_file(self, attachment: Dict[str, Any]) -> tuple:
+        linked = self._call("file_get", {"fileId": attachment["fileId"], "link": True}) or {}
+        url = linked.get("downloadUrl")
+        if not url:
+            raise RuntimeError("no download link")
+        with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310  (the server's own link)
+            data = response.read(MAX_INBOUND_BYTES + 1)
+        if len(data) > MAX_INBOUND_BYTES:
+            raise RuntimeError("larger than it said")
+        name = attachment.get("name") or "file"
+        mime = attachment.get("contentType") or mimetypes.guess_type(name)[0] or ""
+        return _cache_media(data, name, mime)
 
     async def _cancelled(self, request_id: str) -> None:
         """A person pressed Stop: the work ends and nothing more is sent."""
@@ -819,6 +862,44 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
 def _asked(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return _runner().asked(event)
+
+
+def _cache_media(data: bytes, name: str, mime: str) -> tuple:
+    """Saves bytes in Hermes's media cache: (path, type, name)."""
+    try:
+        from gateway.platforms.base import cache_media_bytes
+
+        cached = cache_media_bytes(data, filename=name, mime_type=mime)
+        if cached is not None:
+            return str(cached.path), str(cached.media_type), name
+    except ImportError:
+        pass
+    folder = os.path.join(os.path.expanduser(os.getenv("HERMES_HOME") or "~/.hermes"), "cache", "agent_workspace")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{uuid.uuid4().hex}-{os.path.basename(name)}")
+    with open(path, "wb") as handle:
+        handle.write(data)
+    return path, mime or "application/octet-stream", name
+
+
+def _message_type(media: list) -> Any:
+    """How Hermes treats a message: by its first file, else as text."""
+    if not media:
+        return MessageType.TEXT
+    mime = media[0][1]
+    for prefix, kind in (("image/", "PHOTO"), ("video/", "VIDEO"), ("audio/", "AUDIO")):
+        if mime.startswith(prefix):
+            return getattr(MessageType, kind, MessageType.TEXT)
+    return getattr(MessageType, "DOCUMENT", MessageType.TEXT)
+
+
+def _quoted(claim: Dict[str, Any], asked: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The message the person's message replies to, when it's among the
+    claim's recent messages."""
+    quoted_id = asked.get("replyToMessageId")
+    if not quoted_id:
+        return None
+    return next((m for m in claim.get("recentMessages") or [] if m.get("id") == quoted_id), None)
 
 
 def _message_id(value: Any) -> Optional[str]:

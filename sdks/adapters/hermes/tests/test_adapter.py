@@ -43,6 +43,11 @@ def _install_gateway():
 
     class MessageType(enum.Enum):
         TEXT = "text"
+        PHOTO = "photo"
+        VIDEO = "video"
+        AUDIO = "audio"
+        VOICE = "voice"
+        DOCUMENT = "document"
 
     class ProcessingOutcome(enum.Enum):
         SUCCESS = "success"
@@ -65,6 +70,9 @@ def _install_gateway():
         raw_message: Any = None
         message_id: Optional[str] = None
         timestamp: Any = None
+        media_urls: list = None
+        media_types: list = None
+        reply_to_text: Optional[str] = None
 
     @dataclass
     class SessionSource:
@@ -208,6 +216,9 @@ class FakeWorkspace:
         self.failing = {}
         # What the person wrote, by request id, where it isn't the default.
         self.texts = {}
+        # Messages before the one asked about, and more fields on that one.
+        self.history = {}
+        self.message_extras = {}
         # Who wrote it, by request id, where not Ada.
         self.authors = {}
         # Fields of a request's claim, by request id, where not the default.
@@ -240,11 +251,15 @@ class FakeWorkspace:
                         "threadId": None,
                         **self.requests.get(arguments["requestId"], {}),
                     },
-                    "recentMessages": [{"id": MESSAGE, "author": author, "authorId": author_id, "text": text}],
+                    "recentMessages": self.history.get(arguments["requestId"], [])
+                    + [{"id": MESSAGE, "author": author, "authorId": author_id, "text": text,
+                        **self.message_extras.get(arguments["requestId"], {})}],
                     "instructions": "",
                     "session": None,
                 }
             )
+        if name == "file_get" and arguments.get("link"):
+            return ok({"fileId": arguments["fileId"], "downloadUrl": f"https://files.example/get/{arguments['fileId']}"})
         if name == "file_upload":
             return ok({"fileId": f"f-{arguments['name']}"})
         if name == "file_upload_start":
@@ -602,6 +617,49 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
         sends = self.workspace.named("reply_send")
         self.assertEqual([(s["text"], s["final"]) for s in sends], [("Reply /approve to run it.", False), ("Done.", True)])
+
+    async def test_what_a_person_attaches_and_quotes_reaches_hermes(self):
+        from unittest import mock
+
+        class Response:
+            def __init__(self, data):
+                self.data = data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self, limit=-1):
+                return self.data
+
+        fetched = []
+
+        def urlopen(url, timeout=None):
+            fetched.append(url)
+            return Response(b"\x89PNG fake")
+
+        self.workspace.texts["r1"] = ""
+        self.workspace.history["r1"] = [{"id": "m0", "author": "Mizu, agent", "authorId": "agent", "text": "Want a chart?"}]
+        self.workspace.message_extras["r1"] = {
+            "replyToMessageId": "m0",
+            "attachments": [{"fileId": "f9", "name": "sketch.png", "contentType": "image/png", "size": 10}],
+        }
+        cache = os.path.join(os.path.dirname(HERE), ".test-cache")
+        self.addCleanup(lambda: __import__("shutil").rmtree(cache, ignore_errors=True))
+        with mock.patch.object(adapter_module.urllib.request, "urlopen", urlopen), \
+                mock.patch.dict(os.environ, {"HERMES_HOME": cache}):
+            await self.hear(reply_event("reply.requested", "r1", "e1"))
+
+        [event] = self.adapter.handled
+        self.assertEqual(fetched, ["https://files.example/get/f9"])
+        self.assertEqual(event.message_type, adapter_module.MessageType.PHOTO)
+        self.assertEqual(event.media_types, ["image/png"])
+        with open(event.media_urls[0], "rb") as handle:
+            self.assertEqual(handle.read(), b"\x89PNG fake")
+        self.assertEqual(event.media_filenames, ["sketch.png"])
+        self.assertEqual((event.reply_to_message_id, event.reply_to_text), ("m0", "Want a chart?"))
 
     async def test_long_answers_are_split_at_the_servers_limit(self):
         self.assertEqual(adapter_module.MAX_MESSAGE_LENGTH, 20_000)
