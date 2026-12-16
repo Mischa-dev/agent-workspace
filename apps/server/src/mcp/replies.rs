@@ -597,7 +597,9 @@ pub(crate) async fn reply_claim(
         .filter(|message| !message.removed)
         .filter_map(|message| message.message_id.parse().ok())
         .collect();
-    let Ok(mut attachments) = super::file_tools::message_attachments(state, &shown).await else {
+    let Ok(mut attachments) =
+        super::file_tools::message_attachments_on(&mut transaction, &shown).await
+    else {
         return ReplyToolResult::from_failure(ReadFailure::Database("reply_claim_context"));
     };
     // Written the way every message is (AWD-228 3.4).

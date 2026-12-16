@@ -121,17 +121,37 @@ pub(crate) async fn message_attachments(
     if message_ids.is_empty() {
         return Ok(HashMap::new());
     }
-    let rows = sqlx::query_as::<_, AttachmentRow>(
-        r#"
+    let rows = sqlx::query_as::<_, AttachmentRow>(MESSAGE_ATTACHMENTS)
+        .bind(message_ids)
+        .fetch_all(crate::db::scoped(&state.pool))
+        .await?;
+    Ok(summaries(rows))
+}
+
+/// As `message_attachments`, on a connection the caller holds (inside its
+/// transaction, so a busy pool can't keep it waiting on a second one).
+pub(crate) async fn message_attachments_on(
+    connection: &mut sqlx::PgConnection,
+    message_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<FileSummary>>, AppError> {
+    if message_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query_as::<_, AttachmentRow>(MESSAGE_ATTACHMENTS)
+        .bind(message_ids)
+        .fetch_all(&mut *connection)
+        .await?;
+    Ok(summaries(rows))
+}
+
+const MESSAGE_ATTACHMENTS: &str = r#"
         SELECT message_id, id, name, content_type, byte_size, image_width, image_height
         FROM files
         WHERE message_id = ANY($1) AND removed_at IS NULL AND blob_deleted_at IS NULL
         ORDER BY message_id, position, id
-        "#,
-    )
-    .bind(message_ids)
-    .fetch_all(crate::db::scoped(&state.pool))
-    .await?;
+        "#;
+
+fn summaries(rows: Vec<AttachmentRow>) -> HashMap<Uuid, Vec<FileSummary>> {
     let mut found: HashMap<Uuid, Vec<FileSummary>> = HashMap::new();
     for row in rows {
         found.entry(row.message_id).or_default().push(FileSummary {
@@ -145,7 +165,7 @@ pub(crate) async fn message_attachments(
             idempotent_replay: false,
         });
     }
-    Ok(found)
+    found
 }
 
 #[derive(sqlx::FromRow)]

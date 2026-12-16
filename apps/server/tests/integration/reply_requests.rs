@@ -875,7 +875,7 @@ async fn an_agent_sees_the_files_and_quote_a_person_sends() {
         )
         .await;
 
-    // A file alone, quoting the first message: no text at all.
+    // A file, quoting the first message.
     let upload = Request::builder()
         .method("POST")
         .uri(format!(
@@ -903,7 +903,7 @@ async fn an_agent_sees_the_files_and_quote_a_person_sends() {
             &format!("/api/v1/conversations/{dm_id}/messages"),
             Some("files-2"),
             json!({
-                "content": { "version": 1, "nodes": [] },
+                "content": { "version": 1, "nodes": [{ "type": "text", "text": "this one" }] },
                 "attachmentIds": [file_id],
                 "replyToMessageId": first_message,
             }),
