@@ -788,7 +788,19 @@ pub(crate) async fn reply_send(
             let mut also_answered = None;
             if final_reply {
                 follow_answer(state, principal.actor_id, request_id, generation).await;
-                if !also_answers.is_empty() {
+                if outcome.idempotent_replay {
+                    // A retry changes nothing: it says what the first send
+                    // closed, never closing requests opened since.
+                    if !also_answers.is_empty() {
+                        also_answered = Some(
+                            answered_with(state, principal.actor_id, request_id, message_id)
+                                .await
+                                .iter()
+                                .map(Uuid::to_string)
+                                .collect(),
+                        );
+                    }
+                } else if !also_answers.is_empty() {
                     also_answered = Some(
                         answer_also(state, principal.actor_id, conversation_id, &also_answers, message_id)
                             .await
@@ -850,6 +862,25 @@ fn parse_also_answers(
         }
     }
     Some(ids)
+}
+
+/// The agent's other requests a reply message closed (its alsoAnswers, as
+/// first applied).
+async fn answered_with(
+    state: &AppState,
+    account_id: Uuid,
+    request_id: Uuid,
+    message_id: Uuid,
+) -> Vec<Uuid> {
+    sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM reply_requests WHERE reply_message_id = $1 AND agent_actor_id = $2 AND id <> $3 AND status = 'replied' ORDER BY created_at, id",
+    )
+    .bind(message_id)
+    .bind(account_id)
+    .bind(request_id)
+    .fetch_all(crate::db::scoped(&state.pool))
+    .await
+    .unwrap_or_default()
 }
 
 /// A final reply's alsoAnswers, after the reply itself committed: each

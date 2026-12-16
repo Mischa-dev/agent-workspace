@@ -945,6 +945,34 @@ async fn one_final_reply_answers_the_follow_ups_it_took_in() {
     assert_eq!(answered_by, 1);
     assert_eq!(inbox_len(&mara_mcp, &app).await, 0);
 
+    // A retry of that send, even naming a request asked since, closes nothing
+    // new: it says what the first one closed.
+    owner.say(&app, &dm_id, "steer-4", "one more thing").await;
+    let fourth = request_id(&pool, &dm_id, &mara.actor_id, "pending").await;
+    let retried = mara_mcp
+        .tool(
+            &app,
+            "reply_send",
+            json!({
+                "requestId": first,
+                "generation": generation,
+                "text": "Renamed it to a blue Download button.",
+                "alsoAnswers": [second, third, fourth],
+            }),
+        )
+        .await;
+    assert_eq!(retried["outcome"], "ok", "{retried}");
+    let mut closed_again: Vec<String> = retried["value"]["alsoAnswered"]
+        .as_array()
+        .expect("alsoAnswered")
+        .iter()
+        .map(|id| id.as_str().expect("id").to_owned())
+        .collect();
+    closed_again.sort();
+    assert_eq!(closed_again, expected, "{retried}");
+    assert_eq!(statuses(&pool, &[&fourth]).await, ["pending"]);
+    assert_eq!(agent_messages(&pool, &dm_id).await, 1);
+
     agent_workspace_server::test_support::drop_schema(&admin, &schema)
         .await
         .expect("drop schema");
