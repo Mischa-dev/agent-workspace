@@ -3,12 +3,16 @@
 
 import type { QueryKey } from '@tanstack/react-query'
 
-import { opKey, opPrefix } from '../api/ops'
+import { opKey } from '../api/ops'
 
 export const agentHomeKeys = {
   pins: (workspaceId?: string | null) => opKey('agent_home_pin_list', {}, workspaceId ?? undefined),
-  pinsAll: () => opPrefix('agent_home_pin_list'),
   home: (agentId: string, workspaceId?: string | null) => opKey('agent_home_get', { agent: agentId }, workspaceId ?? undefined),
+  /** Every cached pin list, in whichever workspace (the key names it). */
+  isPins: (query: { queryKey: QueryKey }) => {
+    const [root, , name] = query.queryKey as [unknown, unknown, unknown]
+    return root === 'op' && name === 'agent_home_pin_list'
+  },
   /** Every cached home read of one agent, in whichever workspace. */
   isHomeOf: (agentId: string) => (query: { queryKey: QueryKey }) => {
     const [root, , name, input] = query.queryKey as [unknown, unknown, unknown, { agent?: string } | undefined]

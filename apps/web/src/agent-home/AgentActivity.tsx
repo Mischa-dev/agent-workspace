@@ -28,6 +28,7 @@ const PAGE = 40
 type Activity = OpOutput<'agent_activity_list'>
 type Entry = Activity['entries'][number]
 type Run = Activity['runs'][number]
+type Reply = Activity['replies'][number]
 
 /** Run states that mean it is still going, as a person would say them. */
 const RUN_WORDS: Record<string, string> = {
@@ -43,6 +44,20 @@ const RUN_WORDS: Record<string, string> = {
   cancelled: 'Cancelled',
   refused: 'Refused',
   interrupted: 'Interrupted',
+}
+
+/**
+ * Where a reply it owes is asked: a channel or thread in its space, or a
+ * DM or group, with a side thread under one open beside it.
+ */
+function replyHref(reply: Reply): string {
+  if (reply.spaceId) {
+    return hrefFor({ kind: reply.conversationKind === 'thread' ? 'thread' : 'channel', id: reply.conversationId, spaceId: reply.spaceId })
+  }
+  if (reply.conversationKind === 'thread' && reply.parentId) {
+    return `${hrefFor({ kind: 'conversation', id: reply.parentId })}?thread=${encodeURIComponent(reply.conversationId)}`
+  }
+  return hrefFor({ kind: 'conversation', id: reply.conversationId })
 }
 
 function runHref(run: Run): string {
@@ -123,7 +138,7 @@ export default function AgentActivity({ agentId }: AgentHomeViewProps) {
                 key={reply.id}
                 meta={`Asked ${formatRelative(reply.askedAt)}`}
                 title={
-                  <Link className="aw-row__link" to={hrefFor({ kind: 'conversation', id: reply.conversationId })}>
+                  <Link className="aw-row__link" to={replyHref(reply)}>
                     {reply.status === 'claimed' ? 'Replying' : 'Asked to reply'}
                     {reply.place ? ` in ${reply.place}` : ''}
                   </Link>

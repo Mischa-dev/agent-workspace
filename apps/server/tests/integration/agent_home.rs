@@ -202,3 +202,86 @@ async fn pins_are_ones_own_and_views_are_the_agents() {
     drain_events(&world.state).await;
     world.finish().await;
 }
+
+#[tokio::test]
+async fn activity_holds_to_the_credentials_reach() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("OTHER")
+        .agent("rook", "member")
+        .build("agent_home_reach")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let work: Uuid = world.project("WORK").parse().expect("work");
+
+    // Rook makes a task in OTHER through its own connection, which reaches it.
+    let made = tool(
+        &world.app,
+        &rook.token,
+        &rook.session,
+        "task_create",
+        json!({"spaceId": "OTHER", "title": "Out of the token's reach", "clientRequestId": "agent-home-reach"}),
+    )
+    .await;
+    assert_eq!(made["outcome"], "ok", "{made}");
+    drain_events(&world.state).await;
+    let own = tool(
+        &world.app,
+        &rook.token,
+        &rook.session,
+        "agent_activity_list",
+        json!({}),
+    )
+    .await;
+    assert_eq!(own["outcome"], "ok", "{own}");
+    assert!(mentions(&own, "Out of the token's reach"), "{own}");
+
+    // A token held to WORK reads the same Activity without it.
+    let narrow = agent_workspace_server::tenancy::scoped(
+        agent_workspace_server::tenancy::Tenancy::Workspace {
+            account: Some(rook.actor),
+            workspace: world.organization,
+        },
+        async {
+            let mut transaction = agent_workspace_server::db::scoped_tx(world.pool())
+                .await
+                .expect("begin");
+            let issued = agent_workspace_server::access::tokens::issue_scoped(
+                &mut transaction,
+                agent_workspace_server::access::tokens::ScopedTokenRequest {
+                    account_id: rook.actor,
+                    workspace_id: world.organization,
+                    home_space: work,
+                    permissions: None,
+                    spaces: Some(vec![work]),
+                    minutes: 30,
+                    requested_by: None,
+                    run: None,
+                    credential_id: None,
+                    scopes: None,
+                },
+            )
+            .await
+            .expect("a token held to WORK");
+            transaction.commit().await.expect("commit");
+            issued.token
+        },
+    )
+    .await;
+    let session = super::support::app::initialize(&world.app, &narrow)
+        .await
+        .expect("session");
+    let held = tool(
+        &world.app,
+        &narrow,
+        &session,
+        "agent_activity_list",
+        json!({}),
+    )
+    .await;
+    assert_eq!(held["outcome"], "ok", "{held}");
+    assert!(!mentions(&held, "Out of the token's reach"), "{held}");
+}

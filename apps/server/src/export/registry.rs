@@ -1684,23 +1684,17 @@ pub const DECLARATIONS: &[ExportDecl] = &[
         module: "agent_home",
         version: 1,
         after: &["agents"],
-        kinds: &[
-            KindDecl {
-                kind: "agent_home_pins",
-                table: "agent_home_pins",
-                references: &[("account_id", "actors"), ("agent_id", "actors")],
-                text_references: &[],
-                exclude: &[],
-            },
-            KindDecl {
-                kind: "agent_home_views",
-                table: "agent_home_views",
-                references: &[("agent_id", "actors"), ("updated_by_account_id", "actors")],
-                text_references: &[],
-                exclude: &[],
-            },
-        ],
-        not_exported: &[],
+        kinds: &[KindDecl {
+            kind: "agent_home_views",
+            table: "agent_home_views",
+            references: &[("agent_id", "actors"), ("updated_by_account_id", "actors")],
+            text_references: &[],
+            exclude: &[],
+        }],
+        not_exported: &[(
+            "agent_home_pins",
+            "each person's own choice of agents, which nobody else reads",
+        )],
     },
     ExportDecl {
         module: "inbox",

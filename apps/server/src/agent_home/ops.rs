@@ -461,6 +461,7 @@ impl Operation for AgentActivityList {
         let agent_id = agent_of(call, input.agent);
         let agent = agent_card(call, agent_id).await?;
         let caller = call.ctx.caller.clone();
+        let reach = super::Reach::of(&caller);
         let (workspace, viewer) = (call.ctx.workspace_id, call.account_id());
         let limit = i64::from(input.limit.unwrap_or(40));
         let first = input.before.is_none();
@@ -474,24 +475,25 @@ impl Operation for AgentActivityList {
                     may_answer,
                 })
                 .collect::<Vec<_>>();
-            let runs = crate::runs::reads::for_agent_home(tx, workspace, agent_id, viewer, 10)
-                .await?
-                .into_iter()
-                .map(|run| AgentRunView {
-                    id: run.id,
-                    title: run.title,
-                    state: run.state,
-                    status_line: run.status_line,
-                    space_id: run.space_id,
-                    conversation_id: run.conversation_id,
-                    task_id: run.work_item_id,
-                    waiting_on_request_id: run.waiting_on_request_id,
-                    created_at: run.created_at,
-                    finished_at: run.finished_at,
-                })
-                .collect();
-            let replies = super::open_replies(tx, workspace, agent_id, viewer).await?;
-            let tasks = super::working_tasks(tx, workspace, agent_id, viewer).await?;
+            let runs =
+                crate::runs::reads::for_agent_home(tx, workspace, agent_id, viewer, &reach, 10)
+                    .await?
+                    .into_iter()
+                    .map(|run| AgentRunView {
+                        id: run.id,
+                        title: run.title,
+                        state: run.state,
+                        status_line: run.status_line,
+                        space_id: run.space_id,
+                        conversation_id: run.conversation_id,
+                        task_id: run.work_item_id,
+                        waiting_on_request_id: run.waiting_on_request_id,
+                        created_at: run.created_at,
+                        finished_at: run.finished_at,
+                    })
+                    .collect();
+            let replies = super::open_replies(tx, workspace, agent_id, viewer, &reach).await?;
+            let tasks = super::working_tasks(tx, workspace, agent_id, viewer, &reach).await?;
             (waiting, runs, replies, tasks)
         } else {
             (Vec::new(), Vec::new(), Vec::new(), Vec::new())
@@ -499,7 +501,7 @@ impl Operation for AgentActivityList {
         // What you can answer comes first; the newest first within each.
         waiting.sort_by_key(|request| !request.may_answer);
         let (entries, next_before) =
-            super::activity(tx, workspace, agent_id, viewer, input.before, limit).await?;
+            super::activity(tx, workspace, agent_id, viewer, &reach, input.before, limit).await?;
         Ok(AgentActivityOutput {
             agent,
             waiting,

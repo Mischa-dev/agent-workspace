@@ -8,7 +8,7 @@ import { agentHomeKeys } from './keys'
 const handle: LiveHandler = (queryClient, event) => {
   const agentId = typeof event.payload.agentId === 'string' ? event.payload.agentId : null
   if (event.type === 'agent_home.pins_changed') {
-    void queryClient.invalidateQueries({ queryKey: agentHomeKeys.pinsAll() })
+    void queryClient.invalidateQueries({ predicate: agentHomeKeys.isPins })
   } else if (event.type !== 'agent_home.views_changed') {
     return
   }

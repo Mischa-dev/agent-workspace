@@ -502,7 +502,7 @@ export type NotificationPointer = { about: string; aboutId: string; at: string; 
 
 export type Offer = { hostId: string; hostName: string; offer: Record<string, unknown> }
 
-export type OpenReply = { askedAt: string; conversationId: string; id: string; messageId: string; place?: string | null; status: string }
+export type OpenReply = { askedAt: string; conversationId: string; conversationKind: string; id: string; messageId: string; parentId?: string | null; place?: string | null; spaceId?: string | null; status: string }
 
 export type Operation = { arrowheads?: string | null; axis?: string | null; backgroundColor?: string | null; dataBase64?: string | null; direction?: string | null; dx?: number | null; dy?: number | null; edge?: string | null; fileId?: string | null; fillStyle?: string | null; fontSize?: number | null; frameId?: string | null; from?: string | null; gap?: number | null; height?: number | null; id?: string | null; ids?: string[] | null; link?: string | null; locked?: boolean | null; mimeType?: string | null; name?: string | null; op: string; opacity?: number | null; points?: number[][] | null; position?: string | null; roughness?: number | null; rounded?: boolean | null; strokeColor?: string | null; strokeStyle?: string | null; strokeWidth?: number | null; text?: string | null; textAlign?: string | null; to?: string | null; type?: string | null; width?: number | null; x?: number | null; y?: number | null }
 

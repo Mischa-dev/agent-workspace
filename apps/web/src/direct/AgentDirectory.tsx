@@ -52,10 +52,13 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
             const claim = experience.moduleOn('tasks') ? agent?.claims?.[0] : null
             const answering = agent?.replyRequests.answering ?? 0
             const chat = messages.find((dm) => dm.members.some((member) => member.id === person.id))
-            const to = homes
+            // A home lives in this workspace: an agent met through another
+            // one keeps its DM link.
+            const home = homes && Boolean(agent)
+            const to = home
               ? here(agentHomePath(person.id))
               : chat ? here(`/messages/${encodeURIComponent(chat.id)}`) : here(`/messages?to=${encodeURIComponent(person.id)}`)
-            const canMessage = homes || chat || overview.capabilities.startConversation
+            const canMessage = home || chat || overview.capabilities.startConversation
             const shared = agent?.projects.filter((project) => project.id !== overview.workspaceSpaceId)
             const waiting = agent?.replyRequests.waiting ?? 0
             return (

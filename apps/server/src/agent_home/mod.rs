@@ -25,6 +25,42 @@ use crate::{
     events::{self, Audience, NewEvent, catalog},
 };
 
+/// How far the caller's credential reaches, bound into every Activity
+/// read: a token's or an app's limits and an older one-space credential
+/// ([`crate::access::Bounds`]), and an agent's connection, whose rules
+/// decide the spaces it reaches. A row outside it isn't shown, whatever
+/// the account itself could see.
+#[derive(Clone, Debug, Default)]
+pub struct Reach {
+    pub spaces: Option<Vec<Uuid>>,
+    pub direct: Option<Vec<Uuid>>,
+    pub connection: Option<Uuid>,
+}
+
+impl Reach {
+    pub fn of(caller: &crate::access::Caller) -> Self {
+        let bounds = crate::access::Bounds::of(caller);
+        Self {
+            spaces: bounds.spaces,
+            direct: bounds.direct,
+            connection: caller.connection_id,
+        }
+    }
+
+    /// The SQL condition for a row in `space` (or in none, the direct
+    /// scope standing for none) about `conversation`, with the reach bound
+    /// as parameters `$first` (spaces), `$first+1` (direct) and `$first+2`
+    /// (connection).
+    pub fn condition(space: &str, conversation: &str, first: usize) -> String {
+        let (spaces, direct, connection) = (first, first + 1, first + 2);
+        format!(
+            "(credential_reaches({space}, {conversation}, ${spaces}::uuid[], ${direct}::uuid[]) \
+             AND (${connection}::uuid IS NULL OR {space} IS NULL OR {space} = direct_scope_id() \
+                  OR agent_connection_can_access(${connection}, {space})))"
+        )
+    }
+}
+
 /// The most agents one person keeps pinned in a workspace.
 pub const MAX_PINS: i64 = 50;
 /// The most views an agent declares for its home (the table's CHECK too).
@@ -416,6 +452,14 @@ pub struct OpenReply {
     pub status: String,
     #[schemars(with = "String")]
     pub conversation_id: Uuid,
+    /// The conversation's kind: channel, thread, dm or group.
+    pub conversation_kind: String,
+    /// Its space; none for a DM or group, or a thread under one.
+    #[schemars(with = "Option<String>")]
+    pub space_id: Option<Uuid>,
+    /// A thread's conversation.
+    #[schemars(with = "Option<String>")]
+    pub parent_id: Option<Uuid>,
     /// The conversation's name, as the reader may see it.
     pub place: Option<String>,
     #[schemars(with = "String")]
@@ -430,29 +474,35 @@ pub async fn open_replies(
     workspace: Uuid,
     agent: Uuid,
     viewer: Uuid,
+    reach: &Reach,
 ) -> Result<Vec<OpenReply>, AppError> {
-    Ok(sqlx::query_as::<_, OpenReply>(
+    Ok(sqlx::query_as::<_, OpenReply>(&format!(
         r#"
         SELECT request.id, request.status, request.conversation_id,
+               held.kind::text AS conversation_kind, held.project_id AS space_id,
+               held.parent_channel_id AS parent_id,
                (SELECT thing.title FROM things thing
                 WHERE thing.id = request.conversation_id AND thing.deleted_at IS NULL) AS place,
                request.message_id, request.created_at AS asked_at
         FROM reply_requests request
+        -- visibility: every row is checked with conversation_visible_to below.
+        JOIN conversations held ON held.id = request.conversation_id
         WHERE request.agent_actor_id = $2
           AND request.status IN ('pending', 'claimed')
-          AND conversation_visible_to(request.conversation_id, $3)
-          AND EXISTS (
-              SELECT 1 FROM conversations conversation
-              WHERE conversation.id = request.conversation_id
-                AND conversation.workspace_id IN ($1, direct_scope_id())
-                AND conversation_visible_to(conversation.id, $3))
+          AND held.workspace_id IN ($1, direct_scope_id())
+          AND conversation_visible_to(held.id, $3)
+          AND {reach}
         ORDER BY request.created_at DESC
         LIMIT 50
         "#,
-    )
+        reach = Reach::condition("held.project_id", "held.id", 4),
+    ))
     .bind(workspace)
     .bind(agent)
     .bind(viewer)
+    .bind(&reach.spaces)
+    .bind(&reach.direct)
+    .bind(reach.connection)
     .fetch_all(&mut **transaction)
     .await?)
 }
@@ -478,8 +528,9 @@ pub async fn working_tasks(
     workspace: Uuid,
     agent: Uuid,
     viewer: Uuid,
+    reach: &Reach,
 ) -> Result<Vec<WorkingTask>, AppError> {
-    Ok(sqlx::query_as::<_, WorkingTask>(
+    Ok(sqlx::query_as::<_, WorkingTask>(&format!(
         r#"
         SELECT thing.id, thing.title, thing.status, thing.space_id, thing.updated_at
         FROM things thing
@@ -487,13 +538,18 @@ pub async fn working_tasks(
           AND thing.status IN ('started', 'review', 'verification')
           AND thing.archived_at IS NULL AND thing.deleted_at IS NULL
           AND subject_visible_to('task', thing.id, $3)
+          AND {reach}
         ORDER BY thing.updated_at DESC
         LIMIT 20
         "#,
-    )
+        reach = Reach::condition("thing.space_id", "NULL::uuid", 4),
+    ))
     .bind(workspace)
     .bind(agent)
     .bind(viewer)
+    .bind(&reach.spaces)
+    .bind(&reach.direct)
+    .bind(reach.connection)
     .fetch_all(&mut **transaction)
     .await?)
 }
@@ -552,11 +608,12 @@ pub async fn activity(
     workspace: Uuid,
     agent: Uuid,
     viewer: Uuid,
+    reach: &Reach,
     before: Option<i64>,
     limit: i64,
 ) -> Result<(Vec<AgentActivityEntry>, Option<i64>), AppError> {
     let limit = limit.clamp(1, 200);
-    let rows = sqlx::query_as::<_, EntryRow>(
+    let rows = sqlx::query_as::<_, EntryRow>(&format!(
         r#"
         SELECT fact.position, fact.created_at, fact.type,
                fact.thing_kind::text AS thing_kind, fact.thing_id,
@@ -566,7 +623,7 @@ pub async fn activity(
                (SELECT thing.title FROM things thing
                 WHERE thing.id = fact.conversation_id AND thing.deleted_at IS NULL) AS place,
                fact.changes,
-               delivery_visible($3, fact) AS visible
+               (delivery_visible($3, fact) AND {reach}) AS visible
         FROM events fact
         WHERE fact.actor_account_id = $2
           AND fact.workspace_id IN ($1, direct_scope_id())
@@ -576,12 +633,16 @@ pub async fn activity(
         ORDER BY fact.position DESC
         LIMIT $5
         "#,
-    )
+        reach = Reach::condition("fact.space_id", "fact.conversation_id", 6),
+    ))
     .bind(workspace)
     .bind(agent)
     .bind(viewer)
     .bind(before)
     .bind(SCAN)
+    .bind(&reach.spaces)
+    .bind(&reach.direct)
+    .bind(reach.connection)
     .fetch_all(&mut **transaction)
     .await?;
     let scanned = rows.len() as i64;

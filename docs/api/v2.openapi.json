@@ -10096,14 +10096,32 @@
           "conversationId": {
             "type": "string"
           },
+          "conversationKind": {
+            "description": "The conversation's kind: channel, thread, dm or group.",
+            "type": "string"
+          },
           "id": {
             "type": "string"
           },
           "messageId": {
             "type": "string"
           },
+          "parentId": {
+            "description": "A thread's conversation.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "place": {
             "description": "The conversation's name, as the reader may see it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spaceId": {
+            "description": "Its space; none for a DM or group, or a thread under one.",
             "type": [
               "string",
               "null"
@@ -10118,6 +10136,7 @@
           "id",
           "status",
           "conversationId",
+          "conversationKind",
           "messageId",
           "askedAt"
         ],
