@@ -239,6 +239,12 @@ class FakeWorkspace:
                     "session": None,
                 }
             )
+        if name == "file_upload":
+            return ok({"fileId": f"f-{arguments['name']}"})
+        if name == "file_upload_start":
+            return ok({"uploadId": "u1", "method": "PUT", "url": "https://files.example/put/u1", "headers": {}})
+        if name == "file_upload_finish":
+            return ok({"file": {"id": "f-large"}})
         if name == "reply_send" and "alsoAnswers" in arguments:
             if self.before_also_answers:
                 return {"outcome": "invalid_request", "message": "unknown field `alsoAnswers`"}
@@ -514,6 +520,103 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
         sends = self.workspace.named("reply_send")
         self.assertEqual([(s["text"], s["final"]) for s in sends], [("Reply /approve to run it.", False), ("Done.", True)])
+
+    async def test_long_answers_are_split_at_the_servers_limit(self):
+        self.assertEqual(adapter_module.MAX_MESSAGE_LENGTH, 20_000)
+
+    async def test_the_status_line_says_what_hermes_is_doing(self):
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.adapter.send_typing(CONVERSATION)
+        self.adapter._status_text = {CONVERSATION: "Searching the\nweb " + "x" * 300}
+        await self.adapter.send_typing(CONVERSATION)
+        statuses = [r["status"] for r in self.workspace.named("reply_progress_report")]
+        self.assertEqual(statuses[0], "Working")
+        self.assertTrue(statuses[1].startswith("Searching the web x"))
+        self.assertEqual(len(statuses[1]), adapter_module.MAX_STATUS_LENGTH)
+
+    async def test_a_file_hermes_makes_goes_into_the_answer(self):
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "report.md")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("# Report")
+            await self.hear(reply_event("reply.requested", "r1", "e1"))
+            await self.adapter.send(CONVERSATION, "Here it is.")
+            sent = await self.adapter.send_document(CONVERSATION, path, caption="The report")
+            self.assertTrue(sent.success, sent)
+            await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+            # A file with no request being answered is an ordinary message.
+            await self.adapter.send_image_file(CONVERSATION, path)
+
+        [upload, again] = self.workspace.named("file_upload")
+        self.assertEqual((upload["conversationId"], upload["name"]), (CONVERSATION, "report.md"))
+        self.assertEqual(upload["clientRequestId"], again["clientRequestId"])
+        sends = self.workspace.named("reply_send")
+        self.assertEqual(
+            [(s["text"], s["final"], s.get("attachmentIds")) for s in sends],
+            [("Here it is.", False, None), ("The report", True, ["f-report.md"])],
+        )
+        [plain] = self.workspace.named("message_send")
+        self.assertEqual((plain["text"], plain["attachmentIds"]), ("report.md", ["f-report.md"]))
+
+    async def test_a_large_file_goes_up_through_a_link(self):
+        import tempfile
+        from unittest import mock
+
+        put = []
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def read(self):
+                return b""
+
+        def urlopen(request, timeout=None):
+            put.append((request.get_method(), request.full_url, len(request.data)))
+            return Response()
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(adapter_module, "INLINE_FILE_BYTES", 4), \
+                mock.patch.object(adapter_module.urllib.request, "urlopen", urlopen):
+            path = os.path.join(folder, "clip.mp4")
+            with open(path, "wb") as handle:
+                handle.write(b"0123456789")
+            await self.hear(reply_event("reply.requested", "r1", "e1"))
+            await self.adapter.send_video(CONVERSATION, path)
+            await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+
+        [start] = self.workspace.named("file_upload_start")
+        self.assertEqual((start["size"], start["contentType"]), (10, "video/mp4"))
+        self.assertEqual(put, [("PUT", "https://files.example/put/u1", 10)])
+        self.assertEqual(self.workspace.named("reply_send")[0]["attachmentIds"], ["f-large"])
+
+    async def test_edits_change_the_buffered_message_or_the_sent_one(self):
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        first = await self.adapter.send(CONVERSATION, "Step 1")
+        # Not sent yet: an edit just changes what will be sent.
+        await self.adapter.edit_message(CONVERSATION, first.message_id, "Step 1 done")
+        await self.adapter.send(CONVERSATION, "Answer")
+        sends = self.workspace.named("reply_send")
+        self.assertEqual([s["text"] for s in sends], ["Step 1 done"])
+        self.assertEqual(self.workspace.named("message_update"), [])
+        # Sent: edited in place, at most once a moment, the latest text winning.
+        for text in ("Step 1 ✓", "Step 1 ✓✓", "Step 1 ✓✓✓"):
+            await self.adapter.edit_message(CONVERSATION, first.message_id, text)
+        sent_id = sends[0] and self.adapter._held["r1"].sent_ids[first.message_id]
+        updates = self.workspace.named("message_update")
+        self.assertEqual(updates, [{"messageId": sent_id, "text": "Step 1 ✓"}])
+        await asyncio.sleep(adapter_module.EDIT_INTERVAL_SECONDS + 0.2)
+        updates = self.workspace.named("message_update")
+        self.assertEqual([u["text"] for u in updates], ["Step 1 ✓", "Step 1 ✓✓✓"])
+        # Deleting the buffered answer drops it: nothing is sent for it.
+        answer = await self.adapter.send(CONVERSATION, "Never mind")
+        self.assertTrue(await self.adapter.delete_message(CONVERSATION, answer.message_id))
+        self.assertTrue(await self.adapter.delete_message(CONVERSATION, first.message_id))
+        self.assertEqual(self.workspace.named("message_delete"), [{"messageId": sent_id}])
 
     async def test_a_turn_with_no_answer_or_an_error_gives_the_request_back(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
