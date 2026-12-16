@@ -123,7 +123,8 @@ def _install_gateway():
                 if reply:
                     await self.send(chat, reply, reply_to=event.message_id)
                 return
-            busy = any(e.source.chat_id == chat and not getattr(e, "_done", False) for e in self.handled)
+            session = build_session_key(event.source)
+            busy = any(build_session_key(e.source) == session and not getattr(e, "_done", False) for e in self.handled)
             if busy:
                 # busy_input_mode steer: text joins the running turn; /queue
                 # <prompt> is acknowledged and becomes a turn of its own later.
@@ -145,7 +146,9 @@ def _install_gateway():
             self.cancelled.append(session_key)
 
     def build_session_key(source, group_sessions_per_user=True, thread_sessions_per_user=False):
-        return f"agent:main:{source.platform}:{source.chat_type}:{source.chat_id}"
+        # As Hermes does: in a group, each person has a session of their own.
+        key = f"agent:main:{source.platform}:{source.chat_type}:{source.chat_id}"
+        return f"{key}:{source.user_id}" if source.chat_type == "group" and group_sessions_per_user else key
 
     config.Platform = Platform
     base.BasePlatformAdapter = BasePlatformAdapter
@@ -205,6 +208,8 @@ class FakeWorkspace:
         self.failing = {}
         # What the person wrote, by request id, where it isn't the default.
         self.texts = {}
+        # Who wrote it, by request id, where not Ada.
+        self.authors = {}
         # Fields of a request's claim, by request id, where not the default.
         self.requests = {}
         # A server from before reply_send's alsoAnswers.
@@ -219,6 +224,7 @@ class FakeWorkspace:
             return ok({"requests": self.waiting})
         if name == "reply_claim":
             text = self.texts.get(arguments["requestId"], "@helper what's left?")
+            author, author_id = self.authors.get(arguments["requestId"], ("Ada", ASKER))
             return ok(
                 {
                     "request": {
@@ -229,12 +235,12 @@ class FakeWorkspace:
                         "conversationKind": "channel",
                         "conversationName": "launch",
                         "messageId": MESSAGE,
-                        "messageAuthor": "Ada",
+                        "messageAuthor": author,
                         "messageExcerpt": text,
                         "threadId": None,
                         **self.requests.get(arguments["requestId"], {}),
                     },
-                    "recentMessages": [{"id": MESSAGE, "author": "Ada", "authorId": ASKER, "text": text}],
+                    "recentMessages": [{"id": MESSAGE, "author": author, "authorId": author_id, "text": text}],
                     "instructions": "",
                     "session": None,
                 }
@@ -427,6 +433,82 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.workspace.named("reply_release"), [])
 
+    async def test_a_queued_turn_run_inside_the_one_before_answers_its_own_request(self):
+        # Hermes v2026.9 drains a queued prompt inside the opener's task: the
+        # opener's answer, then the follow-up's start and complete hooks, then
+        # the follow-up's answer as the opener's final delivery, then the
+        # opener's complete hook.
+        self.workspace.texts["r2"] = "/queue tidy the changelog"
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        [opener] = self.adapter.handled
+        [queued] = self.adapter.queued
+        token = adapter_module._HANDING_OVER.set(self.adapter._held["r1"])  # the opener's task
+        try:
+            await self.adapter.send(CONVERSATION, "The build is green.")
+            await self.adapter.on_processing_start(queued)
+            await self.adapter.send(CONVERSATION, "Tidying.", metadata={"_interim_send": True})
+        finally:
+            adapter_module._HANDING_OVER.reset(token)
+        # Steered into the queued turn, not the opener.
+        await self.hear(reply_event("reply.requested", "r3", "e3"))
+        self.assertEqual(self.adapter._held["r3"].joined_to, "r2")
+        token = adapter_module._HANDING_OVER.set(self.adapter._held["r1"])
+        try:
+            await self.adapter.on_processing_complete(queued, Outcome.SUCCESS)
+            await self.adapter.send(CONVERSATION, "Changelog tidied.")
+            await self.adapter.on_processing_complete(opener, Outcome.SUCCESS)
+        finally:
+            adapter_module._HANDING_OVER.reset(token)
+
+        sends = self.workspace.named("reply_send")
+        self.assertEqual(
+            [(s["requestId"], s["text"], s["final"], s.get("alsoAnswers")) for s in sends],
+            [
+                ("r2", "Queued for the next turn.", False, None),
+                ("r2", "Tidying.", False, None),
+                ("r1", "The build is green.", True, None),
+                ("r2", "Changelog tidied.", True, ["r3"]),
+            ],
+        )
+        self.assertEqual(self.workspace.named("reply_release"), [])
+        self.assertEqual((self.adapter._held, self.adapter._answering), ({}, {}))
+
+    async def test_stop_on_a_turn_lets_go_of_what_was_steered_into_it_or_queued(self):
+        self.workspace.texts["r3"] = "/queue then the docs"
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        await self.hear(reply_event("reply.requested", "r3", "e3"))
+        await self.hear(reply_event("reply.cancelled", "r1", "e4"))
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.CANCELLED)
+
+        releases = self.workspace.named("reply_release")
+        self.assertEqual(sorted(r["requestId"] for r in releases), ["r2", "r3"])
+        self.assertEqual(self.adapter._held, {})
+
+    async def test_two_people_in_a_group_each_get_their_own_answer(self):
+        self.workspace.authors["r2"] = ("Bo", "account-bo")
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        # Separate Hermes sessions: both are turns, neither joins the other.
+        ada, bo = self.adapter.handled
+        self.assertEqual(self.adapter.steered, [])
+        for event, text in ((ada, "The build passed."), (bo, "Release notes are drafted.")):
+            token = adapter_module._HANDING_OVER.set(self.adapter._held[event.message_id])  # its task
+            try:
+                await self.adapter.send(CONVERSATION, text)
+            finally:
+                adapter_module._HANDING_OVER.reset(token)
+        await self.adapter.on_processing_complete(ada, Outcome.SUCCESS)
+        await self.adapter.on_processing_complete(bo, Outcome.SUCCESS)
+
+        sends = self.workspace.named("reply_send")
+        self.assertEqual(
+            [(s["requestId"], s["text"], s["final"]) for s in sends],
+            [("r1", "The build passed.", True), ("r2", "Release notes are drafted.", True)],
+        )
+        self.assertEqual(self.workspace.named("reply_release"), [])
+
     async def test_when_hermes_queues_follow_ups_each_gets_its_own_answer(self):
         busy_mode = adapter_module._hermes_busy_mode
         adapter_module._hermes_busy_mode = lambda: "queue"
@@ -508,7 +590,7 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         releases = self.workspace.named("reply_release")
         self.assertEqual([r["requestId"] for r in releases], ["r2"])
         self.assertEqual([event.message_id for event in self.adapter.handled], ["r1", "r3"])
-        self.assertEqual(self.adapter._answering, {CONVERSATION: "r3"})
+        self.assertEqual(list(self.adapter._answering.values()), ["r3"])
 
     async def test_an_interim_send_goes_out_at_once(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
