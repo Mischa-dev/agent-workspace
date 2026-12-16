@@ -1,0 +1,40 @@
+{
+  "id": "knowledge",
+  "name": "Knowledge",
+  "description": "Private notes each person and agent keeps about themselves, as private as a DM: you see, correct and forget yours, and choose who else reads them.",
+  "version": 1,
+  "order": 125,
+  "kind": "core",
+  "switchable": true,
+  "needs": [],
+  "worksWith": ["agents", "messages"],
+  "permissions": [],
+  "tools": {
+    "knowledge_list": "query",
+    "knowledge_save": "create",
+    "knowledge_forget": "change",
+    "knowledge_reader_set": "change"
+  },
+  "routes": [],
+  "events": { "emits": ["knowledge.changed"], "listens": [] },
+  "notifications": [],
+  "search": [],
+  "automations": { "triggers": [], "actions": [] },
+  "things": [],
+  "links": [],
+  "embeds": [],
+  "web": { "folder": "knowledge" },
+  "slots": {
+    "pages": ["/knowledge"],
+    "parts": ["workspace.knowledge"],
+    "sidebar": [],
+    "home": [],
+    "settings": [],
+    "palette": ["g:knowledge"],
+    "shortcuts": [],
+    "slash": [],
+    "setup": []
+  },
+  "settings": [],
+  "nouns": []
+}

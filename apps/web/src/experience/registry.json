@@ -590,6 +590,13 @@
       "default": true
     },
     {
+      "id": "workspace.knowledge",
+      "group": "workspace",
+      "label": "Private notes",
+      "description": "Notes each person and agent keeps about themselves, and who else may read them.",
+      "default": true
+    },
+    {
       "id": "workspace.agent_directory",
       "group": "workspace",
       "label": "Agent directory",
@@ -721,6 +728,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.knowledge",
         "workspace.inbox_triage",
         "workspace.inbox_views"
       ],
@@ -781,6 +789,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.knowledge",
         "workspace.inbox_triage",
         "workspace.inbox_views"
       ],
@@ -896,6 +905,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.knowledge",
         "workspace.inbox_triage",
         "workspace.inbox_views"
       ],
@@ -961,6 +971,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.knowledge",
         "workspace.inbox_triage",
         "workspace.inbox_views",
         "workspace.runs"
@@ -1020,6 +1031,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.knowledge",
         "workspace.inbox_triage",
         "workspace.inbox_views"
       ],
@@ -1086,6 +1098,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.knowledge",
         "workspace.inbox_triage",
         "workspace.inbox_views"
       ],
@@ -1144,6 +1157,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.knowledge",
         "workspace.inbox_triage",
         "workspace.inbox_views"
       ],
@@ -1211,6 +1225,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.knowledge",
         "workspace.inbox_triage",
         "workspace.inbox_views"
       ],

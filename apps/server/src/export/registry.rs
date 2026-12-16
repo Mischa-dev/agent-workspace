@@ -1680,6 +1680,25 @@ pub const DECLARATIONS: &[ExportDecl] = &[
             ),
         ],
     },
+    // Knowledge: notes an account keeps about itself are as private as a
+    // DM, so a workspace's export (which its admins run) never carries them.
+    ExportDecl {
+        module: "knowledge",
+        version: 1,
+        after: &[],
+        kinds: &[],
+        not_exported: &[
+            (
+                "knowledge_notes",
+                "private to the account they are about and whoever it let in; no admin \
+                 path reads them, and an export is an admin path",
+            ),
+            (
+                "knowledge_readers",
+                "who an account let read its private notes, which stay behind",
+            ),
+        ],
+    },
     ExportDecl {
         module: "inbox",
         version: 1,

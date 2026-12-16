@@ -558,6 +558,24 @@
     "title": "Revoke an invitation link"
   },
   {
+    "kind": "change",
+    "module": "knowledge",
+    "name": "knowledge_forget",
+    "title": "Forget knowledge notes"
+  },
+  {
+    "kind": "change",
+    "module": "knowledge",
+    "name": "knowledge_reader_set",
+    "title": "Let someone read knowledge notes"
+  },
+  {
+    "kind": "create",
+    "module": "knowledge",
+    "name": "knowledge_save",
+    "title": "Save knowledge note"
+  },
+  {
     "kind": "create",
     "module": "tasks",
     "name": "label_create",

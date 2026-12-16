@@ -3151,6 +3151,68 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "knowledge.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "knowledge",
+    "name": "knowledge_forget",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Forget knowledge notes"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "knowledge",
+    "name": "knowledge_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Read knowledge notes"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "knowledge.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "knowledge",
+    "name": "knowledge_reader_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Let someone read knowledge notes"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "knowledge.changed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "knowledge",
+    "name": "knowledge_save",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Save knowledge note"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "label.created"
     ],
     "idempotent": true,

@@ -106,6 +106,7 @@ mod k2_14_planning_ops;
 mod k2_15_task_reads;
 mod k4_dms_leave_spaces_migration;
 mod keywords;
+mod knowledge_privacy;
 mod layouts;
 mod links_from_text;
 mod links_store;
