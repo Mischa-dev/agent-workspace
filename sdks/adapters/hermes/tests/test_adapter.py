@@ -333,12 +333,14 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0.05)
 
     async def test_a_request_becomes_one_message_from_the_person_who_asked(self):
+        message = "@cosmo, @helper what's left?"
+        self.workspace.texts["r1"] = message
         await self.hear(reply_event("reply.requested", "r1", "e1"))
         await self.hear(reply_event("reply.requested", "r1", "e1-again"))
 
         self.assertEqual(len(self.workspace.named("reply_claim")), 1)
         [event] = self.adapter.handled
-        self.assertEqual(event.text, "what's left?")
+        self.assertEqual(event.text, message)
         self.assertEqual(event.message_id, "r1")
         self.assertEqual(event.source.chat_id, CONVERSATION)
         self.assertEqual(event.source.chat_type, "group")
