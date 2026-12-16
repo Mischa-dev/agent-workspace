@@ -1045,6 +1045,25 @@ async fn require_start_in(
     }
 }
 
+/// The DM `actor_id` would open with `other_actor_id` from `inside`, if
+/// it already exists and `actor_id` sees it; never makes one. An agent's
+/// home finds its chat this way and starts it with [`open_dm_in`].
+pub(crate) async fn find_dm_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    actor_id: Uuid,
+    other_actor_id: Uuid,
+    inside: Option<Uuid>,
+) -> Result<Option<Uuid>, AppError> {
+    let (first, second) = if actor_id < other_actor_id {
+        (actor_id, other_actor_id)
+    } else {
+        (other_actor_id, actor_id)
+    };
+    let dm_key = format!("{first}:{second}");
+    let kept = kept_in(transaction, inside, actor_id, &[other_actor_id]).await?;
+    pair_dm(transaction, kept, actor_id, &dm_key).await
+}
+
 /// The pair's DM that `actor_id` sees: their kept one in `kept`'s
 /// workspace, or else their personal one (R20: one per pair; the newest from
 /// before R20, when DMs lived in a workspace, if there is no other).

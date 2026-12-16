@@ -59,6 +59,7 @@ import { uploadFile } from '../files/api'
 import { useWorkspaceId } from '../app/workspace'
 import { shownStatus, useStatuses } from '../status/api'
 import { StatusText } from '../status/StatusText'
+import { agentHomePath } from '../agent-home/paths'
 import '../styles/conversation.css'
 
 const NO_ENTRIES: ConversationTimelineEntry[] = []
@@ -70,9 +71,11 @@ function listNames(names: string[]) {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-export function DirectConversationPage() {
+/** A DM or group. `conversationId` names it where the address doesn't (an agent's home draws its chat this way). */
+export function DirectConversationPage({ conversationId: given }: { conversationId?: string } = {}) {
   const session = useAuthenticatedSession()
-  const { conversationId = '' } = useParams()
+  const params = useParams()
+  const conversationId = given ?? params.conversationId ?? ''
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const overview = useDirectOverview()
@@ -222,7 +225,9 @@ export function DirectConversationPage() {
   })
 
   // Starring it, or keeping it in a section you named (C2.9).
-  const placement = useSidebarPlacement(conversationId, useHomeExperience().shows('talk.sidebar_sections'))
+  const homeExperience = useHomeExperience()
+  const placement = useSidebarPlacement(conversationId, homeExperience.shows('talk.sidebar_sections'))
+  const agentHomeShown = homeExperience.moduleOn('agent_home') && homeExperience.shows('talk.agent_homes')
 
   const letContinue = () => {
     setContinuing(true)
@@ -330,7 +335,21 @@ export function DirectConversationPage() {
     />
   ) : (
     <ConversationHeader
-      actions={threadsButton}
+      actions={
+        agentHomeShown && given === undefined && other && otherKind === 'agent' ? (
+          <>
+            <IconButton
+              icon="home"
+              label={`Open ${other.displayName}’s home`}
+              onClick={() => navigate(here(agentHomePath(other.id)))}
+              side="bottom"
+            />
+            {threadsButton}
+          </>
+        ) : (
+          threadsButton
+        )
+      }
       back={back}
       lead={other ? <Avatar kind={otherKind} name={other.displayName} seed={other.id} showPresence size={24} /> : undefined}
       menu={[...placement.menu, ...tools.levelMenu]}

@@ -7,12 +7,15 @@ import { here } from '../app/href'
 import { thingHref } from '../app/thingHref'
 import { useHomeExperience } from '../experience/layout'
 import { Avatar, Banner, EmptyState, Icon, Row, RowList, TextField, actorKind, countLabel, formatRelative } from '../ui'
+import { agentHomePath } from '../agent-home/paths'
 import type { DirectOverview } from './api'
 
 /** An existing DM stays reachable even when a new one cannot be started. */
 export default function AgentDirectory({ overview }: { overview: DirectOverview }) {
   const [filter, setFilter] = useState('')
   const experience = useHomeExperience()
+  // An agent's row opens its home where homes are on: its chat, Activity and views.
+  const homes = experience.moduleOn('agent_home') && experience.shows('talk.agent_homes')
   const messages = overview.conversations.filter((chat) => chat.kind === 'dm')
   const people = [...overview.people, ...messages.flatMap((chat) => chat.members)]
   const agents = [...new Map(people.filter((person) => actorKind(person.kind) === 'agent').map((person) => [person.id, person])).values()]
@@ -49,8 +52,10 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
             const claim = experience.moduleOn('tasks') ? agent?.claims?.[0] : null
             const answering = agent?.replyRequests.answering ?? 0
             const chat = messages.find((dm) => dm.members.some((member) => member.id === person.id))
-            const to = chat ? here(`/messages/${encodeURIComponent(chat.id)}`) : here(`/messages?to=${encodeURIComponent(person.id)}`)
-            const canMessage = chat || overview.capabilities.startConversation
+            const to = homes
+              ? here(agentHomePath(person.id))
+              : chat ? here(`/messages/${encodeURIComponent(chat.id)}`) : here(`/messages?to=${encodeURIComponent(person.id)}`)
+            const canMessage = homes || chat || overview.capabilities.startConversation
             const shared = agent?.projects.filter((project) => project.id !== overview.workspaceSpaceId)
             const waiting = agent?.replyRequests.waiting ?? 0
             return (
@@ -61,7 +66,7 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
                 title={
                   <span className="aw-row__titleline">
                     {canMessage ? (
-                      <Link aria-label={`Message ${person.displayName}`} className="aw-row__link" to={to}>{person.displayName}</Link>
+                      <Link aria-label={homes ? `Open ${person.displayName}` : `Message ${person.displayName}`} className="aw-row__link" to={to}>{person.displayName}</Link>
                     ) : person.displayName}
                     <span className="aw-quiet">@{person.handle}</span>
                   </span>
