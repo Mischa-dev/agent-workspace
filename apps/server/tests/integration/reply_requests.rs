@@ -828,6 +828,128 @@ async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
         .expect("drop schema");
 }
 
+/// A person writes again while the agent works: the follow-up queues behind
+/// the claim, and the agent, steering the work it's doing, answers both with
+/// one final reply. Only open requests of its own in that conversation close.
+#[tokio::test]
+async fn one_final_reply_answers_the_follow_ups_it_took_in() {
+    let Some(Fixture {
+        admin,
+        schema,
+        pool,
+        app,
+        owner,
+        space,
+    }) = fixture("reply_also_answers").await
+    else {
+        return;
+    };
+    let mara = owner.add_agent(&app, &space, "Mara", "mara").await;
+    let mara_mcp = mara.connect(&app).await;
+    let (_, dm) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": mara.actor_id }),
+        )
+        .await;
+    let dm_id = dm["conversation"]["id"].as_str().expect("dm").to_owned();
+    owner
+        .say(&app, &dm_id, "steer-1", "Mara, rename the export button.")
+        .await;
+    let first = only_request(&mara_mcp, &app).await["requestId"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let claim = mara_mcp
+        .tool(&app, "reply_claim", json!({ "requestId": first }))
+        .await;
+    let generation = claim["value"]["request"]["generation"].clone();
+    owner
+        .say(&app, &dm_id, "steer-2", "Actually call it Download.")
+        .await;
+    let second = request_id(&pool, &dm_id, &mara.actor_id, "pending").await;
+    mara_mcp
+        .tool(&app, "reply_claim", json!({ "requestId": second }))
+        .await;
+    owner.say(&app, &dm_id, "steer-3", "and make it blue").await;
+    let third = request_id(&pool, &dm_id, &mara.actor_id, "pending").await;
+
+    // Only with a final reply, and only ids.
+    for arguments in [
+        json!({ "requestId": first, "generation": generation, "text": "On it.", "final": false, "alsoAnswers": [second] }),
+        json!({ "requestId": first, "generation": generation, "text": "Done.", "alsoAnswers": ["not-an-id"] }),
+    ] {
+        let refused = mara_mcp.tool(&app, "reply_send", arguments).await;
+        assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+    }
+    assert_eq!(agent_messages(&pool, &dm_id).await, 0);
+
+    // Someone else's request isn't touched, nor one in another conversation.
+    let rook = owner.add_agent(&app, &space, "Rook", "rook").await;
+    let (_, other_dm) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": rook.actor_id }),
+        )
+        .await;
+    let other_dm = other_dm["conversation"]["id"]
+        .as_str()
+        .expect("dm")
+        .to_owned();
+    owner.say(&app, &other_dm, "other-1", "Rook, hi").await;
+    let elsewhere = request_id(&pool, &other_dm, &rook.actor_id, "pending").await;
+
+    let done = mara_mcp
+        .tool(
+            &app,
+            "reply_send",
+            json!({
+                "requestId": first,
+                "generation": generation,
+                "text": "Renamed it to a blue Download button.",
+                "alsoAnswers": [second, third, first, elsewhere],
+            }),
+        )
+        .await;
+    assert_eq!(done["outcome"], "ok", "{done}");
+    assert_eq!(done["value"]["status"], "replied", "{done}");
+    let mut closed: Vec<String> = done["value"]["alsoAnswered"]
+        .as_array()
+        .expect("alsoAnswered")
+        .iter()
+        .map(|id| id.as_str().expect("id").to_owned())
+        .collect();
+    closed.sort();
+    let mut expected = vec![second.clone(), third.clone()];
+    expected.sort();
+    assert_eq!(closed, expected, "{done}");
+    assert_eq!(
+        statuses(&pool, &[&first, &second, &third, &elsewhere]).await,
+        ["replied", "replied", "replied", "pending"]
+    );
+    // One message answers all three.
+    assert_eq!(agent_messages(&pool, &dm_id).await, 1);
+    let answered_by = sqlx::query_scalar::<_, i64>(
+        "SELECT count(DISTINCT reply_message_id) FROM reply_requests WHERE id = ANY($1::uuid[])",
+    )
+    .bind(vec![first.clone(), second.clone(), third.clone()])
+    .fetch_one(&pool)
+    .await
+    .expect("reply messages");
+    assert_eq!(answered_by, 1);
+    assert_eq!(inbox_len(&mara_mcp, &app).await, 0);
+
+    agent_workspace_server::test_support::drop_schema(&admin, &schema)
+        .await
+        .expect("drop schema");
+}
+
 /// Tag an agent in a project channel and it answers in a thread started from
 /// the message; people's next messages there reach it without a new mention,
 /// queued behind the claim it holds, and never reach an agent who isn't part
