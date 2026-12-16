@@ -353,7 +353,7 @@ pub(crate) fn within_limits(limits: &AgentLimits, event: &LoggedEvent) -> bool {
     .unwrap_or(crate::policy::PermissionSet::EMPTY);
     let family = catalogue::get(&event.event_type).map(|entry| entry.family);
     let needed: &[Permission] = match family {
-        Some("task") => &[Permission::ProjectsView, Permission::TasksView],
+        Some("task" | "opportunity") => &[Permission::ProjectsView, Permission::TasksView],
         Some("pull_request" | "workflow_run") => &[Permission::ProjectsView, Permission::CodeView],
         _ => &[Permission::ProjectsView],
     };

@@ -138,6 +138,13 @@
       "default": true
     },
     {
+      "id": "area.opportunities",
+      "group": "areas",
+      "label": "Opportunities",
+      "description": "Things agents and people noticed that might be worth doing, what they wait for, and the feedback that teaches agents what to bring up.",
+      "default": true
+    },
+    {
       "id": "area.automations",
       "group": "areas",
       "label": "Automations",
@@ -922,6 +929,7 @@
         "area.sheets",
         "area.runs",
         "area.agents",
+        "area.opportunities",
         "area.files",
         "task.labels",
         "task.custom_fields",

@@ -170,6 +170,7 @@ mod ops_decisions;
 mod ops_edges;
 mod ops_kernel;
 mod ops_messages;
+mod opportunities;
 mod package_directory;
 mod packages;
 mod packages_install;
