@@ -14,7 +14,7 @@ import type { DirectOverview } from './api'
 export default function AgentDirectory({ overview }: { overview: DirectOverview }) {
   const [filter, setFilter] = useState('')
   const experience = useHomeExperience()
-  // An agent's row opens its home where homes are on: its chat, Activity and views.
+  // An agent's row opens its home where homes are on: its chat first, then Activity and views.
   const homes = experience.moduleOn('agent_home') && experience.shows('talk.agent_homes')
   const messages = overview.conversations.filter((chat) => chat.kind === 'dm')
   const people = [...overview.people, ...messages.flatMap((chat) => chat.members)]
@@ -66,7 +66,7 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
                 title={
                   <span className="aw-row__titleline">
                     {canMessage ? (
-                      <Link aria-label={homes ? `Open ${person.displayName}` : `Message ${person.displayName}`} className="aw-row__link" to={to}>{person.displayName}</Link>
+                      <Link aria-label={`Message ${person.displayName}`} className="aw-row__link" to={to}>{person.displayName}</Link>
                     ) : person.displayName}
                     <span className="aw-quiet">@{person.handle}</span>
                   </span>
