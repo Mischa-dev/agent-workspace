@@ -435,11 +435,31 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             return
         held.stopped = True
         held.pending = None
+        if held.joined and not held.started:
+            # Waiting beside another turn: only this one is withdrawn, never
+            # the turn it waits behind. One steered in is simply not answered;
+            # a queued one stays known, so that if Hermes runs it after all
+            # its output is dropped.
+            if not held.queued:
+                self._forget(held)
+            return
         if held.session_key:
             try:
                 await self.cancel_session_processing(held.session_key)
             except Exception as error:  # noqa: BLE001
                 logger.debug("Agent Workspace: cancel failed: %r", error)
+            # Hermes has dropped the session's queue now: what waited in it and
+            # never started is let go. (One that started before the queue was
+            # dropped runs and answers as usual.)
+            await self._release_all(
+                [
+                    other for other in self._held.values()
+                    if other.session_key == held.session_key
+                    and other.queued
+                    and not (other.started or other.stopped or other.finished)
+                ],
+                "Stopped before the agent answered.",
+            )
         # Kept until Hermes reports the turn over, so late output is dropped
         # rather than posted as a new message.
 
@@ -672,8 +692,10 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         it now. For a follow-up Hermes queued, this is when its turn comes,
         possibly inside the turn before it, which is still open."""
         held = self._held.get(event.message_id or "")
-        if held is None or held.stopped or held.finished:
+        if held is None or held.finished:
             return
+        # A stopped one that Hermes runs anyway takes over too, so its output
+        # is dropped rather than taken for the turn before it.
         running = self._held.get(self._answering.get(held.session_key or "", ""))
         if running is not None and running is not held and not running.finished:
             held.parent = running.request_id
@@ -700,13 +722,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         inner = [other for other in self._held.values() if other.parent == held.request_id]
         async with held.lock:
             if held.stopped:
-                # Stopping the turn cancels the session's work: what joined it,
-                # and what waited in its queue, is let go too.
-                waiting = [
-                    other for other in self._held.values()
-                    if other.session_key == held.session_key and other.queued and not other.started
-                ]
-                await self._release_all(joined + waiting, "Stopped before the agent answered.")
+                # What was steered into a stopped turn goes with it.
+                await self._release_all(joined, "Stopped before the agent answered.")
             elif held.finished:
                 await self._release_all(joined, "The agent finished without an answer.")
             elif outcome_name == "success" and held.pending is not None:
