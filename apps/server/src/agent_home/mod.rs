@@ -213,7 +213,9 @@ pub async fn agent_in(
         r#"
         SELECT membership.actor_id AS id, COALESCE({name}, 'Agent') AS name
         FROM organization_memberships membership
+        JOIN actors account ON account.id = membership.actor_id AND account.status = 'active'
         WHERE membership.organization_id = $1 AND membership.actor_id = $2
+          AND membership.enabled
         "#,
         name = events::activity::name_of("membership.actor_id"),
     ))
@@ -313,6 +315,16 @@ pub async fn set_pin(
     position: Option<i32>,
 ) -> Result<bool, AppError> {
     let changed = if pinned {
+        // One pin change at a time for this person here, so two at once
+        // can't both pass the limit: their own membership row is the lock.
+        sqlx::query(
+            "SELECT 1 FROM organization_memberships \
+             WHERE organization_id = $1 AND actor_id = $2 FOR NO KEY UPDATE",
+        )
+        .bind(workspace)
+        .bind(account)
+        .execute(&mut **transaction)
+        .await?;
         let count = sqlx::query_scalar::<_, i64>(
             // As `pins` lists them: an agent no longer here takes no slot.
             "SELECT count(*) FROM agent_home_pins pin \
