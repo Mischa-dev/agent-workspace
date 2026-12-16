@@ -187,11 +187,11 @@ class FakeWorkspace:
                         "conversationName": "launch",
                         "messageId": MESSAGE,
                         "messageAuthor": "Ada",
-                        "messageExcerpt": "@helper what's left?",
+                        "messageExcerpt": "@cosmo, @helper what's left?",
                         "threadId": None,
                     },
                     "recentMessages": [
-                        {"id": MESSAGE, "author": "Ada", "authorId": ASKER, "text": "@helper what's left?"}
+                        {"id": MESSAGE, "author": "Ada", "authorId": ASKER, "text": "@cosmo, @helper what's left?"}
                     ],
                     "instructions": "",
                     "session": None,
@@ -251,7 +251,7 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(len(self.workspace.named("reply_claim")), 1)
         [event] = self.adapter.handled
-        self.assertEqual(event.text, "what's left?")
+        self.assertEqual(event.text, "@cosmo, @helper what's left?")
         self.assertEqual(event.message_id, "r1")
         self.assertEqual(event.source.chat_id, CONVERSATION)
         self.assertEqual(event.source.chat_type, "group")
