@@ -477,8 +477,10 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         it now. For a follow-up Hermes queued, this is when its turn comes,
         possibly inside the turn before it, which is still open."""
         held = self._held.get(event.message_id or "")
-        if held is None or held.stopped or held.finished:
+        if held is None or held.finished:
             return
+        # A stopped one that Hermes runs anyway takes over too, so its output
+        # is dropped rather than taken for the turn before it.
         running = self._held.get(self._answering.get(held.session_key or "", ""))
         if running is not None and running is not held and not running.finished:
             held.parent = running.request_id

@@ -503,6 +503,28 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         # Workspace closed the stopped ones itself.
         self.assertEqual(self.workspace.named("reply_release"), [])
 
+    async def test_a_stopped_queued_turn_hermes_runs_anyway_says_nothing(self):
+        self.workspace.texts["r2"] = "/queue then the docs"
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        await self.hear(reply_event("reply.cancelled", "r2", "e3"))
+        [opener] = self.adapter.handled
+        [queued] = self.adapter.queued
+        # In Hermes's order for a queued turn run inside the opener's task.
+        token = adapter_module._HANDING_OVER.set(self.adapter._held["r1"])
+        try:
+            await self.adapter.send(CONVERSATION, "The build is green.")
+            await self.adapter.on_processing_start(queued)
+            await self.adapter.on_processing_complete(queued, Outcome.SUCCESS)
+            await self.adapter.send(CONVERSATION, "Docs done.")
+            await self.adapter.on_processing_complete(opener, Outcome.SUCCESS)
+        finally:
+            adapter_module._HANDING_OVER.reset(token)
+
+        finals = [(s["requestId"], s["text"]) for s in self.workspace.named("reply_send") if s["final"]]
+        self.assertEqual(finals, [("r1", "The build is green.")])
+        self.assertEqual(self.adapter._held, {})
+
     async def test_two_people_in_a_group_each_get_their_own_answer(self):
         self.workspace.authors["r2"] = ("Bo", "account-bo")
         await self.hear(reply_event("reply.requested", "r1", "e1"))
