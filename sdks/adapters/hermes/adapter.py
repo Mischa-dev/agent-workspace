@@ -249,7 +249,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         )
         author_id = asked.get("authorId") or ""
         self._answering[conversation_id] = request_id
-        text = _runner().strip_leading_mentions(asked.get("text") or request.get("messageExcerpt") or "")
+        # The request routes the turn; other agents’ tags are still part of
+        # the author’s text and must reach the model intact.
+        text = asked.get("text") or request.get("messageExcerpt") or ""
         source = self.build_source(
             chat_id=conversation_id,
             chat_name=request.get("conversationName") or None,
