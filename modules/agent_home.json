@@ -11,6 +11,7 @@
   "permissions": [],
   "tools": {
     "agent_home_get": "describe",
+    "agent_home_list": "query",
     "agent_home_pin_list": "query",
     "agent_home_pin_set": "change",
     "agent_home_views_set": "change",

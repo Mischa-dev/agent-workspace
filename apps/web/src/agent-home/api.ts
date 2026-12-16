@@ -27,6 +27,24 @@ export function usePinnedAgents(enabled = true) {
   })
 }
 
+/**
+ * The agents with a home in this workspace, by id; undefined while loading
+ * or where homes don't show. An agent met through another workspace has
+ * none here.
+ */
+export function useAgentsWithHomes(): ReadonlySet<string> | undefined {
+  const workspaceId = useWorkspaceId()
+  const shown = useAgentHomesShown()
+  const list = useQuery({
+    queryKey: agentHomeKeys.list(workspaceId),
+    queryFn: ({ signal }) => callOp('agent_home_list', {}, { workspaceId: workspaceId ?? undefined, signal, retries: 0 }),
+    enabled: shown && Boolean(workspaceId),
+    staleTime: 60_000,
+    select: (data) => new Set(data.agents.map((agent) => agent.id)),
+  })
+  return shown ? list.data : undefined
+}
+
 /** An agent's home as you see it. */
 export function useAgentHome(agentId: string) {
   const workspaceId = useWorkspaceId()

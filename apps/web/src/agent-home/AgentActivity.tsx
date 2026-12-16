@@ -22,13 +22,13 @@ import {
   formatRelative,
 } from '../ui'
 import { agentHomeKeys } from './keys'
+import { conversationHref } from './paths'
 
 const PAGE = 40
 
 type Activity = OpOutput<'agent_activity_list'>
 type Entry = Activity['entries'][number]
 type Run = Activity['runs'][number]
-type Reply = Activity['replies'][number]
 
 /** Run states that mean it is still going, as a person would say them. */
 const RUN_WORDS: Record<string, string> = {
@@ -46,20 +46,6 @@ const RUN_WORDS: Record<string, string> = {
   interrupted: 'Interrupted',
 }
 
-/**
- * Where a reply it owes is asked: a channel or thread in its space, or a
- * DM or group, with a side thread under one open beside it.
- */
-function replyHref(reply: Reply): string {
-  if (reply.spaceId) {
-    return hrefFor({ kind: reply.conversationKind === 'thread' ? 'thread' : 'channel', id: reply.conversationId, spaceId: reply.spaceId })
-  }
-  if (reply.conversationKind === 'thread' && reply.parentId) {
-    return `${hrefFor({ kind: 'conversation', id: reply.parentId })}?thread=${encodeURIComponent(reply.conversationId)}`
-  }
-  return hrefFor({ kind: 'conversation', id: reply.conversationId })
-}
-
 function runHref(run: Run): string {
   return hrefFor({ kind: 'run', id: run.id })
 }
@@ -68,7 +54,9 @@ function entryHref(entry: Entry): string | null {
   if (entry.thingKind && entry.thingId && entry.thingKind !== 'message') {
     return hrefFor({ kind: entry.thingKind, id: entry.thingId, spaceId: entry.spaceId })
   }
-  if (entry.conversationId) return hrefFor({ kind: entry.spaceId ? 'channel' : 'conversation', id: entry.conversationId, spaceId: entry.spaceId })
+  if (entry.conversationId) {
+    return conversationHref({ id: entry.conversationId, kind: entry.conversationKind, spaceId: entry.spaceId, parentId: entry.conversationParentId })
+  }
   return null
 }
 
@@ -138,7 +126,7 @@ export default function AgentActivity({ agentId }: AgentHomeViewProps) {
                 key={reply.id}
                 meta={`Asked ${formatRelative(reply.askedAt)}`}
                 title={
-                  <Link className="aw-row__link" to={replyHref(reply)}>
+                  <Link className="aw-row__link" to={conversationHref({ id: reply.conversationId, kind: reply.conversationKind, spaceId: reply.spaceId, parentId: reply.parentId })}>
                     {reply.status === 'claimed' ? 'Replying' : 'Asked to reply'}
                     {reply.place ? ` in ${reply.place}` : ''}
                   </Link>

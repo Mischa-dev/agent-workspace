@@ -60,6 +60,7 @@ import { useWorkspaceId } from '../app/workspace'
 import { shownStatus, useStatuses } from '../status/api'
 import { StatusText } from '../status/StatusText'
 import { agentHomePath } from '../agent-home/paths'
+import { useAgentsWithHomes } from '../agent-home/api'
 import '../styles/conversation.css'
 
 const NO_ENTRIES: ConversationTimelineEntry[] = []
@@ -227,7 +228,8 @@ export function DirectConversationPage({ conversationId: given }: { conversation
   // Starring it, or keeping it in a section you named (C2.9).
   const homeExperience = useHomeExperience()
   const placement = useSidebarPlacement(conversationId, homeExperience.shows('talk.sidebar_sections'))
-  const agentHomeShown = homeExperience.moduleOn('agent_home') && homeExperience.shows('talk.agent_homes')
+  // Agents with a home in this workspace; one met through another workspace has none here.
+  const withHomes = useAgentsWithHomes()
 
   const letContinue = () => {
     setContinuing(true)
@@ -336,7 +338,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
   ) : (
     <ConversationHeader
       actions={
-        agentHomeShown && given === undefined && other && otherKind === 'agent' ? (
+        given === undefined && other && otherKind === 'agent' && withHomes?.has(other.id) ? (
           <>
             <IconButton
               icon="home"

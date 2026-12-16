@@ -191,6 +191,15 @@ async fn pins_are_ones_own_and_views_are_the_agents() {
     .await;
     assert_eq!(status, StatusCode::OK, "{managed}");
 
+    // Every agent here has a home; a person has none.
+    let (status, listed) = op(&world, lena, "agent_home_list", json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert!(
+        mentions(&listed, &agent) && mentions(&listed, &world.agents["wren"].actor.to_string()),
+        "{listed}"
+    );
+    assert!(!mentions(&listed, &mara.actor.to_string()), "{listed}");
+
     // A pin at the last place leaves room for the next one.
     let (status, last) = op(
         &world,

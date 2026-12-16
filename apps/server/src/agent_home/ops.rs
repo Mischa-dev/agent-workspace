@@ -21,6 +21,7 @@ use crate::{
 pub fn register_ops(registry: &mut Registry) {
     registry
         .add::<AgentHomeGet>()
+        .add::<AgentHomeList>()
         .add::<AgentHomePinList>()
         .add::<AgentHomePinSet>()
         .add::<AgentHomeViewsSet>()
@@ -132,6 +133,54 @@ impl Operation for AgentHomeGet {
             views,
             views_version,
             may_declare_views,
+        })
+    }
+}
+
+// --- agent_home_list ---------------------------------------------------------
+
+/// Which agents have a home in this workspace.
+pub struct AgentHomeList;
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AgentHomeListInput {}
+
+impl Targeted for AgentHomeListInput {
+    fn target(&self) -> Target {
+        Target::Workspace(None)
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentHomeListOutput {
+    /// The agents and apps that are members here, by name.
+    pub agents: Vec<super::AgentCard>,
+}
+
+impl Operation for AgentHomeList {
+    const NAME: &'static str = "agent_home_list";
+    const KIND: OpKind = OpKind::Query;
+    const MODULE: &'static str = "agent_home";
+    const PERMISSION: Option<Perm> = None;
+    const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const TITLE: &'static str = "List agents with a home";
+    const DESCRIPTION: &'static str = "The agents that have a home in Messages in this \
+        workspace: every agent or app that is a member here, by name. Open one with \
+        agent_home_get.";
+
+    type Input = AgentHomeListInput;
+    type Output = AgentHomeListOutput;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        _input: AgentHomeListInput,
+    ) -> Result<AgentHomeListOutput, OpError> {
+        let workspace = call.ctx.workspace_id;
+        let tx = call.tx().await?;
+        Ok(AgentHomeListOutput {
+            agents: super::agents_in(tx, workspace).await?,
         })
     }
 }

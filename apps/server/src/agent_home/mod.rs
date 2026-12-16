@@ -223,6 +223,33 @@ pub async fn agent_in(
     .await?)
 }
 
+/// The most agents [`agents_in`] lists.
+pub const MAX_LISTED_AGENTS: i64 = 500;
+
+/// Every account with a home in `workspace` ([`agent_in`] for each): its
+/// agents and apps that are members there, by name.
+pub async fn agents_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+) -> Result<Vec<AgentCard>, AppError> {
+    Ok(sqlx::query_as::<_, AgentCard>(&format!(
+        r#"
+        SELECT membership.actor_id AS id, COALESCE({name}, 'Agent') AS name
+        FROM organization_memberships membership
+        JOIN actors account ON account.id = membership.actor_id
+        WHERE membership.organization_id = $1 AND membership.enabled
+          AND account.status = 'active'
+          AND account.account_kind IN ('agent', 'app') -- kind-check: mechanical (a home is the place of an account that has an owner)
+        ORDER BY lower(COALESCE({name}, 'Agent')), membership.actor_id
+        LIMIT {MAX_LISTED_AGENTS}
+        "#,
+        name = events::activity::name_of("membership.actor_id"),
+    ))
+    .bind(workspace)
+    .fetch_all(&mut **transaction)
+    .await?)
+}
+
 /// Is `agent` pinned by `account` in `workspace`?
 pub async fn is_pinned(
     transaction: &mut Transaction<'_, Postgres>,
@@ -576,6 +603,11 @@ pub struct AgentActivityEntry {
     pub space_id: Option<Uuid>,
     #[schemars(with = "Option<String>")]
     pub conversation_id: Option<Uuid>,
+    /// That conversation's kind: channel, thread, dm or group.
+    pub conversation_kind: Option<String>,
+    /// A thread's conversation.
+    #[schemars(with = "Option<String>")]
+    pub conversation_parent_id: Option<Uuid>,
     /// The conversation's name, for something said in one.
     pub place: Option<String>,
     /// Keys of what changed ("status", "title", a field id).
@@ -593,6 +625,8 @@ struct EntryRow {
     title: Option<String>,
     space_id: Option<Uuid>,
     conversation_id: Option<Uuid>,
+    conversation_kind: Option<String>,
+    conversation_parent_id: Option<Uuid>,
     place: Option<String>,
     changes: Vec<String>,
     visible: bool,
@@ -620,11 +654,15 @@ pub async fn activity(
                (SELECT thing.title FROM things thing
                 WHERE thing.id = fact.thing_id AND thing.deleted_at IS NULL) AS title,
                fact.space_id, fact.conversation_id,
+               -- visibility: the row is shown only when `visible` below holds.
+               held.kind::text AS conversation_kind,
+               held.parent_channel_id AS conversation_parent_id,
                (SELECT thing.title FROM things thing
                 WHERE thing.id = fact.conversation_id AND thing.deleted_at IS NULL) AS place,
                fact.changes,
                (delivery_visible($3, fact) AND {reach}) AS visible
         FROM events fact
+        LEFT JOIN conversations held ON held.id = fact.conversation_id
         WHERE fact.actor_account_id = $2
           AND fact.workspace_id IN ($1, direct_scope_id())
           AND fact.class = 'fact'
@@ -670,6 +708,8 @@ pub async fn activity(
             title: row.title,
             space_id: row.space_id,
             conversation_id: row.conversation_id,
+            conversation_kind: row.conversation_kind,
+            conversation_parent_id: row.conversation_parent_id,
             place: row.place,
             changed: row.changes,
         });

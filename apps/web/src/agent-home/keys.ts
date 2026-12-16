@@ -7,6 +7,7 @@ import { opKey } from '../api/ops'
 
 export const agentHomeKeys = {
   pins: (workspaceId?: string | null) => opKey('agent_home_pin_list', {}, workspaceId ?? undefined),
+  list: (workspaceId?: string | null) => opKey('agent_home_list', {}, workspaceId ?? undefined),
   home: (agentId: string, workspaceId?: string | null) => opKey('agent_home_get', { agent: agentId }, workspaceId ?? undefined),
   /** Every cached pin list, in whichever workspace (the key names it). */
   isPins: (query: { queryKey: QueryKey }) => {

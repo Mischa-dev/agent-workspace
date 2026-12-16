@@ -30,7 +30,7 @@ export type ActivityEntry = { actor?: string | null; actorId?: string | null; at
 
 export type ActivityLine = { kind: string; occurredAt: string; parentRef?: string | null; payload: unknown; seq: number; stepRef?: string | null; summary: string }
 
-export type AgentActivityEntry = { at: string; changed: string[]; conversationId?: string | null; place?: string | null; position: number; spaceId?: string | null; summary: string; thingId?: string | null; thingKind?: string | null; title?: string | null; type: string }
+export type AgentActivityEntry = { at: string; changed: string[]; conversationId?: string | null; conversationKind?: string | null; conversationParentId?: string | null; place?: string | null; position: number; spaceId?: string | null; summary: string; thingId?: string | null; thingKind?: string | null; title?: string | null; type: string }
 
 export type AgentCard = { id: string; name: string }
 
@@ -1043,6 +1043,10 @@ export type AgentCreateOutput = { accountId: string; connectionId: string; crede
 export type AgentHomeGetInput = { agent?: string | null }
 
 export type AgentHomeGetOutput = { agent: AgentCard; chatId?: string | null; mayDeclareViews: boolean; pinned: boolean; views: AgentHomeView[]; viewsVersion: number }
+
+export type AgentHomeListInput = Record<string, never>
+
+export type AgentHomeListOutput = { agents: AgentCard[] }
 
 export type AgentHomePinListInput = Record<string, never>
 
@@ -3020,6 +3024,7 @@ export type Operations = {
   agent_activity_list: { input: AgentActivityListInput; output: AgentActivityListOutput }
   agent_create: { input: AgentCreateInput; output: AgentCreateOutput }
   agent_home_get: { input: AgentHomeGetInput; output: AgentHomeGetOutput }
+  agent_home_list: { input: AgentHomeListInput; output: AgentHomeListOutput }
   agent_home_pin_list: { input: AgentHomePinListInput; output: AgentHomePinListOutput }
   agent_home_pin_set: { input: AgentHomePinSetInput; output: AgentHomePinSetOutput }
   agent_home_views_set: { input: AgentHomeViewsSetInput; output: AgentHomeViewsSetOutput }
