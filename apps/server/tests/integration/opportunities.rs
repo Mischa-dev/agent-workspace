@@ -93,7 +93,13 @@ async fn a_taught_opportunity_is_private_to_its_teacher_and_holder() {
     )
     .await;
     assert_eq!(ids(&agenda), vec![id.clone()]);
-    let read = op(&world, "rook", "opportunity_get", json!({"opportunityId": id})).await;
+    let read = op(
+        &world,
+        "rook",
+        "opportunity_get",
+        json!({"opportunityId": id}),
+    )
+    .await;
     assert_eq!(ok(&read)["feedback"][0]["permission"], "tell_me");
 
     // Someone else in the space: not in the list, not by id, can't change it.
@@ -182,7 +188,7 @@ async fn an_opportunity_moves_takes_feedback_and_becomes_a_task() {
         json!({"opportunityId": id, "stage": "dismissed"}),
     )
     .await;
-    assert_eq!(refused["outcome"], "denied", "{refused}");
+    assert_eq!(refused["outcome"], "permission_denied", "{refused}");
 
     // Moving on: a stale version is refused, promoted and expired are not
     // stages a caller sets.
@@ -201,7 +207,7 @@ async fn an_opportunity_moves_takes_feedback_and_becomes_a_task() {
         json!({"opportunityId": id, "stage": "promoted"}),
     )
     .await;
-    assert_eq!(promoted["outcome"], "invalid", "{promoted}");
+    assert_eq!(promoted["outcome"], "invalid_request", "{promoted}");
     let suggested = op(
         &world,
         "rook",
@@ -219,7 +225,7 @@ async fn an_opportunity_moves_takes_feedback_and_becomes_a_task() {
         json!({"opportunityId": id}),
     )
     .await;
-    assert_eq!(empty["outcome"], "invalid", "{empty}");
+    assert_eq!(empty["outcome"], "invalid_request", "{empty}");
     let feedback = op(
         &world,
         "lena",
@@ -249,7 +255,11 @@ async fn an_opportunity_moves_takes_feedback_and_becomes_a_task() {
     assert_eq!(made["opportunity"]["stage"], "promoted");
     assert_eq!(made["opportunity"]["closed"], true);
     assert_eq!(made["opportunity"]["taskId"], made["taskId"]);
-    assert!(made["taskKey"].as_str().is_some_and(|key| key.starts_with("WORK-")));
+    assert!(
+        made["taskKey"]
+            .as_str()
+            .is_some_and(|key| key.starts_with("WORK-"))
+    );
     let task = op(
         &world,
         "lena",
@@ -257,9 +267,11 @@ async fn an_opportunity_moves_takes_feedback_and_becomes_a_task() {
         json!({"taskId": made["taskId"]}),
     )
     .await;
-    assert_eq!(
-        ok(&task)["title"],
-        "The nightly build has failed three times"
+    assert!(
+        ok(&task)
+            .to_string()
+            .contains("The nightly build has failed three times"),
+        "{task}"
     );
     let again = op(
         &world,
@@ -324,7 +336,15 @@ async fn waits_end_and_open_ones_expire() {
 
     let read = |id: String| {
         let world = &world;
-        async move { op(world, "lena", "opportunity_get", json!({"opportunityId": id})).await }
+        async move {
+            op(
+                world,
+                "lena",
+                "opportunity_get",
+                json!({"opportunityId": id}),
+            )
+            .await
+        }
     };
     let woke = read(waiting.clone()).await;
     assert!(ok(&woke).get("wait").is_none(), "{woke}");

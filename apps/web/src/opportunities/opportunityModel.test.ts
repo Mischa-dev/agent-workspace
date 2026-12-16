@@ -12,10 +12,10 @@ describe('the agenda', () => {
   })
 
   it('keeps an eye on what waits, until its time has passed', () => {
-    const waiting = { stage: 'revisit' as const, closed: false, wait: { until: '2026-12-20T00:00:00Z' } }
+    const waiting = { stage: 'revisit' as const, closed: false, wait: { until: '2026-12-20T00:00:00Z', note: '' } }
     expect(agendaGroup(waiting, NOW)).toBe('watching')
-    expect(agendaGroup({ ...waiting, wait: { until: '2026-12-01T00:00:00Z' } }, NOW)).toBe('reconsidering')
-    expect(agendaGroup({ stage: 'noticed', closed: false, wait: { event: 'task.updated' } }, NOW)).toBe('watching')
+    expect(agendaGroup({ ...waiting, wait: { until: '2026-12-01T00:00:00Z', note: '' } }, NOW)).toBe('reconsidering')
+    expect(agendaGroup({ stage: 'noticed', closed: false, wait: { event: 'task.updated', note: '' } }, NOW)).toBe('watching')
     expect(agendaGroup({ stage: 'checked', closed: false, wait: null }, NOW)).toBe('curious')
   })
 

@@ -3874,6 +3874,117 @@
     "destructive": false,
     "emits": [],
     "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "opportunities",
+    "name": "opportunity_get",
+    "permission": "tasks.view",
+    "preview": false,
+    "proposable": false,
+    "title": "Get an opportunity"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "opportunities",
+    "name": "opportunity_list",
+    "permission": "tasks.view",
+    "preview": false,
+    "proposable": false,
+    "title": "List opportunities"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "task.created",
+      "opportunity.updated"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "opportunities",
+    "name": "opportunity_promote",
+    "permission": "tasks.create",
+    "preview": false,
+    "proposable": false,
+    "title": "Make a task of an opportunity"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "opportunity.recorded"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "opportunities",
+    "name": "opportunity_record",
+    "permission": "tasks.suggest",
+    "preview": false,
+    "proposable": false,
+    "title": "Record an opportunity"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "opportunity.responded"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "opportunities",
+    "name": "opportunity_respond",
+    "permission": "tasks.suggest",
+    "preview": false,
+    "proposable": false,
+    "title": "Give feedback on an opportunity"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "opportunity.recorded",
+      "opportunity.taught",
+      "opportunity.responded"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "opportunities",
+    "name": "opportunity_teach",
+    "permission": "tasks.suggest",
+    "preview": false,
+    "proposable": false,
+    "title": "Teach with an opportunity"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "opportunity.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "opportunities",
+    "name": "opportunity_update",
+    "permission": "tasks.suggest",
+    "preview": false,
+    "proposable": false,
+    "title": "Change an opportunity"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
     "kind": "query",
     "long": true,
     "module": "workspace",

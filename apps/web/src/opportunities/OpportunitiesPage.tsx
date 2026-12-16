@@ -116,7 +116,7 @@ export function OpportunitiesPage() {
       <Row
         actions={
           writable ? (
-            <Menu items={actions(opportunity)} label={`Actions for ${opportunity.title}`} trigger={<IconButton icon="more" label="Actions" variant="ghost" />} />
+            <Menu items={actions(opportunity)} label={`Actions for ${opportunity.title}`} trigger={<IconButton icon="more" label="Actions" />} />
           ) : null
         }
         aside={

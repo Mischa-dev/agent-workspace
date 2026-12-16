@@ -99,7 +99,12 @@ fn time_of(field: &'static str, value: &str) -> Result<Option<DateTime<Utc>>, Op
     }
     DateTime::parse_from_rfc3339(value)
         .map(|time| Some(time.with_timezone(&Utc)))
-        .map_err(|_| invalid(field, "Give a time as RFC 3339, such as 2026-12-24T09:00:00Z."))
+        .map_err(|_| {
+            invalid(
+                field,
+                "Give a time as RFC 3339, such as 2026-12-24T09:00:00Z.",
+            )
+        })
 }
 
 fn event_of(value: &str) -> Result<Option<String>, OpError> {
@@ -157,7 +162,9 @@ fn about_of(about: Option<AboutInput>) -> Result<Option<(String, Uuid)>, OpError
     let kind = about.kind.trim().to_ascii_lowercase();
     if kind.is_empty()
         || kind.len() > 40
-        || !kind.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+        || !kind
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
     {
         return Err(invalid(
             "about",
@@ -237,7 +244,6 @@ pub struct OpportunityView {
     pub expires_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
-    #[serde(skip_serializing_if = "String::is_empty")]
     pub outcome_note: String,
     /// The task it became.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -278,7 +284,6 @@ pub struct WaitView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     pub thing_id: Option<Uuid>,
-    #[serde(skip_serializing_if = "String::is_empty")]
     pub note: String,
 }
 
@@ -298,7 +303,6 @@ pub struct FeedbackView {
     pub execution: Option<Execution>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub permission: Option<Permission>,
-    #[serde(skip_serializing_if = "String::is_empty")]
     pub note: String,
     pub created_at: String,
 }
@@ -370,11 +374,7 @@ fn feedback_view(row: super::FeedbackRow) -> FeedbackView {
     }
 }
 
-async fn read_back(
-    connection: &mut PgConnection,
-    id: Uuid,
-    viewer: Uuid,
-) -> Result<Row, OpError> {
+async fn read_back(connection: &mut PgConnection, id: Uuid, viewer: Uuid) -> Result<Row, OpError> {
     super::get(connection, id, viewer)
         .await?
         .ok_or(OpError::Unavailable)
@@ -518,10 +518,7 @@ impl Operation for OpportunityRecord {
         let new = New {
             confidence: input.confidence.map(confidence_of).transpose()?,
             wait: Wait {
-                until: time_of(
-                    "waitUntil",
-                    input.wait_until.as_deref().unwrap_or_default(),
-                )?,
+                until: time_of("waitUntil", input.wait_until.as_deref().unwrap_or_default())?,
                 event: event_of(input.wait_event.as_deref().unwrap_or_default())?,
                 thing_id: input.wait_thing_id.map(IdRef::id),
                 note: text_of(
@@ -530,10 +527,7 @@ impl Operation for OpportunityRecord {
                     MAX_WAIT_NOTE,
                 )?,
             },
-            expires_at: time_of(
-                "expiresAt",
-                input.expires_at.as_deref().unwrap_or_default(),
-            )?,
+            expires_at: time_of("expiresAt", input.expires_at.as_deref().unwrap_or_default())?,
             data: input.data.map(data_of).transpose()?.unwrap_or(json!({})),
             ..new
         };
@@ -541,14 +535,7 @@ impl Operation for OpportunityRecord {
         let tx = call.tx().await?;
         super::insert(tx, &new).await?;
         let row = read_back(tx, new.id, viewer).await?;
-        super::announce(
-            tx,
-            &row,
-            &catalog::OPPORTUNITY_RECORDED,
-            &[],
-            Some(viewer),
-        )
-        .await?;
+        super::announce(tx, &row, &catalog::OPPORTUNITY_RECORDED, &[], Some(viewer)).await?;
         call.audit_target("opportunity", row.id, json!({ "stage": row.stage }));
         Ok(view(row))
     }
@@ -703,14 +690,7 @@ impl Operation for OpportunityTeach {
         let tx = call.tx().await?;
         super::insert(tx, &new).await?;
         let row = read_back(tx, new.id, viewer).await?;
-        super::announce(
-            tx,
-            &row,
-            &catalog::OPPORTUNITY_RECORDED,
-            &[],
-            Some(viewer),
-        )
-        .await?;
+        super::announce(tx, &row, &catalog::OPPORTUNITY_RECORDED, &[], Some(viewer)).await?;
         super::address(tx, &row, &catalog::OPPORTUNITY_TAUGHT, Some(viewer)).await?;
         if let Some(permission) = input.permission {
             let feedback = NewFeedback {
@@ -907,18 +887,23 @@ pub struct OpportunityUpdateInput {
     pub stage: Option<Stage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// What was seen, and what a check found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// Why it might matter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// A category of your own, such as fix, follow_up or idea.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
+    /// How sure you are it is worth doing, 0 to 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f32>,
     /// Move it to another agenda: me, an @handle or an id; "none" takes it
     /// off every agenda.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<String>,
+    /// Only who recorded it, its holder and who it is for see it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private: Option<bool>,
     /// RFC 3339; "" stops waiting on a time.
@@ -939,6 +924,7 @@ pub struct OpportunityUpdateInput {
     /// How it went: worked, partly, did_not_work or unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
+    /// How it went, in words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome_note: Option<String>,
     /// Replaces what is kept with it: an object of at most 8 KB.
@@ -1032,9 +1018,7 @@ impl Operation for OpportunityUpdate {
         let tx = call.tx().await?;
         let holder = match input.holder.as_deref().map(str::trim) {
             Some(none) if none.eq_ignore_ascii_case("none") => Some(None),
-            Some(holder) => Some(Some(
-                account_in(tx, space, viewer, "holder", holder).await?,
-            )),
+            Some(holder) => Some(Some(account_in(tx, space, viewer, "holder", holder).await?)),
             None => None,
         };
         let mut changes: Vec<&str> = Vec::new();
@@ -1374,11 +1358,7 @@ impl Operation for OpportunityPromote {
                 .fetch_one(&mut **tx)
                 .await
                 .map_err(AppError::from)?;
-        call.audit_target(
-            "opportunity",
-            row.id,
-            json!({ "taskId": work_item_id }),
-        );
+        call.audit_target("opportunity", row.id, json!({ "taskId": work_item_id }));
         Ok(Promoted {
             opportunity: view(row),
             task_id: work_item_id,
