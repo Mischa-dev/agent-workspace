@@ -1,7 +1,8 @@
-//! P5: the first-run path. A new workspace goes from naming itself to its
-//! first launched run: create a project, connect GitHub and pick a
-//! repository, connect a provider account, choose an environment and run
-//! defaults, add tasks, optionally add an agent, then launch.
+//! P5: the first-run path. A new workspace goes from a place to work to
+//! an agent working in it: a project, a connected agent, a first task, and
+//! who else gets in. Where the server can run agents itself, it goes on to
+//! a first launched run: connect GitHub and pick a repository, connect a
+//! provider account, choose an environment and run defaults, then launch.
 //!
 //! AWD-76: it starts with picking a template (Everything first), which sets
 //! the modules, roles, layout and a starter project, and then says who gets
@@ -11,7 +12,7 @@
 //! Each step is read from what exists, as the person sees it, so doing a
 //! step anywhere in the app ticks it here. Only what can't be read is
 //! stored: the project the path sets up, the steps a person confirmed
-//! (naming the workspace) or skipped (adding an agent), and whether they
+//! (who gets what) or skipped (adding an agent), and whether they
 //! put the path away.
 
 use axum::{Json, Router, extract::State, http::HeaderMap, routing::get};
@@ -33,25 +34,32 @@ pub fn router() -> Router<AppState> {
     )
 }
 
-/// The steps, in order.
-pub const STEPS: [&str; 11] = [
+/// The steps, in order: a place to work, an agent in it, something for it
+/// to do, then who else comes in. The steps after that set a project up to
+/// run agents on this server itself, and show only where it can.
+pub const STEPS: [&str; 10] = [
     "template",
-    "workspace",
-    "roles",
     "project",
+    "agent",
+    "tasks",
+    "roles",
     "github",
     "repository",
     "account",
     "environment",
-    "tasks",
-    "agent",
     "launch",
 ];
 
 /// Steps a person may skip.
-const OPTIONAL: [&str; 1] = ["agent"];
+const OPTIONAL: [&str; 2] = ["agent", "roles"];
 /// Steps only a person's word can tick.
-const CONFIRMED: [&str; 2] = ["workspace", "roles"];
+const CONFIRMED: [&str; 1] = ["roles"];
+/// Steps that set a project up for runs on this server. A run works in a
+/// repository, and repositories come from the code host the operator
+/// connected. So these show where one is connected, or where the project
+/// has a repository already; anywhere else they can't be done, and agents
+/// connect from wherever they run instead.
+const RUNS_HERE: [&str; 5] = ["github", "repository", "account", "environment", "launch"];
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +85,10 @@ pub struct Onboarding {
     pub dismissed: bool,
     /// Whether the person can rename the workspace (owners and admins).
     pub can_manage_workspace: bool,
+    /// Whether this server can run agents itself (the operator connected a
+    /// code host). Where it can't, the steps for that are left out, and
+    /// agents connect from wherever they run.
+    pub runs_on_this_server: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -201,7 +213,21 @@ async fn project_steps(
         project_id,
         actor_id,
     )
-    .await?;
+    .await?
+        // Or an app the person connected to work as them, in this workspace.
+        || exists(
+            pool,
+            r#"
+            SELECT 1 FROM mcp_oauth_grants connected
+            JOIN projects held ON held.id = connected.project_id
+            JOIN projects here ON here.id = $1
+            WHERE connected.actor_id = $2 AND connected.revoked_at IS NULL
+              AND held.organization_id = here.organization_id
+            "#,
+            project_id,
+            actor_id,
+        )
+        .await?;
     let launched = exists(
         pool,
         "SELECT 1 FROM launches WHERE project_id = $1 AND requested_by_actor_id = $2",
@@ -264,20 +290,32 @@ pub async fn onboarding_for(
         // Members don't pick the workspace's template, rename it or decide
         // its roles, so those steps aren't theirs to do.
         ("template", !can_manage_workspace || used_template),
-        (
-            "workspace",
-            !can_manage_workspace || confirmed.iter().any(|step| step == "workspace"),
-        ),
-        (
-            "roles",
-            !can_manage_workspace || confirmed.iter().any(|step| step == "roles"),
-        ),
         ("project", project.is_some()),
     ];
+    let roles = (
+        "roles",
+        !can_manage_workspace || confirmed.iter().any(|step| step == "roles"),
+    );
     match &project {
-        Some((project_id, _)) => done.extend(project_steps(state, *project_id, actor_id).await?),
-        None => done.extend(STEPS[4..].iter().map(|step| (*step, false))),
+        Some((project_id, _)) => {
+            let read = project_steps(state, *project_id, actor_id).await?;
+            let step = |id: &'static str| {
+                read.iter()
+                    .find(|(step, _)| *step == id)
+                    .map_or((id, false), |found| *found)
+            };
+            done.extend([step("agent"), step("tasks"), roles]);
+            done.extend(RUNS_HERE.iter().map(|id| step(id)));
+        }
+        None => {
+            done.extend([("agent", false), ("tasks", false), roles]);
+            done.extend(RUNS_HERE.iter().map(|id| (*id, false)));
+        }
     }
+    debug_assert!(done.iter().map(|(id, _)| *id).eq(STEPS.iter().copied()));
+    let code_host = state.config.github.is_some();
+    let runs_on_this_server =
+        code_host || done.iter().any(|(id, done)| *id == "repository" && *done);
     // AWD-75: steps of modules that are off don't show.
     let modules = {
         let mut connection = crate::db::scoped_tx(&state.pool).await?;
@@ -286,6 +324,9 @@ pub async fn onboarding_for(
     let steps = done
         .into_iter()
         .filter(|(id, _)| modules.allows_setup_step(id))
+        .filter(|(id, _)| runs_on_this_server || !RUNS_HERE.contains(id))
+        // Installing the code host's app is only a step where there is one.
+        .filter(|(id, _)| code_host || *id != "github")
         .map(|(id, done)| Step {
             id,
             done,
@@ -307,6 +348,7 @@ pub async fn onboarding_for(
         steps,
         dismissed: progress.is_some_and(|progress| progress.dismissed),
         can_manage_workspace,
+        runs_on_this_server,
     })
 }
 

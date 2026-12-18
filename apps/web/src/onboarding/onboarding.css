@@ -160,3 +160,16 @@
     white-space: nowrap;
   }
 }
+
+/* The two ways to connect an agent, one under the other. */
+.aw-onboarding__way {
+  display: grid;
+  gap: var(--space-3);
+  padding-block-end: var(--space-5);
+  border-block-end: 1px solid var(--content-border);
+}
+
+.aw-onboarding__waytitle {
+  margin: 0;
+  font: var(--t-heading);
+}

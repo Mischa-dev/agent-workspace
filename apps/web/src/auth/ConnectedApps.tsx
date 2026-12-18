@@ -39,7 +39,8 @@ type ConnectedAppsResponse = { mcpUrl: string; guideUrl: string; apps: Connected
 
 const key = ['connected-apps'] as const
 
-function CopyLine({ label, value }: { label: string; value: string }) {
+/** A value to copy, with its label and a button that copies it. */
+export function CopyLine({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState<'yes' | 'failed' | null>(null)
   const copy = () => {
     if (!navigator.clipboard) {

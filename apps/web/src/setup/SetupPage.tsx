@@ -8,6 +8,7 @@ import { installAuthenticatedSession, isAuthenticatedSession } from '../auth/ses
 import { formatBytes } from '../files/model'
 import { Banner, Button, SelectField, TextField } from '../ui'
 import { setUp, setupKeys, setupStatus, uploadArchive, type SetupShape } from './api'
+import { takeCodeFromLink } from './link'
 import '../auth/auth.css'
 
 // First run in the browser (H1.14): the setup code from the server's data
@@ -42,7 +43,8 @@ export function SetupPage() {
 function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
   const queryClient = useQueryClient()
   const errorRef = useRef<HTMLDivElement>(null)
-  const [code, setCode] = useState('')
+  const [linkCode] = useState(takeCodeFromLink)
+  const [code, setCode] = useState(linkCode)
   const [displayName, setDisplayName] = useState('')
   const [loginName, setLoginName] = useState('')
   const [password, setPassword] = useState('')
@@ -84,7 +86,11 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
 
   return (
     <AuthLayout
-      intro="Nobody has an account on this server yet. The setup code is in the server’s data folder, in the file named setup-code."
+      intro={
+        linkCode
+          ? 'Nobody has an account on this server yet. Your link filled in the setup code, so make the first account.'
+          : 'Nobody has an account on this server yet. On the server, run “agent-workspace-server setup-link” for a link that fills in the code, or copy it from the file named setup-code in the server’s data folder.'
+      }
       title="Set up this server"
       titleId="setup-heading"
     >
@@ -96,7 +102,7 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
       <form className="aw-auth__form" onSubmit={submit}>
         <TextField
           autoComplete="off"
-          autoFocus
+          autoFocus={!linkCode}
           disabled={busy}
           id="setup-code"
           label="Setup code"
@@ -109,6 +115,7 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
         />
         <TextField
           autoComplete="name"
+          autoFocus={Boolean(linkCode)}
           disabled={busy}
           id="setup-display-name"
           label="Your name"

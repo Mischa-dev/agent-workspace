@@ -140,7 +140,7 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
 
     // Setup starts with picking a template, then who gets what.
     let before = onboarding(&setup).await;
-    assert_eq!(&step_ids(&before)[..3], ["template", "workspace", "roles"]);
+    assert_eq!(&step_ids(&before)[..3], ["template", "project", "agent"]);
     assert_eq!(before["nextStep"], "template");
 
     let (status, applied) = apply(&setup, "software_team").await;
@@ -259,7 +259,7 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
     assert_eq!(status, StatusCode::OK, "{chat}");
     assert!(chat["changes"].to_string().contains("Turned off"), "{chat}");
     let steps = step_ids(&onboarding(&setup).await);
-    assert_eq!(steps, ["template", "workspace", "roles", "agent"]);
+    assert_eq!(steps, ["template", "agent", "roles"]);
     assert_eq!(
         count(
             &setup,
@@ -270,7 +270,7 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
     );
     let (status, everything) = apply(&setup, "everything").await;
     assert_eq!(status, StatusCode::OK, "{everything}");
-    assert!(step_ids(&onboarding(&setup).await).contains(&"github".to_owned()));
+    assert!(step_ids(&onboarding(&setup).await).contains(&"tasks".to_owned()));
 
     // A template naming a project key someone else holds gets another key.
     let (status, personal) = apply(&setup, "personal").await;

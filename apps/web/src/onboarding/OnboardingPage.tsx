@@ -9,7 +9,7 @@ import { defaultWorkspace } from '../settings/workspaceChoice'
 import { useShellPage } from '../shell/shellStore'
 import { ButtonLink, EmptyState, ErrorState, Icon, PageHeader, SettingsSkeleton } from '../ui'
 import { getOnboarding, onboardingKeys, progressText, STEP_TITLES, type Onboarding, type OnboardingStepId } from './api'
-import { StepPanel } from './StepPanel'
+import { HandOver, StepPanel } from './StepPanel'
 import '../settings/settings.css'
 import './onboarding.css'
 
@@ -57,7 +57,11 @@ function Path({ onboarding }: { onboarding: Onboarding }) {
   // A step picked while still to do gives way to the next one once it's done.
   const [chosen, setChosen] = useState<{ id: OnboardingStepId; wasDone: boolean } | null>(null)
   const isDone = (id: OnboardingStepId) => onboarding.steps.find((step) => step.id === id)?.done ?? false
-  const active = chosen && (chosen.wasDone || !isDone(chosen.id)) ? chosen.id : (onboarding.nextStep ?? 'launch')
+  // Where this server starts no runs itself there is no launch step: the
+  // path ends by handing over to the agent the person connected.
+  const launches = onboarding.steps.some((step) => step.id === 'launch')
+  const picked = chosen && (chosen.wasDone || !isDone(chosen.id)) ? chosen.id : null
+  const active = picked ?? onboarding.nextStep ?? (launches ? 'launch' : null)
   const project = (projects.data?.projects ?? []).find((candidate) => candidate.id === onboarding.projectId) ?? null
 
   return (
@@ -84,7 +88,9 @@ function Path({ onboarding }: { onboarding: Onboarding }) {
         }
       >
         {onboarding.complete
-          ? 'Everything’s in place. Start agents from any task’s page.'
+          ? launches
+            ? 'Everything’s in place. Start agents from any task’s page.'
+            : 'Everything’s in place.'
           : `${progressText(onboarding)}.`}
       </PageHeader>
       <div className="aw-onboarding__layout">
@@ -115,13 +121,17 @@ function Path({ onboarding }: { onboarding: Onboarding }) {
           </ol>
         </nav>
         <section aria-labelledby="onboarding-step-title" className="aw-onboarding__panel">
-          <StepPanel
-            onGoTo={(id) => setChosen({ id, wasDone: isDone(id) })}
-            onboarding={onboarding}
-            project={project}
-            projects={projects.data?.projects ?? []}
-            step={active}
-          />
+          {active ? (
+            <StepPanel
+              onGoTo={(id) => setChosen({ id, wasDone: isDone(id) })}
+              onboarding={onboarding}
+              project={project}
+              projects={projects.data?.projects ?? []}
+              step={active}
+            />
+          ) : (
+            <HandOver project={project} />
+          )}
         </section>
       </div>
     </>

@@ -1,9 +1,11 @@
 """Relative links in the front-door documents resolve (P0.30, P0.31).
 
-Checks README.md, AGENTS.md, the PROJECT_SOURCE_OF_TRUTH.md stub and every
-Markdown file under docs/plans/master/. Links to the web, anchors and
-mail addresses are left alone; a link to a file or folder in the repository
-must exist. Run by checks.sh with the other CI script tests.
+Checks the documents someone new reads (README.md, AGENTS.md,
+CONTRIBUTING.md, SECURITY.md, the guides under docs/ outside its history,
+and the examples' READMEs) and every Markdown file under
+docs/plans/master/. Links to the web, anchors and mail addresses are left
+alone; a link to a file or folder in the repository must exist. Run by
+checks.sh with the other CI script tests.
 """
 
 import re
@@ -15,10 +17,14 @@ LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 
 
 def documents():
-    yield ROOT / "README.md"
-    yield ROOT / "AGENTS.md"
-    yield ROOT / "PROJECT_SOURCE_OF_TRUTH.md"
-    yield from sorted((ROOT / "docs" / "plans" / "master").rglob("*.md"))
+    for name in ("README.md", "AGENTS.md", "CONTRIBUTING.md", "SECURITY.md"):
+        yield ROOT / name
+    docs = ROOT / "docs"
+    yield from sorted(docs.glob("*.md"))
+    for folder in ("self-host", "operations", "hosts", "hosting", "frontend", "api", "contracts", "compatibility"):
+        yield from sorted((docs / folder).rglob("*.md"))
+    yield from sorted((docs / "plans" / "master").rglob("*.md"))
+    yield from sorted((ROOT / "examples").rglob("README.md"))
 
 
 def broken_links(path):

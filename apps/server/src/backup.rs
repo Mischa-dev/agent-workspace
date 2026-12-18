@@ -530,9 +530,16 @@ fn record_status(data_root: &Path, record: &BackupRecord) {
             std::fs::write(&temporary, bytes)?;
             std::fs::rename(&temporary, &path)
         });
-    if written.is_err() {
+    if let Err(error) = written {
         let _ = std::fs::remove_file(&temporary);
-        tracing::warn!("couldn't record the backup status");
+        // The set itself is fine; what is lost is the Server page and
+        // `doctor` knowing about it, which then report no backup.
+        tracing::warn!(
+            path = %path.display(),
+            %error,
+            "the backup is written, but its status couldn't be recorded, so the server won't \
+             know it ran: the data folder must be writable where backups run"
+        );
     }
 }
 

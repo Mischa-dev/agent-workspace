@@ -45,13 +45,14 @@ The `Image` workflow then:
 1. The first time only: the image's package starts private. Make it public
    under the repository owner's Packages > agent-workspace > Package
    settings, or nobody else can pull it.
-2. Pull the image on a clean machine and start it:
-   `AW_IMAGE=ghcr.io/<owner>/agent-workspace` and `AW_VERSION=v0.N.0` in
-   `deploy/container/.env`, then `./init.sh`
-   ([install](../self-host/install.md)).
+2. Install it on a clean machine the way a stranger will, naming the new
+   release (the feed still says the old one):
+   `curl -fsSL https://raw.githubusercontent.com/<owner>/agent-workspace/main/deploy/install.sh | AW_VERSION=v0.N.0 sh`
+   ([install](../self-host/install.md)). It should end with a setup link.
 3. Open the draft release, read the notes once more, and publish it.
 4. Set `latest` in `docs/release-feed.json` to the new number in a small
-   pull request, so running servers hear of it (see below).
+   pull request. From then on the installer installs it by default and
+   running servers hear of it (see below).
 
 ## The update check
 
