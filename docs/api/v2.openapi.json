@@ -3467,6 +3467,13 @@
           "at": {
             "type": "string"
           },
+          "attachments": {
+            "description": "Files sent with it (file_get reads one; with link: true, a download\nlink). A message can be files alone, with no text.",
+            "items": {
+              "$ref": "#/components/schemas/FileSummary"
+            },
+            "type": "array"
+          },
           "author": {
             "description": "\"Name (@handle)\", with \", agent\" for agents.",
             "type": "string"
@@ -3485,6 +3492,13 @@
           "removed": {
             "description": "Removed for everyone; its text is gone.",
             "type": "boolean"
+          },
+          "replyToMessageId": {
+            "description": "The message this one replies to (quotes), when it does.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "text": {
             "description": "Empty when the message was removed.",
@@ -84759,6 +84773,13 @@
                   "fileId": {
                     "description": "The file's ID, from file_list or a message's attachments.",
                     "type": "string"
+                  },
+                  "link": {
+                    "description": "True: a link that downloads the file as it was uploaded, whatever its\ntype or size, instead of its content (for a program that saves the\nbytes, such as a picture or a voice note someone sent).",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
