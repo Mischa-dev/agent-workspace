@@ -2212,7 +2212,7 @@ export type ReplyClaimOutput = { instructions: string; memory?: MemoryPointer | 
 
 export type ReplyPassInput = { generation?: number | null; reason?: string | null; requestId: string }
 
-export type ReplyPassOutput = { messageId?: string | null; requestId: string; status: string }
+export type ReplyPassOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
 
 export type ReplyProgressReportInput = { generation?: number | null; requestId: string; status: string }
 
@@ -2220,15 +2220,15 @@ export type ReplyProgressReportOutput = { leaseExpiresAt: string; requestId: str
 
 export type ReplyReleaseInput = { generation?: number | null; reason: string; requestId: string }
 
-export type ReplyReleaseOutput = { messageId?: string | null; requestId: string; status: string }
+export type ReplyReleaseOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
 
 export type ReplyRetryInput = { requestId: string }
 
 export type ReplyRetryOutput = { requestId: string; status: string }
 
-export type ReplySendInput = { attachmentIds?: string[] | null; final?: boolean | null; generation?: number | null; requestId: string; text: string }
+export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; final?: boolean | null; generation?: number | null; requestId: string; text: string }
 
-export type ReplySendOutput = { messageId?: string | null; requestId: string; status: string }
+export type ReplySendOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
 
 export type ReplyStopInput = { requestId: string }
 
