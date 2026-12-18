@@ -50,7 +50,23 @@ Optional settings:
   running.
 - **Threads.** A tag in a channel and the follow-ups in its thread are one
   Hermes chat (the thread), so they share a session.
-- **Typing** shows as the agent's status line on the request.
+- **Typing** shows as the agent's status line on the request, saying what
+  Hermes says it's doing ("Searching the web") when it says.
+- **Files.** Files Hermes sends (documents, images, video, voice, `MEDIA:`
+  paths) are uploaded and attached to the answer, the caption as its text.
+  Files over 4 MiB go up through an upload link.
+- **What people send.** Files a person attaches (pictures, voice notes,
+  documents, video) are fetched into Hermes's media cache, so Hermes sees the
+  picture, transcribes the voice note or reads the document; a message can be
+  files alone. When the message replies to (quotes) another, Hermes gets the
+  quoted text too. Needs a server whose claims list `attachments` and
+  `replyToMessageId`, and whose `file_get` takes `link`; older ones give text
+  only.
+- **Long answers** are split at 20,000 characters, Workspace's limit.
+- **Edits and deletes.** Hermes can change or take back what it sent: still
+  buffered (the turn's latest message), it's replaced or dropped in place;
+  sent, the message is edited (at most every 1.5 seconds, latest text
+  winning, since each edit shows as a revision) or removed.
 - **Stop.** When a person presses Stop, the plugin stops Hermes's work on that
   conversation and drops anything it sends afterwards.
 - **Restarts.** Requests waiting when the gateway starts are picked up first.
@@ -63,6 +79,8 @@ Built and tested against Hermes Agent **v2026.8.3** (package `0.20.0`, commit
 `3c27eb6234bf91b8ceee9e9071591b31e9b148cb`), the version pinned in
 `docs/compatibility/hermes-agent.md`. It uses `BasePlatformAdapter`
 (`connect`, `disconnect`, `send`, `send_typing`, `get_chat_info`,
+`send_document`, `send_image_file`, `send_video`, `send_voice`,
+`edit_message`, `delete_message`, `supports_status_text`,
 `on_processing_complete`, `build_source`, `handle_message`,
 `cancel_session_processing`), `MessageEvent`, `SendResult`,
 `gateway.session.build_session_key` and `ctx.register_platform`. Newer Hermes
