@@ -146639,6 +146639,16 @@
                         },
                         "value": {
                           "properties": {
+                            "alsoAnswered": {
+                              "description": "The other requests a final reply's alsoAnswers closed.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
                             "messageId": {
                               "type": [
                                 "string",
@@ -146791,6 +146801,16 @@
                         },
                         "value": {
                           "properties": {
+                            "alsoAnswered": {
+                              "description": "The other requests a final reply's alsoAnswers closed.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
                             "messageId": {
                               "type": [
                                 "string",
@@ -147378,6 +147398,16 @@
                         },
                         "value": {
                           "properties": {
+                            "alsoAnswered": {
+                              "description": "The other requests a final reply's alsoAnswers closed.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
                             "messageId": {
                               "type": [
                                 "string",
@@ -147530,6 +147560,16 @@
                         },
                         "value": {
                           "properties": {
+                            "alsoAnswered": {
+                              "description": "The other requests a final reply's alsoAnswers closed.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
                             "messageId": {
                               "type": [
                                 "string",
@@ -148040,6 +148080,16 @@
               "schema": {
                 "additionalProperties": false,
                 "properties": {
+                  "alsoAnswers": {
+                    "description": "With a final reply: other requests of yours in the same conversation\nthat this reply answers too (up to 20), such as follow-ups a person\nsent while you worked and you took into this answer. Each one you\nstill hold, or haven't claimed yet, closes as answered by this reply.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "attachmentIds": {
                     "description": "Files to attach (up to 10), uploaded first with file_upload to the\nrequest's conversation (or its thread), such as a run's output.",
                     "items": {
@@ -148115,6 +148165,16 @@
                         },
                         "value": {
                           "properties": {
+                            "alsoAnswered": {
+                              "description": "The other requests a final reply's alsoAnswers closed.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
                             "messageId": {
                               "type": [
                                 "string",
@@ -148267,6 +148327,16 @@
                         },
                         "value": {
                           "properties": {
+                            "alsoAnswered": {
+                              "description": "The other requests a final reply's alsoAnswers closed.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
                             "messageId": {
                               "type": [
                                 "string",
