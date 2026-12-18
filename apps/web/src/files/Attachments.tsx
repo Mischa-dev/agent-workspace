@@ -17,11 +17,13 @@ import {
 } from './api'
 import './files.css'
 import { FileName } from './FileName'
-import { Download, FileGlyph, FileText, ImageGlyph } from './icons'
+import { Download, FileGlyph, FileMusic, FilePlay, FileText, ImageGlyph } from './icons'
 import '../styles/pages.css'
 
 function fileIcon(file: FileAttachment): IconGlyph {
   if (file.contentType.startsWith('image/')) return ImageGlyph
+  if (file.media === 'video') return FilePlay
+  if (file.media === 'audio') return FileMusic
   if (file.contentType.startsWith('text/') || /json|yaml|toml|markdown|csv/.test(file.contentType)) return FileText
   return FileGlyph
 }
@@ -36,7 +38,7 @@ function thumbnailSize(file: FileAttachment, single: boolean) {
   return { width: Math.max(48, Math.round(width * scale)), height: Math.max(48, Math.round(height * scale)) }
 }
 
-/** A message's or comment's files: pictures as thumbnails that open full size, anything else as a card to download. */
+/** A message's or comment's files: pictures as thumbnails that open full size, video and audio as players, anything else as a card to download. */
 export function Attachments({ files, onRemove }: { files: FileAttachment[]; onRemove?: (file: FileAttachment) => void }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const opener = useRef<HTMLButtonElement>(null)
@@ -72,8 +74,22 @@ export function Attachments({ files, onRemove }: { files: FileAttachment[]; onRe
           })}
         </div>
       ) : null}
-      {others.map((file) => (
-        <div className="aw-file" key={file.id}>
+      {others.map((file) =>
+        file.media ? (
+          <MediaFile file={file} key={file.id} onRemove={onRemove} />
+        ) : (
+          <FileCard file={file} key={file.id} onRemove={onRemove} />
+        ),
+      )}
+      {open ? <ImageViewer file={open} images={images} onClose={() => setOpenId(null)} onShow={setOpenId} opener={opener} /> : null}
+    </div>
+  )
+}
+
+/** A file to download: its name, size, and the start of it for text. */
+function FileCard({ file, note, onRemove }: { file: FileAttachment; note?: string; onRemove?: (file: FileAttachment) => void }) {
+  return (
+        <div className="aw-file">
           <a
             aria-label={`Download ${file.name}`}
             className="aw-file__main"
@@ -86,15 +102,65 @@ export function Attachments({ files, onRemove }: { files: FileAttachment[]; onRe
             </span>
             <span className="aw-file__text">
               <FileName name={file.name} />
-              <span className="aw-file__meta">{formatBytes(file.size)}</span>
+              <span className="aw-file__meta">{note ? `${formatBytes(file.size)} · ${note}` : formatBytes(file.size)}</span>
             </span>
             <Icon name={Download} />
           </a>
           {onRemove ? <IconButton icon="trash" label={`Remove ${file.name}`} onClick={() => onRemove(file)} size="sm" /> : null}
           {file.preview ? <pre className="aw-file__preview">{file.preview}</pre> : null}
         </div>
-      ))}
-      {open ? <ImageViewer file={open} images={images} onClose={() => setOpenId(null)} onShow={setOpenId} opener={opener} /> : null}
+  )
+}
+
+/**
+ * A video or a recording, played in place with the browser's own controls,
+ * and its name and size under it to download it. One the browser can't
+ * play (a codec it lacks, or a file that won't load) turns back into the
+ * download card, saying why.
+ */
+function MediaFile({ file, onRemove }: { file: FileAttachment; onRemove?: (file: FileAttachment) => void }) {
+  const [failed, setFailed] = useState(false)
+  const [shape, setShape] = useState<string | null>(null)
+  if (failed) {
+    return <FileCard file={file} note={file.media === 'video' ? 'Can’t play here, download to watch' : 'Can’t play here, download to listen'} onRemove={onRemove} />
+  }
+  const fail = () => setFailed(true)
+  return (
+    <div className={file.media === 'video' ? 'aw-file aw-file--media is-video' : 'aw-file aw-file--media is-audio'} data-part="file-player">
+      {file.media === 'video' ? (
+        <video
+          aria-label={file.name}
+          className="aw-file__player"
+          controls
+          onError={fail}
+          onLoadedMetadata={(event) => {
+            const { videoWidth, videoHeight } = event.currentTarget
+            if (videoWidth > 0 && videoHeight > 0) setShape(`${videoWidth} / ${videoHeight}`)
+          }}
+          playsInline
+          preload="metadata"
+          src={fileContentUrl(file.id)}
+          style={shape ? { aspectRatio: shape } : undefined}
+        />
+      ) : (
+        <audio aria-label={file.name} className="aw-file__player" controls onError={fail} preload="metadata" src={fileContentUrl(file.id)} />
+      )}
+      <div className="aw-file__row">
+        <a
+          aria-label={`Download ${file.name}`}
+          className="aw-file__main"
+          download={file.name}
+          href={fileContentUrl(file.id, true)}
+          title={`Download ${file.name}`}
+        >
+          <span className="aw-file__text">
+            <FileName name={file.name} />
+            <span className="aw-file__meta">{formatBytes(file.size)}</span>
+          </span>
+          <Icon name={Download} />
+        </a>
+        {onRemove ? <IconButton icon="trash" label={`Remove ${file.name}`} onClick={() => onRemove(file)} size="sm" /> : null}
+      </div>
     </div>
   )
 }
