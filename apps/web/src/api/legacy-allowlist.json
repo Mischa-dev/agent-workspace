@@ -6,7 +6,7 @@
   "auth/PasswordResetPages.tsx": 5,
   "auth/session.ts": 2,
   "auth/SignInPage.tsx": 1,
-  "auth/workos.ts": 2,
+  "auth/workos.ts": 1,
   "automations/api.ts": 2,
   "collections/api.ts": 6,
   "conversations/api.ts": 4,

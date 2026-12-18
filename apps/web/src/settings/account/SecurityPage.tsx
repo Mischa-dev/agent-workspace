@@ -25,7 +25,7 @@ import {
   showToast,
 } from '../../ui'
 import { actionPhrase, actionSentence } from '../auditActions'
-import { oidcOnly } from '../../app/clientConfig'
+import { offersSignIn } from '../../app/clientConfig'
 import type { SettingsPageProps } from '../types'
 import { OfflineSection } from './OfflineSection'
 import {
@@ -66,7 +66,7 @@ export default function SecurityPage({ session }: SettingsPageProps) {
   return (
     <>
       <PageHeader icon="shield-check" title="Security">
-        {oidcOnly() ? 'Where you’re signed in and reading offline.' : 'Your password, where you’re signed in, two-factor authentication, and reading offline.'}
+        {!offersSignIn('password') ? 'Where you’re signed in and reading offline.' : 'Your password, where you’re signed in, two-factor authentication, and reading offline.'}
       </PageHeader>
       {security.isPending ? (
         <SettingsSkeleton label="Loading security settings" sections={3} />
@@ -74,8 +74,8 @@ export default function SecurityPage({ session }: SettingsPageProps) {
         <ErrorState error={security.error} onRetry={() => void security.refetch()} title="Security settings didn’t load" />
       ) : (
         <>
-          {!oidcOnly() && <PasswordSection hasPassword={security.data.hasPassword} />}
-          {!oidcOnly() && <TwoFactorSection loginName={session.user.loginName} security={security.data} />}
+          {offersSignIn('password') && <PasswordSection hasPassword={security.data.hasPassword} />}
+          {offersSignIn('password') && <TwoFactorSection loginName={session.user.loginName} security={security.data} />}
           <SessionsSection />
           <OfflineSection />
           <ActivitySection events={security.data.recentEvents} />

@@ -468,7 +468,7 @@ async fn two_actors_converge_privately_across_http_realtime_and_revocation() {
         .send()
         .await
         .expect("logout Actor A");
-    assert_eq!(logout.status(), StatusCode::NO_CONTENT);
+    assert_eq!(logout.status(), StatusCode::OK);
     assert_socket_closed(&mut reconnected_actor_a, "revoked browser session").await;
 
     let _ = resumed_actor_b.close(None).await;

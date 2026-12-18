@@ -244,6 +244,8 @@ const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
     ("POST /api/v1/account/password", OWN_ACCOUNT),
     ("PATCH /api/v1/account/profile", OWN_ACCOUNT),
     ("POST /api/v1/account/sessions/revoke-others", OWN_ACCOUNT),
+    ("POST /api/v1/account/sign-in/link", SIGN_IN),
+    ("POST /api/v1/account/sign-in/unlink", OWN_ACCOUNT),
     ("POST /api/v1/account/two-factor/confirm", OWN_ACCOUNT),
     ("POST /api/v1/account/two-factor/disable", OWN_ACCOUNT),
     (
@@ -329,7 +331,27 @@ const WRITE_EXCLUSIONS: &[(&str, &str)] = &[
     ),
     ("POST /api/v1/auth/login/two-factor", SIGN_IN),
     ("POST /api/v1/auth/logout", SIGN_IN),
-    ("POST /api/v1/auth/oidc/link", SIGN_IN),
+    (
+        "POST /auth/oidc/backchannel-logout",
+        "a sign-in provider's own logout token, checked against that configured provider's \
+         keys; no session, and it ends only sessions that provider started; covered in \
+         sign_in_providers",
+    ),
+    (
+        "POST /api/v1/organizations/{organization_id}/server/sign-in/offers",
+        "the server's operators acting on server-wide accounts: the workspace in the address \
+         only asks that the caller owns it and runs the server; covered in sign_in_providers",
+    ),
+    (
+        "POST /api/v1/organizations/{organization_id}/server/sign-in/offers/withdraw",
+        "the server's operators acting on server-wide accounts: the workspace in the address \
+         only asks that the caller owns it and runs the server; covered in sign_in_providers",
+    ),
+    (
+        "POST /api/v1/organizations/{organization_id}/server/sign-in/unlink",
+        "the server's operators acting on server-wide accounts: the workspace in the address \
+         only asks that the caller owns it and runs the server; covered in sign_in_providers",
+    ),
     ("POST /api/v1/auth/password-reset", SIGN_IN),
     ("POST /api/v1/auth/password-reset/complete", SIGN_IN),
     ("POST /api/v1/auth/password-reset/inspect", SIGN_IN),

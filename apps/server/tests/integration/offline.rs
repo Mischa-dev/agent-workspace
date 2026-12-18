@@ -44,7 +44,7 @@ async fn a_server_with_no_outside_service_does_everything_a_person_starts_with()
     let config = &state.config;
     assert!(
         config.workos.is_none()
-            && config.oidc.is_none()
+            && config.sign_in.providers.is_empty()
             && config.github.is_none()
             && config.public_origin.is_none(),
         "the bare configuration"

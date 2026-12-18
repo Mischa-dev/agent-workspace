@@ -87,7 +87,7 @@ const HTTP_ROUTES: &[&str] = &[
     "/api/v1/accounts/{id}/avatar",
     "/api/v1/auth/password-reset",
     "/api/v1/auth/session",
-    "/api/v1/auth/workos",
+    "/api/v1/account/sign-in",
     "/api/v1/conversations/{id}/messages/{message_id}",
     "/api/v1/conversations/{id}/messages/{message_id}/revisions",
     "/api/v1/conversations/{id}/notification-level",
@@ -132,6 +132,7 @@ const HTTP_ROUTES: &[&str] = &[
     "/api/v1/organizations/{organization_id}/secrets",
     "/api/v1/organizations/{organization_id}/transfers/{transfer_id}/archive",
     "/api/v1/organizations/{organization_id}/server",
+    "/api/v1/organizations/{organization_id}/server/sign-in",
     "/api/v1/pages/{id}",
     "/api/v1/pages/{id}/discussion",
     "/api/v1/pages/{id}/document",
@@ -638,8 +639,8 @@ pub(super) fn http_cases(a: &World, b: &World) -> Vec<HttpCase> {
             vec![],
         ),
         case(
-            "/api/v1/auth/workos",
-            vec!["/api/v1/auth/workos".to_owned()],
+            "/api/v1/account/sign-in",
+            vec!["/api/v1/account/sign-in".to_owned()],
             vec![],
             vec![],
         ),
@@ -1007,6 +1008,18 @@ pub(super) fn http_cases(a: &World, b: &World) -> Vec<HttpCase> {
             "/api/v1/organizations/{organization_id}/server",
             vec![format!("/api/v1/organizations/{}/server", a.organization)],
             vec![format!("/api/v1/organizations/{}/server", b.organization)],
+            vec![],
+        ),
+        case(
+            "/api/v1/organizations/{organization_id}/server/sign-in",
+            vec![format!(
+                "/api/v1/organizations/{}/server/sign-in",
+                a.organization
+            )],
+            vec![format!(
+                "/api/v1/organizations/{}/server/sign-in",
+                b.organization
+            )],
             vec![],
         ),
         case(
