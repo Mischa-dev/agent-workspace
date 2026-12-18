@@ -190,6 +190,17 @@ export async function getSession() {
   return session
 }
 
+/**
+ * Where the app goes after signing out: the sign-in page, told not to start
+ * the automatic provider again by itself.
+ */
+export const SIGNED_OUT = '/sign-in?signedOut=1'
+
+/**
+ * Signs out. When the session began with a provider that signs out there
+ * too, the browser goes on to it, and it brings the browser back to
+ * {@link SIGNED_OUT}.
+ */
 export async function logout() {
   // Drafts and unsent messages stay on this device only while signed in;
   // forget them first, so a failed or slow sign-out can't leave them behind.
@@ -199,7 +210,9 @@ export async function logout() {
   await import('../data/outbound').then((outbound) => outbound.clearOutbound()).catch(() => undefined)
   // And what was kept for reading offline (W1.31).
   forgetOffline()
-  await requestJson<void>('/api/v1/auth/logout', { method: 'POST' })
+  const answer = await requestJson<{ redirect?: string | null } | undefined>('/api/v1/auth/logout', { method: 'POST' })
+  const redirect = answer?.redirect
+  if (typeof redirect === 'string' && /^https?:\/\//.test(redirect)) window.location.assign(redirect)
 }
 
 export function useSession() {

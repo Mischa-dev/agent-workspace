@@ -1521,3 +1521,11 @@
   content: '·';
   margin-inline-end: var(--space-2);
 }
+
+/* A sign-in provider's own image, leading its row in Account › Profile. */
+.aw-signin__icon {
+  display: block;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}

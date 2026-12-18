@@ -146,6 +146,9 @@ pub const SYSTEM_REASONS: &[(&str, &[&str])] = &[
     // An OpenID Connect sign-in (H1.18): accounts are server-wide, and the
     // workspace a verified domain joins is known only once it is read.
     ("auth.oidc", &["auth/oidc.rs"]),
+    // People's linked sign-in identities (AWD-336): accounts and their
+    // identities are server-wide, and an operator sees every person's.
+    ("auth.identity", &["auth/linked.rs"]),
     // Claiming due jobs of every workspace, and finishing them.
     ("jobs.claim", &["jobs.rs"]),
     // Jobs queued for no workspace (the server's own recurring work).

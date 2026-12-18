@@ -161,6 +161,7 @@
     "/api/v1/projects/{project_id}/external-agents*",
     "/auth/workos/callback",
     "/auth/oidc/*",
+    "/login",
     "/oauth/*",
     "/.well-known/*",
     "/api/public/v1/*",
@@ -253,7 +254,8 @@
       "workspace/audit-log",
       "workspace/export",
       "workspace/usage",
-      "workspace/server"
+      "workspace/server",
+      "workspace/sign-in"
     ],
     "palette": [
       "r:*",

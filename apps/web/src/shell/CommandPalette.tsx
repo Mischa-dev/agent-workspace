@@ -5,7 +5,7 @@ import paletteClaims from 'virtual:modules/slots/palette'
 import slashClaims from 'virtual:modules/slots/slash'
 
 import { assistantReachable, useAssistant } from '../agents/assistant'
-import { clearAuthenticatedQueryCache, logout, useAuthenticatedSession } from '../auth/session'
+import { clearAuthenticatedQueryCache, logout, SIGNED_OUT, useAuthenticatedSession } from '../auth/session'
 import { useProjectConversationSidebar } from '../conversations/hooks'
 import { MESSAGE_SHORTCUTS } from '../conversations/messageShortcuts'
 import { isWorkspacePath, legacyPathOf } from '../app/href'
@@ -379,7 +379,7 @@ export function CommandPalette() {
         void logout()
           .then(() => {
             clearAuthenticatedQueryCache(queryClient)
-            navigate('/sign-in', { replace: true })
+            navigate(SIGNED_OUT, { replace: true })
           })
           .catch((reason: unknown) =>
             showToast({ tone: 'danger', title: 'You’re still signed in', description: reason instanceof Error ? reason.message : 'Try again.' }),
