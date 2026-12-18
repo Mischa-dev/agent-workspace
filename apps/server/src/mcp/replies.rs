@@ -286,6 +286,14 @@ pub(crate) struct ContextMessage {
     #[sqlx(skip)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     forwarded: Option<super::talk::ForwardQuote>,
+    /// The message this one replies to (quotes), when it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to_message_id: Option<String>,
+    /// Files sent with it (file_get reads one; with link: true, a download
+    /// link). A message can be files alone, with no text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[sqlx(skip)]
+    attachments: Vec<super::file_tools::FileSummary>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -542,7 +550,8 @@ pub(crate) async fn reply_claim(
     let recent = sqlx::query_as::<_, ContextMessage>(
         r#"
         SELECT message_id, author, author_kind, author_handle, author_id,
-               'content' AS trust, text, created_at, removed, edited, forwarded_message_id
+               'content' AS trust, text, created_at, removed, edited, reply_to_message_id,
+               forwarded_message_id
         FROM (
             SELECT message.id::text AS message_id,
                    membership.display_name AS author,
@@ -556,6 +565,7 @@ pub(crate) async fn reply_claim(
                    message.edited_at IS NOT NULL AS edited,
                    CASE WHEN message.removed_at IS NULL THEN message.forwarded_message_id END
                        AS forwarded_message_id,
+                   message.reply_to_message_id::text AS reply_to_message_id,
                    -1::bigint AS sequence
             FROM conversations thread
             JOIN messages message ON message.id = thread.origin_message_id
@@ -577,6 +587,7 @@ pub(crate) async fn reply_claim(
                    message.edited_at IS NOT NULL AS edited,
                    CASE WHEN message.removed_at IS NULL THEN message.forwarded_message_id END
                        AS forwarded_message_id,
+                   message.reply_to_message_id::text AS reply_to_message_id,
                    entry.sequence
             FROM conversation_entries entry
             JOIN messages message ON message.id = entry.message_id
@@ -601,7 +612,7 @@ pub(crate) async fn reply_claim(
         return ReplyToolResult::from_failure(ReadFailure::Database("reply_claim_context"));
     };
     // Written the way every message is (AWD-228 3.4).
-    let recent_messages = recent_messages
+    let mut recent_messages = recent_messages
         .into_iter()
         .map(|mut message| {
             message.author = super::talk::person_label(
@@ -661,7 +672,20 @@ pub(crate) async fn reply_claim(
     {
         return ReplyToolResult::unavailable();
     }
-    let mut recent_messages = recent_messages;
+    // Files go with the messages they were sent with (a removed message's
+    // went with it), read as every message's files are, once the claim holds.
+    let shown: Vec<Uuid> = recent_messages
+        .iter()
+        .filter(|message| !message.removed)
+        .filter_map(|message| message.message_id.parse().ok())
+        .collect();
+    if let Ok(mut attachments) = super::file_tools::message_attachments(state, &shown).await {
+        for message in &mut recent_messages {
+            if let Ok(id) = message.message_id.parse::<Uuid>() {
+                message.attachments = attachments.remove(&id).unwrap_or_default();
+            }
+        }
+    }
     attach_forward_quotes(state, principal, context_id, &mut recent_messages).await;
     let instructions = match (
         request.follows_request_id.is_some(),
