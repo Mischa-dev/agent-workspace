@@ -14,8 +14,10 @@ const LIST = join(SRC, 'api/legacy-allowlist.json')
 // The request function itself and the generated client are the plumbing;
 // so are the live connection's own calls (a ticket every few minutes, what
 // it missed, typing, leaving: docs/contracts/live.md), which are the
-// connection and not operations.
-const PLUMBING = new Set(['api/client.ts', 'api/generated/client.ts', 'realtime/live/api.ts'])
+// connection and not operations; and so are an account's ways in
+// (auth/signInApi.ts: linking and unlinking sign-in providers), routes beside
+// the sign-in ceremony that agents have no part in (agent_parity.rs).
+const PLUMBING = new Set(['api/client.ts', 'api/generated/client.ts', 'realtime/live/api.ts', 'auth/signInApi.ts'])
 const CALL = /\brequestJson\s*(?:<|\()/g
 
 function files(folder: string): string[] {

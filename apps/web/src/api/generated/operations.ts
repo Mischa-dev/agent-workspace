@@ -162,7 +162,7 @@ export type Content = { body?: Record<string, unknown> | null; key: string; kind
 
 export type ContentKind = "switches" | "layout" | "role" | "space" | "channels" | "module" | "collection" | "form" | "automation" | "page" | "skill" | "agent" | "theme"
 
-export type ContextMessage = { at: string; author: string; authorId: string; edited?: boolean; id: string; removed?: boolean; text: string; trust: string }
+export type ContextMessage = { at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; id: string; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
 
 export type ConversationDetail = { id: string; kind: string; members?: string[] | null; name: string; outcome?: string | null; parent?: ParentRef | null; projectId: string; status?: string | null; url: string }
 
@@ -1606,7 +1606,7 @@ export type FileDeleteInput = { fileId: string }
 
 export type FileDeleteOutput = { fileId: string; removed: boolean }
 
-export type FileGetInput = { fileId: string }
+export type FileGetInput = { fileId: string; link?: boolean | null }
 
 export type FileGetOutput = { commentId?: string | null; contentType: string; dataBase64?: string | null; downloadExpiresAt?: string | null; downloadUrl?: string | null; fileId: string; height?: number | null; idempotentReplay?: boolean; name: string; note?: string | null; size: number; text?: string | null; width?: number | null }
 
@@ -2208,7 +2208,7 @@ export type ReplyClaimOutput = { instructions: string; memory?: MemoryPointer | 
 
 export type ReplyPassInput = { generation?: number | null; reason?: string | null; requestId: string }
 
-export type ReplyPassOutput = { messageId?: string | null; requestId: string; status: string }
+export type ReplyPassOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
 
 export type ReplyProgressReportInput = { generation?: number | null; requestId: string; status: string }
 
@@ -2216,15 +2216,15 @@ export type ReplyProgressReportOutput = { leaseExpiresAt: string; requestId: str
 
 export type ReplyReleaseInput = { generation?: number | null; reason: string; requestId: string }
 
-export type ReplyReleaseOutput = { messageId?: string | null; requestId: string; status: string }
+export type ReplyReleaseOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
 
 export type ReplyRetryInput = { requestId: string }
 
 export type ReplyRetryOutput = { requestId: string; status: string }
 
-export type ReplySendInput = { attachmentIds?: string[] | null; final?: boolean | null; generation?: number | null; requestId: string; text: string }
+export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; final?: boolean | null; generation?: number | null; requestId: string; text: string }
 
-export type ReplySendOutput = { messageId?: string | null; requestId: string; status: string }
+export type ReplySendOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
 
 export type ReplyStopInput = { requestId: string }
 

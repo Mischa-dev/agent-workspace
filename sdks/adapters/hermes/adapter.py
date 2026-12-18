@@ -27,11 +27,16 @@ Configuration (environment, or ``gateway.platforms.agent_workspace.extra``)::
 from __future__ import annotations
 
 import asyncio
+import base64
+import contextvars
 import datetime
+import hashlib
 import logging
+import mimetypes
 import os
 import threading
 import urllib.parse
+import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
@@ -47,10 +52,49 @@ from gateway.platforms.base import (
 logger = logging.getLogger(__name__)
 
 PLATFORM = "agent_workspace"
-# Workspace caps a message well above this; long answers stay one message.
-MAX_MESSAGE_LENGTH = 30_000
+# Workspace's cap on a message; Hermes splits a longer answer at this length.
+MAX_MESSAGE_LENGTH = 20_000
+# A status line (reply_progress_report) is up to this long.
+MAX_STATUS_LENGTH = 200
+# A sent message is edited at most this often: Hermes edits a progress
+# message many times a turn, and each edit is a revision people can see.
+EDIT_INTERVAL_SECONDS = 1.5
+# Files a person sends that Hermes gets, per message, and the largest fetched.
+MAX_INBOUND_FILES = 10
+MAX_INBOUND_BYTES = 64 * 1024 * 1024
+# Files up to this size go up in one call; larger ones through an upload link.
+INLINE_FILE_BYTES = 4 * 1024 * 1024
 # How many waiting requests one pick-up reads (the most inbox_list gives).
 INBOX_PAGE = 50
+# Hermes marks a mid-turn send (an approval prompt, a status line) with this
+# metadata key: it is never the turn's last message, so it goes out at once.
+INTERIM_SEND = "_interim_send"
+# The request whose handing over is running in this task. A command Hermes
+# answers inline sends from here; a turn's task inherits its own request.
+_HANDING_OVER: contextvars.ContextVar[Optional["Held"]] = contextvars.ContextVar(
+    "agent_workspace_handing_over", default=None
+)
+
+
+def _is_command(text: str) -> bool:
+    """A slash command (/approve, /stop, ...)."""
+    return text.lstrip().startswith("/")
+
+
+# /queue's subcommands that are answered on the spot; anything else after it
+# is a prompt Hermes runs as a turn of its own later.
+_QUEUE_SUBCOMMANDS = {"list", "edit", "rm", "move", "clear"}
+
+
+def _queues_a_turn(text: str) -> bool:
+    """``/queue <prompt>`` (or ``/q``): Hermes says it's queued now and answers
+    it later, in a turn of its own under the same request."""
+    words = text.strip().split()
+    return (
+        len(words) > 1
+        and words[0].lower().split("@")[0] in ("/queue", "/q")
+        and words[1].lower() not in _QUEUE_SUBCOMMANDS
+    )
 
 
 def _runner():
@@ -77,14 +121,43 @@ class Held:
     # request. Earlier ones go out as interim messages.
     pending: Optional[str] = None
     pending_id: Optional[str] = None
+    # Files that go with the buffered message.
+    pending_files: list = field(default_factory=list)
+    # The message each sent one became, by the id send() gave for it, so an
+    # edit or delete of it finds it.
+    sent_ids: Dict[str, str] = field(default_factory=dict)
     sent: int = 0
     stopped: bool = False
     finished: bool = False
+    # Handed to Hermes while it was answering another request here, and not
+    # (yet) a turn of its own: Hermes steered it into that turn, so that
+    # turn's answer answers it too.
+    joined: bool = False
+    # Hermes started a turn for it (on_processing_start).
+    started: bool = False
+    # A /queue prompt: its turn comes later; it never joins the one running.
+    queued: bool = False
+    # Being handed to Hermes beside a running turn, right now: what Hermes
+    # sends meanwhile (a command's reply) answers it.
+    in_hand_over: bool = False
+    # The turn Hermes was running for this session when it was handed over,
+    # which a steered follow-up joins and whose answer closes it.
+    joined_to: Optional[str] = None
+    # The turn this one's turn ran inside: Hermes runs a queued follow-up
+    # within the turn before it, and delivers its answer as that turn ends.
+    parent: Optional[str] = None
+    # How its turn ended, kept until the turn it ran inside ends too.
+    outcome: Optional[str] = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class AgentWorkspaceAdapter(BasePlatformAdapter):
     """Hermes's side of an Agent Workspace account."""
+
+    # The status line shows what Hermes says it's doing (set_status_text).
+    supports_status_text = True
+    # Messages render Markdown, code blocks included.
+    supports_code_blocks = True
 
     def __init__(self, config, **kwargs):
         super().__init__(config=config, platform=Platform(PLATFORM))
@@ -104,9 +177,12 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         self._answering: Dict[str, str] = {}
         # Requests being claimed now: the stream and the pick-up can name one twice.
         self._claiming: set = set()
-        # Requests claimed in a conversation that is still answering an
-        # earlier one: each is handed over, in order, once the one before ends.
-        self._waiting: Dict[str, list] = {}
+        # Whether the server takes reply_send's alsoAnswers (older ones don't).
+        self._also_answers = True
+        # Edits of sent messages: the latest text waiting, and when each was
+        # last edited.
+        self._edit_waiting: Dict[str, str] = {}
+        self._edited_at: Dict[str, float] = {}
         # Requests stopped while their claim was still on its way.
         self._cancelled_while_claiming: set = set()
         # The last pick-up came back full: more may wait behind it.
@@ -232,14 +308,16 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             await self._finish(held, release="This agent only answers the people it's set up for.")
             return
         self._held[request_id] = held
-        if conversation_id in self._answering:
-            self._waiting.setdefault(conversation_id, []).append((held, claim))
-            return
+        # Never held back: a message while Hermes is working is Hermes's to
+        # handle (steer it into the turn, run a command like /approve that the
+        # turn may be waiting on, or queue it), as on any other platform.
         await self._hand_over(held, claim)
 
     async def _hand_over(self, held: Held, claim: Dict[str, Any]) -> None:
-        """Gives Hermes a claimed request as a message; the conversation's
-        answers go to it until its turn ends."""
+        """Gives Hermes a claimed request as a message. When it starts a turn,
+        the session's answers go to it until the turn ends. One handed over
+        while Hermes runs a turn in the same session joins that turn, unless
+        Hermes answers it on the spot or gives it a turn of its own."""
         request = claim["request"]
         request_id = held.request_id
         conversation_id = held.conversation_id
@@ -248,30 +326,104 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             {},
         )
         author_id = asked.get("authorId") or ""
-        self._answering[conversation_id] = request_id
-        text = _runner().strip_leading_mentions(asked.get("text") or request.get("messageExcerpt") or "")
+        text = _runner().strip_leading_mentions(_asked_text(request, asked))
+        # The conversation the answer goes to is Hermes's chat: a tag in a
+        # channel and the follow-ups in its thread then share one session.
         source = self.build_source(
             chat_id=conversation_id,
             chat_name=request.get("conversationName") or None,
             chat_type="dm" if request.get("conversationKind") == "dm" else "group",
             user_id=author_id or None,
             user_name=asked.get("author") or request.get("messageAuthor") or None,
-            thread_id=request.get("threadId"),
-            parent_chat_id=request["conversationId"] if request.get("threadId") else None,
             message_id=request.get("messageId"),
             # Workspace already decided this person may reach the agent here.
             role_authorized=True,
         )
-        held.session_key = _session_key(self, source)
+        held.session_key = _session_key(self, source) or f"conversation:{conversation_id}"
+        # Hermes runs one turn at a time per session (in a group, per person).
+        running = self._answering.get(held.session_key)
+        beside_turn = running is not None
+        if beside_turn:
+            held.joined = True
+            held.joined_to = running
+            # A turn of its own later: /queue <prompt>, or any message when
+            # Hermes queues follow-ups instead of steering them in.
+            held.queued = _queues_a_turn(text) or (not _is_command(text) and _hermes_busy_mode() == "queue")
+        else:
+            self._answering[held.session_key] = request_id
+        media = await self._fetch_files(asked.get("attachments") or [])
         event = MessageEvent(
             text=text,
-            message_type=MessageType.TEXT,
+            message_type=_message_type(media),
             source=source,
             raw_message={"requestId": request_id, "claim": claim},
             message_id=request_id,
             timestamp=datetime.datetime.now(datetime.timezone.utc),
         )
-        await self.handle_message(event)
+        if media:
+            event.media_urls = [path for path, _, _ in media]
+            event.media_types = [mime for _, mime, _ in media]
+            event.media_filenames = [name for _, _, name in media]
+        quoted = _quoted(claim, asked)
+        if quoted is not None:
+            # What the person replied to, so "this" in their message means something.
+            event.reply_to_message_id = quoted.get("id")
+            event.reply_to_text = quoted.get("text") or None
+            event.reply_to_author_id = quoted.get("authorId") or None
+            event.reply_to_author_name = quoted.get("author") or None
+        held.in_hand_over = beside_turn
+        token = _HANDING_OVER.set(held)
+        try:
+            await self.handle_message(event)
+        finally:
+            _HANDING_OVER.reset(token)
+            held.in_hand_over = False
+        accepted = getattr(event, "_gateway_accepted", None)
+        if held.started or accepted is True or (not beside_turn and accepted is None):
+            return  # a turn of its own: on_processing_complete closes it
+        if not beside_turn:
+            # Hermes took no turn for it (a command answered on the spot) and
+            # will report none: close it, or the conversation stays busy.
+            await self._settle(held)
+        elif _is_command(text) and not held.queued and held.pending is not None:
+            # A command answered on the spot ("Approved"): that is its answer.
+            # Hermes reports no turn for it, so nothing else would close it.
+            await self._settle(held)
+        else:
+            # Steered into the running turn (whose answer closes it too, in
+            # on_processing_complete) or queued for a turn of its own (which
+            # does). What Hermes said about it ("Queued") goes out now.
+            async with held.lock:
+                if not (held.stopped or held.finished):
+                    await self._flush_retrying(held, final=False)
+
+    async def _fetch_files(self, attachments: list) -> list:
+        """The files a person sent, saved where Hermes keeps media: (path,
+        type, name) each, for vision, transcription and documents. One that can't be
+        fetched is left out (the text still says what was sent)."""
+        media = []
+        for attachment in attachments[:MAX_INBOUND_FILES]:
+            file_id = attachment.get("fileId")
+            if not file_id or int(attachment.get("size") or 0) > MAX_INBOUND_BYTES:
+                continue
+            try:
+                media.append(await asyncio.to_thread(self._fetch_file, attachment))
+            except Exception as error:  # noqa: BLE001
+                logger.warning("Agent Workspace: couldn't fetch %s: %r", attachment.get("name"), error)
+        return media
+
+    def _fetch_file(self, attachment: Dict[str, Any]) -> tuple:
+        linked = self._call("file_get", {"fileId": attachment["fileId"], "link": True}) or {}
+        url = linked.get("downloadUrl")
+        if not url:
+            raise RuntimeError("no download link")
+        with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310  (the server's own link)
+            data = response.read(MAX_INBOUND_BYTES + 1)
+        if len(data) > MAX_INBOUND_BYTES:
+            raise RuntimeError("larger than it said")
+        name = attachment.get("name") or "file"
+        mime = attachment.get("contentType") or mimetypes.guess_type(name)[0] or ""
+        return _cache_media(data, name, mime)
 
     async def _cancelled(self, request_id: str) -> None:
         """A person pressed Stop: the work ends and nothing more is sent."""
@@ -283,18 +435,31 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             return
         held.stopped = True
         held.pending = None
-        waiting = self._waiting.get(held.conversation_id) or []
-        if any(queued is held for queued, _ in waiting):
-            # Never handed over: let it go now.
-            waiting[:] = [entry for entry in waiting if entry[0] is not held]
-            await self._finish(held, release="Stopped before the agent started.")
-            self._held.pop(request_id, None)
+        if held.joined and not held.started:
+            # Waiting beside another turn: only this one is withdrawn, never
+            # the turn it waits behind. One steered in is simply not answered;
+            # a queued one stays known, so that if Hermes runs it after all
+            # its output is dropped.
+            if not held.queued:
+                self._forget(held)
             return
         if held.session_key:
             try:
                 await self.cancel_session_processing(held.session_key)
             except Exception as error:  # noqa: BLE001
                 logger.debug("Agent Workspace: cancel failed: %r", error)
+            # Hermes has dropped the session's queue now: what waited in it and
+            # never started is let go. (One that started before the queue was
+            # dropped runs and answers as usual.)
+            await self._release_all(
+                [
+                    other for other in self._held.values()
+                    if other.session_key == held.session_key
+                    and other.queued
+                    and not (other.started or other.stopped or other.finished)
+                ],
+                "Stopped before the agent answered.",
+            )
         # Kept until Hermes reports the turn over, so late output is dropped
         # rather than posted as a new message.
 
@@ -307,13 +472,29 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         reply_to: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> SendResult:
-        held = self._held.get(self._answering.get(chat_id, ""))
+        return await self._post(chat_id, content, metadata=metadata)
+
+    async def _post(
+        self,
+        chat_id: str,
+        content: str,
+        metadata: Optional[Dict[str, Any]] = None,
+        files: tuple = (),
+    ) -> SendResult:
+        """A message (with any uploaded files) into the request being answered,
+        or as an ordinary message when none is."""
+        held = self._answering_for(chat_id)
+        if held is not None and held.finished and not held.stopped:
+            # Its request is answered already (a queued follow-up that Hermes
+            # answers on its own after all): say it in the conversation.
+            held = None
         try:
             if held is None:
                 args: Dict[str, Any] = {"conversationId": chat_id, "text": content, "clientRequestId": _client_id()}
+                if files:
+                    args["attachmentIds"] = list(files)
                 value = await asyncio.to_thread(self._call, "message_send", args)
-                message_id = (value or {}).get("messageId") or ((value or {}).get("message") or {}).get("id")
-                return SendResult(success=True, message_id=message_id)
+                return SendResult(success=True, message_id=_message_id(value))
             async with held.lock:
                 if held.stopped or held.finished:
                     return SendResult(success=False, error="The request was stopped")
@@ -321,42 +502,286 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 await self._flush(held, final=False)
                 held.pending = content
                 held.pending_id = _client_id()
-                return SendResult(success=True, message_id=held.pending_id)
+                held.pending_files = list(files)
+                message_id = held.pending_id
+                if (metadata or {}).get(INTERIM_SEND):
+                    # Never the last one (an approval prompt, a status line): the
+                    # person may need to see it now, so it doesn't wait.
+                    await self._flush(held, final=False)
+                return SendResult(success=True, message_id=message_id)
         except Exception as error:  # noqa: BLE001
             return SendResult(success=False, error=str(error), retryable=_retryable(error))
 
+    # -- Files, edits ------------------------------------------------------
+
+    async def send_document(self, chat_id: str, file_path: str, caption: Optional[str] = None,
+                            file_name: Optional[str] = None, reply_to: Optional[str] = None,
+                            metadata: Optional[Dict[str, Any]] = None, **kwargs) -> SendResult:
+        return await self._send_file(chat_id, file_path, caption, file_name, metadata)
+
+    async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None,
+                              reply_to: Optional[str] = None, metadata: Optional[Dict[str, Any]] = None,
+                              **kwargs) -> SendResult:
+        return await self._send_file(chat_id, image_path, caption, None, metadata)
+
+    async def send_video(self, chat_id: str, video_path: str, caption: Optional[str] = None,
+                         reply_to: Optional[str] = None, metadata: Optional[Dict[str, Any]] = None,
+                         **kwargs) -> SendResult:
+        return await self._send_file(chat_id, video_path, caption, None, metadata)
+
+    async def send_voice(self, chat_id: str, audio_path: str, caption: Optional[str] = None,
+                         reply_to: Optional[str] = None, metadata: Optional[Dict[str, Any]] = None,
+                         **kwargs) -> SendResult:
+        return await self._send_file(chat_id, audio_path, caption, None, metadata)
+
+    async def _send_file(self, chat_id: str, path: str, caption: Optional[str],
+                         file_name: Optional[str], metadata: Optional[Dict[str, Any]]) -> SendResult:
+        """Uploads a local file Hermes made and sends it as a message: in the
+        answer when a request is being answered, the caption as its text."""
+        name = file_name or os.path.basename(path) or "file"
+        try:
+            file_id = await asyncio.to_thread(self._upload, chat_id, path, name)
+        except Exception as error:  # noqa: BLE001
+            logger.warning("Agent Workspace: couldn't upload %s: %r", name, error)
+            return SendResult(success=False, error=str(error), retryable=_retryable(error))
+        return await self._post(chat_id, (caption or "").strip() or name, metadata=metadata, files=(file_id,))
+
+    def _upload(self, conversation_id: str, path: str, name: str) -> str:
+        """The file uploaded to the conversation (unsent until a message names
+        it); its id. Small files in one call, larger ones through a link."""
+        with open(path, "rb") as handle:
+            data = handle.read()
+        content_type = mimetypes.guess_type(name)[0]
+        digest = hashlib.sha256(data).hexdigest()
+        if len(data) <= INLINE_FILE_BYTES:
+            args: Dict[str, Any] = {
+                "conversationId": conversation_id,
+                "name": name,
+                "dataBase64": base64.b64encode(data).decode("ascii"),
+                # The same bytes again are a retry, not a second file.
+                "clientRequestId": f"hermes-upload-{digest[:32]}",
+            }
+            if content_type:
+                args["contentType"] = content_type
+            value = self._call("file_upload", args) or {}
+        else:
+            start_args: Dict[str, Any] = {"conversationId": conversation_id, "name": name, "size": len(data), "sha256": digest}
+            if content_type:
+                start_args["contentType"] = content_type
+            started = self._call("file_upload_start", start_args) or {}
+            request = urllib.request.Request(
+                started["url"], data=data, method=started.get("method") or "PUT", headers=started.get("headers") or {}
+            )
+            with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310  (the server's own link)
+                response.read()
+            value = self._call("file_upload_finish", {"uploadId": started["uploadId"]}) or {}
+        file_id = value.get("fileId") or value.get("id") or (value.get("file") or {}).get("id")
+        if not file_id:
+            raise RuntimeError("the upload returned no file id")
+        return str(file_id)
+
+    async def edit_message(self, chat_id: str, message_id: str, content: str, *, finalize: bool = False) -> SendResult:
+        """Changes something Hermes sent: still buffered, it is simply replaced;
+        sent, the message is edited."""
+        held = self._answering_for(chat_id)
+        try:
+            if held is not None:
+                async with held.lock:
+                    if held.pending is not None and held.pending_id == message_id:
+                        held.pending = content
+                        return SendResult(success=True, message_id=message_id)
+                    message_id = held.sent_ids.get(message_id, message_id)
+            loop = asyncio.get_running_loop()
+            wait = self._edited_at.get(message_id, 0.0) + EDIT_INTERVAL_SECONDS - loop.time()
+            if finalize or wait <= 0:
+                self._edit_waiting.pop(message_id, None)
+                await self._update(message_id, content)
+            else:
+                # Edited a moment ago: the latest text goes out shortly.
+                if message_id not in self._edit_waiting:
+                    loop.call_later(wait, lambda: asyncio.ensure_future(self._edit_later(message_id)))
+                self._edit_waiting[message_id] = content
+            return SendResult(success=True, message_id=message_id)
+        except Exception as error:  # noqa: BLE001
+            return SendResult(success=False, error=str(error), retryable=_retryable(error))
+
+    async def _update(self, message_id: str, content: str) -> None:
+        now = asyncio.get_running_loop().time()
+        if len(self._edited_at) > 500:  # only recent edits matter
+            self._edited_at = {k: t for k, t in self._edited_at.items() if now - t < EDIT_INTERVAL_SECONDS}
+        self._edited_at[message_id] = now
+        await asyncio.to_thread(self._call, "message_update", {"messageId": message_id, "text": content})
+
+    async def _edit_later(self, message_id: str) -> None:
+        content = self._edit_waiting.pop(message_id, None)
+        if content is None:
+            return
+        try:
+            await self._update(message_id, content)
+        except Exception as error:  # noqa: BLE001
+            logger.debug("Agent Workspace: message_update failed: %r", error)
+
+    async def delete_message(self, chat_id: str, message_id: str) -> bool:
+        """Takes back something Hermes sent: still buffered, it is dropped;
+        sent, the message is removed."""
+        held = self._answering_for(chat_id)
+        if held is not None:
+            async with held.lock:
+                if held.pending is not None and held.pending_id == message_id:
+                    held.pending = held.pending_id = None
+                    held.pending_files = []
+                    return True
+                message_id = held.sent_ids.get(message_id, message_id)
+        self._edit_waiting.pop(message_id, None)
+        try:
+            await asyncio.to_thread(self._call, "message_delete", {"messageId": message_id})
+            return True
+        except Exception as error:  # noqa: BLE001
+            logger.debug("Agent Workspace: message_delete failed: %r", error)
+            return False
+
+    def _answering_for(self, chat_id: str) -> Optional[Held]:
+        """The request a send in this conversation answers. A message being
+        handed over beside a running turn, in this task: itself (a command
+        answered on the spot). Otherwise the turn Hermes started last in this
+        task's session: not the task's own request, since Hermes runs a queued
+        follow-up's turn in the task of the turn before it, and not another
+        session's, since two people's turns in a group run side by side. With
+        no task to go by (a cron delivery), the one turn running here, if one."""
+        held = _HANDING_OVER.get()
+        if held is not None and held.conversation_id == chat_id:
+            if held.in_hand_over and not (held.stopped or held.finished):
+                return held
+            return self._held.get(self._answering.get(held.session_key or "", ""))
+        running = [
+            self._held[request_id]
+            for request_id in self._answering.values()
+            if request_id in self._held and self._held[request_id].conversation_id == chat_id
+        ]
+        return running[0] if len(running) == 1 else None
+
+    async def reauthorize_native_roles(self, source) -> bool:
+        """Hermes (from v2026.9) asks the adapter again before it runs a message
+        marked ``role_authorized``; without an answer it refuses every one with
+        permission_denied. Workspace already decided this person may reach the
+        agent here, so only the allow-list can still say no."""
+        user_id = getattr(source, "user_id", None) or ""
+        return not self.allowed_users or user_id in self.allowed_users
+
+    def _status_for(self, chat_id: str) -> str:
+        """What Hermes says it's doing (set_status_text), else "Working"."""
+        status = ((getattr(self, "_status_text", None) or {}).get(str(chat_id)) or "").strip()
+        status = " ".join(status.split()) or "Working"
+        return status if len(status) <= MAX_STATUS_LENGTH else status[: MAX_STATUS_LENGTH - 1] + "…"
+
     async def send_typing(self, chat_id: str, metadata=None) -> None:
-        held = self._held.get(self._answering.get(chat_id, ""))
+        held = self._answering_for(chat_id)
         if held is None or held.stopped or held.finished:
             return
         try:
             await asyncio.to_thread(
                 self._call,
                 "reply_progress_report",
-                {"requestId": held.request_id, "generation": held.generation, "status": "Working"},
+                {"requestId": held.request_id, "generation": held.generation, "status": self._status_for(chat_id)},
             )
         except Exception as error:  # noqa: BLE001
             logger.debug("Agent Workspace: reply_progress_report failed: %r", error)
+
+    async def on_processing_start(self, event: MessageEvent) -> None:
+        """Hermes starts a turn for a request: the conversation's answers go to
+        it now. For a follow-up Hermes queued, this is when its turn comes,
+        possibly inside the turn before it, which is still open."""
+        held = self._held.get(event.message_id or "")
+        if held is None or held.finished:
+            return
+        # A stopped one that Hermes runs anyway takes over too, so its output
+        # is dropped rather than taken for the turn before it.
+        running = self._held.get(self._answering.get(held.session_key or "", ""))
+        if running is not None and running is not held and not running.finished:
+            held.parent = running.request_id
+        held.started = True
+        held.joined = False
+        self._answering[held.session_key or ""] = held.request_id
 
     async def on_processing_complete(self, event: MessageEvent, outcome) -> None:
         held = self._held.get(event.message_id or "")
         if held is None:
             return
+        outcome_name = getattr(outcome, "value", str(outcome))
+        if held.parent and held.parent in self._held:
+            # Ran inside another turn: Hermes delivers its answer as that turn
+            # ends, so it is closed then.
+            held.outcome = outcome_name
+            return
+        await self._close(held, outcome_name)
+
+    async def _close(self, held: Held, outcome_name: str) -> None:
+        """A turn is over: its answer closes its request and the follow-ups
+        steered into it; then the turns that ran inside it are closed."""
+        joined = self._joined(held)
+        inner = [other for other in self._held.values() if other.parent == held.request_id]
         async with held.lock:
-            if held.stopped or held.finished:
-                self._forget(held)
-                return
-            outcome_name = getattr(outcome, "value", str(outcome))
-            if outcome_name == "success" and held.pending is not None:
-                if await self._flush_retrying(held, final=True):
-                    held.finished = True
-                else:
+            if held.stopped:
+                # What was steered into a stopped turn goes with it.
+                await self._release_all(joined, "Stopped before the agent answered.")
+            elif held.finished:
+                await self._release_all(joined, "The agent finished without an answer.")
+            elif outcome_name == "success" and held.pending is not None:
+                answered = await self._flush_final(held, joined)
+                if answered is None:
                     await self._finish(held, release="The agent's answer couldn't be sent.")
+                    await self._release_all(joined, "The agent's answer couldn't be sent.")
+                else:
+                    held.finished = True
+                    for follow_up in joined:
+                        if follow_up.request_id in answered:
+                            follow_up.finished = True
+                            self._forget(follow_up)
+                    # An older server: they close on their own, pointing up.
+                    await self._release_all(
+                        [f for f in joined if f.request_id not in answered],
+                        "Answered together with the message before it.",
+                    )
             elif outcome_name == "success":
                 await self._finish(held, release="The agent finished without an answer.")
+                await self._release_all(joined, "The agent finished without an answer.")
             else:
                 await self._flush_retrying(held, final=False)
                 await self._finish(held, release="The agent hit an error and stopped.")
+                await self._release_all(joined, "The agent hit an error and stopped.")
+        self._forget(held)
+        for turn in inner:
+            turn.parent = None
+            await self._close(turn, turn.outcome or outcome_name)
+
+    def _joined(self, turn: Held) -> list:
+        """The follow-ups Hermes steered into this turn: handed over while it
+        ran, never a turn of their own, not answered on the spot."""
+        return [
+            other
+            for other in self._held.values()
+            if other.joined_to == turn.request_id
+            and other.joined
+            and not (other.started or other.queued or other.stopped or other.finished)
+        ]
+
+    async def _release_all(self, requests: list, reason: str) -> None:
+        for request in requests:
+            if not (request.stopped or request.finished):
+                await self._finish(request, release=reason)
+            self._forget(request)
+
+    async def _settle(self, held: Held) -> None:
+        """Closes a request Hermes answered on the spot, without a turn: what
+        it said is the answer."""
+        async with held.lock:
+            if not (held.stopped or held.finished):
+                if held.pending is None:
+                    await self._finish(held, release="Handled as a command, with nothing to say.")
+                elif await self._flush_retrying(held, final=True):
+                    held.finished = True
+                else:
+                    await self._finish(held, release="The agent's answer couldn't be sent.")
         self._forget(held)
 
     async def get_chat_info(self, chat_id: str) -> Dict[str, Any]:
@@ -370,25 +795,54 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
     # -- Helpers ----------------------------------------------------------
 
-    async def _flush(self, held: Held, final: bool) -> None:
+    async def _flush(self, held: Held, final: bool, also_answers: tuple = ()) -> list:
         """Sends the buffered text. It stays buffered, with the same
         clientRequestId, until the send succeeds, so a send that fails (or
-        whose answer is lost) can be made again without saying it twice."""
+        whose answer is lost) can be made again without saying it twice. A
+        final one also closes ``also_answers``; gives the ones it closed."""
         if held.pending is None:
-            return
-        await asyncio.to_thread(
-            self._call,
-            "reply_send",
-            {
-                "requestId": held.request_id,
-                "generation": held.generation,
-                "text": held.pending,
-                "final": final,
-                "clientRequestId": held.pending_id,
-            },
-        )
+            return []
+        arguments = {
+            "requestId": held.request_id,
+            "generation": held.generation,
+            "text": held.pending,
+            "final": final,
+            "clientRequestId": held.pending_id,
+        }
+        if held.pending_files:
+            arguments["attachmentIds"] = list(held.pending_files)
+        if final and also_answers and self._also_answers:
+            arguments["alsoAnswers"] = list(also_answers)
+        try:
+            value = await asyncio.to_thread(self._call, "reply_send", arguments)
+        except Exception as error:  # noqa: BLE001
+            if "alsoAnswers" not in arguments or not _refused_also_answers(error):
+                raise
+            # A server from before alsoAnswers: answer this one alone (and if
+            # that is refused too, it wasn't alsoAnswers that was wrong).
+            arguments.pop("alsoAnswers")
+            value = await asyncio.to_thread(self._call, "reply_send", arguments)
+            self._also_answers = False
+        sent_id = _message_id(value)
+        if sent_id and held.pending_id:
+            held.sent_ids[held.pending_id] = sent_id
         held.pending = held.pending_id = None
+        held.pending_files = []
         held.sent += 1
+        return list((value or {}).get("alsoAnswered") or [])
+
+    async def _flush_final(self, held: Held, joined: list) -> Optional[list]:
+        """The turn's answer, closing the follow-ups it took in too. Gives the
+        ones closed with it, or None when the answer couldn't be sent."""
+        ids = tuple(follow_up.request_id for follow_up in joined)
+        for attempt in range(3):
+            try:
+                return await self._flush(held, final=True, also_answers=ids)
+            except Exception as error:  # noqa: BLE001  (a network or server failure)
+                logger.warning("Agent Workspace: reply_send failed (try %d): %r", attempt + 1, error)
+                if attempt < 2:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+        return None
 
     async def _flush_retrying(self, held: Held, final: bool, attempts: int = 3) -> bool:
         """`_flush`, tried again a few times; whether the text went out."""
@@ -416,25 +870,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
     def _forget(self, held: Held) -> None:
         self._held.pop(held.request_id, None)
         self._pick_up_more()
-        if self._answering.get(held.conversation_id) == held.request_id:
-            self._answering.pop(held.conversation_id, None)
-            waiting = self._waiting.get(held.conversation_id) or []
-            if waiting:
-                asyncio.ensure_future(self._next(held.conversation_id))
-
-    async def _next(self, conversation_id: str) -> None:
-        """Hands over the next request waiting in a conversation; one stopped
-        while it waited is let go."""
-        waiting = self._waiting.get(conversation_id) or []
-        while waiting and conversation_id not in self._answering:
-            held, claim = waiting.pop(0)
-            if held.stopped:
-                await self._finish(held, release="Stopped before the agent started.")
-                self._held.pop(held.request_id, None)
-                continue
-            await self._hand_over(held, claim)
-        if not waiting:
-            self._waiting.pop(conversation_id, None)
+        if held.session_key and self._answering.get(held.session_key) == held.request_id:
+            self._answering.pop(held.session_key, None)
 
     def _call(self, name: str, arguments: Dict[str, Any]) -> Any:
         return _runner().unwrap(self._tools.call_tool(name, arguments))
@@ -442,6 +879,73 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
 def _asked(event: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return _runner().asked(event)
+
+
+def _cache_media(data: bytes, name: str, mime: str) -> tuple:
+    """Saves bytes in Hermes's media cache: (path, type, name)."""
+    try:
+        from gateway.platforms.base import cache_media_bytes
+
+        cached = cache_media_bytes(data, filename=name, mime_type=mime)
+        if cached is not None:
+            return str(cached.path), str(cached.media_type), name
+    except ImportError:
+        pass
+    folder = os.path.join(os.path.expanduser(os.getenv("HERMES_HOME") or "~/.hermes"), "cache", "agent_workspace")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{uuid.uuid4().hex}-{os.path.basename(name)}")
+    with open(path, "wb") as handle:
+        handle.write(data)
+    return path, mime or "application/octet-stream", name
+
+
+def _message_type(media: list) -> Any:
+    """How Hermes treats a message: by its first file, else as text."""
+    if not media:
+        return MessageType.TEXT
+    mime = media[0][1]
+    for prefix, kind in (("image/", "PHOTO"), ("video/", "VIDEO"), ("audio/", "AUDIO")):
+        if mime.startswith(prefix):
+            return getattr(MessageType, kind, MessageType.TEXT)
+    return getattr(MessageType, "DOCUMENT", MessageType.TEXT)
+
+
+def _quoted(claim: Dict[str, Any], asked: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The message the person's message replies to, when it's among the
+    claim's recent messages."""
+    quoted_id = asked.get("replyToMessageId")
+    if not quoted_id:
+        return None
+    return next((m for m in claim.get("recentMessages") or [] if m.get("id") == quoted_id), None)
+
+
+def _message_id(value: Any) -> Optional[str]:
+    value = value or {}
+    return value.get("messageId") or (value.get("message") or {}).get("id")
+
+
+def _hermes_busy_mode() -> str:
+    """Hermes's ``display.busy_input_mode`` (steer, queue or interrupt), or ""
+    when this Hermes doesn't say."""
+    try:
+        from gateway.run import GatewayRunner
+
+        return str(GatewayRunner._load_busy_input_mode())
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _refused_also_answers(error: BaseException) -> bool:
+    """A server from before reply_send's alsoAnswers refuses the argument
+    (not the reply): an invalid request, or one naming the field."""
+    outcome = getattr(error, "outcome", None) or (error.args[0] if error.args else None)
+    return outcome in ("invalid_request", "invalid_arguments", "invalid_params") or "alsoAnswers" in repr(error)
+
+
+def _asked_text(request: Dict[str, Any], asked: Dict[str, Any]) -> str:
+    """What the person wrote, from the claim (the excerpt if the message
+    itself isn't among the recent ones)."""
+    return asked.get("text") or request.get("messageExcerpt") or ""
 
 
 def _session_key(adapter: BasePlatformAdapter, source: Any) -> Optional[str]:
