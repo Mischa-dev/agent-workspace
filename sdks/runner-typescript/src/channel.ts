@@ -236,7 +236,13 @@ type Page = { events: WorkspaceEvent[]; nextCursor?: string; hasMore?: boolean }
 
 export type SendOptions = {
   /** Answering a reply request: through `reply_send`, which closes it unless `final` is false. */
-  reply?: { requestId: string; generation: number; final?: boolean }
+  reply?: {
+    requestId: string
+    generation: number
+    final?: boolean
+    /** A final reply's other requests in the conversation it answers too (follow-ups taken into the work). */
+    alsoAnswers?: string[]
+  }
   /** Your own id for the message; it comes back as `clientMessageId` on `message.created`. */
   clientMessageId?: string
   replyToMessageId?: string
@@ -454,6 +460,7 @@ export class WorkspaceChannel {
         text,
       }
       if (options.reply.final !== undefined) args.final = options.reply.final
+      if (options.reply.alsoAnswers?.length) args.alsoAnswers = options.reply.alsoAnswers
       if (options.clientMessageId) args.clientRequestId = options.clientMessageId
       if (options.attachmentIds?.length) args.attachmentIds = options.attachmentIds
       const value = unwrap<{ messageId: string | null }>(await this.tools.callTool('reply_send', args))

@@ -526,11 +526,16 @@ class WorkspaceChannel:
         reply_to_message_id: str | None = None,
         attachment_ids: list[str] | None = None,
     ) -> str | None:
-        """Posts a message, or answers a reply request when ``reply`` (requestId, generation, final) is given."""
+        """Posts a message, or answers a reply request when ``reply`` (requestId, generation, final) is given.
+
+        A final reply's ``reply["alsoAnswers"]`` lists other requests of yours in the conversation it
+        answers too (follow-ups you took into the work); they close with it."""
         if reply:
             args: dict[str, Any] = {"requestId": reply["requestId"], "generation": reply["generation"], "text": text}
             if reply.get("final") is not None:
                 args["final"] = reply["final"]
+            if reply.get("alsoAnswers"):
+                args["alsoAnswers"] = list(reply["alsoAnswers"])
             if client_message_id:
                 args["clientRequestId"] = client_message_id
             if attachment_ids:
