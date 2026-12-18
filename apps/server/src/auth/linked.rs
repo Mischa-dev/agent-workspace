@@ -1,9 +1,9 @@
 //! An account's ways in (AWD-336): for the person, Account › Profile ›
 //! Sign-in lists the configured providers, which of them are linked, and
 //! links or unlinks one; for the server's operators, Settings › Workspace ›
-//! Server › Sign-in lists the providers as configured and every person's
-//! linked identities, offers an account a link by its verified email, and
-//! unlinks.
+//! Sign-in lists the providers as configured and the linked identities of
+//! everyone in that workspace, offers an account a link by its verified
+//! email, and unlinks.
 //!
 //! These are a person's own sign-in and the server's, not actions in a
 //! workspace, so they are routes of their own beside the sign-in ceremony
@@ -336,6 +336,38 @@ async fn operator(
     Ok(())
 }
 
+/// The operator gate, for one person: they must be in this workspace. An
+/// operator manages sign-in workspace by workspace, so one workspace's
+/// page never reaches people only another holds.
+async fn operator_over(
+    state: &AppState,
+    principal: &AuthenticatedActor,
+    organization_id: Uuid,
+    user_id: Uuid,
+) -> Result<(), AppError> {
+    operator(state, principal, organization_id).await?;
+    let member = crate::tenancy::system("auth.identity", async {
+        crate::db::scoped_one(&state.pool, async |connection| {
+            sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM organization_memberships membership \
+                     JOIN users person ON person.actor_id = membership.actor_id \
+                     WHERE membership.organization_id = $1 AND person.id = $2)",
+            )
+            .bind(organization_id)
+            .bind(user_id)
+            .fetch_one(connection)
+            .await
+        })
+        .await
+        .map_err(AppError::from)
+    })
+    .await?;
+    if !member {
+        return Err(AppError::NotFound("person"));
+    }
+    Ok(())
+}
+
 /// A provider as configured, for the operator. No secret, no secret's
 /// path.
 #[derive(Serialize)]
@@ -441,7 +473,8 @@ async fn server_view(
         .map(str::trim)
         .filter(|words| !words.is_empty())
         .map(|words| format!("%{}%", words.replace(['%', '_', '\\'], "")));
-    // Accounts are server-wide: the operator sees every person's.
+    // Accounts are server-wide, but this page is one workspace's: its
+    // people, so another workspace's never show here.
     let rows = crate::tenancy::system("auth.identity", async {
         crate::db::scoped_one(&state.pool, async |connection| {
             sqlx::query_as::<_, PersonRow>(
@@ -455,6 +488,9 @@ async fn server_view(
                                     ORDER BY address.address), '{}') AS verified_emails \
                  FROM users person JOIN actors account ON account.id = person.actor_id \
                  WHERE account.kind = 'human' -- // kind-check: mechanical (people's sign-in, not agents' credentials)
+                   AND EXISTS (SELECT 1 FROM organization_memberships membership \
+                       WHERE membership.organization_id = $4 \
+                         AND membership.actor_id = person.actor_id) \
                    AND ($1::text IS NULL OR NOT EXISTS ( \
                        SELECT 1 FROM sign_in_identities identity \
                        WHERE identity.user_id = person.id AND identity.issuer = $1)) \
@@ -466,6 +502,7 @@ async fn server_view(
             .bind(missing.as_deref())
             .bind(words.as_deref())
             .bind(PEOPLE_SHOWN + 1)
+            .bind(organization_id)
             .fetch_all(connection)
             .await
         })
@@ -587,7 +624,7 @@ async fn offer(
     ApiJson(request): ApiJson<OfferRequest>,
 ) -> Result<Json<OfferView>, AppError> {
     require_authenticated_write(&state, &headers, &principal).await?;
-    operator(&state, &principal, organization_id).await?;
+    operator_over(&state, &principal, organization_id, request.user_id).await?;
     let provider = state
         .config
         .sign_in
@@ -660,7 +697,7 @@ async fn withdraw_offer(
     ApiJson(request): ApiJson<OfferRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_authenticated_write(&state, &headers, &principal).await?;
-    operator(&state, &principal, organization_id).await?;
+    operator_over(&state, &principal, organization_id, request.user_id).await?;
     let issuer = state
         .config
         .sign_in
@@ -700,7 +737,7 @@ async fn unlink_by_operator(
     ApiJson(request): ApiJson<OperatorUnlink>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     require_authenticated_write(&state, &headers, &principal).await?;
-    operator(&state, &principal, organization_id).await?;
+    operator_over(&state, &principal, organization_id, request.user_id).await?;
     remove(
         &state,
         &principal,

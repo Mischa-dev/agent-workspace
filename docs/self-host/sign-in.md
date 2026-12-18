@@ -141,9 +141,9 @@ People link a provider in **Account › Profile › Sign-in**: it sends them
 to the provider and links what comes back to the signed-in account. They
 can unlink one there too, except their last way in.
 
-Operators (the server's operators, from an owner's workspace) see every
-person's identities in **Settings › Workspace › Sign-in**, with a filter
-for people who haven't linked a given provider. There they can:
+The server's operators see the identities of everyone in a workspace they
+own in **Settings › Workspace › Sign-in**, with a filter for people who
+haven't linked a given provider. There they can:
 
 - **Offer a link.** For seven days, that account links the provider by
   its verified email on its next sign-in, as if the provider were

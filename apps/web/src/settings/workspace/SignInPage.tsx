@@ -74,8 +74,8 @@ type Pending =
 
 /**
  * Workspace › Sign-in: the server's ways in as configured (read-only: they
- * come from its configuration), and every person's linked identities, for
- * the server's operators. An operator can let one account link a provider by
+ * come from its configuration), and the linked identities of everyone in
+ * this workspace, for the server's operators. An operator can let one account link a provider by
  * its verified email, or unlink an identity.
  */
 export default function SignInPage({ workspace }: SettingsPageProps) {
@@ -149,7 +149,7 @@ export default function SignInPage({ workspace }: SettingsPageProps) {
             providers.map((provider) => <ProviderDetails key={provider.id} provider={provider} />)
           )}
           <Section
-            description="Everyone with an account on this server, with how each can sign in."
+            description="Everyone in this workspace, with how each can sign in."
             id="sign-in-people"
             title="People"
           >
@@ -161,7 +161,7 @@ export default function SignInPage({ workspace }: SettingsPageProps) {
                 label="Search"
                 maxLength={120}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Name, username or email"
+                placeholder="Name or username"
                 value={query}
               />
               {providers.length > 0 ? (
