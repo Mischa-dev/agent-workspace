@@ -6,7 +6,7 @@ import { isApiError } from '../api/errors'
 import { legacyPathOf, spaceHref, spaceIdOf, workspaceHref } from '../app/href'
 import { toastError } from '../app/toastError'
 import { useWorkspace, useWorkspaceHref, useWorkspaceId } from '../app/workspace'
-import { clearAuthenticatedQueryCache, logout, useAuthenticatedSession, type OrganizationSummary, type SessionUser } from '../auth/session'
+import { clearAuthenticatedQueryCache, logout, SIGNED_OUT, useAuthenticatedSession, type OrganizationSummary, type SessionUser } from '../auth/session'
 import { useDirectOverview } from '../direct/api'
 import { useHomeExperience } from '../experience/layout'
 import { projectLocationHref } from '../projects/locations'
@@ -250,7 +250,7 @@ export function ProjectRail({
       await logout()
       clearAuthenticatedQueryCache(queryClient)
       onNavigate()
-      navigate('/sign-in', { replace: true })
+      navigate(SIGNED_OUT, { replace: true })
     } catch (reason) {
       showToast({ tone: 'danger', title: 'You’re still signed in', description: isApiError(reason) ? reason.message : 'Try again in a moment.' })
     }

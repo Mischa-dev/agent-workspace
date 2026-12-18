@@ -742,7 +742,7 @@ async fn authenticated_project_lifecycle_is_scoped_csrf_safe_and_idempotent() {
             .await
             .expect("logout")
             .status(),
-        StatusCode::NO_CONTENT
+        StatusCode::OK
     );
     assert_eq!(
         app.clone()
@@ -755,7 +755,7 @@ async fn authenticated_project_lifecycle_is_scoped_csrf_safe_and_idempotent() {
             .await
             .expect("idempotent logout")
             .status(),
-        StatusCode::NO_CONTENT
+        StatusCode::OK
     );
     assert_eq!(
         app.clone()
