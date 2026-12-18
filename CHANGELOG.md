@@ -15,6 +15,24 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries `/app/LICENSE`.
 
+- **Sign-in providers are a list** (`docs/self-host/sign-in.md`): any
+  number of OpenID Connect issuers and WorkOS, passwords optional, one
+  provider automatic, sign-out at the provider and back-channel logout,
+  several identities per account, and an operator page (Settings ›
+  Workspace › Sign-in). By hand when upgrading:
+  - An OpenID Connect issuer's verified email no longer links an existing
+    account by itself. Set `AGENT_WORKSPACE_OIDC_TRUST_EMAIL=true` to keep
+    that, or have people link it in Account settings.
+  - Signing out at an OpenID Connect issuer is on by default: allow
+    `<public origin>/sign-in?signedOut=1` as a post-logout redirect there,
+    or set `AGENT_WORKSPACE_OIDC_LOGOUT=local`.
+  - `POST /api/v1/auth/logout` answers `200` with `{"redirect": …}`
+    instead of `204`. `GET /api/v1/auth/workos` and
+    `POST /api/v1/auth/oidc/link` are gone: `GET /api/v1/account/sign-in`
+    and `POST /api/v1/account/sign-in/link` replace them.
+  - One migration moves `oidc_identities` and `workos_identities` into
+    `sign_in_identities` and renames the session columns; sign-ins under
+    way during the upgrade start again.
 - **Search uses its indexes** once the database's administrator runs
   `deploy/redhat/app-role.sql` again (on the Red Hat host,
   `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`

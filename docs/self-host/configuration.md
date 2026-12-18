@@ -105,41 +105,66 @@ Without these, account mail (password resets, address confirmations) goes out th
 | `AGENT_WORKSPACE_MAIL_FROM` | none (required with the URL) | The address account email comes from. |
 | `AGENT_WORKSPACE_MAIL_FROM_NAME` | none | The name shown with it. |
 
-## Sign-in through WorkOS (optional)
+## Sign-in
 
-Unset, people sign in with a password and two-factor codes.
+People sign in with a password, with one or more providers (any OpenID
+Connect issuer, or WorkOS), or both. [Sign-in](sign-in.md) is the guide:
+examples for Keycloak, Pocket ID, Google, WorkOS and a password-only
+server, linking identities to accounts, and moving people from one
+provider to another. Agents and connected apps don't sign in through any
+of this: their tokens keep working whatever people's providers are.
+
+Describe the providers in one place: either a document in
+`AGENT_WORKSPACE_SIGN_IN_PROVIDERS` (or a file named by
+`AGENT_WORKSPACE_SIGN_IN_PROVIDERS_FILE`), or the `OIDC_*` and `WORKOS_*`
+variables below for at most one of each. Setting both is refused at start.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `AGENT_WORKSPACE_WORKOS_CLIENT_ID` | none | The WorkOS client id (`client_...`). Set with the key file. |
-| `AGENT_WORKSPACE_WORKOS_API_KEY_PATH` | none | An owner-only file holding the WorkOS API key (`sk_...`). |
-| `AGENT_WORKSPACE_WORKOS_ALLOW_SIGNUP` | `false` | Whether people may sign up through WorkOS. |
-| `AGENT_WORKSPACE_WORKOS_AUTHKIT_DOMAIN` | none | The AuthKit domain, needed for agent registration. |
-| `AGENT_WORKSPACE_WORKOS_GOOGLE_ENABLED` | `false` | Offer "Sign in with Google". |
-| `AGENT_WORKSPACE_WORKOS_AGENT_REGISTRATION_ENABLED` | `false` | Let agents register through WorkOS (needs the AuthKit domain). |
-| `AGENT_WORKSPACE_WORKOS_API_BASE` | `https://api.workos.com` | Development only: a loopback stand-in for browser tests. |
+| `AGENT_WORKSPACE_SIGN_IN_PROVIDERS` | none | The providers as a TOML document, or JSON when it starts with `{`: `password`, `auto` and a `providers` list. [Sign-in](sign-in.md#the-provider-list) lists every field. |
+| `AGENT_WORKSPACE_PASSWORD_SIGN_IN` | `true` | Whether people sign in with a password. Off, signing in with one is refused and sessions that began with one end; at least one provider must be configured. |
+| `AGENT_WORKSPACE_SIGN_IN_AUTO` | none | The id of the provider the sign-in page goes straight to. With passwords off and one provider, that one is automatic anyway. |
 
-## Sign-in with OpenID Connect (optional)
+### One OpenID Connect provider from the environment
 
-One issuer people sign in with: a company identity service, or any provider
-that speaks OpenID Connect. Register this server with it as a confidential
-web client whose redirect address is `<public origin>/auth/oidc/callback`,
-asking for the `openid email profile` scopes. Set all three of the first
-variables together.
+Register this server with the issuer as a confidential web client whose
+redirect address is `<public origin>/auth/oidc/callback`. The first three
+variables are set together.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `AGENT_WORKSPACE_OIDC_ISSUER` | none | The issuer's identifier, an `https` URL; its discovery document is read from `<issuer>/.well-known/openid-configuration` on each sign-in. |
 | `AGENT_WORKSPACE_OIDC_CLIENT_ID` | none | This server's client id at the issuer. |
 | `AGENT_WORKSPACE_OIDC_CLIENT_SECRET_PATH` | none | An owner-only file holding the client secret. |
-| `AGENT_WORKSPACE_OIDC_NAME` | `single sign-on` | What the sign-in button says: "Continue with ...". |
-| `AGENT_WORKSPACE_OIDC_ALLOW_SIGNUP` | `false` | Whether someone the issuer vouches for, with a verified email and no account here, gets one. Off, they need an account first (an invitation, or the operator). |
-| `AGENT_WORKSPACE_OIDC_JOIN` | none | `domain=workspace-address`, such as `example.com=acme`: people whose verified email is in the domain join that workspace as members when they first sign in. |
+| `AGENT_WORKSPACE_OIDC_ID` | `oidc` | The provider's id: lowercase letters, digits and dashes. Identities are kept by issuer, so it can change. |
+| `AGENT_WORKSPACE_OIDC_NAME` | `Single sign-on` | Its name on the sign-in page and in Account settings. |
+| `AGENT_WORKSPACE_OIDC_LABEL` | `Continue with <name>` | What its button says. |
+| `AGENT_WORKSPACE_OIDC_ICON` | none | An image for its button: an `https` address, or a path on this server. |
+| `AGENT_WORKSPACE_OIDC_SCOPES` | `openid email profile` | The scopes asked for, space or comma separated; `openid` is required. |
+| `AGENT_WORKSPACE_OIDC_ALLOW_SIGNUP` | `false` | Whether someone the issuer vouches for, with no account here, gets one. Off, they need an account first. |
+| `AGENT_WORKSPACE_OIDC_TRUST_EMAIL` | `false` | Whether a verified email the issuer sends links to the account with that verified email here. Off, people link it themselves in Account settings, or an operator offers the link. |
+| `AGENT_WORKSPACE_OIDC_EMAIL_DOMAINS` | none | Only people with a verified email in these domains (comma separated) get in. |
+| `AGENT_WORKSPACE_OIDC_REQUIRE` | none | Claims that must hold, as `claim=value` (comma separated; a dotted claim reads inside objects, a list claim needs the value in it), such as `resource_access.workspace.roles=user`. |
+| `AGENT_WORKSPACE_OIDC_CLAIMS` | none | Where the claims are, as `key=claim` for `username`, `name`, `email`, `email_verified`, `picture` and `groups`. |
+| `AGENT_WORKSPACE_OIDC_JOIN` | none | Workspaces people join when they first sign in: `example.com=acme` (a verified email domain), `group:admins=acme:admin` (a group, with a role) or `*=acme` (everyone). The role is `member` unless given. |
+| `AGENT_WORKSPACE_OIDC_LOGOUT` | `provider` | `provider`: signing out here also signs out at the issuer (its `end_session_endpoint`, back to `/sign-in?signedOut=1`). `local`: only here. |
 
-The first sign-in links the issuer's identity to the account whose verified
-email matches, or to the signed-in account when someone links it from
-Account settings. An email the issuer doesn't say it verified never links
-an account and never makes one.
+### WorkOS
+
+WorkOS's credentials serve both agents (registration and their tokens)
+and, unless turned off, people's sign-in.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AGENT_WORKSPACE_WORKOS_CLIENT_ID` | none | The WorkOS client id (`client_...`). Set with the key file. |
+| `AGENT_WORKSPACE_WORKOS_API_KEY_PATH` | none | An owner-only file holding the WorkOS API key (`sk_...`). |
+| `AGENT_WORKSPACE_WORKOS_SIGN_IN` | `true` | Whether people sign in with WorkOS. Off, agents keep using it. With a provider list, people sign in with WorkOS only when the list has a `kind = "workos"` entry. |
+| `AGENT_WORKSPACE_WORKOS_ALLOW_SIGNUP` | `false` | Whether people may sign up through WorkOS. |
+| `AGENT_WORKSPACE_WORKOS_ID`, `AGENT_WORKSPACE_WORKOS_NAME`, `AGENT_WORKSPACE_WORKOS_LABEL`, `AGENT_WORKSPACE_WORKOS_ICON`, `AGENT_WORKSPACE_WORKOS_TRUST_EMAIL`, `AGENT_WORKSPACE_WORKOS_EMAIL_DOMAINS`, `AGENT_WORKSPACE_WORKOS_REQUIRE`, `AGENT_WORKSPACE_WORKOS_CLAIMS`, `AGENT_WORKSPACE_WORKOS_JOIN` | as for OpenID Connect | The same as the `OIDC_` settings, for WorkOS (its id is `workos`). |
+| `AGENT_WORKSPACE_WORKOS_AUTHKIT_DOMAIN` | none | The AuthKit domain, needed for agent registration. |
+| `AGENT_WORKSPACE_WORKOS_GOOGLE_ENABLED` | `false` | Offer "Continue with Google" through WorkOS. |
+| `AGENT_WORKSPACE_WORKOS_AGENT_REGISTRATION_ENABLED` | `false` | Let agents register through WorkOS (needs the AuthKit domain). |
+| `AGENT_WORKSPACE_WORKOS_API_BASE` | `https://api.workos.com` | Development only: a loopback stand-in for browser tests. |
 
 ## GitHub (optional)
 

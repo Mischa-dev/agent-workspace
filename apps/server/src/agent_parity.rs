@@ -110,7 +110,32 @@ mod tests {
             "/api/v1/client-errors",
             Plumbing("browser error reports"),
         ),
-        (Post, "/api/v1/auth/oidc/link", Plumbing("sign-in")),
+        (Post, "/api/v1/account/sign-in/link", Plumbing("sign-in")),
+        (
+            Post,
+            "/api/v1/account/sign-in/unlink",
+            Person("a person's own sign-in"),
+        ),
+        (
+            Post,
+            "/api/v1/organizations/{organization_id}/server/sign-in/offers",
+            Person("the server's operators manage people's sign-in"),
+        ),
+        (
+            Post,
+            "/api/v1/organizations/{organization_id}/server/sign-in/offers/withdraw",
+            Person("the server's operators manage people's sign-in"),
+        ),
+        (
+            Post,
+            "/api/v1/organizations/{organization_id}/server/sign-in/unlink",
+            Person("the server's operators manage people's sign-in"),
+        ),
+        (
+            Post,
+            "/auth/oidc/backchannel-logout",
+            Plumbing("a sign-in provider's own logout"),
+        ),
         (
             Post,
             "/api/v1/client-timings",

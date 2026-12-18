@@ -2210,12 +2210,13 @@ async fn workos_link_start_requires_csrf_and_callback_is_bound_to_the_browser() 
     config.workos = Some(agent_workspace_server::config::WorkOsConfig {
         client_id: "client_test".into(),
         api_key: agent_workspace_server::config::SecretString::new("sk_test"),
-        allow_signup: false,
         authkit_domain: None,
         google_enabled: true,
         agent_registration_enabled: false,
         api_base: agent_workspace_server::config::WORKOS_API_BASE.into(),
     });
+    let workos = config.workos.clone().expect("WorkOS");
+    config.sign_in.add_workos(&workos, false);
     let application = test_app(pool.clone(), config);
     let cookie = login(&application).await;
     let csrf = csrf_from_cookie(&cookie);
@@ -2224,10 +2225,10 @@ async fn workos_link_start_requires_csrf_and_callback_is_bound_to_the_browser() 
         .clone()
         .oneshot(write_request(
             "POST",
-            "/api/v1/auth/workos/start",
+            "/api/v1/account/sign-in/link",
             &cookie,
             "wrong",
-            json!({"link":true,"provider":"GoogleOAuth"}),
+            json!({"provider":"workos","method":"GoogleOAuth"}),
         ))
         .await
         .expect("account fixture operation");
@@ -2236,10 +2237,10 @@ async fn workos_link_start_requires_csrf_and_callback_is_bound_to_the_browser() 
         .clone()
         .oneshot(write_request(
             "POST",
-            "/api/v1/auth/workos/start",
+            "/api/v1/account/sign-in/link",
             &cookie,
             &csrf,
-            json!({"link":true,"provider":"GoogleOAuth"}),
+            json!({"provider":"workos","method":"GoogleOAuth"}),
         ))
         .await
         .expect("account fixture operation");
@@ -2305,7 +2306,7 @@ async fn workos_link_start_requires_csrf_and_callback_is_bound_to_the_browser() 
         "/sign-in?workosError=1"
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM workos_identities")
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM sign_in_identities")
             .fetch_one(&pool)
             .await
             .expect("account fixture operation"),
@@ -2317,10 +2318,10 @@ async fn workos_link_start_requires_csrf_and_callback_is_bound_to_the_browser() 
         .clone()
         .oneshot(write_request(
             "POST",
-            "/api/v1/auth/workos/start",
+            "/api/v1/account/sign-in/link",
             &cookie,
             &csrf,
-            json!({"link":true}),
+            json!({"provider":"workos"}),
         ))
         .await
         .expect("account fixture operation");
@@ -2410,8 +2411,8 @@ async fn a_long_connect_screen_survives_a_workos_sign_in() {
         .await
         .expect("owner");
     sqlx::query(
-        "INSERT INTO workos_identities (client_id, subject_id, user_id, email) \
-         VALUES ('client_test', 'user_stub', $1, 'owner@example.com')",
+        "INSERT INTO sign_in_identities (issuer, subject, user_id, provider_id, email, linked_by) \
+         VALUES ('workos:client_test', 'user_stub', $1, 'workos', 'owner@example.com', 'migrated')",
     )
     .bind(owner)
     .execute(&pool)
@@ -2448,12 +2449,13 @@ async fn a_long_connect_screen_survives_a_workos_sign_in() {
     config.workos = Some(agent_workspace_server::config::WorkOsConfig {
         client_id: "client_test".into(),
         api_key: agent_workspace_server::config::SecretString::new("sk_test"),
-        allow_signup: false,
         authkit_domain: None,
         google_enabled: true,
         agent_registration_enabled: false,
         api_base: workos,
     });
+    let workos = config.workos.clone().expect("WorkOS");
+    config.sign_in.add_workos(&workos, false);
     let application = test_app(pool.clone(), config);
 
     let registration = response_json(
