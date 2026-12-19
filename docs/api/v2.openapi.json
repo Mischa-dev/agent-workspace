@@ -30228,6 +30228,10 @@
                                 }
                               ]
                             },
+                            "startPrompt": {
+                              "description": "The instructions to save in whatever the start call starts, written\nfor this agent and space: what to do with a call, the same for\nevery agent, so nobody has to write one.",
+                              "type": "string"
+                            },
                             "wakes": {
                               "$ref": "#/components/schemas/SetupWakes"
                             }
@@ -30240,7 +30244,8 @@
                             "wakes",
                             "repositories",
                             "ready",
-                            "notReadyBecause"
+                            "notReadyBecause",
+                            "startPrompt"
                           ],
                           "title": "SetupView",
                           "type": "object"
@@ -30417,6 +30422,10 @@
                                 }
                               ]
                             },
+                            "startPrompt": {
+                              "description": "The instructions to save in whatever the start call starts, written\nfor this agent and space: what to do with a call, the same for\nevery agent, so nobody has to write one.",
+                              "type": "string"
+                            },
                             "wakes": {
                               "$ref": "#/components/schemas/SetupWakes"
                             }
@@ -30429,7 +30438,8 @@
                             "wakes",
                             "repositories",
                             "ready",
-                            "notReadyBecause"
+                            "notReadyBecause",
+                            "startPrompt"
                           ],
                           "title": "SetupView",
                           "type": "object"
@@ -30679,6 +30689,10 @@
                                 }
                               ]
                             },
+                            "startPrompt": {
+                              "description": "The instructions to save in whatever the start call starts, written\nfor this agent and space: what to do with a call, the same for\nevery agent, so nobody has to write one.",
+                              "type": "string"
+                            },
                             "wakes": {
                               "$ref": "#/components/schemas/SetupWakes"
                             }
@@ -30691,7 +30705,8 @@
                             "wakes",
                             "repositories",
                             "ready",
-                            "notReadyBecause"
+                            "notReadyBecause",
+                            "startPrompt"
                           ],
                           "title": "SetupView",
                           "type": "object"
@@ -30868,6 +30883,10 @@
                                 }
                               ]
                             },
+                            "startPrompt": {
+                              "description": "The instructions to save in whatever the start call starts, written\nfor this agent and space: what to do with a call, the same for\nevery agent, so nobody has to write one.",
+                              "type": "string"
+                            },
                             "wakes": {
                               "$ref": "#/components/schemas/SetupWakes"
                             }
@@ -30880,7 +30899,8 @@
                             "wakes",
                             "repositories",
                             "ready",
-                            "notReadyBecause"
+                            "notReadyBecause",
+                            "startPrompt"
                           ],
                           "title": "SetupView",
                           "type": "object"
@@ -31127,6 +31147,10 @@
                                 }
                               ]
                             },
+                            "startPrompt": {
+                              "description": "The instructions to save in whatever the start call starts, written\nfor this agent and space: what to do with a call, the same for\nevery agent, so nobody has to write one.",
+                              "type": "string"
+                            },
                             "wakes": {
                               "$ref": "#/components/schemas/SetupWakes"
                             }
@@ -31139,7 +31163,8 @@
                             "wakes",
                             "repositories",
                             "ready",
-                            "notReadyBecause"
+                            "notReadyBecause",
+                            "startPrompt"
                           ],
                           "title": "SetupView",
                           "type": "object"
@@ -31316,6 +31341,10 @@
                                 }
                               ]
                             },
+                            "startPrompt": {
+                              "description": "The instructions to save in whatever the start call starts, written\nfor this agent and space: what to do with a call, the same for\nevery agent, so nobody has to write one.",
+                              "type": "string"
+                            },
                             "wakes": {
                               "$ref": "#/components/schemas/SetupWakes"
                             }
@@ -31328,7 +31357,8 @@
                             "wakes",
                             "repositories",
                             "ready",
-                            "notReadyBecause"
+                            "notReadyBecause",
+                            "startPrompt"
                           ],
                           "title": "SetupView",
                           "type": "object"

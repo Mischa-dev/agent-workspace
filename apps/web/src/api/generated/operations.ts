@@ -1080,15 +1080,15 @@ export type AgentSettingsSetOutput = { agent: string; canEdit: boolean; displayN
 
 export type AgentSetupGetInput = { account?: string | null; space: string }
 
-export type AgentSetupGetOutput = { account: string; accountId: string; member: boolean; notReadyBecause: string[]; ready: boolean; repositories: SetupRepository[]; spaceId: string; startCall?: SetupStartCall | null; wakes: SetupWakes }
+export type AgentSetupGetOutput = { account: string; accountId: string; member: boolean; notReadyBecause: string[]; ready: boolean; repositories: SetupRepository[]; spaceId: string; startCall?: SetupStartCall | null; startPrompt: string; wakes: SetupWakes }
 
 export type AgentSetupReportInput = { read: string; repository: string; space: string; write?: string | null }
 
-export type AgentSetupReportOutput = { account: string; accountId: string; member: boolean; notReadyBecause: string[]; ready: boolean; repositories: SetupRepository[]; spaceId: string; startCall?: SetupStartCall | null; wakes: SetupWakes }
+export type AgentSetupReportOutput = { account: string; accountId: string; member: boolean; notReadyBecause: string[]; ready: boolean; repositories: SetupRepository[]; spaceId: string; startCall?: SetupStartCall | null; startPrompt: string; wakes: SetupWakes }
 
 export type AgentSetupSetInput = { account: string; repositories: string[]; space: string }
 
-export type AgentSetupSetOutput = { account: string; accountId: string; member: boolean; notReadyBecause: string[]; ready: boolean; repositories: SetupRepository[]; spaceId: string; startCall?: SetupStartCall | null; wakes: SetupWakes }
+export type AgentSetupSetOutput = { account: string; accountId: string; member: boolean; notReadyBecause: string[]; ready: boolean; repositories: SetupRepository[]; spaceId: string; startCall?: SetupStartCall | null; startPrompt: string; wakes: SetupWakes }
 
 export type AgentTemplateListInput = { spaceId?: string | null }
 
