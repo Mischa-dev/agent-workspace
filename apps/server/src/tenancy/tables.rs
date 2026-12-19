@@ -161,6 +161,8 @@ pub const TENANT_TABLES: &[(&str, &str)] = &[
     ("notifications", WORKSPACE_ID),
     ("onboarding_progress", ORGANIZATION_ID),
     ("operation_tasks", WORKSPACE_ID),
+    ("opportunities", WORKSPACE_ID),
+    ("opportunity_feedback", WORKSPACE_ID),
     ("organization_actor_profiles", ORGANIZATION_ID),
     ("organization_memberships", ORGANIZATION_ID),
     ("package_installs", WORKSPACE_ID),

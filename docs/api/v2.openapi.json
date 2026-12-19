@@ -4732,7 +4732,7 @@
             "type": "boolean"
           },
           "family": {
-            "description": "What it is about: `reply`, `message`, `task`, `request`, `run`,\n`page`, `sheet`, `whiteboard`, `record`, `pull_request`,\n`workflow_run`, `schedule` or `connection`.",
+            "description": "What it is about: `reply`, `message`, `task`, `request`, `run`,\n`page`, `sheet`, `whiteboard`, `record`, `opportunity`, `pull_request`,\n`workflow_run`, `schedule` or `connection`.",
             "type": "string"
           },
           "kind": {
@@ -4938,6 +4938,58 @@
           "reason"
         ],
         "type": "object"
+      },
+      "FeedbackExecution": {
+        "description": "Was it done well?",
+        "enum": [
+          "good",
+          "okay",
+          "poor"
+        ],
+        "type": "string"
+      },
+      "FeedbackInterest": {
+        "description": "Was it worth noticing?",
+        "enum": [
+          "yes",
+          "maybe",
+          "no"
+        ],
+        "type": "string"
+      },
+      "FeedbackPermission": {
+        "description": "What the holder may do with ones like it next time.",
+        "oneOf": [
+          {
+            "const": "just_do",
+            "description": "Do it without asking.",
+            "type": "string"
+          },
+          {
+            "const": "tell_me",
+            "description": "Do it, and say so.",
+            "type": "string"
+          },
+          {
+            "const": "ask_first",
+            "description": "Ask before doing it.",
+            "type": "string"
+          },
+          {
+            "const": "never",
+            "description": "Don't.",
+            "type": "string"
+          }
+        ]
+      },
+      "FeedbackTiming": {
+        "description": "Did it come at the right time?",
+        "enum": [
+          "right",
+          "too_early",
+          "too_late"
+        ],
+        "type": "string"
       },
       "FieldDecl": {
         "additionalProperties": false,
@@ -10177,6 +10229,361 @@
         "required": [
           "name",
           "verb"
+        ],
+        "type": "object"
+      },
+      "OpportunityAbout": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "type": "object"
+      },
+      "OpportunityAboutInput": {
+        "additionalProperties": false,
+        "description": "What one is about, as written.",
+        "properties": {
+          "id": {
+            "description": "Its id, or a link to it.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of thing: message, task, page, event, conversation, run, or\nany other kind the workspace names.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "type": "object"
+      },
+      "OpportunityFeedback": {
+        "properties": {
+          "by": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "execution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackExecution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "interest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackInterest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "permission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackPermission"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackTiming"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "by",
+          "note",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "OpportunityOrigin": {
+        "description": "Where it came from.",
+        "oneOf": [
+          {
+            "const": "noticed",
+            "description": "Its holder (or anyone) noticed it.",
+            "type": "string"
+          },
+          {
+            "const": "taught",
+            "description": "A person wrote it down for its holder: \"I wish you'd suggested this\".",
+            "type": "string"
+          }
+        ]
+      },
+      "OpportunityOutcome": {
+        "description": "How it went.",
+        "enum": [
+          "worked",
+          "partly",
+          "did_not_work",
+          "unknown"
+        ],
+        "type": "string"
+      },
+      "OpportunityStage": {
+        "description": "The stages, in the order they are usually reached.",
+        "oneOf": [
+          {
+            "const": "noticed",
+            "description": "Seen, not yet looked at.",
+            "type": "string"
+          },
+          {
+            "const": "checked",
+            "description": "A cheap check was made.",
+            "type": "string"
+          },
+          {
+            "const": "dismissed",
+            "description": "Not worth it.",
+            "type": "string"
+          },
+          {
+            "const": "revisit",
+            "description": "Not now: look again later (often with a wait).",
+            "type": "string"
+          },
+          {
+            "const": "investigating",
+            "description": "Being looked into properly.",
+            "type": "string"
+          },
+          {
+            "const": "suggested",
+            "description": "Put to someone to decide.",
+            "type": "string"
+          },
+          {
+            "const": "done",
+            "description": "Done without asking.",
+            "type": "string"
+          },
+          {
+            "const": "promoted",
+            "description": "Became a task (opportunity_promote).",
+            "type": "string"
+          },
+          {
+            "const": "expired",
+            "description": "Its time ran out before anything came of it.",
+            "type": "string"
+          }
+        ]
+      },
+      "OpportunityView": {
+        "description": "One opportunity, as answered.",
+        "properties": {
+          "about": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpportunityAbout"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed": {
+            "description": "Closed: dismissed, done, promoted or expired.",
+            "type": "boolean"
+          },
+          "confidence": {
+            "format": "float",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "feedback": {
+            "description": "Feedback, newest first (opportunity_get only).",
+            "items": {
+              "$ref": "#/components/schemas/OpportunityFeedback"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "forAccountId": {
+            "description": "Who it is for.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "holderId": {
+            "description": "Whose agenda it is on.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/OpportunityOrigin"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpportunityOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcomeNote": {
+            "type": "string"
+          },
+          "private": {
+            "type": "boolean"
+          },
+          "spaceId": {
+            "type": "string"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/OpportunityStage"
+          },
+          "taskId": {
+            "description": "The task it became.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "wait": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpportunityWait"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What it waits for; missing when nothing."
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "spaceId",
+          "title",
+          "detail",
+          "why",
+          "kind",
+          "origin",
+          "stage",
+          "closed",
+          "private",
+          "outcomeNote",
+          "data",
+          "version",
+          "createdBy",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "OpportunityWait": {
+        "properties": {
+          "event": {
+            "description": "An event type its holder watches for.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "thingId": {
+            "description": "A thing its holder watches.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "until": {
+            "description": "When the server wakes it (opportunity.due to its holder).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "note"
         ],
         "type": "object"
       },
@@ -121030,6 +121437,4226 @@
         "summary": "Update notifications",
         "tags": [
           "workspace"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/opportunity_get": {
+      "post": {
+        "description": "Read one opportunity with its feedback, newest first: interest, timing, execution and permission, from each person who gave it. Needs \"See tasks\" where it acts.",
+        "operationId": "opportunity_get",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "opportunityId": {
+                    "description": "The opportunity: its id.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "opportunityId"
+                ],
+                "title": "OpportunityRefInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One opportunity, as answered.",
+                          "properties": {
+                            "about": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityAbout"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "description": "Closed: dismissed, done, promoted or expired.",
+                              "type": "boolean"
+                            },
+                            "confidence": {
+                              "format": "float",
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "createdBy": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "additionalProperties": true,
+                              "type": "object"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "feedback": {
+                              "description": "Feedback, newest first (opportunity_get only).",
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityFeedback"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "forAccountId": {
+                              "description": "Who it is for.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "holderId": {
+                              "description": "Whose agenda it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "$ref": "#/components/schemas/OpportunityOrigin"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityOutcome"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outcomeNote": {
+                              "type": "string"
+                            },
+                            "private": {
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/OpportunityStage"
+                            },
+                            "taskId": {
+                              "description": "The task it became.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "wait": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityWait"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What it waits for; missing when nothing."
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "spaceId",
+                            "title",
+                            "detail",
+                            "why",
+                            "kind",
+                            "origin",
+                            "stage",
+                            "closed",
+                            "private",
+                            "outcomeNote",
+                            "data",
+                            "version",
+                            "createdBy",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "title": "OpportunityView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One opportunity, as answered.",
+                          "properties": {
+                            "about": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityAbout"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "description": "Closed: dismissed, done, promoted or expired.",
+                              "type": "boolean"
+                            },
+                            "confidence": {
+                              "format": "float",
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "createdBy": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "additionalProperties": true,
+                              "type": "object"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "feedback": {
+                              "description": "Feedback, newest first (opportunity_get only).",
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityFeedback"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "forAccountId": {
+                              "description": "Who it is for.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "holderId": {
+                              "description": "Whose agenda it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "$ref": "#/components/schemas/OpportunityOrigin"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityOutcome"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outcomeNote": {
+                              "type": "string"
+                            },
+                            "private": {
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/OpportunityStage"
+                            },
+                            "taskId": {
+                              "description": "The task it became.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "wait": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityWait"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What it waits for; missing when nothing."
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "spaceId",
+                            "title",
+                            "detail",
+                            "why",
+                            "kind",
+                            "origin",
+                            "stage",
+                            "closed",
+                            "private",
+                            "outcomeNote",
+                            "data",
+                            "version",
+                            "createdBy",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "title": "OpportunityView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Get an opportunity",
+        "tags": [
+          "opportunities"
+        ],
+        "x-operation-kind": "describe"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/opportunity_list": {
+      "post": {
+        "description": "List a space's open opportunities, most recently changed first: filter by stages, holder (me for your own agenda), forAccount, origin (taught ones are examples people gave), or ready (no wait time still to come). includeClosed adds dismissed, done, promoted and expired ones. Needs \"See tasks\" where it acts.",
+        "operationId": "opportunity_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "cursor": {
+                    "description": "nextCursor from the previous page.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "forAccount": {
+                    "description": "Only those for this account: me, an @handle or an id.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "holder": {
+                    "description": "Only those on this agenda: me, an @handle or an id.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "includeClosed": {
+                    "description": "Include dismissed, done, promoted and expired ones.",
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "description": "How many, most recently changed first (default 50, at most 200).",
+                    "format": "uint16",
+                    "maximum": 65535,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "origin": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/OpportunityOrigin"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Only noticed ones, or only taught ones."
+                  },
+                  "ready": {
+                    "description": "Only those not waiting on a time still to come.",
+                    "type": "boolean"
+                  },
+                  "spaceId": {
+                    "description": "The space: its id, link or key.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "stages": {
+                    "description": "Only these stages (closed ones included when named).",
+                    "items": {
+                      "$ref": "#/components/schemas/OpportunityStage"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "spaceId"
+                ],
+                "title": "OpportunityListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "nextCursor": {
+                              "description": "Pass it as cursor for the rest; missing when this is the end.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "opportunities": {
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "opportunities"
+                          ],
+                          "title": "OpportunityListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "nextCursor": {
+                              "description": "Pass it as cursor for the rest; missing when this is the end.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "opportunities": {
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityView"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "opportunities"
+                          ],
+                          "title": "OpportunityListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "List opportunities",
+        "tags": [
+          "opportunities"
+        ],
+        "x-operation-kind": "query"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/opportunity_promote": {
+      "post": {
+        "description": "Make a task in the opportunity's space from it (its title, and its detail and why as the description, unless given), link the two, and close the opportunity as promoted. Its feedback and outcome stay on the opportunity. Needs \"Create tasks\" where it acts.",
+        "operationId": "opportunity_promote",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "description": {
+                    "description": "The task's description; left out, the opportunity's detail and why.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "opportunityId": {
+                    "description": "The opportunity: its id.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "The task's title; left out, the opportunity's.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "opportunityId"
+                ],
+                "title": "OpportunityPromoteInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "opportunity": {
+                              "$ref": "#/components/schemas/OpportunityView"
+                            },
+                            "taskId": {
+                              "type": "string"
+                            },
+                            "taskKey": {
+                              "description": "The task's key, such as AWD-12.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "opportunity",
+                            "taskId",
+                            "taskKey"
+                          ],
+                          "title": "OpportunityPromoted",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "opportunity": {
+                              "$ref": "#/components/schemas/OpportunityView"
+                            },
+                            "taskId": {
+                              "type": "string"
+                            },
+                            "taskKey": {
+                              "description": "The task's key, such as AWD-12.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "opportunity",
+                            "taskId",
+                            "taskKey"
+                          ],
+                          "title": "OpportunityPromoted",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Make a task of an opportunity",
+        "tags": [
+          "opportunities"
+        ],
+        "x-operation-kind": "create"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/opportunity_record": {
+      "post": {
+        "description": "Write down something that might be worth doing, lighter than a task: what was seen, why it matters, whose agenda it is on (holder), what it waits for (waitUntil, waitEvent, waitThingId, waitNote) and when it expires. Move it on with opportunity_update, take feedback with opportunity_respond, and make it a task with opportunity_promote. Needs \"Suggest task changes\" where it acts.",
+        "operationId": "opportunity_record",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "about": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/OpportunityAboutInput"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "What it is about (a message, task, page, event...)."
+                  },
+                  "confidence": {
+                    "description": "How sure you are it is worth doing, 0 to 1.",
+                    "format": "float",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "data": {
+                    "additionalProperties": true,
+                    "description": "Anything else to keep with it: an object of at most 8 KB.",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "detail": {
+                    "description": "What was seen, and what a cheap check found.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "expiresAt": {
+                    "description": "When it expires if nothing came of it (RFC 3339).",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "forAccount": {
+                    "description": "Who it is for: me, an @handle or an id in the space.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "holder": {
+                    "description": "Whose agenda it is on: me, an @handle or an id in the space.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "description": "A category of your own, such as fix, follow_up or idea.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "private": {
+                    "description": "Only you, its holder and who it is for see it.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "spaceId": {
+                    "description": "The space it belongs to: its id, link or key.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "stage": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/OpportunityStage"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Where it starts: noticed (the default), checked, revisit,\ninvestigating, suggested or done (one done before it was written\ndown), or dismissed (to remember not to do it)."
+                  },
+                  "title": {
+                    "description": "What might be worth doing, in one line.",
+                    "type": "string"
+                  },
+                  "waitEvent": {
+                    "description": "An event type it waits for, such as task.updated, for its holder to\nwatch.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "waitNote": {
+                    "description": "What it waits for, in words.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "waitThingId": {
+                    "description": "A thing it waits on, for its holder to watch.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "waitUntil": {
+                    "description": "Wait until then (RFC 3339): its holder hears opportunity.due.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "why": {
+                    "description": "Why it might matter.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "spaceId",
+                  "title"
+                ],
+                "title": "OpportunityRecordInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One opportunity, as answered.",
+                          "properties": {
+                            "about": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityAbout"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "description": "Closed: dismissed, done, promoted or expired.",
+                              "type": "boolean"
+                            },
+                            "confidence": {
+                              "format": "float",
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "createdBy": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "additionalProperties": true,
+                              "type": "object"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "feedback": {
+                              "description": "Feedback, newest first (opportunity_get only).",
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityFeedback"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "forAccountId": {
+                              "description": "Who it is for.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "holderId": {
+                              "description": "Whose agenda it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "$ref": "#/components/schemas/OpportunityOrigin"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityOutcome"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outcomeNote": {
+                              "type": "string"
+                            },
+                            "private": {
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/OpportunityStage"
+                            },
+                            "taskId": {
+                              "description": "The task it became.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "wait": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityWait"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What it waits for; missing when nothing."
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "spaceId",
+                            "title",
+                            "detail",
+                            "why",
+                            "kind",
+                            "origin",
+                            "stage",
+                            "closed",
+                            "private",
+                            "outcomeNote",
+                            "data",
+                            "version",
+                            "createdBy",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "title": "OpportunityView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One opportunity, as answered.",
+                          "properties": {
+                            "about": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityAbout"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "description": "Closed: dismissed, done, promoted or expired.",
+                              "type": "boolean"
+                            },
+                            "confidence": {
+                              "format": "float",
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "createdBy": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "additionalProperties": true,
+                              "type": "object"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "feedback": {
+                              "description": "Feedback, newest first (opportunity_get only).",
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityFeedback"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "forAccountId": {
+                              "description": "Who it is for.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "holderId": {
+                              "description": "Whose agenda it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "$ref": "#/components/schemas/OpportunityOrigin"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityOutcome"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outcomeNote": {
+                              "type": "string"
+                            },
+                            "private": {
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/OpportunityStage"
+                            },
+                            "taskId": {
+                              "description": "The task it became.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "wait": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityWait"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What it waits for; missing when nothing."
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "spaceId",
+                            "title",
+                            "detail",
+                            "why",
+                            "kind",
+                            "origin",
+                            "stage",
+                            "closed",
+                            "private",
+                            "outcomeNote",
+                            "data",
+                            "version",
+                            "createdBy",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "title": "OpportunityView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Record an opportunity",
+        "tags": [
+          "opportunities"
+        ],
+        "x-operation-kind": "create"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/opportunity_respond": {
+      "post": {
+        "description": "Say how an opportunity landed, in four parts, any of them: interest (worth noticing?), timing (right time?), execution (done well?) and permission (what its holder may do with ones like it next time), plus a note. Kept as history; its holder hears opportunity.responded. Needs \"Suggest task changes\" where it acts.",
+        "operationId": "opportunity_respond",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "execution": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/FeedbackExecution"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Was it done well: good, okay or poor."
+                  },
+                  "interest": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/FeedbackInterest"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Was it worth noticing: yes, maybe or no."
+                  },
+                  "note": {
+                    "description": "Anything else, in words.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "opportunityId": {
+                    "description": "The opportunity: its id.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "permission": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/FeedbackPermission"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "What its holder may do with ones like it next time: just_do,\ntell_me, ask_first or never."
+                  },
+                  "timing": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/FeedbackTiming"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Did it come at the right time: right, too_early or too_late."
+                  }
+                },
+                "required": [
+                  "opportunityId"
+                ],
+                "title": "OpportunityRespondInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One opportunity, as answered.",
+                          "properties": {
+                            "about": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityAbout"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "description": "Closed: dismissed, done, promoted or expired.",
+                              "type": "boolean"
+                            },
+                            "confidence": {
+                              "format": "float",
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "createdBy": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "additionalProperties": true,
+                              "type": "object"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "feedback": {
+                              "description": "Feedback, newest first (opportunity_get only).",
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityFeedback"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "forAccountId": {
+                              "description": "Who it is for.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "holderId": {
+                              "description": "Whose agenda it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "$ref": "#/components/schemas/OpportunityOrigin"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityOutcome"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outcomeNote": {
+                              "type": "string"
+                            },
+                            "private": {
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/OpportunityStage"
+                            },
+                            "taskId": {
+                              "description": "The task it became.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "wait": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityWait"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What it waits for; missing when nothing."
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "spaceId",
+                            "title",
+                            "detail",
+                            "why",
+                            "kind",
+                            "origin",
+                            "stage",
+                            "closed",
+                            "private",
+                            "outcomeNote",
+                            "data",
+                            "version",
+                            "createdBy",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "title": "OpportunityView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One opportunity, as answered.",
+                          "properties": {
+                            "about": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityAbout"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "description": "Closed: dismissed, done, promoted or expired.",
+                              "type": "boolean"
+                            },
+                            "confidence": {
+                              "format": "float",
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "createdBy": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "additionalProperties": true,
+                              "type": "object"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "feedback": {
+                              "description": "Feedback, newest first (opportunity_get only).",
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityFeedback"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "forAccountId": {
+                              "description": "Who it is for.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "holderId": {
+                              "description": "Whose agenda it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "$ref": "#/components/schemas/OpportunityOrigin"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityOutcome"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outcomeNote": {
+                              "type": "string"
+                            },
+                            "private": {
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/OpportunityStage"
+                            },
+                            "taskId": {
+                              "description": "The task it became.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "wait": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityWait"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What it waits for; missing when nothing."
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "spaceId",
+                            "title",
+                            "detail",
+                            "why",
+                            "kind",
+                            "origin",
+                            "stage",
+                            "closed",
+                            "private",
+                            "outcomeNote",
+                            "data",
+                            "version",
+                            "createdBy",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "title": "OpportunityView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Give feedback on an opportunity",
+        "tags": [
+          "opportunities"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/opportunity_teach": {
+      "post": {
+        "description": "Write down, for someone (usually an agent), something you wish they had noticed or suggested: it goes on their agenda as a taught opportunity, kept as an example to learn from, and they hear opportunity.taught. Private to you and them unless private is false. permission says what they may do with ones like it. Needs \"Suggest task changes\" where it acts.",
+        "operationId": "opportunity_teach",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "about": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/OpportunityAboutInput"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "What it is about (a message, task, page, event...)."
+                  },
+                  "detail": {
+                    "description": "More of what you mean.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "holder": {
+                    "description": "Who you are teaching: an @handle or id in the space (whose agenda\nit goes on).",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "description": "A category of your own.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "permission": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/FeedbackPermission"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "What they may do with ones like it next time, kept as your first\nfeedback: just_do, tell_me, ask_first or never."
+                  },
+                  "private": {
+                    "description": "false lets everyone who sees the space's tasks see it; by default\nonly you and who you teach do.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "spaceId": {
+                    "description": "The space it belongs to: its id, link or key.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "What you wish they had noticed or suggested, in one line.",
+                    "type": "string"
+                  },
+                  "why": {
+                    "description": "Why it matters to you: what they should learn from it.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "spaceId",
+                  "holder",
+                  "title"
+                ],
+                "title": "OpportunityTeachInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One opportunity, as answered.",
+                          "properties": {
+                            "about": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityAbout"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "description": "Closed: dismissed, done, promoted or expired.",
+                              "type": "boolean"
+                            },
+                            "confidence": {
+                              "format": "float",
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "createdBy": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "additionalProperties": true,
+                              "type": "object"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "feedback": {
+                              "description": "Feedback, newest first (opportunity_get only).",
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityFeedback"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "forAccountId": {
+                              "description": "Who it is for.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "holderId": {
+                              "description": "Whose agenda it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "$ref": "#/components/schemas/OpportunityOrigin"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityOutcome"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outcomeNote": {
+                              "type": "string"
+                            },
+                            "private": {
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/OpportunityStage"
+                            },
+                            "taskId": {
+                              "description": "The task it became.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "wait": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityWait"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What it waits for; missing when nothing."
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "spaceId",
+                            "title",
+                            "detail",
+                            "why",
+                            "kind",
+                            "origin",
+                            "stage",
+                            "closed",
+                            "private",
+                            "outcomeNote",
+                            "data",
+                            "version",
+                            "createdBy",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "title": "OpportunityView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One opportunity, as answered.",
+                          "properties": {
+                            "about": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityAbout"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "description": "Closed: dismissed, done, promoted or expired.",
+                              "type": "boolean"
+                            },
+                            "confidence": {
+                              "format": "float",
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "createdBy": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "additionalProperties": true,
+                              "type": "object"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "feedback": {
+                              "description": "Feedback, newest first (opportunity_get only).",
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityFeedback"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "forAccountId": {
+                              "description": "Who it is for.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "holderId": {
+                              "description": "Whose agenda it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "$ref": "#/components/schemas/OpportunityOrigin"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityOutcome"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outcomeNote": {
+                              "type": "string"
+                            },
+                            "private": {
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/OpportunityStage"
+                            },
+                            "taskId": {
+                              "description": "The task it became.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "wait": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityWait"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What it waits for; missing when nothing."
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "spaceId",
+                            "title",
+                            "detail",
+                            "why",
+                            "kind",
+                            "origin",
+                            "stage",
+                            "closed",
+                            "private",
+                            "outcomeNote",
+                            "data",
+                            "version",
+                            "createdBy",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "title": "OpportunityView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Teach with an opportunity",
+        "tags": [
+          "opportunities"
+        ],
+        "x-operation-kind": "create"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/opportunity_update": {
+      "post": {
+        "description": "Move an opportunity on (noticed, checked, then dismissed, revisit or investigating, then suggested or done), change what it waits for or when it expires, hand it to another agenda (holder), or say how it went (outcome, outcomeNote). Pass expectedVersion from your last read. Needs \"Suggest task changes\" where it acts.",
+        "operationId": "opportunity_update",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confidence": {
+                    "description": "How sure you are it is worth doing, 0 to 1.",
+                    "format": "float",
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "data": {
+                    "additionalProperties": true,
+                    "description": "Replaces what is kept with it: an object of at most 8 KB.",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "detail": {
+                    "description": "What was seen, and what a check found.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "expectedVersion": {
+                    "description": "The version you last read; a change made since is refused.",
+                    "format": "int64",
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "expiresAt": {
+                    "description": "RFC 3339; \"\" keeps it from expiring.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "holder": {
+                    "description": "Move it to another agenda: me, an @handle or an id; \"none\" takes it\noff every agenda.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "description": "A category of your own, such as fix, follow_up or idea.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "opportunityId": {
+                    "description": "The opportunity: its id.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "outcome": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/OpportunityOutcome"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "How it went: worked, partly, did_not_work or unknown."
+                  },
+                  "outcomeNote": {
+                    "description": "How it went, in words.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "private": {
+                    "description": "Only who recorded it, its holder and who it is for see it.",
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "stage": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/OpportunityStage"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Move it: noticed, checked, dismissed, revisit, investigating,\nsuggested or done. A closed one can be opened again."
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "waitEvent": {
+                    "description": "An event type; \"\" clears it.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "waitNote": {
+                    "description": "\"\" clears it.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "waitThingId": {
+                    "description": "A thing's id; \"\" clears it.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "waitUntil": {
+                    "description": "RFC 3339; \"\" stops waiting on a time.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "why": {
+                    "description": "Why it might matter.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "opportunityId"
+                ],
+                "title": "OpportunityUpdateInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One opportunity, as answered.",
+                          "properties": {
+                            "about": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityAbout"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "description": "Closed: dismissed, done, promoted or expired.",
+                              "type": "boolean"
+                            },
+                            "confidence": {
+                              "format": "float",
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "createdBy": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "additionalProperties": true,
+                              "type": "object"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "feedback": {
+                              "description": "Feedback, newest first (opportunity_get only).",
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityFeedback"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "forAccountId": {
+                              "description": "Who it is for.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "holderId": {
+                              "description": "Whose agenda it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "$ref": "#/components/schemas/OpportunityOrigin"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityOutcome"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outcomeNote": {
+                              "type": "string"
+                            },
+                            "private": {
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/OpportunityStage"
+                            },
+                            "taskId": {
+                              "description": "The task it became.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "wait": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityWait"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What it waits for; missing when nothing."
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "spaceId",
+                            "title",
+                            "detail",
+                            "why",
+                            "kind",
+                            "origin",
+                            "stage",
+                            "closed",
+                            "private",
+                            "outcomeNote",
+                            "data",
+                            "version",
+                            "createdBy",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "title": "OpportunityView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "One opportunity, as answered.",
+                          "properties": {
+                            "about": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityAbout"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "closed": {
+                              "description": "Closed: dismissed, done, promoted or expired.",
+                              "type": "boolean"
+                            },
+                            "confidence": {
+                              "format": "float",
+                              "type": [
+                                "number",
+                                "null"
+                              ]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "createdBy": {
+                              "type": "string"
+                            },
+                            "data": {
+                              "additionalProperties": true,
+                              "type": "object"
+                            },
+                            "detail": {
+                              "type": "string"
+                            },
+                            "expiresAt": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "feedback": {
+                              "description": "Feedback, newest first (opportunity_get only).",
+                              "items": {
+                                "$ref": "#/components/schemas/OpportunityFeedback"
+                              },
+                              "type": [
+                                "array",
+                                "null"
+                              ]
+                            },
+                            "forAccountId": {
+                              "description": "Who it is for.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "holderId": {
+                              "description": "Whose agenda it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string"
+                            },
+                            "origin": {
+                              "$ref": "#/components/schemas/OpportunityOrigin"
+                            },
+                            "outcome": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityOutcome"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "outcomeNote": {
+                              "type": "string"
+                            },
+                            "private": {
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "type": "string"
+                            },
+                            "stage": {
+                              "$ref": "#/components/schemas/OpportunityStage"
+                            },
+                            "taskId": {
+                              "description": "The task it became.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "wait": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/OpportunityWait"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "What it waits for; missing when nothing."
+                            },
+                            "why": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "spaceId",
+                            "title",
+                            "detail",
+                            "why",
+                            "kind",
+                            "origin",
+                            "stage",
+                            "closed",
+                            "private",
+                            "outcomeNote",
+                            "data",
+                            "version",
+                            "createdBy",
+                            "createdAt",
+                            "updatedAt"
+                          ],
+                          "title": "OpportunityView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Change an opportunity",
+        "tags": [
+          "opportunities"
         ],
         "x-operation-kind": "change"
       }

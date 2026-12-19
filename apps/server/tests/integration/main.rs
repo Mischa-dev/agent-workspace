@@ -165,6 +165,7 @@ mod notifications;
 mod oauth_agent;
 mod offline;
 mod oidc_sign_in;
+mod opportunities;
 mod ops_automation_preview;
 mod ops_decisions;
 mod ops_edges;

@@ -1,0 +1,46 @@
+{
+  "id": "opportunities",
+  "name": "Opportunities",
+  "description": "Things that might be worth doing, lighter than tasks: noticed, checked, then dropped, revisited or looked into, then suggested or done. Any account keeps an agenda of them, people teach with them, and one can become a task.",
+  "version": 1,
+  "order": 155,
+  "kind": "core",
+  "switchable": true,
+  "needs": ["tasks"],
+  "worksWith": ["agents", "channels"],
+  "permissions": [],
+  "tools": {
+    "opportunity_record": "create",
+    "opportunity_teach": "create",
+    "opportunity_list": "query",
+    "opportunity_get": "describe",
+    "opportunity_update": "change",
+    "opportunity_respond": "change",
+    "opportunity_promote": "create"
+  },
+  "routes": [],
+  "events": {
+    "emits": ["opportunity.recorded", "opportunity.updated", "opportunity.responded", "opportunity.taught", "opportunity.due"],
+    "listens": []
+  },
+  "notifications": [],
+  "search": [],
+  "automations": { "triggers": [], "actions": [] },
+  "things": [],
+  "links": [],
+  "embeds": [],
+  "web": { "folder": "opportunities" },
+  "slots": {
+    "pages": ["/projects/:projectId/opportunities"],
+    "parts": ["area.opportunities"],
+    "sidebar": [],
+    "home": [],
+    "settings": [],
+    "palette": ["p:opportunities"],
+    "shortcuts": [],
+    "slash": [],
+    "setup": []
+  },
+  "settings": [],
+  "nouns": []
+}

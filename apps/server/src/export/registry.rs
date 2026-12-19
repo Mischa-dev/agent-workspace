@@ -1419,6 +1419,38 @@ pub const DECLARATIONS: &[ExportDecl] = &[
         not_exported: &[],
     },
     ExportDecl {
+        module: "opportunities",
+        version: 1,
+        after: &["tasks"],
+        kinds: &[
+            KindDecl {
+                kind: "opportunities",
+                table: "opportunities",
+                references: &[
+                    ("space_id", "projects"),
+                    ("holder_account_id", "actors"),
+                    ("for_account_id", "actors"),
+                    ("task_id", "work_items"),
+                    ("created_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "opportunity_feedback",
+                table: "opportunity_feedback",
+                references: &[
+                    ("space_id", "projects"),
+                    ("opportunity_id", "opportunities"),
+                    ("actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+        ],
+        not_exported: &[],
+    },
+    ExportDecl {
         module: "sheets",
         version: 1,
         after: &["projects"],

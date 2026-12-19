@@ -250,6 +250,14 @@ export type EventSubscription = { expiresAt?: string | null; id: string }
 
 export type FailedLine = { project: string; reason: string; tasks: number }
 
+export type FeedbackExecution = "good" | "okay" | "poor"
+
+export type FeedbackInterest = "yes" | "maybe" | "no"
+
+export type FeedbackPermission = "just_do" | "tell_me" | "ask_first" | "never"
+
+export type FeedbackTiming = "right" | "too_early" | "too_late"
+
 export type FieldDecl = { id: string; label: string; markdown?: boolean; options?: string[]; tones?: Record<string, ChipTone>; type: FieldType }
 
 export type FieldFilterArgument = { field: string; op: FieldOp; values?: string[] }
@@ -495,6 +503,22 @@ export type Operation = { arrowheads?: string | null; axis?: string | null; back
 export type OperationResult = { ids: string[]; op: string }
 
 export type OperationSummary = { name: string; permission?: string | null; verb: string }
+
+export type OpportunityAbout = { id: string; kind: string }
+
+export type OpportunityAboutInput = { id: string; kind: string }
+
+export type OpportunityFeedback = { by: string; createdAt: string; execution?: FeedbackExecution | null; id: string; interest?: FeedbackInterest | null; note: string; permission?: FeedbackPermission | null; timing?: FeedbackTiming | null }
+
+export type OpportunityOrigin = "noticed" | "taught"
+
+export type OpportunityOutcome = "worked" | "partly" | "did_not_work" | "unknown"
+
+export type OpportunityStage = "noticed" | "checked" | "dismissed" | "revisit" | "investigating" | "suggested" | "done" | "promoted" | "expired"
+
+export type OpportunityView = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
+export type OpportunityWait = { event?: string | null; note: string; thingId?: string | null; until?: string | null }
 
 export type OptionInput = { category?: string | null; color?: string | null; id?: string | null; name: string }
 
@@ -1982,6 +2006,34 @@ export type NotificationUpdateInput = { action: string; all?: boolean | null; id
 
 export type NotificationUpdateOutput = { unreadCount: number; updated: string[] }
 
+export type OpportunityGetInput = { opportunityId: string }
+
+export type OpportunityGetOutput = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
+export type OpportunityListInput = { cursor?: string | null; forAccount?: string | null; holder?: string | null; includeClosed?: boolean; limit?: number | null; origin?: OpportunityOrigin | null; ready?: boolean; spaceId: string; stages?: OpportunityStage[] }
+
+export type OpportunityListOutput = { nextCursor?: string | null; opportunities: OpportunityView[] }
+
+export type OpportunityPromoteInput = { description?: string | null; opportunityId: string; title?: string | null }
+
+export type OpportunityPromoteOutput = { opportunity: OpportunityView; taskId: string; taskKey: string }
+
+export type OpportunityRecordInput = { about?: OpportunityAboutInput | null; confidence?: number | null; data?: Record<string, unknown> | null; detail?: string | null; expiresAt?: string | null; forAccount?: string | null; holder?: string | null; kind?: string | null; private?: boolean | null; spaceId: string; stage?: OpportunityStage | null; title: string; waitEvent?: string | null; waitNote?: string | null; waitThingId?: string | null; waitUntil?: string | null; why?: string | null }
+
+export type OpportunityRecordOutput = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
+export type OpportunityRespondInput = { execution?: FeedbackExecution | null; interest?: FeedbackInterest | null; note?: string | null; opportunityId: string; permission?: FeedbackPermission | null; timing?: FeedbackTiming | null }
+
+export type OpportunityRespondOutput = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
+export type OpportunityTeachInput = { about?: OpportunityAboutInput | null; detail?: string | null; holder: string; kind?: string | null; permission?: FeedbackPermission | null; private?: boolean | null; spaceId: string; title: string; why?: string | null }
+
+export type OpportunityTeachOutput = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
+export type OpportunityUpdateInput = { confidence?: number | null; data?: Record<string, unknown> | null; detail?: string | null; expectedVersion?: number | null; expiresAt?: string | null; holder?: string | null; kind?: string | null; opportunityId: string; outcome?: OpportunityOutcome | null; outcomeNote?: string | null; private?: boolean | null; stage?: OpportunityStage | null; title?: string | null; waitEvent?: string | null; waitNote?: string | null; waitThingId?: string | null; waitUntil?: string | null; why?: string | null }
+
+export type OpportunityUpdateOutput = { about?: OpportunityAbout | null; closed: boolean; confidence?: number | null; createdAt: string; createdBy: string; data: Record<string, unknown>; detail: string; expiresAt?: string | null; feedback?: OpportunityFeedback[] | null; forAccountId?: string | null; holderId?: string | null; id: string; kind: string; origin: OpportunityOrigin; outcome?: OpportunityOutcome | null; outcomeNote: string; private: boolean; spaceId: string; stage: OpportunityStage; taskId?: string | null; title: string; updatedAt: string; version: number; wait?: OpportunityWait | null; why: string }
+
 export type PackageExportInput = { includePages?: boolean; includeSkills?: boolean; module?: string | null; spaceId?: string | null; wholeWorkspace?: boolean }
 
 export type PackageExportOutput = { digest: string; package: Package }
@@ -3211,6 +3263,13 @@ export type Operations = {
   notification_keyword_set: { input: NotificationKeywordSetInput; output: NotificationKeywordSetOutput }
   notification_list: { input: NotificationListInput; output: NotificationListOutput }
   notification_update: { input: NotificationUpdateInput; output: NotificationUpdateOutput }
+  opportunity_get: { input: OpportunityGetInput; output: OpportunityGetOutput }
+  opportunity_list: { input: OpportunityListInput; output: OpportunityListOutput }
+  opportunity_promote: { input: OpportunityPromoteInput; output: OpportunityPromoteOutput }
+  opportunity_record: { input: OpportunityRecordInput; output: OpportunityRecordOutput }
+  opportunity_respond: { input: OpportunityRespondInput; output: OpportunityRespondOutput }
+  opportunity_teach: { input: OpportunityTeachInput; output: OpportunityTeachOutput }
+  opportunity_update: { input: OpportunityUpdateInput; output: OpportunityUpdateOutput }
   package_export: { input: PackageExportInput; output: PackageExportOutput }
   package_install: { input: PackageInstallInput; output: PackageInstallOutput }
   package_list: { input: PackageListInput; output: PackageListOutput }
