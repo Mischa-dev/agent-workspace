@@ -467,6 +467,7 @@ export function DirectConversationPage() {
           replyTo={reply.target}
           placeholder={`Message ${title}`}
           searchActors={searchMembers}
+          attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId })}
           {...tools.composer}
         />

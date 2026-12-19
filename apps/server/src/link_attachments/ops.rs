@@ -292,8 +292,8 @@ pub struct LinkAttachmentListInput {
     /// Or a message: the links sent with it, in order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_id: Option<MessageRef>,
-    /// Or a channel, thread, DM or group: every link sent there (and in its
-    /// threads), newest first, up to 200.
+    /// Or a channel, thread, DM or group: every link sent there, newest
+    /// first, up to 200.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<IdRef>,
 }

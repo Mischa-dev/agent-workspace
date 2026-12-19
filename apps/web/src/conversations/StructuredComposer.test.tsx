@@ -117,6 +117,29 @@ describe('StructuredComposer', () => {
     await waitFor(() => expect(screen.queryByText('notes.txt')).not.toBeInTheDocument())
   })
 
+  it('attaches a link from the Attach menu and sends a message that is only that link', async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(new Error('Refused')).mockResolvedValue(undefined)
+    render(<StructuredComposer attachLinks onSubmit={onSubmit} searchActors={vi.fn()} upload={vi.fn() as never} />)
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Attach' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Link…' }))
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'docs.example.com/plan?view=1#goals' } })
+    fireEvent.change(screen.getByLabelText('Title (optional)'), { target: { value: 'Plan' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
+    expect(await screen.findByRole('link', { name: /Plan/ })).toHaveAttribute('href', 'https://docs.example.com/plan?view=1#goals')
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    const sent = onSubmit.mock.calls[0][0]
+    expect(sent.links).toEqual([expect.objectContaining({ url: 'https://docs.example.com/plan?view=1#goals', host: 'docs.example.com', title: 'Plan' })])
+    expect(sent.content).toEqual({ version: 1, nodes: [{ type: 'text', text: '' }] })
+    // A refused send puts the link back, and the retry keeps the same key.
+    expect(await screen.findByRole('link', { name: /Plan/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2))
+    expect(onSubmit.mock.calls[1][0].idempotencyKey).toBe(sent.idempotencyKey)
+    await waitFor(() => expect(screen.queryByRole('link', { name: /Plan/ })).not.toBeInTheDocument())
+  })
+
   it('formats the selection with Slack-style shortcuts', () => {
     render(<StructuredComposer onSubmit={vi.fn()} searchActors={vi.fn()} />)
     const box = type('make this bold')

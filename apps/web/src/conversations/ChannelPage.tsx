@@ -575,6 +575,7 @@ export function ChannelPage() {
           placeholder={`Message #${name}`}
           searchActors={searchActors}
           searchWorkItems={searchWorkItems}
+          attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId: channelId })}
           {...tools.composer}
         />

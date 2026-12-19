@@ -322,6 +322,7 @@ export function ThreadPanel({
           placeholder="Reply in thread"
           searchActors={searchMembers}
           searchWorkItems={searchWorkItems}
+          attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId: threadId })}
           {...tools.composer}
         />
