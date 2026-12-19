@@ -69,9 +69,9 @@ function ok(value: unknown) {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
 
-function bridgeWith(runTurn: (turn: Turn, handle: TurnHandle) => Promise<void>, allowFrom: string[] = []) {
+function bridgeWith(runTurn: (turn: Turn, handle: TurnHandle) => Promise<void>) {
   const workspace = new FakeWorkspace()
-  return { workspace, bridge: new WorkspaceBridge({ tools: workspace, runTurn, allowFrom }) }
+  return { workspace, bridge: new WorkspaceBridge({ tools: workspace, runTurn }) }
 }
 
 test('a request becomes one turn from the person who asked', async () => {
@@ -170,12 +170,12 @@ test('Stop aborts the turn and nothing more is sent for it', async () => {
   assert.deepEqual(workspace.named('reply_release'), [])
 })
 
-test('an allow-list gives back requests from anyone else', async () => {
+test('whoever Workspace asks it for is answered: it keeps no list of its own', async () => {
   const turns: Turn[] = []
-  const { workspace, bridge } = bridgeWith(async (turn) => void turns.push(turn), ['someone-else'])
+  const { workspace, bridge } = bridgeWith(async (turn) => void turns.push(turn))
   await bridge.hear(replyEvent('reply.requested', 'r1'))
-  assert.equal(turns.length, 0)
-  assert.deepEqual(workspace.named('reply_release').map((a) => a.requestId), ['r1'])
+  assert.equal(turns.length, 1)
+  assert.deepEqual(workspace.named('reply_release'), [])
 })
 
 // ---------------------------------------------------------------------------
@@ -189,7 +189,6 @@ function account(overrides: Partial<ResolvedAccount> = {}): ResolvedAccount {
     mcpUrl: 'https://workspace.example/api/v1/mcp',
     token: 'test-token',
     cursorFile: null,
-    allowFrom: [],
     ...overrides,
   }
 }

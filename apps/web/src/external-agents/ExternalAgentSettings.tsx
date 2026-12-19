@@ -7,7 +7,7 @@ import { HostOfferList } from './HostOfferList'
 import { JoinAgentList } from './JoinAgentList'
 import { WorkOsAgentSettings } from './WorkOsAgentSettings'
 import { AgentBudgets } from './AgentBudgets'
-import { AgentStartCall } from './AgentStartCall'
+import { here } from '../app/href'
 import { useProjectExperience } from '../experience/layout'
 import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
@@ -20,6 +20,7 @@ import {
   Avatar,
   Banner,
   Button,
+  ButtonLink,
   ConfirmDialog,
   Dialog,
   EmptyState,
@@ -622,7 +623,6 @@ function AgentCard({
 }) {
   const active = connection.status === 'active'
   const [editing, setEditing] = useState(false)
-  const [managing, setManaging] = useState(false)
   const [scoping, setScoping] = useState(false)
   const [secret, setSecret] = useState<string | null>(null)
   // A2.10: a paused agent is asked nothing new and its changes do nothing.
@@ -643,7 +643,6 @@ function AgentCard({
   const pausing = pause.isPending || resume.isPending
   const experience = useProjectExperience(projectId)
   const budgetsShown = experience.shows('workspace.budgets')
-  const startCallShown = experience.shows('workspace.start_calls')
   const menu: MenuEntry[] = [
     ...(active
       ? [
@@ -704,11 +703,6 @@ function AgentCard({
         </OneTimeValue>
       ) : null}
       {scoping ? <AgentScopeDialog accountId={connection.actorId} name={connection.displayName} onClose={() => setScoping(false)} /> : null}
-      {active && startCallShown && managing ? (
-        <Dialog dirty onClose={() => setManaging(false)} open title={`How ${connection.displayName} gets work`} width={680}>
-          <AgentStartCall accountId={connection.actorId} name={connection.displayName} projectId={projectId} />
-        </Dialog>
-      ) : null}
       {active && editing ? (
         <div className="aw-agentcard__edit">
           <AgentEditForm
@@ -723,9 +717,9 @@ function AgentCard({
       ) : null}
       {connection.status !== 'removed' && (
         <footer className="aw-card__actions aw-agentcard__actions">
-          {active && startCallShown ? (
-            <Button onClick={() => setManaging(true)} size="sm">Manage wakes</Button>
-          ) : null}
+          <ButtonLink icon="settings" size="sm" to={here(`/messages/agents/${encodeURIComponent(connection.actorId)}`)}>
+            Settings
+          </ButtonLink>
           {active ? (
             editing ? null : (
               <Button icon="pencil" onClick={() => setEditing(true)} size="sm" variant="ghost">

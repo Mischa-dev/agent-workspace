@@ -8,6 +8,7 @@ import { OlderMessagesButton, TimelineEntries } from '../conversations/Timeline'
 import { useAutoMarkSeen } from '../conversations/useAutoMarkSeen'
 import { useConversationTimeline } from '../conversations/useConversationTimeline'
 import { useLiveOlderEntries } from '../conversations/useLiveOlderEntries'
+import { useProjectExperience } from '../experience/layout'
 import { Banner, ErrorState, MessageSkeleton } from '../ui'
 
 const NO_ENTRIES: ConversationTimelineEntry[] = []
@@ -19,6 +20,7 @@ const NO_ENTRIES: ConversationTimelineEntry[] = []
  */
 export function DiscussionEntries({ conversationId, spaceId, viewerId }: { conversationId: string; spaceId: string; viewerId: string }) {
   const timeline = useConversationTimeline(spaceId, conversationId)
+  const workFolded = useProjectExperience(spaceId).shows('talk.agent_work')
   const page = timeline.data?.conversation.id === conversationId ? timeline.data : null
   const older = useLiveOlderEntries({
     conversationId,
@@ -55,7 +57,7 @@ export function DiscussionEntries({ conversationId, spaceId, viewerId }: { conve
           {older.error}
         </Banner>
       ) : null}
-      <TimelineEntries conversationId={conversationId} entries={older.entries} viewerId={viewerId} />
+      <TimelineEntries conversationId={conversationId} entries={older.entries} foldWork={workFolded} viewerId={viewerId} />
     </>
   )
 }

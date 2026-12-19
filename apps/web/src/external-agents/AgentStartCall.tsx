@@ -5,16 +5,12 @@ import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { opQuery, useOp } from '../api/ops'
 import type { ConnectionView } from '../api/generated/operations'
-import { AgentWakeRules } from './AgentWakeRules'
-import { AgentProjectSetup } from './AgentProjectSetup'
 import {
   Banner,
   Button,
-  Checkbox,
   ConfirmDialog,
   ErrorState,
   ListSkeleton,
-  SegmentedControl,
   SelectField,
   TextArea,
   TextField,
@@ -49,12 +45,12 @@ function headerLines(headers: Record<string, string> | undefined) {
 
 /**
  * The start call on one agent: an address the workspace calls, with a
- * secret in a header, when someone mentions the agent or needs its reply,
- * and, in a project that turns it on, when it is assigned a task. For an
- * agent that isn't running until it's called. Only someone who manages the
- * agent sees it.
+ * secret in a header, whenever the agent is asked for a reply or given a
+ * task. For an agent that isn't running until it's called. The agent's own
+ * settings (Speaks up, Who can ask) decide when it is asked; the call has
+ * no rules of its own. Only someone who manages the agent sees it.
  */
-export function AgentStartCall({ accountId, name, projectId }: { accountId: string; name: string; projectId?: string }) {
+export function AgentStartCall({ accountId, name }: { accountId: string; name: string }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const list = useQuery({ ...opQuery('connection_list', { account: accountId }, { workspaceId }), retry: false })
   const [editing, setEditing] = useState(false)
@@ -77,64 +73,36 @@ export function AgentStartCall({ accountId, name, projectId }: { accountId: stri
   const headingId = `start-call-heading-${accountId}`
 
   const [selected, setSelected] = useState('')
-  const [tab, setTab] = useState<'rules' | 'activity' | 'setup'>('rules')
   if (list.isError) return <ErrorState title="Couldn’t load start calls" error={list.error} onRetry={() => void list.refetch()} />
   if (!list.data) return <ListSkeleton rows={2} />
-  const calls = list.data.connections.filter(
-    (connection) =>
-      connection.webhookShape === 'call' &&
-      connection.webhookUrl &&
-      (!projectId || connection.reachesAll || !workspaceId || connection.homeWorkspaceId === workspaceId),
-  )
+  const calls = list.data.connections.filter((connection) => connection.webhookShape === 'call' && connection.webhookUrl)
   const call = calls.find((item) => item.id === selected) ?? calls[0]
   const stopped = call ? call.state !== 'active' : false
 
   return (
     <div className="aw-agentcard__form">
-      {projectId && call ? (
-        <>
-          {calls.length > 1 ? (
-            <SelectField
-              label="Start call"
-              disabled={editing}
-              value={call.id}
-              onChange={(event) => setSelected(event.target.value)}
-            >
-              {calls.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {item.webhookUrl}
-                </option>
-              ))}
-            </SelectField>
-          ) : null}
-          <SegmentedControl
-            label="Manage wakes"
-            onChange={setTab}
-            options={[
-              { value: 'rules', label: 'Chat rules' },
-              { value: 'activity', label: 'Activity' },
-              { value: 'setup', label: 'Setup & tasks' },
-            ]}
-            value={tab}
-          />
-          {stopped ? <Banner tone="danger">Calls stopped. Review the address in Setup &amp; tasks.</Banner> : null}
-          {call.madeThroughApp ? (
-            <Banner tone="warning">This call also depends on the connected app’s current grant.</Banner>
-          ) : null}
-          <AgentWakeRules key={call.id} call={call} name={name} projectId={projectId} tab={tab} />
-        </>
+      {calls.length > 1 ? (
+        <SelectField label="Start call" disabled={editing} value={call?.id ?? ''} onChange={(event) => setSelected(event.target.value)}>
+          {calls.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name} · {item.webhookUrl}
+            </option>
+          ))}
+        </SelectField>
       ) : null}
-      <div hidden={Boolean(call && projectId && tab !== 'setup')}>
+      {call?.madeThroughApp ? <Banner tone="warning">This call also depends on the connected app’s current grant.</Banner> : null}
+      <div>
         <section aria-labelledby={headingId} className="aw-webhook">
           <h3 className="aw-row__title" id={headingId}>
             Start call
           </h3>
           <p className="aw-quiet">
-            Connect {name} to a routine that can receive a start call. It gets event IDs and reads the work with its own access.
-            You choose chat rules and assigned tasks separately. A successful call only confirms delivery.
+            For an agent that only runs when called. The workspace calls this address whenever {name} is asked for a reply or
+            given a task, with event IDs only; {name} reads the work with its own access. A call that answers only confirms
+            delivery.
           </p>
           {editing ? (
-            <StartCallForm accountId={accountId} projectId={projectId} call={call} onClose={() => setEditing(false)} />
+            <StartCallForm accountId={accountId} call={call} onClose={() => setEditing(false)} />
           ) : call ? (
             <>
               <p className="aw-row__metaline aw-wrap">
@@ -179,9 +147,6 @@ export function AgentStartCall({ accountId, name, projectId }: { accountId: stri
                 </Button>
               </div>
               <p className="aw-quiet">A test is a real call, so whatever the address starts, starts once.</p>
-              {projectId ? (
-                <AgentProjectSetup accountId={accountId} connectionId={call.id} name={name} projectId={projectId} />
-              ) : null}
             </>
           ) : (
             <div className="aw-card__actions">
@@ -217,10 +182,8 @@ function StartCallForm({
   accountId,
   call,
   onClose,
-  projectId,
 }: {
   accountId: string
-  projectId?: string
   call: ConnectionView | undefined
   onClose: () => void
 }) {
@@ -243,9 +206,7 @@ function StartCallForm({
   const moved = Boolean(call) && url.trim() !== savedUrl
   // A kept secret only ever goes to the address it was given for.
   const secretNeeded = !call || moved
-  const [confirmed, setConfirmed] = useState(false)
   const ready =
-    (!projectId || call || confirmed) &&
     Boolean(url.trim()) &&
     Boolean(header.trim()) &&
     (!secretNeeded || Boolean(secret.trim()))
@@ -266,19 +227,6 @@ function StartCallForm({
           webhookUrl: url.trim(),
           webhookShape: 'call',
           startCall,
-          ...(projectId
-            ? {
-                reachesAll: false,
-                subscriptions: [
-                  {
-                    kinds: ['reply.requested', 'reply.followup'],
-                    reasons: ['reply_required'],
-                    spaceIds: [projectId],
-                    includesDms: false,
-                  },
-                ],
-              }
-            : {}),
         },
         { onError },
       )
@@ -335,14 +283,6 @@ function StartCallForm({
         spellCheck={false}
         value={others}
       />
-      {projectId && !call ? (
-        <Checkbox
-          checked={confirmed}
-          label="Start with required replies in this project"
-          description="Includes direct tags from anyone with access in current and future channels, subject to the account rule. No direct messages or assignments. Adjust chat rules after saving."
-          onChange={setConfirmed}
-        />
-      ) : null}
       {error ? <Banner tone="danger">{error}</Banner> : null}
       <div className="aw-card__actions">
         <Button busy={busy} disabled={!ready || !headers} size="sm" type="submit" variant="primary">

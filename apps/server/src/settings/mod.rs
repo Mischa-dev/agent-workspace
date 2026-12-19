@@ -829,6 +829,36 @@ pub async fn space_integer(
         .unwrap_or_default())
 }
 
+/// One whole-number setting as it applies in a DM or group, which is in no
+/// space: the conversation's workspace's value, else the default.
+pub async fn direct_integer(
+    connection: &mut PgConnection,
+    conversation_id: Uuid,
+    key: &str,
+) -> Result<i64, AppError> {
+    let definition = definition(key).ok_or(AppError::Validation("setting key"))?;
+    let stored = sqlx::query_scalar::<_, Value>(
+        r#"
+        -- visibility: a setting of the workspace a conversation the caller acts in belongs to
+        SELECT setting.value
+        FROM settings setting
+        JOIN conversations conversation
+          ON conversation.workspace_id = setting.organization_id
+        WHERE conversation.id = $1 AND setting.key = $2 AND setting.scope = 'workspace'
+        "#,
+    )
+    .bind(conversation_id)
+    .bind(key)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(stored
+        .into_iter()
+        .find(|value| definition.validate(value).is_ok())
+        .unwrap_or_else(|| definition.default_value())
+        .as_i64()
+        .unwrap_or_default())
+}
+
 fn precedence(scope: Scope) -> u8 {
     match scope {
         Scope::Project => 0,
