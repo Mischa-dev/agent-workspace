@@ -184,11 +184,17 @@ async fn members(
     .await?;
     let requests = match room.stored.round.as_ref() {
         Some(round) => {
+            // A wake that was picked up has its time to answer from then.
+            // The request only says when it was last touched, and a report
+            // of progress touches it, so that time counts from no later
+            // than the end of its time to be picked up: whoever keeps
+            // reporting has the floor no longer than whoever is silent.
             sqlx::query_as::<_, (Uuid, String, i64)>(
                 r#"
                 SELECT agent_actor_id, status,
-                       (extract(epoch FROM CASE WHEN status = 'claimed' THEN updated_at
-                                                ELSE created_at END) * 1000)::bigint
+                       (extract(epoch FROM CASE WHEN status = 'claimed'
+                            THEN LEAST(updated_at, created_at + make_interval(secs => $3))
+                            ELSE created_at END) * 1000)::bigint
                 FROM reply_requests
                 WHERE conversation_id = $1 AND room_round = $2
                 ORDER BY created_at
@@ -196,6 +202,7 @@ async fn members(
             )
             .bind(room.conversation_id)
             .bind(i32::try_from(round.number).unwrap_or(i32::MAX))
+            .bind(rules::PICKUP_MS as f64 / 1000.0)
             .fetch_all(&mut **transaction)
             .await?
         }

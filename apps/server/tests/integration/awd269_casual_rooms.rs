@@ -776,6 +776,38 @@ async fn an_agent_that_stalls_while_writing_does_not_cost_the_others_their_look(
     world.finish().await;
 }
 
+/// Reporting progress doesn't keep the floor: an agent that keeps saying
+/// it is working has the same time to answer as a silent one, and then the
+/// next one looks.
+#[tokio::test]
+async fn reporting_progress_does_not_keep_the_floor() {
+    let Some(world) = hangout("rooms_progress", &["juno", "rook"]).await else {
+        return;
+    };
+    make_room(&world, "quiet", &[("juno", 1), ("rook", 1)]).await;
+    owner_says(&world, "one", &[], "hello?").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    claim(&world, &open[0]).await;
+    for wait in [21, 25] {
+        later(&world, wait).await;
+        let reported = call(
+            &world,
+            agent_of(&world, &open[0]),
+            "reply_progress_report",
+            json!({"requestId": open[0].id, "status": "still thinking"}),
+        )
+        .await;
+        assert_eq!(reported["outcome"], "ok", "{reported}");
+        assert_eq!(open_wakes(&world).await.len(), 1, "it is writing");
+    }
+    later(&world, 20).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 2, "the other one is told: {open:?}");
+    world.finish().await;
+}
+
 /// The settings are the group's: someone outside it can't read or change
 /// them, and only members who take reply requests have a chattiness.
 #[tokio::test]
