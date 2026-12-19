@@ -1366,7 +1366,7 @@ pub(crate) async fn continue_conversation_in(
         .await?
         .turn_allowance;
     // In a casual room Continue is "anyone else?": two more may look.
-    let is_room = room::more(transaction, conversation_id).await?;
+    let is_room = room::more(transaction, conversation_id, actor_id).await?;
     if !is_room {
         sqlx::query("UPDATE conversations SET agent_turns_remaining = $2 WHERE id = $1")
             .bind(conversation_id)

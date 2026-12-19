@@ -62,11 +62,18 @@ struct Stored {
     /// The round the last burst set going.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     round: Option<Round<Uuid>>,
-    /// The newest message a person sent by hand in that round: what an
-    /// account the person named is asked about, and what starts it when a
-    /// host runs it.
+    /// Who set that round going: whoever last wrote in it by hand or asked
+    /// "anyone else?". Those the room picks are asked by them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    said: Option<Uuid>,
+    by: Option<Uuid>,
+    /// The first message of that round: nobody is asked about an older one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    since: Option<Uuid>,
+    /// For each account a person named, the message that named it: what it
+    /// is asked about, by whoever wrote it, and what starts it when a host
+    /// runs it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    named_in: BTreeMap<Uuid, Uuid>,
 }
 
 /// A room, locked with its conversation.
@@ -265,6 +272,7 @@ pub(super) async fn message_written(
                 &room,
                 message.message_id,
                 message.author_actor_id,
+                message.author_actor_id,
                 account,
                 true,
             )
@@ -278,7 +286,6 @@ pub(super) async fn message_written(
         // Nothing starts yet, not even an agent a host runs that the person
         // named: it starts when the room tells it to look (`tell`), so the
         // burst has settled, Stop still reaches it and it counts as a wake.
-        room.stored.said = Some(message.message_id);
         // Answering someone's message puts the question to them.
         if let Some(answered) = message.reply_to_message_id {
             let author = sqlx::query_scalar::<_, Uuid>(
@@ -298,6 +305,12 @@ pub(super) async fn message_written(
         let round = rules::person_spoke(room.stored.round.take(), mood, room.now, &named);
         if Some(round.number) != before {
             carry_over(transaction, room.conversation_id, round.number).await?;
+            room.stored.since = Some(message.message_id);
+        }
+        room.stored.by = Some(message.author_actor_id);
+        room.stored.named_in.retain(|account, _| on_roster(account));
+        for account in &named {
+            room.stored.named_in.insert(*account, message.message_id);
         }
         let due_at = round.settle_at;
         room.stored.round = Some(round);
@@ -381,7 +394,15 @@ async fn look(transaction: &mut Transaction<'_, Postgres>, mut room: Room) -> Re
     };
     let look = rules::look(round, mood, room.now, &members, &mut OsDice);
     let number = round.number;
-    if let Some(notice) = look.wake {
+    // An account set to "only when named" after it was lined up is left
+    // alone: its look is spent.
+    let on_call_now = |notice: &Notice<Uuid>| {
+        !notice.named
+            && members
+                .iter()
+                .any(|member| member.account == notice.account && member.chattiness == 0)
+    };
+    if let Some(notice) = look.wake.filter(|notice| !on_call_now(notice)) {
         tell(transaction, &room, number, notice).await?;
     }
     if look.closed {
@@ -408,15 +429,17 @@ async fn look(transaction: &mut Transaction<'_, Postgres>, mut room: Room) -> Re
 
 /// Whether the account's own settings let it be told to look at this
 /// message, and the reason kept on its request. The room picks who looks;
-/// the account says who may ask it (`who_can_ask`, judged by whoever wrote
-/// the message) and whether it speaks without being named (`speaks_up`).
-/// It is the one decision every wake goes by (`kernel::wakes::decide`),
-/// asked as for a group message that is for this account.
+/// the account says who may ask it (`who_can_ask`, judged by `asker`: who
+/// set the round going or named it, or the agent whose answer drew it in)
+/// and whether it speaks without being named (`speaks_up`). It is the one
+/// decision every wake goes by (`kernel::wakes::decide`), asked as for a
+/// group message that is for this account.
 async fn may_tell(
     transaction: &mut Transaction<'_, Postgres>,
     room: &Room,
     message_id: Uuid,
     author: Uuid,
+    asker: Uuid,
     account: Uuid,
     named: bool,
 ) -> Result<Option<wakes::Because>, AppError> {
@@ -431,7 +454,7 @@ async fn may_tell(
         mentioned_actor_ids: if named { &mentioned } else { &[] },
         note: false,
         reply_to_message_id: None,
-        asker: None,
+        asker: Some(asker),
         by_hand: false,
     };
     let shape = wakes::Message {
@@ -442,7 +465,7 @@ async fn may_tell(
         // Who looks after an agent's answer is the room's to pick, so the
         // rule that an answerer's message asks only who it names stays out.
         author_answers: false,
-        asker_answers: author_answers(transaction, author).await?,
+        asker_answers: author_answers(transaction, asker).await?,
         names_anyone: named,
     };
     Ok(candidates(transaction, &message, shape.place, &[account])
@@ -464,10 +487,17 @@ async fn tell(
     round: u32,
     notice: Notice<Uuid>,
 ) -> Result<(), AppError> {
-    // Whom the person named is asked by the person: about what they said
-    // last, whoever has answered since. Anyone else is asked about the
-    // newest message, so each sees what the one before it said.
-    let by_person = notice.named && notice.depth <= PERSON_ASKED;
+    // A notice at this depth comes from a person: their burst, their name
+    // for the account, or their "anyone else?". Deeper ones come from an
+    // agent's answer.
+    let from_person = notice.depth <= PERSON_ASKED;
+    // Whom a person named is asked about the message that named it, by
+    // whoever wrote it, whatever has been said since. Anyone else is asked
+    // about the newest message, so each sees what the one before it said,
+    // and never about one from before the round.
+    let named_in = (notice.named && from_person)
+        .then(|| room.stored.named_in.get(&notice.account).copied())
+        .flatten();
     let newest = sqlx::query_as::<_, (Uuid, Uuid)>(
         r#"
         -- visibility: the newest message of a room the account is a member of, to ask it about; the request carries only the id
@@ -479,26 +509,37 @@ async fn tell(
           AND message.register = 'message'
           AND message.author_actor_id <> $2
           AND ($3::uuid IS NULL OR message.id = $3)
+          AND ($4::uuid IS NULL OR entry.sequence >= (
+              SELECT first.sequence FROM conversation_entries first
+              WHERE first.conversation_id = $1 AND first.message_id = $4))
         ORDER BY entry.sequence DESC
         LIMIT 1
         "#,
     )
     .bind(room.conversation_id)
     .bind(notice.account)
-    .bind(by_person.then_some(room.stored.said).flatten())
+    .bind(named_in)
+    .bind(room.stored.since.filter(|_| named_in.is_none()))
     .fetch_optional(&mut **transaction)
     .await?;
     let Some((message_id, author)) = newest else {
         return Ok(());
     };
-    // The room chose who looks; whether this account may be asked by
-    // whoever wrote that message is its own setting's to say. A look it
-    // may not be given is spent, so a round only ever gets smaller.
+    // The room chose who looks; whether this account may be asked is its
+    // own setting's to say, of whoever asked: the person who named it or
+    // set the round going, or the agent whose answer drew it in. A look
+    // it may not be given is spent, so a round only ever gets smaller.
+    let asker = if from_person && named_in.is_none() {
+        room.stored.by.unwrap_or(author)
+    } else {
+        author
+    };
     let Some(because) = may_tell(
         transaction,
         room,
         message_id,
         author,
+        asker,
         notice.account,
         notice.named,
     )
@@ -546,19 +587,30 @@ async fn tell(
         )
         .await?;
         // An agent a host runs starts as a name in any group starts it,
-        // now that it is told: on the person's own message, so the run and
+        // now that it is told: on the message that named it, so the run and
         // this request are about the same message and Stop reaches both.
-        // Nothing an agent's answer names is started, as everywhere.
-        if by_person && room.stored.said == Some(message_id) {
-            crate::launch::queue_tag_launches(
-                transaction,
-                room.place,
-                room.conversation_id,
-                message_id,
-                &[notice.account],
-                true,
+        // Answering its message asks it without starting it, and nothing
+        // an agent's answer names is started, as everywhere.
+        if named_in == Some(message_id) {
+            let by_name = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS (SELECT 1 FROM message_mentions \
+                 WHERE message_id = $1 AND actor_id = $2)",
             )
+            .bind(message_id)
+            .bind(notice.account)
+            .fetch_one(&mut **transaction)
             .await?;
+            if by_name {
+                crate::launch::queue_tag_launches(
+                    transaction,
+                    room.place,
+                    room.conversation_id,
+                    message_id,
+                    &[notice.account],
+                    true,
+                )
+                .await?;
+            }
         }
     }
     Ok(())
@@ -608,10 +660,16 @@ pub(super) async fn stopped(
     let Some(mut room) = load(transaction, conversation_id).await? else {
         return Ok(());
     };
+    let was_open = room.stored.round.as_ref().is_some_and(|round| round.open);
     if let Some(round) = room.stored.round.as_mut() {
         rules::stop(round);
     }
-    save(transaction, &room, None).await
+    save(transaction, &room, None).await?;
+    // Stopped before anyone was asked, no request changes to say so.
+    if was_open {
+        notify(transaction, room.place, room.conversation_id).await?;
+    }
+    Ok(())
 }
 
 /// Someone pressed Continue: "anyone else?". Up to two more accounts are
@@ -620,10 +678,13 @@ pub(super) async fn stopped(
 pub(super) async fn more(
     transaction: &mut Transaction<'_, Postgres>,
     conversation_id: Uuid,
+    asked_by: Uuid,
 ) -> Result<bool, AppError> {
     let Some(mut room) = load(transaction, conversation_id).await? else {
         return Ok(false);
     };
+    // Whoever is told next is asked by whoever pressed Continue.
+    room.stored.by = Some(asked_by);
     let members = members(transaction, &room).await?;
     room.stored.round = Some(rules::more(
         room.stored.round.take(),
@@ -1019,7 +1080,9 @@ impl Operation for ConversationRoomSet {
                 mood,
                 chattiness: BTreeMap::new(),
                 round: None,
-                said: None,
+                by: None,
+                since: None,
+                named_in: BTreeMap::new(),
             }),
             (None, None) => None,
         };
@@ -1059,6 +1122,17 @@ impl Operation for ConversationRoomSet {
             None => {
                 sqlx::query(
                     "UPDATE conversations SET room = NULL, room_due_at = NULL WHERE id = $1",
+                )
+                .bind(conversation_id)
+                .execute(&mut **tx)
+                .await
+                .map_err(AppError::from)?;
+                // Rounds are numbered from one again if the group is made a
+                // room again, so its requests so far stop counting as any
+                // round's: from here they are ordinary requests.
+                sqlx::query(
+                    "UPDATE reply_requests SET room_round = NULL \
+                     WHERE conversation_id = $1 AND room_round IS NOT NULL",
                 )
                 .bind(conversation_id)
                 .execute(&mut **tx)
