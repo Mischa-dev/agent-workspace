@@ -519,14 +519,16 @@ pub(crate) async fn explain(
         let depth = chain_depth(&mut *connection, message).await?;
         // The turn allowance as it stands: a chain that used it up waits for
         // a new message or Continue (`take_turn`). It is this message's
-        // only while nothing was said after it; a later reply has moved
-        // the counter, so an older message isn't judged by it.
+        // only while nothing was said after it (a working note doesn't
+        // count); a later reply has moved the counter, so an older message
+        // isn't judged by it.
         let turns_left = depth == 0
             || sqlx::query_scalar::<_, i32>(
                 "SELECT conversation.agent_turns_remaining FROM conversations conversation \
                  WHERE conversation.id = $1 AND NOT EXISTS ( \
                    SELECT 1 FROM messages later JOIN messages this ON this.id = $2 \
-                   WHERE later.conversation_id = $1 AND later.created_at > this.created_at) \
+                   WHERE later.conversation_id = $1 AND later.created_at > this.created_at \
+                     AND later.register = 'message') \
                  -- visibility: the conversation whose message the caller can see\n",
             )
             .bind(message.conversation_id)
@@ -1801,20 +1803,22 @@ pub async fn round(state: &AppState) {
     }
 }
 
-async fn expire_leases(pool: &PgPool) -> Result<(), AppError> {
+/// Ends claims whose lease ran out and asks nobody picked up in time,
+/// waking any ask held back behind one. Public for tests.
+pub async fn expire_leases(pool: &PgPool) -> Result<(), AppError> {
     // Expires reply leases in every workspace.
     crate::tenancy::system(SWEEP, Box::pin(expire_leases_here(pool))).await
 }
 
 async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(pool).await?;
-    let expired = sqlx::query_as::<_, (Uuid, Uuid)>(
+    let expired = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
         r#"
         UPDATE reply_requests
         SET status = 'expired', lease_expires_at = NULL, updated_at = now(),
             reason = 'The agent stopped checking in before replying.'
         WHERE status = 'claimed' AND lease_expires_at < now()
-        RETURNING COALESCE(project_id, direct_scope_id()), conversation_id
+        RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, id, agent_actor_id
         "#,
     )
     .fetch_all(&mut *transaction)
@@ -1822,7 +1826,7 @@ async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
     // Nobody picked these up: a required one waits a day, any other an
     // hour, and then it lapses, so nothing waits on it forever. A person
     // can still retry it.
-    let lapsed = sqlx::query_as::<_, (Uuid, Uuid)>(
+    let lapsed = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
         r#"
         UPDATE reply_requests
         SET status = 'expired', lease_expires_at = NULL, updated_at = now(),
@@ -1838,13 +1842,15 @@ async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
             LIMIT 500
             FOR UPDATE SKIP LOCKED
         )
-        RETURNING COALESCE(project_id, direct_scope_id()), conversation_id
+        RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, id, agent_actor_id
         "#,
     )
     .fetch_all(&mut *transaction)
     .await?;
     let mut seen = std::collections::HashSet::new();
-    for (project_id, conversation_id) in expired.into_iter().chain(lapsed) {
+    for (project_id, conversation_id, request_id, agent) in expired.into_iter().chain(lapsed) {
+        // An ask held back behind this one is told now, as after a pass.
+        wake_queued(&mut transaction, agent, request_id).await?;
         if seen.insert(conversation_id) {
             notify(&mut transaction, project_id, conversation_id).await?;
         }

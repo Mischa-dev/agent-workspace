@@ -887,6 +887,86 @@ async fn only_who_manages_it_counts_whoever_manages_every_agent_in_its_workspace
         .expect("drop schema");
 }
 
+/// An ask held back behind one nobody picked up is told once that one
+/// lapses, as after a pass.
+#[tokio::test]
+async fn a_queued_ask_is_woken_when_the_one_before_lapses() {
+    let Some(Fixture {
+        admin,
+        schema,
+        pool,
+        app,
+        owner,
+        space,
+    }) = fixture("queued_lapse").await
+    else {
+        return;
+    };
+    let mara = owner.add_agent(&app, &space, "Mara", "mara").await;
+    let rook = owner.add_agent(&app, &space, "Rook", "rook").await;
+    let rook_mcp = rook.connect(&app).await;
+    let (_, group) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/groups",
+            Some("lapse-group"),
+            json!({ "memberIds": [mara.actor_id, rook.actor_id] }),
+        )
+        .await;
+    let group_id = group["conversation"]["id"]
+        .as_str()
+        .expect("group")
+        .to_owned();
+    owner
+        .say(&app, &group_id, "lapse-1", "FYI: lunch moved.")
+        .await;
+    owner
+        .say(&app, &group_id, "lapse-2", "Who can look at the build?")
+        .await;
+    let inbox = rook_mcp.tool(&app, "inbox_list", json!({})).await;
+    let requests = inbox["value"]["requests"].as_array().expect("requests");
+    assert_eq!(requests.len(), 2, "{inbox}");
+    let id_of = |queued: bool| {
+        requests
+            .iter()
+            .find(|request| request["followsRequestId"].is_null() != queued)
+            .expect("request")["requestId"]
+            .as_str()
+            .expect("id")
+            .to_owned()
+    };
+    let (first, queued) = (id_of(false), id_of(true));
+    sqlx::query(
+        "UPDATE reply_requests SET asked_at = now() - interval '2 hours' WHERE id = $1::uuid",
+    )
+    .bind(&first)
+    .execute(&pool)
+    .await
+    .expect("first waited long");
+    agent_workspace_server::replies::expire_leases(&pool)
+        .await
+        .expect("sweep");
+    agent_workspace_server::events::catch_up(&pool)
+        .await
+        .expect("sequence events");
+    let (status, woken) = sqlx::query_as::<_, (String, i64)>(
+        "SELECT (SELECT status FROM reply_requests WHERE id = $1::uuid), \
+           (SELECT count(*) FROM events WHERE type = 'reply.requested' AND thing_id = $2::uuid)",
+    )
+    .bind(&first)
+    .bind(&queued)
+    .fetch_one(&pool)
+    .await
+    .expect("state");
+    assert_eq!(status, "expired");
+    assert_eq!(woken, 1, "the ask held back is told");
+
+    agent_workspace_server::test_support::drop_schema(&admin, &schema)
+        .await
+        .expect("drop schema");
+}
+
 #[tokio::test]
 async fn a_queued_ask_is_woken_when_the_one_before_ends_and_a_retry_waits_anew() {
     let Some(Fixture {
