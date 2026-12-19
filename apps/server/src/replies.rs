@@ -17,6 +17,7 @@
 pub mod agents;
 pub mod asker;
 pub mod ops;
+pub(crate) mod room;
 
 use std::{collections::BTreeSet, time::Duration};
 
@@ -80,6 +81,12 @@ pub(crate) struct NewMessage<'a> {
     pub note: bool,
     /// The message this one answers, if any. A note addresses its author.
     pub reply_to_message_id: Option<Uuid>,
+    /// Sent from the account's own sign-in, not through a connected app, a
+    /// credential or a run. Only such a message opens a round in a casual
+    /// room (AWD-269): what an app sends for a person is in the room and
+    /// sets nobody going, so an agent that holds a person's connection
+    /// can't keep a room talking by answering as them.
+    pub by_hand: bool,
     /// Who asks, where that isn't the author: a person pressing Continue
     /// asks about another account's message. Who can ask is judged by them.
     pub asker: Option<Uuid>,
@@ -160,6 +167,14 @@ pub(crate) async fn ask_for_replies(
     let Some(place) = place_of(message.conversation_kind) else {
         return Ok(());
     };
+    // A casual room (AWD-269) asks by its own rules, notes included: a few
+    // of its agents notice after a person speaks. Not the threads under it.
+    if message.conversation_kind == "group"
+        && message.conversation_id == message.members_conversation_id
+        && let Some(room) = room::load(transaction, message.conversation_id).await?
+    {
+        return room::message_written(transaction, &message, room).await;
+    }
     let (depth, within_limits) = if message.note {
         // A note taps nobody in front of people, so it doesn't count turns.
         (0, true)
@@ -619,6 +634,16 @@ pub(crate) async fn ask_after_edit(
         return Ok(());
     };
     if message.mentioned_actor_ids.is_empty() {
+        return Ok(());
+    }
+    // In a casual room an edit asks nobody: only a new message from a
+    // person sets its agents going.
+    if message.conversation_kind == "group"
+        && message.conversation_id == message.members_conversation_id
+        && room::load(transaction, message.conversation_id)
+            .await?
+            .is_some()
+    {
         return Ok(());
     }
     let (depth, within_limits) = if message.note {
@@ -1340,11 +1365,15 @@ pub(crate) async fn continue_conversation_in(
     let allowance = limits(transaction, conversation.place(), conversation_id)
         .await?
         .turn_allowance;
-    sqlx::query("UPDATE conversations SET agent_turns_remaining = $2 WHERE id = $1")
-        .bind(conversation_id)
-        .bind(allowance)
-        .execute(&mut **transaction)
-        .await?;
+    // In a casual room Continue is "anyone else?": two more may look.
+    let is_room = room::more(transaction, conversation_id).await?;
+    if !is_room {
+        sqlx::query("UPDATE conversations SET agent_turns_remaining = $2 WHERE id = $1")
+            .bind(conversation_id)
+            .bind(allowance)
+            .execute(&mut **transaction)
+            .await?;
+    }
     let latest = sqlx::query_as::<_, (Uuid, Uuid, bool)>(
         r#"
         SELECT message.id, message.author_actor_id, actor.accepts_reply_requests
@@ -1365,6 +1394,7 @@ pub(crate) async fn continue_conversation_in(
     let effective_kind = conversation.effective_kind();
     if let Some((message_id, author_actor_id, true)) = &latest
         && matches!(effective_kind, "dm" | "group")
+        && !is_room
     {
         // Continue is a person asking the room to go on: the other members
         // are decided for as for a person's message nobody prompted, so the
@@ -1380,6 +1410,7 @@ pub(crate) async fn continue_conversation_in(
             note: false,
             reply_to_message_id: None,
             asker: Some(actor_id),
+            by_hand: false,
         };
         let shape = wakes::Message {
             place: place_of(effective_kind).unwrap_or(wakes::Place::Group),
@@ -1689,6 +1720,8 @@ pub(crate) async fn stop_all_in(
     conversation_id: Uuid,
 ) -> Result<Vec<Uuid>, AppError> {
     lock_seen_conversation_for(transaction, actor_id, conversation_id, Action::ReplySteer).await?;
+    // A casual room's round ends here: nobody else is told to look.
+    room::stopped(transaction, conversation_id).await?;
     let open = sqlx::query_scalar::<_, Uuid>(
         r#"
         SELECT id FROM reply_requests
@@ -1834,6 +1867,11 @@ pub async fn round(state: &AppState) {
                 error.log_category()
             ),
         });
+    }
+    // Casual rooms in every workspace whose timer is due (AWD-269).
+    if let Err(error) = crate::tenancy::system(SWEEP, Box::pin(room::sweep_here(&state.pool))).await
+    {
+        tracing::warn!(category = error.log_category(), "room sweep failed");
     }
 }
 
