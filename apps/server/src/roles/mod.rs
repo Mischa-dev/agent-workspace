@@ -2234,10 +2234,6 @@ pub struct PermissionsView {
     pub actor_id: Uuid,
     pub workspace: ScopePermissions,
     pub project: Option<ScopePermissions>,
-    /// May this account's own manual posts invite optional attention in
-    /// this space? Apps cannot exercise this. Channel and sender rules still apply.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub optional_chat_wakes: Option<bool>,
     /// Their own limit on their apps, if they set one.
     pub personal_agent_limit: Option<Vec<&'static str>>,
     /// The cap someone who manages them set on their apps, if any. They
@@ -2304,7 +2300,6 @@ pub(crate) async fn permissions_of(
             },
         })
     };
-    let mut optional_chat_wakes = None;
     let project = match project_id {
         None => None,
         Some(project_id) => {
@@ -2332,23 +2327,13 @@ pub(crate) async fn permissions_of(
             let limit = stored_limit(row.role_limit.as_deref())
                 .intersect(workspace_limit)
                 .union(PermissionSet::required());
-            let project = scope(&row, limit)?;
-            use crate::policy::OptionalChatWake;
-            optional_chat_wakes = Some(OptionalChatWake::allows(
-                crate::accounts::AccountKind::parse(&row.kind)?,
-                project
-                    .permissions
-                    .contains(&OptionalChatWake::PERMISSION.key()),
-                false,
-            ));
-            Some(project)
+            Some(scope(&row, limit)?)
         }
     };
     Ok(PermissionsView {
         actor_id,
         workspace: scope(&workspace, workspace_limit)?,
         project,
-        optional_chat_wakes,
         personal_agent_limit: workspace
             .personal_limit
             .as_deref()

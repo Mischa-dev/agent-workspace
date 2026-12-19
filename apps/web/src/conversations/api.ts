@@ -135,6 +135,7 @@ export function normalizeMessage(value: unknown): ConversationMessage | null {
         )
       : [],
     note: message.note === true,
+    interim: message.interim === true,
   }
 }
 

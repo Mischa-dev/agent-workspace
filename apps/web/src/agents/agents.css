@@ -183,3 +183,100 @@
   padding: 0;
   border: 0;
 }
+
+/* One page per agent (AWD-338) */
+
+.aw-agentpage {
+  max-width: var(--size-measure);
+}
+
+.aw-agentpage__sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font: var(--t-ui);
+  color: var(--content-fg-muted);
+}
+
+.aw-agentpage__form {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.aw-agentpage__choices {
+  gap: var(--space-1);
+}
+
+.aw-agentpage__choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+
+.aw-agentpage__choice:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.aw-agentpage__choice:has(input:focus-visible) {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.aw-agentpage__choices:disabled .aw-agentpage__choice {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.aw-agentpage__choice input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+
+.aw-agentpage__choice-text {
+  display: grid;
+  gap: 2px;
+  font: var(--t-body);
+  color: var(--content-fg);
+}
+
+.aw-agentpage__choice-text span {
+  font: var(--t-caption);
+  color: var(--content-fg-muted);
+}
+
+.aw-agentpage__save {
+  position: sticky;
+  bottom: 0;
+  padding: var(--space-2) 0;
+  background: var(--content-bg);
+}
+
+.aw-agentpage__projects {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.aw-agentpage__prompt summary {
+  cursor: pointer;
+  font: var(--t-ui-strong);
+  color: var(--content-fg);
+}
+
+.aw-agentpage__prompt-text {
+  max-height: 320px;
+  overflow: auto;
+  margin: var(--space-2) 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font: var(--t-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

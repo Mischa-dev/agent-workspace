@@ -166,6 +166,7 @@ export function ThreadPanel({
     projectId,
   })
   const typingShown = tools.experience.shows('talk.typing')
+  const workFolded = tools.experience.shows('talk.agent_work')
   const runActions = useThreadRunActions({ entries, includeArchived: false, projectId, threadId, timeline })
   const activeRun = timeline?.activeRun ?? null
   const latestTerminalRun = timeline?.latestTerminalRun ?? null
@@ -273,16 +274,18 @@ export function ThreadPanel({
         ) : null}
         <RevealInThread.Provider value={revealInThread}>
           <TimelineEntries
+            activeRunId={activeRun?.id ?? null}
             agentName={(runId) => runAgent([activeRun, latestTerminalRun].find((run) => run?.id === runId)).name}
             conversationId={threadId}
             entries={entries}
+            foldWork={workFolded}
             foldNotes={!timeline?.conversation.workingNotes}
             firstUnreadSequence={unread.firstUnreadSequence}
             onOpenHistory={messageActions.openHistory}
             renderEditor={messageActions.editorFor}
             renderExtras={(entry) =>
               entry.message && !entry.message.removed ? (
-                <ReplyStatusList onRetry={retryAgent} onStop={stopAgent} requests={requestsByMessage.get(entry.message.id) ?? []} />
+                <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={requestsByMessage.get(entry.message.id) ?? []} />
               ) : null
             }
             renderReactions={messageActions.reactionsFor}

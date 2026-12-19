@@ -559,33 +559,32 @@ pub(crate) async fn ready_candidates(
     space: Uuid,
     strict: bool,
 ) -> Result<Vec<crate::ai::ready::RankedTask>, OpError> {
-    use crate::ai::ready::{RankFilter, RankScope, rank};
+    use crate::ai::ready::{RankFilter, RankScope, ranked};
     let principal = principal_in(ctx, Some(space));
-    // Every page: the first tasks may all be held or someone else's, and
-    // one further down is still the next to take.
-    let (mut open, mut offset) = (Vec::new(), Some(0));
-    while let Some(from) = offset.filter(|from| *from < MOST_CANDIDATES) {
-        let ranking = rank(
-            &state.pool,
-            super::planning::reader(state, &principal),
-            space,
-            &RankFilter {
-                scope: RankScope::All,
-                milestone_id: None,
-                limit: 200,
-                offset: from,
-            },
-        )
-        .await?;
-        offset = ranking.next_offset;
-        open.extend(ranking.tasks.into_iter().filter(|task| {
-            if strict {
-                task.readiness.ready_for_agents
-            } else {
-                task.readiness.ready
-            }
-        }));
-    }
+    // Ranked once, as far down as it looks: the first tasks may all be held
+    // or someone else's, and one further down is still the next to take.
+    let open = ranked(
+        &state.pool,
+        super::planning::reader(state, &principal),
+        space,
+        &RankFilter {
+            scope: RankScope::All,
+            milestone_id: None,
+            limit: MOST_CANDIDATES,
+            offset: 0,
+        },
+    )
+    .await?
+    .into_iter()
+    .take(MOST_CANDIDATES)
+    .filter(|task| {
+        if strict {
+            task.readiness.ready_for_agents
+        } else {
+            task.readiness.ready
+        }
+    })
+    .collect::<Vec<_>>();
     let started = open
         .iter()
         .filter(|task| task.status_category == "started" && !task.claimed)

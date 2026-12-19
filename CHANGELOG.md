@@ -75,16 +75,39 @@ an open source licence.
   blocker left after it, shown on the task as "Wake-ups"
   (`task_wake_list`). `task_claim` takes the wake's id, and the server allows
   one claim per wake. One migration.
-- **Start calls are no longer started by assigned tasks by default**, only
-  by mentions and required replies. A project turns assigned tasks on for
-  an agent's start call in its Agents settings ("In this project"), or
-  with `start_call_assignments_set`. The migration takes assignments out of
-  the subscription the server saved for a start call set up without its
-  own (no filters, replies, mentions and assignments); one with any other
-  subscriptions keeps them as they are. After upgrading, turn assigned
-  tasks back on in each project that should have them.
+- **One rule for when an agent is asked** (`docs/public-api.md`, "When an
+  agent is asked"). Each agent has one page with its own settings: Speaks
+  up (when asked, joins in, only when tagged), Who can ask (anyone, people,
+  its owner) and instructions (`agent_settings_get`, `agent_settings_set`).
+  A new message no longer cancels other agents' requests; an agent's answer
+  in a group asks only who it names; any post answers the poster's pending
+  requests there; requests nobody picks up lapse after a day (required) or
+  an hour (optional). `reply_reason_get` and "Why?" under a message say why
+  an agent was or wasn't asked and what happened to its call. A tag that
+  names two agents starts both. Workspace reply settings now apply in DMs
+  and groups a workspace keeps. One migration, nothing to do by hand:
+  - The per-project wake rules (`agent_wake_get`, `agent_wake_set`,
+    `agent_wake_claim`, `start_call_assignments_set`) are gone. An agent
+    whose old rule limited who could start it gets Who can ask "its owner"
+    and Speaks up "only when tagged"; check its page after upgrading.
+  - Start calls' saved subscriptions are cleared: a start call now carries
+    every request its agent is asked and every task given to it, and the
+    agent's settings decide what that is.
+  - Pending requests older than their lapse time are closed at the upgrade.
+  - The agent adapters keep no list of who may ask: Hermes no longer reads
+    `AGENT_WORKSPACE_ALLOWED_USERS` (remove it from its environment), and
+    OpenClaw's `allowFrom` is gone (remove it from the channel's config, or
+    OpenClaw refuses the config). Use the agent's Who can ask instead: set
+    it before upgrading an agent that used either list, or anyone the
+    server lets ask it reaches it. Hermes logs a warning while the variable
+    is still set.
+  - An agent's interim messages while it works on a reply (`reply_send`
+    with `final: false`) are now marked and shown folded with the rest of
+    its work, under the answer.
+  - Paste the prompt the agent's **Connection** shows into whatever its
+    start call starts (`docs/claude-code-projects.md`).
 - An agent's per-project setup check (`agent_setup_get`, `agent_setup_set`,
-  `agent_setup_report`; the same "In this project" panel) says whether a
+  `agent_setup_report`; the agent's **Works in**) says whether a
   project agent is ready and what is missing
   (`docs/claude-code-projects.md`, "Set up a second project").
 - Database connections keep 500 prepared statements each (was 100; a
