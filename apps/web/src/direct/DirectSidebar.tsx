@@ -1,16 +1,33 @@
 import { here } from '../app/href'
 import { lazy, Suspense } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuthenticatedSession } from '../auth/session'
 import { useHomeExperience } from '../experience/layout'
 import { SidebarFrame, SidebarLink, SidebarSection } from '../shell/SidebarParts'
 import { Banner, IconButton, ListSkeleton, actorKind } from '../ui'
+import { agentHomeAt } from '../agent-home/paths'
 import { conversationTitle, useDirectOverview } from './api'
 
 const SidebarSections = lazy(() => import('../conversations/SidebarSections'))
+const PinnedAgentsSection = lazy(() => import('../agent-home/PinnedAgentsSection'))
+const AgentHomeSidebar = lazy(() => import('../agent-home/AgentHomeSidebar').then((module) => ({ default: module.AgentHomeSidebar })))
 
+/** Messages' sidebar: an agent's own nav inside its home, the list of conversations everywhere else. */
 export function DirectSidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNavigate: () => void }) {
+  const experience = useHomeExperience()
+  const home = agentHomeAt(useLocation().pathname)
+  if (home && experience.moduleOn('agent_home') && experience.shows('talk.agent_homes')) {
+    return (
+      <Suspense fallback={null}>
+        <AgentHomeSidebar agentId={home.agentId} entry={home.entry} mobileOpen={mobileOpen} onNavigate={onNavigate} />
+      </Suspense>
+    )
+  }
+  return <ConversationsSidebar mobileOpen={mobileOpen} onNavigate={onNavigate} />
+}
+
+function ConversationsSidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNavigate: () => void }) {
   const session = useAuthenticatedSession()
   const overview = useDirectOverview()
   const navigate = useNavigate()
@@ -18,6 +35,7 @@ export function DirectSidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean;
   const viewerId = session.user.actorId
   const experience = useHomeExperience()
   const sectionsShown = experience.shows('talk.sidebar_sections')
+  const agentHomesShown = experience.moduleOn('agent_home') && experience.shows('talk.agent_homes')
   return (
     <SidebarFrame
       actions={
@@ -36,6 +54,11 @@ export function DirectSidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean;
       mobileOpen={mobileOpen}
       title="Messages"
     >
+      {agentHomesShown ? (
+        <Suspense fallback={null}>
+          <PinnedAgentsSection onNavigate={onNavigate} />
+        </Suspense>
+      ) : null}
       {sectionsShown ? (
         <Suspense fallback={null}>
           <SidebarSections onNavigate={onNavigate} />

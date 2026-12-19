@@ -865,6 +865,45 @@ pub async fn in_conversation(
     Ok(shown)
 }
 
+/// The open requests `agent` raised in `workspace` that `caller` may see,
+/// newest first (at most 50), each with whether they may answer it: what an
+/// agent's home shows as waiting.
+pub async fn open_raised_by(
+    transaction: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+    agent: Uuid,
+    caller: &crate::access::Caller,
+) -> Result<Vec<(RequestRow, bool)>, AppError> {
+    let reach = crate::agent_home::Reach::of(caller);
+    let rows = sqlx::query_as::<_, RequestRow>(&format!(
+        r#"
+        SELECT {REQUEST_COLUMNS} FROM requests request
+        WHERE request.workspace_id = $1 AND request.raised_by_account_id = $2
+          AND request.status = 'open'
+          AND request_visible_to(request.id, $3)
+          AND {reach}
+        ORDER BY request.created_at DESC, request.id DESC
+        LIMIT 50
+        "#,
+        reach =
+            crate::agent_home::Reach::condition("request.space_id", "request.conversation_id", 4),
+    ))
+    .bind(workspace)
+    .bind(agent)
+    .bind(caller.account_id)
+    .bind(&reach.spaces)
+    .bind(&reach.direct)
+    .bind(reach.connection)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let mut shown = Vec::with_capacity(rows.len());
+    for row in rows {
+        let may_answer = may_answer(transaction, caller, &row).await?;
+        shown.push((row, may_answer));
+    }
+    Ok(shown)
+}
+
 /// The access scope a request is answered in: its space, or its workspace.
 fn scope_of(row: &RequestRow) -> crate::access::Target {
     row.space_id.map_or(

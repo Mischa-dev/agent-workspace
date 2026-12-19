@@ -218,6 +218,26 @@ export type MakerRegistration = {
   rank: number
 }
 
+/** What an agent home's entry is given: the agent whose home it is. */
+export type AgentHomeViewProps = { agentId: string }
+
+/**
+ * An entry in an agent's home in Messages: a row in the agent's own nav,
+ * beside its chat, side chats and Activity, shown where the module is on
+ * and the layout shows `part`. It opens at
+ * `/messages/agent/:agentId/:id` and loads when first opened. Any module
+ * can add one for every agent; none names a particular agent.
+ */
+export type AgentHomeEntryRegistration = {
+  id: string
+  label: string
+  icon: IconName
+  part?: PartId
+  /** Chat is 10, side chats 20, Activity 30: an entry ranks after them. */
+  rank: number
+  view: () => Promise<{ default: ComponentType<AgentHomeViewProps> }>
+}
+
 export type WebModule = {
   /** A manifest id (`modules/<id>.json`). */
   id: string
@@ -246,4 +266,6 @@ export type WebModule = {
   composer?: ComposerExtraRegistration[]
   /** What it adds to a space's make menu (M1.5). */
   makers?: MakerRegistration[]
+  /** What it adds to every agent's home in Messages. */
+  agentHome?: AgentHomeEntryRegistration[]
 }

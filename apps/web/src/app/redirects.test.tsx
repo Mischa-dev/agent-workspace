@@ -25,6 +25,10 @@ const OLD_WORKSPACE_ROUTES = [
   '/share',
 ]
 
+// Messages pages added since keep the old root shape too (every /messages
+// address redirects), though nothing links to them that way.
+const NEWER_MESSAGES_ROUTES = ['/messages/agent/:agentId', '/messages/agent/:agentId/:entry']
+
 // W1.14d: the server writes every link as a workspace address since K4.19,
 // so these old roots no longer redirect.
 const DROPPED = ['/home', '/welcome', '/search', '/inbox', '/later', '/threads', '/my-work', '/initiatives', '/runs', '/runs/:runId', '/pages', '/whiteboards', '/whiteboards/:whiteboardId', '/new-task']
@@ -111,7 +115,7 @@ describe('old addresses', () => {
       // A space's old addresses and old settings links are W1.14b's, below.
       .filter((route) => !route.path?.startsWith('/projects/:projectId') && !route.path?.startsWith('/settings/'))
       .map((route) => route.path)
-    expect(redirects.filter((path) => path !== '/dm/:conversationId').sort()).toEqual([...OLD_WORKSPACE_ROUTES].sort())
+    expect(redirects.filter((path) => path !== '/dm/:conversationId').sort()).toEqual([...OLD_WORKSPACE_ROUTES, ...NEWER_MESSAGES_ROUTES].sort())
   })
 
   it.each(OLD_WORKSPACE_ROUTES)('%s opens the same page in the workspace used last, query and hash kept', async (old) => {

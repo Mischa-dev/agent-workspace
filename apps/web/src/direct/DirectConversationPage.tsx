@@ -59,6 +59,8 @@ import { uploadFile } from '../files/api'
 import { useWorkspaceId } from '../app/workspace'
 import { shownStatus, useStatuses } from '../status/api'
 import { StatusText } from '../status/StatusText'
+import { agentHomePath } from '../agent-home/paths'
+import { useHasAgentHome } from '../agent-home/api'
 import '../styles/conversation.css'
 
 const NO_ENTRIES: ConversationTimelineEntry[] = []
@@ -70,9 +72,11 @@ function listNames(names: string[]) {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 }
 
-export function DirectConversationPage() {
+/** A DM or group. `conversationId` names it where the address doesn't (an agent's home draws its chat this way). */
+export function DirectConversationPage({ conversationId: given }: { conversationId?: string } = {}) {
   const session = useAuthenticatedSession()
-  const { conversationId = '' } = useParams()
+  const params = useParams()
+  const conversationId = given ?? params.conversationId ?? ''
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const overview = useDirectOverview()
@@ -222,8 +226,12 @@ export function DirectConversationPage() {
   })
 
   // Starring it, or keeping it in a section you named (C2.9).
-  const placement = useSidebarPlacement(conversationId, useHomeExperience().shows('talk.sidebar_sections'))
-  const workFolded = useHomeExperience().shows('talk.agent_work')
+  const homeExperience = useHomeExperience()
+  const placement = useSidebarPlacement(conversationId, homeExperience.shows('talk.sidebar_sections'))
+  const workFolded = homeExperience.shows('talk.agent_work')
+  // Whether the agent here has a home in this workspace; one met through
+  // another workspace has none here.
+  const hasHome = useHasAgentHome(other && actorKind(other.kind) === 'agent' ? other.id : null)
 
   const letContinue = () => {
     setContinuing(true)
@@ -331,7 +339,21 @@ export function DirectConversationPage() {
     />
   ) : (
     <ConversationHeader
-      actions={threadsButton}
+      actions={
+        given === undefined && other && otherKind === 'agent' && hasHome ? (
+          <>
+            <IconButton
+              icon="home"
+              label={`Open ${other.displayName}’s home`}
+              onClick={() => navigate(here(agentHomePath(other.id)))}
+              side="bottom"
+            />
+            {threadsButton}
+          </>
+        ) : (
+          threadsButton
+        )
+      }
       back={back}
       lead={other ? <Avatar kind={otherKind} name={other.displayName} seed={other.id} showPresence size={24} /> : undefined}
       menu={[...placement.menu, ...tools.levelMenu]}
