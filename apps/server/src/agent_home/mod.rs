@@ -648,24 +648,6 @@ pub struct AgentActivityEntry {
     pub changed: Vec<String>,
 }
 
-#[derive(FromRow)]
-struct EntryRow {
-    position: i64,
-    created_at: DateTime<Utc>,
-    #[sqlx(rename = "type")]
-    event_type: String,
-    thing_kind: Option<String>,
-    thing_id: Option<Uuid>,
-    title: Option<String>,
-    space_id: Option<Uuid>,
-    conversation_id: Option<Uuid>,
-    conversation_kind: Option<String>,
-    conversation_parent_id: Option<Uuid>,
-    place: Option<String>,
-    changes: Vec<String>,
-    visible: bool,
-}
-
 /// What `agent` did in `workspace` (and in DMs and groups) that `viewer`
 /// may see (`delivery_visible`, the rule that decides who hears an event),
 /// newest first, before `before`. Facts addressed to one account (its
@@ -681,41 +663,21 @@ pub async fn activity(
     limit: i64,
 ) -> Result<(Vec<AgentActivityEntry>, Option<i64>), AppError> {
     let limit = limit.clamp(1, 200);
-    let rows = sqlx::query_as::<_, EntryRow>(&format!(
-        r#"
-        SELECT fact.position, fact.created_at, fact.type,
-               fact.thing_kind::text AS thing_kind, fact.thing_id,
-               (SELECT thing.title FROM things thing
-                WHERE thing.id = fact.thing_id AND thing.deleted_at IS NULL) AS title,
-               fact.space_id, fact.conversation_id,
-               -- visibility: the row is shown only when `visible` below holds.
-               held.kind::text AS conversation_kind,
-               held.parent_channel_id AS conversation_parent_id,
-               (SELECT thing.title FROM things thing
-                WHERE thing.id = fact.conversation_id AND thing.deleted_at IS NULL) AS place,
-               fact.changes,
-               (delivery_visible($3, fact) AND {reach}) AS visible
-        FROM events fact
-        LEFT JOIN conversations held ON held.id = fact.conversation_id
-        WHERE fact.actor_account_id = $2
-          AND fact.workspace_id IN ($1, direct_scope_id())
-          AND fact.class = 'fact'
-          AND fact.audience <> 'account'
-          AND ($4::bigint IS NULL OR fact.position < $4)
-        ORDER BY fact.position DESC
-        LIMIT $5
-        "#,
-        reach = Reach::condition("fact.space_id", "fact.conversation_id", 6),
-    ))
-    .bind(workspace)
-    .bind(agent)
-    .bind(viewer)
-    .bind(before)
-    .bind(SCAN)
-    .bind(&reach.spaces)
-    .bind(&reach.direct)
-    .bind(reach.connection)
-    .fetch_all(&mut **transaction)
+    let condition = Reach::condition("fact.space_id", "fact.conversation_id", 6);
+    let rows = events::activity::acted_by(
+        transaction,
+        events::activity::ActedBy {
+            workspace,
+            actor: agent,
+            viewer,
+            before,
+            scan: SCAN,
+            condition: &condition,
+            spaces: &reach.spaces,
+            direct: &reach.direct,
+            connection: reach.connection,
+        },
+    )
     .await?;
     let scanned = rows.len() as i64;
     let oldest_scanned = rows.last().map(|row| row.position);
