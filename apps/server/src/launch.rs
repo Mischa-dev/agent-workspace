@@ -1964,6 +1964,21 @@ async fn start_or_record(
     match start_launch(state, caller, launch).await {
         Ok(run_id) => Ok(Some(run_id)),
         Err(error @ (AppError::Database(_) | AppError::Internal(_))) => Err(error),
+        // Another run took the thread between the check and the start (two
+        // agents tagged in one message share its thread): this one waits its
+        // turn in the queue instead of failing.
+        Err(AppError::Conflict("agent_run", reason))
+            if reason == crate::hosts::builtin::THREAD_BUSY =>
+        {
+            set_reason(
+                &state.pool,
+                launch,
+                "Waiting for the run already working in its thread.",
+            )
+            .await?;
+            kick(&state.pool).await?;
+            Ok(None)
+        }
         Err(error) => {
             finish_launch(
                 &state.pool,
@@ -3007,7 +3022,6 @@ pub(crate) async fn queue_tag_launches(
                      AND host.status <> 'revoked'
                      AND (NOT host.builtin OR starts_with(binding.host_agent_ref, $5))))
         ORDER BY actor.id
-        LIMIT 1
         "#,
     )
     .bind(project_id)
@@ -3017,9 +3031,11 @@ pub(crate) async fn queue_tag_launches(
     .bind(crate::hosts::builtin::assistant::AGENT_REF_PREFIX)
     .fetch_all(&mut **transaction)
     .await?;
-    let Some(worker_actor_id) = workers.first() else {
+    // Every agent the message started is launched: tagging two agents a
+    // host runs starts both, each in its own job.
+    if workers.is_empty() {
         return Ok(());
-    };
+    }
     // This runs inside the call that sent the message: an author's app whose
     // agent limit leaves out "start runs" doesn't launch one by tagging, as
     // the launch job later runs without that limit.
@@ -3037,20 +3053,22 @@ pub(crate) async fn queue_tag_launches(
             .bind(project_id)
             .fetch_one(&mut **transaction)
             .await?;
-    jobs::enqueue(
-        &mut **transaction,
-        NewJob::new(TAG_KIND)
-            .project(organization_id, project_id)
-            .payload(TagPayload {
-                message_id,
-                worker_actor_id: *worker_actor_id,
-                made_through_app,
-                space_id: direct.then_some(project_id),
-            })
-            .unique(format!("launch.tag:{message_id}"))
-            .max_attempts(3),
-    )
-    .await?;
+    for worker_actor_id in workers {
+        jobs::enqueue(
+            &mut **transaction,
+            NewJob::new(TAG_KIND)
+                .project(organization_id, project_id)
+                .payload(TagPayload {
+                    message_id,
+                    worker_actor_id,
+                    made_through_app,
+                    space_id: direct.then_some(project_id),
+                })
+                .unique(format!("launch.tag:{message_id}:{worker_actor_id}"))
+                .max_attempts(3),
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -3179,7 +3197,8 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
              ORDER BY link.created_at LIMIT 1),
             $9, $10, $11
         )
-        ON CONFLICT (source_message_id) WHERE source = 'tag' DO NOTHING
+        ON CONFLICT (source_message_id, (COALESCE(agent_profile_id, agent_account_id)))
+            WHERE source = 'tag' DO NOTHING
         "#,
     )
     .bind(launch_id)

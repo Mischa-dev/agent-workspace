@@ -637,6 +637,7 @@ pub(crate) async fn apply_edit(
             note,
             reply_to_message_id: None,
             by_hand: false,
+            asker: None,
         },
     )
     .await?;

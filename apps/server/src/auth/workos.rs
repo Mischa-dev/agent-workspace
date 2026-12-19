@@ -3,16 +3,16 @@
 pub mod agents;
 
 use super::{
-    AuthenticatedActor, SessionIdentity, append_cookie, cookie_value,
-    establish_session_in_transaction, hash_secret, is_sign_in_return, load_authenticated_actor,
+    AuthenticatedActor, append_cookie, cookie_value, hash_secret, identity, is_sign_in_return,
     normalize_login_name, random_token, require_allowed_origin, require_authenticated_write,
     respond_with_established_session, sign_in_return,
 };
 use crate::{
     AppState,
-    config::{Environment, WorkOsConfig},
+    config::{Environment, Provider, WorkOsConfig, workos_issuer},
     error::{ApiJson, ApiQuery, AppError},
 };
+use agent_workspace_kernel::sign_in::Refused;
 use axum::{
     Json, Router,
     extract::State,
@@ -31,7 +31,6 @@ use zeroize::Zeroizing;
 pub fn router() -> Router<AppState> {
     Router::new()
         .merge(agents::router())
-        .route("/api/v1/auth/workos", get(status))
         .route("/api/v1/auth/workos/start", post(start))
         .route("/auth/workos/callback", get(callback))
         .route(
@@ -40,52 +39,10 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct WorkOsStatus {
-    enabled: bool,
-    signup_enabled: bool,
-    google_enabled: bool,
-    linked: bool,
-    email: Option<String>,
-}
-async fn status(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Json<WorkOsStatus>, AppError> {
-    let principal = load_authenticated_actor(&state, &headers).await?;
-    let email = if let (Some(config), Some(principal)) = (&state.config.workos, principal) {
-        crate::db::scoped_one(&state.pool, async |connection| {
-            sqlx::query_scalar::<_, String>(
-                "SELECT email FROM workos_identities WHERE user_id = $1 AND client_id = $2",
-            )
-            .bind(principal.user_id)
-            .bind(&config.client_id)
-            .fetch_optional(connection)
-            .await
-        })
-        .await?
-    } else {
-        None
-    };
-    Ok(Json(WorkOsStatus {
-        enabled: state.config.workos.is_some(),
-        google_enabled: state
-            .config
-            .workos
-            .as_ref()
-            .is_some_and(|c| c.google_enabled),
-        signup_enabled: state.config.workos.as_ref().is_some_and(|c| c.allow_signup),
-        linked: email.is_some(),
-        email,
-    }))
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct StartRequest {
     provider: Option<String>,
-    link: Option<bool>,
     username: Option<String>,
     /// The app connect screen someone left to sign in, from the web app's
     /// sign-in page. It rides in the login attempt, which has room for a long
@@ -102,6 +59,17 @@ fn config(state: &AppState) -> Result<&WorkOsConfig, AppError> {
         .workos
         .as_ref()
         .ok_or(AppError::NotFound("WorkOS sign-in"))
+}
+/// WorkOS as a way people sign in: configured, and listed for people.
+fn provider(state: &AppState) -> Result<(&WorkOsConfig, &Provider), AppError> {
+    Ok((
+        config(state)?,
+        state
+            .config
+            .sign_in
+            .workos()
+            .ok_or(AppError::NotFound("WorkOS sign-in"))?,
+    ))
 }
 fn public_origin(state: &AppState) -> String {
     state
@@ -155,35 +123,55 @@ async fn start(
     headers: HeaderMap,
     ApiJson(request): ApiJson<StartRequest>,
 ) -> Result<Response, AppError> {
-    let config = config(&state)?;
     require_allowed_origin(&state.config, &headers)?;
-    let link_session_id = if request.link == Some(true) {
-        let principal = load_authenticated_actor(&state, &headers)
-            .await?
-            .ok_or(AppError::AuthenticationRequired)?;
-        require_authenticated_write(&state, &headers, &principal).await?;
-        Some(principal.session_id)
-    } else {
-        None
-    };
+    let (url, cookie) = begin(
+        &state,
+        &headers,
+        None,
+        request.username.as_deref(),
+        request.provider.as_deref(),
+        request.return_to,
+    )
+    .await?;
+    respond_with_start(url, cookie)
+}
+fn respond_with_start(url: String, cookie: String) -> Result<Response, AppError> {
+    let mut response_headers = HeaderMap::new();
+    append_cookie(&mut response_headers, cookie)?;
+    response_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok((response_headers, Json(StartResponse { url })).into_response())
+}
+/// Linking a WorkOS identity to the account signed in with `session_id`:
+/// where to send the browser, and its cookie.
+pub(super) async fn begin_link(
+    state: &AppState,
+    headers: &HeaderMap,
+    session_id: Uuid,
+    method: Option<&str>,
+) -> Result<(String, String), AppError> {
+    begin(state, headers, Some(session_id), None, method, None).await
+}
+async fn begin(
+    state: &AppState,
+    headers: &HeaderMap,
+    link_session_id: Option<Uuid>,
+    username: Option<&str>,
+    sub_provider: Option<&str>,
+    return_to: Option<String>,
+) -> Result<(String, String), AppError> {
+    let (config, provider) = provider(state)?;
     state
         .rate_limits
-        .check_workos_start(workos_start_key(&state.config, &headers, link_session_id).as_deref())
+        .check_workos_start(workos_start_key(&state.config, headers, link_session_id).as_deref())
         .await?;
-    let username = request
-        .username
-        .as_deref()
-        .map(normalize_login_name)
-        .transpose()?;
-    if username.is_some() && (!config.allow_signup || link_session_id.is_some()) {
+    let username = username.map(normalize_login_name).transpose()?;
+    if username.is_some() && (!provider.allow_signup || link_session_id.is_some()) {
         return Err(AppError::Forbidden);
     }
     // Only an app's connect screen, as with the cookie; a link goes back to
     // Account settings whatever it says.
-    let return_to = request
-        .return_to
-        .filter(|path| link_session_id.is_none() && is_sign_in_return(path));
-    let provider = match request.provider.as_deref() {
+    let return_to = return_to.filter(|path| link_session_id.is_none() && is_sign_in_return(path));
+    let sub_provider = match sub_provider {
         None | Some("authkit") => "authkit",
         Some("GoogleOAuth") if config.google_enabled => "GoogleOAuth",
         _ => return Err(AppError::Validation("sign-in provider")),
@@ -195,11 +183,11 @@ async fn start(
         .map_err(|_| AppError::Internal("WorkOS URL"))?;
     url.query_pairs_mut().extend_pairs([
         ("client_id", config.client_id.as_str()),
-        ("provider", provider),
+        ("provider", sub_provider),
         ("response_type", "code"),
         (
             "redirect_uri",
-            &format!("{}/auth/workos/callback", public_origin(&state)),
+            &format!("{}/auth/workos/callback", public_origin(state)),
         ),
         ("state", &nonce),
         ("code_challenge_method", "S256"),
@@ -227,19 +215,7 @@ async fn start(
     .await?;
     crate::db::scoped_one(&state.pool, async |connection| { sqlx::query("INSERT INTO workos_login_attempts (state_hash,browser_hash,link_session_id,signup_username,return_to,expires_at) VALUES ($1,$2,$3,$4,$5,now()+interval '10 minutes')")
         .bind(hash_secret(&nonce).to_vec()).bind(hash_secret(&browser).to_vec()).bind(link_session_id).bind(username).bind(return_to).execute(connection).await }).await?;
-    let mut response_headers = HeaderMap::new();
-    append_cookie(
-        &mut response_headers,
-        browser_cookie(&state, &browser, false),
-    )?;
-    response_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    Ok((
-        response_headers,
-        Json(StartResponse {
-            url: url.to_string(),
-        }),
-    )
-        .into_response())
+    Ok((url.to_string(), browser_cookie(state, &browser, false)))
 }
 #[derive(Deserialize)]
 struct Callback {
@@ -312,6 +288,12 @@ fn failure_reason(step: &str, error: &AppError) -> &'static str {
     match (step, error) {
         ("account", AppError::Forbidden) => "unlinked",
         ("account", AppError::Conflict(..)) => "linked_elsewhere",
+        (
+            "account",
+            AppError::Refused {
+                field: "provider", ..
+            },
+        ) => "not_allowed",
         _ => "1",
     }
 }
@@ -333,7 +315,7 @@ async fn finish_callback(
     step: &mut &'static str,
     linking: &mut bool,
 ) -> Result<Response, AppError> {
-    let config = config(state)?;
+    let (config, provider) = provider(state)?;
     *step = "callback";
     let nonce = Zeroizing::new(
         query
@@ -402,36 +384,16 @@ async fn finish_callback(
         return Err(AppError::InvalidCredentials);
     }
     *step = "account";
+    let verified = verified(&auth.user, claims.sid);
     let mut tx = crate::db::scoped_tx(&state.pool).await?;
-    let user_id = resolve_identity(&mut tx, config, &auth.user, &attempt).await?;
-    *step = "local user";
-    let row=sqlx::query_as::<_,(Uuid,String,String,i64)>("SELECT u.actor_id,u.login_name,u.display_name,u.authentication_epoch FROM users u JOIN actors a ON a.id=u.actor_id WHERE u.id=$1 AND u.status='active' AND a.status='active' AND a.kind='human' FOR SHARE OF u,a")
-        .bind(user_id).fetch_optional(&mut *tx).await?.ok_or(AppError::Forbidden)?;
+    let user_id = resolve_identity(&mut tx, provider, &verified, &attempt).await?;
     *step = "session";
-    let established = establish_session_in_transaction(
-        &state.config,
-        headers,
-        &mut tx,
-        SessionIdentity {
-            user_id,
-            actor_id: row.0,
-            actor_kind: "human".into(),
-            login_name: row.1,
-            display_name: row.2,
-            authentication_epoch: row.3,
-        },
-    )
-    .await?;
-    crate::account_security::record_sign_in_method(
-        &mut tx,
-        established.principal.session_id,
-        "workos",
-    )
-    .await?;
-    sqlx::query("UPDATE sessions SET workos_session_id=$2,workos_checked_at=now(),absolute_expires_at=now()+interval '24 hours',idle_expires_at=now()+interval '24 hours' WHERE id=$1")
-        .bind(established.principal.session_id).bind(claims.sid).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO audit_events (id,actor_id,session_id,authentication_class,action,target_kind,target_id,outcome) VALUES ($1,$2,$3,'workos_session','authentication.workos','user',$4,'succeeded')")
-        .bind(Uuid::now_v7()).bind(row.0).bind(established.principal.session_id).bind(user_id).execute(&mut *tx).await?;
+    let established = identity::establish(state, headers, &mut tx, provider, &verified, user_id)
+        .await?
+        .ok_or(AppError::Forbidden)?;
+    // WorkOS sessions are checked with WorkOS and last a day here.
+    sqlx::query("UPDATE sessions SET absolute_expires_at=now()+interval '24 hours',idle_expires_at=now()+interval '24 hours' WHERE id=$1")
+        .bind(established.principal.session_id).execute(&mut *tx).await?;
     tx.commit().await?;
     // Someone who left an app's connect screen to sign in goes back to it,
     // through the web app's sign-in page: the session cookie is SameSite
@@ -466,94 +428,55 @@ async fn finish_callback(
     append_cookie(response.headers_mut(), browser_cookie(state, "", true))?;
     Ok(response)
 }
+/// What WorkOS vouched for, in the shape every provider hands over.
+fn verified(user: &ProviderUser, sid: String) -> identity::Verified {
+    let name = format!(
+        "{} {}",
+        user.first_name.as_deref().unwrap_or(""),
+        user.last_name.as_deref().unwrap_or("")
+    );
+    let email = user.email.trim().to_lowercase();
+    identity::Verified {
+        subject: user.id.clone(),
+        claims: serde_json::json!({
+            "sub": user.id,
+            "email": email,
+            "email_verified": user.email_verified,
+            "name": name.trim(),
+        }),
+        email: Some(email),
+        email_verified: user.email_verified,
+        provider_session_id: Some(sid),
+    }
+}
+/// The account a WorkOS identity signs in to, as `identity::resolve`
+/// decides; sign-up takes the username chosen before leaving for WorkOS.
 async fn resolve_identity(
     tx: &mut Transaction<'_, Postgres>,
-    config: &WorkOsConfig,
-    user: &ProviderUser,
+    provider: &Provider,
+    verified: &identity::Verified,
     attempt: &LoginAttempt,
 ) -> Result<Uuid, AppError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("workos:{}:{}", config.client_id, user.id))
-        .execute(&mut **tx)
-        .await?;
-    let existing = sqlx::query_scalar::<_, Uuid>(
-        "SELECT user_id FROM workos_identities WHERE client_id=$1 AND subject_id=$2",
+    match identity::resolve(
+        tx,
+        provider,
+        verified,
+        attempt.link_session_id,
+        identity::SignUp::Chosen(attempt.signup_username.as_deref()),
     )
-    .bind(&config.client_id)
-    .bind(&user.id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    let linked = if let Some(session_id) = attempt.link_session_id {
-        Some(sqlx::query_scalar::<_,Uuid>("SELECT s.user_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=$1 AND s.revoked_at IS NULL AND s.absolute_expires_at>now() AND s.idle_expires_at>now() AND s.authentication_epoch=u.authentication_epoch AND u.status='active' FOR SHARE OF s,u")
-            .bind(session_id).fetch_optional(&mut **tx).await?.ok_or(AppError::AuthenticationRequired)?)
-    } else {
-        None
-    };
-    if let Some(existing) = existing {
-        if linked.is_some_and(|id| id != existing) {
-            return Err(AppError::Conflict(
-                "single sign-on identity",
-                "linked to another account",
-            ));
-        }
-        return Ok(existing);
+    .await?
+    {
+        Ok((user_id, _)) => Ok(user_id),
+        Err(Refused::Unlinked) => Err(AppError::Forbidden),
+        Err(Refused::LinkedElsewhere) => Err(AppError::Conflict(
+            "single sign-on identity",
+            "linked to another account",
+        )),
+        Err(Refused::NotAllowed) => Err(AppError::Refused {
+            field: "provider",
+            message: "This sign-in isn't allowed here.",
+        }),
     }
-    let user_id = if let Some(id) = linked {
-        id
-    } else {
-        if !config.allow_signup {
-            return Err(AppError::Forbidden);
-        }
-        let username = attempt
-            .signup_username
-            .as_deref()
-            .ok_or(AppError::Validation("choose a username before signing up"))?;
-        let name = format!(
-            "{} {}",
-            user.first_name.as_deref().unwrap_or(""),
-            user.last_name.as_deref().unwrap_or("")
-        );
-        let name = name.trim();
-        let name = if name.is_empty() { username } else { name };
-        if name.chars().count() > 120 || name.chars().any(char::is_control) {
-            return Err(AppError::Validation("display name"));
-        }
-        // One way to create a person (K1.29).
-        let person = crate::accounts::create_person(
-            tx,
-            crate::accounts::NewPerson {
-                login_name: username,
-                display_name: name,
-                default_workspace: None,
-                created_by: None,
-                claimed: true,
-            },
-        )
-        .await?;
-        let (id, actor) = (person.user_id, person.account_id);
-        // A readable slug from the name, with a numeric suffix (K4.5).
-        crate::workspace::lifecycle::create(
-            tx,
-            actor,
-            crate::workspace::lifecycle::NewWorkspace {
-                name: "My workspace".to_owned(),
-                slug: None,
-                id: None,
-            },
-        )
-        .await?;
-        id
-    };
-    sqlx::query(
-        "INSERT INTO workos_identities(client_id,subject_id,user_id,email) VALUES ($1,$2,$3,$4)",
-    )
-    .bind(&config.client_id)
-    .bind(&user.id)
-    .bind(user_id)
-    .bind(user.email.trim().to_lowercase())
-    .execute(&mut **tx)
-    .await?;
-    Ok(user_id)
 }
 
 #[derive(Serialize)]
@@ -666,22 +589,23 @@ async fn update_profile(
 }
 
 pub(super) async fn session_valid(state: &AppState, session_id: Uuid) -> Result<bool, AppError> {
+    let config = config(state)?;
+    let issuer = workos_issuer(&config.client_id);
     let remote = crate::db::scoped_one(&state.pool, async |connection| { sqlx::query_as::<_, (String, Option<String>, bool)>(
-        "SELECT s.workos_session_id,i.subject_id,(s.workos_checked_at IS NULL OR s.workos_checked_at<now()-interval '5 minutes') FROM sessions s LEFT JOIN workos_identities i ON i.user_id=s.user_id AND i.client_id=$2 WHERE s.id=$1 AND s.workos_session_id IS NOT NULL"
-    ).bind(session_id).bind(state.config.workos.as_ref().map(|c| c.client_id.as_str()).unwrap_or("")).fetch_optional(connection).await }).await?;
+        "SELECT s.provider_session_id,i.subject,(s.provider_checked_at IS NULL OR s.provider_checked_at<now()-interval '5 minutes') FROM sessions s LEFT JOIN sign_in_identities i ON i.user_id=s.user_id AND i.issuer=$2 WHERE s.id=$1 AND s.identity_issuer=$2 AND s.provider_session_id IS NOT NULL"
+    ).bind(session_id).bind(&issuer).fetch_optional(connection).await }).await?;
     let Some((sid, subject, needs_check)) = remote else {
         return Ok(true);
     };
     let Some(subject) = subject else {
         return Ok(false);
     };
-    let config = config(state)?;
     if !needs_check {
         return Ok(true);
     }
     // Claim this interval's check so concurrent requests on the same session
     // make one provider call; the others keep the session until it resolves.
-    let claimed = crate::db::scoped_one(&state.pool, async |connection| { sqlx::query("UPDATE sessions SET workos_checked_at=now() WHERE id=$1 AND (workos_checked_at IS NULL OR workos_checked_at<now()-interval '5 minutes')")
+    let claimed = crate::db::scoped_one(&state.pool, async |connection| { sqlx::query("UPDATE sessions SET provider_checked_at=now() WHERE id=$1 AND (provider_checked_at IS NULL OR provider_checked_at<now()-interval '5 minutes')")
         .bind(session_id)
         .execute(connection).await }).await?
         .rows_affected()
@@ -694,7 +618,7 @@ pub(super) async fn session_valid(state: &AppState, session_id: Uuid) -> Result<
         Err(error) => {
             // Release the claim so the next request checks again.
             crate::db::scoped_one(&state.pool, async |connection| {
-                sqlx::query("UPDATE sessions SET workos_checked_at=NULL WHERE id=$1")
+                sqlx::query("UPDATE sessions SET provider_checked_at=NULL WHERE id=$1")
                     .bind(session_id)
                     .execute(connection)
                     .await
@@ -760,11 +684,13 @@ pub(crate) async fn revoke_provider_session(state: &AppState, session_id: Uuid) 
     let Some(config) = &state.config.workos else {
         return;
     };
+    let issuer = workos_issuer(&config.client_id);
     let Ok(Some(Some(sid))) = crate::db::scoped_one(&state.pool, async |connection| {
         sqlx::query_scalar::<_, Option<String>>(
-            "SELECT workos_session_id FROM sessions WHERE id=$1",
+            "SELECT provider_session_id FROM sessions WHERE id=$1 AND identity_issuer=$2",
         )
         .bind(session_id)
+        .bind(&issuer)
         .fetch_optional(connection)
         .await
     })
@@ -799,7 +725,6 @@ pub(crate) async fn revoke_provider_session(state: &AppState, session_id: Uuid) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::SecretString;
     use sqlx::{Executor, postgres::PgPoolOptions};
 
     #[test]
@@ -887,14 +812,19 @@ mod tests {
             .run(&pool)
             .await
             .expect("WorkOS test operation");
-        let config = WorkOsConfig {
-            client_id: "client_test".into(),
-            api_key: SecretString::new("sk_test"),
+        let config = Provider {
+            id: "workos".into(),
+            name: "Single sign-on".into(),
+            label: "Continue with single sign-on".into(),
+            icon: None,
+            issuer: workos_issuer("client_test"),
             allow_signup: true,
-            authkit_domain: None,
-            google_enabled: false,
-            agent_registration_enabled: false,
-            api_base: crate::config::WORKOS_API_BASE.into(),
+            trust_email: false,
+            email_domains: Vec::new(),
+            require: Vec::new(),
+            claims: crate::config::ClaimMap::default(),
+            joins: Vec::new(),
+            kind: crate::config::ProviderKind::WorkOs,
         };
         let provider = ProviderUser {
             id: "user_test_one".into(),
@@ -907,7 +837,7 @@ mod tests {
         let first = resolve_identity(
             &mut tx,
             &config,
-            &provider,
+            &verified(&provider, "session_test".into()),
             &LoginAttempt {
                 link_session_id: None,
                 signup_username: Some("first_user".into()),
@@ -921,7 +851,7 @@ mod tests {
         let repeated = resolve_identity(
             &mut tx,
             &config,
-            &provider,
+            &verified(&provider, "session_test".into()),
             &LoginAttempt {
                 link_session_id: None,
                 signup_username: None,
@@ -932,7 +862,9 @@ mod tests {
         .expect("WorkOS test operation");
         assert_eq!(first, repeated, "provider subject preserves the local user");
         tx.commit().await.expect("WorkOS test operation");
-        let second_provider = ProviderUser {
+        // The same address: never linked by email (WorkOS isn't trusted
+        // for that here), and never a second account either.
+        let same_email = ProviderUser {
             id: "user_test_two".into(),
             ..provider
         };
@@ -941,7 +873,28 @@ mod tests {
             resolve_identity(
                 &mut tx,
                 &config,
-                &second_provider,
+                &verified(&same_email, "session_test".into()),
+                &LoginAttempt {
+                    link_session_id: None,
+                    signup_username: Some("same_email".into()),
+                    return_to: None
+                }
+            )
+            .await
+            .is_err(),
+            "a held address never gets a second account"
+        );
+        tx.rollback().await.expect("WorkOS test operation");
+        let second_provider = ProviderUser {
+            email: "second@example.test".into(),
+            ..same_email
+        };
+        let mut tx = pool.begin().await.expect("WorkOS test operation");
+        assert!(
+            resolve_identity(
+                &mut tx,
+                &config,
+                &verified(&second_provider, "session_test".into()),
                 &LoginAttempt {
                     link_session_id: None,
                     signup_username: None,
@@ -958,7 +911,7 @@ mod tests {
             resolve_identity(
                 &mut tx,
                 &config,
-                &second_provider,
+                &verified(&second_provider, "session_test".into()),
                 &LoginAttempt {
                     link_session_id: None,
                     signup_username: Some("first_user".into()),
@@ -974,7 +927,7 @@ mod tests {
         let second = resolve_identity(
             &mut tx,
             &config,
-            &second_provider,
+            &verified(&second_provider, "session_test".into()),
             &LoginAttempt {
                 link_session_id: None,
                 signup_username: Some("second_user".into()),
@@ -1006,7 +959,7 @@ mod tests {
         let conflict = resolve_identity(
             &mut tx,
             &config,
-            &first_provider,
+            &verified(&first_provider, "session_test".into()),
             &LoginAttempt {
                 link_session_id: Some(sid),
                 signup_username: None,
@@ -1035,7 +988,7 @@ mod tests {
             resolve_identity(
                 &mut tx,
                 &config,
-                &unlinked_provider,
+                &verified(&unlinked_provider, "session_test".into()),
                 &LoginAttempt {
                     link_session_id: Some(sid),
                     signup_username: None,
@@ -1047,7 +1000,7 @@ mod tests {
             "revoked sessions cannot finish a link"
         );
         tx.rollback().await.expect("WorkOS test operation");
-        let closed = WorkOsConfig {
+        let closed = Provider {
             allow_signup: false,
             ..config
         };
@@ -1055,7 +1008,7 @@ mod tests {
         let unlinked = resolve_identity(
             &mut tx,
             &closed,
-            &unlinked_provider,
+            &verified(&unlinked_provider, "session_test".into()),
             &LoginAttempt {
                 link_session_id: None,
                 signup_username: None,

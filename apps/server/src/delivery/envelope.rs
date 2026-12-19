@@ -115,10 +115,6 @@ pub fn envelope(
         "requestedBy": event.requested_by_account_id.map(account),
         "data": data(item),
     });
-    if let Some(attention) = &item.attention {
-        body["chatWake"] = json!({"connectionId":delivery.id,"space":event.space_id,"attention":attention,
-            "replyRequired":attention=="required","operation":"agent_wake_claim"});
-    }
     if item.reason == Reason::Own {
         body["self"] = Value::Bool(true);
     }

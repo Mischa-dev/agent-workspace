@@ -230,6 +230,7 @@ export function DirectConversationPage() {
 
   // Starring it, or keeping it in a section you named (C2.9).
   const placement = useSidebarPlacement(conversationId, useHomeExperience().shows('talk.sidebar_sections'))
+  const workFolded = useHomeExperience().shows('talk.agent_work')
 
   const letContinue = () => {
     setContinuing(true)
@@ -410,6 +411,7 @@ export function DirectConversationPage() {
         {valid && !olderCursor ? intro : null}
         <TimelineEntries
           conversationId={conversationId}
+          foldWork={workFolded}
           entries={entries}
           firstUnreadSequence={unread.firstUnreadSequence}
           onOpenHistory={messageActions.openHistory}
@@ -419,6 +421,7 @@ export function DirectConversationPage() {
               <>
                 {entry.message.removed ? null : (
                   <ReplyStatusList
+                    conversationId={conversationId}
                     onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
                     // A casual group has one Stop, on its own line below: it ends the round.
                     onStop={page?.capabilities.sendMessage && !casual ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}

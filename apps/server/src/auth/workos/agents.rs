@@ -410,9 +410,9 @@ async fn attach(
         )
         .await?;
         let user: Option<String> = sqlx::query_scalar(
-            "SELECT subject_id FROM workos_identities WHERE client_id=$1 AND user_id=$2",
+            "SELECT subject FROM sign_in_identities WHERE issuer=$1 AND user_id=$2",
         )
-        .bind(&config.client_id)
+        .bind(crate::config::workos_issuer(&config.client_id))
         .bind(principal.user_id)
         .fetch_optional(&mut *tx)
         .await?;
@@ -541,9 +541,9 @@ async fn ensure_org(
         id
     };
     if let Some(subject) = sqlx::query_scalar::<_, String>(
-        "SELECT subject_id FROM workos_identities WHERE client_id=$1 AND user_id=$2",
+        "SELECT subject FROM sign_in_identities WHERE issuer=$1 AND user_id=$2",
     )
-    .bind(&config.client_id)
+    .bind(crate::config::workos_issuer(&config.client_id))
     .bind(user)
     .fetch_optional(&mut **tx)
     .await?
@@ -747,7 +747,6 @@ mod tests {
         WorkOsConfig {
             client_id: "client_test".into(),
             api_key: SecretString::new("sk_test"),
-            allow_signup: false,
             authkit_domain: Some("https://test.authkit.app".into()),
             google_enabled: false,
             agent_registration_enabled: true,
@@ -886,6 +885,9 @@ mod tests {
             ),
         ]))
         .expect("WorkOS agent test operation");
+        // People don't sign in with WorkOS on this server: agent grants
+        // need only its credentials (AWD-336).
+        assert!(app_config.sign_in.workos().is_none());
         let seed = crate::seed::dev_seed(&pool, &app_config)
             .await
             .expect("WorkOS agent test operation");

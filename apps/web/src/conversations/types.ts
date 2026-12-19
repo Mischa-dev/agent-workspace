@@ -65,6 +65,8 @@ export type ConversationMessage = {
    * nothing unread and told only who it addresses. Shown folded.
    */
   note?: boolean
+  /** An agent's interim message while it works on a reply (AWD-338), shown folded with the rest of its work. */
+  interim?: boolean
 }
 
 export type MadeIntoThing = { kind: string; id: string }

@@ -43,4 +43,6 @@ pub mod receipts;
 pub mod roles;
 pub mod room;
 pub mod runs;
+pub mod sign_in;
 pub mod visibility;
+pub mod wakes;

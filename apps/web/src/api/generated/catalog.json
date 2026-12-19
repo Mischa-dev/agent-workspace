@@ -376,6 +376,36 @@
     "kind": "describe",
     "long": false,
     "module": "agents",
+    "name": "agent_settings_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See how an agent answers"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "account.profile_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "agent_settings_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Set how an agent answers"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "agents",
     "name": "agent_setup_get",
     "permission": null,
     "preview": false,
@@ -441,52 +471,6 @@
     "preview": false,
     "proposable": false,
     "title": "List usage by agent"
-  },
-  {
-    "automation": true,
-    "destructive": false,
-    "emits": [
-      "connection.changed"
-    ],
-    "idempotent": true,
-    "kind": "change",
-    "long": false,
-    "module": "agents",
-    "name": "agent_wake_claim",
-    "permission": "projects.view",
-    "preview": false,
-    "proposable": false,
-    "title": "Take a chat wake once"
-  },
-  {
-    "automation": false,
-    "destructive": false,
-    "emits": [],
-    "idempotent": false,
-    "kind": "describe",
-    "long": false,
-    "module": "agents",
-    "name": "agent_wake_get",
-    "permission": "agents.manage",
-    "preview": false,
-    "proposable": false,
-    "title": "Inspect chat wake rules"
-  },
-  {
-    "automation": true,
-    "destructive": false,
-    "emits": [
-      "connection.changed"
-    ],
-    "idempotent": true,
-    "kind": "change",
-    "long": false,
-    "module": "agents",
-    "name": "agent_wake_set",
-    "permission": "agents.manage",
-    "preview": false,
-    "proposable": false,
-    "title": "Set chat wake rules"
   },
   {
     "automation": true,
@@ -4747,6 +4731,20 @@
     "title": "Report progress"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "messages",
+    "name": "reply_reason_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Why didn't it answer?"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -6202,22 +6200,6 @@
     "preview": false,
     "proposable": false,
     "title": "Change a space"
-  },
-  {
-    "automation": true,
-    "destructive": false,
-    "emits": [
-      "connection.changed"
-    ],
-    "idempotent": true,
-    "kind": "change",
-    "long": false,
-    "module": "agents",
-    "name": "start_call_assignments_set",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "Start a call when a task is assigned"
   },
   {
     "automation": true,

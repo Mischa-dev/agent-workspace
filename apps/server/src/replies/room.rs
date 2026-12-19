@@ -16,7 +16,10 @@
 
 use std::collections::BTreeMap;
 
-use agent_workspace_kernel::room::{self as rules, Dice, Member, Mood, Notice, Round, Turn};
+use agent_workspace_kernel::{
+    room::{self as rules, Dice, Member, Mood, Notice, Round, Turn},
+    wakes,
+};
 use rand_core::{OsRng, RngCore};
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -24,7 +27,7 @@ use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use super::{NewMessage, Wakeup, notify, wake};
+use super::{NewMessage, Wakeup, author_answers, candidates, notify, wake};
 use crate::{
     conversations::lock_seen_conversation_for,
     error::AppError,
@@ -74,6 +77,24 @@ impl Dice for OsDice {
     fn below(&mut self, bound: u32) -> u32 {
         u32::try_from(OsRng.next_u64() % u64::from(bound.max(1))).unwrap_or(0)
     }
+}
+
+/// Whether the group is a casual room now, read without a lock: for an
+/// explanation of who was asked, which changes nothing.
+pub(crate) async fn is_casual(
+    connection: &mut sqlx::PgConnection,
+    conversation_id: Uuid,
+) -> Result<bool, AppError> {
+    let room = sqlx::query_scalar::<_, Option<serde_json::Value>>(
+        "SELECT room FROM conversations \
+         -- visibility: whether one conversation the caller was already checked for is a room\n \
+         WHERE id = $1",
+    )
+    .bind(conversation_id)
+    .fetch_optional(connection)
+    .await?
+    .flatten();
+    Ok(room.is_some_and(|room| serde_json::from_value::<Stored>(room).is_ok()))
 }
 
 /// Lock a conversation and read its room, if it is one. Settings that can't
@@ -131,9 +152,9 @@ async fn members(
     transaction: &mut Transaction<'_, Postgres>,
     room: &Room,
 ) -> Result<Vec<Member<Uuid>>, AppError> {
-    let roster = sqlx::query_scalar::<_, Uuid>(
+    let roster = sqlx::query_as::<_, (Uuid, bool)>(
         r#"
-        SELECT member.actor_id
+        SELECT member.actor_id, actor.speaks_up = 'only_when_tagged'
         FROM conversation_members member
         JOIN actors actor ON actor.id = member.actor_id
         WHERE member.conversation_id = $1
@@ -167,7 +188,7 @@ async fn members(
     };
     Ok(roster
         .into_iter()
-        .map(|account| {
+        .map(|(account, only_when_tagged)| {
             let mut turn = Turn::Unasked;
             for (_, status, since) in requests.iter().filter(|(agent, _, _)| *agent == account) {
                 turn = match (status.as_str(), turn) {
@@ -183,13 +204,18 @@ async fn members(
             }
             Member {
                 account,
-                chattiness: room
-                    .stored
-                    .chattiness
-                    .get(&account)
-                    .copied()
-                    .unwrap_or(DEFAULT_CHATTINESS)
-                    .min(100),
+                // An account set to speak only when tagged is on call in
+                // every room, whatever the room says of it.
+                chattiness: if only_when_tagged {
+                    0
+                } else {
+                    room.stored
+                        .chattiness
+                        .get(&account)
+                        .copied()
+                        .unwrap_or(DEFAULT_CHATTINESS)
+                        .min(100)
+                },
                 turn,
             }
         })
@@ -217,12 +243,30 @@ pub(super) async fn message_written(
         if !message.by_hand || message.note {
             return Ok(());
         }
-        let mut named: Vec<Uuid> = message
+        let named: Vec<Uuid> = message
             .mentioned_actor_ids
             .iter()
             .copied()
             .filter(|account| on_roster(account))
             .collect();
+        // The account's own settings decide whether this person may ask it.
+        let mut allowed = Vec::with_capacity(named.len());
+        for account in named {
+            if may_tell(
+                transaction,
+                &room,
+                message.message_id,
+                message.author_actor_id,
+                account,
+                true,
+            )
+            .await?
+            .is_some()
+            {
+                allowed.push(account);
+            }
+        }
+        let mut named = allowed;
         // Launched as a mention in any group launches: an agent a host runs.
         if !named.is_empty() {
             crate::launch::queue_tag_launches(
@@ -362,6 +406,54 @@ async fn look(transaction: &mut Transaction<'_, Postgres>, mut room: Room) -> Re
     Ok(())
 }
 
+/// Whether the account's own settings let it be told to look at this
+/// message, and the reason kept on its request. The room picks who looks;
+/// the account says who may ask it (`who_can_ask`, judged by whoever wrote
+/// the message) and whether it speaks without being named (`speaks_up`).
+/// It is the one decision every wake goes by (`kernel::wakes::decide`),
+/// asked as for a group message that is for this account.
+async fn may_tell(
+    transaction: &mut Transaction<'_, Postgres>,
+    room: &Room,
+    message_id: Uuid,
+    author: Uuid,
+    account: Uuid,
+    named: bool,
+) -> Result<Option<wakes::Because>, AppError> {
+    let mentioned = [account];
+    let message = NewMessage {
+        project_id: room.place,
+        conversation_id: room.conversation_id,
+        members_conversation_id: room.conversation_id,
+        conversation_kind: "group",
+        message_id,
+        author_actor_id: author,
+        mentioned_actor_ids: if named { &mentioned } else { &[] },
+        note: false,
+        reply_to_message_id: None,
+        asker: None,
+        by_hand: false,
+    };
+    let shape = wakes::Message {
+        place: wakes::Place::Group,
+        note: false,
+        fresh: true,
+        within_limits: true,
+        // Who looks after an agent's answer is the room's to pick, so the
+        // rule that an answerer's message asks only who it names stays out.
+        author_answers: false,
+        asker_answers: author_answers(transaction, author).await?,
+        names_anyone: named,
+    };
+    Ok(candidates(transaction, &message, shape.place, &[account])
+        .await?
+        .first()
+        .and_then(|(_, candidate)| match wakes::decide(&shape, candidate) {
+            wakes::Outcome::Ask { because, .. } => Some(because),
+            wakes::Outcome::Skip(_) => None,
+        }))
+}
+
 /// Tell one account to look: an optional reply request about the newest
 /// message someone else wrote, and the wake that goes with any request. An
 /// account that let this very message go and is asked again (Continue) has
@@ -372,10 +464,10 @@ async fn tell(
     round: u32,
     notice: Notice<Uuid>,
 ) -> Result<(), AppError> {
-    let newest = sqlx::query_scalar::<_, Uuid>(
+    let newest = sqlx::query_as::<_, (Uuid, Uuid)>(
         r#"
         -- visibility: the newest message of a room the account is a member of, to ask it about; the request carries only the id
-        SELECT message.id
+        SELECT message.id, message.author_actor_id
         FROM conversation_entries entry
         JOIN messages message ON message.id = entry.message_id
         WHERE entry.conversation_id = $1
@@ -390,21 +482,38 @@ async fn tell(
     .bind(notice.account)
     .fetch_optional(&mut **transaction)
     .await?;
-    let Some(message_id) = newest else {
+    let Some((message_id, author)) = newest else {
+        return Ok(());
+    };
+    // The room chose who looks; whether this account may be asked by
+    // whoever wrote that message is its own setting's to say. A look it
+    // may not be given is spent, so a round only ever gets smaller.
+    let Some(because) = may_tell(
+        transaction,
+        room,
+        message_id,
+        author,
+        notice.account,
+        notice.named,
+    )
+    .await?
+    else {
         return Ok(());
     };
     let request_id = sqlx::query_scalar::<_, Uuid>(
         r#"
         INSERT INTO reply_requests (
             id, project_id, conversation_id, message_id, agent_actor_id,
-            required, mentioned, chain_depth, room_round
+            required, mentioned, chain_depth, room_round, asked_because
         )
-        VALUES ($1, NULLIF($2, direct_scope_id()), $3, $4, $5, false, $6, $7, $8)
+        VALUES ($1, NULLIF($2, direct_scope_id()), $3, $4, $5, false, $6, $7, $8, $9)
         ON CONFLICT (message_id, agent_actor_id) DO UPDATE SET
             status = 'pending', generation = reply_requests.generation + 1,
             lease_expires_at = NULL, reason = NULL, progress_text = NULL, progress_at = NULL,
             mentioned = EXCLUDED.mentioned, chain_depth = EXCLUDED.chain_depth,
-            room_round = EXCLUDED.room_round, created_at = now(), updated_at = now()
+            room_round = EXCLUDED.room_round, asked_because = EXCLUDED.asked_because,
+            -- Asked again: the wait for someone to pick it up starts anew.
+            created_at = now(), asked_at = now(), updated_at = now()
         WHERE reply_requests.status IN ('passed', 'superseded', 'expired', 'released', 'cancelled')
         RETURNING id
         "#,
@@ -417,6 +526,7 @@ async fn tell(
     .bind(notice.named)
     .bind(i16::from(notice.depth))
     .bind(i32::try_from(round).unwrap_or(i32::MAX))
+    .bind(because.key())
     .fetch_optional(&mut **transaction)
     .await?;
     if let Some(request_id) = request_id {
@@ -681,9 +791,10 @@ async fn view(
     .await?
     .ok_or(AppError::NotFound("conversation"))?;
     let stored = room.and_then(|room| serde_json::from_value::<Stored>(room).ok());
-    let members = sqlx::query_as::<_, (Uuid, String, String)>(
+    let members = sqlx::query_as::<_, (Uuid, String, String, bool)>(
         r#"
-        SELECT member.actor_id, profile.display_name, profile.handle
+        SELECT member.actor_id, profile.display_name, profile.handle,
+               actor.speaks_up = 'only_when_tagged'
         FROM conversation_members member
         JOIN actors actor ON actor.id = member.actor_id
         CROSS JOIN LATERAL place_profile(NULL, member.actor_id) profile
@@ -700,16 +811,24 @@ async fn view(
     .fetch_all(&mut **transaction)
     .await?
     .into_iter()
-    .map(|(account_id, display_name, handle)| RoomMemberView {
-        account_id,
-        display_name,
-        handle,
-        chattiness: stored
-            .as_ref()
-            .and_then(|stored| stored.chattiness.get(&account_id).copied())
-            .unwrap_or(DEFAULT_CHATTINESS)
-            .min(100),
-    })
+    .map(
+        |(account_id, display_name, handle, only_when_tagged)| RoomMemberView {
+            account_id,
+            display_name,
+            handle,
+            // As the room treats it: an account set to speak only when
+            // tagged is on call here whatever the room has for it.
+            chattiness: if only_when_tagged {
+                0
+            } else {
+                stored
+                    .as_ref()
+                    .and_then(|stored| stored.chattiness.get(&account_id).copied())
+                    .unwrap_or(DEFAULT_CHATTINESS)
+                    .min(100)
+            },
+        },
+    )
     .collect();
     let allowance = stored.as_ref().map(|stored| stored.mood.allowance());
     let ended = stored

@@ -221,6 +221,25 @@ async fn due(world: &Workspace) -> bool {
         .expect("due")
 }
 
+/// An agent changes its own settings (who can ask it, when it speaks up).
+async fn set_own(world: &Workspace, agent: &str, change: Value) {
+    let agent = &world.agents[agent];
+    let own = call(
+        world,
+        agent,
+        "agent_settings_get",
+        json!({"agent": agent.actor}),
+    )
+    .await;
+    assert_eq!(own["outcome"], "ok", "{own}");
+    let mut arguments = json!({"agent": agent.actor, "expectedVersion": own["value"]["version"]});
+    for (key, value) in change.as_object().expect("settings") {
+        arguments[key] = value.clone();
+    }
+    let saved = call(world, agent, "agent_settings_set", arguments).await;
+    assert_eq!(saved["outcome"], "ok", "{saved}");
+}
+
 /// Three messages sent close together are one burst: nobody is told until
 /// it settles, then one agent at a time, each about the room as it stands.
 /// When each has had its look the round closes and nothing is left due.
@@ -327,7 +346,9 @@ async fn an_agents_own_message_wakes_nobody() {
     assert!(wakes(world.pool(), group(&world)).await.is_empty());
     assert_eq!(room_of(&world).await["open"], false);
 
-    // In the same group with the room off, the same message asks Rook.
+    // In the same group with the room off, an agent's message that names
+    // Rook asks it, as in any group (one that names nobody asks nobody
+    // there either: agents in a group don't all answer each other).
     let (status, off) = world
         .owner
         .browser
@@ -343,7 +364,7 @@ async fn an_agents_own_message_wakes_nobody() {
         &world,
         juno,
         "message_send",
-        json!({"conversationId": group(&world), "text": "and now?"}),
+        json!({"conversationId": group(&world), "text": "@rook and now?"}),
     )
     .await;
     assert_eq!(sent["outcome"], "ok", "{sent}");
@@ -808,5 +829,184 @@ async fn the_settings_are_for_the_groups_members() {
     let room = room_of(&world).await;
     assert_eq!(room["mood"], "quiet");
     assert_eq!(room["members"][0]["chattiness"], 80);
+    world.finish().await;
+}
+
+/// An agent that speaks only when tagged is on call in a room whatever the
+/// room has for it: a message for everyone leaves it be, its name wakes it.
+#[tokio::test]
+async fn an_agent_that_speaks_only_when_tagged_is_on_call_in_a_room() {
+    let Some(world) = hangout("rooms_only_tagged", &["forge", "rook"]).await else {
+        return;
+    };
+    make_room(&world, "lively", &[("forge", 100), ("rook", 100)]).await;
+    set_own(&world, "forge", json!({"speaksUp": "only_when_tagged"})).await;
+    let forge = world.agents["forge"].actor;
+    let rook = world.agents["rook"].actor;
+
+    // The settings say how the room treats it, not what was saved for it.
+    let room = room_of(&world).await;
+    let shown = |account: Uuid| {
+        room["members"]
+            .as_array()
+            .expect("members")
+            .iter()
+            .find(|member| member["accountId"] == json!(account))
+            .expect("the member")["chattiness"]
+            .clone()
+    };
+    assert_eq!(shown(forge), 0, "{room}");
+    assert_eq!(shown(rook), 100, "{room}");
+
+    owner_says(&world, "one", &[], "long day").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].agent_actor_id, rook);
+    pass(&world, &open[0]).await;
+    later(&world, 100).await;
+    assert!(
+        wakes(world.pool(), group(&world))
+            .await
+            .iter()
+            .all(|wake| wake.agent_actor_id != forge),
+        "nobody named it"
+    );
+
+    owner_says(&world, "two", &["forge"], "can you check the build").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert!(
+        open.iter()
+            .any(|wake| wake.agent_actor_id == forge && wake.mentioned),
+        "{open:?}"
+    );
+    // Why it was asked is kept on the request, as for any other wake.
+    let reasons = sqlx::query_as::<_, (Uuid, Option<String>)>(
+        "SELECT agent_actor_id, asked_because FROM reply_requests \
+         WHERE conversation_id = $1 AND room_round IS NOT NULL",
+    )
+    .bind(group(&world))
+    .fetch_all(world.pool())
+    .await
+    .expect("reasons");
+    assert!(!reasons.is_empty());
+    for (account, because) in reasons {
+        let expected = if account == forge { "named" } else { "group" };
+        assert_eq!(because.as_deref(), Some(expected), "{account}");
+    }
+    world.finish().await;
+}
+
+/// Who may ask an agent is the agent's to say, in a room too: one that only
+/// people can ask is not drawn in by another agent's answer, even by name,
+/// and is once it lets anyone ask.
+#[tokio::test]
+async fn an_agent_only_people_can_ask_is_not_drawn_in_by_an_agent() {
+    let Some(world) = hangout("rooms_who_can_ask", &["forge", "rook"]).await else {
+        return;
+    };
+    make_room(&world, "lively", &[("forge", 100), ("rook", 100)]).await;
+    set_own(&world, "forge", json!({"whoCanAsk": "people"})).await;
+    let forge = world.agents["forge"].actor;
+    let rook = world.agents["rook"].actor;
+
+    // Rook is named, so it looks first; its answer names Forge. Whatever
+    // Forge was told about the person's own message it lets go, so only
+    // the answer could bring it in.
+    async fn rook_names_forge(world: &Workspace, key: &str, forge: Uuid, rook: Uuid) -> Uuid {
+        let said = owner_says(world, key, &["rook"], "the build is red again").await;
+        later(world, 6).await;
+        for _ in 0..4 {
+            let open = open_wakes(world).await;
+            for wake in open.iter().filter(|wake| wake.agent_actor_id == forge) {
+                pass(world, wake).await;
+            }
+            if open.iter().any(|wake| wake.agent_actor_id == rook) {
+                break;
+            }
+            later(world, 1).await;
+        }
+        let open = open_wakes(world).await;
+        let asked = open
+            .iter()
+            .find(|wake| wake.agent_actor_id == rook)
+            .expect("Rook was named");
+        let sent = answer(world, asked, "@forge can you check the build").await;
+        assert_eq!(sent["outcome"], "ok", "{sent}");
+        later(world, 1).await;
+        said
+    }
+
+    let said = rook_names_forge(&world, "one", forge, rook).await;
+    assert!(
+        wakes(world.pool(), group(&world))
+            .await
+            .iter()
+            .filter(|wake| wake.agent_actor_id == forge)
+            .all(|wake| wake.message_id == said),
+        "an agent's answer asked it"
+    );
+    for wake in open_wakes(&world).await {
+        pass(&world, &wake).await;
+    }
+    later(&world, 100).await;
+
+    // Once anyone may ask it, the same answer brings it in, by name.
+    set_own(&world, "forge", json!({"whoCanAsk": "anyone"})).await;
+    let said = rook_names_forge(&world, "two", forge, rook).await;
+    let open = open_wakes(&world).await;
+    assert!(
+        open.iter()
+            .any(|wake| wake.agent_actor_id == forge && wake.message_id != said && wake.mentioned),
+        "{open:?}"
+    );
+    world.finish().await;
+}
+
+/// "Why?" for an agent the room left alone says so, not that the ordinary
+/// group rules would have asked it.
+#[tokio::test]
+async fn why_says_an_agent_was_not_picked() {
+    let Some(world) = hangout("rooms_why", &["juno", "rook"]).await else {
+        return;
+    };
+    make_room(&world, "normal", &[("juno", 100), ("rook", 100)]).await;
+    let said = owner_says(&world, "one", &[], "thoughts?").await;
+    // Stopped while the burst is still settling: nobody was told to look.
+    let (status, stopped) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "reply_stop_all",
+            json!({"conversationId": group(&world)}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{stopped}");
+    assert!(wakes(world.pool(), group(&world)).await.is_empty());
+
+    let (status, why) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "reply_reason_get",
+            json!({
+                "conversationId": group(&world),
+                "messageId": said,
+                "agent": world.agents["rook"].actor,
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    assert_eq!(why["asked"], false, "{why}");
+    assert!(
+        why["summary"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("wasn't picked this time"),
+        "{why}"
+    );
     world.finish().await;
 }
