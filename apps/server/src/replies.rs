@@ -425,7 +425,15 @@ pub(crate) async fn candidates(
                -- owner, a named manager, or for one a workspace owns,
                -- whoever manages every agent there.
                (actor.owner_account_id IS NOT DISTINCT FROM $6 OR EXISTS (
+                   -- A named manager still holding `agents.manage` in a
+                   -- workspace the agent is in.
                    SELECT 1 FROM account_managers manager
+                   JOIN organization_memberships agent_in
+                     ON agent_in.actor_id = manager.account_id
+                   JOIN organization_memberships holder
+                     ON holder.organization_id = agent_in.organization_id
+                    AND holder.actor_id = manager.manager_account_id AND holder.enabled
+                    AND role_allows(holder.role, holder.role_id, 'agents.manage')
                    WHERE manager.account_id = actor.id AND manager.manager_account_id = $6
                ) OR EXISTS (
                    SELECT 1 FROM organization_memberships holder
@@ -1464,7 +1472,15 @@ pub(crate) async fn retry_request_in(
                AND conversation_visible_to(request.conversation_id, request.agent_actor_id),
                actor.who_can_ask,
                (actor.owner_account_id IS NOT DISTINCT FROM $2 OR EXISTS (
+                   -- A named manager still holding `agents.manage` in a
+                   -- workspace the agent is in.
                    SELECT 1 FROM account_managers manager
+                   JOIN organization_memberships agent_in
+                     ON agent_in.actor_id = manager.account_id
+                   JOIN organization_memberships holder
+                     ON holder.organization_id = agent_in.organization_id
+                    AND holder.actor_id = manager.manager_account_id AND holder.enabled
+                    AND role_allows(holder.role, holder.role_id, 'agents.manage')
                    WHERE manager.account_id = actor.id AND manager.manager_account_id = $2
                ) OR EXISTS (
                    SELECT 1 FROM organization_memberships holder
@@ -1865,6 +1881,44 @@ async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
     )
     .fetch_all(&mut *transaction)
     .await?;
+    // An ask held back behind one that ended in another transaction at the
+    // same moment (each saw the other's as still open) is told here: one
+    // never told, with nothing it was told of still open beside it.
+    let stranded = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
+        r#"
+        SELECT DISTINCT ON (waiting.agent_actor_id, waiting.conversation_id, waiting.thread_id)
+               waiting.id, COALESCE(waiting.project_id, direct_scope_id()),
+               waiting.conversation_id, waiting.agent_actor_id
+        FROM reply_requests waiting
+        WHERE waiting.status = 'pending' AND waiting.woken_at IS NULL
+          AND waiting.follows_request_id IS NOT NULL
+          AND waiting.created_at < now() - interval '5 seconds'
+          AND NOT EXISTS (
+              SELECT 1 FROM reply_requests live
+              WHERE live.agent_actor_id = waiting.agent_actor_id
+                AND live.conversation_id = waiting.conversation_id
+                AND live.thread_id IS NOT DISTINCT FROM waiting.thread_id
+                AND live.id <> waiting.id
+                AND (live.status = 'claimed'
+                     OR (live.status = 'pending' AND live.woken_at IS NOT NULL)))
+        ORDER BY waiting.agent_actor_id, waiting.conversation_id, waiting.thread_id,
+                 waiting.required DESC, waiting.created_at DESC
+        LIMIT 100
+        "#,
+    )
+    .fetch_all(&mut *transaction)
+    .await?;
+    for (request_id, project_id, conversation_id, agent) in stranded {
+        wake(
+            &mut transaction,
+            project_id,
+            conversation_id,
+            agent,
+            request_id,
+            Wakeup::Requested,
+        )
+        .await?;
+    }
     let mut seen = std::collections::HashSet::new();
     for (project_id, conversation_id, request_id, agent) in expired.into_iter().chain(lapsed) {
         // An ask held back behind this one is told now, as after a pass.

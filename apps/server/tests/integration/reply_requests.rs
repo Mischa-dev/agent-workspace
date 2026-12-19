@@ -1076,6 +1076,22 @@ async fn a_queued_ask_is_woken_when_the_one_before_lapses() {
         "told once the one before is withdrawn"
     );
 
+    // One left untold by two endings racing (each saw the other's as still
+    // open) is told by the next sweep.
+    sqlx::query(
+        "UPDATE reply_requests SET woken_at = NULL, created_at = now() - interval '1 minute' \
+         WHERE id = $1::uuid",
+    )
+    .bind(&tags[1].0)
+    .execute(&pool)
+    .await
+    .expect("left untold");
+    agent_workspace_server::replies::expire_leases(&pool)
+        .await
+        .expect("sweep");
+    let left = wakes_of("%can you look?").await;
+    assert_eq!(left, vec![(tags[1].0.clone(), 2)], "the sweep tells it");
+
     agent_workspace_server::test_support::drop_schema(&admin, &schema)
         .await
         .expect("drop schema");
