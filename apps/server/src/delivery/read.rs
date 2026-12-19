@@ -52,15 +52,12 @@ pub struct Scope {
 pub struct Delivered {
     pub event: LoggedEvent,
     pub reason: Reason,
-    pub attention: Option<String>,
 }
 
 /// What one read found.
 #[derive(Clone, Debug, Default)]
 pub struct Batch {
     pub delivered: Vec<Delivered>,
-    /// Dry runs yield a receipt, never an event for a reader or receiver.
-    pub observations: Vec<Delivered>,
     /// The position the next read starts after.
     pub next: i64,
     /// More may be waiting: read again now.
@@ -194,24 +191,10 @@ pub async fn read_batch(
     // Why each event would be heard, by a subscription that wants it and
     // within the app's limit; then, for those alone, whether the recipient
     // may see it and it still holds.
-    let chat = match scope.start_call {
-        Some(id) => {
-            super::chat::decisions(
-                connection,
-                id,
-                rows.iter()
-                    .filter(|row| super::chat::chat_event(&row.event))
-                    .map(|row| row.event.position)
-                    .collect(),
-            )
-            .await?
-        }
-        None => HashMap::new(),
-    };
     let reasons: Vec<Option<Reason>> = rows
         .iter()
         .map(|row| {
-            wanted(row, subscriptions, scope.start_call.map(|_| &chat)).filter(|_| {
+            wanted(row, subscriptions, scope.start_call.is_some()).filter(|_| {
                 scope
                     .limits
                     .as_ref()
@@ -252,20 +235,10 @@ pub async fn read_batch(
                 batch.held.get_or_insert(before);
                 continue;
             }
-            let attention = chat
-                .get(&row.event.position)
-                .filter(|kind| kind.as_str() != "manual")
-                .cloned();
-            let item = Delivered {
+            batch.delivered.push(Delivered {
                 event: row.event,
                 reason,
-                attention,
-            };
-            if item.attention.as_deref() == Some("observe") {
-                batch.observations.push(item);
-                continue;
-            }
-            batch.delivered.push(item);
+            });
             if batch.delivered.len() == limit {
                 batch.has_more = index + 1 < scanned || scanned == SCAN as usize;
                 return Ok(batch);
@@ -398,11 +371,7 @@ async fn deliverable(
 
 /// Whether any subscription wants the row, and why; access is checked
 /// after ([`deliverable`]).
-fn wanted(
-    row: &Row,
-    subscriptions: &[Subscription],
-    start_call: Option<&HashMap<i64, String>>,
-) -> Option<Reason> {
+fn wanted(row: &Row, subscriptions: &[Subscription], start_call: bool) -> Option<Reason> {
     let kind = row.event.event_type.as_str();
     let reason = reason::decide(
         kind,
@@ -416,12 +385,8 @@ fn wanted(
             required: row.required,
         },
     );
-    let heard = if let Some(chat) = start_call {
-        super::chat::wants(
-            chat,
-            &row.event,
-            start_call_wants(subscriptions, &row.event, reason),
-        )
+    let heard = if start_call {
+        start_call_wants(subscriptions, &row.event, reason)
     } else {
         subscriptions_want(subscriptions, &row.event, row.direct, reason)
     };
@@ -442,6 +407,43 @@ pub(super) fn start_call_wants(
         event.workspace_id == crate::spaces::DIRECT,
         reason,
     )
+}
+
+/// Whether a start call's filters let through an event of `event_type`
+/// for its account in a space, for `reason`: what a project's setup reads
+/// to say whether a reply or an assignment there starts the call.
+pub(crate) fn start_call_hears(
+    subscriptions: &[Subscription],
+    workspace_id: Uuid,
+    space_id: Uuid,
+    event_type: &str,
+    reason: Reason,
+) -> bool {
+    let event = LoggedEvent {
+        position: 0,
+        id: Uuid::nil(),
+        workspace_id,
+        space_id: Some(space_id),
+        thing_id: None,
+        thing_kind: None,
+        access_thing_id: None,
+        thing_version: None,
+        event_type: event_type.to_owned(),
+        class: String::new(),
+        changes: Vec::new(),
+        audience: String::new(),
+        conversation_id: None,
+        conversation_restricted: None,
+        audience_account_id: None,
+        actor_account_id: None,
+        via_credential_id: None,
+        requested_by_account_id: None,
+        run_id: None,
+        request_id: None,
+        payload: serde_json::Value::Null,
+        created_at: chrono::Utc::now(),
+    };
+    start_call_wants(subscriptions, &event, reason)
 }
 
 fn subscriptions_want(

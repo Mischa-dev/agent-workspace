@@ -11,7 +11,7 @@
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{PgConnection, Postgres, Transaction};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
@@ -33,58 +33,6 @@ pub fn register_ops(registry: &mut Registry) {
     registry
         .add::<ConversationAgentSettingsSet>()
         .add::<ConversationAgentSettingsList>();
-}
-
-/// The accounts in ambient mode in `conversation` that a new message from
-/// `author` (mentioning `mentioned`, who are asked anyway) invites to
-/// speak: they take reply requests, may see it, have no open request there
-/// and haven't answered there within their cooldown.
-pub(crate) async fn invited(
-    transaction: &mut Transaction<'_, Postgres>,
-    space_id: Uuid,
-    conversation_id: Uuid,
-    author: Uuid,
-    mentioned: &[Uuid],
-) -> Result<Vec<Uuid>, AppError> {
-    Ok(sqlx::query_scalar::<_, Uuid>(
-        r#"
-        SELECT setting.account_id
-        FROM conversation_agent_settings setting
-        JOIN actors actor ON actor.id = setting.account_id
-        JOIN project_memberships membership
-          ON membership.project_id = $1 AND membership.actor_id = setting.account_id
-        WHERE setting.conversation_id = $2
-          AND setting.ambient
-          AND actor.accepts_reply_requests
-          AND actor.status = 'active'
-          AND membership.enabled
-          AND actor.id <> $3
-          AND NOT (actor.id = ANY($4))
-          AND conversation_visible_to($2, actor.id)
-          AND NOT EXISTS (
-              SELECT 1 FROM reply_requests request
-              WHERE request.agent_actor_id = actor.id
-                AND (request.conversation_id = $2 OR request.thread_id = $2)
-                AND request.status IN ('pending', 'claimed')
-          )
-          AND NOT EXISTS (
-              SELECT 1 FROM reply_requests request
-              WHERE request.agent_actor_id = actor.id
-                AND (request.conversation_id = $2 OR request.thread_id = $2)
-                AND request.status IN ('replied', 'passed')
-                AND request.updated_at > now() - make_interval(
-                    secs => COALESCE(setting.reply_cooldown_seconds, $5))
-          )
-        ORDER BY actor.id
-        "#,
-    )
-    .bind(space_id)
-    .bind(conversation_id)
-    .bind(author)
-    .bind(mentioned)
-    .bind(DEFAULT_COOLDOWN_SECONDS)
-    .fetch_all(&mut **transaction)
-    .await?)
 }
 
 /// One account's settings in a conversation.
@@ -166,8 +114,8 @@ fn ambient_place(kind: Option<String>) -> Result<(), OpError> {
         Some("channel" | "thread") => Ok(()),
         Some(_) => Err(OpError::invalid(
             "conversation",
-            "Ambient mode is for channels and threads: in a DM or group everyone who takes \
-             replies is already asked on every message.",
+            "Joining in is for channels and threads: in a DM or group the agents are asked \
+             by being there.",
         )),
         None => Err(OpError::not_found("That conversation")),
     }
@@ -350,10 +298,24 @@ impl Operation for ConversationAgentSettingsList {
         input: ConversationAgentSettingsListInput,
     ) -> Result<ConversationAgentSettingsListOutput, OpError> {
         let caller = call.account_id();
-        let space_id = call.ctx.space_id.ok_or(OpError::Unavailable)?;
         let conversation_id = input.conversation.id();
+        // A DM or group is in no space and nobody joins in there: it has
+        // no one to list, which is an answer, not an error.
+        let Some(space_id) = call.ctx.space_id else {
+            return Ok(ConversationAgentSettingsListOutput {
+                accounts: Vec::new(),
+            });
+        };
         let tx = call.tx().await?;
-        ambient_place(kind_of(tx, conversation_id, caller).await?)?;
+        match kind_of(tx, conversation_id, caller).await?.as_deref() {
+            None => return Err(OpError::not_found("That conversation")),
+            Some("channel" | "thread") => {}
+            Some(_) => {
+                return Ok(ConversationAgentSettingsListOutput {
+                    accounts: Vec::new(),
+                });
+            }
+        }
         Ok(ConversationAgentSettingsListOutput {
             accounts: settings(tx, space_id, conversation_id, None).await?,
         })

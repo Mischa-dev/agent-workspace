@@ -68,8 +68,8 @@ const dmRulesChanged: Handler = () => [
   direct,
 ]
 
-/** Someone's profile or avatar changed: profiles and avatars read again. */
-const profileChanged: Handler = () => [opAnswers('profile_get'), opAnswers('profile_avatar_list')]
+/** An account's profile or its agent settings changed: the profile and the settings read it again. */
+const profileChanged: Handler = () => [opAnswers('profile_get'), opAnswers('profile_avatar_list'), opAnswers('agent_settings_get')]
 
 /** A theme you made, or one the workspace offers, changed: the theme lists and that theme. */
 const themesChanged: Handler = (event) => {

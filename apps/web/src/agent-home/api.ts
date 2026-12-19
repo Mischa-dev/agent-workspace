@@ -27,6 +27,24 @@ export function usePinnedAgents(enabled = true) {
   })
 }
 
+/**
+ * The agents with a home in this workspace, by id; undefined while loading
+ * or where homes don't show. An agent met through another workspace has
+ * none here.
+ */
+export function useAgentsWithHomes(): ReadonlySet<string> | undefined {
+  const workspaceId = useWorkspaceId()
+  const shown = useAgentHomesShown()
+  const list = useQuery({
+    queryKey: agentHomeKeys.list(workspaceId),
+    queryFn: ({ signal }) => callOp('agent_home_list', {}, { workspaceId: workspaceId ?? undefined, signal, retries: 0 }),
+    enabled: shown && Boolean(workspaceId),
+    staleTime: 60_000,
+    select: (data) => new Set(data.agents.map((agent) => agent.id)),
+  })
+  return shown ? list.data : undefined
+}
+
 /** An agent's home as you see it. */
 export function useAgentHome(agentId: string) {
   const workspaceId = useWorkspaceId()
@@ -38,6 +56,24 @@ export function useAgentHome(agentId: string) {
   })
 }
 
+/**
+ * Whether this agent has a home here that you can open: its own home read,
+ * which needs no member directory. False while loading, for an agent of
+ * another workspace, or where homes don't show.
+ */
+export function useHasAgentHome(agentId: string | null): boolean {
+  const workspaceId = useWorkspaceId()
+  const shown = useAgentHomesShown()
+  const home = useQuery({
+    queryKey: agentHomeKeys.home(agentId ?? '', workspaceId),
+    queryFn: ({ signal }) => callOp('agent_home_get', { agent: agentId ?? '' }, { workspaceId: workspaceId ?? undefined, signal, retries: 0 }),
+    enabled: shown && Boolean(agentId && workspaceId),
+    staleTime: 60_000,
+    retry: false,
+  })
+  return shown && home.isSuccess
+}
+
 /** Pin or unpin an agent; the pins and the home refresh after. */
 export function usePinAgent() {
   const queryClient = useQueryClient()
@@ -45,9 +81,9 @@ export function usePinAgent() {
   return useMutation({
     mutationFn: ({ agentId, pinned }: { agentId: string; pinned: boolean }) =>
       callOp('agent_home_pin_set', { agent: agentId, pinned }, { workspaceId: workspaceId ?? undefined }),
-    onSuccess: (pins) => {
+    onSuccess: (pins, { agentId }) => {
       queryClient.setQueryData(agentHomeKeys.pins(workspaceId), pins)
-      void queryClient.invalidateQueries({ queryKey: agentHomeKeys.homesAll() })
+      void queryClient.invalidateQueries({ queryKey: agentHomeKeys.home(agentId, workspaceId) })
     },
   })
 }

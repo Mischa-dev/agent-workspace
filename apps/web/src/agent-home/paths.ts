@@ -1,4 +1,5 @@
 import { legacyPathOf } from '../app/href'
+import { hrefFor } from '../app/thingHref'
 
 // Where an agent's home is: `/messages/agent/<agentId>` and its entries
 // below it. Pure, so the Messages sidebar can tell without loading the home.
@@ -24,4 +25,18 @@ export function agentHomePath(agentId: string, entry?: string): string {
 /** A declared view's entry id: views share the address space with module entries. */
 export function viewEntry(key: string): string {
   return `view-${key}`
+}
+
+/**
+ * Where a conversation opens: a channel or thread in its space, or a DM or
+ * group, with a thread under one open beside it.
+ */
+export function conversationHref(conversation: { id: string; kind?: string | null; spaceId?: string | null; parentId?: string | null }): string {
+  if (conversation.spaceId) {
+    return hrefFor({ kind: conversation.kind === 'thread' ? 'thread' : 'channel', id: conversation.id, spaceId: conversation.spaceId })
+  }
+  if (conversation.kind === 'thread' && conversation.parentId) {
+    return `${hrefFor({ kind: 'conversation', id: conversation.parentId })}?thread=${encodeURIComponent(conversation.id)}`
+  }
+  return hrefFor({ kind: 'conversation', id: conversation.id })
 }

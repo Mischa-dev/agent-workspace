@@ -76,6 +76,24 @@
   border-top: 1px solid var(--content-border);
 }
 
+/* A provider's own image on its button, beside its words. */
+.aw-auth__provider-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+/* "Taking you to Home…" while the automatic provider opens. */
+.aw-auth__status {
+  margin: 0;
+  color: var(--content-fg-muted);
+}
+
+.aw-auth__other {
+  font: var(--t-small);
+}
+
 /* "Joining as Sam. Not you? Sign out" on an invitation. */
 .aw-auth__whoami {
   margin: 0;

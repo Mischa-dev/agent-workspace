@@ -25,6 +25,42 @@ use crate::{
     events::{self, Audience, NewEvent, catalog},
 };
 
+/// How far the caller's credential reaches, bound into every Activity
+/// read: a token's or an app's limits and an older one-space credential
+/// ([`crate::access::Bounds`]), and an agent's connection, whose rules
+/// decide the spaces it reaches. A row outside it isn't shown, whatever
+/// the account itself could see.
+#[derive(Clone, Debug, Default)]
+pub struct Reach {
+    pub spaces: Option<Vec<Uuid>>,
+    pub direct: Option<Vec<Uuid>>,
+    pub connection: Option<Uuid>,
+}
+
+impl Reach {
+    pub fn of(caller: &crate::access::Caller) -> Self {
+        let bounds = crate::access::Bounds::of(caller);
+        Self {
+            spaces: bounds.spaces,
+            direct: bounds.direct,
+            connection: caller.connection_id,
+        }
+    }
+
+    /// The SQL condition for a row in `space` (or in none, the direct
+    /// scope standing for none) about `conversation`, with the reach bound
+    /// as parameters `$first` (spaces), `$first+1` (direct) and `$first+2`
+    /// (connection).
+    pub fn condition(space: &str, conversation: &str, first: usize) -> String {
+        let (spaces, direct, connection) = (first, first + 1, first + 2);
+        format!(
+            "(credential_reaches({space}, {conversation}, ${spaces}::uuid[], ${direct}::uuid[]) \
+             AND (${connection}::uuid IS NULL OR {space} IS NULL OR {space} = direct_scope_id() \
+                  OR agent_connection_can_access(${connection}, {space})))"
+        )
+    }
+}
+
 /// The most agents one person keeps pinned in a workspace.
 pub const MAX_PINS: i64 = 50;
 /// The most views an agent declares for its home (the table's CHECK too).
@@ -177,13 +213,42 @@ pub async fn agent_in(
         r#"
         SELECT membership.actor_id AS id, COALESCE({name}, 'Agent') AS name
         FROM organization_memberships membership
+        JOIN actors account ON account.id = membership.actor_id AND account.status = 'active'
         WHERE membership.organization_id = $1 AND membership.actor_id = $2
+          AND membership.enabled
         "#,
         name = events::activity::name_of("membership.actor_id"),
     ))
     .bind(workspace)
     .bind(agent)
     .fetch_optional(&mut **transaction)
+    .await?)
+}
+
+/// The most agents [`agents_in`] lists.
+pub const MAX_LISTED_AGENTS: i64 = 500;
+
+/// Every account with a home in `workspace` ([`agent_in`] for each): its
+/// agents and apps that are members there, by name.
+pub async fn agents_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    workspace: Uuid,
+) -> Result<Vec<AgentCard>, AppError> {
+    Ok(sqlx::query_as::<_, AgentCard>(&format!(
+        r#"
+        SELECT membership.actor_id AS id, COALESCE({name}, 'Agent') AS name
+        FROM organization_memberships membership
+        JOIN actors account ON account.id = membership.actor_id
+        WHERE membership.organization_id = $1 AND membership.enabled
+          AND account.status = 'active'
+          AND account.account_kind IN ('agent', 'app') -- kind-check: mechanical (a home is the place of an account that has an owner)
+        ORDER BY lower(COALESCE({name}, 'Agent')), membership.actor_id
+        LIMIT {MAX_LISTED_AGENTS}
+        "#,
+        name = events::activity::name_of("membership.actor_id"),
+    ))
+    .bind(workspace)
+    .fetch_all(&mut **transaction)
     .await?)
 }
 
@@ -213,6 +278,14 @@ pub struct PinRow {
     pub position: i32,
 }
 
+/// SQL that holds when `pin`'s agent is still here: an enabled member with
+/// an active account. Pins that fail it are hidden, take no slot and are
+/// the first to go when the list is full.
+const PIN_AGENT_HERE: &str = "EXISTS (SELECT 1 FROM organization_memberships membership \
+     JOIN actors account ON account.id = membership.actor_id AND account.status = 'active' \
+     WHERE membership.organization_id = pin.workspace_id \
+       AND membership.actor_id = pin.agent_id AND membership.enabled)";
+
 /// `account`'s pinned agents in `workspace`, in their order; agents no
 /// longer in the workspace are left out.
 pub async fn pins(
@@ -224,10 +297,7 @@ pub async fn pins(
         r#"
         SELECT pin.agent_id, COALESCE({name}, 'Agent') AS name, pin.position
         FROM agent_home_pins pin
-        JOIN organization_memberships membership
-          ON membership.organization_id = pin.workspace_id
-         AND membership.actor_id = pin.agent_id AND membership.enabled
-        WHERE pin.workspace_id = $1 AND pin.account_id = $2
+        WHERE pin.workspace_id = $1 AND pin.account_id = $2 AND {PIN_AGENT_HERE}
         ORDER BY pin.position, pin.created_at, pin.agent_id
         LIMIT {MAX_PINS}
         "#,
@@ -250,9 +320,21 @@ pub async fn set_pin(
     position: Option<i32>,
 ) -> Result<bool, AppError> {
     let changed = if pinned {
-        let count = sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM agent_home_pins WHERE workspace_id = $1 AND account_id = $2",
+        // One pin change at a time for this person here, so two at once
+        // can't both pass the limit: their own membership row is the lock.
+        sqlx::query(
+            "SELECT 1 FROM organization_memberships \
+             WHERE organization_id = $1 AND actor_id = $2 FOR NO KEY UPDATE",
         )
+        .bind(workspace)
+        .bind(account)
+        .execute(&mut **transaction)
+        .await?;
+        let count = sqlx::query_scalar::<_, i64>(&format!(
+            // As `pins` lists them: an agent no longer here takes no slot.
+            "SELECT count(*) FROM agent_home_pins pin \
+             WHERE pin.workspace_id = $1 AND pin.account_id = $2 AND {PIN_AGENT_HERE}"
+        ))
         .bind(workspace)
         .bind(account)
         .fetch_one(&mut **transaction)
@@ -260,11 +342,26 @@ pub async fn set_pin(
         if count >= MAX_PINS && !is_pinned(transaction, workspace, account, agent).await? {
             return Err(AppError::Validation("pins"));
         }
+        // A slot an agent no longer here held is taken back for good, so
+        // that agent coming back can't push this pin off the list.
+        sqlx::query(&format!(
+            "DELETE FROM agent_home_pins pin \
+             WHERE pin.workspace_id = $1 AND pin.account_id = $2 AND pin.agent_id <> $3 \
+               AND (SELECT count(*) FROM agent_home_pins kept \
+                    WHERE kept.workspace_id = $1 AND kept.account_id = $2) >= $4 \
+               AND NOT {PIN_AGENT_HERE}"
+        ))
+        .bind(workspace)
+        .bind(account)
+        .bind(agent)
+        .bind(MAX_PINS)
+        .execute(&mut **transaction)
+        .await?;
         sqlx::query(
             r#"
             INSERT INTO agent_home_pins (workspace_id, account_id, agent_id, position)
             VALUES ($1, $2, $3, COALESCE($4, (
-                SELECT COALESCE(max(position) + 1, 0) FROM agent_home_pins
+                SELECT LEAST(COALESCE(max(position) + 1, 0), 999) FROM agent_home_pins
                 WHERE workspace_id = $1 AND account_id = $2)))
             ON CONFLICT (workspace_id, account_id, agent_id)
             DO UPDATE SET position = COALESCE($4, agent_home_pins.position)
@@ -355,14 +452,18 @@ pub async fn set_views(
     .fetch_optional(&mut **transaction)
     .await?
     .unwrap_or(0);
+    let conflict = |current_version| AppError::VersionConflict {
+        resource: "agent home views",
+        current_version,
+    };
     if let Some(expected) = expected
         && expected != current
     {
-        return Err(AppError::VersionConflict {
-            resource: "agent home views",
-            current_version: current,
-        });
+        return Err(conflict(current));
     }
+    // The check holds in the write too: two first writers both read no
+    // row (nothing to lock), and the second meets the first's row here.
+    let checked = expected.map(|_| current);
     let version = sqlx::query_scalar::<_, i64>(
         r#"
         INSERT INTO agent_home_views (workspace_id, agent_id, views, updated_by_account_id)
@@ -370,6 +471,7 @@ pub async fn set_views(
         ON CONFLICT (workspace_id, agent_id) DO UPDATE
            SET views = EXCLUDED.views, version = agent_home_views.version + 1,
                updated_by_account_id = EXCLUDED.updated_by_account_id, updated_at = now()
+         WHERE $5::bigint IS NULL OR agent_home_views.version = $5
         RETURNING version
         "#,
     )
@@ -377,8 +479,10 @@ pub async fn set_views(
     .bind(agent)
     .bind(value)
     .bind(writer)
-    .fetch_one(&mut **transaction)
-    .await?;
+    .bind(checked)
+    .fetch_optional(&mut **transaction)
+    .await?
+    .ok_or_else(|| conflict(current + 1))?;
     events::emit(
         transaction,
         NewEvent {
@@ -409,6 +513,14 @@ pub struct OpenReply {
     pub status: String,
     #[schemars(with = "String")]
     pub conversation_id: Uuid,
+    /// The conversation's kind: channel, thread, dm or group.
+    pub conversation_kind: String,
+    /// Its space; none for a DM or group, or a thread under one.
+    #[schemars(with = "Option<String>")]
+    pub space_id: Option<Uuid>,
+    /// A thread's conversation.
+    #[schemars(with = "Option<String>")]
+    pub parent_id: Option<Uuid>,
     /// The conversation's name, as the reader may see it.
     pub place: Option<String>,
     #[schemars(with = "String")]
@@ -423,29 +535,35 @@ pub async fn open_replies(
     workspace: Uuid,
     agent: Uuid,
     viewer: Uuid,
+    reach: &Reach,
 ) -> Result<Vec<OpenReply>, AppError> {
-    Ok(sqlx::query_as::<_, OpenReply>(
+    Ok(sqlx::query_as::<_, OpenReply>(&format!(
         r#"
         SELECT request.id, request.status, request.conversation_id,
+               held.kind::text AS conversation_kind, held.project_id AS space_id,
+               held.parent_channel_id AS parent_id,
                (SELECT thing.title FROM things thing
                 WHERE thing.id = request.conversation_id AND thing.deleted_at IS NULL) AS place,
                request.message_id, request.created_at AS asked_at
         FROM reply_requests request
+        -- visibility: every row is checked with conversation_visible_to below.
+        JOIN conversations held ON held.id = request.conversation_id
         WHERE request.agent_actor_id = $2
           AND request.status IN ('pending', 'claimed')
-          AND conversation_visible_to(request.conversation_id, $3)
-          AND EXISTS (
-              SELECT 1 FROM conversations conversation
-              WHERE conversation.id = request.conversation_id
-                AND conversation.workspace_id IN ($1, direct_scope_id())
-                AND conversation_visible_to(conversation.id, $3))
+          AND held.workspace_id IN ($1, direct_scope_id())
+          AND conversation_visible_to(held.id, $3)
+          AND {reach}
         ORDER BY request.created_at DESC
         LIMIT 50
         "#,
-    )
+        reach = Reach::condition("held.project_id", "held.id", 4),
+    ))
     .bind(workspace)
     .bind(agent)
     .bind(viewer)
+    .bind(&reach.spaces)
+    .bind(&reach.direct)
+    .bind(reach.connection)
     .fetch_all(&mut **transaction)
     .await?)
 }
@@ -471,8 +589,9 @@ pub async fn working_tasks(
     workspace: Uuid,
     agent: Uuid,
     viewer: Uuid,
+    reach: &Reach,
 ) -> Result<Vec<WorkingTask>, AppError> {
-    Ok(sqlx::query_as::<_, WorkingTask>(
+    Ok(sqlx::query_as::<_, WorkingTask>(&format!(
         r#"
         SELECT thing.id, thing.title, thing.status, thing.space_id, thing.updated_at
         FROM things thing
@@ -480,13 +599,18 @@ pub async fn working_tasks(
           AND thing.status IN ('started', 'review', 'verification')
           AND thing.archived_at IS NULL AND thing.deleted_at IS NULL
           AND subject_visible_to('task', thing.id, $3)
+          AND {reach}
         ORDER BY thing.updated_at DESC
         LIMIT 20
         "#,
-    )
+        reach = Reach::condition("thing.space_id", "NULL::uuid", 4),
+    ))
     .bind(workspace)
     .bind(agent)
     .bind(viewer)
+    .bind(&reach.spaces)
+    .bind(&reach.direct)
+    .bind(reach.connection)
     .fetch_all(&mut **transaction)
     .await?)
 }
@@ -513,6 +637,11 @@ pub struct AgentActivityEntry {
     pub space_id: Option<Uuid>,
     #[schemars(with = "Option<String>")]
     pub conversation_id: Option<Uuid>,
+    /// That conversation's kind: channel, thread, dm or group.
+    pub conversation_kind: Option<String>,
+    /// A thread's conversation.
+    #[schemars(with = "Option<String>")]
+    pub conversation_parent_id: Option<Uuid>,
     /// The conversation's name, for something said in one.
     pub place: Option<String>,
     /// Keys of what changed ("status", "title", a field id).
@@ -530,6 +659,8 @@ struct EntryRow {
     title: Option<String>,
     space_id: Option<Uuid>,
     conversation_id: Option<Uuid>,
+    conversation_kind: Option<String>,
+    conversation_parent_id: Option<Uuid>,
     place: Option<String>,
     changes: Vec<String>,
     visible: bool,
@@ -545,22 +676,27 @@ pub async fn activity(
     workspace: Uuid,
     agent: Uuid,
     viewer: Uuid,
+    reach: &Reach,
     before: Option<i64>,
     limit: i64,
 ) -> Result<(Vec<AgentActivityEntry>, Option<i64>), AppError> {
     let limit = limit.clamp(1, 200);
-    let rows = sqlx::query_as::<_, EntryRow>(
+    let rows = sqlx::query_as::<_, EntryRow>(&format!(
         r#"
         SELECT fact.position, fact.created_at, fact.type,
                fact.thing_kind::text AS thing_kind, fact.thing_id,
                (SELECT thing.title FROM things thing
                 WHERE thing.id = fact.thing_id AND thing.deleted_at IS NULL) AS title,
                fact.space_id, fact.conversation_id,
+               -- visibility: the row is shown only when `visible` below holds.
+               held.kind::text AS conversation_kind,
+               held.parent_channel_id AS conversation_parent_id,
                (SELECT thing.title FROM things thing
                 WHERE thing.id = fact.conversation_id AND thing.deleted_at IS NULL) AS place,
                fact.changes,
-               delivery_visible($3, fact) AS visible
+               (delivery_visible($3, fact) AND {reach}) AS visible
         FROM events fact
+        LEFT JOIN conversations held ON held.id = fact.conversation_id
         WHERE fact.actor_account_id = $2
           AND fact.workspace_id IN ($1, direct_scope_id())
           AND fact.class = 'fact'
@@ -569,12 +705,16 @@ pub async fn activity(
         ORDER BY fact.position DESC
         LIMIT $5
         "#,
-    )
+        reach = Reach::condition("fact.space_id", "fact.conversation_id", 6),
+    ))
     .bind(workspace)
     .bind(agent)
     .bind(viewer)
     .bind(before)
     .bind(SCAN)
+    .bind(&reach.spaces)
+    .bind(&reach.direct)
+    .bind(reach.connection)
     .fetch_all(&mut **transaction)
     .await?;
     let scanned = rows.len() as i64;
@@ -602,6 +742,8 @@ pub async fn activity(
             title: row.title,
             space_id: row.space_id,
             conversation_id: row.conversation_id,
+            conversation_kind: row.conversation_kind,
+            conversation_parent_id: row.conversation_parent_id,
             place: row.place,
             changed: row.changes,
         });

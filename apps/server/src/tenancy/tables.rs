@@ -42,7 +42,6 @@ pub const TENANT_TABLES: &[(&str, &str)] = &[
     ("agent_setup_links", WORKSPACE_ID),
     ("agent_setup_repositories", WORKSPACE_ID),
     ("agent_machines", WORKSPACE_ID),
-    ("agent_chat_wakes", WORKSPACE_ID),
     ("ai_plan_import_items", WORKSPACE_ID),
     ("ai_plan_imports", ORGANIZATION_ID),
     ("ai_project_scans", ORGANIZATION_ID),
@@ -435,8 +434,12 @@ pub const GLOBAL_TABLES: &[(&str, &str)] = &[
         "an OpenID Connect sign-in on its way through the issuer, before there is an account (H1.18)",
     ),
     (
-        "oidc_identities",
-        "an issuer's identity linked to an account, and accounts are server-wide (H1.18)",
+        "sign_in_identities",
+        "a sign-in provider's identity linked to an account, and accounts are server-wide (AWD-336)",
+    ),
+    (
+        "sign_in_link_offers",
+        "an operator's offer to link an account's next sign-in by its verified email: accounts are server-wide (AWD-336)",
     ),
     (
         "server_roles",
@@ -468,10 +471,6 @@ pub const GLOBAL_TABLES: &[(&str, &str)] = &[
     ),
     ("users", "a person's sign-in account, server-wide"),
     (
-        "workos_identities",
-        "sign-in provider identities, server-wide",
-    ),
-    (
         "workos_login_attempts",
         "sign-in ceremonies, before any account is known",
     ),
@@ -495,7 +494,8 @@ pub const MUST_BE_GLOBAL: &[&str] = &[
     "user_password_credentials",
     "user_recovery_codes",
     "user_totp_factors",
-    "workos_identities",
+    "sign_in_identities",
+    "sign_in_link_offers",
     "workos_login_attempts",
     "mcp_oauth_clients",
     "account_credentials",

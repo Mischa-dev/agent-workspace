@@ -6,7 +6,8 @@ import { opQuery } from '../api/ops'
 import { here } from '../app/href'
 import { thingHref } from '../app/thingHref'
 import { useHomeExperience } from '../experience/layout'
-import { Avatar, Banner, EmptyState, Icon, Row, RowList, TextField, actorKind, countLabel, formatRelative } from '../ui'
+import { Avatar, Banner, ButtonLink, EmptyState, Icon, Row, RowList, TextField, actorKind, countLabel, formatRelative } from '../ui'
+import { useAgentsWithHomes } from '../agent-home/api'
 import { agentHomePath } from '../agent-home/paths'
 import type { DirectOverview } from './api'
 
@@ -15,7 +16,7 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
   const [filter, setFilter] = useState('')
   const experience = useHomeExperience()
   // An agent's row opens its home where homes are on: its chat first, then Activity and views.
-  const homes = experience.moduleOn('agent_home') && experience.shows('talk.agent_homes')
+  const withHomes = useAgentsWithHomes()
   const messages = overview.conversations.filter((chat) => chat.kind === 'dm')
   const people = [...overview.people, ...messages.flatMap((chat) => chat.members)]
   const agents = [...new Map(people.filter((person) => actorKind(person.kind) === 'agent').map((person) => [person.id, person])).values()]
@@ -52,10 +53,13 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
             const claim = experience.moduleOn('tasks') ? agent?.claims?.[0] : null
             const answering = agent?.replyRequests.answering ?? 0
             const chat = messages.find((dm) => dm.members.some((member) => member.id === person.id))
-            const to = homes
+            // A home lives in this workspace: an agent met through another
+            // one keeps its DM link.
+            const home = withHomes?.has(person.id) ?? false
+            const to = home
               ? here(agentHomePath(person.id))
               : chat ? here(`/messages/${encodeURIComponent(chat.id)}`) : here(`/messages?to=${encodeURIComponent(person.id)}`)
-            const canMessage = homes || chat || overview.capabilities.startConversation
+            const canMessage = home || chat || overview.capabilities.startConversation
             const shared = agent?.projects.filter((project) => project.id !== overview.workspaceSpaceId)
             const waiting = agent?.replyRequests.waiting ?? 0
             return (
@@ -78,6 +82,13 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
                   : chat?.lastActivityAt ? `Last message ${formatRelative(chat.lastActivityAt)}`
                   : agent?.lastCheckIn ? `Last check-in ${formatRelative(agent.lastCheckIn)}`
                   : shared?.length ? shared.map((project) => project.name).join(' · ') : null}
+                // An agent's page is read in this workspace: only the agents
+                // this workspace lists have one here.
+                actions={agent ? (
+                  <ButtonLink aria-label={`About ${person.displayName}`} size="sm" to={here(`/messages/agents/${encodeURIComponent(person.id)}`)} variant="ghost">
+                    About
+                  </ButtonLink>
+                ) : null}
                 aside={canMessage ? <Icon className="aw-row__chev" name="message" size={18} /> : null}
               />
             )

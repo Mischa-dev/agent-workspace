@@ -107,11 +107,11 @@ pub const SHAPE_CALL: &str = "call";
 /// The header a start call's secret goes in unless another is named.
 pub const DEFAULT_AUTH_HEADER: &str = "authorization";
 /// The reasons a start call hears an event for unless its subscriptions say
-/// otherwise: a reply it must give and a mention. Not an optional reply
-/// (every message of a group it is in), nor what it only follows, nor a
-/// task given to it: that starts work, so it is turned on one space at a
-/// time (`start_call_assignments_set`).
-pub const CALL_REASONS: [&str; 2] = ["reply_required", "mentioned"];
+/// otherwise: every request its account is asked, required or not, and a
+/// task given to it. Who asks it is the account's own settings
+/// (`kernel::wakes`), so the call has no chat rules of its own; a mention
+/// is carried by the request it makes, not heard twice.
+pub const CALL_REASONS: [&str; 3] = ["reply_required", "reply_welcome", "assigned"];
 
 pub(crate) const COLUMNS: &str = "id, home_workspace_id, account_id, reaches_all, \
     source_connection_id, is_default, name, webhook_url, cursor_key, \
@@ -165,8 +165,8 @@ impl Subscription {
         }
     }
 
-    /// With no filters, a start call hears a reply it must give and a
-    /// mention.
+    /// With no filters, a start call hears what its account is asked and
+    /// given (`CALL_REASONS`).
     pub(super) fn start_call_default(connection_id: Uuid) -> Self {
         Self {
             exact: true,

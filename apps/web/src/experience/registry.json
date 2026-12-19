@@ -323,6 +323,13 @@
       "default": true
     },
     {
+      "id": "talk.agent_work",
+      "group": "talk",
+      "label": "Agent work folded",
+      "description": "An agent's progress messages and run steps while it works, folded into one box under its name.",
+      "default": true
+    },
+    {
       "id": "talk.threads",
       "group": "talk",
       "label": "Threads",
@@ -707,6 +714,7 @@
         "talk.scheduling",
         "talk.agent_mentions",
         "talk.task_preview",
+        "talk.agent_work",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",

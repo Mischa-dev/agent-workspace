@@ -109,30 +109,12 @@ async fn wakes(world: &Workspace, task: &str) -> Vec<Value> {
     listed["value"]["wakes"].as_array().expect("wakes").clone()
 }
 
-async fn assignments(
-    world: &Workspace,
-    connection: Uuid,
-    project: &str,
-    enabled: bool,
-) -> (StatusCode, Value) {
-    owner_op(
-        world,
-        "start_call_assignments_set",
-        json!({
-            "connectionId": connection,
-            "space": world.project(project),
-            "enabled": enabled,
-        }),
-    )
-    .await
-}
-
-/// AWD-283 and AWD-285, the whole chain in one space: off until turned
-/// on, mentions untouched either way, one delivery, one claim however
-/// often the wake is replayed, and the task telling delivery, claim and
-/// outcome apart.
+/// AWD-283, AWD-285 and AWD-338, the whole chain: a start call is started
+/// by a task given to its account wherever it reaches, one delivery, one
+/// claim however often the wake is replayed, and the task telling
+/// delivery, claim and outcome apart.
 #[tokio::test]
-async fn an_assignment_starts_the_opted_in_space_once_and_the_task_shows_it() {
+async fn an_assignment_starts_the_call_once_and_the_task_shows_it() {
     let Some(world) = WorldBuilder::default()
         .project("WORK")
         .project("MORE")
@@ -148,54 +130,9 @@ async fn an_assignment_starts_the_opted_in_space_once_and_the_task_shows_it() {
     let (origin, received) = receiver(StatusCode::OK, None).await;
     let connection = id_of(&start_call_for(&world, rook.actor).await);
     let state = pointed(&world, &[(connection, &origin)]).await;
-    let room = channel(&world, "builds").await;
 
-    // Left to itself the start call is not started by a task: only by a
-    // mention (and a reply it must give).
-    let quiet = assign(&world, "WORK", rook.actor, "Before the switch").await;
-    post(&world, &room, "first", mention("Look, ", rook.actor)).await;
-    push(&state, &world, connection).await;
-    let events = told(&received);
-    assert_eq!(of_type(&events, "message.mentioned").len(), 1, "{events:?}");
-    assert!(of_type(&events, "task.assigned").is_empty(), "{events:?}");
-    // The task still says who was told, and that nothing was sent.
-    let before = wakes(&world, &quiet).await;
-    assert_eq!(before.len(), 1, "{before:?}");
-    assert_eq!(before[0]["kind"], "assigned");
-    assert_eq!(before[0]["account"]["id"], rook.actor.to_string());
-    assert_eq!(before[0]["delivery"]["expected"], true, "{before:?}");
-    assert_eq!(before[0]["delivery"]["state"], "none", "{before:?}");
-    assert_eq!(before[0]["claim"]["state"], "none", "{before:?}");
-
-    // Turned on for WORK alone. What it heard before is kept.
-    let (status, on) = assignments(&world, connection, "WORK", true).await;
-    assert_eq!(status, StatusCode::OK, "{on}");
-    assert_eq!(on["value"]["enabled"], true, "{on}");
-    assert_eq!(on["value"]["everywhere"], false, "{on}");
-    let heard = on["value"]["connection"]["subscriptions"]
-        .as_array()
-        .expect("subscriptions");
-    assert_eq!(heard.len(), 2, "{on}");
-    assert_eq!(
-        heard[0]["reasons"],
-        json!(["reply_required", "mentioned"]),
-        "{on}"
-    );
-    assert_eq!(heard[1]["spaceIds"], json!([world.project("WORK")]), "{on}");
-    // Asked twice, it is one switch.
-    let (_, again) = assignments(&world, connection, "WORK", true).await;
-    assert_eq!(
-        again["value"]["connection"]["subscriptions"]
-            .as_array()
-            .map(Vec::len),
-        Some(2),
-        "{again}"
-    );
-
-    // A task in WORK starts it; one in MORE, where it was not turned on,
-    // does not.
+    // A task given to it starts it, once however often it is pushed.
     let task = assign(&world, "WORK", rook.actor, "Build the thing").await;
-    let elsewhere = assign(&world, "MORE", rook.actor, "Another project's").await;
     push(&state, &world, connection).await;
     push(&state, &world, connection).await;
     let events = told(&received);
@@ -205,10 +142,6 @@ async fn an_assignment_starts_the_opted_in_space_once_and_the_task_shows_it() {
     assert_eq!(wake["data"]["thing"]["id"], task, "{wake}");
     let wake_id = wake["id"].as_str().expect("event id").to_owned();
     assert_eq!(wake_id, wake_of(&world, &task, rook.actor).await);
-    assert_eq!(
-        wakes(&world, &elsewhere).await[0]["delivery"]["state"],
-        "none"
-    );
 
     // Delivered, and nothing more is claimed for it: accepted is not
     // started.
@@ -344,16 +277,6 @@ async fn an_assignment_starts_the_opted_in_space_once_and_the_task_shows_it() {
     assert_eq!(released["outcome"], "ok", "{released}");
     assert_eq!(wakes(&world, &task).await[0]["outcome"]["state"], "result");
 
-    // Turned off again: tasks no longer start it, mentions still do.
-    let (status, off) = assignments(&world, connection, "WORK", false).await;
-    assert_eq!(status, StatusCode::OK, "{off}");
-    assert_eq!(off["value"]["enabled"], false, "{off}");
-    assign(&world, "WORK", rook.actor, "After the switch").await;
-    post(&world, &room, "second", mention("Again, ", rook.actor)).await;
-    push(&state, &world, connection).await;
-    let events = told(&received);
-    assert_eq!(of_type(&events, "task.assigned").len(), 1, "{events:?}");
-    assert_eq!(of_type(&events, "message.mentioned").len(), 2, "{events:?}");
     world.finish().await;
 }
 
@@ -563,14 +486,7 @@ async fn two_project_agents_are_each_started_by_their_own_space_only() {
     let pawns = id_of(&start_call_for(&world, pawn.actor).await);
     let state = pointed(&world, &[(rooks, &rook_origin), (pawns, &pawn_origin)]).await;
 
-    // Assignment wakes: each in its own space. Not where it isn't a member.
-    let (status, on) = assignments(&world, rooks, "WORK", true).await;
-    assert_eq!(status, StatusCode::OK, "{on}");
-    let (status, on) = assignments(&world, pawns, "SECOND", true).await;
-    assert_eq!(status, StatusCode::OK, "{on}");
-    let (_, outside) = assignments(&world, pawns, "WORK", true).await;
-    assert_eq!(outside["outcome"], "invalid_request", "{outside}");
-
+    // Each is started by its own work: a task given to it, a request.
     let rooks_task = assign(&world, "WORK", rook.actor, "The first project's").await;
     let pawns_task = assign(&world, "SECOND", pawn.actor, "The second project's").await;
     let room = channel(&world, "builds").await;
@@ -583,9 +499,10 @@ async fn two_project_agents_are_each_started_by_their_own_space_only() {
     let rooks_tasks = of_type(&to_rook, "task.assigned");
     assert_eq!(rooks_tasks.len(), 1, "{to_rook:?}");
     assert_eq!(rooks_tasks[0]["data"]["thing"]["id"], rooks_task);
-    assert_eq!(
-        of_type(&to_rook, "message.mentioned").len(),
-        1,
+    // The mention is carried by the request it made, not heard twice.
+    assert_eq!(of_type(&to_rook, "reply.requested").len(), 1, "{to_rook:?}");
+    assert!(
+        of_type(&to_rook, "message.mentioned").is_empty(),
         "{to_rook:?}"
     );
     assert_eq!(to_pawn.len(), 1, "{to_pawn:?}");
@@ -736,8 +653,6 @@ async fn a_failed_delivery_and_a_lapsed_claim_show_on_the_task() {
     let (origin, received) = receiver(StatusCode::INTERNAL_SERVER_ERROR, None).await;
     let connection = id_of(&start_call_for(&world, rook.actor).await);
     let state = pointed(&world, &[(connection, &origin)]).await;
-    let (status, on) = assignments(&world, connection, "WORK", true).await;
-    assert_eq!(status, StatusCode::OK, "{on}");
 
     let task = assign(&world, "WORK", rook.actor, "Fix the export").await;
     push(&state, &world, connection).await;
@@ -852,80 +767,6 @@ async fn a_failed_delivery_and_a_lapsed_claim_show_on_the_task() {
     world.finish().await;
 }
 
-/// AWD-283: the switch is about this space, and about both ways of being
-/// given a task. A subscription of the start call's own that names several
-/// spaces keeps hearing assignments in the others when one is switched
-/// off; a row that hears assignments but not handovers doesn't count as
-/// on, and turning it on makes a handover start the call too.
-#[tokio::test]
-async fn the_switch_keeps_other_spaces_and_counts_handovers() {
-    let Some(world) = WorldBuilder::default()
-        .project("WORK")
-        .project("MORE")
-        .agent("rook", "member")
-        .agent("pawn", "member")
-        .build("assignment_wakes_switch_edges")
-        .await
-    else {
-        return;
-    };
-    let rook = &world.agents["rook"];
-    let pawn = &world.agents["pawn"];
-    let (origin, received) = receiver(StatusCode::OK, None).await;
-    let connection = id_of(&start_call_for(&world, rook.actor).await);
-    let state = pointed(&world, &[(connection, &origin)]).await;
-    // Its own subscription: mentions and assignments, in both spaces.
-    let (status, saved) = owner_op(
-        &world,
-        "connection_update",
-        json!({
-            "connectionId": connection,
-            "subscriptions": [{
-                "kinds": ["task.assigned", "message.mentioned"],
-                "reasons": ["assigned", "mentioned"],
-                "spaceIds": [world.project("WORK"), world.project("MORE")],
-            }],
-        }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{saved}");
-
-    // It hears assignments but not handovers: not on.
-    let (_, setup) = owner_op(
-        &world,
-        "agent_setup_get",
-        json!({ "account": rook.actor, "space": world.project("WORK") }),
-    )
-    .await;
-    assert_eq!(setup["value"]["wakes"]["assignments"], false, "{setup}");
-
-    // Off in WORK: MORE keeps hearing assignments.
-    let (status, off) = assignments(&world, connection, "WORK", false).await;
-    assert_eq!(status, StatusCode::OK, "{off}");
-    assert_eq!(off["value"]["wasEverywhere"], false, "{off}");
-    let here = assign(&world, "WORK", rook.actor, "Switched off here").await;
-    let there = assign(&world, "MORE", rook.actor, "Still on there").await;
-    push(&state, &world, connection).await;
-    let events = told(&received);
-    let given = of_type(&events, "task.assigned");
-    assert_eq!(given.len(), 1, "{events:?}");
-    assert_eq!(given[0]["data"]["thing"]["id"], there, "{events:?}");
-    assert_ne!(given[0]["data"]["thing"]["id"], here);
-
-    // On in MORE: now a handover there starts it too.
-    let (status, on) = assignments(&world, connection, "MORE", true).await;
-    assert_eq!(status, StatusCode::OK, "{on}");
-    assert_eq!(on["value"]["enabled"], true, "{on}");
-    let handed = assign(&world, "MORE", pawn.actor, "Handed to Rook").await;
-    change(&world, &handed, json!({ "delegate": rook.actor })).await;
-    push(&state, &world, connection).await;
-    let events = told(&received);
-    let handovers = of_type(&events, "task.delegated");
-    assert_eq!(handovers.len(), 1, "{events:?}");
-    assert_eq!(handovers[0]["data"]["thing"]["id"], handed, "{events:?}");
-    world.finish().await;
-}
-
 /// What an agent's setup in WORK says about its wakes.
 async fn setup_wakes(world: &Workspace, account: Uuid) -> Value {
     let (status, setup) = owner_op(
@@ -936,85 +777,6 @@ async fn setup_wakes(world: &Workspace, account: Uuid) -> Value {
     .await;
     assert_eq!(status, StatusCode::OK, "{setup}");
     setup["value"]["wakes"].clone()
-}
-
-/// AWD-283: the setup says turning the switch off here reaches every space
-/// when either way of being given a task is heard by a row that names no
-/// space, even with the other heard here alone; and a subscription kept to
-/// some conversations hears no task by its space, so it doesn't count as
-/// the switch being on, and turning it on still starts the call.
-#[tokio::test]
-async fn the_switch_warns_before_reaching_every_space_and_skips_conversation_rows() {
-    let Some(world) = WorldBuilder::default()
-        .project("WORK")
-        .agent("rook", "member")
-        .build("assignment_wakes_switch_scope")
-        .await
-    else {
-        return;
-    };
-    let rook = &world.agents["rook"];
-    let (origin, received) = receiver(StatusCode::OK, None).await;
-    let connection = id_of(&start_call_for(&world, rook.actor).await);
-    let state = pointed(&world, &[(connection, &origin)]).await;
-
-    // Assignments everywhere, handovers in WORK alone.
-    let (status, saved) = owner_op(
-        &world,
-        "connection_update",
-        json!({
-            "connectionId": connection,
-            "subscriptions": [
-                { "kinds": ["task.assigned"], "reasons": ["assigned"] },
-                {
-                    "kinds": ["task.delegated"],
-                    "reasons": ["assigned"],
-                    "spaceIds": [world.project("WORK")],
-                },
-            ],
-        }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{saved}");
-    let wakes = setup_wakes(&world, rook.actor).await;
-    assert_eq!(wakes["assignments"], true, "{wakes}");
-    assert_eq!(wakes["assignmentsEverywhere"], true, "{wakes}");
-    assert_eq!(
-        wakes["calls"][0]["connectionId"],
-        json!(connection),
-        "{wakes}"
-    );
-    assert_eq!(wakes["calls"][0]["assignmentsEverywhere"], true, "{wakes}");
-
-    // Kept to one channel: no task is heard by its space.
-    let room = channel(&world, "room").await;
-    let (status, saved) = owner_op(
-        &world,
-        "connection_update",
-        json!({
-            "connectionId": connection,
-            "subscriptions": [{
-                "kinds": ["*"],
-                "reasons": ["assigned", "mentioned"],
-                "conversationIds": [room],
-            }],
-        }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{saved}");
-    let wakes = setup_wakes(&world, rook.actor).await;
-    assert_eq!(wakes["assignments"], false, "{wakes}");
-    assert_eq!(wakes["assignmentsEverywhere"], false, "{wakes}");
-    let (status, on) = assignments(&world, connection, "WORK", true).await;
-    assert_eq!(status, StatusCode::OK, "{on}");
-    assert_eq!(on["value"]["enabled"], true, "{on}");
-    let task = assign(&world, "WORK", rook.actor, "Heard by the switch").await;
-    push(&state, &world, connection).await;
-    let events = told(&received);
-    let given = of_type(&events, "task.assigned");
-    assert_eq!(given.len(), 1, "{given:?}");
-    assert_eq!(given[0]["data"]["thing"]["id"], task, "{given:?}");
-    world.finish().await;
 }
 
 /// AWD-283: what an account leaves on a task goes on the wake of its
@@ -1035,8 +797,6 @@ async fn a_let_go_claim_no_longer_takes_the_outcome() {
     let (origin, _received) = receiver(StatusCode::OK, None).await;
     let connection = id_of(&start_call_for(&world, rook.actor).await);
     pointed(&world, &[(connection, &origin)]).await;
-    let (status, on) = assignments(&world, connection, "WORK", true).await;
-    assert_eq!(status, StatusCode::OK, "{on}");
 
     let task = assign(&world, "WORK", rook.actor, "Two attempts").await;
     let first = wake_of(&world, &task, rook.actor).await;
@@ -1088,12 +848,11 @@ async fn a_let_go_claim_no_longer_takes_the_outcome() {
     world.finish().await;
 }
 
-/// AWD-283: turning the switch off never leaves a start call with no
-/// subscription of its own, which would make it hear its wider default;
+/// AWD-283: a start call's own subscription is kept and still hears tasks;
 /// and a task an agent gives itself is sent to its address with a receipt
 /// a claim can name.
 #[tokio::test]
-async fn the_switch_keeps_a_last_subscription_and_a_self_assignment_keeps_a_receipt() {
+async fn a_call_s_own_subscription_stays_and_a_self_assignment_keeps_a_receipt() {
     let Some(world) = WorldBuilder::default()
         .project("WORK")
         .agent("rook", "member")
@@ -1129,13 +888,11 @@ async fn the_switch_keeps_a_last_subscription_and_a_self_assignment_keeps_a_rece
         .await
         .expect("rows")
     };
-    let (status, off) = assignments(&world, connection, "WORK", false).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{off}");
-    assert_eq!(rows().await, 1, "nothing changed");
+    assert_eq!(rows().await, 1, "its own subscription is kept");
     assert_eq!(
         setup_wakes(&world, rook.actor).await["assignments"],
         true,
-        "still on"
+        "it hears tasks"
     );
 
     // Rook gives itself a task: its address hears it, and the wake keeps

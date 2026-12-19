@@ -22,6 +22,7 @@ import {
   formatRelative,
 } from '../ui'
 import { agentHomeKeys } from './keys'
+import { conversationHref } from './paths'
 
 const PAGE = 40
 
@@ -53,7 +54,9 @@ function entryHref(entry: Entry): string | null {
   if (entry.thingKind && entry.thingId && entry.thingKind !== 'message') {
     return hrefFor({ kind: entry.thingKind, id: entry.thingId, spaceId: entry.spaceId })
   }
-  if (entry.conversationId) return hrefFor({ kind: entry.spaceId ? 'channel' : 'conversation', id: entry.conversationId, spaceId: entry.spaceId })
+  if (entry.conversationId) {
+    return conversationHref({ id: entry.conversationId, kind: entry.conversationKind, spaceId: entry.spaceId, parentId: entry.conversationParentId })
+  }
   return null
 }
 
@@ -123,7 +126,7 @@ export default function AgentActivity({ agentId }: AgentHomeViewProps) {
                 key={reply.id}
                 meta={`Asked ${formatRelative(reply.askedAt)}`}
                 title={
-                  <Link className="aw-row__link" to={hrefFor({ kind: 'conversation', id: reply.conversationId })}>
+                  <Link className="aw-row__link" to={conversationHref({ id: reply.conversationId, kind: reply.conversationKind, spaceId: reply.spaceId, parentId: reply.parentId })}>
                     {reply.status === 'claimed' ? 'Replying' : 'Asked to reply'}
                     {reply.place ? ` in ${reply.place}` : ''}
                   </Link>

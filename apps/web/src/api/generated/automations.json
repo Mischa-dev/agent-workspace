@@ -108,12 +108,6 @@
     "title": "Name the repositories an agent's setup is checked against"
   },
   {
-    "kind": "change",
-    "module": "agents",
-    "name": "agent_wake_claim",
-    "title": "Take a chat wake once"
-  },
-  {
     "kind": "suggest",
     "module": "suggestions",
     "name": "ai_analyze",
@@ -1288,12 +1282,6 @@
     "module": "workspace",
     "name": "space_update",
     "title": "Change a space"
-  },
-  {
-    "kind": "change",
-    "module": "agents",
-    "name": "start_call_assignments_set",
-    "title": "Start a call when a task is assigned"
   },
   {
     "kind": "change",

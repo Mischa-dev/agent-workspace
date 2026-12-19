@@ -17,6 +17,12 @@ import { agentHomeKeys } from './keys'
 export function AgentChatPage() {
   const { agentId = '' } = useParams()
   const workspaceId = useWorkspaceId()
+  // One page per agent and workspace, so a chat started for one agent
+  // never stands in for the next one's.
+  return <AgentChat agentId={agentId} key={`${workspaceId ?? ''}:${agentId}`} workspaceId={workspaceId} />
+}
+
+function AgentChat({ agentId, workspaceId }: { agentId: string; workspaceId: string | null | undefined }) {
   const queryClient = useQueryClient()
   const home = useAgentHome(agentId)
   const chatId = home.data?.chatId ?? null
