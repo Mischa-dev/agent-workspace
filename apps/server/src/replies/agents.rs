@@ -388,18 +388,15 @@ impl Operation for AgentSettingsSet {
         }
         // Open copies of the agent's page and the people choosing whom to
         // ask read it again.
-        let mut event = crate::events::NewEvent::thing(
-            &crate::events::catalog::ACCOUNT_PROFILE_CHANGED,
-            Uuid::nil(),
-            "account",
-            agent,
+        let space = crate::spaces::workspace::ensure(tx, workspace_id).await?;
+        crate::events::notice::send(
+            tx,
+            space,
+            crate::events::notice::Notice::AccountProfileChanged(
+                crate::events::notice::AccountProfileChangedPayload { account_id: agent },
+            ),
         )
-        .workspace(workspace_id)
-        .actor(caller.account_id)
-        .audience(crate::events::Audience::Workspace)
-        .payload(json!({ "answering": true }));
-        event.space_id = None;
-        crate::events::emit(tx, event).await?;
+        .await?;
         call.audit_target(
             "account",
             agent,

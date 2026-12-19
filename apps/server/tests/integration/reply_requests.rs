@@ -714,10 +714,10 @@ async fn an_agent_s_settings_and_why_it_was_asked_read_in_words() {
     let Some(Fixture {
         admin,
         schema,
+        pool,
         app,
         owner,
         space,
-        ..
     }) = fixture("agent_settings_why").await
     else {
         return;
@@ -791,6 +791,20 @@ async fn an_agent_s_settings_and_why_it_was_asked_read_in_words() {
     assert_eq!(saved["outcome"], "ok", "{saved}");
     assert_eq!(saved["value"]["whoCanAsk"], "people", "{saved}");
     assert_eq!(saved["value"]["instructions"], "Keep it short.", "{saved}");
+    // Open copies of its page hear of the change: a profile notice in the
+    // workspace's own space, naming the agent.
+    agent_workspace_server::events::catch_up(&pool)
+        .await
+        .expect("sequence events");
+    let told = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM events WHERE type = 'account.profile_changed' \
+         AND space_id IS NOT NULL AND payload->>'accountId' = $1",
+    )
+    .bind(&mara.actor_id)
+    .fetch_one(&pool)
+    .await
+    .expect("notice");
+    assert!(told >= 1, "the settings change is told");
     let stale = mara_mcp
         .tool(
             &app,
