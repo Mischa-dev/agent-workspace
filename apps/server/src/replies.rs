@@ -278,6 +278,8 @@ async fn candidate_accounts(
         accounts.extend(
             sqlx::query_scalar::<_, Uuid>(
                 r#"
+                -- visibility: only candidates; each is checked with
+                -- conversation_visible_to in `candidates` before it is asked.
                 -- Those working in the thread: an open request here, or one
                 -- of its latest messages.
                 SELECT request.agent_actor_id FROM reply_requests request
