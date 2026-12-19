@@ -117,7 +117,7 @@ function AgentDetails({ settings }: { settings: Settings }) {
         <Banner tone="info">{name} doesn’t take reply requests, so nobody asks it. It can still read and post.</Banner>
       ) : null}
       {/* A save elsewhere (another tab, the agent itself) starts the form afresh. */}
-      <SettingsForm key={settings.version} settings={settings} />
+      <SettingsForm key={`${settings.agent}:${settings.version}`} settings={settings} />
       {settings.canEdit ? <WorksIn accountId={settings.agent} name={name} setupShown={startCallShown} /> : null}
       {settings.canEdit && startCallShown ? (
         <Section
