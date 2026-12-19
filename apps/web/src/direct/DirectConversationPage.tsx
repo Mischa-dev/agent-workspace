@@ -51,6 +51,9 @@ import {
 } from '../ui'
 import { useTimeToShow } from '../telemetry/useTimeToShow'
 import { addGroupMember, conversationTitle, directQueryKey, removeGroupMember, useDirectOverview } from './api'
+import { roomReplyLines, useRoom } from './room'
+import { RoomLine } from './RoomLine'
+import { RoomSettings } from './RoomSettings'
 import { DmStandingBar } from './DmStandingBar'
 import { useDmStanding } from './dmRules'
 import { usePageTitle } from '../shell/documentTitleModel'
@@ -138,7 +141,13 @@ export function DirectConversationPage() {
   const openThread = (threadId: string | null) => showPanel('thread', threadId)
   // The exchange that stopped: a working note left after it isn't part of it.
   const lastEntry = entries.filter((entry) => !entry.message?.note).at(-1)
-  const waitingForContinue = page?.agentTurnsRemaining === 0 && actorKind(lastEntry?.message?.author.kind ?? '') === 'agent'
+  // A group where a few agents join in (AWD-269) keeps its own count: no turns to run out of.
+  // Its line, with Stop and "Anyone else?", is the group's reply status, so it shows in every
+  // layout, as who is working does in any group. Choosing the setting is the layout part.
+  const room = useRoom(conversationId, isGroup).data
+  const casual = isGroup && room !== undefined && room.mood !== 'off'
+  const waitingForContinue =
+    !casual && page?.agentTurnsRemaining === 0 && actorKind(lastEntry?.message?.author.kind ?? '') === 'agent'
 
   const onSeen = useCallback(() => queryClient.invalidateQueries({ queryKey: directQueryKey }), [queryClient])
   useAutoMarkSeen(
@@ -356,7 +365,11 @@ export function DirectConversationPage() {
   const intro = isGroup ? (
     <ConversationIntro>
       Only group members can read this conversation.
-      {memberPeople.some((member) => member.kind === 'agent') ? ' Agents can reply when asked or mentioned.' : null}
+      {casual
+        ? ' After you write, a few agents join in and the rest stay quiet.'
+        : memberPeople.some((member) => member.kind === 'agent')
+          ? ' Agents can reply when asked or mentioned.'
+          : null}
     </ConversationIntro>
   ) : other && otherKind !== 'agent' ? (
     <ConversationIntro>Only the two of you can see this conversation.</ConversationIntro>
@@ -412,8 +425,9 @@ export function DirectConversationPage() {
                   <ReplyStatusList
                     conversationId={conversationId}
                     onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
-                    onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
-                    requests={requestsByMessage.get(entry.message.id) ?? []}
+                    // A casual group has one Stop, on its own line below: it ends the round.
+                    onStop={page?.capabilities.sendMessage && !casual ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
+                    requests={casual ? roomReplyLines(requestsByMessage.get(entry.message.id) ?? []) : (requestsByMessage.get(entry.message.id) ?? [])}
                   />
                 )}
                 {(threadsByMessage.get(entry.message.id) ?? []).map((thread) => {
@@ -432,7 +446,16 @@ export function DirectConversationPage() {
         <PendingMessages entries={entries} items={sender.pending} viewer={viewer} />
         {/* Direct messages always say who is typing; layouts are for spaces. */}
         <TypingNow conversationId={conversationId} entries={entries} viewerId={viewerId} />
-        <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(conversationId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} />
+        {casual && room && page?.capabilities.sendMessage ? (
+          <RoomLine
+            onMore={() => continueConversation(conversationId).then(() => timeline.refetch())}
+            onStop={() => stopAllReplies(conversationId).then(() => timeline.refetch())}
+            room={room}
+            writing={(page.replyRequests ?? []).some((request) => request.status === 'claimed')}
+          />
+        ) : casual ? null : (
+          <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(conversationId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} />
+        )}
       </ConversationTimeline>
       {waitingForContinue ? (
         <Banner
@@ -552,6 +575,8 @@ function GroupMembers({
   viewerId: string
 }) {
   const queryClient = useQueryClient()
+  // Choosing how agents join in (layout part `talk.casual_groups`).
+  const roomShown = useHomeExperience().shows('talk.casual_groups')
   const [adding, setAdding] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const memberIds = new Set(members.map((member) => member.id))
@@ -643,6 +668,7 @@ function GroupMembers({
           </Button>
         </form>
       ) : null}
+      {roomShown ? <RoomSettings conversationId={conversationId} /> : null}
     </aside>
   )
 }
