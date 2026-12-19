@@ -154,6 +154,13 @@ pub struct MessageForwardInput {
     /// characters).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// Share the forwarded text with everyone who can read it where it goes,
+    /// even those who can't see where it was said: the forward keeps a copy
+    /// (up to 2,000 characters) with who wrote it, where and when, and
+    /// nothing else of that conversation. Removing the original takes the
+    /// copy back. Left out, only people who can see the original read it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub share_text: bool,
 }
 
 impl Targeted for MessageForwardInput {
@@ -173,8 +180,9 @@ impl Operation for MessageForward {
     const TITLE: &'static str = "Forward message";
     const DESCRIPTION: &'static str = "Forward a message you can see into another channel, \
         thread, DM or group you can post in. It shows there quoted, with who wrote it and where, \
-        and a link back that works for whoever can see the original. Add an optional plain-text \
-        comment.";
+        and a link back that works for whoever can see the original. With shareText, everyone \
+        there can read its text, marked as forwarded, even without access to where it was said. \
+        Add an optional plain-text comment.";
     const EMITS: &'static [&'static str] = &["message.created"];
 
     type Input = MessageForwardInput;
@@ -191,6 +199,7 @@ impl Operation for MessageForward {
             input.message_id.id(),
             input.conversation_id.id(),
             input.text,
+            input.share_text,
         )
         .await?;
         if keyed {

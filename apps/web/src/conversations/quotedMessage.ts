@@ -7,21 +7,28 @@ function text(value: unknown) {
   return typeof value === 'string' ? value : null
 }
 
-/** The wire's forward, checked: only what's available is kept, and only in-app links. */
+/**
+ * The wire's forward, checked: only what you may read is kept (the original
+ * when you can see it, or the copy its forwarder shared), and only in-app
+ * links, which only the original has.
+ */
 export function readForwarded(value: unknown): ForwardedMessage | null {
   const forwarded = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
   if (typeof forwarded.messageId !== 'string') return null
   const available = forwarded.available === true
+  const shared = forwarded.shared === true
+  const readable = available || shared
   const href = text(forwarded.href)
   const quote = text(forwarded.text)
   return {
     messageId: forwarded.messageId,
     available,
-    removed: available && forwarded.removed === true,
-    authorName: available ? text(forwarded.authorName) : null,
-    place: available ? text(forwarded.place) : null,
-    text: available && quote !== null && isSafeMessageText(quote) ? quote.slice(0, 2_000) : null,
-    createdAt: available ? text(forwarded.createdAt) : null,
+    shared,
+    removed: readable && forwarded.removed === true,
+    authorName: readable ? text(forwarded.authorName) : null,
+    place: readable ? text(forwarded.place) : null,
+    text: readable && quote !== null && isSafeMessageText(quote) ? quote.slice(0, 2_000) : null,
+    createdAt: readable ? text(forwarded.createdAt) : null,
     href: available && href?.startsWith('/') && !href.startsWith('//') ? href : null,
   }
 }
