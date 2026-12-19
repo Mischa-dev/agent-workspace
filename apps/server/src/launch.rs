@@ -3007,7 +3007,6 @@ pub(crate) async fn queue_tag_launches(
                      AND host.status <> 'revoked'
                      AND (NOT host.builtin OR starts_with(binding.host_agent_ref, $5))))
         ORDER BY actor.id
-        LIMIT 1
         "#,
     )
     .bind(project_id)
@@ -3017,9 +3016,11 @@ pub(crate) async fn queue_tag_launches(
     .bind(crate::hosts::builtin::assistant::AGENT_REF_PREFIX)
     .fetch_all(&mut **transaction)
     .await?;
-    let Some(worker_actor_id) = workers.first() else {
+    // Every agent the message started is launched: tagging two agents a
+    // host runs starts both, each in its own job.
+    if workers.is_empty() {
         return Ok(());
-    };
+    }
     // This runs inside the call that sent the message: an author's app whose
     // agent limit leaves out "start runs" doesn't launch one by tagging, as
     // the launch job later runs without that limit.
@@ -3037,20 +3038,22 @@ pub(crate) async fn queue_tag_launches(
             .bind(project_id)
             .fetch_one(&mut **transaction)
             .await?;
-    jobs::enqueue(
-        &mut **transaction,
-        NewJob::new(TAG_KIND)
-            .project(organization_id, project_id)
-            .payload(TagPayload {
-                message_id,
-                worker_actor_id: *worker_actor_id,
-                made_through_app,
-                space_id: direct.then_some(project_id),
-            })
-            .unique(format!("launch.tag:{message_id}"))
-            .max_attempts(3),
-    )
-    .await?;
+    for worker_actor_id in workers {
+        jobs::enqueue(
+            &mut **transaction,
+            NewJob::new(TAG_KIND)
+                .project(organization_id, project_id)
+                .payload(TagPayload {
+                    message_id,
+                    worker_actor_id,
+                    made_through_app,
+                    space_id: direct.then_some(project_id),
+                })
+                .unique(format!("launch.tag:{message_id}:{worker_actor_id}"))
+                .max_attempts(3),
+        )
+        .await?;
+    }
     Ok(())
 }
 

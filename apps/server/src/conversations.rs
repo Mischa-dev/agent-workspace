@@ -1941,7 +1941,7 @@ pub(crate) async fn append_message_command_with(
             system: None,
         },
     };
-    if let Some(reply) = reply {
+    if let Some(reply) = &reply {
         if reply.final_reply {
             replies::complete_with_reply(
                 &mut transaction,
@@ -1962,6 +1962,18 @@ pub(crate) async fn append_message_command_with(
             )
             .await?;
         }
+    }
+    // Any post answers what its author was asked here, except a working
+    // note and an interim message on a claim (more is coming).
+    let interim = reply.as_ref().is_some_and(|reply| !reply.final_reply);
+    if !note && !interim {
+        replies::close_answered(
+            &mut transaction,
+            actor.actor_id,
+            conversation.id,
+            message_id,
+        )
+        .await?;
     }
     enqueue_external_message_events(
         &mut transaction,
@@ -3529,6 +3541,25 @@ async fn lock_conversation_scope(
         return Err(AppError::NotFound("conversation"));
     }
     Ok(())
+}
+
+/// A conversation the account can see, read without a lock, for a read that
+/// only explains what happened there.
+pub(crate) async fn seen_conversation(
+    connection: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+    conversation_id: Uuid,
+) -> Result<ConversationAccessRow, AppError> {
+    let row = sqlx::query_as::<_, ConversationAccessRow>(&format!(
+        "SELECT {ACCESS_COLUMNS} {ACCESS_FROM}"
+    ))
+    .bind(conversation_id)
+    .bind(actor_id)
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or(AppError::NotFound("conversation"))?;
+    authorize_conversation_row_for(actor_id, &row, Action::ProjectView, true)?;
+    Ok(row)
 }
 
 /// Lock a conversation for a person or agent, whether they came through a

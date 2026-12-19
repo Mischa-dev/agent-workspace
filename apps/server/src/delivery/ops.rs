@@ -1,9 +1,7 @@
 //! Delivery operations (A2.2, A2.3): reading events, and managing the
 //! connections an account is told through.
 
-pub mod assignment_wakes;
 pub mod project_setup;
-pub mod wake_rules;
 
 use std::time::Duration;
 
@@ -37,10 +35,6 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ConnectionDeliveryList>()
         .add::<ConnectionRedeliver>()
         .add::<ConnectionTest>()
-        .add::<assignment_wakes::StartCallAssignmentsSet>()
-        .add::<wake_rules::AgentWakeGet>()
-        .add::<wake_rules::AgentWakeSet>()
-        .add::<wake_rules::AgentWakeClaim>()
         .add::<project_setup::AgentSetupSet>()
         .add::<project_setup::AgentSetupReport>()
         .add::<project_setup::AgentSetupGet>()
@@ -1310,7 +1304,6 @@ impl Operation for ConnectionRedeliver {
             SET state = 'pending', attempts = 0, next_attempt_at = now(), lease_until = NULL,
                 last_error = NULL
             WHERE connection_id = $1 AND event_position = $2
-              AND wake_taken_at IS NULL AND chat_attention IS DISTINCT FROM 'observe'
             RETURNING event_position, event_id, event_type, reason, state, attempts, last_status,
                       last_error, elapsed_ms, delivered_at, next_attempt_at, created_at
             "#,

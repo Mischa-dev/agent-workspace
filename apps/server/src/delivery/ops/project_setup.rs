@@ -17,10 +17,7 @@ use serde_json::json;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
-use super::{
-    LastTest, account_for,
-    assignment_wakes::{self, Assignments},
-};
+use super::{LastTest, account_for};
 use crate::{
     delivery::connections::{self, Connection},
     error::AppError,
@@ -180,24 +177,27 @@ pub async fn load(
     let mut shown: Option<(bool, Connection)> = None;
     for call in start_calls(connection, account, workspace_id).await? {
         let active = call.state == "active";
-        let mentions =
-            assignment_wakes::hears_mentions(connection, &call, workspace_id, space_id).await?;
-        let assignments =
-            assignment_wakes::state(connection, &call, workspace_id, space_id).await?;
-        let everywhere = assignments != Assignments::Off
-            && assignment_wakes::off_reaches_everywhere(connection, &call, workspace_id, space_id)
-                .await?;
+        // A start call carries every request its account is asked and every
+        // task given to it, wherever it reaches: the account's own settings
+        // decide what it is asked (AWD-338).
+        // Reach is judged by the connection itself: row security can hide
+        // the credential it came through from this workspace.
+        let hears = call.reaches_all
+            || call.home_workspace_id == workspace_id
+            || connections::reach(connection, &call)
+                .await?
+                .contains(&workspace_id);
         wakes.calls.push(CallWakes {
             connection_id: call.id,
-            assignments: assignments != Assignments::Off,
-            assignments_everywhere: everywhere,
+            assignments: hears,
+            assignments_everywhere: hears,
         });
         if active {
-            wakes.mentions |= mentions;
-            wakes.assignments |= assignments != Assignments::Off;
-            wakes.assignments_everywhere |= everywhere;
+            wakes.mentions |= hears;
+            wakes.assignments |= hears;
+            wakes.assignments_everywhere |= hears;
         }
-        let hears = active && (mentions || assignments != Assignments::Off);
+        let hears = active && hears;
         if shown.as_ref().is_none_or(|(heard, _)| hears && !heard) {
             shown = Some((hears, call));
         }
