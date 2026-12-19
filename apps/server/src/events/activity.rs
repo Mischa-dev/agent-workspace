@@ -196,6 +196,88 @@ pub async fn for_thing(
         .collect())
 }
 
+/// One fact an account did, with whether the reader may see it.
+#[derive(FromRow)]
+pub struct ActedRow {
+    pub position: i64,
+    pub created_at: DateTime<Utc>,
+    #[sqlx(rename = "type")]
+    pub event_type: String,
+    pub thing_kind: Option<String>,
+    pub thing_id: Option<Uuid>,
+    pub title: Option<String>,
+    pub space_id: Option<Uuid>,
+    pub conversation_id: Option<Uuid>,
+    pub conversation_kind: Option<String>,
+    pub conversation_parent_id: Option<Uuid>,
+    pub place: Option<String>,
+    pub changes: Vec<String>,
+    pub visible: bool,
+}
+
+/// What [`acted_by`] reads: `actor`'s facts in `workspace` (and in DMs and
+/// groups) before `before`, at most `scan` of them, each marked visible
+/// when `delivery_visible` holds for `viewer` and so does `condition`, the
+/// caller's credential reach over `fact`, whose binds are `$6` to `$8`
+/// (`spaces`, `direct`, `connection`).
+pub struct ActedBy<'a> {
+    pub workspace: Uuid,
+    pub actor: Uuid,
+    pub viewer: Uuid,
+    pub before: Option<i64>,
+    pub scan: i64,
+    pub condition: &'a str,
+    pub spaces: &'a Option<Vec<Uuid>>,
+    pub direct: &'a Option<Vec<Uuid>>,
+    pub connection: Option<Uuid>,
+}
+
+/// What an account did, newest first, read from the log where its access
+/// filter lives. Facts addressed to one account (its wake-ups) are left
+/// out; the rest come back marked, not dropped, so a caller can page past
+/// what the reader can't see.
+pub async fn acted_by(
+    connection: &mut PgConnection,
+    read: ActedBy<'_>,
+) -> Result<Vec<ActedRow>, AppError> {
+    Ok(sqlx::query_as::<_, ActedRow>(&format!(
+        r#"
+        SELECT fact.position, fact.created_at, fact.type,
+               fact.thing_kind::text AS thing_kind, fact.thing_id,
+               (SELECT thing.title FROM things thing
+                WHERE thing.id = fact.thing_id AND thing.deleted_at IS NULL) AS title,
+               fact.space_id, fact.conversation_id,
+               -- visibility: the row is shown only when `visible` below holds.
+               held.kind::text AS conversation_kind,
+               held.parent_channel_id AS conversation_parent_id,
+               (SELECT thing.title FROM things thing
+                WHERE thing.id = fact.conversation_id AND thing.deleted_at IS NULL) AS place,
+               fact.changes,
+               (delivery_visible($3, fact) AND {condition}) AS visible
+        FROM events fact
+        LEFT JOIN conversations held ON held.id = fact.conversation_id
+        WHERE fact.actor_account_id = $2
+          AND fact.workspace_id IN ($1, direct_scope_id())
+          AND fact.class = 'fact'
+          AND fact.audience <> 'account'
+          AND ($4::bigint IS NULL OR fact.position < $4)
+        ORDER BY fact.position DESC
+        LIMIT $5
+        "#,
+        condition = read.condition,
+    ))
+    .bind(read.workspace)
+    .bind(read.actor)
+    .bind(read.viewer)
+    .bind(read.before)
+    .bind(read.scan)
+    .bind(read.spaces)
+    .bind(read.direct)
+    .bind(read.connection)
+    .fetch_all(connection)
+    .await?)
+}
+
 pub fn register_ops(registry: &mut Registry) {
     registry.add::<ActivityList>();
 }
