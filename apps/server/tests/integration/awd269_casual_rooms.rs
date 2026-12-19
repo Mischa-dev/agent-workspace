@@ -1078,9 +1078,9 @@ async fn an_agent_a_host_runs_starts_when_the_room_tells_it() {
     assert!(open_wakes(&world).await.is_empty());
 
     // Named, and one more message before it settles: told once, about the
-    // person's last message, and started on that same message.
-    owner_says(&world, "two", &["fixer"], "what broke?").await;
-    let last = owner_says(&world, "three", &[], "the login test, I think").await;
+    // message that named it, and started on that same message.
+    let named = owner_says(&world, "two", &["fixer"], "what broke?").await;
+    owner_says(&world, "three", &[], "the login test, I think").await;
     assert_eq!(starts(&world).await, vec![], "started before it was told");
     later(&world, 6).await;
     let open = open_wakes(&world).await;
@@ -1091,9 +1091,9 @@ async fn an_agent_a_host_runs_starts_when_the_room_tells_it() {
             open[0].message_id,
             open[0].mentioned
         ),
-        (fixer, last, true)
+        (fixer, named, true)
     );
-    assert_eq!(starts(&world).await, vec![(last, fixer)]);
+    assert_eq!(starts(&world).await, vec![(named, fixer)]);
     world.finish().await;
 }
 
@@ -1355,6 +1355,9 @@ async fn stop_before_anyone_is_asked_is_announced_and_off_forgets_rounds() {
     };
     make_room(&world, "normal", &[("juno", 100), ("rook", 100)]).await;
     let announced = || async {
+        agent_workspace_server::events::catch_up(world.pool())
+            .await
+            .expect("sequence events");
         sqlx::query_scalar::<_, i64>(
             "SELECT count(*) FROM events \
              WHERE type = 'conversation.reply_requests_changed' AND thing_id = $1",
