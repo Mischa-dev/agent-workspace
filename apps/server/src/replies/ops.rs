@@ -35,7 +35,8 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ReplyRelease>()
         .add::<ReplyStop>()
         .add::<ReplyStopAll>()
-        .add::<ReplyRetry>();
+        .add::<ReplyRetry>()
+        .add::<super::agents::ReplyReasonGet>();
 }
 
 /// The caller's own reply request (the agent it asks).

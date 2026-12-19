@@ -17,15 +17,13 @@
           "enabled": { "type": "boolean" },
           "mcpUrl": { "type": "string" },
           "token": { "type": "string" },
-          "cursorFile": { "type": "string" },
-          "allowFrom": { "type": "array", "items": { "type": "string" } }
+          "cursorFile": { "type": "string" }
         }
       },
       "uiHints": {
         "mcpUrl": { "label": "Workspace MCP address (https://<host>/api/v1/mcp)" },
         "token": { "label": "Agent token", "sensitive": true },
-        "cursorFile": { "label": "Cursor file (optional)" },
-        "allowFrom": { "label": "Only answer these account ids (optional)" }
+        "cursorFile": { "label": "Cursor file (optional)" }
       }
     }
   }

@@ -29,6 +29,10 @@
 //!   renewal (`leases`).
 //! - A finished run stays finished, an explicit move follows the table, and
 //!   nothing returns a run to the queue (`runs`).
+//! - A message never asks its author, an account that can't see it or isn't
+//!   a member, or one whose "who can ask" leaves the sender out; a request
+//!   is required only for a fresh DM or a name; "only when tagged" is asked
+//!   only by a DM or a name (`wakes`).
 
 use crate::permissions::{Permission, PermissionSet};
 
@@ -713,5 +717,42 @@ mod runs {
             rank(Liveness::after_silence(shorter, interval))
                 <= rank(Liveness::after_silence(longer, interval))
         );
+    }
+}
+
+mod wakes {
+    use crate::wakes::{Candidate, Message, Outcome, Place, SpeaksUp, decide, sender_allowed};
+
+    #[kani::proof]
+    fn nobody_is_asked_who_may_not_be() {
+        let message: Message = kani::any();
+        let candidate: Candidate = kani::any();
+        if decide(&message, &candidate).asked() {
+            assert!(!candidate.is_author);
+            assert!(candidate.active && candidate.takes_requests);
+            assert!(candidate.can_see && candidate.works_here);
+            assert!(sender_allowed(&candidate, &message));
+            assert!(message.note || message.within_limits);
+        }
+    }
+
+    #[kani::proof]
+    fn required_only_for_a_fresh_dm_or_a_name_and_quiet_accounts_only_when_named() {
+        let message: Message = kani::any();
+        let candidate: Candidate = kani::any();
+        if let Outcome::Ask { required, .. } = decide(&message, &candidate) {
+            if required {
+                assert!(!message.note);
+                assert!(candidate.named || (message.place == Place::Dm && message.fresh));
+            }
+            if candidate.speaks_up == SpeaksUp::OnlyWhenTagged {
+                assert!(
+                    candidate.named || candidate.answers_its_message || message.place == Place::Dm
+                );
+            }
+            if message.author_answers && message.place == Place::Group && !message.note {
+                assert!(candidate.named);
+            }
+        }
     }
 }
