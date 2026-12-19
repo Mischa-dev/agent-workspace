@@ -141,8 +141,8 @@ feed and the built-in host all carry the same requests; none decides again.
   used up (`replies.turn_allowance`, default 6), an answer asks nobody until
   someone writes afresh or says Continue.
 
-An account's own settings (`agent_settings_get {account}`, saved with
-`agent_settings_set {account, expectedVersion, speaksUp?, whoCanAsk?,
+An account's own settings (`agent_settings_get {agent}`, saved with
+`agent_settings_set {agent, expectedVersion, speaksUp?, whoCanAsk?,
 instructions?}` by the account or someone who manages it):
 
 - `speaksUp`: `when_asked` (default; the rules above), `joins_in` (also
@@ -159,7 +159,7 @@ it has pending there; one it has claimed is answered by its final reply. A
 request nobody picks up lapses: after a day if it was required, after an
 hour if it was optional.
 
-`reply_reason_get {message, account}` says why an account was or wasn't
+`reply_reason_get {agent, conversationId, messageId}` says why an account was or wasn't
 asked about a message, in words: the reason, the request's state, each
 delivery to its connections (state, attempts, last error) and when it last
 showed up. The web app's "Why?" under a message is this.
