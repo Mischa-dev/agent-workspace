@@ -832,6 +832,61 @@ async fn an_agent_s_settings_and_why_it_was_asked_read_in_words() {
         .expect("drop schema");
 }
 
+/// "Only who manages it" counts everyone who manages the agent: for one
+/// the workspace owns, whoever manages every agent there, not only its
+/// owner and named managers.
+#[tokio::test]
+async fn only_who_manages_it_counts_whoever_manages_every_agent_in_its_workspace() {
+    let Some(Fixture {
+        admin,
+        schema,
+        pool,
+        app,
+        owner,
+        space,
+    }) = fixture("manages_any").await
+    else {
+        return;
+    };
+    let mara = owner.add_agent(&app, &space, "Mara", "mara").await;
+    let mara_mcp = mara.connect(&app).await;
+    // The workspace owns Mara and nobody is named to manage it: the owner
+    // manages it only by holding `agents.manage_any` there.
+    sqlx::query(
+        "UPDATE actors SET owner_workspace_id = COALESCE(owner_workspace_id, \
+           (SELECT organization_id FROM organization_memberships WHERE actor_id = actors.id LIMIT 1)), \
+           owner_account_id = NULL, who_can_ask = 'owner' WHERE id = $1::uuid",
+    )
+    .bind(&mara.actor_id)
+    .execute(&pool)
+    .await
+    .expect("workspace owns mara");
+    sqlx::query("DELETE FROM account_managers WHERE account_id = $1::uuid")
+        .bind(&mara.actor_id)
+        .execute(&pool)
+        .await
+        .expect("no named managers");
+    let (_, dm) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": mara.actor_id }),
+        )
+        .await;
+    let dm_id = dm["conversation"]["id"].as_str().expect("dm").to_owned();
+    owner
+        .say(&app, &dm_id, "manages-1", "Mara, a quick one?")
+        .await;
+    let request = only_request(&mara_mcp, &app).await;
+    assert_eq!(request["required"], true, "{request}");
+
+    agent_workspace_server::test_support::drop_schema(&admin, &schema)
+        .await
+        .expect("drop schema");
+}
+
 #[tokio::test]
 async fn a_queued_ask_is_woken_when_the_one_before_ends_and_a_retry_waits_anew() {
     let Some(Fixture {

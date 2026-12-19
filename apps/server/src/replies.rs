@@ -421,9 +421,17 @@ pub(crate) async fn candidates(
                ) AS cooling_down,
                actor.speaks_up,
                actor.who_can_ask,
+               -- Who manages it, as `access::may_manage_account` says: its
+               -- owner, a named manager, or for one a workspace owns,
+               -- whoever manages every agent there.
                (actor.owner_account_id IS NOT DISTINCT FROM $6 OR EXISTS (
                    SELECT 1 FROM account_managers manager
                    WHERE manager.account_id = actor.id AND manager.manager_account_id = $6
+               ) OR EXISTS (
+                   SELECT 1 FROM organization_memberships holder
+                   WHERE holder.organization_id = actor.owner_workspace_id
+                     AND holder.actor_id = $6 AND holder.enabled
+                     AND role_allows(holder.role, holder.role_id, 'agents.manage_any')
                )) AS sender_manages_it
         FROM actors actor
         LEFT JOIN conversation_agent_settings setting
@@ -1437,7 +1445,12 @@ pub(crate) async fn retry_request_in(
                actor.who_can_ask,
                (actor.owner_account_id IS NOT DISTINCT FROM $2 OR EXISTS (
                    SELECT 1 FROM account_managers manager
-                   WHERE manager.account_id = actor.id AND manager.manager_account_id = $2))
+                   WHERE manager.account_id = actor.id AND manager.manager_account_id = $2
+               ) OR EXISTS (
+                   SELECT 1 FROM organization_memberships holder
+                   WHERE holder.organization_id = actor.owner_workspace_id
+                     AND holder.actor_id = $2 AND holder.enabled
+                     AND role_allows(holder.role, holder.role_id, 'agents.manage_any')))
         FROM reply_requests request
         JOIN actors actor ON actor.id = request.agent_actor_id
         LEFT JOIN project_memberships membership
