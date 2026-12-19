@@ -308,8 +308,12 @@ pub fn look<A: Copy + Eq, D: Dice>(
         if waiting == 0 {
             return close(round);
         }
-        // Whoever is still to answer has until the round runs out.
-        return Look::wait(round.expires_at);
+        // Whoever is still to answer has until the round runs out. The
+        // room looks again once the floor is free: if that one stalls, one
+        // who hasn't looked may still be owed the chance.
+        return Look::wait(
+            held_until.map_or(round.expires_at, |until| until.min(round.expires_at)),
+        );
     }
     if let Some(until) = held_until {
         // One composes at a time.

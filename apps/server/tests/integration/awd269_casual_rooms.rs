@@ -752,6 +752,30 @@ async fn an_agent_that_never_comes_holds_nobody_up_for_long() {
     world.finish().await;
 }
 
+/// The only agent that noticed picks its wake up and then stalls: when its
+/// time to answer is over, one who hasn't looked gets the chance, well
+/// before the round runs out.
+#[tokio::test]
+async fn an_agent_that_stalls_while_writing_does_not_cost_the_others_their_look() {
+    let Some(world) = hangout("rooms_stalled", &["juno", "rook"]).await else {
+        return;
+    };
+    // So quiet that neither notices by chance: exactly one is told.
+    make_room(&world, "quiet", &[("juno", 1), ("rook", 1)]).await;
+    owner_says(&world, "one", &[], "hello?").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    claim(&world, &open[0]).await;
+    later(&world, 21).await;
+    assert_eq!(open_wakes(&world).await.len(), 1, "it is writing");
+    later(&world, 25).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 2, "the other one is told: {open:?}");
+    assert_ne!(open[0].agent_actor_id, open[1].agent_actor_id);
+    world.finish().await;
+}
+
 /// The settings are the group's: someone outside it can't read or change
 /// them, and only members who take reply requests have a chattiness.
 #[tokio::test]

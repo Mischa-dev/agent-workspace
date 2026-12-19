@@ -510,7 +510,7 @@ fn when_nobody_has_answered_one_more_gets_a_look() {
         unasked(2, 50),
     ];
     let hold = look(&mut round, Mood::Normal, T + 1, &fresh, &mut rolls([]));
-    assert_eq!(hold, Look::wait(round.expires_at));
+    assert_eq!(hold, Look::wait(T + PICKUP_MS));
     assert!(!round.backup);
     // Once it is late, the extra look goes out.
     let late = look(
@@ -521,6 +521,49 @@ fn when_nobody_has_answered_one_more_gets_a_look() {
         &mut rolls([0]),
     );
     assert_eq!(late.wake, Some(notice(2, 1, false)));
+
+    // Nor while it writes, having picked its wake up; the room looks again
+    // when its time to answer is over, and if it stalled the extra look
+    // goes out then, not at the end of the round.
+    let mut round = settled(Mood::Normal, vec![]);
+    round.expires_at = T + IDLE_MS;
+    let writing = [
+        member(
+            1,
+            50,
+            Turn::Waiting {
+                since: T + 10,
+                picked_up: true,
+            },
+        ),
+        unasked(2, 50),
+    ];
+    let hold = look(
+        &mut round,
+        Mood::Normal,
+        T + PICKUP_MS,
+        &writing,
+        &mut rolls([]),
+    );
+    assert_eq!(hold, Look::wait(T + 10 + COMPOSE_MS));
+    assert!(!round.backup);
+    let stalled = look(
+        &mut round,
+        Mood::Normal,
+        T + 10 + COMPOSE_MS,
+        &writing,
+        &mut rolls([0]),
+    );
+    assert_eq!(stalled.wake, Some(notice(2, 1, false)));
+    // With nobody left who could be given the look, it waits out the round.
+    let rest = look(
+        &mut round,
+        Mood::Normal,
+        T + 10 + COMPOSE_MS + 1,
+        &[writing[0], member(2, 50, Turn::Passed)],
+        &mut rolls([]),
+    );
+    assert_eq!(rest, Look::wait(round.expires_at));
 }
 
 #[test]
