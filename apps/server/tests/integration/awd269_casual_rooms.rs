@@ -1094,6 +1094,72 @@ async fn an_agent_a_host_runs_starts_when_the_room_tells_it() {
         (fixer, named, true)
     );
     assert_eq!(starts(&world).await, vec![(named, fixer)]);
+
+    // Answering its message asks it without starting it: only a name does.
+    let said = answer(&world, &open[0], "The login test waits on a timer.").await;
+    assert_eq!(said["outcome"], "ok", "{said}");
+    let its_message = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM messages WHERE conversation_id = $1 AND author_actor_id = $2",
+    )
+    .bind(group(&world))
+    .bind(fixer)
+    .fetch_one(world.pool())
+    .await
+    .expect("its answer");
+    for _ in 0..4 {
+        for wake in open_wakes(&world).await {
+            pass(&world, &wake).await;
+        }
+    }
+    later(&world, 100).await;
+    let (status, thanked) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "message_send",
+            json!({"conversationId": group(&world), "text": "Thanks!",
+                   "replyToMessageId": its_message}),
+        )
+        .await;
+    assert!(status.is_success(), "{thanked}");
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].agent_actor_id, fixer, "the answer was put to it");
+    assert_eq!(
+        starts(&world).await,
+        vec![(named, fixer)],
+        "an answer started it"
+    );
+    for _ in 0..4 {
+        for wake in open_wakes(&world).await {
+            pass(&world, &wake).await;
+        }
+    }
+    later(&world, 100).await;
+
+    // The person names both; the other answers first and names it again.
+    // The person's name still stands: it is asked about the person's
+    // message and started on it.
+    let both = owner_says(&world, "four", &["rook", "fixer"], "you two, ideas?").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].agent_actor_id, world.agents["rook"].actor);
+    let said = answer(&world, &open[0], "@fixer any ideas?").await;
+    assert_eq!(said["outcome"], "ok", "{said}");
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(
+        (
+            open[0].agent_actor_id,
+            open[0].message_id,
+            open[0].mentioned
+        ),
+        (fixer, both, true)
+    );
+    assert_eq!(starts(&world).await, vec![(named, fixer), (both, fixer)]);
     world.finish().await;
 }
 
@@ -1125,6 +1191,89 @@ async fn whom_the_person_named_is_asked_about_what_the_person_said() {
         ),
         (world.agents["forge"].actor, said, true),
         "the person asked it, not the agent that answered first"
+    );
+    world.finish().await;
+}
+
+/// Forge answers its first wake by naming Rook, and everything else is let
+/// go, until the room is quiet. Which of the two the room tells first is
+/// chance, and the outcome must not depend on it.
+async fn forge_names_rook(world: &Workspace) {
+    let forge = world.agents["forge"].actor;
+    let mut asked = false;
+    for _ in 0..6 {
+        for wake in open_wakes(world).await {
+            if wake.agent_actor_id == forge && !asked {
+                asked = true;
+                let said = answer(world, &wake, "@rook what do you see?").await;
+                assert_eq!(said["outcome"], "ok", "{said}");
+            } else {
+                pass(world, &wake).await;
+            }
+        }
+    }
+    assert!(asked, "forge was never told");
+}
+
+/// A person's name for an account is for the round it was said in, and
+/// ends with Stop: when nobody told the account, an agent that names it
+/// afterwards is the one who asks it, about its own answer.
+#[tokio::test]
+async fn a_name_nobody_was_told_about_is_not_used_later() {
+    let Some(world) = hangout("rooms_unused_name", &["rook", "forge"]).await else {
+        return;
+    };
+    make_room(&world, "normal", &[("rook", 100), ("forge", 100)]).await;
+    let rook = world.agents["rook"].actor;
+    let by_name = |rows: &[WakeRow]| -> Vec<Uuid> {
+        rows.iter()
+            .filter(|wake| wake.agent_actor_id == rook && wake.mentioned)
+            .map(|wake| wake.message_id)
+            .collect()
+    };
+
+    // Named, then stopped before the burst settled.
+    let stopped = owner_says(&world, "one", &["rook"], "rook, look at this").await;
+    let (status, done) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "reply_stop_all",
+            json!({"conversationId": group(&world)}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    later(&world, 6).await;
+    assert!(open_wakes(&world).await.is_empty());
+    let (status, continued) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "conversation_continue",
+            json!({"conversationId": group(&world)}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{continued}");
+    forge_names_rook(&world).await;
+    let first = by_name(&wakes(world.pool(), group(&world)).await);
+    assert_eq!(first.len(), 1, "forge's answer put it to rook: {first:?}");
+    assert_ne!(first[0], stopped, "the stopped name was used");
+    later(&world, 100).await;
+
+    // Named, and the round ran out before anyone was told.
+    let lapsed = owner_says(&world, "two", &["rook"], "rook?").await;
+    later(&world, 600).await;
+    assert!(open_wakes(&world).await.is_empty());
+    owner_says(&world, "three", &[], "anyone around?").await;
+    later(&world, 6).await;
+    forge_names_rook(&world).await;
+    let all = by_name(&wakes(world.pool(), group(&world)).await);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert!(
+        !all.contains(&lapsed) && !all.contains(&stopped),
+        "a name from an earlier round was used"
     );
     world.finish().await;
 }

@@ -142,10 +142,10 @@ export function DirectConversationPage() {
   // The exchange that stopped: a working note left after it isn't part of it.
   const lastEntry = entries.filter((entry) => !entry.message?.note).at(-1)
   // A group where a few agents join in (AWD-269) keeps its own count: no turns to run out of.
-  // Without the part (layout part `talk.casual_groups`) the group is drawn as any other.
-  const roomShown = useHomeExperience().shows('talk.casual_groups')
-  const room = useRoom(conversationId, isGroup && roomShown).data
-  const casual = roomShown && isGroup && room !== undefined && room.mood !== 'off'
+  // Its line, with Stop and "Anyone else?", is the group's reply status, so it shows in every
+  // layout, as who is working does in any group. Choosing the setting is the layout part.
+  const room = useRoom(conversationId, isGroup).data
+  const casual = isGroup && room !== undefined && room.mood !== 'off'
   const waitingForContinue =
     !casual && page?.agentTurnsRemaining === 0 && actorKind(lastEntry?.message?.author.kind ?? '') === 'agent'
 
@@ -574,6 +574,7 @@ function GroupMembers({
   viewerId: string
 }) {
   const queryClient = useQueryClient()
+  // Choosing how agents join in (layout part `talk.casual_groups`).
   const roomShown = useHomeExperience().shows('talk.casual_groups')
   const [adding, setAdding] = useState('')
   const [busy, setBusy] = useState<string | null>(null)

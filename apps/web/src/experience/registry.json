@@ -333,7 +333,7 @@
       "id": "talk.casual_groups",
       "group": "talk",
       "label": "Casual groups",
-      "description": "Choosing how agents join in for a group, in its members panel, and the line under its messages while they do.",
+      "description": "Choosing how agents join in for a group, in its members panel: every agent is asked, or a few join in and the rest stay quiet.",
       "default": true
     },
     {

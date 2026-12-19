@@ -306,6 +306,8 @@ pub(super) async fn message_written(
         if Some(round.number) != before {
             carry_over(transaction, room.conversation_id, round.number).await?;
             room.stored.since = Some(message.message_id);
+            // Names nobody was told about belong to the round that is over.
+            room.stored.named_in.clear();
         }
         room.stored.by = Some(message.author_actor_id);
         room.stored.named_in.retain(|account, _| on_roster(account));
@@ -403,7 +405,7 @@ async fn look(transaction: &mut Transaction<'_, Postgres>, mut room: Room) -> Re
                 .any(|member| member.account == notice.account && member.chattiness == 0)
     };
     if let Some(notice) = look.wake.filter(|notice| !on_call_now(notice)) {
-        tell(transaction, &room, number, notice).await?;
+        tell(transaction, &mut room, number, notice).await?;
     }
     if look.closed {
         sqlx::query(
@@ -483,21 +485,23 @@ async fn may_tell(
 /// its request opened again; one that already answered it is left alone.
 async fn tell(
     transaction: &mut Transaction<'_, Postgres>,
-    room: &Room,
+    room: &mut Room,
     round: u32,
     notice: Notice<Uuid>,
 ) -> Result<(), AppError> {
-    // A notice at this depth comes from a person: their burst, their name
-    // for the account, or their "anyone else?". Deeper ones come from an
-    // agent's answer.
-    let from_person = notice.depth <= PERSON_ASKED;
     // Whom a person named is asked about the message that named it, by
-    // whoever wrote it, whatever has been said since. Anyone else is asked
-    // about the newest message, so each sees what the one before it said,
-    // and never about one from before the round.
-    let named_in = (notice.named && from_person)
-        .then(|| room.stored.named_in.get(&notice.account).copied())
+    // whoever wrote it, whatever has been said since, and also when an
+    // agent's answer names it again before it was told. The name is used
+    // once: named again later by an agent, it is that agent who asks.
+    let named_in = notice
+        .named
+        .then(|| room.stored.named_in.remove(&notice.account))
         .flatten();
+    // Anyone else is asked about the newest message, so each sees what the
+    // one before it said, and never about one from before the round. At
+    // this depth the notice comes from a person (their burst or their
+    // "anyone else?"); deeper ones come from an agent's answer.
+    let from_person = notice.depth <= PERSON_ASKED;
     let newest = sqlx::query_as::<_, (Uuid, Uuid)>(
         r#"
         -- visibility: the newest message of a room the account is a member of, to ask it about; the request carries only the id
@@ -664,6 +668,8 @@ pub(super) async fn stopped(
     if let Some(round) = room.stored.round.as_mut() {
         rules::stop(round);
     }
+    // Whoever was named and not yet told is no longer asked by that name.
+    room.stored.named_in.clear();
     save(transaction, &room, None).await?;
     // Stopped before anyone was asked, no request changes to say so.
     if was_open {
