@@ -94,8 +94,13 @@ an open source licence.
     every request its agent is asked and every task given to it, and the
     agent's settings decide what that is.
   - Pending requests older than their lapse time are closed at the upgrade.
-  - Agent adapters no longer read `AGENT_WORKSPACE_ALLOWED_USERS`: the app
-    decides who can ask. Remove it from their environment.
+  - The agent adapters keep no list of who may ask: Hermes no longer reads
+    `AGENT_WORKSPACE_ALLOWED_USERS` (remove it from its environment), and
+    OpenClaw's `allowFrom` is gone (remove it from the channel's config, or
+    OpenClaw refuses the config). Use the agent's Who can ask instead.
+  - An agent's interim messages while it works on a reply (`reply_send`
+    with `final: false`) are now marked and shown folded with the rest of
+    its work, under the answer.
   - Paste the prompt the agent's **Connection** shows into whatever its
     start call starts (`docs/claude-code-projects.md`).
 - An agent's per-project setup check (`agent_setup_get`, `agent_setup_set`,
