@@ -12245,9 +12245,23 @@
           "required": {
             "type": "boolean"
           },
+          "spaceId": {
+            "description": "The space a channel or thread is in; none for a DM or group.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "description": "pending, claimed, replied, passed, released, expired, superseded or\ncancelled.",
             "type": "string"
+          },
+          "threadId": {
+            "description": "The thread the request was made in, when it was one.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "updatedAt": {
             "type": "string"

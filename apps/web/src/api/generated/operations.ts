@@ -602,7 +602,7 @@ export type ReadyLine = { count: number; space: string; spaceId: string; top: st
 
 export type ReasonDelivery = { attempts?: number | null; connectionName: string; connectionState: string; deliveredAt?: string | null; lastError?: string | null; shape: string; state?: string | null }
 
-export type RecentAsk = { askedBecause?: string | null; conversationId: string; conversationKind: string; conversationName?: string | null; createdAt: string; messageId: string; reason?: string | null; requestId: string; required: boolean; status: string; updatedAt: string }
+export type RecentAsk = { askedBecause?: string | null; conversationId: string; conversationKind: string; conversationName?: string | null; createdAt: string; messageId: string; reason?: string | null; requestId: string; required: boolean; spaceId?: string | null; status: string; threadId?: string | null; updatedAt: string }
 
 export type RecipeView = { id: string; title: string }
 

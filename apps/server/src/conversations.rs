@@ -2006,6 +2006,7 @@ pub(crate) async fn append_message_command_with(
             mentioned_actor_ids: &mentioned_actor_ids,
             note,
             reply_to_message_id: extras.reply_to_message_id,
+            asker: None,
         },
     ))
     .await?;

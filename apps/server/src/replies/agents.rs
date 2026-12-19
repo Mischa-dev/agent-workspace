@@ -99,6 +99,12 @@ pub struct RecentAsk {
     pub conversation_id: Uuid,
     /// channel, thread, dm, group or comments.
     pub conversation_kind: String,
+    /// The space a channel or thread is in; none for a DM or group.
+    #[schemars(with = "Option<String>")]
+    pub space_id: Option<Uuid>,
+    /// The thread the request was made in, when it was one.
+    #[schemars(with = "Option<String>")]
+    pub thread_id: Option<Uuid>,
     /// The channel's or thread's name; none for a DM or group.
     pub conversation_name: Option<String>,
     #[schemars(with = "String")]
@@ -210,6 +216,7 @@ async fn view(
         r#"
         SELECT request.id AS request_id, request.conversation_id,
                conversation.kind::text AS conversation_kind,
+               conversation.project_id AS space_id, request.thread_id,
                CASE WHEN conversation.kind IN ('channel', 'thread', 'comments')
                     THEN NULLIF(conversation.name, '') END AS conversation_name,
                request.message_id, request.status, request.asked_because, request.required,
@@ -510,6 +517,7 @@ impl Operation for ReplyReasonGet {
         let message_id = input.message_id.id();
         let agent = input.agent.id();
         let workspace_id = call.ctx.workspace_id;
+        let caller = call.ctx.caller.clone();
         let tx = call.tx().await?;
         let conversation =
             crate::conversations::seen_conversation(tx, viewer, conversation_id).await?;
@@ -583,10 +591,17 @@ impl Operation for ReplyReasonGet {
         };
         match request {
             Some(request) => {
-                view.deliveries = deliveries(tx, agent, request.id).await?;
+                // How it was carried names the agent's connections: only
+                // those who manage it see them, and only connections that
+                // reach this workspace. Everyone reads the summary.
+                view.deliveries = deliveries(tx, agent, workspace_id, request.id).await?;
+                let manages = may_edit(tx, &caller, agent).await?;
                 view.asked = true;
                 view.because = request.asked_because.clone();
-                view.summary = asked_summary(&view, &request);
+                view.summary = asked_summary(&view, &request, manages);
+                if !manages {
+                    view.deliveries.clear();
+                }
                 view.status = Some(request.status);
                 view.reason = request.reason;
             }
@@ -601,6 +616,7 @@ impl Operation for ReplyReasonGet {
                     mentioned_actor_ids: &mentioned,
                     note,
                     reply_to_message_id: reply_to,
+                    asker: None,
                 };
                 let outcome = crate::replies::explain(tx, &message, agent).await?;
                 match outcome {
@@ -638,6 +654,7 @@ impl Operation for ReplyReasonGet {
 async fn deliveries(
     connection: &mut PgConnection,
     agent: Uuid,
+    workspace_id: Uuid,
     request_id: Uuid,
 ) -> Result<Vec<ReasonDelivery>, OpError> {
     Ok(sqlx::query_as::<_, ReasonDelivery>(
@@ -658,11 +675,14 @@ async fn deliveries(
         LEFT JOIN deliveries delivery
           ON delivery.connection_id = target.id AND delivery.event_position = event.position
         WHERE target.account_id = $1 AND target.state <> 'removed'
+          AND (target.reaches_all OR target.home_workspace_id = $3
+               OR delivery.connection_id IS NOT NULL)
         ORDER BY (delivery.state IS NULL), target.name
         "#,
     )
     .bind(agent)
     .bind(request_id)
+    .bind(workspace_id)
     .fetch_all(connection)
     .await
     .map_err(AppError::from)?)
@@ -697,7 +717,7 @@ fn skip_words(skip: Skip) -> &'static str {
     }
 }
 
-fn asked_summary(view: &ReplyReasonView, request: &RequestRow) -> String {
+fn asked_summary(view: &ReplyReasonView, request: &RequestRow, names_connections: bool) -> String {
     let name = &view.display_name;
     let carried = view
         .deliveries
@@ -719,10 +739,11 @@ fn asked_summary(view: &ReplyReasonView, request: &RequestRow) -> String {
         }
         "expired" => format!("Nobody picked it up in time, so {name} wasn't counted on."),
         _ => match failed {
-            Some(delivery) => format!(
+            Some(delivery) if names_connections => format!(
                 "{name} was asked, but telling it failed through {}.",
                 delivery.connection_name
             ),
+            Some(_) => format!("{name} was asked, but telling it failed."),
             None if carried => format!("{name} was told but hasn't picked it up yet."),
             None if view.deliveries.is_empty() => format!(
                 "{name} was asked, but nothing is connected that tells it. It sees this only \

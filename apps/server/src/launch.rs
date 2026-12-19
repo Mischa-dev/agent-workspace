@@ -3182,7 +3182,8 @@ async fn launch_from_tag(state: &AppState, payload: TagPayload) -> Result<(), Ap
              ORDER BY link.created_at LIMIT 1),
             $9, $10, $11
         )
-        ON CONFLICT (source_message_id) WHERE source = 'tag' DO NOTHING
+        ON CONFLICT (source_message_id, (COALESCE(agent_profile_id, agent_account_id)))
+            WHERE source = 'tag' DO NOTHING
         "#,
     )
     .bind(launch_id)

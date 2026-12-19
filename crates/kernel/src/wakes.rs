@@ -225,10 +225,21 @@ impl Outcome {
 
 /// Whether `candidate`'s "who can ask" setting lets this sender ask it.
 pub const fn sender_allowed(candidate: &Candidate, message: &Message) -> bool {
-    match candidate.who_can_ask {
+    may_ask(
+        candidate.who_can_ask,
+        message.author_answers,
+        candidate.sender_manages_it,
+    )
+}
+
+/// Whether an account's Who can ask setting lets someone ask it: by a
+/// message, or by pressing Ask again or Continue. `asker_answers` is whether
+/// the asker takes reply requests itself (an answerer, not a person).
+pub const fn may_ask(who_can_ask: WhoCanAsk, asker_answers: bool, asker_manages_it: bool) -> bool {
+    match who_can_ask {
         WhoCanAsk::Anyone => true,
-        WhoCanAsk::People => !message.author_answers,
-        WhoCanAsk::Owner => candidate.sender_manages_it,
+        WhoCanAsk::People => !asker_answers,
+        WhoCanAsk::Owner => asker_manages_it,
     }
 }
 

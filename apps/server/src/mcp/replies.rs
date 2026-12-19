@@ -1207,6 +1207,12 @@ async fn resolve(
         Ok(None) => return unusable(&mut *transaction, request_id, principal).await,
         Err(_) => return ReplyToolResult::from_failure(ReadFailure::Database("reply_resolve")),
     };
+    if crate::replies::wake_queued(&mut transaction, principal.actor_id, request_id)
+        .await
+        .is_err()
+    {
+        return ReplyToolResult::from_failure(ReadFailure::Database("reply_resolve"));
+    }
     launch_paths::follow_reply_best_effort(
         &mut transaction,
         principal.actor_id,

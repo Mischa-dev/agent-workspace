@@ -6,7 +6,7 @@ import { opQuery } from '../api/ops'
 import { here } from '../app/href'
 import { thingHref } from '../app/thingHref'
 import { useHomeExperience } from '../experience/layout'
-import { Avatar, Banner, EmptyState, Icon, Row, RowList, TextField, actorKind, countLabel, formatRelative } from '../ui'
+import { Avatar, Banner, ButtonLink, EmptyState, Icon, Row, RowList, TextField, actorKind, countLabel, formatRelative } from '../ui'
 import type { DirectOverview } from './api'
 
 /** An existing DM stays reachable even when a new one cannot be started. */
@@ -73,6 +73,11 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
                   : chat?.lastActivityAt ? `Last message ${formatRelative(chat.lastActivityAt)}`
                   : agent?.lastCheckIn ? `Last check-in ${formatRelative(agent.lastCheckIn)}`
                   : shared?.length ? shared.map((project) => project.name).join(' · ') : null}
+                actions={
+                  <ButtonLink aria-label={`About ${person.displayName}`} size="sm" to={here(`/messages/agents/${encodeURIComponent(person.id)}`)} variant="ghost">
+                    About
+                  </ButtonLink>
+                }
                 aside={canMessage ? <Icon className="aw-row__chev" name="message" size={18} /> : null}
               />
             )

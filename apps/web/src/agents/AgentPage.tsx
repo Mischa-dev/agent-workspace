@@ -265,6 +265,16 @@ function WorksIn({ accountId, name }: { accountId: string; name: string }) {
   )
 }
 
+type RecentAsk = Settings['recent'][number]
+
+/** Where a request was made: a thread or channel in its space, or the DM or group. */
+function askHref(ask: RecentAsk): string {
+  if (ask.spaceId && ask.threadId) return hrefFor({ kind: 'thread', id: ask.threadId, spaceId: ask.spaceId })
+  if (ask.spaceId && ask.conversationKind === 'thread') return hrefFor({ kind: 'thread', id: ask.conversationId, spaceId: ask.spaceId })
+  if (ask.spaceId) return hrefFor({ kind: 'channel', id: ask.conversationId, spaceId: ask.spaceId })
+  return hrefFor({ kind: 'conversation', id: ask.conversationId })
+}
+
 function RecentAsks({ settings }: { settings: Settings }) {
   if (!settings.recent.length) {
     return (
@@ -291,7 +301,7 @@ function RecentAsks({ settings }: { settings: Settings }) {
               </span>
             }
             title={
-              <Link className="aw-row__link" to={hrefFor({ kind: 'conversation', id: ask.conversationId })}>
+              <Link className="aw-row__link" to={askHref(ask)}>
                 {ask.conversationName ?? (ask.conversationKind === 'dm' ? 'Direct message' : 'Conversation')}
               </Link>
             }

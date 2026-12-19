@@ -80,6 +80,9 @@ pub(crate) struct NewMessage<'a> {
     pub note: bool,
     /// The message this one answers, if any. A note addresses its author.
     pub reply_to_message_id: Option<Uuid>,
+    /// Who asks, where that isn't the author: a person pressing Continue
+    /// asks about another account's message. Who can ask is judged by them.
+    pub asker: Option<Uuid>,
 }
 
 /// The loop limits that apply in a space: the deepest chain of asks
@@ -432,7 +435,7 @@ pub(crate) async fn candidates(
     .bind(message.members_conversation_id)
     .bind(matches!(place, wakes::Place::Dm | wakes::Place::Group))
     .bind(message.project_id)
-    .bind(message.author_actor_id)
+    .bind(message.asker.unwrap_or(message.author_actor_id))
     .bind(message.reply_to_message_id.filter(|_| message.note))
     .bind(place == wakes::Place::Thread)
     .bind(message.message_id)
@@ -600,6 +603,12 @@ pub(crate) async fn ask_after_edit(
         .map(|(account, candidate)| Considered::new(account, &shape, &candidate))
         .collect::<Vec<_>>();
     insert_requests(transaction, &message, &considered, depth).await?;
+    // A name added to a working note starts an agent a host runs, as the
+    // same name in a new note would; an edited message only asks. Each
+    // launch is one per message and agent, so nobody is started twice.
+    if message.note {
+        launch_asked(transaction, &message, &considered, depth).await?;
+    }
     notify(transaction, message.project_id, message.conversation_id).await
 }
 
@@ -904,6 +913,47 @@ async fn wake(
         })),
     )
     .await?;
+    Ok(())
+}
+
+/// A request ended without an answer (passed, released): the agent's
+/// newest request still waiting in the same place was queued behind it
+/// without a wake of its own (`insert_requests`), so it is woken now, or
+/// nothing would tell the agent it is still asked.
+pub(crate) async fn wake_queued(
+    transaction: &mut Transaction<'_, Postgres>,
+    agent_actor_id: Uuid,
+    ended_request_id: Uuid,
+) -> Result<(), AppError> {
+    let queued = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
+        r#"
+        SELECT waiting.id, COALESCE(waiting.project_id, direct_scope_id()), waiting.conversation_id
+        FROM reply_requests ended
+        JOIN reply_requests waiting
+          ON waiting.agent_actor_id = ended.agent_actor_id
+         AND waiting.conversation_id = ended.conversation_id
+         AND waiting.thread_id IS NOT DISTINCT FROM ended.thread_id
+        WHERE ended.id = $1 AND ended.agent_actor_id = $2
+          AND waiting.id <> ended.id AND waiting.status = 'pending'
+        ORDER BY waiting.required DESC, waiting.created_at DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(ended_request_id)
+    .bind(agent_actor_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    if let Some((request_id, project_id, conversation_id)) = queued {
+        wake(
+            transaction,
+            project_id,
+            conversation_id,
+            agent_actor_id,
+            request_id,
+            Wakeup::Requested,
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -1265,6 +1315,7 @@ pub(crate) async fn continue_conversation_in(
             mentioned_actor_ids: &[],
             note: false,
             reply_to_message_id: None,
+            asker: Some(actor_id),
         };
         let shape = wakes::Message {
             place: place_of(effective_kind).unwrap_or(wakes::Place::Group),
@@ -1347,11 +1398,15 @@ pub(crate) async fn retry_request_in(
     // agent removed from a group would otherwise hold a pending request it
     // can never see. Requests about a removed message were withdrawn when it
     // was removed; the update below refuses them anyway.
-    let answerable = sqlx::query_scalar::<_, bool>(
+    let (answerable, who_can_ask, asker_manages_it) = sqlx::query_as::<_, (bool, String, bool)>(
         r#"
         SELECT actor.status = 'active'
                AND (request.project_id IS NULL OR COALESCE(membership.enabled, false))
-               AND conversation_visible_to(request.conversation_id, request.agent_actor_id)
+               AND conversation_visible_to(request.conversation_id, request.agent_actor_id),
+               actor.who_can_ask,
+               (actor.owner_account_id IS NOT DISTINCT FROM $2 OR EXISTS (
+                   SELECT 1 FROM account_managers manager
+                   WHERE manager.account_id = actor.id AND manager.manager_account_id = $2))
         FROM reply_requests request
         JOIN actors actor ON actor.id = request.agent_actor_id
         LEFT JOIN project_memberships membership
@@ -1361,12 +1416,25 @@ pub(crate) async fn retry_request_in(
         "#,
     )
     .bind(request_id)
+    .bind(actor_id)
     .fetch_one(&mut **transaction)
     .await?;
     if !answerable {
         return Err(AppError::Conflict(
             "reply request",
             "the agent can no longer answer in this conversation",
+        ));
+    }
+    // Asking again is asking: the agent's own Who can ask setting holds for
+    // the person who presses it, as for a message they send.
+    if !wakes::may_ask(
+        wakes::WhoCanAsk::parse(&who_can_ask).unwrap_or_default(),
+        author_answers(transaction, actor_id).await?,
+        asker_manages_it,
+    ) {
+        return Err(AppError::Conflict(
+            "reply request",
+            "this agent's settings don't let you ask it",
         ));
     }
     let window = crate::settings::space_integer(
@@ -1378,7 +1446,7 @@ pub(crate) async fn retry_request_in(
     let updated = sqlx::query(
         r#"
         UPDATE reply_requests request
-        SET status = 'pending', reason = NULL, updated_at = now(),
+        SET status = 'pending', reason = NULL, updated_at = now(), asked_at = now(),
             -- A2.10: asked again, it has a new window to pick it up in.
             unresponsive_at = NULL,
             claim_due_at = CASE WHEN request.required
@@ -1720,9 +1788,9 @@ async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
         WHERE id IN (
             SELECT id FROM reply_requests
             WHERE status = 'pending'
-              AND created_at < now() - interval '1 hour'
-              AND (NOT required OR created_at < now() - interval '1 day')
-            ORDER BY created_at
+              AND asked_at < now() - interval '1 hour'
+              AND (NOT required OR asked_at < now() - interval '1 day')
+            ORDER BY asked_at
             LIMIT 500
             FOR UPDATE SKIP LOCKED
         )

@@ -812,6 +812,137 @@ async fn an_agent_s_settings_and_why_it_was_asked_read_in_words() {
 }
 
 #[tokio::test]
+async fn a_queued_ask_is_woken_when_the_one_before_ends_and_a_retry_waits_anew() {
+    let Some(Fixture {
+        pool,
+        app,
+        owner,
+        space,
+        ..
+    }) = fixture("queued").await
+    else {
+        return;
+    };
+    let mara = owner.add_agent(&app, &space, "Mara", "mara").await;
+    let rook = owner.add_agent(&app, &space, "Rook", "rook").await;
+    let rook_mcp = rook.connect(&app).await;
+    let (_, group) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/groups",
+            Some("queued-group"),
+            json!({ "memberIds": [mara.actor_id, rook.actor_id] }),
+        )
+        .await;
+    let group_id = group["conversation"]["id"]
+        .as_str()
+        .expect("group")
+        .to_owned();
+    owner
+        .say(&app, &group_id, "queued-1", "FYI: lunch moved.")
+        .await;
+    owner
+        .say(&app, &group_id, "queued-2", "Who can look at the build?")
+        .await;
+    let inbox = rook_mcp.tool(&app, "inbox_list", json!({})).await;
+    let requests = inbox["value"]["requests"].as_array().expect("requests");
+    assert_eq!(requests.len(), 2, "{inbox}");
+    let first = requests
+        .iter()
+        .find(|request| request["followsRequestId"].is_null())
+        .expect("first")["requestId"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let queued = requests
+        .iter()
+        .find(|request| !request["followsRequestId"].is_null())
+        .expect("queued")["requestId"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let wakes = async |request: &str| {
+        agent_workspace_server::events::catch_up(&pool)
+            .await
+            .expect("sequence events");
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM events WHERE type = 'reply.requested' AND thing_id = $1::uuid",
+        )
+        .bind(request)
+        .fetch_one(&pool)
+        .await
+        .expect("wakes")
+    };
+    assert_eq!(
+        wakes(&queued).await,
+        0,
+        "queued behind the first, not woken"
+    );
+
+    // A quiet pass on the first wakes the one queued behind it.
+    let passed = rook_mcp
+        .tool(&app, "reply_pass", json!({ "requestId": first }))
+        .await;
+    assert_eq!(passed["outcome"], "ok", "{passed}");
+    assert_eq!(wakes(&queued).await, 1, "the queued ask is woken");
+
+    // Lapsed long ago, asked again: it waits a new hour, not none.
+    sqlx::query(
+        "UPDATE reply_requests SET status = 'expired', created_at = now() - interval '2 days', \
+         asked_at = now() - interval '2 days' WHERE id = $1::uuid",
+    )
+    .bind(&queued)
+    .execute(&pool)
+    .await
+    .expect("lapse");
+    let (status, retried) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v2/ops/reply_retry",
+            Some(&Uuid::now_v7().to_string()),
+            json!({"requestId": queued}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{retried}");
+    let fresh = sqlx::query_scalar::<_, bool>(
+        "SELECT asked_at > now() - interval '1 minute' FROM reply_requests WHERE id = $1::uuid",
+    )
+    .bind(&queued)
+    .fetch_one(&pool)
+    .await
+    .expect("asked at");
+    assert!(fresh, "asking again starts a new wait");
+
+    // Ask again is judged by who presses it: an agent asked only by its
+    // owner can still be asked again by its owner.
+    let released = rook_mcp
+        .tool(
+            &app,
+            "reply_release",
+            json!({ "requestId": queued, "reason": "Busy" }),
+        )
+        .await;
+    assert_eq!(released["outcome"], "ok", "{released}");
+    sqlx::query("UPDATE actors SET who_can_ask = 'owner' WHERE id = $1::uuid")
+        .bind(&rook.actor_id)
+        .execute(&pool)
+        .await
+        .expect("owner only");
+    let (status, retried) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v2/ops/reply_retry",
+            Some(&Uuid::now_v7().to_string()),
+            json!({"requestId": queued}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "its owner may still ask: {retried}");
+}
+
+#[tokio::test]
 async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
     let Some(Fixture {
         admin,

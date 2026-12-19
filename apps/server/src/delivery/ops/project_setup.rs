@@ -19,7 +19,11 @@ use uuid::Uuid;
 
 use super::{LastTest, account_for};
 use crate::{
-    delivery::connections::{self, Connection},
+    delivery::{
+        connections::{self, Connection},
+        read::start_call_hears,
+        reason::Reason,
+    },
     error::AppError,
     events::{self, NewEvent, catalog},
     ops::{Idempotency, OpCall, OpError, OpKind, Operation, Perm, Target, Targeted, refs::IdRef},
@@ -178,9 +182,21 @@ pub async fn load(
             || connections::reach(connection, &call)
                 .await?
                 .contains(&workspace_id);
+        // Filters saved on the call still apply when it is sent.
+        let filters = if hears {
+            connections::subscriptions(connection, &call).await?
+        } else {
+            Vec::new()
+        };
+        let lets_through = |event_type: &str, reason: Reason| {
+            hears && start_call_hears(&filters, workspace_id, space_id, event_type, reason)
+        };
+        let replies = lets_through(catalog::REPLY_REQUESTED.name, Reason::ReplyRequired);
+        let assignments = lets_through(catalog::TASK_ASSIGNED.name, Reason::Assigned);
+        let hears = replies || assignments;
         if active {
-            wakes.mentions |= hears;
-            wakes.assignments |= hears;
+            wakes.mentions |= replies;
+            wakes.assignments |= assignments;
         }
         let hears = active && hears;
         if shown.as_ref().is_none_or(|(heard, _)| hears && !heard) {

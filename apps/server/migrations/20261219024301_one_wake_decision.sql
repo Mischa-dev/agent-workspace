@@ -66,9 +66,16 @@ USING agent_connections connection
 WHERE connection.id = subscription.connection_id
   AND connection.push_shape = 'call';
 
--- 5. The sweep finds them by status and age.
+-- 5. The sweep finds them by status and by when they were last asked:
+-- asking again (retry) starts a new wait, so it is not the creation time.
+ALTER TABLE reply_requests ADD COLUMN asked_at TIMESTAMPTZ;
+UPDATE reply_requests SET asked_at = created_at;
+ALTER TABLE reply_requests
+    ALTER COLUMN asked_at SET DEFAULT now(),
+    ALTER COLUMN asked_at SET NOT NULL;
+
 CREATE INDEX reply_requests_pending_age
-    ON reply_requests (created_at)
+    ON reply_requests (asked_at)
     WHERE status = 'pending';
 
 UPDATE reply_requests
@@ -79,7 +86,15 @@ SET status = 'expired',
         ELSE 'Nobody picked this up within an hour.' END,
     updated_at = now()
 WHERE status = 'pending'
-  AND created_at < now() - CASE WHEN required THEN interval '1 day' ELSE interval '1 hour' END;
+  AND asked_at < now() - CASE WHEN required THEN interval '1 day' ELSE interval '1 hour' END;
+
+-- 6. A message that tags several agents starts each of them once: a tag
+-- launch is one per message and agent (its profile, or the account a host
+-- runs), not one per message.
+DROP INDEX launches_one_per_tag;
+CREATE UNIQUE INDEX launches_one_per_tag
+    ON launches (source_message_id, (COALESCE(agent_profile_id, agent_account_id)))
+    WHERE source = 'tag';
 
 -- An agent's interim messages while it works on a reply are kept as they
 -- are and shown folded with the rest of its work. Adding a column with a
