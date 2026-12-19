@@ -138,12 +138,12 @@ pub async fn load(
 ) -> Result<SetupView, AppError> {
     let seat = sqlx::query_as::<_, Seat>(
         "SELECT membership.display_name AS name, COALESCE(membership.enabled, false) AS member, \
-                COALESCE(actor.handle, '') AS handle, COALESCE(space.name, '') AS space \
+                COALESCE(profile.handle, '') AS handle, COALESCE(space.name, '') AS space \
          FROM (SELECT $1::uuid AS space, $2::uuid AS account) asked \
          LEFT JOIN project_memberships membership \
            ON membership.project_id = asked.space AND membership.actor_id = asked.account \
-         LEFT JOIN actors actor ON actor.id = asked.account \
-         LEFT JOIN projects space ON space.id = asked.space",
+         LEFT JOIN projects space ON space.id = asked.space \
+         LEFT JOIN LATERAL account_profile(asked.account, space.organization_id) profile ON true",
     )
     .bind(space_id)
     .bind(account)

@@ -237,6 +237,26 @@ async fn author_answers(connection: &mut PgConnection, author: Uuid) -> Result<b
 pub(crate) struct Considered {
     pub account: Uuid,
     pub outcome: wakes::Outcome,
+    /// The same decision for starting a run on the account's host: an agent
+    /// a host runs answers by a run, not by claiming a request, so whether
+    /// it takes requests doesn't stop a run.
+    pub starts: wakes::Outcome,
+}
+
+impl Considered {
+    fn new(account: Uuid, shape: &wakes::Message, candidate: &wakes::Candidate) -> Self {
+        Self {
+            account,
+            outcome: wakes::decide(shape, candidate),
+            starts: wakes::decide(
+                shape,
+                &wakes::Candidate {
+                    takes_requests: true,
+                    ..*candidate
+                },
+            ),
+        }
+    }
 }
 
 /// The accounts a message could ask, before any rule: the members of a DM
@@ -457,10 +477,7 @@ async fn decide_and_ask(
     let considered = candidates(transaction, message, shape.place, &accounts)
         .await?
         .into_iter()
-        .map(|(account, candidate)| Considered {
-            account,
-            outcome: wakes::decide(&shape, &candidate),
-        })
+        .map(|(account, candidate)| Considered::new(account, &shape, &candidate))
         .collect::<Vec<_>>();
     insert_requests(transaction, message, &considered, depth).await?;
     Ok(considered)
@@ -520,7 +537,7 @@ async fn launch_asked(
     let mut named = Vec::new();
     let mut hosts_only = Vec::new();
     for entry in considered {
-        let wakes::Outcome::Ask { because, .. } = entry.outcome else {
+        let wakes::Outcome::Ask { because, .. } = entry.starts else {
             continue;
         };
         match because {
@@ -580,10 +597,7 @@ pub(crate) async fn ask_after_edit(
     let considered = candidates(transaction, &message, place, message.mentioned_actor_ids)
         .await?
         .into_iter()
-        .map(|(account, candidate)| Considered {
-            account,
-            outcome: wakes::decide(&shape, &candidate),
-        })
+        .map(|(account, candidate)| Considered::new(account, &shape, &candidate))
         .collect::<Vec<_>>();
     insert_requests(transaction, &message, &considered, depth).await?;
     notify(transaction, message.project_id, message.conversation_id).await
