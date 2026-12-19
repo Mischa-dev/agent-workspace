@@ -567,7 +567,18 @@ impl Operation for AgentActivityList {
         // the cold log's files (K3.25). Files aren't indexed by who acted, so
         // one page reads back one file, the newest left, and points the next
         // page past it while older files remain.
-        if next_before.is_none() && (entries.len() as i64) < limit.clamp(1, 200) {
+        let full = entries.len() as i64 >= limit.clamp(1, 200);
+        if next_before.is_none() && full {
+            // The live log ended exactly at a full page: read on later only
+            // if a file holds older facts.
+            let oldest = entries.last().map(|entry| entry.position);
+            if !crate::events::archive::reaching_back(tx, workspace, None, oldest, None)
+                .await?
+                .is_empty()
+            {
+                next_before = oldest;
+            }
+        } else if next_before.is_none() {
             let archives =
                 crate::events::archive::reaching_back(tx, workspace, None, input.before, None)
                     .await?;

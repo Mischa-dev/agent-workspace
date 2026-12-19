@@ -175,6 +175,22 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
     let acted_after = all_acted().await;
     assert_eq!(acted_after.len(), acted_before.len() + 1, "{acted_after:?}");
     assert_eq!(&acted_after[1..], &acted_before[..], "same rows");
+    // A first page that holds exactly what is still live goes on into the files.
+    let live = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM events WHERE actor_account_id = $1 AND class = 'fact' \
+           AND audience <> 'account'",
+    )
+    .bind(rook.actor)
+    .fetch_one(pool)
+    .await
+    .expect("live");
+    let first = call("agent_activity_list", json!({"limit": live})).await;
+    assert_eq!(
+        first["value"]["entries"].as_array().map(Vec::len),
+        Some(usize::try_from(live).expect("count")),
+        "{first}"
+    );
+    assert!(first["value"]["nextBefore"].is_i64(), "{first}");
     let audit_after = audit().await;
     let after = audit_after.iter().collect::<HashSet<_>>();
     assert!(
