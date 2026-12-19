@@ -82,7 +82,10 @@ export type ReplyTarget = {
 /** The original of a forwarded message. Only `available` is set when you can't see it. */
 export type ForwardedMessage = {
   messageId: string
+  /** You can see the original now: the quote is live and links to it. */
   available: boolean
+  /** Its forwarder shared the text (AWD-323): without `available`, the quote is their copy, with no link. */
+  shared: boolean
   removed: boolean
   authorName: string | null
   place: string | null

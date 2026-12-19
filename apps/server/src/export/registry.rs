@@ -924,6 +924,16 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 exclude: &[],
             },
             KindDecl {
+                kind: "message_forward_copies",
+                table: "message_forward_copies",
+                references: &[
+                    ("message_id", "messages"),
+                    ("source_message_id", "messages"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
                 kind: "message_reactions",
                 table: "message_reactions",
                 references: &[
