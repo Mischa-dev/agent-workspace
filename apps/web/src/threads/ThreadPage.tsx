@@ -81,6 +81,7 @@ export function ThreadPage() {
   const thread = useThread(projectId, threadId, includeArchived)
   const developerDetail = useProjectExperience(projectId).shows('tech.ids')
   const typingShown = useProjectExperience(projectId).shows('talk.typing')
+  const workFolded = useProjectExperience(projectId).shows('talk.agent_work')
   const workItemLink = useSetWorkItemThreadLink()
   const realtime = useConversationRealtime(threadId)
   const timeline = thread.timeline.data
@@ -466,6 +467,7 @@ export function ThreadPage() {
         <TimelineEntries
           conversationId={threadId}
           foldNotes={!verifiedTimeline?.conversation.workingNotes}
+          foldWork={workFolded}
           agentName={(runId) => runAgent([activeRun, latestTerminalRun].find((run) => run?.id === runId)).name}
           entries={entries}
           firstUnreadSequence={unread.firstUnreadSequence}

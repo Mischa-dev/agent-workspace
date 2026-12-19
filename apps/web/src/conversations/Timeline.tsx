@@ -797,6 +797,7 @@ export function TimelineEntries({
   entries,
   firstUnreadSequence,
   foldNotes = true,
+  foldWork = true,
   onOpenHistory,
   renderEditor,
   renderExtras,
@@ -817,6 +818,8 @@ export function TimelineEntries({
    * mention you, are never folded.
    */
   foldNotes?: boolean
+  /** Fold an agent's interim messages and run steps into one box (layout part `talk.agent_work`). */
+  foldWork?: boolean
   onOpenHistory?: (message: ConversationMessage) => void
   /** The inline editor for the message being edited, if any. */
   renderEditor?: (entry: ConversationTimelineEntry) => ReactNode
@@ -908,7 +911,7 @@ export function TimelineEntries({
     } else {
       row = <SystemRow createdAt={entry.createdAt} event={entry.system} />
     }
-    const work = folded ? null : workOwner(entry)
+    const work = folded || !foldWork ? null : workOwner(entry)
     if (folded || work) {
       // A day or New line ends the run: it stays where it belongs.
       if (dividers.length) {

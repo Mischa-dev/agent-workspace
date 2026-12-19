@@ -27,6 +27,7 @@ import { useFirstUnread } from '../conversations/useFirstUnread'
 import { useLiveOlderEntries } from '../conversations/useLiveOlderEntries'
 import { useMessageSender } from '../conversations/useMessageSender'
 import { useConversationTools } from '../later/useConversationTools'
+import { useProjectExperience } from '../experience/layout'
 import { useStream } from '../realtime/realtimeContext'
 import { Banner, ErrorState, Icon, IconButton, MessageSkeleton } from '../ui'
 import { inOwnControl, overlayOpen } from '../ui/focusRule'
@@ -77,6 +78,7 @@ export function ThreadPanel({
   const location = useLocation()
   const closeButton = useRef<HTMLButtonElement>(null)
   const thread = useThread(projectId, threadId, false)
+  const workFolded = useProjectExperience(projectId).shows('talk.agent_work')
   const refreshThreads = useRefreshThreads()
   const stream = useStream(threadId)
   const page = thread.timeline.data
@@ -276,6 +278,7 @@ export function ThreadPanel({
             agentName={(runId) => runAgent([activeRun, latestTerminalRun].find((run) => run?.id === runId)).name}
             conversationId={threadId}
             entries={entries}
+            foldWork={workFolded}
             foldNotes={!timeline?.conversation.workingNotes}
             firstUnreadSequence={unread.firstUnreadSequence}
             onOpenHistory={messageActions.openHistory}

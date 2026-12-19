@@ -75,8 +75,22 @@ const updated: Handler = (event, context) => {
 
 const archived: Handler = (event, context) => [...updated(event, context), rail]
 
-/** Who's been asked to reply: shown in the conversation's own timeline. */
-const replyRequests: Handler = (event) => (event.conversationId ? [conversation(event.projectId, event.conversationId)] : [])
+/** Who's been asked to reply: shown in the conversation's own timeline and its open "Why?" panels. */
+const replyRequests: Handler = (event) => {
+  const id = event.conversationId
+  if (!id) return []
+  return [
+    conversation(event.projectId, id),
+    // An open "Why?" for a message here says what became of its request.
+    {
+      id: `op:reply_reason_get:${id}`,
+      filters: {
+        predicate: (query) =>
+          query.queryKey[0] === 'op' && query.queryKey[2] === 'reply_reason_get' && (query.queryKey[3] as { conversationId?: unknown } | undefined)?.conversationId === id,
+      },
+    },
+  ]
+}
 
 /** A new message: its timeline, unread marks, and a thread's reply count. */
 const messageCreated: Handler = (event, context) => {

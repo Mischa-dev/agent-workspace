@@ -42,6 +42,11 @@ WHERE wake_mode <> 'everyone'
        FROM agent_chat_wakes rule
        JOIN agent_connections connection ON connection.id = rule.connection_id
        WHERE rule.senders IS NOT NULL
+         -- Only a start call still set up: a removed one keeps its rows
+         -- but limited nothing.
+         AND connection.state <> 'removed'
+         AND connection.webhook_url IS NOT NULL
+         AND connection.push_shape = 'call'
    );
 
 UPDATE actors
@@ -51,6 +56,9 @@ WHERE wake_mode <> 'everyone'
        SELECT connection.account_id
        FROM agent_chat_wakes rule
        JOIN agent_connections connection ON connection.id = rule.connection_id
+       WHERE connection.state <> 'removed'
+         AND connection.webhook_url IS NOT NULL
+         AND connection.push_shape = 'call'
    );
 
 DROP TABLE agent_chat_wakes;
