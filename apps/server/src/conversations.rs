@@ -1533,10 +1533,13 @@ pub(crate) async fn append_message_command(
 }
 
 /// What a new message carries beyond its content.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct AppendExtras {
     /// The message it forwards (W21). The caller checked the sender can see it.
     pub(crate) forwarded_message_id: Option<Uuid>,
+    /// The text of what it forwards, shared on purpose (AWD-323): kept
+    /// beside the forward for everyone who can read it.
+    pub(crate) forward_copy: Option<crate::forwarding::ForwardCopy>,
     /// The message in the same conversation it replies to (AWD-70). Checked
     /// here, inside the send, against the conversation the sender may post in.
     pub(crate) reply_to_message_id: Option<Uuid>,
@@ -1584,6 +1587,16 @@ pub(crate) async fn append_message_command_with(
         }))?
     } else {
         match (extras.forwarded_message_id, extras.reply_to_message_id) {
+            // Sharing the text is part of what was asked: the same key and
+            // words with the other choice is a different request.
+            (Some(forwarded), None) if extras.forward_copy.is_some() => {
+                RequestHash::for_value(&serde_json::json!({
+                    "content": &content,
+                    "attachments": attachments,
+                    "forwards": forwarded,
+                    "sharesText": true,
+                }))?
+            }
             (Some(forwarded), None) => RequestHash::for_value(&serde_json::json!({
                 "content": &content,
                 "attachments": attachments,
@@ -1658,7 +1671,7 @@ pub(crate) async fn append_message_command_with(
             let mut body: MessageAppendResponse = replay.decode()?;
             // Kept without quote text: read the quote again, as it is now.
             crate::forwarding::refresh_reply_quote(
-                &mut *transaction,
+                &mut transaction,
                 &mut body.message,
                 &mut body.entry,
                 actor.actor_id,
@@ -1775,6 +1788,26 @@ pub(crate) async fn append_message_command_with(
     .bind(reply.as_ref().is_some_and(|reply| !reply.final_reply))
     .execute(&mut *transaction)
     .await?;
+    if let Some(copy) = &extras.forward_copy {
+        sqlx::query(
+            r#"
+            INSERT INTO message_forward_copies (
+                message_id, workspace_id, source_message_id, author_name, author_kind,
+                place, source_sent_at, text
+            )
+            SELECT id, workspace_id, $2, $3, $4, $5, $6, $7 FROM messages WHERE id = $1
+            "#,
+        )
+        .bind(message_id)
+        .bind(copy.source_message_id)
+        .bind(&copy.author_name)
+        .bind(&copy.author_kind)
+        .bind(&copy.place)
+        .bind(copy.sent_at)
+        .bind(&copy.text)
+        .execute(&mut *transaction)
+        .await?;
+    }
     insert_message_projections(
         &mut transaction,
         conversation.place(),
@@ -2652,7 +2685,11 @@ async fn conversation_timeline(
         principal.actor_id,
     )
     .await?;
-    crate::forwarding::attach_forwards(&state.pool, &mut entries, principal.actor_id).await?;
+    {
+        let mut quotes = crate::db::scoped_tx(&state.pool).await?;
+        crate::forwarding::attach_forwards(&mut quotes, &mut entries, principal.actor_id).await?;
+        quotes.commit().await?;
+    }
     // Task chips name their task only for a reader who sees tasks here.
     let sees_tasks = sees_tasks_in(&state.pool, principal.actor_id, conversation.place()).await?;
     if !sees_tasks {
