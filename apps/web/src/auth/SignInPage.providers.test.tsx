@@ -28,6 +28,18 @@ describe('sign-in providers (AWD-336)', () => {
     expect(screen.queryByText(/Forgot your password/)).not.toBeInTheDocument()
   })
 
+  it('still lets someone new pick a WorkOS username when passwords are off', async () => {
+    const workos = { id: 'workos', kind: 'workos' as const, name: 'WorkOS', label: 'Continue with WorkOS', icon: null, signup: true }
+    Object.assign(started, { signInMethods: ['workos'], providers: [workos], automatic: null })
+    window.history.replaceState({}, '', '/sign-in?signedOut=1')
+    installStandardApi(signedOutSession)
+    render(<App />)
+
+    expect(await screen.findByLabelText('New username')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Create account with this username' })).toBeDisabled()
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+  })
+
   it('says why a provider sign-in came back without a session', async () => {
     Object.assign(started, { signInMethods: ['password', 'oidc'], providers: [home], automatic: 'home' })
     window.history.replaceState({}, '', '/sign-in?oidcError=not_allowed')
