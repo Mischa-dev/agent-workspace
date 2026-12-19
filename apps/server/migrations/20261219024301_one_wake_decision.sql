@@ -83,6 +83,12 @@ ALTER TABLE reply_requests
     ALTER COLUMN asked_at SET DEFAULT now(),
     ALTER COLUMN asked_at SET NOT NULL;
 
+-- When the agent was last told of the request. One queued behind an open
+-- request isn't told at once; it is told when that one ends unanswered.
+-- Older rows were all told.
+ALTER TABLE reply_requests ADD COLUMN woken_at TIMESTAMPTZ;
+UPDATE reply_requests SET woken_at = created_at;
+
 CREATE INDEX reply_requests_pending_age
     ON reply_requests (asked_at)
     WHERE status = 'pending';

@@ -73,11 +73,13 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
                   : chat?.lastActivityAt ? `Last message ${formatRelative(chat.lastActivityAt)}`
                   : agent?.lastCheckIn ? `Last check-in ${formatRelative(agent.lastCheckIn)}`
                   : shared?.length ? shared.map((project) => project.name).join(' · ') : null}
-                actions={
+                // An agent's page is read in this workspace: only the agents
+                // this workspace lists have one here.
+                actions={agent ? (
                   <ButtonLink aria-label={`About ${person.displayName}`} size="sm" to={here(`/messages/agents/${encodeURIComponent(person.id)}`)} variant="ghost">
                     About
                   </ButtonLink>
-                }
+                ) : null}
                 aside={canMessage ? <Icon className="aw-row__chev" name="message" size={18} /> : null}
               />
             )

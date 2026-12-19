@@ -883,10 +883,13 @@ async fn wake(
 ) -> Result<(), AppError> {
     let Some((thread_id, message_id, generation, follows, required)) =
         sqlx::query_as::<_, (Option<Uuid>, Uuid, i32, Option<Uuid>, bool)>(
-            "SELECT thread_id, message_id, generation, follows_request_id, required \
-             FROM reply_requests WHERE id = $1",
+            "UPDATE reply_requests \
+             SET woken_at = CASE WHEN $2 THEN now() ELSE woken_at END \
+             WHERE id = $1 \
+             RETURNING thread_id, message_id, generation, follows_request_id, required",
         )
         .bind(request_id)
+        .bind(wakeup != Wakeup::Cancelled)
         .fetch_optional(&mut **transaction)
         .await?
     else {
@@ -917,9 +920,9 @@ async fn wake(
 }
 
 /// A request ended without an answer (passed, released): the agent's
-/// newest request still waiting in the same place was queued behind it
-/// without a wake of its own (`insert_requests`), so it is woken now, or
-/// nothing would tell the agent it is still asked.
+/// newest request still waiting in the same place that was queued behind
+/// it untold (`insert_requests`) is woken now, or nothing would tell the
+/// agent it is still asked. One told already isn't told twice.
 pub(crate) async fn wake_queued(
     transaction: &mut Transaction<'_, Postgres>,
     agent_actor_id: Uuid,
@@ -935,6 +938,8 @@ pub(crate) async fn wake_queued(
          AND waiting.thread_id IS NOT DISTINCT FROM ended.thread_id
         WHERE ended.id = $1 AND ended.agent_actor_id = $2
           AND waiting.id <> ended.id AND waiting.status = 'pending'
+          -- Only one held back untold: one woken already was told.
+          AND waiting.woken_at IS NULL
         ORDER BY waiting.required DESC, waiting.created_at DESC
         LIMIT 1
         "#,
@@ -1322,7 +1327,8 @@ pub(crate) async fn continue_conversation_in(
             note: false,
             fresh: true,
             within_limits: true,
-            author_answers: false,
+            // Who can ask is judged by who pressed Continue.
+            author_answers: author_answers(transaction, actor_id).await?,
             names_anyone: false,
         };
         decide_and_ask(transaction, &message, shape, 0).await?;

@@ -1964,6 +1964,21 @@ async fn start_or_record(
     match start_launch(state, caller, launch).await {
         Ok(run_id) => Ok(Some(run_id)),
         Err(error @ (AppError::Database(_) | AppError::Internal(_))) => Err(error),
+        // Another run took the thread between the check and the start (two
+        // agents tagged in one message share its thread): this one waits its
+        // turn in the queue instead of failing.
+        Err(AppError::Conflict("agent_run", reason))
+            if reason == crate::hosts::builtin::THREAD_BUSY =>
+        {
+            set_reason(
+                &state.pool,
+                launch,
+                "Waiting for the run already working in its thread.",
+            )
+            .await?;
+            kick(&state.pool).await?;
+            Ok(None)
+        }
         Err(error) => {
             finish_launch(
                 &state.pool,
