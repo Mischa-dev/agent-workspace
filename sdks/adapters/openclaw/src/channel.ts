@@ -22,10 +22,9 @@ export type ResolvedAccount = {
   mcpUrl: string
   token: string
   cursorFile: string | null
-  allowFrom: string[]
 }
 
-type Section = { enabled?: boolean; mcpUrl?: string; token?: string; cursorFile?: string; allowFrom?: string[] }
+type Section = { enabled?: boolean; mcpUrl?: string; token?: string; cursorFile?: string }
 
 function section(cfg: unknown): Section {
   return ((cfg as { channels?: Record<string, Section> })?.channels?.[CHANNEL] ?? {}) as Section
@@ -42,7 +41,6 @@ export function resolveAccount(cfg: unknown, accountId?: string | null): Resolve
     mcpUrl,
     token,
     cursorFile: found.cursorFile?.trim() || null,
-    allowFrom: found.allowFrom ?? [],
   }
 }
 
@@ -89,8 +87,8 @@ export function turnRunner(ctx: GatewayContext, runtime: ChannelRuntime) {
       peer,
       ...(turn.parentConversationId ? { parentPeer: { kind: turn.chatType, id: turn.parentConversationId } } : {}),
     })
-    const allowFrom = ctx.account.allowFrom
-    // Workspace already decided this person may reach the agent here.
+    // Workspace already decided this person may reach the agent here: its
+    // access and the agent's own "Who can ask" setting.
     const ingress = await runtime.inbound.ingress.resolveStable({
       channelId: CHANNEL,
       accountId: ctx.account.accountId,
@@ -104,9 +102,9 @@ export function turnRunner(ctx: GatewayContext, runtime: ChannelRuntime) {
         messageId: turn.messageId,
         inboundEventKind: 'user_request',
       },
-      dmPolicy: allowFrom.length ? 'allowlist' : 'open',
-      groupPolicy: allowFrom.length ? 'allowlist' : 'open',
-      allowFrom,
+      dmPolicy: 'open',
+      groupPolicy: 'open',
+      allowFrom: [],
     })
     if (ingress.ingress.admission !== 'dispatch') {
       await handle.finish('declined', 'This agent does not answer here.')
@@ -174,7 +172,6 @@ export async function startAccount(ctx: GatewayContext, make = connectionFor): P
   const bridge = new WorkspaceBridge({
     tools,
     runTurn: turnRunner(ctx, ctx.channelRuntime),
-    allowFrom: account.allowFrom,
     log: ctx.log,
   })
   channel.on('reply.*', (event) => bridge.hear(event))
@@ -229,7 +226,7 @@ export const agentWorkspaceChannelPlugin = createChatChannelPlugin<ResolvedAccou
       },
       isConfigured: (account: ResolvedAccount) => account.configured,
       isEnabled: (account: ResolvedAccount) => account.enabled,
-      resolveAllowFrom: ({ cfg }: { cfg: unknown }) => resolveAccount(cfg).allowFrom,
+      resolveAllowFrom: () => [],
     },
     messaging: {
       normalizeTarget,

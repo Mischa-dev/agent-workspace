@@ -707,7 +707,9 @@ async fn continue_follows_the_role_and_asks_each_agent_once() {
         .await
         .expect("Rook's requests")
     };
-    assert_eq!(open_for_rook().await, 1);
+    // Its ask about "Plan?" stays open beside this one: a newer message
+    // never cancels an older ask (AWD-338).
+    assert_eq!(open_for_rook().await, 2);
     let again = codex
         .call(
             &setup,
@@ -717,7 +719,7 @@ async fn continue_follows_the_role_and_asks_each_agent_once() {
         .await;
     assert_eq!(again["outcome"], "ok", "{again}");
     assert_eq!(handles(&again["value"]["asked"]), ["rook"]);
-    assert_eq!(open_for_rook().await, 1, "asked once, not superseded");
+    assert_eq!(open_for_rook().await, 2, "asked once about each message");
 
     // A replay doesn't grant another round.
     sqlx::query("UPDATE conversations SET agent_turns_remaining = 0 WHERE id = $1::uuid")

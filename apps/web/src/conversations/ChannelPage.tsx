@@ -516,6 +516,7 @@ export function ChannelPage() {
           conversationId={channelId}
           entries={entries}
           foldNotes={!page?.conversation.workingNotes}
+          foldWork={channelExperience.shows('talk.agent_work')}
           firstUnreadSequence={unread.firstUnreadSequence}
           renderExtras={(entry) => {
             const threads = entry.message ? (linkedThreadsByMessage.get(entry.message.id) ?? []) : []
@@ -523,6 +524,7 @@ export function ChannelPage() {
             return [
               requests.length ? (
                 <ReplyStatusList
+                  conversationId={channelId}
                   key="replies"
                   onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
                   onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}

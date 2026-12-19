@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ReplyStatusList } from './ReplyStatus'
 import type { ReplyRequest } from './types'
 
-const agent = { id: 'agent-1', kind: 'external_agent', displayName: 'Codex', handle: 'codex', avatarUrl: null }
+const agent = { id: 'agent-1', kind: 'external_agent' as const, displayName: 'Codex', handle: 'codex', avatarUrl: null }
 
 function request(overrides: Partial<ReplyRequest>): ReplyRequest {
   return {
@@ -56,5 +56,25 @@ describe('ReplyStatusList', () => {
     )
     expect(screen.getByText('Codex will pick this up after what it’s working on')).toBeVisible()
     expect(screen.queryByRole('button', { name: /Stop/ })).not.toBeInTheDocument()
+  })
+
+  it('keeps an optional pass quiet, and folds several agents into one line that opens', () => {
+    const mara = { ...agent, id: 'agent-2', displayName: 'Mara', handle: 'mara' }
+    const { rerender } = render(
+      <ReplyStatusList onRetry={vi.fn()} requests={[request({ status: 'passed', required: false, progress: null })]} />,
+    )
+    expect(screen.queryByRole('list', { name: 'Replies' })).not.toBeInTheDocument()
+
+    rerender(
+      <ReplyStatusList
+        onRetry={vi.fn()}
+        requests={[request({}), request({ id: 'request-2', agent: mara, status: 'pending', progress: null })]}
+      />,
+    )
+    const summary = screen.getByRole('button', { name: /Codex is working · 1 waiting/ })
+    expect(screen.queryByText(/Waiting for Mara/)).not.toBeInTheDocument()
+    fireEvent.click(summary)
+    expect(summary).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByText(/Waiting for Mara/)).toBeVisible()
   })
 })

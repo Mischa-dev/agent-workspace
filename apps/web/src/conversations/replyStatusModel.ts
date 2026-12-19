@@ -50,3 +50,27 @@ export function groupReplyRequests(requests: ReplyRequest[]) {
   }
   return byMessage
 }
+
+/**
+ * An ask that needs nobody's attention: an optional one the agent passed
+ * on or let lapse. These say nothing under a message.
+ */
+export function quietReplyRequest(request: ReplyRequest) {
+  return !request.required && (request.status === 'passed' || request.status === 'expired')
+}
+
+/** One line for several agents: who is working, then how many wait or stopped. */
+export function summarizeReplyRequests(requests: ReplyRequest[]) {
+  const names = (list: ReplyRequest[]) => {
+    const shown = list.map((request) => request.agent.displayName)
+    return shown.length <= 2 ? shown.join(' and ') : `${shown[0]}, ${shown[1]} and ${shown.length - 2} more`
+  }
+  const working = requests.filter((request) => request.status === 'claimed')
+  const waiting = requests.filter((request) => request.status === 'pending')
+  const stopped = requests.filter((request) => request.status !== 'claimed' && request.status !== 'pending')
+  const parts: string[] = []
+  if (working.length) parts.push(`${names(working)} ${working.length === 1 ? 'is' : 'are'} working`)
+  if (waiting.length) parts.push(working.length ? `${waiting.length} waiting` : `Waiting for ${names(waiting)}`)
+  if (stopped.length) parts.push(`${stopped.length} didn’t answer`)
+  return parts.join(' · ')
+}
