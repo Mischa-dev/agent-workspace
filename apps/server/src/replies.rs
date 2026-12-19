@@ -9,8 +9,8 @@
 //!   person's message asks every agent member for an optional one unless it
 //!   names some; an answerer's message asks only who it names.
 //! - A newer message never cancels an older request. Any post by the
-//!   account closes its open requests there; nobody picking one up lets it
-//!   lapse (a day for a required one, an hour for others).
+//!   account closes the requests there it hasn't picked up; nobody picking
+//!   one up lets it lapse (a day for a required one, an hour for others).
 //! - Claiming starts a lease. A lapsed lease becomes "expired" and waits for
 //!   a person to retry it, rather than being handed out again silently.
 
@@ -90,24 +90,28 @@ struct Limits {
     turn_allowance: i32,
 }
 
-async fn limits(connection: &mut PgConnection, project_id: Uuid) -> Result<Limits, AppError> {
+async fn limits(
+    connection: &mut PgConnection,
+    project_id: Uuid,
+    conversation_id: Uuid,
+) -> Result<Limits, AppError> {
+    // A DM or group is in no space: its workspace's settings apply.
+    let read = async |connection: &mut PgConnection, key: &str| {
+        if project_id == crate::spaces::DIRECT {
+            crate::settings::direct_integer(connection, conversation_id, key).await
+        } else {
+            crate::settings::space_integer(connection, project_id, key).await
+        }
+    };
     Ok(Limits {
-        max_chain_depth: crate::settings::space_integer(
-            &mut *connection,
-            project_id,
-            "replies.max_chain_depth",
-        )
-        .await?
-        .try_into()
-        .unwrap_or(i32::MAX),
-        turn_allowance: crate::settings::space_integer(
-            &mut *connection,
-            project_id,
-            "replies.turn_allowance",
-        )
-        .await?
-        .try_into()
-        .unwrap_or(TURN_ALLOWANCE),
+        max_chain_depth: read(&mut *connection, "replies.max_chain_depth")
+            .await?
+            .try_into()
+            .unwrap_or(i32::MAX),
+        turn_allowance: read(&mut *connection, "replies.turn_allowance")
+            .await?
+            .try_into()
+            .unwrap_or(TURN_ALLOWANCE),
     })
 }
 
@@ -190,7 +194,7 @@ async fn take_turn(
     transaction: &mut Transaction<'_, Postgres>,
     message: &NewMessage<'_>,
 ) -> Result<(i32, bool), AppError> {
-    let limits = limits(transaction, message.project_id).await?;
+    let limits = limits(transaction, message.project_id, message.conversation_id).await?;
     let depth = chain_depth(transaction, message).await?;
     if depth == 0 {
         sqlx::query("UPDATE conversations SET agent_turns_remaining = $2 WHERE id = $1")
@@ -390,7 +394,7 @@ pub(crate) async fn candidates(
                ) AS cooling_down,
                actor.speaks_up,
                actor.who_can_ask,
-               (actor.owner_account_id = $6 OR EXISTS (
+               (actor.owner_account_id IS NOT DISTINCT FROM $6 OR EXISTS (
                    SELECT 1 FROM account_managers manager
                    WHERE manager.account_id = actor.id AND manager.manager_account_id = $6
                )) AS sender_manages_it
@@ -474,7 +478,12 @@ pub(crate) async fn explain(
     let (fresh, within_limits) = if message.note {
         (true, true)
     } else {
-        let limits = limits(&mut *connection, message.project_id).await?;
+        let limits = limits(
+            &mut *connection,
+            message.project_id,
+            message.conversation_id,
+        )
+        .await?;
         let depth = chain_depth(&mut *connection, message).await?;
         (depth == 0, depth < limits.max_chain_depth)
     };
@@ -554,7 +563,7 @@ pub(crate) async fn ask_after_edit(
     let (depth, within_limits) = if message.note {
         (0, true)
     } else {
-        let limits = limits(transaction, message.project_id).await?;
+        let limits = limits(transaction, message.project_id, message.conversation_id).await?;
         let depth = chain_depth(transaction, &message).await?;
         (depth, depth < limits.max_chain_depth)
     };
@@ -588,10 +597,11 @@ const FOLLOW_UP_WINDOW: i64 = 20;
 ///
 /// A newer message never cancels an older request: each stays open until
 /// the account answers, passes or posts here (any post closes its
-/// requests, `close_answered`), or it lapses. When the account already has
-/// a request open here, the new one says which it follows, and it is woken
-/// again only when it is working on that one or this one asks more of it,
-/// so a busy group doesn't start it once per message.
+/// requests, `close_answered`), or it lapses. Outside a channel's own
+/// timeline (where each tag gets its own thread), when the account already
+/// has a request open here, the new one says which it follows, and it is
+/// woken again only when it is working on that one or this one asks more of
+/// it, so a busy group doesn't start it once per message.
 async fn insert_requests(
     transaction: &mut Transaction<'_, Postgres>,
     message: &NewMessage<'_>,
@@ -622,7 +632,7 @@ async fn insert_requests(
             r#"
             WITH open AS (
                 SELECT open.id, open.status, open.required FROM reply_requests open
-                WHERE open.agent_actor_id = $5
+                WHERE $11 AND open.agent_actor_id = $5
                   AND (open.conversation_id = $3 OR open.thread_id = $3)
                   AND open.status IN ('pending', 'claimed')
                   AND open.message_id <> $4
@@ -654,6 +664,9 @@ async fn insert_requests(
         .bind(i16::try_from(depth).unwrap_or(i16::MAX))
         .bind(claim_window as f64)
         .bind(because.key())
+        // A tag in a channel is answered in a thread of its own, so it
+        // queues behind nothing; elsewhere answers land in one place.
+        .bind(message.conversation_kind != "channel")
         .fetch_optional(&mut **transaction)
         .await?;
         let Some((request_id, follows, open_status, open_required)) = inserted else {
@@ -684,12 +697,13 @@ async fn insert_requests(
     Ok(made)
 }
 
-/// Any post closes the author's own open requests in the conversation,
-/// claimed or not: it answered here, so nothing waits on it any more. The
-/// caller leaves out working notes and interim messages on a claim. Runs in
-/// the message's transaction, before the message asks anyone, so its depth
-/// still counts the asks it answered (`chain_depth` reads
-/// `reply_message_id`).
+/// Any post closes the author's own requests here that it hasn't picked
+/// up: it spoke here, so nothing waits on it any more. A claimed request is
+/// left to its claim: the work goes on until `reply_send` says it is done
+/// (status messages in between must not end it). The caller leaves out
+/// working notes and interim messages. Runs in the message's transaction,
+/// before the message asks anyone, so its depth still counts the asks it
+/// answered (`chain_depth` reads `reply_message_id`).
 pub(crate) async fn close_answered(
     transaction: &mut Transaction<'_, Postgres>,
     author: Uuid,
@@ -703,7 +717,7 @@ pub(crate) async fn close_answered(
             updated_at = now()
         WHERE agent_actor_id = $1
           AND (conversation_id = $2 OR thread_id = $2)
-          AND status IN ('pending', 'claimed')
+          AND status = 'pending'
           AND message_id <> $3
         RETURNING COALESCE(project_id, direct_scope_id()), conversation_id, thread_id
         "#,
@@ -948,41 +962,12 @@ pub(crate) async fn complete_with_reply(
     .await?;
     if let Some((project_id, request_conversation_id, thread_id)) = updated {
         notify_request(transaction, project_id, request_conversation_id, thread_id).await
-    } else if already_answered(transaction, request_id, generation, agent_actor_id).await? {
-        // An earlier post of its own here answered it already.
-        Ok(())
     } else {
         Err(AppError::Conflict(
             "reply request",
             "not claimed by this agent any more",
         ))
     }
-}
-
-/// Whether the agent's own claim was closed by another post of its own in
-/// the conversation (`close_answered`), so a reply on it still posts.
-async fn already_answered(
-    transaction: &mut Transaction<'_, Postgres>,
-    request_id: Uuid,
-    generation: i32,
-    agent_actor_id: Uuid,
-) -> Result<bool, AppError> {
-    Ok(sqlx::query_scalar::<_, bool>(
-        r#"
-        SELECT EXISTS (
-            SELECT 1 FROM reply_requests request
-            JOIN messages answer ON answer.id = request.reply_message_id
-            WHERE request.id = $1 AND request.generation = $2
-              AND request.agent_actor_id = $3 AND request.status = 'replied'
-              AND answer.author_actor_id = $3
-        )
-        "#,
-    )
-    .bind(request_id)
-    .bind(generation)
-    .bind(agent_actor_id)
-    .fetch_one(&mut **transaction)
-    .await?)
 }
 
 /// Close more of the agent's requests in a conversation with a reply it
@@ -1008,7 +993,9 @@ pub(crate) async fn complete_also_answered(
         WHERE id = ANY($1) AND agent_actor_id = $2
           AND COALESCE(thread_id, conversation_id) = $3
           AND (status = 'pending'
-               OR (status = 'claimed' AND lease_expires_at > clock_timestamp()))
+               OR (status = 'claimed' AND lease_expires_at > clock_timestamp())
+               -- Closed a moment ago by this same reply (`close_answered`).
+               OR (status = 'replied' AND reply_message_id = $4))
         RETURNING id, generation, COALESCE(project_id, direct_scope_id()), conversation_id,
                   thread_id
         "#,
@@ -1054,9 +1041,7 @@ pub(crate) async fn renew_claim(
     .bind(LEASE_MINUTES)
     .execute(&mut **transaction)
     .await?;
-    if updated.rows_affected() == 1
-        || already_answered(transaction, request_id, generation, agent_actor_id).await?
-    {
+    if updated.rows_affected() == 1 {
         Ok(())
     } else {
         Err(AppError::Conflict(
@@ -1222,7 +1207,7 @@ pub(crate) async fn continue_conversation_in(
     let conversation =
         lock_seen_conversation_for(transaction, actor_id, conversation_id, Action::ReplySteer)
             .await?;
-    let allowance = limits(transaction, conversation.place())
+    let allowance = limits(transaction, conversation.place(), conversation_id)
         .await?
         .turn_allowance;
     sqlx::query("UPDATE conversations SET agent_turns_remaining = $2 WHERE id = $1")

@@ -139,9 +139,21 @@ async fn agents_are_asked_claim_and_answer_exactly_once() {
         .await;
     let inbox = mara_mcp.tool(&app, "inbox_list", json!({})).await;
     let requests = inbox["value"]["requests"].as_array().expect("requests");
-    assert_eq!(requests.len(), 1, "the second message supersedes the first");
-    assert_eq!(requests[0]["required"], true);
-    let request_id = requests[0]["requestId"].as_str().expect("id").to_owned();
+    // AWD-338: a newer message never cancels the first; it follows it, and
+    // one answer closes both.
+    assert_eq!(requests.len(), 2, "{inbox}");
+    let first_asked = requests
+        .iter()
+        .find(|request| request["followsRequestId"].is_null())
+        .expect("the first request");
+    let follow_up = requests
+        .iter()
+        .find(|request| !request["followsRequestId"].is_null())
+        .expect("the follow-up");
+    assert_eq!(follow_up["followsRequestId"], first_asked["requestId"]);
+    assert_eq!(first_asked["required"], true);
+    let request_id = first_asked["requestId"].as_str().expect("id").to_owned();
+    let follow_up_id = follow_up["requestId"].as_str().expect("id").to_owned();
 
     let passed = mara_mcp
         .tool(&app, "reply_pass", json!({ "requestId": request_id }))
@@ -187,8 +199,14 @@ async fn agents_are_asked_claim_and_answer_exactly_once() {
         .await;
     assert_eq!(second["outcome"], "conflict", "only one reply per request");
     assert_eq!(agent_messages(&pool, &dm_id).await, 1);
+    assert_eq!(
+        request_status(&pool, &follow_up_id).await,
+        "replied",
+        "her answer closed the follow-up too"
+    );
 
-    // Group: everyone is asked; passes post nothing; replies ask the others.
+    // Group: a person's message asks everyone; passes post nothing; an
+    // agent's reply asks only who it names.
     let (_, group) = owner
         .call(
             &app,
@@ -215,11 +233,16 @@ async fn agents_are_asked_claim_and_answer_exactly_once() {
         )
         .await;
     assert_eq!(passed["outcome"], "ok");
-    answer(&mara_mcp, &app, "I think we should start with the inbox.").await;
+    answer(
+        &mara_mcp,
+        &app,
+        "@rook I think we should start with the inbox.",
+    )
+    .await;
     let rook_request = only_request(&rook_mcp, &app).await;
     assert_eq!(
         rook_request["messageAuthor"], "Mara",
-        "Mara's reply asks Rook"
+        "Mara's reply asks Rook, whom it names"
     );
 
     // With one turn left, Rook's reply uses it up and Mara is not asked.
@@ -228,7 +251,7 @@ async fn agents_are_asked_claim_and_answer_exactly_once() {
         .execute(&pool)
         .await
         .expect("shrink allowance");
-    answer(&rook_mcp, &app, "Agreed, inbox first.").await;
+    answer(&rook_mcp, &app, "@mara Agreed, inbox first.").await;
     assert_eq!(inbox_len(&mara_mcp, &app).await, 0, "allowance used up");
     let (status, timeline) = owner
         .call(
@@ -1143,7 +1166,8 @@ async fn channel_tags_open_a_thread_and_follow_ups_stick_to_it() {
     .expect("events");
     assert_eq!(kinds, ["reply.followup"]);
 
-    // Codex finishes the first request, then picks up the follow-up there.
+    // Codex finishes the first request; its answer there covers the
+    // follow-up it hadn't picked up (AWD-338: any post closes them).
     let done = codex_mcp
         .tool(
             &app,
@@ -1152,19 +1176,11 @@ async fn channel_tags_open_a_thread_and_follow_ups_stick_to_it() {
         )
         .await;
     assert_eq!(done["value"]["status"], "replied", "{done}");
+    assert_eq!(statuses(&pool, &[&follow_up]).await, ["replied"]);
     let claim = codex_mcp
         .tool(&app, "reply_claim", json!({ "requestId": follow_up }))
         .await;
-    assert!(
-        claim["value"]["instructions"]
-            .as_str()
-            .is_some_and(|text| text.contains("follow-up")),
-        "{claim}"
-    );
-    let passed = codex_mcp
-        .tool(&app, "reply_pass", json!({ "requestId": follow_up }))
-        .await;
-    assert_eq!(passed["outcome"], "ok", "{passed}");
+    assert_eq!(claim["outcome"], "conflict", "{claim}");
     // Codex's interim and final replies, and Rook's note.
     assert_eq!(agent_messages(&pool, &thread_id).await, 3);
     assert_eq!(agent_messages(&pool, &channel_id).await, 0);
@@ -1653,11 +1669,22 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
         .await
         .expect("depths")
     };
-    answer(&mara_mcp, &app, "One.").await;
-    answer(&rook_mcp, &app, "Two.").await;
-    answer(&mara_mcp, &app, "Three.").await;
-    answer(&rook_mcp, &app, "Four.").await;
-    answer(&mara_mcp, &app, "Five.").await;
+    // Rook leaves the person's ask to Mara. In a group an agent's answer
+    // asks only who it names (AWD-338), so the two keep naming each other.
+    let first = only_request(&rook_mcp, &app).await;
+    let passed = rook_mcp
+        .tool(
+            &app,
+            "reply_pass",
+            json!({ "requestId": first["requestId"] }),
+        )
+        .await;
+    assert_eq!(passed["outcome"], "ok", "{passed}");
+    answer(&mara_mcp, &app, "@rook One.").await;
+    answer(&rook_mcp, &app, "@mara Two.").await;
+    answer(&mara_mcp, &app, "@rook Three.").await;
+    answer(&rook_mcp, &app, "@mara Four.").await;
+    answer(&mara_mcp, &app, "@rook Five.").await;
     assert_eq!(
         inbox_len(&rook_mcp, &app).await,
         0,
@@ -1666,8 +1693,8 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
     assert_eq!(inbox_len(&mara_mcp, &app).await, 0);
     assert_eq!(
         depths().await,
-        [0, 1, 2, 3, 4],
-        "Rook's first ask was superseded"
+        [0, 0, 1, 2, 3, 4],
+        "the person asked both; then one ask for each answer in the chain"
     );
 
     // A fresh message starts again from depth 0 with the turns back.
@@ -1685,7 +1712,21 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
     .expect("turns");
     assert_eq!(remaining, 6);
 
-    // A space can allow less: at depth 1 an answer asks nobody.
+    // Both settle the fresh ask: an answer that names nobody asks nobody.
+    answer(&mara_mcp, &app, "Done.").await;
+    assert_eq!(inbox_len(&rook_mcp, &app).await, 1);
+    let left = only_request(&rook_mcp, &app).await;
+    let passed = rook_mcp
+        .tool(
+            &app,
+            "reply_pass",
+            json!({ "requestId": left["requestId"] }),
+        )
+        .await;
+    assert_eq!(passed["outcome"], "ok", "{passed}");
+
+    // A space can allow less: at depth 1 an answer asks nobody. (A DM or
+    // group that no workspace keeps follows the defaults.)
     let workspace =
         sqlx::query_scalar::<_, Uuid>("SELECT organization_id FROM projects WHERE id = $1::uuid")
             .bind(&project)
@@ -1701,11 +1742,19 @@ async fn loops_end_by_chain_depth_not_by_who_wrote() {
     .execute(&pool)
     .await
     .expect("a shallower limit");
-    answer(&mara_mcp, &app, "Once more.").await;
+    let asked = mara_mcp
+        .tool(
+            &app,
+            "message_send",
+            json!({ "conversationId": channel_id, "text": "@rook once more?" }),
+        )
+        .await;
+    assert_eq!(asked["outcome"], "ok", "{asked}");
+    answer(&rook_mcp, &app, "@mara Once more.").await;
     assert_eq!(
-        inbox_len(&rook_mcp, &app).await,
-        1,
-        "only the ask from the fresh message"
+        inbox_len(&mara_mcp, &app).await,
+        0,
+        "past the space's depth an answer asks nobody"
     );
 
     agent_workspace_server::test_support::drop_schema(&admin, &schema)
@@ -2530,4 +2579,12 @@ async fn schema_pool(database_url: &str, schema: &str) -> PgPool {
         .connect(database_url)
         .await
         .expect("connect schema pool")
+}
+
+async fn request_status(pool: &sqlx::PgPool, request_id: &str) -> String {
+    sqlx::query_scalar::<_, String>("SELECT status FROM reply_requests WHERE id = $1::uuid")
+        .bind(request_id)
+        .fetch_one(pool)
+        .await
+        .expect("request status")
 }
