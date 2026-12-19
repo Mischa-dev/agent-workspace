@@ -104,11 +104,28 @@ describe('working notes in a timeline', () => {
   })
 })
 
+/** The same entry written a few minutes ago, or `minutes` ago. */
+function recent(item: ConversationTimelineEntry, minutes = 3 - item.sequence * 0.5): ConversationTimelineEntry {
+  const at = new Date(Date.now() - minutes * 60_000).toISOString()
+  return { ...item, createdAt: at, message: item.message ? { ...item.message, createdAt: at } : null }
+}
+
+function step(sequence: number, agentRunId: string, kind: string): ConversationTimelineEntry {
+  return {
+    id: `e-${sequence}`,
+    sequence,
+    kind: 'worker_event',
+    createdAt: new Date(Date.now() - (10 - sequence) * 1000).toISOString(),
+    message: null,
+    workerEvent: { id: `w-${sequence}`, agentRunId, kind, summary: `${kind} ${sequence}`, createdAt: new Date().toISOString() },
+  }
+}
+
 describe('an agent’s work in a timeline', () => {
   const working = [
-    entry(1, dana, 'Can you fix the build?'),
-    entry(2, rook, 'Reading the failing job.', { interim: true }),
-    entry(3, rook, 'Running the tests.', { interim: true }),
+    recent(entry(1, dana, 'Can you fix the build?')),
+    recent(entry(2, rook, 'Reading the failing job.', { interim: true })),
+    recent(entry(3, rook, 'Running the tests.', { interim: true })),
   ]
 
   it('keeps its steps open in one box while it works, and closes it once the answer follows', () => {
@@ -128,5 +145,26 @@ describe('an agent’s work in a timeline', () => {
     expect(screen.getByText('Fixed: a missing import.')).toBeTruthy()
     fireEvent.click(done)
     expect(screen.getByText('Reading the failing job.')).toBeTruthy()
+  })
+
+  it('stops showing an agent as working once its last message is long past', () => {
+    view([entry(1, dana, 'Can you fix the build?'), recent(entry(2, rook, 'Reading the failing job.', { interim: true }), 30), recent(entry(3, rook, 'Running the tests.', { interim: true }), 20)])
+    expect(screen.getByRole('button', { name: /Rook worked.*2 steps/ })).toBeTruthy()
+  })
+
+  it('shows a run’s steps as work going on only while that run is active', () => {
+    const steps = [step(1, 'run-1', 'tool_call'), step(2, 'run-1', 'run_failed')]
+    const { rerender } = render(
+      <MemoryRouter>
+        <TimelineEntries activeRunId="run-1" agentName={() => 'Rook'} entries={steps} viewerId={dana.id} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('button', { name: /Rook is working/ })).toBeTruthy()
+    rerender(
+      <MemoryRouter>
+        <TimelineEntries activeRunId={null} agentName={() => 'Rook'} entries={steps} viewerId={dana.id} />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('button', { name: /Rook worked/ })).toBeTruthy()
   })
 })

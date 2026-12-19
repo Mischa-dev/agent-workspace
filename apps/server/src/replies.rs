@@ -510,13 +510,19 @@ pub(crate) async fn explain(
         .await?;
         let depth = chain_depth(&mut *connection, message).await?;
         // The turn allowance as it stands: a chain that used it up waits for
-        // a new message or Continue (`take_turn`).
+        // a new message or Continue (`take_turn`). It is this message's
+        // only while nothing was said after it; a later reply has moved
+        // the counter, so an older message isn't judged by it.
         let turns_left = depth == 0
             || sqlx::query_scalar::<_, i32>(
-                "SELECT agent_turns_remaining FROM conversations WHERE id = $1 \
+                "SELECT conversation.agent_turns_remaining FROM conversations conversation \
+                 WHERE conversation.id = $1 AND NOT EXISTS ( \
+                   SELECT 1 FROM messages later JOIN messages this ON this.id = $2 \
+                   WHERE later.conversation_id = $1 AND later.created_at > this.created_at) \
                  -- visibility: the conversation whose message the caller can see\n",
             )
             .bind(message.conversation_id)
+            .bind(message.message_id)
             .fetch_optional(&mut *connection)
             .await?
             .is_none_or(|remaining| remaining > 0);

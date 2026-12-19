@@ -264,6 +264,27 @@ async fn agents_are_asked_claim_and_answer_exactly_once() {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(timeline["agentTurnsRemaining"], 0);
+    // Why Mara wasn't asked about Rook's reply: the allowance, read while
+    // that reply is still the newest thing said.
+    let rook_reply = timeline["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .rev()
+        .find_map(|entry| entry["message"]["id"].as_str())
+        .expect("rook's reply")
+        .to_owned();
+    let (status, why) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v2/ops/reply_reason_get",
+            None,
+            json!({"agent": mara.actor_id, "conversationId": group_id, "messageId": rook_reply}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{why}");
+    assert_eq!(why["value"]["skipped"], "chain_limit", "{why}");
 
     let (status, _) = owner
         .call(

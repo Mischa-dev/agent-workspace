@@ -274,6 +274,7 @@ export function ThreadPanel({
         ) : null}
         <RevealInThread.Provider value={revealInThread}>
           <TimelineEntries
+            activeRunId={activeRun?.id ?? null}
             agentName={(runId) => runAgent([activeRun, latestTerminalRun].find((run) => run?.id === runId)).name}
             conversationId={threadId}
             entries={entries}

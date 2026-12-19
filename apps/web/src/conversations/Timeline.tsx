@@ -790,8 +790,24 @@ function workOwner(entry: ConversationTimelineEntry): string | null {
   return null
 }
 
+/** How long after its last interim message an agent still reads as working. */
+const INTERIM_LIVE_MS = 10 * 60 * 1000
+
+/**
+ * Whether the newest work fold is work going on: a run's steps while that
+ * run is the active one, an agent's interim messages while the last is
+ * recent (its answer ends the fold).
+ */
+function stillWorking(run: { entries: ConversationTimelineEntry[]; work: string | null } | null, activeRunId: string | null): boolean {
+  if (!run?.work) return false
+  if (run.work.startsWith('run:')) return activeRunId !== null && run.work === `run:${activeRunId}`
+  const last = run.entries[run.entries.length - 1]
+  return Date.now() - new Date(last.createdAt).getTime() < INTERIM_LIVE_MS
+}
+
 /** Day dividers, the New line and Slack-style grouping for a run of timeline entries. */
 export function TimelineEntries({
+  activeRunId = null,
   agentName,
   conversationId,
   entries,
@@ -805,6 +821,8 @@ export function TimelineEntries({
   renderToolbar,
   viewerId,
 }: {
+  /** The run still working here, if any: only its steps show as work going on. */
+  activeRunId?: string | null
   /** The name of the agent behind a run's events, by run id. */
   agentName?: (agentRunId: string) => string
   /** Where the entries are, for actions on a message such as hiding a link preview. */
@@ -933,7 +951,7 @@ export function TimelineEntries({
     )
   }
   // Work still going on is the newest thing here: it stays open to watch.
-  closeRun(true)
+  closeRun(stillWorking(run, activeRunId))
   return <>{rows}</>
 }
 

@@ -465,6 +465,7 @@ export function ThreadPage() {
           )
         ) : null}
         <TimelineEntries
+          activeRunId={activeRun?.id ?? null}
           conversationId={threadId}
           foldNotes={!verifiedTimeline?.conversation.workingNotes}
           foldWork={workFolded}
