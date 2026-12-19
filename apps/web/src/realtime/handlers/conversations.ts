@@ -6,6 +6,7 @@ import {
   conversationThing,
   direct,
   inbox,
+  opAnswers,
   payloadId,
   rail,
   references,
@@ -81,6 +82,8 @@ const replyRequests: Handler = (event) => {
   if (!id) return []
   return [
     conversation(event.projectId, id),
+    // An agent's page lists what it was asked lately.
+    opAnswers('agent_settings_get'),
     // An open "Why?" for a message here says what became of its request.
     {
       id: `op:reply_reason_get:${id}`,

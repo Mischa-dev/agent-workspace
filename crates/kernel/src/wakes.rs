@@ -99,6 +99,9 @@ pub struct Message {
     pub within_limits: bool,
     /// Its author takes reply requests: an answerer, not a person.
     pub author_answers: bool,
+    /// Whoever asks takes reply requests: the author, or the account that
+    /// pressed Continue. Who can ask is judged by them.
+    pub asker_answers: bool,
     /// It names (mentions) at least one account.
     pub names_anyone: bool,
 }
@@ -227,7 +230,7 @@ impl Outcome {
 pub const fn sender_allowed(candidate: &Candidate, message: &Message) -> bool {
     may_ask(
         candidate.who_can_ask,
-        message.author_answers,
+        message.asker_answers,
         candidate.sender_manages_it,
     )
 }
@@ -359,6 +362,7 @@ mod tests {
             fresh: true,
             within_limits: true,
             author_answers: false,
+            asker_answers: false,
             names_anyone: false,
         }
     }
@@ -427,6 +431,7 @@ mod tests {
     fn an_agent_in_a_group_asks_only_who_it_names() {
         let from_agent = Message {
             author_answers: true,
+            asker_answers: true,
             ..message(Place::Group)
         };
         assert_eq!(
@@ -462,6 +467,7 @@ mod tests {
         };
         let from_agent = Message {
             author_answers: true,
+            asker_answers: true,
             ..message(Place::Channel)
         };
         assert_eq!(

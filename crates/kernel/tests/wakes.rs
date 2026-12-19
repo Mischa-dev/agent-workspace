@@ -22,6 +22,7 @@ fn message() -> impl Strategy<Value = Message> {
         fresh: b[1],
         within_limits: b[2],
         author_answers: b[3],
+        asker_answers: b[3],
         names_anyone: b[4],
     })
 }

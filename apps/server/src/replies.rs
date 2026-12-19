@@ -166,12 +166,14 @@ pub(crate) async fn ask_for_replies(
     } else {
         take_turn(transaction, &message).await?
     };
+    let answers = author_answers(transaction, message.author_actor_id).await?;
     let shape = wakes::Message {
         place,
         note: message.note,
         fresh: depth == 0,
         within_limits,
-        author_answers: author_answers(transaction, message.author_actor_id).await?,
+        author_answers: answers,
+        asker_answers: answers,
         names_anyone: !message.mentioned_actor_ids.is_empty(),
     };
     let asked = decide_and_ask(transaction, &message, shape, depth).await?;
@@ -507,14 +509,27 @@ pub(crate) async fn explain(
         )
         .await?;
         let depth = chain_depth(&mut *connection, message).await?;
-        (depth == 0, depth < limits.max_chain_depth)
+        // The turn allowance as it stands: a chain that used it up waits for
+        // a new message or Continue (`take_turn`).
+        let turns_left = depth == 0
+            || sqlx::query_scalar::<_, i32>(
+                "SELECT agent_turns_remaining FROM conversations WHERE id = $1 \
+                 -- visibility: the conversation whose message the caller can see\n",
+            )
+            .bind(message.conversation_id)
+            .fetch_optional(&mut *connection)
+            .await?
+            .is_none_or(|remaining| remaining > 0);
+        (depth == 0, turns_left && depth < limits.max_chain_depth)
     };
+    let answers = author_answers(&mut *connection, message.author_actor_id).await?;
     let shape = wakes::Message {
         place,
         note: message.note,
         fresh,
         within_limits,
-        author_answers: author_answers(&mut *connection, message.author_actor_id).await?,
+        author_answers: answers,
+        asker_answers: answers,
         names_anyone: !message.mentioned_actor_ids.is_empty(),
     };
     Ok(candidates(connection, message, place, &[account])
@@ -589,12 +604,14 @@ pub(crate) async fn ask_after_edit(
         let depth = chain_depth(transaction, &message).await?;
         (depth, depth < limits.max_chain_depth)
     };
+    let answers = author_answers(transaction, message.author_actor_id).await?;
     let shape = wakes::Message {
         place,
         note: message.note,
         fresh: depth == 0,
         within_limits,
-        author_answers: author_answers(transaction, message.author_actor_id).await?,
+        author_answers: answers,
+        asker_answers: answers,
         names_anyone: true,
     };
     let considered = candidates(transaction, &message, place, message.mentioned_actor_ids)
@@ -1327,8 +1344,10 @@ pub(crate) async fn continue_conversation_in(
             note: false,
             fresh: true,
             within_limits: true,
-            // Who can ask is judged by who pressed Continue.
-            author_answers: author_answers(transaction, actor_id).await?,
+            // Continue asks the room to go on, as a person's message nobody
+            // prompted would; Who can ask is judged by who pressed it.
+            author_answers: false,
+            asker_answers: author_answers(transaction, actor_id).await?,
             names_anyone: false,
         };
         decide_and_ask(transaction, &message, shape, 0).await?;
