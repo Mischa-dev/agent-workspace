@@ -613,6 +613,18 @@
   },
   {
     "kind": "change",
+    "module": "agents",
+    "name": "machine_delete",
+    "title": "Forget a machine"
+  },
+  {
+    "kind": "create",
+    "module": "agents",
+    "name": "machine_report",
+    "title": "Report the machine you run on"
+  },
+  {
+    "kind": "change",
     "module": "pages",
     "name": "memory_page_set",
     "title": "Write memory"

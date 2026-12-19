@@ -3390,6 +3390,52 @@
     "title": "Set layout"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "machine.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "machine_delete",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Forget a machine"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "agents",
+    "name": "machine_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "An agent's machines"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "machine.changed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "agents",
+    "name": "machine_report",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Report the machine you run on"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],

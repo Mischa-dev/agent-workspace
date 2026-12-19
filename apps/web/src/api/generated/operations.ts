@@ -430,6 +430,8 @@ export type ListedConversation = { aboutId?: string | null; aboutKind?: string |
 
 export type ListedMessage = { at: string; author: string; authorId?: string | null; conversationId: string; edited?: boolean; id: string; note?: boolean; replyToMessageId?: string | null; text: string }
 
+export type MachineView = { accountId: string; id: string; name: string; report: unknown; reportedAt: string }
+
 export type MadeTask = { elementId: string; id: string; key: string; title: string }
 
 export type ManifestSummary = { accountName: string; description: string; digest: string; events: string[]; fileSource?: boolean; frameOrigins: string[]; key: string; kinds: string[]; name: string; operations: OperationSummary[]; panels: PanelSummary[]; publisher?: string | null; scopes: ScopeView[]; version: string }
@@ -1880,6 +1882,18 @@ export type LayoutUpdateInput = { expectedVersion?: number | null; preset?: stri
 
 export type LayoutUpdateOutput = { layout?: LayoutLine | null; projectId: string; rules?: number | null; version: number }
 
+export type MachineDeleteInput = { account?: string | null; machine: string }
+
+export type MachineDeleteOutput = { forgotten: boolean }
+
+export type MachineListInput = { account?: string | null }
+
+export type MachineListOutput = { machines: MachineView[] }
+
+export type MachineReportInput = { machine: string; report: unknown }
+
+export type MachineReportOutput = { accountId: string; id: string; name: string; report: unknown; reportedAt: string }
+
 export type MemoryPageGetInput = { conversation?: string | null; space?: string | null }
 
 export type MemoryPageGetOutput = { page?: MemoryPageView | null }
@@ -3223,6 +3237,9 @@ export type Operations = {
   layout_preset_create: { input: LayoutPresetCreateInput; output: LayoutPresetCreateOutput }
   layout_preset_update: { input: LayoutPresetUpdateInput; output: LayoutPresetUpdateOutput }
   layout_update: { input: LayoutUpdateInput; output: LayoutUpdateOutput }
+  machine_delete: { input: MachineDeleteInput; output: MachineDeleteOutput }
+  machine_list: { input: MachineListInput; output: MachineListOutput }
+  machine_report: { input: MachineReportInput; output: MachineReportOutput }
   memory_page_get: { input: MemoryPageGetInput; output: MemoryPageGetOutput }
   memory_page_set: { input: MemoryPageSetInput; output: MemoryPageSetOutput }
   message_delete: { input: MessageDeleteInput; output: MessageDeleteOutput }
