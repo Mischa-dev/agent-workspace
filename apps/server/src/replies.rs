@@ -829,7 +829,7 @@ pub(crate) async fn withdraw_requests(
             conversation_id,
             message_id,
         } => {
-            sqlx::query_as::<_, (Uuid, Uuid)>(
+            sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
                 r#"
                 UPDATE reply_requests
                 SET status = 'superseded', lease_expires_at = NULL, reason = $3,
@@ -837,7 +837,8 @@ pub(crate) async fn withdraw_requests(
                 WHERE conversation_id = $1
                   AND message_id = $2
                   AND status IN ('pending', 'claimed', 'expired', 'released')
-                RETURNING COALESCE(project_id, direct_scope_id()), conversation_id
+                RETURNING COALESCE(project_id, direct_scope_id()), conversation_id,
+                          id, agent_actor_id
                 "#,
             )
             .bind(conversation_id)
@@ -851,7 +852,7 @@ pub(crate) async fn withdraw_requests(
             agent_actor_ids,
             editor_actor_id,
         } => {
-            sqlx::query_as::<_, (Uuid, Uuid)>(
+            sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
                 r#"
                 UPDATE reply_requests request
                 SET status = 'superseded', lease_expires_at = NULL, reason = $4,
@@ -863,7 +864,8 @@ pub(crate) async fn withdraw_requests(
                   AND conversation_visible_to(conversation.id, $3)
                   AND request.agent_actor_id = ANY($2)
                   AND request.status IN ('pending', 'claimed', 'expired', 'released')
-                RETURNING COALESCE(request.project_id, direct_scope_id()), request.conversation_id
+                RETURNING COALESCE(request.project_id, direct_scope_id()), request.conversation_id,
+                          request.id, request.agent_actor_id
                 "#,
             )
             .bind(group_id)
@@ -875,7 +877,13 @@ pub(crate) async fn withdraw_requests(
         }
     };
     let count = i64::try_from(withdrawn.len()).unwrap_or(i64::MAX);
-    let conversations = withdrawn.into_iter().collect::<BTreeSet<_>>();
+    let mut conversations = BTreeSet::new();
+    for (project_id, conversation_id, request_id, agent) in withdrawn {
+        // An ask held back behind a withdrawn one is told now. (An agent
+        // taken out of a group has nothing left here to be told.)
+        wake_queued(transaction, agent, request_id).await?;
+        conversations.insert((project_id, conversation_id));
+    }
     for (project_id, conversation_id) in conversations {
         notify(transaction, project_id, conversation_id).await?;
     }
@@ -973,6 +981,16 @@ pub(crate) async fn wake_queued(
           AND waiting.id <> ended.id AND waiting.status = 'pending'
           -- Only one held back untold: one woken already was told.
           AND waiting.woken_at IS NULL
+          -- And only once nothing it was told of is still open here: an
+          -- ask held back behind another live one stays behind it.
+          AND NOT EXISTS (
+              SELECT 1 FROM reply_requests live
+              WHERE live.agent_actor_id = ended.agent_actor_id
+                AND live.conversation_id = ended.conversation_id
+                AND live.thread_id IS NOT DISTINCT FROM ended.thread_id
+                AND live.id <> ended.id AND live.id <> waiting.id
+                AND (live.status = 'claimed'
+                     OR (live.status = 'pending' AND live.woken_at IS NOT NULL)))
         ORDER BY waiting.required DESC, waiting.created_at DESC
         LIMIT 1
         "#,

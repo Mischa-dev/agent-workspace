@@ -976,6 +976,106 @@ async fn a_queued_ask_is_woken_when_the_one_before_lapses() {
     assert_eq!(status, "expired");
     assert_eq!(woken, 1, "the ask held back is told");
 
+    // A lapse elsewhere in the queue doesn't tell an ask still held back
+    // behind a live one: an optional ask, then a tag (told, it is
+    // stronger), then a second tag (held behind the first).
+    let mention = |key: &'static str| {
+        let group_id = group_id.clone();
+        let rook_id = rook.actor_id.clone();
+        let (app, owner) = (&app, &owner);
+        async move {
+            owner
+                .post(
+                    app,
+                    &format!("/api/v1/conversations/{group_id}/messages"),
+                    key,
+                    json!([
+                        { "type": "mention", "actorId": rook_id },
+                        { "type": "text", "text": " can you look?" }
+                    ]),
+                )
+                .await;
+        }
+    };
+    let wakes_of = async |message_text: &str| {
+        agent_workspace_server::events::catch_up(&pool)
+            .await
+            .expect("sequence events");
+        sqlx::query_as::<_, (String, i64)>(
+            "SELECT request.id::text, (SELECT count(*) FROM events \
+               WHERE type = 'reply.requested' AND thing_id = request.id) \
+             FROM reply_requests request JOIN messages message ON message.id = request.message_id \
+             WHERE request.agent_actor_id = $1::uuid AND message.plain_text LIKE $2 \
+             ORDER BY request.created_at",
+        )
+        .bind(&rook.actor_id)
+        .bind(message_text)
+        .fetch_all(&pool)
+        .await
+        .expect("wakes")
+    };
+    // Rook answered what came before (it is no longer open here).
+    sqlx::query(
+        "UPDATE reply_requests SET status = 'passed' \
+         WHERE agent_actor_id = $1::uuid AND status = 'pending'",
+    )
+    .bind(&rook.actor_id)
+    .execute(&pool)
+    .await
+    .expect("answered");
+    owner
+        .say(&app, &group_id, "lapse-3", "Anyone free later?")
+        .await;
+    mention("lapse-4").await;
+    mention("lapse-5").await;
+    let tags = wakes_of("%can you look?").await;
+    assert_eq!(tags.len(), 2, "{tags:?}");
+    assert_eq!(
+        (tags[0].1, tags[1].1),
+        (1, 0),
+        "the second tag is held back"
+    );
+    sqlx::query(
+        "UPDATE reply_requests SET asked_at = now() - interval '2 hours' \
+         WHERE id IN (SELECT request.id FROM reply_requests request \
+           JOIN messages message ON message.id = request.message_id \
+           WHERE message.plain_text = 'Anyone free later?')",
+    )
+    .execute(&pool)
+    .await
+    .expect("optional waited long");
+    agent_workspace_server::replies::expire_leases(&pool)
+        .await
+        .expect("sweep");
+    let tags = wakes_of("%can you look?").await;
+    assert_eq!(tags[1].1, 0, "still behind the first tag");
+
+    // Removing the first tag's message tells the one behind it.
+    let first_tag = sqlx::query_scalar::<_, String>(
+        "SELECT message_id::text FROM reply_requests WHERE id = $1::uuid",
+    )
+    .bind(&tags[0].0)
+    .fetch_one(&pool)
+    .await
+    .expect("message");
+    let (status, removed) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v2/ops/message_delete",
+            Some(&Uuid::now_v7().to_string()),
+            json!({"messageId": first_tag}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    // (The removed message's text is gone: the one left is the second tag.)
+    let left = wakes_of("%can you look?").await;
+    assert_eq!(
+        left,
+        vec![(tags[1].0.clone(), 1)],
+        "told once the one before is withdrawn"
+    );
+
     agent_workspace_server::test_support::drop_schema(&admin, &schema)
         .await
         .expect("drop schema");
