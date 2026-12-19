@@ -266,11 +266,16 @@ export async function cancelScheduled(id: string) {
   await callOp('scheduled_message_update', { id, cancel: true })
 }
 
-export async function forwardMessage(input: { messageId: string; conversationId: string; text?: string; idempotencyKey: string }) {
+export async function forwardMessage(input: { messageId: string; conversationId: string; text?: string; shareText?: boolean; idempotencyKey: string }) {
   const text = input.text?.trim()
   return callOp(
     'message_forward',
-    { messageId: input.messageId, conversationId: input.conversationId, ...(text ? { text } : {}) },
+    {
+      messageId: input.messageId,
+      conversationId: input.conversationId,
+      ...(text ? { text } : {}),
+      ...(input.shareText ? { shareText: true } : {}),
+    },
     { requestId: input.idempotencyKey },
   )
 }
