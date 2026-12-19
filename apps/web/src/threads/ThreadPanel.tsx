@@ -27,7 +27,6 @@ import { useFirstUnread } from '../conversations/useFirstUnread'
 import { useLiveOlderEntries } from '../conversations/useLiveOlderEntries'
 import { useMessageSender } from '../conversations/useMessageSender'
 import { useConversationTools } from '../later/useConversationTools'
-import { useProjectExperience } from '../experience/layout'
 import { useStream } from '../realtime/realtimeContext'
 import { Banner, ErrorState, Icon, IconButton, MessageSkeleton } from '../ui'
 import { inOwnControl, overlayOpen } from '../ui/focusRule'
@@ -78,7 +77,6 @@ export function ThreadPanel({
   const location = useLocation()
   const closeButton = useRef<HTMLButtonElement>(null)
   const thread = useThread(projectId, threadId, false)
-  const workFolded = useProjectExperience(projectId).shows('talk.agent_work')
   const refreshThreads = useRefreshThreads()
   const stream = useStream(threadId)
   const page = thread.timeline.data
@@ -168,6 +166,7 @@ export function ThreadPanel({
     projectId,
   })
   const typingShown = tools.experience.shows('talk.typing')
+  const workFolded = tools.experience.shows('talk.agent_work')
   const runActions = useThreadRunActions({ entries, includeArchived: false, projectId, threadId, timeline })
   const activeRun = timeline?.activeRun ?? null
   const latestTerminalRun = timeline?.latestTerminalRun ?? null

@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router-dom'
 import { here } from '../app/href'
 import { hrefFor } from '../app/thingHref'
 import { useWorkspaceId } from '../app/workspace'
+import { useHomeExperience } from '../experience/layout'
 import { opQuery, useOp, type OpOutput } from '../api/ops'
 import { AgentProjectSetup } from '../external-agents/AgentProjectSetup'
 import { AgentStartCall } from '../external-agents/AgentStartCall'
@@ -88,6 +89,7 @@ export function AgentPage() {
 function AgentDetails({ settings }: { settings: Settings }) {
   const name = settings.displayName
   const active = settings.status === 'active'
+  const startCallShown = useHomeExperience().shows('workspace.start_calls')
   return (
     <>
       <PageHeader
@@ -117,7 +119,7 @@ function AgentDetails({ settings }: { settings: Settings }) {
       {/* A save elsewhere (another tab, the agent itself) starts the form afresh. */}
       <SettingsForm key={settings.version} settings={settings} />
       {settings.canEdit ? <WorksIn accountId={settings.agent} name={name} /> : null}
-      {settings.canEdit ? (
+      {settings.canEdit && startCallShown ? (
         <Section
           description={`For an agent that only runs when it’s called: the address the workspace calls whenever ${name} is asked or given a task.`}
           title="Connection"
