@@ -983,8 +983,9 @@ pub(crate) async fn wake_queued(
         FROM reply_requests ended
         JOIN reply_requests waiting
           ON waiting.agent_actor_id = ended.agent_actor_id
-         AND waiting.conversation_id = ended.conversation_id
-         AND waiting.thread_id IS NOT DISTINCT FROM ended.thread_id
+         -- Matched where answers land: a thread's own asks and a
+         -- channel ask answered in that thread queue together.
+         AND COALESCE(waiting.thread_id, waiting.conversation_id) = COALESCE(ended.thread_id, ended.conversation_id)
         WHERE ended.id = $1 AND ended.agent_actor_id = $2
           AND waiting.id <> ended.id AND waiting.status = 'pending'
           -- Only one held back untold: one woken already was told.
@@ -994,8 +995,7 @@ pub(crate) async fn wake_queued(
           AND NOT EXISTS (
               SELECT 1 FROM reply_requests live
               WHERE live.agent_actor_id = ended.agent_actor_id
-                AND live.conversation_id = ended.conversation_id
-                AND live.thread_id IS NOT DISTINCT FROM ended.thread_id
+                AND COALESCE(live.thread_id, live.conversation_id) = COALESCE(ended.thread_id, ended.conversation_id)
                 AND live.id <> ended.id AND live.id <> waiting.id
                 AND (live.status = 'claimed'
                      OR (live.status = 'pending' AND live.woken_at IS NOT NULL)))
@@ -1886,7 +1886,7 @@ async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
     // never told, with nothing it was told of still open beside it.
     let stranded = sqlx::query_as::<_, (Uuid, Uuid, Uuid, Uuid)>(
         r#"
-        SELECT DISTINCT ON (waiting.agent_actor_id, waiting.conversation_id, waiting.thread_id)
+        SELECT DISTINCT ON (waiting.agent_actor_id, COALESCE(waiting.thread_id, waiting.conversation_id))
                waiting.id, COALESCE(waiting.project_id, direct_scope_id()),
                waiting.conversation_id, waiting.agent_actor_id
         FROM reply_requests waiting
@@ -1896,12 +1896,11 @@ async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
           AND NOT EXISTS (
               SELECT 1 FROM reply_requests live
               WHERE live.agent_actor_id = waiting.agent_actor_id
-                AND live.conversation_id = waiting.conversation_id
-                AND live.thread_id IS NOT DISTINCT FROM waiting.thread_id
+                AND COALESCE(live.thread_id, live.conversation_id) = COALESCE(waiting.thread_id, waiting.conversation_id)
                 AND live.id <> waiting.id
                 AND (live.status = 'claimed'
                      OR (live.status = 'pending' AND live.woken_at IS NOT NULL)))
-        ORDER BY waiting.agent_actor_id, waiting.conversation_id, waiting.thread_id,
+        ORDER BY waiting.agent_actor_id, COALESCE(waiting.thread_id, waiting.conversation_id),
                  waiting.required DESC, waiting.created_at DESC
         LIMIT 100
         "#,
