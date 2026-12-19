@@ -170,12 +170,14 @@ pub(crate) async fn forward(
     message_id: Uuid,
     conversation_id: Uuid,
     text: Option<String>,
+    share_text: bool,
 ) -> Result<SentMessage, OpError> {
     let principal = principal_of(ctx);
     let arguments = MessageForwardArguments {
         message_id: message_id.to_string(),
         conversation_id: conversation_id.to_string(),
         text,
+        share_text,
         client_request_id: ctx.request_id.clone(),
     };
     answer(
