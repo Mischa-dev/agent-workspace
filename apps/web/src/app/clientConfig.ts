@@ -11,24 +11,55 @@
 
 import { origins } from '../api/client'
 
-type Answer = { apiOrigin?: unknown; liveOrigin?: unknown; signIn?: { methods?: unknown; oidcName?: unknown } } | null
+type Answer = {
+  apiOrigin?: unknown
+  liveOrigin?: unknown
+  signIn?: { methods?: unknown; providers?: unknown; automatic?: unknown }
+} | null
+
+/** A way in the server lists on its sign-in page (AWD-336). */
+export type SignInProvider = {
+  id: string
+  /** `oidc` or `workos`. */
+  kind: 'oidc' | 'workos'
+  name: string
+  /** The button's words, such as "Continue with Home". */
+  label: string
+  /** An image for the button, from the server's own configuration. */
+  icon: string | null
+  /** Whether someone new gets an account through it. */
+  signup: boolean
+}
 
 /**
  * What the server said about itself at start (W1.38), beyond where it
  * answers: the ways in it offers. Unknown (null) with no answer, so a reader
  * falls back to asking the server as it always did.
  */
-export const started: { signInMethods: readonly string[] | null; oidcName: string | null } = { signInMethods: null, oidcName: null }
+export const started: {
+  signInMethods: readonly string[] | null
+  providers: readonly SignInProvider[]
+  /** The provider signing in goes straight to, when there is one. */
+  automatic: string | null
+} = { signInMethods: null, providers: [], automatic: null }
 
 /** Whether the server offers this way in; true while it isn't known. */
 export function offersSignIn(method: string) {
   return started.signInMethods?.includes(method) ?? true
 }
 
-// Sign-in policy is enforced by the host. An absent answer still uses the
-// standard sign-in screen, as on older deployments.
-export function oidcOnly() {
-  return started.signInMethods?.length === 1 && started.signInMethods[0] === 'oidc'
+const text = (value: unknown, limit: number) =>
+  typeof value === 'string' && value.trim() ? value.trim().slice(0, limit) : null
+
+function providersFrom(value: unknown): SignInProvider[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((entry: Record<string, unknown> | null) => {
+    const id = text(entry?.id, 32)
+    const kind = entry?.kind === 'oidc' || entry?.kind === 'workos' ? entry.kind : null
+    const name = text(entry?.name, 60)
+    if (!id || !kind || !name) return []
+    return [{ id, kind, name, label: text(entry?.label, 80) ?? `Continue with ${name}`, icon: text(entry?.icon, 2048), signup: entry?.signup === true }]
+  })
 }
 
 // A static host may serve the file with any type, and a missing one as the
@@ -60,8 +91,9 @@ export async function load(): Promise<{ apiOrigin: string | null; liveOrigin: st
   origins.csrf = api ? csrfFrom(api) : undefined
   const methods = answer?.signIn?.methods
   started.signInMethods = Array.isArray(methods) ? methods.filter((method): method is string => typeof method === 'string') : null
-  const oidcName = answer?.signIn?.oidcName
-  started.oidcName = typeof oidcName === 'string' && oidcName.trim() ? oidcName.trim().slice(0, 60) : null
+  started.providers = providersFrom(answer?.signIn?.providers)
+  const automatic = text(answer?.signIn?.automatic, 32)
+  started.automatic = started.providers.some((provider) => provider.id === automatic) ? automatic : null
   return { apiOrigin: api, liveOrigin: live }
 }
 
