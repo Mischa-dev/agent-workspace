@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { apiUrl, origins, requestJson } from '../api/client'
 import { uploadFile } from '../files/api'
-import { load as loadClientConfig, offersSignIn, oidcOnly } from './clientConfig'
+import { load as loadClientConfig, offersSignIn, started } from './clientConfig'
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
@@ -13,12 +13,21 @@ afterEach(() => {
 })
 
 describe('client config (H1.41)', () => {
-  it('requires an explicit, exclusive OpenID method before hiding local sign-in', async () => {
-    for (const methods of [undefined, [], ['password', 'oidc'], ['oidc']]) {
-      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ signIn: { methods } })))
-      await loadClientConfig()
-      expect(oidcOnly()).toBe(methods?.length === 1)
-    }
+  it('reads the providers the server lists, and the automatic one only when it is listed (AWD-336)', async () => {
+    const providers = [
+      { id: 'home', kind: 'oidc', name: 'Home', label: 'Continue with Home', signup: false },
+      { id: 'broken', kind: 'saml', name: 'Nope' },
+      { id: 'workos', kind: 'workos', name: 'WorkOS', signup: true, icon: '/icons/w.svg' },
+    ]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ signIn: { methods: ['oidc', 'workos'], providers, automatic: 'home' } })))
+    await loadClientConfig()
+    expect(started.providers.map((provider) => provider.id)).toEqual(['home', 'workos'])
+    expect(started.providers[1]).toMatchObject({ label: 'Continue with WorkOS', icon: '/icons/w.svg', signup: true })
+    expect(started.automatic).toBe('home')
+    expect(offersSignIn('password')).toBe(false)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ signIn: { methods: ['password'], providers: [], automatic: 'home' } })))
+    await loadClientConfig()
+    expect(started.automatic).toBeNull()
   })
 
   it('keeps to its own origin when the server that served it answers', async () => {

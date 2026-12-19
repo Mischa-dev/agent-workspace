@@ -37,11 +37,20 @@ struct Grant {
 }
 
 #[derive(Clone)]
-struct Issuer {
-    base: String,
+pub(crate) struct Issuer {
+    pub(crate) base: String,
     key: Arc<EncodingKey>,
     jwk: Value,
     grants: Arc<Mutex<HashMap<String, Grant>>>,
+}
+
+impl Issuer {
+    /// A token signed with the issuer's key, such as a logout token.
+    pub(crate) fn sign(&self, claims: &Value) -> String {
+        let mut header = Header::new(Algorithm::ES256);
+        header.kid = Some("stub-key".to_owned());
+        jsonwebtoken::encode(&header, claims, &self.key).expect("signed")
+    }
 }
 
 async fn discovery(State(issuer): State<Issuer>) -> Json<Value> {
@@ -50,6 +59,7 @@ async fn discovery(State(issuer): State<Issuer>) -> Json<Value> {
         "authorization_endpoint": format!("{}/authorize", issuer.base),
         "token_endpoint": format!("{}/token", issuer.base),
         "jwks_uri": format!("{}/jwks", issuer.base),
+        "end_session_endpoint": format!("{}/logout", issuer.base),
     }))
 }
 
@@ -74,16 +84,13 @@ async fn token(
     {
         return Err(StatusCode::BAD_REQUEST);
     }
-    let mut header = Header::new(Algorithm::ES256);
-    header.kid = Some("stub-key".to_owned());
-    let id_token = jsonwebtoken::encode(&header, &grant.claims, &issuer.key)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let id_token = issuer.sign(&grant.claims);
     Ok(Json(
         json!({ "id_token": id_token, "token_type": "Bearer", "access_token": "unused" }),
     ))
 }
 
-async fn stub_issuer() -> Issuer {
+pub(crate) async fn stub_issuer() -> Issuer {
     let random = SystemRandom::new();
     let pkcs8 =
         EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &random).expect("key");
@@ -120,13 +127,13 @@ async fn stub_issuer() -> Issuer {
 /// page (here: the grant the test sets up, with whatever claims the issuer
 /// would sign), the callback. The callback's status, where it sends the
 /// browser, and whether it set a session.
-struct Signed {
-    location: String,
-    session: bool,
+pub(crate) struct Signed {
+    pub(crate) location: String,
+    pub(crate) session: bool,
     /// The cookies the callback set, as a browser would send them back.
-    cookies: String,
+    pub(crate) cookies: String,
     /// The callback, to try again.
-    callback: Request<Body>,
+    pub(crate) callback: Request<Body>,
 }
 
 async fn sign_in(router: &Router, issuer: &Issuer, claims: impl FnOnce(&str) -> Value) -> Signed {
@@ -140,35 +147,54 @@ async fn sign_in_back_to(
     return_to: &str,
     claims: impl FnOnce(&str) -> Value,
 ) -> Signed {
-    let started = router
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri(format!(
-                    "/auth/oidc/start?returnTo={}",
-                    url::form_urlencoded::byte_serialize(return_to.as_bytes()).collect::<String>()
-                ))
-                .body(Body::empty())
-                .expect("start"),
-        )
-        .await
+    let start = Request::builder()
+        .uri(format!(
+            "/auth/oidc/start?returnTo={}",
+            url::form_urlencoded::byte_serialize(return_to.as_bytes()).collect::<String>()
+        ))
+        .body(Body::empty())
         .expect("start");
-    assert_eq!(started.status(), StatusCode::SEE_OTHER);
+    ceremony(router, issuer, start, claims).await
+}
+
+/// The ceremony from any start: a sign-in (`/auth/oidc/start`, answered
+/// with a redirect) or a link from account settings (answered with the
+/// issuer's address in JSON).
+pub(crate) async fn ceremony(
+    router: &Router,
+    issuer: &Issuer,
+    start: Request<Body>,
+    claims: impl FnOnce(&str) -> Value,
+) -> Signed {
+    let started = router.clone().oneshot(start).await.expect("start");
     let cookie = started
         .headers()
         .get(header::SET_COOKIE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
-        .expect("browser cookie")
+        .unwrap_or_else(|| panic!("browser cookie ({})", started.status()))
         .to_owned();
-    let to = url::Url::parse(
+    let address = if started.status() == StatusCode::SEE_OTHER {
         started
             .headers()
             .get(header::LOCATION)
             .and_then(|value| value.to_str().ok())
-            .expect("to the issuer"),
-    )
-    .expect("issuer address");
+            .expect("to the issuer")
+            .to_owned()
+    } else {
+        assert_eq!(started.status(), StatusCode::OK);
+        let body: Value = serde_json::from_slice(
+            &to_bytes(started.into_body(), 100_000)
+                .await
+                .expect("start body"),
+        )
+        .expect("start JSON");
+        body["url"]
+            .as_str()
+            .expect("the issuer's address")
+            .to_owned()
+    };
+    let to = url::Url::parse(&address).expect("issuer address");
     assert!(
         to.as_str()
             .starts_with(&format!("{}/authorize", issuer.base)),
@@ -226,7 +252,13 @@ async fn sign_in_back_to(
     }
 }
 
-fn claims(issuer: &Issuer, sub: &str, email: &str, verified: bool, nonce: &str) -> Value {
+pub(crate) fn claims(
+    issuer: &Issuer,
+    sub: &str,
+    email: &str,
+    verified: bool,
+    nonce: &str,
+) -> Value {
     json!({
         "iss": issuer.base,
         "aud": "stub-client",
@@ -240,8 +272,8 @@ fn claims(issuer: &Issuer, sub: &str, email: &str, verified: bool, nonce: &str) 
     })
 }
 
-async fn identities(pool: &PgPool) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM oidc_identities")
+pub(crate) async fn identities(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM sign_in_identities")
         .fetch_one(pool)
         .await
         .expect("identities")
@@ -309,6 +341,7 @@ async fn a_verified_email_links_once_and_nothing_else_gets_in() {
         )
         .with("AGENT_WORKSPACE_OIDC_NAME", "Example sign-in")
         .with("AGENT_WORKSPACE_OIDC_ALLOW_SIGNUP", "true")
+        .with("AGENT_WORKSPACE_OIDC_TRUST_EMAIL", "true")
         .with("AGENT_WORKSPACE_OIDC_JOIN", "example.com=example")
         .build();
 
@@ -332,7 +365,8 @@ async fn a_verified_email_links_once_and_nothing_else_gets_in() {
             .is_some_and(|methods| methods.contains(&json!("oidc"))),
         "{config}"
     );
-    assert_eq!(config["signIn"]["oidcName"], "Example sign-in");
+    assert_eq!(config["signIn"]["providers"][0]["name"], "Example sign-in");
+    assert_eq!(config["signIn"]["providers"][0]["kind"], "oidc");
 
     // An unverified email that is Ada's never links, and never makes an
     // account either.
@@ -360,7 +394,7 @@ async fn a_verified_email_links_once_and_nothing_else_gets_in() {
     assert!(ada_in.session, "{}", ada_in.location);
     assert_eq!(ada_in.location, "/sign-in?returnTo=%2Fhome");
     let linked = sqlx::query_scalar::<_, Uuid>(
-        "SELECT user_id FROM oidc_identities WHERE subject = 'ada-sub'",
+        "SELECT user_id FROM sign_in_identities WHERE subject = 'ada-sub'",
     )
     .fetch_one(pool)
     .await
@@ -390,7 +424,7 @@ async fn a_verified_email_links_once_and_nothing_else_gets_in() {
     let joined = sqlx::query_scalar::<_, String>(
         "SELECT membership.role FROM organization_memberships membership \
          JOIN users person ON person.actor_id = membership.actor_id \
-         JOIN oidc_identities identity ON identity.user_id = person.id \
+         JOIN sign_in_identities identity ON identity.user_id = person.id \
          WHERE identity.subject = 'grace-sub' AND membership.organization_id = $1",
     )
     .bind(workspace)
@@ -463,6 +497,7 @@ async fn a_long_connect_screen_survives_signing_in_first() {
             secret.to_string_lossy().into_owned(),
         )
         .with("AGENT_WORKSPACE_OIDC_NAME", "Example sign-in")
+        .with("AGENT_WORKSPACE_OIDC_TRUST_EMAIL", "true")
         .build();
 
     let registered = router

@@ -116,6 +116,17 @@ impl Workspace {
         app(&self.db).with(key, value).build()
     }
 
+    /// The app again on the same database with this configuration, and
+    /// none of what the world was built with.
+    pub(crate) fn rebuilt(&self, values: &[(&str, String)]) -> (axum::Router, AppState) {
+        values
+            .iter()
+            .fold(app(&self.db), |builder, (key, value)| {
+                builder.with(key, value.clone())
+            })
+            .build()
+    }
+
     /// Drops the workspace's database.
     pub(crate) async fn finish(self) {
         drop(self.app);
