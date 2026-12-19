@@ -84,7 +84,7 @@
   "embeds": [],
   "web": { "folder": "agents" },
   "slots": {
-    "pages": ["/messages/agents", "/assistant"],
+    "pages": ["/messages/agents", "/messages/agents/:accountId", "/assistant"],
     "parts": ["area.agents", "workspace.agent_directory", "talk.agent_mentions", "workspace.hosts", "workspace.budgets", "workspace.start_calls", "task.wakes", "workspace.assistant"],
     "sidebar": [],
     "home": [],
