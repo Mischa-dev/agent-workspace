@@ -408,6 +408,7 @@ export function DirectConversationPage() {
               <>
                 {entry.message.removed ? null : (
                   <ReplyStatusList
+                    conversationId={conversationId}
                     onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
                     onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
                     requests={requestsByMessage.get(entry.message.id) ?? []}

@@ -523,6 +523,7 @@ export function ChannelPage() {
             return [
               requests.length ? (
                 <ReplyStatusList
+                  conversationId={channelId}
                   key="replies"
                   onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
                   onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}

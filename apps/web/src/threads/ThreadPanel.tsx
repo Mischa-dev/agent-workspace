@@ -282,7 +282,7 @@ export function ThreadPanel({
             renderEditor={messageActions.editorFor}
             renderExtras={(entry) =>
               entry.message && !entry.message.removed ? (
-                <ReplyStatusList onRetry={retryAgent} onStop={stopAgent} requests={requestsByMessage.get(entry.message.id) ?? []} />
+                <ReplyStatusList conversationId={threadId} onRetry={retryAgent} onStop={stopAgent} requests={requestsByMessage.get(entry.message.id) ?? []} />
               ) : null
             }
             renderReactions={messageActions.reactionsFor}

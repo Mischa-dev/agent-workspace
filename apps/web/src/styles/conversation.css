@@ -707,6 +707,74 @@ a.aw-workref:hover {
   margin-left: var(--space-1);
 }
 
+/* AWD-338: several agents fold into one quiet summary that opens. */
+.aw-reply__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.aw-reply__toggle:hover .aw-reply__text {
+  text-decoration: underline;
+}
+
+.aw-reply--nested {
+  padding-left: var(--space-4);
+}
+
+.aw-reply__why {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--content-fg-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.aw-reply__why:hover {
+  color: var(--content-fg);
+}
+
+.aw-replyreason {
+  flex-basis: 100%;
+  max-width: var(--size-measure);
+  margin: var(--space-1) 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font: var(--t-small);
+  color: var(--content-fg);
+}
+
+.aw-replyreason p,
+.aw-replyreason ul {
+  margin: 0;
+}
+
+.aw-replyreason ul {
+  padding-left: var(--space-4);
+}
+
+.aw-replyreason > * + * {
+  margin-top: var(--space-1);
+}
+
+@media (pointer: coarse) {
+  .aw-reply__toggle,
+  .aw-reply__why {
+    min-height: 44px;
+  }
+}
+
 .aw-timeline__card {
   padding: var(--space-2) var(--space-4) var(--space-2) calc(var(--space-4) + var(--size-avatar) + var(--space-3));
 }
