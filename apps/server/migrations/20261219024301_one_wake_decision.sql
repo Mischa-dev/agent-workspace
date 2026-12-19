@@ -80,3 +80,8 @@ SET status = 'expired',
     updated_at = now()
 WHERE status = 'pending'
   AND created_at < now() - CASE WHEN required THEN interval '1 day' ELSE interval '1 hour' END;
+
+-- An agent's interim messages while it works on a reply are kept as they
+-- are and shown folded with the rest of its work. Adding a column with a
+-- constant default rewrites nothing.
+ALTER TABLE messages ADD COLUMN interim BOOLEAN NOT NULL DEFAULT false;

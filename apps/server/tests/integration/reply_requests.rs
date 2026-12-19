@@ -828,6 +828,18 @@ async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
         .await;
     assert_eq!(done["value"]["status"], "replied", "{done}");
     assert_eq!(agent_messages(&pool, &dm_id).await, 3);
+    // The interim messages show folded as its work; the answer doesn't.
+    let interim = sqlx::query_scalar::<_, bool>(
+        "SELECT interim FROM messages WHERE conversation_id = $1::uuid \
+         AND author_actor_id <> (SELECT author_actor_id FROM messages \
+             WHERE conversation_id = $1::uuid ORDER BY created_at LIMIT 1) \
+         ORDER BY created_at",
+    )
+    .bind(&dm_id)
+    .fetch_all(&pool)
+    .await
+    .expect("interim flags");
+    assert_eq!(interim, [true, true, false]);
     let shown = latest_request(&owner, &app, &dm_id).await;
     assert_eq!(shown["status"], "replied", "{shown}");
     assert!(shown["progress"].is_null(), "{shown}");

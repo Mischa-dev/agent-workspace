@@ -23,7 +23,7 @@ function entry(
   sequence: number,
   author: ConversationActor,
   text: string,
-  extra: { note?: boolean; mentions?: ConversationActor[] } = {},
+  extra: { note?: boolean; interim?: boolean; mentions?: ConversationActor[] } = {},
 ): ConversationTimelineEntry {
   const id = `m-${sequence}`
   return {
@@ -45,6 +45,7 @@ function entry(
       editedAt: null,
       removed: null,
       note: extra.note,
+      interim: extra.interim,
     },
   }
 }
@@ -100,5 +101,32 @@ describe('working notes in a timeline', () => {
   it('opens the fold a linked note is in', () => {
     view(entries, { at: '/#message-m-3' })
     expect(screen.getByText('Then I take write.rs.')).toBeTruthy()
+  })
+})
+
+describe('an agent’s work in a timeline', () => {
+  const working = [
+    entry(1, dana, 'Can you fix the build?'),
+    entry(2, rook, 'Reading the failing job.', { interim: true }),
+    entry(3, rook, 'Running the tests.', { interim: true }),
+  ]
+
+  it('keeps its steps open in one box while it works, and closes it once the answer follows', () => {
+    const { rerender } = view(working)
+    const box = screen.getByRole('button', { name: /Rook is working.*2 steps/ })
+    expect(box.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText('Running the tests.')).toBeTruthy()
+
+    rerender(
+      <MemoryRouter>
+        <TimelineEntries entries={[...working, entry(4, rook, 'Fixed: a missing import.')]} viewerId={dana.id} />
+      </MemoryRouter>,
+    )
+    const done = screen.getByRole('button', { name: /Rook worked.*2 steps/ })
+    expect(done.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText('Reading the failing job.')).toBeNull()
+    expect(screen.getByText('Fixed: a missing import.')).toBeTruthy()
+    fireEvent.click(done)
+    expect(screen.getByText('Reading the failing job.')).toBeTruthy()
   })
 })

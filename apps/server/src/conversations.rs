@@ -422,6 +422,10 @@ pub struct MessageView {
     /// made nothing unread and told nobody it didn't address.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub note: bool,
+    /// An agent's interim message while it works on a reply (AWD-338): shown
+    /// folded with the rest of its work, under the answer it led to.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interim: bool,
 }
 
 /// The viewer's own saved-for-later mark on a message.
@@ -732,6 +736,8 @@ struct TimelineEntryRow {
     reply_to_message_id: Option<Uuid>,
     #[sqlx(default)]
     note: Option<bool>,
+    #[sqlx(default)]
+    interim: Option<bool>,
     agent_run_event_id: Option<Uuid>,
     agent_run_id: Option<Uuid>,
     event_kind: Option<String>,
@@ -1747,9 +1753,10 @@ pub(crate) async fn append_message_command_with(
         INSERT INTO messages (
             id, project_id, conversation_id, author_actor_id,
             content_version, content, plain_text, via_oauth_grant_id, forwarded_message_id,
-            reply_to_message_id, may_notify_everyone, agent_run_id, register, automated
+            reply_to_message_id, may_notify_everyone, agent_run_id, register, automated,
+            interim
         )
-        VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         "#,
     )
     .bind(message_id)
@@ -1765,6 +1772,7 @@ pub(crate) async fn append_message_command_with(
     .bind(extras.agent_run_id)
     .bind(if note { "note" } else { "message" })
     .bind(actor.automated)
+    .bind(reply.as_ref().is_some_and(|reply| !reply.final_reply))
     .execute(&mut *transaction)
     .await?;
     insert_message_projections(
@@ -1927,6 +1935,7 @@ pub(crate) async fn append_message_command_with(
         saved: None,
         made_into: Vec::new(),
         note,
+        interim: reply.as_ref().is_some_and(|reply| !reply.final_reply),
     };
     let body = MessageAppendResponse {
         conversation_id: conversation.id,
@@ -2441,6 +2450,7 @@ const TIMELINE_ENTRY_SELECT: &str = r#"
             message.content,
             message.plain_text,
             message.register = 'note' AS note,
+            message.interim,
             COALESCE(mentions.actors, '[]'::jsonb) AS mentioned_actors,
             COALESCE(work_item_references.items, '[]'::jsonb) AS referenced_work_items,
             COALESCE(attachments.files, '[]'::jsonb) AS attachments,
@@ -4092,6 +4102,7 @@ fn timeline_entry_view(row: TimelineEntryRow) -> Result<TimelineEntryView, AppEr
                 saved: None,
                 made_into: Vec::new(),
                 note: row.note.unwrap_or(false),
+                interim: row.interim.unwrap_or(false),
             })
         }
         None => None,
