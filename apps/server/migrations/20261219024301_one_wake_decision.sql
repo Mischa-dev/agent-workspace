@@ -15,7 +15,8 @@
 --    the sender ceiling and the delivery columns only they used go. What
 --    they kept narrow carries over once: an account whose start call had
 --    rules, or whose ceiling wasn't "everyone", speaks only when tagged;
---    a ceiling other than "everyone" becomes "only its owner".
+--    a ceiling other than "everyone", or a rule that named its senders,
+--    becomes "only its owner".
 -- 4. A start call hears every request its account is asked, so the
 --    subscriptions saved on start calls go and the built-in default
 --    applies (a request, required or not, and an assigned task).
@@ -33,7 +34,15 @@ ALTER TABLE actors RENAME COLUMN wake_version TO settings_version;
 -- 3. Carried over before the columns go.
 UPDATE actors
 SET who_can_ask = 'owner'
-WHERE wake_mode <> 'everyone';
+WHERE wake_mode <> 'everyone'
+   -- A space's rule that named its senders kept everyone else out there:
+   -- the nearest account-wide rule that keeps them out is "only its owner".
+   OR id IN (
+       SELECT connection.account_id
+       FROM agent_chat_wakes rule
+       JOIN agent_connections connection ON connection.id = rule.connection_id
+       WHERE rule.senders IS NOT NULL
+   );
 
 UPDATE actors
 SET speaks_up = 'only_when_tagged'

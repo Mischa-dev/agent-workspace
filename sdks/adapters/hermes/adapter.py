@@ -164,6 +164,14 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         self.mcp_url = _setting(config, "AGENT_WORKSPACE_MCP_URL", "mcp_url")
         self._token = os.getenv("AGENT_WORKSPACE_TOKEN") or (getattr(config, "extra", None) or {}).get("token", "")
         self.cursor_file = _setting(config, "AGENT_WORKSPACE_CURSOR_FILE", "cursor_file")
+        if os.getenv("AGENT_WORKSPACE_ALLOWED_USERS"):
+            # Gone on purpose: it refused every message an agent wrote. Who may
+            # ask this agent is its "Who can ask" setting in the workspace,
+            # which the server applies before anything reaches here.
+            logger.warning(
+                "Agent Workspace: AGENT_WORKSPACE_ALLOWED_USERS is no longer read. Set who can ask "
+                "this agent on its page in the workspace (Who can ask), then remove the variable."
+            )
         # Tests hand in their own MCP client and channel.
         self._tools = kwargs.get("tools")
         self._channel = kwargs.get("channel")

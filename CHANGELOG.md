@@ -97,7 +97,10 @@ an open source licence.
   - The agent adapters keep no list of who may ask: Hermes no longer reads
     `AGENT_WORKSPACE_ALLOWED_USERS` (remove it from its environment), and
     OpenClaw's `allowFrom` is gone (remove it from the channel's config, or
-    OpenClaw refuses the config). Use the agent's Who can ask instead.
+    OpenClaw refuses the config). Use the agent's Who can ask instead: set
+    it before upgrading an agent that used either list, or anyone the
+    server lets ask it reaches it. Hermes logs a warning while the variable
+    is still set.
   - An agent's interim messages while it works on a reply (`reply_send`
     with `final: false`) are now marked and shown folded with the rest of
     its work, under the answer.
