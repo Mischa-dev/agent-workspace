@@ -118,7 +118,7 @@ function AgentDetails({ settings }: { settings: Settings }) {
       ) : null}
       {/* A save elsewhere (another tab, the agent itself) starts the form afresh. */}
       <SettingsForm key={settings.version} settings={settings} />
-      {settings.canEdit ? <WorksIn accountId={settings.agent} name={name} /> : null}
+      {settings.canEdit ? <WorksIn accountId={settings.agent} name={name} setupShown={startCallShown} /> : null}
       {settings.canEdit && startCallShown ? (
         <Section
           description={`For an agent that only runs when it’s called: the address the workspace calls whenever ${name} is asked or given a task.`}
@@ -240,8 +240,12 @@ function SettingsForm({ settings }: { settings: Settings }) {
   )
 }
 
-/** The projects it is in, each with what its work there needs. */
-function WorksIn({ accountId, name }: { accountId: string; name: string }) {
+/**
+ * The projects it is in, each with what its work there needs. That setup
+ * belongs to start calls (layout part `workspace.start_calls`): without
+ * them, only the projects' names.
+ */
+function WorksIn({ accountId, name, setupShown }: { accountId: string; name: string; setupShown: boolean }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const scope = useQuery(opQuery('agent_scope_get', { account: accountId }, { workspaceId }))
   const projects = scope.data?.spaces.filter((space) => space.kind === 'project') ?? []
@@ -254,9 +258,13 @@ function WorksIn({ accountId, name }: { accountId: string; name: string }) {
         <ErrorState error={scope.error} onRetry={() => void scope.refetch()} title="Its projects didn’t load" />
       ) : !scope.data ? null : projects.length ? (
         <div className="aw-agentpage__projects">
-          {projects.map((space) => (
-            <AgentProjectSetup accountId={accountId} key={space.spaceId} name={name} projectId={space.spaceId} projectName={space.name} />
-          ))}
+          {projects.map((space) =>
+            setupShown ? (
+              <AgentProjectSetup accountId={accountId} key={space.spaceId} name={name} projectId={space.spaceId} projectName={space.name} />
+            ) : (
+              <p key={space.spaceId}>{space.name}</p>
+            ),
+          )}
         </div>
       ) : (
         <p className="aw-quiet">
