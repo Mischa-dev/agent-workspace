@@ -554,8 +554,44 @@ impl Operation for AgentActivityList {
         };
         // What you can answer comes first; the newest first within each.
         waiting.sort_by_key(|request| !request.may_answer);
-        let (entries, next_before) =
-            super::activity(tx, workspace, agent_id, viewer, &reach, input.before, limit).await?;
+        let mut read = super::ActivityRead {
+            source: "events",
+            workspace,
+            agent: agent_id,
+            viewer,
+            reach: &reach,
+        };
+        let (mut entries, mut next_before) =
+            super::activity(tx, &read, input.before, limit).await?;
+        // The live log ran out before the page filled: older facts may be in
+        // the cold log's files (K3.25). Files aren't indexed by who acted, so
+        // one page reads back one file, the newest left, and points the next
+        // page past it while older files remain.
+        if next_before.is_none() && (entries.len() as i64) < limit.clamp(1, 200) {
+            let archives =
+                crate::events::archive::reaching_back(tx, workspace, None, input.before, None)
+                    .await?;
+            if let Some(file) = archives.first() {
+                let actor = agent_id.to_string();
+                let rows = crate::events::archive::fetch(call.state, file)
+                    .await?
+                    .into_iter()
+                    .filter(|row| {
+                        row.get("actor_account_id").and_then(|v| v.as_str()) == Some(&actor)
+                    })
+                    .collect::<Vec<_>>();
+                let mut connection = crate::db::scoped_tx(&call.state.pool)
+                    .await
+                    .map_err(AppError::from)?;
+                crate::events::archive::load(&mut connection, rows).await?;
+                read.source = crate::events::archive::WITH_ARCHIVED;
+                (entries, next_before) =
+                    super::activity(&mut connection, &read, input.before, limit).await?;
+                if next_before.is_none() && archives.len() > 1 {
+                    next_before = Some(file.first_position);
+                }
+            }
+        }
         Ok(AgentActivityOutput {
             agent,
             waiting,

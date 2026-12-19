@@ -216,11 +216,13 @@ pub struct ActedRow {
 }
 
 /// What [`acted_by`] reads: `actor`'s facts in `workspace` (and in DMs and
-/// groups) before `before`, at most `scan` of them, each marked visible
+/// groups) from `source` (`events`, or [`super::archive::WITH_ARCHIVED`])
+/// before `before`, at most `scan` of them, each marked visible
 /// when `delivery_visible` holds for `viewer` and so does `condition`, the
 /// caller's credential reach over `fact`, whose binds are `$6` to `$8`
 /// (`spaces`, `direct`, `connection`).
 pub struct ActedBy<'a> {
+    pub source: &'a str,
     pub workspace: Uuid,
     pub actor: Uuid,
     pub viewer: Uuid,
@@ -253,8 +255,8 @@ pub async fn acted_by(
                (SELECT thing.title FROM things thing
                 WHERE thing.id = fact.conversation_id AND thing.deleted_at IS NULL) AS place,
                fact.changes,
-               (delivery_visible($3, fact) AND {condition}) AS visible
-        FROM events fact
+               (delivery_visible($3, ROW(fact.*)::events) AND {condition}) AS visible
+        FROM {source} fact
         LEFT JOIN conversations held ON held.id = fact.conversation_id
         WHERE fact.actor_account_id = $2
           AND fact.workspace_id IN ($1, direct_scope_id())
@@ -265,6 +267,7 @@ pub async fn acted_by(
         LIMIT $5
         "#,
         condition = read.condition,
+        source = read.source,
     ))
     .bind(read.workspace)
     .bind(read.actor)

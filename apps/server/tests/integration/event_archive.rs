@@ -101,8 +101,33 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
             .map(|event| event["id"].as_str().expect("id").to_owned())
             .collect::<Vec<_>>()
     };
+    // What rook did, as its agent home shows it, two at a time.
+    let all_acted = async || {
+        let mut all = Vec::new();
+        let mut before: Option<i64> = None;
+        loop {
+            let mut arguments = json!({"limit": 2});
+            if let Some(before) = before {
+                arguments["before"] = json!(before);
+            }
+            let page = call("agent_activity_list", arguments).await;
+            all.extend(
+                page["value"]["entries"]
+                    .as_array()
+                    .expect("entries")
+                    .iter()
+                    .map(|entry| entry["position"].as_i64().expect("position")),
+            );
+            match page["value"]["nextBefore"].as_i64() {
+                Some(next) => before = Some(next),
+                None => return all,
+            }
+        }
+    };
     let activity_before = all_activity().await;
     assert!(activity_before.len() >= 3, "{activity_before:?}");
+    let acted_before = all_acted().await;
+    assert!(acted_before.len() >= 3, "{acted_before:?}");
     let audit_before = audit().await;
 
     // Nothing is deleted before a file holds it.
@@ -146,6 +171,10 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
     let activity_after = all_activity().await;
     assert_eq!(activity_after.len(), activity_before.len() + 1);
     assert_eq!(&activity_after[1..], &activity_before[..], "same rows");
+    // An agent's Activity reads on into the files too.
+    let acted_after = all_acted().await;
+    assert_eq!(acted_after.len(), acted_before.len() + 1, "{acted_after:?}");
+    assert_eq!(&acted_after[1..], &acted_before[..], "same rows");
     let audit_after = audit().await;
     let after = audit_after.iter().collect::<HashSet<_>>();
     assert!(

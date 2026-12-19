@@ -648,25 +648,40 @@ pub struct AgentActivityEntry {
     pub changed: Vec<String>,
 }
 
+/// Who reads whose Activity, and from where (`events`, or the log with
+/// archived rows loaded).
+pub struct ActivityRead<'a> {
+    pub source: &'a str,
+    pub workspace: Uuid,
+    pub agent: Uuid,
+    pub viewer: Uuid,
+    pub reach: &'a Reach,
+}
+
 /// What `agent` did in `workspace` (and in DMs and groups) that `viewer`
 /// may see (`delivery_visible`, the rule that decides who hears an event),
 /// newest first, before `before`. Facts addressed to one account (its
 /// wake-ups) are left out. Returns the entries and where to read on from,
 /// when there may be more.
 pub async fn activity(
-    transaction: &mut Transaction<'_, Postgres>,
-    workspace: Uuid,
-    agent: Uuid,
-    viewer: Uuid,
-    reach: &Reach,
+    connection: &mut sqlx::PgConnection,
+    read: &ActivityRead<'_>,
     before: Option<i64>,
     limit: i64,
 ) -> Result<(Vec<AgentActivityEntry>, Option<i64>), AppError> {
+    let ActivityRead {
+        source,
+        workspace,
+        agent,
+        viewer,
+        reach,
+    } = *read;
     let limit = limit.clamp(1, 200);
     let condition = Reach::condition("fact.space_id", "fact.conversation_id", 6);
     let rows = events::activity::acted_by(
-        transaction,
+        connection,
         events::activity::ActedBy {
+            source,
             workspace,
             actor: agent,
             viewer,
