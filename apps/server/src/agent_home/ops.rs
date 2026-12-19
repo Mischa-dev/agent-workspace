@@ -572,6 +572,8 @@ impl Operation for AgentActivityList {
                 crate::events::archive::reaching_back(tx, workspace, None, input.before, None)
                     .await?;
             if let Some(file) = archives.first() {
+                // Fetching is a network call: no transaction is held across it.
+                call.release_tx().await?;
                 let actor = agent_id.to_string();
                 let rows = crate::events::archive::fetch(call.state, file)
                     .await?
@@ -580,13 +582,10 @@ impl Operation for AgentActivityList {
                         row.get("actor_account_id").and_then(|v| v.as_str()) == Some(&actor)
                     })
                     .collect::<Vec<_>>();
-                let mut connection = crate::db::scoped_tx(&call.state.pool)
-                    .await
-                    .map_err(AppError::from)?;
-                crate::events::archive::load(&mut connection, rows).await?;
+                let tx = call.tx().await?;
+                crate::events::archive::load(tx, rows).await?;
                 read.source = crate::events::archive::WITH_ARCHIVED;
-                (entries, next_before) =
-                    super::activity(&mut connection, &read, input.before, limit).await?;
+                (entries, next_before) = super::activity(tx, &read, input.before, limit).await?;
                 if next_before.is_none() && archives.len() > 1 {
                     next_before = Some(file.first_position);
                 }

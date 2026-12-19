@@ -181,6 +181,17 @@ impl OpCall<'_> {
         self.tx.as_mut().ok_or(OpError::Unavailable)
     }
 
+    /// Ends the call's transaction now, for a read that must then make a
+    /// network call (fetching a file from a store), so no connection is held
+    /// across it. A later [`Self::tx`] begins a fresh one. Not for writes:
+    /// their audit row and kept answer belong in the one transaction.
+    pub async fn release_tx(&mut self) -> Result<(), OpError> {
+        if let Some(tx) = self.tx.take() {
+            tx.commit().await.map_err(crate::error::AppError::from)?;
+        }
+        Ok(())
+    }
+
     /// Say what the audit row is about (the thing made, for a create).
     pub fn audit_target(&mut self, kind: &'static str, id: Uuid, metadata: serde_json::Value) {
         self.audit = Some(AuditFacts { kind, id, metadata });
