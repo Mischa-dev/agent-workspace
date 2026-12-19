@@ -24,6 +24,7 @@ const RECENT_PROJECTS = 6
 
 // Home as the conversation list, when only chat is on (C2.40).
 const ChatHome = lazy(() => import('./ChatHome'))
+const ModulePanelCards = lazy(() => import('../modules/panels/ModulePanelCards'))
 
 function openedLabel(iso: string | null) {
   if (!iso) return 'Not opened yet'
@@ -110,6 +111,11 @@ export function HomePage() {
         )}
         {workspace ? <SetupCard organizationId={workspace.id} /> : null}
         <QuietLine quiet={quiet} sections={sections} />
+        {workspace ? (
+          <Suspense fallback={null}>
+            <ModulePanelCards experience={experience} workspaceId={workspace.id} />
+          </Suspense>
+        ) : null}
         <div className="aw-home__grid">
           {left.length ? (
             <div className="aw-home__column">

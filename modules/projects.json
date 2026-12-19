@@ -59,7 +59,7 @@
   "embeds": [],
   "web": { "folder": "projects" },
   "slots": {
-    "pages": ["/projects", "/projects/new", "/projects/:projectId", "/projects/:projectId/docs", "/projects/:projectId/*"],
+    "pages": ["/projects", "/projects/new", "/projects/:projectId", "/projects/:projectId/docs", "/projects/:projectId/apps/:moduleId/:panel", "/projects/:projectId/*"],
     "parts": ["area.subprojects", "area.docs"],
     "sidebar": ["rail.projects", "project.overview"],
     "home": ["recent"],
