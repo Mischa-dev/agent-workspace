@@ -1202,7 +1202,7 @@ async fn logout_on_one_instance_closes_the_socket_on_the_other() {
         .instance(0)
         .send(browser.request("POST", "/api/v1/auth/logout", None, Value::Null))
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     // Within a second, not at the 15 s revalidation. Who is online, sent
     // when the socket opens (C2.16), may come first.
     let deadline = Instant::now() + Duration::from_secs(1);

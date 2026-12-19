@@ -6,7 +6,7 @@
 // same name in two groups (General, Members, Runs and models) shares one. A renamed
 // page's old id redirects in ./route.ts.
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
-import { ArrowDownUp, Bell, Blocks, BookOpen, Bug, Cpu, HardDrive, LayoutTemplate, Mail, Package, PanelsTopLeft, Plug, ScrollText, Server, User, UserCog, Webhook, Zap } from 'lucide-react'
+import { ArrowDownUp, Bell, Blocks, BookOpen, Bug, Cpu, HardDrive, LayoutTemplate, LogIn, Mail, Package, PanelsTopLeft, Plug, ScrollText, Server, User, UserCog, Webhook, Zap } from 'lucide-react'
 import settingsClaims from 'virtual:modules/slots/settings'
 
 import { can } from '../auth/can'
@@ -88,6 +88,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
   page('workspace', 'usage', 'Usage', 'activity', ['usage', 'plan', 'limits', 'quota', 'storage', 'seats', 'people', 'emails', 'spend', 'billing'], () => import('./workspace/UsagePage'), { visible: manager }),
   page('workspace', 'audit-log', 'Audit log', ScrollText, ['history', 'activity', 'who changed', 'events'], () => import('./workspace/AuditLogPage'), { visible: auditor }),
   page('workspace', 'server', 'Server', Server, ['version', 'commit', 'backup', 'backups', 'health', 'preflight', 'disk', 'migrations', 'self-hosting'], () => import('./workspace/ServerPage'), { visible: serverOperator }),
+  page('workspace', 'sign-in', 'Sign-in', LogIn, ['sign in', 'login', 'single sign-on', 'sso', 'oidc', 'openid', 'identity', 'provider', 'link', 'unlink', 'locked out'], () => import('./workspace/SignInPage'), { visible: serverOperator }),
   // Project
   page('project', 'general', 'General', 'settings', ['about', 'archive', 'key', 'name'], () => import('./project/GeneralPage')),
   page('project', 'layout', 'Layout', PanelsTopLeft, ['layout', 'presets', 'hide', 'show', 'simplify', 'roles', 'people', 'words', 'rename', 'sidebar', 'bug reporting', 'personal'], () => import('./project/LayoutPage')),
@@ -138,7 +139,7 @@ const NAV_CLUSTERS: Record<SettingsGroup, string[][]> = {
     ['general', 'members', 'roles'],
     ['modules', 'layout', 'templates', 'project-templates'],
     ['runs', 'harnesses', 'hosts', 'keys', 'github'],
-    ['email', 'usage', 'export', 'audit-log', 'server'],
+    ['email', 'usage', 'export', 'audit-log', 'server', 'sign-in'],
   ],
   project: [
     ['general', 'members', 'layout'],

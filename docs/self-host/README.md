@@ -6,6 +6,8 @@ service outside it (the CI checks that, see "Offline" below).
 
 1. [Install](install.md): the container stack, first run in the browser.
 2. [Configuration](configuration.md): every `AGENT_WORKSPACE_*` setting.
+   [Sign-in](sign-in.md): passwords, OpenID Connect issuers and WorkOS,
+   linking accounts, and moving people between providers.
 3. [TLS and a public address](tls.md): serving it beyond localhost.
 4. [Backups and restore](backups.md).
 5. [Upgrades](upgrades.md): moving to a new release, and back.

@@ -192,6 +192,7 @@ mod search_kinds;
 mod server_operators;
 mod settings_accounts;
 mod shapes;
+mod sign_in_providers;
 mod space_ops;
 mod spaces;
 mod start_calls;
