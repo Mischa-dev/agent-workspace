@@ -2052,6 +2052,18 @@ a.aw-forward__meta:hover .aw-forward__author {
   overflow-wrap: anywhere;
 }
 
+.aw-forward__text--shared {
+  max-height: 12rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.aw-forward__cut {
+  margin: calc(-1 * var(--space-2)) 0 0;
+  color: var(--content-fg-muted);
+  font-size: 0.9em;
+}
+
 .aw-forward__removed {
   white-space: pre-wrap;
 }

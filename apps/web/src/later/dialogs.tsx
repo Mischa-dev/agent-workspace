@@ -11,6 +11,7 @@ import { useWorkspaceProjects } from '../projects/hooks'
 import { ActorTag, Avatar, Banner, Button, Checkbox, Dialog, Icon, SelectField, TextArea, TextField, actorKind, describeError, plainPreview, showToast } from '../ui'
 import { createWorkItem } from '../work-items/api'
 import { forwardMessage } from './api'
+import { SHARED_CHARACTERS, sharedText } from './sharedText'
 import '../styles/conversation.css'
 import { here, spaceHref } from '../app/href'
 
@@ -61,6 +62,7 @@ export function ForwardDialog({
   const [error, setError] = useState<string | null>(null)
   const [key] = useState(createIdempotencyKey)
   const listName = useId()
+  const shared = useMemo(() => sharedText(message.plainText), [message.plainText])
 
   const destinations = useMemo<Destination[]>(() => {
     const list: Destination[] = []
@@ -138,8 +140,16 @@ export function ForwardDialog({
         <div className="aw-forward__meta">
           <span className="aw-forward__author">{message.author.displayName}</span>
         </div>
-        <p className="aw-forward__text">{plainPreview(message.plainText, 400)}</p>
+        {shareText ? (
+          // Shared, the preview is exactly the text that goes there.
+          <p className="aw-forward__text aw-forward__text--shared">{shared.text}</p>
+        ) : (
+          <p className="aw-forward__text">{plainPreview(message.plainText, 400)}</p>
+        )}
       </blockquote>
+      {shareText && shared.cut ? (
+        <p className="aw-forward__cut">Only the first {SHARED_CHARACTERS.toLocaleString()} characters are shared.</p>
+      ) : null}
       <TextField
         autoComplete="off"
         data-autofocus
