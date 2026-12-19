@@ -128,6 +128,8 @@ pub const TENANT_TABLES: &[(&str, &str)] = &[
     ("incoming_hook_deliveries", WORKSPACE_ID),
     ("incoming_hooks", WORKSPACE_ID),
     ("invite_tokens", WORKSPACE_ID),
+    ("knowledge_notes", WORKSPACE_ID),
+    ("knowledge_readers", WORKSPACE_ID),
     ("launches", ORGANIZATION_ID),
     ("layout_presets", ORGANIZATION_ID),
     ("link_previews", ORGANIZATION_ID),
