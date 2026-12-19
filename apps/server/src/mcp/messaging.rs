@@ -139,6 +139,7 @@ pub(crate) struct Words {
     pub content: Option<MessageContent>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn send(
     state: &AppState,
     ctx: &OpContext,

@@ -8510,6 +8510,13 @@
           "id": {
             "type": "string"
           },
+          "links": {
+            "description": "External links attached to it: url, the host it goes to, and title.",
+            "items": {
+              "$ref": "#/components/schemas/LinkAttachment"
+            },
+            "type": "array"
+          },
           "note": {
             "description": "A working note: a record that asked for nobody's attention.",
             "type": "boolean"
@@ -107161,7 +107168,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "conversationId": {
-                    "description": "Or a channel, thread, DM or group: every link sent there (and in its\nthreads), newest first, up to 200.",
+                    "description": "Or a channel, thread, DM or group: every link sent there, newest\nfirst, up to 200.",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -221710,7 +221717,7 @@
     },
     "/api/v2/w/{workspace}/ops/workspace_search": {
       "post": {
-        "description": "Search messages, threads, tasks, pages, decisions and collection records you can see. Settled things (decisions, pages, thread outcomes) rank first. Narrow by kind, space (projectId), conversation, author (from), or dates.",
+        "description": "Search messages, threads, tasks, pages, decisions, collection records, files and links you can see. Settled things (decisions, pages, thread outcomes) rank first. Narrow by kind, space (projectId), conversation, author (from), or dates.",
         "operationId": "workspace_search",
         "parameters": [
           {

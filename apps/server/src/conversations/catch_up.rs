@@ -380,7 +380,7 @@ impl Operation for MessageList {
             .collect::<Vec<_>>();
         let mut copies = crate::forwarding::shared_copies(&mut **tx, &forwards).await?;
         let listed = rows.iter().map(|row| row.id).collect::<Vec<_>>();
-        let mut links = crate::link_attachments::for_messages(&mut **tx, &listed).await?;
+        let mut links = crate::link_attachments::for_messages(tx, &listed).await?;
         let mut conversations = Vec::<ListedConversation>::new();
         let mut messages = Vec::with_capacity(rows.len());
         for row in rows {

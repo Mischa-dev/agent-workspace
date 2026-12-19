@@ -424,7 +424,7 @@ export type LinkedThread = { id: string; name: string; url: string }
 
 export type ListedConversation = { aboutId?: string | null; aboutKind?: string | null; id: string; kind: string; name: string; parentId?: string | null }
 
-export type ListedMessage = { at: string; author: string; authorId?: string | null; conversationId: string; edited?: boolean; forwarded?: SharedForward | null; forwardedMessageId?: string | null; id: string; note?: boolean; replyToMessageId?: string | null; text: string }
+export type ListedMessage = { at: string; author: string; authorId?: string | null; conversationId: string; edited?: boolean; forwarded?: SharedForward | null; forwardedMessageId?: string | null; id: string; links?: LinkAttachment[]; note?: boolean; replyToMessageId?: string | null; text: string }
 
 export type MadeTask = { elementId: string; id: string; key: string; title: string }
 

@@ -409,6 +409,7 @@ pub(crate) struct CommentText {
     pub content: Option<crate::message_content::MessageContent>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn comment(
     state: &AppState,
     ctx: &OpContext,

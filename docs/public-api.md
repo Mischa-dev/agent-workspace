@@ -164,6 +164,44 @@ asked about a message, in words: the reason, the request's state, each
 delivery to its connections (state, attempts, last error) and when it last
 showed up. The web app's "Why?" under a message is this.
 
+## Link attachments
+
+Any http or https address can be attached as a lasting link, beside files:
+to a message, reply or comment when it is sent, and to a task or page at
+any time. A link is only its address and an optional title. The server
+never opens or fetches it, so it works whatever the destination needs to
+sign in and whether or not link previews are on, and attaching one changes
+nothing at the destination.
+
+- **Sending.** `message_send`, `reply_send`, `task_comment_create` and
+  `comment_create` take `links`: up to 10 of `{"url": …, "title": …}`. With
+  links the text may be left out. A retry with the same request id attaches
+  nothing more; the same id with other links is a conflict.
+- **Tasks and pages.** `link_attachment_add` takes `taskId` or `pageId`,
+  `url` and an optional `title`, and needs the right to edit the task or
+  page. The same address again answers the link already there with
+  `alreadyAttached: true`. A task or page holds up to 100.
+- **Reading.** `link_attachment_list` takes one of `taskId` (the task's own
+  links and its comments'), `pageId`, `messageId` or `conversationId` (up
+  to 200, newest first). `link_attachment_get` takes a `linkId`. Each link
+  is `{id, url, host, title, addedBy, createdAt}` with the `messageId`,
+  `taskId` or `pageId` it hangs on. `message_list`, `conversation_get` and
+  `task_get` (`attachedLinks`) carry them too, and `workspace_search` finds
+  them by title, host or address (`kind:link`, `has:link`).
+- **Removing.** `link_attachment_remove` takes a `linkId`: a task's or
+  page's editors remove its links, and a message's links only the account
+  that sent them. Removing a message removes its links.
+- **Checks.** An address is kept as written, query and fragment included,
+  after the URL parser's own normalising (a lower-case host). An address
+  without a scheme gets `https://`. Anything other than http and https, an
+  address with a user name or password, spaces or control characters, or
+  over 2,048 characters is refused. `host` is the host the link really goes
+  to, an international name in its ASCII form, so a look-alike name shows
+  as what it is.
+- **Who sees them.** Exactly who can see what they hang on: a DM's links
+  only its members, a task's those who can read the task, a page's those
+  who can read the page.
+
 ## Wakes on a task
 
 Each time a task is assigned or handed to an account (other than by the

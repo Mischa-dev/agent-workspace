@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn keeps_query_and_fragment() {
-        let kept = clean(&link("https://example.com/a/b?x=1&y=two#part-3")).unwrap();
+        let kept = clean(&link("https://example.com/a/b?x=1&y=two#part-3")).expect("kept");
         assert_eq!(kept.url, "https://example.com/a/b?x=1&y=two#part-3");
         assert_eq!(kept.host, "example.com");
         assert_eq!(kept.title, None);
@@ -634,9 +634,9 @@ mod tests {
 
     #[test]
     fn adds_https_to_a_bare_address() {
-        let kept = clean(&link("example.com/docs?page=2")).unwrap();
+        let kept = clean(&link("example.com/docs?page=2")).expect("kept");
         assert_eq!(kept.url, "https://example.com/docs?page=2");
-        let kept = clean(&link("example.com:8443/x")).unwrap();
+        let kept = clean(&link("example.com:8443/x")).expect("kept");
         assert_eq!(kept.url, "https://example.com:8443/x");
         assert_eq!(kept.host, "example.com:8443");
     }
@@ -656,16 +656,16 @@ mod tests {
     fn shows_the_real_host() {
         // An internationalized name shows as the address really says it, so
         // a look-alike can't pass for another site.
-        let kept = clean(&link("https://exämple.com/")).unwrap();
+        let kept = clean(&link("https://exämple.com/")).expect("kept");
         assert_eq!(kept.host, "xn--exmple-cua.com");
         let kept = clean(&LinkAttachmentInput {
             url: "https://evil.example/login".to_owned(),
             title: Some("Your bank".to_owned()),
         })
-        .unwrap();
+        .expect("kept");
         assert_eq!(kept.host, "evil.example");
         assert_eq!(
-            clean(&link("http://[::1]:3000/")).unwrap().host,
+            clean(&link("http://[::1]:3000/")).expect("kept").host,
             "[::1]:3000"
         );
     }
@@ -676,13 +676,13 @@ mod tests {
             url: "https://example.com".to_owned(),
             title: Some("  Design\n review \t notes ".to_owned()),
         })
-        .unwrap();
+        .expect("kept");
         assert_eq!(kept.title.as_deref(), Some("Design review notes"));
         let blank = clean(&LinkAttachmentInput {
             url: "https://example.com".to_owned(),
             title: Some("   ".to_owned()),
         })
-        .unwrap();
+        .expect("kept");
         assert_eq!(blank.title, None);
         assert!(
             clean(&LinkAttachmentInput {
@@ -698,7 +698,7 @@ mod tests {
         let ten = (0..10)
             .map(|n| link(&format!("https://example.com/{n}")))
             .collect::<Vec<_>>();
-        assert_eq!(clean_all(&ten).unwrap().len(), 10);
+        assert_eq!(clean_all(&ten).expect("kept").len(), 10);
         let eleven = (0..11)
             .map(|n| link(&format!("https://example.com/{n}")))
             .collect::<Vec<_>>();
