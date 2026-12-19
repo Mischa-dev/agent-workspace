@@ -1010,3 +1010,119 @@ async fn why_says_an_agent_was_not_picked() {
     );
     world.finish().await;
 }
+
+/// The messages that started an agent a host runs, by a name: one row for
+/// each queued start, as (message, agent).
+async fn starts(world: &Workspace) -> Vec<(Uuid, Uuid)> {
+    sqlx::query_as::<_, (Uuid, Uuid)>(
+        "SELECT (payload->>'messageId')::uuid, (payload->>'workerActorId')::uuid \
+         FROM background_jobs WHERE kind = 'launch.tag' ORDER BY created_at, id",
+    )
+    .fetch_all(world.pool())
+    .await
+    .expect("queued starts")
+}
+
+/// An agent a host runs is started by the room, not by the name: only when
+/// the room tells it to look. So nothing starts while the person may still
+/// be writing, Stop in that time means it never starts, and it starts on
+/// the message its request is about, which is how Stop and its answer find
+/// the run.
+#[tokio::test]
+async fn an_agent_a_host_runs_starts_when_the_room_tells_it() {
+    use super::{a1_host_protocol::host_op, support::test_host::TestHost};
+
+    let Some(world) = hangout("rooms_host_agent", &["fixer", "rook"]).await else {
+        return;
+    };
+    let fixer = world.agents["fixer"].actor;
+    let host = TestHost::enrol(
+        &world.app,
+        &world.owner.browser,
+        world.organization,
+        "Team host",
+        json!({"connection": "dial_out"}),
+    )
+    .await;
+    host.describe(
+        json!({"start": true, "cancel": true, "idempotentStart": true}),
+        json!([{"hostAgentRef": "fixer", "name": "Fixer"}]),
+    )
+    .await;
+    let (status, bound) = host_op(
+        &world.app,
+        &world.owner.browser,
+        world.organization,
+        "host_agent_bind",
+        json!({"hostId": host.id, "accountId": fixer, "hostAgentRef": "fixer"}),
+    )
+    .await;
+    assert!(status.is_success(), "{bound}");
+    make_room(&world, "normal", &[("fixer", 100), ("rook", 100)]).await;
+
+    // Named, then stopped before the burst settled: it never starts.
+    owner_says(&world, "one", &["fixer"], "are you there?").await;
+    assert_eq!(starts(&world).await, vec![], "started before it was told");
+    let (status, stopped) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "reply_stop_all",
+            json!({"conversationId": group(&world)}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{stopped}");
+    later(&world, 6).await;
+    assert_eq!(starts(&world).await, vec![], "started after Stop");
+    assert!(open_wakes(&world).await.is_empty());
+
+    // Named, and one more message before it settles: told once, about the
+    // person's last message, and started on that same message.
+    owner_says(&world, "two", &["fixer"], "what broke?").await;
+    let last = owner_says(&world, "three", &[], "the login test, I think").await;
+    assert_eq!(starts(&world).await, vec![], "started before it was told");
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(
+        (
+            open[0].agent_actor_id,
+            open[0].message_id,
+            open[0].mentioned
+        ),
+        (fixer, last, true)
+    );
+    assert_eq!(starts(&world).await, vec![(last, fixer)]);
+}
+
+/// Whom the person named is asked by the person, whoever answered first:
+/// the second of two named agents is asked about the person's message, so
+/// one that only people may ask is still asked.
+#[tokio::test]
+async fn whom_the_person_named_is_asked_about_what_the_person_said() {
+    let Some(world) = hangout("rooms_named_second", &["rook", "forge"]).await else {
+        return;
+    };
+    make_room(&world, "normal", &[("rook", 100), ("forge", 100)]).await;
+    set_own(&world, "forge", json!({"whoCanAsk": "people"})).await;
+    let said = owner_says(&world, "one", &["rook", "forge"], "you two, thoughts?").await;
+    later(&world, 6).await;
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].agent_actor_id, world.agents["rook"].actor);
+    let answered = answer(&world, &open[0], "I think it is fine.").await;
+    assert_eq!(answered["outcome"], "ok", "{answered}");
+
+    let open = open_wakes(&world).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(
+        (
+            open[0].agent_actor_id,
+            open[0].message_id,
+            open[0].mentioned
+        ),
+        (world.agents["forge"].actor, said, true),
+        "the person asked it, not the agent that answered first"
+    );
+}

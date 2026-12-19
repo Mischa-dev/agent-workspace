@@ -42,6 +42,9 @@ use crate::{
 pub(crate) const DEFAULT_CHATTINESS: u8 = 50;
 /// The most rooms one pass of the sweep looks at.
 const SWEEP_BATCH: i64 = 50;
+/// How deep a notice is when a person put the question (`rules::plan`): an
+/// agent's answer that names someone asks one step further out.
+const PERSON_ASKED: u8 = 1;
 
 pub fn register_ops(registry: &mut Registry) {
     registry
@@ -59,6 +62,11 @@ struct Stored {
     /// The round the last burst set going.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     round: Option<Round<Uuid>>,
+    /// The newest message a person sent by hand in that round: what an
+    /// account the person named is asked about, and what starts it when a
+    /// host runs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    said: Option<Uuid>,
 }
 
 /// A room, locked with its conversation.
@@ -267,18 +275,10 @@ pub(super) async fn message_written(
             }
         }
         let mut named = allowed;
-        // Launched as a mention in any group launches: an agent a host runs.
-        if !named.is_empty() {
-            crate::launch::queue_tag_launches(
-                transaction,
-                message.project_id,
-                message.conversation_id,
-                message.message_id,
-                &named,
-                true,
-            )
-            .await?;
-        }
+        // Nothing starts yet, not even an agent a host runs that the person
+        // named: it starts when the room tells it to look (`tell`), so the
+        // burst has settled, Stop still reaches it and it counts as a wake.
+        room.stored.said = Some(message.message_id);
         // Answering someone's message puts the question to them.
         if let Some(answered) = message.reply_to_message_id {
             let author = sqlx::query_scalar::<_, Uuid>(
@@ -464,6 +464,10 @@ async fn tell(
     round: u32,
     notice: Notice<Uuid>,
 ) -> Result<(), AppError> {
+    // Whom the person named is asked by the person: about what they said
+    // last, whoever has answered since. Anyone else is asked about the
+    // newest message, so each sees what the one before it said.
+    let by_person = notice.named && notice.depth <= PERSON_ASKED;
     let newest = sqlx::query_as::<_, (Uuid, Uuid)>(
         r#"
         -- visibility: the newest message of a room the account is a member of, to ask it about; the request carries only the id
@@ -474,12 +478,14 @@ async fn tell(
           AND message.removed_at IS NULL
           AND message.register = 'message'
           AND message.author_actor_id <> $2
+          AND ($3::uuid IS NULL OR message.id = $3)
         ORDER BY entry.sequence DESC
         LIMIT 1
         "#,
     )
     .bind(room.conversation_id)
     .bind(notice.account)
+    .bind(by_person.then_some(room.stored.said).flatten())
     .fetch_optional(&mut **transaction)
     .await?;
     let Some((message_id, author)) = newest else {
@@ -539,6 +545,21 @@ async fn tell(
             Wakeup::Requested,
         )
         .await?;
+        // An agent a host runs starts as a name in any group starts it,
+        // now that it is told: on the person's own message, so the run and
+        // this request are about the same message and Stop reaches both.
+        // Nothing an agent's answer names is started, as everywhere.
+        if by_person && room.stored.said == Some(message_id) {
+            crate::launch::queue_tag_launches(
+                transaction,
+                room.place,
+                room.conversation_id,
+                message_id,
+                &[notice.account],
+                true,
+            )
+            .await?;
+        }
     }
     Ok(())
 }
@@ -998,6 +1019,7 @@ impl Operation for ConversationRoomSet {
                 mood,
                 chattiness: BTreeMap::new(),
                 round: None,
+                said: None,
             }),
             (None, None) => None,
         };
