@@ -138,7 +138,7 @@ export type CollectionSummary = { actsLikeTask?: boolean; archived: boolean; bui
 
 export type ColumnWrite = { field: string; hidden?: boolean; width?: number | null }
 
-export type CommentItem = { at: string; author: string; files?: FileSummary[]; id: string; note?: boolean; replyToCommentId?: string | null; text: string; via?: string | null }
+export type CommentItem = { at: string; author: string; files?: FileSummary[]; id: string; links?: LinkAttachment[]; note?: boolean; replyToCommentId?: string | null; text: string; via?: string | null }
 
 export type CommentLine = { at: string; author?: string | null; authorKind: string; deleted?: boolean; edited?: boolean; id: string; text: string }
 
@@ -160,7 +160,7 @@ export type Content = { body?: Record<string, unknown> | null; key: string; kind
 
 export type ContentKind = "switches" | "layout" | "role" | "space" | "channels" | "module" | "collection" | "form" | "automation" | "page" | "skill" | "agent" | "theme"
 
-export type ContextMessage = { at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
+export type ContextMessage = { at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; links?: LinkAttachment[]; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
 
 export type ConversationDetail = { id: string; kind: string; members?: string[] | null; name: string; outcome?: string | null; parent?: ParentRef | null; projectId: string; status?: string | null; url: string }
 
@@ -400,6 +400,10 @@ export type Lifecycle = "active" | "importing" | "suspended" | "deleting"
 
 export type LinkArgument = { targetId: string; targetKind: string }
 
+export type LinkAttachment = { addedBy: string; createdAt: string; host: string; id: string; messageId?: string | null; pageId?: string | null; taskId?: string | null; title?: string | null; url: string }
+
+export type LinkAttachmentInput = { title?: string | null; url: string }
+
 export type LinkDirection = "outgoing" | "incoming"
 
 export type LinkKind = ("relates_to" | "duplicates") | "part_of" | "blocks" | "about" | "made_from" | "embeds"
@@ -440,7 +444,7 @@ export type Mention = { at: string; conversationId: string; from: string; in: st
 
 export type MessageContent = { nodes: MessageNode[]; version: number }
 
-export type MessageItem = { at: string; attachments?: FileSummary[]; author: string; authorId?: string | null; editedAt?: string | null; forwarded?: ForwardQuote | null; id?: string | null; note?: boolean; reactions?: ReactionSummary[]; removed?: boolean; removedBy?: string | null; replyTo?: ReplyQuote | null; revision?: number | null; sequence: number; text: string; threads?: ThreadRef[]; truncated?: boolean; trust: string; via?: string | null }
+export type MessageItem = { at: string; attachments?: FileSummary[]; author: string; authorId?: string | null; editedAt?: string | null; forwarded?: ForwardQuote | null; id?: string | null; links?: LinkAttachment[]; note?: boolean; reactions?: ReactionSummary[]; removed?: boolean; removedBy?: string | null; replyTo?: ReplyQuote | null; revision?: number | null; sequence: number; text: string; threads?: ThreadRef[]; truncated?: boolean; trust: string; via?: string | null }
 
 export type MessageNode = { text: string; type: "text" } | { actorId: string; type: "mention" } | { type: "work_item_ref"; workItemId: string }
 
@@ -1250,7 +1254,7 @@ export type CollectionUpdateInput = { actsLikeTask?: boolean | null; archived?: 
 
 export type CollectionUpdateOutput = { changes: string[]; collection: CollectionSummary; created: boolean; idempotentReplay?: boolean; url: string }
 
-export type CommentCreateInput = { anchor?: unknown; attachmentIds?: string[]; content?: unknown; newThread?: boolean; note?: boolean | null; replyToMessageId?: string | null; text?: string | null; thing: ThingInput; threadId?: string | null }
+export type CommentCreateInput = { anchor?: unknown; attachmentIds?: string[]; content?: unknown; links?: LinkAttachmentInput[]; newThread?: boolean; note?: boolean | null; replyToMessageId?: string | null; text?: string | null; thing: ThingInput; threadId?: string | null }
 
 export type CommentCreateOutput = { conversationId: string; href?: string | null; messageId: string; threadId?: string | null }
 
@@ -1348,7 +1352,7 @@ export type ConversationContinueOutput = { agentTurnsRemaining: number; asked?: 
 
 export type ConversationFileListInput = { conversationId: string }
 
-export type ConversationFileListOutput = { files: ConversationFile[] }
+export type ConversationFileListOutput = { files: ConversationFile[]; links: LinkAttachment[] }
 
 export type ConversationGetInput = { aroundMessageId?: string | null; conversationId: string; cursor?: string | null; limit?: number | null; markRead?: boolean | null; projectId?: string | null }
 
@@ -1842,6 +1846,22 @@ export type LayoutUpdateInput = { expectedVersion?: number | null; preset?: stri
 
 export type LayoutUpdateOutput = { layout?: LayoutLine | null; projectId: string; rules?: number | null; version: number }
 
+export type LinkAttachmentAddInput = { pageId?: string | null; taskId?: string | null; title?: string | null; url: string }
+
+export type LinkAttachmentAddOutput = { alreadyAttached?: boolean; link: LinkAttachment }
+
+export type LinkAttachmentGetInput = { linkId: string }
+
+export type LinkAttachmentGetOutput = { addedBy: string; createdAt: string; host: string; id: string; messageId?: string | null; pageId?: string | null; taskId?: string | null; title?: string | null; url: string }
+
+export type LinkAttachmentListInput = { conversationId?: string | null; messageId?: string | null; pageId?: string | null; taskId?: string | null }
+
+export type LinkAttachmentListOutput = { links: LinkAttachment[] }
+
+export type LinkAttachmentRemoveInput = { linkId: string }
+
+export type LinkAttachmentRemoveOutput = { linkId: string; removed: boolean }
+
 export type MemoryPageGetInput = { conversation?: string | null; space?: string | null }
 
 export type MemoryPageGetOutput = { page?: MemoryPageView | null }
@@ -1886,7 +1906,7 @@ export type MessageScheduleInput = { content?: MessageContent | null; conversati
 
 export type MessageScheduleOutput = { idempotentReplay?: boolean; scheduled: ScheduledLine }
 
-export type MessageSendInput = { attachmentIds?: string[] | null; content?: MessageContent | null; conversationId: string; note?: boolean | null; replyToMessageId?: string | null; text?: string | null }
+export type MessageSendInput = { attachmentIds?: string[] | null; content?: MessageContent | null; conversationId: string; links?: LinkAttachmentInput[] | null; note?: boolean | null; replyToMessageId?: string | null; text?: string | null }
 
 export type MessageSendOutput = { conversationId: string; idempotentReplay: boolean; messageId: string; sentAt: string; sequence: number; text: string }
 
@@ -2218,7 +2238,7 @@ export type ReplyRetryInput = { requestId: string }
 
 export type ReplyRetryOutput = { requestId: string; status: string }
 
-export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; final?: boolean | null; generation?: number | null; requestId: string; text: string }
+export type ReplySendInput = { alsoAnswers?: string[] | null; attachmentIds?: string[] | null; final?: boolean | null; generation?: number | null; links?: LinkAttachmentInput[] | null; requestId: string; text: string }
 
 export type ReplySendOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
 
@@ -2614,7 +2634,7 @@ export type TaskClaimNextInput = { labels?: string[]; minutes?: number | null; n
 
 export type TaskClaimNextOutput = { claim?: ClaimValue | null; claimed: boolean; message: string; task?: NextTask | null }
 
-export type TaskCommentCreateInput = { attachmentIds?: string[] | null; content?: MessageContent | null; note?: boolean | null; replyToCommentId?: string | null; taskId: string; text?: string | null }
+export type TaskCommentCreateInput = { attachmentIds?: string[] | null; content?: MessageContent | null; links?: LinkAttachmentInput[] | null; note?: boolean | null; replyToCommentId?: string | null; taskId: string; text?: string | null }
 
 export type TaskCommentCreateOutput = { activityId?: string | null; changedFields: string[]; idempotentReplay: boolean; key?: string | null; labels?: string[] | null; message?: string | null; proposalId?: string | null; proposed?: unknown[]; resultId: string; url?: string | null; version: number; workItemId: string }
 
@@ -2652,7 +2672,7 @@ export type TaskFromTemplateOutput = { createdLabels: string[]; id: string; idem
 
 export type TaskGetInput = { historyBefore?: string | null; historyLimit?: number | null; include?: string[] | null; taskId: string }
 
-export type TaskGetOutput = { blockedBy?: TaskRef[]; blockedReason?: string | null; blocks?: TaskRef[]; claimedBy?: ClaimValue | null; collection?: string | null; comments?: CommentItem[]; conversations?: LinkedItem[]; dueDate?: string | null; estimate?: number | null; estimateUnit?: string; fields?: TaskFieldValue[]; files?: FileSummary[]; guidePageId?: string | null; handoffs?: HandoffNote[]; history?: TaskHistory | null; links?: LinkedItem[]; milestone?: MilestoneRef | null; overdue?: boolean; parent?: TaskRef | null; ready?: boolean; relations?: RelationRef[]; startDate?: string | null; subtasks?: TaskSummary[]; task: WorkItemProjection; watchers?: WatcherRef[] }
+export type TaskGetOutput = { attachedLinks?: LinkAttachment[]; blockedBy?: TaskRef[]; blockedReason?: string | null; blocks?: TaskRef[]; claimedBy?: ClaimValue | null; collection?: string | null; comments?: CommentItem[]; conversations?: LinkedItem[]; dueDate?: string | null; estimate?: number | null; estimateUnit?: string; fields?: TaskFieldValue[]; files?: FileSummary[]; guidePageId?: string | null; handoffs?: HandoffNote[]; history?: TaskHistory | null; links?: LinkedItem[]; milestone?: MilestoneRef | null; overdue?: boolean; parent?: TaskRef | null; ready?: boolean; relations?: RelationRef[]; startDate?: string | null; subtasks?: TaskSummary[]; task: WorkItemProjection; watchers?: WatcherRef[] }
 
 export type TaskImportInput = { cancel?: boolean | null; commit?: boolean | null; createLabels?: boolean | null; createMilestones?: boolean | null; excludedRows?: number[] | null; expectedVersion?: number | null; fileName?: string | null; githubState?: string | null; headingsAsMilestones?: boolean | null; importId?: string | null; mapping?: Record<string, string> | null; projectId: string; repositoryId?: string | null; source?: string | null; text?: string | null }
 
@@ -3179,6 +3199,10 @@ export type Operations = {
   layout_preset_create: { input: LayoutPresetCreateInput; output: LayoutPresetCreateOutput }
   layout_preset_update: { input: LayoutPresetUpdateInput; output: LayoutPresetUpdateOutput }
   layout_update: { input: LayoutUpdateInput; output: LayoutUpdateOutput }
+  link_attachment_add: { input: LinkAttachmentAddInput; output: LinkAttachmentAddOutput }
+  link_attachment_get: { input: LinkAttachmentGetInput; output: LinkAttachmentGetOutput }
+  link_attachment_list: { input: LinkAttachmentListInput; output: LinkAttachmentListOutput }
+  link_attachment_remove: { input: LinkAttachmentRemoveInput; output: LinkAttachmentRemoveOutput }
   memory_page_get: { input: MemoryPageGetInput; output: MemoryPageGetOutput }
   memory_page_set: { input: MemoryPageSetInput; output: MemoryPageSetOutput }
   message_delete: { input: MessageDeleteInput; output: MessageDeleteOutput }

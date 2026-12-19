@@ -191,6 +191,7 @@ fn kind(value: &str) -> Option<&'static str> {
         "whiteboard" | "whiteboards" | "board" | "boards" => "whiteboards",
         "sheet" | "sheets" => "sheets",
         "file" | "files" => "files",
+        "link" | "links" => "links",
         _ => return None,
     })
 }

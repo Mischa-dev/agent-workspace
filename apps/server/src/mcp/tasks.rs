@@ -1875,6 +1875,11 @@ pub(crate) struct TaskDetail {
     /// and file_upload (taskId) adds one. Comments list their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<super::file_tools::FileSummary>,
+    /// External links attached to the task itself (url, the host it goes
+    /// to, title), oldest first; link_attachment_add adds one. Comments
+    /// list their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attached_links: Vec<crate::link_attachments::LinkAttachment>,
     /// Where to read how this project works: space_overview_get or page_get.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub guide_page_id: Option<String>,
@@ -1983,6 +1988,10 @@ pub(crate) struct CommentItem {
     #[sqlx(skip)]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<super::file_tools::FileSummary>,
+    /// External links posted with the comment.
+    #[sqlx(skip)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::link_attachments::LinkAttachment>,
 }
 
 pub(crate) async fn task_open(
@@ -2191,6 +2200,27 @@ pub(crate) async fn task_open(
                 None => files.push(summary),
             }
         }
+        // Links on the task and on its comments, as its files are.
+        let mut attached_links = Vec::new();
+        {
+            let mut transaction = crate::db::scoped_tx(&state.pool).await?;
+            let links =
+                crate::link_attachments::for_task(&mut transaction, task_id, principal.actor_id)
+                    .await?;
+            transaction.commit().await?;
+            for link in links {
+                match link.message_id.map(|id| id.to_string()) {
+                    Some(comment_id) => {
+                        if let Some(comment) =
+                            comments.iter_mut().find(|comment| comment.id == comment_id)
+                        {
+                            comment.links.push(link);
+                        }
+                    }
+                    None => attached_links.push(link),
+                }
+            }
+        }
         let guide_page_id = sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM project_pages WHERE project_id = $1 AND is_guide AND archived_at IS NULL",
         )
@@ -2269,6 +2299,7 @@ pub(crate) async fn task_open(
             links,
             comments,
             files,
+            attached_links,
             guide_page_id,
             history,
         }))

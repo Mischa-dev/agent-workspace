@@ -64,6 +64,10 @@ pub(crate) struct ReplySendArguments {
     /// Files to attach (up to 10), uploaded first with file_upload to the
     /// request's conversation (or its thread), such as a run's output.
     pub attachment_ids: Option<Vec<String>>,
+    /// External links to attach (up to 10): an http or https url and an
+    /// optional title each, such as a pull request or a document.
+    #[serde(default)]
+    pub links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
     /// With a final reply: other requests of yours in the same conversation
     /// that this reply answers too (up to 20), such as follow-ups a person
     /// sent while you worked and you took into this answer. Each one you
@@ -294,6 +298,10 @@ pub(crate) struct ContextMessage {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[sqlx(skip)]
     attachments: Vec<super::file_tools::FileSummary>,
+    /// External links sent with it: url, the host it goes to, and title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[sqlx(skip)]
+    links: Vec<crate::link_attachments::LinkAttachment>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -705,6 +713,13 @@ pub(crate) async fn reply_claim(
             }
         }
     }
+    if let Ok(mut links) = crate::link_attachments::for_messages_in(&state.pool, &shown).await {
+        for message in &mut recent_messages {
+            if let Ok(id) = message.message_id.parse::<Uuid>() {
+                message.links = links.remove(&id).unwrap_or_default();
+            }
+        }
+    }
     attach_forward_quotes(state, principal, context_id, &mut recent_messages).await;
     let instructions = match (
         request.follows_request_id.is_some(),
@@ -795,6 +810,11 @@ pub(crate) async fn reply_send(
     let Ok(attachments) = super::file_tools::parse_attachment_ids(arguments.attachment_ids) else {
         return ReplyToolResult::invalid("attachmentIds");
     };
+    let Ok(links) =
+        crate::link_attachments::clean_all(arguments.links.as_deref().unwrap_or_default())
+    else {
+        return ReplyToolResult::invalid("links");
+    };
     let Some(also_answers) = parse_also_answers(
         arguments.also_answers,
         request_id,
@@ -881,6 +901,7 @@ pub(crate) async fn reply_send(
         }),
         crate::conversations::AppendExtras {
             client_keyed,
+            links,
             ..crate::conversations::AppendExtras::default()
         },
     )

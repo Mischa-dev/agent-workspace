@@ -1,5 +1,6 @@
 //! Full-text search across messages, thread outcomes, tasks, pages,
-//! decisions, collection records, whiteboards, sheets and file names. Results only ever include what the viewer can
+//! decisions, collection records, whiteboards, sheets, file names and
+//! attached links. Results only ever include what the viewer can
 //! see: messages, threads and message files go through
 //! `conversation_visible_to`, and a decision from a private conversation
 //! stays as private as it.
@@ -50,10 +51,12 @@ pub enum SearchKind {
     /// Sheets by name, tab names and text cells (K3.6).
     Sheets,
     Files,
+    /// Attached links (AWD-339), by title, host and address.
+    Links,
 }
 
 impl SearchKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Decisions,
         Self::Pages,
         Self::Threads,
@@ -63,6 +66,7 @@ impl SearchKind {
         Self::Sheets,
         Self::Messages,
         Self::Files,
+        Self::Links,
     ];
 
     /// The module whose manifest lists this kind.
@@ -82,6 +86,7 @@ impl SearchKind {
             Self::Whiteboards => "whiteboards",
             Self::Sheets => "sheets",
             Self::Files => "files",
+            Self::Links => "links",
         }
     }
 
@@ -98,6 +103,7 @@ impl SearchKind {
             Self::Whiteboards => WHITEBOARDS_SQL,
             Self::Sheets => SHEETS_SQL,
             Self::Files => FILES_SQL,
+            Self::Links => LINKS_SQL,
         }
     }
 
@@ -112,6 +118,7 @@ impl SearchKind {
             "whiteboard" | "whiteboards" | "board" | "boards" => Some(Self::Whiteboards),
             "sheet" | "sheets" => Some(Self::Sheets),
             "file" | "files" => Some(Self::Files),
+            "link" | "links" => Some(Self::Links),
             _ => None,
         }
     }
@@ -171,7 +178,10 @@ impl SearchFilter {
                 !in_conversations
                     || matches!(
                         kind,
-                        SearchKind::Messages | SearchKind::Threads | SearchKind::Files
+                        SearchKind::Messages
+                            | SearchKind::Threads
+                            | SearchKind::Files
+                            | SearchKind::Links
                     )
             })
             .collect()
@@ -486,7 +496,9 @@ async fn find(
     };
     // Tasks, and files attached to tasks, come only from projects where the
     // viewer (and an app's limit) still sees tasks, and Tasks is on.
-    let task_projects = if kinds.contains(&SearchKind::Tasks) || kinds.contains(&SearchKind::Files)
+    let task_projects = if kinds.contains(&SearchKind::Tasks)
+        || kinds.contains(&SearchKind::Files)
+        || kinds.contains(&SearchKind::Links)
     {
         modules.with(
             &projects_showing_tasks(pool, viewer, projects).await?,
@@ -497,11 +509,12 @@ async fn find(
     };
     // Files sent in a conversation come only from projects whose conversations
     // show: DMs with Messages on, a project's channels with Channels on.
-    let conversation_projects = if kinds.contains(&SearchKind::Files) {
-        modules.with_conversations(projects)
-    } else {
-        Vec::new()
-    };
+    let conversation_projects =
+        if kinds.contains(&SearchKind::Files) || kinds.contains(&SearchKind::Links) {
+            modules.with_conversations(projects)
+        } else {
+            Vec::new()
+        };
     // Workspace boards (in no project) come from the workspaces of the
     // projects searched, where Whiteboards is on for the viewer; the board's
     // own rule (`whiteboard_visible_to`) decides each one.
@@ -572,6 +585,10 @@ async fn find(
                 set.allows_conversations_in(if direct { "direct" } else { "standard" })
                     || (!direct && set.contains("tasks"))
             }),
+            // Links hang off messages, tasks and pages; each part of the
+            // source checks its own module (the conversation and task
+            // projects above, and the page part), so every project goes in.
+            SearchKind::Links => projects.to_vec(),
         };
         if projects.is_empty()
             && !(*kind == SearchKind::Whiteboards && !board_workspaces.is_empty())
@@ -777,7 +794,9 @@ const MESSAGES_SQL: &str = r#"
       AND ('has:file' <> ALL($11) OR EXISTS (
           SELECT 1 FROM files attached
           WHERE attached.message_id = message.id AND attached.removed_at IS NULL))
-      AND ('has:link' <> ALL($11) OR message.plain_text ~* 'https?://')
+      AND ('has:link' <> ALL($11) OR message.plain_text ~* 'https?://' OR EXISTS (
+          SELECT 1 FROM link_attachments attached_link
+          WHERE attached_link.message_id = message.id AND attached_link.removed_at IS NULL))
       AND ('has:reaction' <> ALL($11) OR EXISTS (
           SELECT 1 FROM message_reactions reaction WHERE reaction.message_id = message.id))
       AND ('has:pin' <> ALL($11) OR EXISTS (
@@ -1113,6 +1132,79 @@ const FILES_SQL: &str = r#"
       AND ('is:thread' <> ALL($11) OR conversation.kind = 'thread')
       AND ('is:dm' <> ALL($11) OR (file.conversation_id IS NOT NULL AND space.direct))
     ORDER BY rank DESC, file.created_at DESC
+    LIMIT $7
+"#;
+
+/// Attached links (AWD-339) by title, host and address, on messages the
+/// viewer can see, on tasks where they see tasks, and on pages they see.
+/// The parameters are as for files.
+const LINKS_SQL: &str = r#"
+    WITH query AS (
+        SELECT search_tsquery('simple', $2) AS q,
+               '%' || replace(replace(replace($2, '\', '\\'), '%', '\%'), '_', '\_') || '%'
+                   AS pattern
+    )
+    SELECT 'link' AS kind, link.id, COALESCE(link.title, link.url) AS title,
+           NULL::text AS status,
+           link.host || ' · ' || CASE
+               WHEN link.message_id IS NOT NULL THEN
+                   'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation.name END
+               WHEN link.work_item_id IS NOT NULL THEN
+                   'On ' || project.project_key || '-' || item.number::text || ' ' || item.title
+               ELSE 'On ' || page.title
+           END AS snippet,
+           COALESCE(link.space_id, direct_scope_id()) AS project_id,
+           COALESCE(project.organization_id, conversation.workspace_id) AS workspace_id,
+           COALESCE(project.name, 'Messages') AS project_name,
+           conversation.id AS conversation_id, conversation.name AS conversation_name,
+           adder.display_name AS author, link.created_at::text AS at,
+           CASE WHEN link.work_item_id IS NOT NULL THEN 'task'
+                WHEN link.page_id IS NOT NULL THEN 'page'
+                WHEN space.direct THEN 'direct'
+                WHEN conversation.kind = 'thread' THEN 'thread' ELSE 'channel' END AS link_kind,
+           CASE WHEN link.work_item_id IS NOT NULL THEN link.work_item_id
+                WHEN link.page_id IS NOT NULL THEN link.page_id
+                WHEN space.direct
+                THEN COALESCE(conversation.parent_channel_id, conversation.id)
+                ELSE conversation.id END AS link_id,
+           link.message_id AS link_child,
+           (CASE WHEN link.search_vector @@ query.q
+                 THEN ts_rank(link.search_vector, query.q) * 1.2 ELSE 0.05 END)::real AS rank
+    FROM query, link_attachments link
+    LEFT JOIN projects project ON project.id = link.space_id
+    CROSS JOIN LATERAL (SELECT link.space_id IS NULL AS direct) space
+    LEFT JOIN conversations conversation ON conversation.id = link.conversation_id
+    LEFT JOIN messages message ON message.id = link.message_id
+    LEFT JOIN task_rows item
+      ON item.project_id = link.space_id AND item.id = link.work_item_id
+    LEFT JOIN project_pages page ON page.id = link.page_id
+    LEFT JOIN LATERAL place_profile(link.space_id, link.added_by_actor_id) adder ON true
+    WHERE (link.search_vector @@ query.q OR link.url ILIKE query.pattern
+           OR link.title ILIKE query.pattern)
+      AND link.removed_at IS NULL
+      AND COALESCE(link.space_id, direct_scope_id()) = ANY({projects})
+      AND ($12::uuid IS NULL OR link.space_id IS NOT NULL OR conversation.workspace_id IN ($12, direct_scope_id()))
+      AND (link.conversation_id IS NULL OR (
+          message.removed_at IS NULL
+          AND conversation.archived_at IS NULL
+          AND conversation_visible_to(conversation.id, $1)
+      ))
+      -- $8: a task's link only where the viewer still sees tasks.
+      AND (link.work_item_id IS NULL OR (item.archived_at IS NULL AND link.space_id = ANY($8)))
+      AND (link.page_id IS NULL OR (
+          page.archived_at IS NULL
+          AND page_visible_to(page.id, $1)
+          AND module_part_on('page', page.id)
+      ))
+      -- $9: a message's link only where its conversations show.
+      AND (link.conversation_id IS NULL OR COALESCE(link.space_id, direct_scope_id()) = ANY($9))
+      AND ($3::uuid[] IS NULL OR conversation.id = ANY($3) OR conversation.parent_channel_id = ANY($3))
+      AND ($4::uuid[] IS NULL OR link.added_by_actor_id = ANY($4))
+      AND ($5::timestamptz IS NULL OR link.created_at >= $5)
+      AND ($6::timestamptz IS NULL OR link.created_at <= $6)
+      AND ('is:thread' <> ALL($11) OR conversation.kind = 'thread')
+      AND ('is:dm' <> ALL($11) OR (link.conversation_id IS NOT NULL AND space.direct))
+    ORDER BY rank DESC, link.created_at DESC
     LIMIT $7
 "#;
 

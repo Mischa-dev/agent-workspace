@@ -145,6 +145,7 @@ pub(crate) async fn send(
     conversation_id: Uuid,
     words: Words,
     attachment_ids: Option<Vec<String>>,
+    links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
     reply_to_message_id: Option<Uuid>,
     note: Option<bool>,
 ) -> Result<SentMessage, OpError> {
@@ -154,6 +155,7 @@ pub(crate) async fn send(
         text: words.text,
         content: words.content,
         attachment_ids,
+        links,
         reply_to_message_id: reply_to_message_id.map(|id| id.to_string()),
         client_request_id: ctx.request_id.clone(),
         note,

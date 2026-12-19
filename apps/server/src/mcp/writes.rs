@@ -106,6 +106,10 @@ pub struct PostUpdateArguments {
     /// true posts a working note: it notifies only who it addresses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<bool>,
+    /// External links to post with it (up to 10). Left out when absent, so
+    /// the request hash of a comment without links is as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
 }
 
 // The argument structs below are also each write's idempotency request hash
@@ -1493,6 +1497,11 @@ async fn post_update_inner(
             "Pass up to 10 file IDs returned by file_upload (taskId, forComment: true).",
         ));
     };
+    let links =
+        match crate::link_attachments::clean_all(arguments.links.as_deref().unwrap_or_default()) {
+            Ok(links) => links,
+            Err(message) => return Ok(WriteResult::invalid("links", message)),
+        };
     const REPLY_MESSAGE: &str =
         "Pass the id of a comment on this task that isn't deleted (task_get lists them).";
     let reply_to = match arguments.reply_to_comment_id.as_deref() {
@@ -1552,6 +1561,7 @@ async fn post_update_inner(
         work_item_id,
         content,
         &attachments,
+        links,
         reply_to,
         arguments.note,
         key.clone(),
