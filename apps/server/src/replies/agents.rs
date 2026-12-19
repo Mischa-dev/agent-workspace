@@ -162,14 +162,15 @@ async fn account(
 ) -> Result<Option<AccountRow>, AppError> {
     Ok(sqlx::query_as::<_, AccountRow>(
         r#"
-        SELECT COALESCE(NULLIF(membership.display_name, ''), actor.display_name) AS display_name,
-               actor.handle, actor.status, actor.accepts_reply_requests,
+        SELECT profile.display_name, profile.handle,
+               actor.status, actor.accepts_reply_requests,
                actor.speaks_up, actor.who_can_ask, actor.wake_guidance,
                actor.settings_version
         FROM actors actor
         JOIN organization_memberships membership
           ON membership.organization_id = $1 AND membership.actor_id = actor.id
          AND membership.enabled
+        CROSS JOIN LATERAL account_profile(actor.id, $1) profile
         WHERE actor.id = $2
         "#,
     )
@@ -220,7 +221,8 @@ async fn view(
         FROM reply_requests request
         JOIN conversations conversation ON conversation.id = request.conversation_id
         WHERE request.agent_actor_id = $1
-          AND conversation.workspace_id = $3
+          -- This workspace's conversations, and DMs and groups (in no workspace).
+          AND conversation.workspace_id IN ($3, direct_scope_id())
           AND conversation_visible_to(conversation.id, $2)
         ORDER BY request.created_at DESC, request.id
         LIMIT $4
@@ -239,7 +241,8 @@ async fn view(
         FROM reply_requests request
         JOIN conversations conversation ON conversation.id = request.conversation_id
         WHERE request.agent_actor_id = $1 AND request.status = 'pending'
-          AND conversation.workspace_id = $3
+          -- This workspace's conversations, and DMs and groups (in no workspace).
+          AND conversation.workspace_id IN ($3, direct_scope_id())
           AND conversation_visible_to(conversation.id, $2)
         "#,
     )

@@ -203,7 +203,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
             error={tooLong ? `Keep it under ${MAX_INSTRUCTIONS} characters.` : undefined}
             hint={`${instructions.length} of ${MAX_INSTRUCTIONS}`}
             id="agent-instructions"
-            label="Instructions"
+            label="What to tell it"
             onChange={(event) => setInstructions(event.target.value)}
             placeholder="For example: keep answers short, and ask before opening a pull request."
             rows={4}

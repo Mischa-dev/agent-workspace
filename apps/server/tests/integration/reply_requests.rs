@@ -689,6 +689,129 @@ async fn requests_of_agents_removed_from_a_group_are_withdrawn() {
 /// interim messages without closing the request, and only its own live claim
 /// can do either. The final reply still answers exactly once.
 #[tokio::test]
+async fn an_agent_s_settings_and_why_it_was_asked_read_in_words() {
+    let Some(Fixture {
+        admin,
+        schema,
+        app,
+        owner,
+        space,
+        ..
+    }) = fixture("agent_settings_why").await
+    else {
+        return;
+    };
+    let mara = owner.add_agent(&app, &space, "Mara", "mara").await;
+    let rook = owner.add_agent(&app, &space, "Rook", "rook").await;
+    let mara_mcp = mara.connect(&app).await;
+    let rook_mcp = rook.connect(&app).await;
+    let (_, dm) = owner
+        .call(
+            &app,
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": mara.actor_id }),
+        )
+        .await;
+    let dm_id = dm["conversation"]["id"].as_str().expect("dm").to_owned();
+    owner.say(&app, &dm_id, "why-1", "Mara, a quick one?").await;
+    let request = only_request(&mara_mcp, &app).await;
+    let message_id = request["messageId"].as_str().expect("message").to_owned();
+
+    // Its own settings, with what it was asked and why.
+    let own = mara_mcp
+        .tool(
+            &app,
+            "agent_settings_get",
+            json!({ "agent": mara.actor_id }),
+        )
+        .await;
+    assert_eq!(own["outcome"], "ok", "{own}");
+    assert_eq!(own["value"]["speaksUp"], "when_asked", "{own}");
+    assert_eq!(own["value"]["whoCanAsk"], "anyone", "{own}");
+    assert_eq!(own["value"]["canEdit"], true, "{own}");
+    assert_eq!(own["value"]["waiting"], 1, "{own}");
+    assert_eq!(own["value"]["recent"][0]["askedBecause"], "direct", "{own}");
+    let version = own["value"]["version"].clone();
+
+    // Another agent can read them, not change them, and not see the instructions.
+    let other = rook_mcp
+        .tool(
+            &app,
+            "agent_settings_get",
+            json!({ "agent": mara.actor_id }),
+        )
+        .await;
+    assert_eq!(other["outcome"], "ok", "{other}");
+    assert_eq!(other["value"]["canEdit"], false, "{other}");
+    assert!(other["value"]["instructions"].is_null(), "{other}");
+    let refused = rook_mcp
+        .tool(
+            &app,
+            "agent_settings_set",
+            json!({ "agent": mara.actor_id, "expectedVersion": version, "whoCanAsk": "people" }),
+        )
+        .await;
+    assert_ne!(refused["outcome"], "ok", "{refused}");
+
+    let saved = mara_mcp
+        .tool(
+            &app,
+            "agent_settings_set",
+            json!({
+                "agent": mara.actor_id,
+                "expectedVersion": version,
+                "whoCanAsk": "people",
+                "instructions": "Keep it short."
+            }),
+        )
+        .await;
+    assert_eq!(saved["outcome"], "ok", "{saved}");
+    assert_eq!(saved["value"]["whoCanAsk"], "people", "{saved}");
+    assert_eq!(saved["value"]["instructions"], "Keep it short.", "{saved}");
+    let stale = mara_mcp
+        .tool(
+            &app,
+            "agent_settings_set",
+            json!({ "agent": mara.actor_id, "expectedVersion": version, "speaksUp": "joins_in" }),
+        )
+        .await;
+    assert_eq!(stale["outcome"], "conflict", "{stale}");
+
+    // Why it was asked, and why someone else wasn't.
+    let why = mara_mcp
+        .tool(
+            &app,
+            "reply_reason_get",
+            json!({ "agent": mara.actor_id, "conversationId": dm_id, "messageId": message_id }),
+        )
+        .await;
+    assert_eq!(why["outcome"], "ok", "{why}");
+    assert_eq!(why["value"]["asked"], true, "{why}");
+    assert_eq!(why["value"]["because"], "direct", "{why}");
+    assert!(
+        why["value"]["summary"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()),
+        "{why}"
+    );
+    let not_asked = mara_mcp
+        .tool(
+            &app,
+            "reply_reason_get",
+            json!({ "agent": rook.actor_id, "conversationId": dm_id, "messageId": message_id }),
+        )
+        .await;
+    assert_eq!(not_asked["outcome"], "ok", "{not_asked}");
+    assert_eq!(not_asked["value"]["asked"], false, "{not_asked}");
+
+    agent_workspace_server::test_support::drop_schema(&admin, &schema)
+        .await
+        .expect("drop schema");
+}
+
+#[tokio::test]
 async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
     let Some(Fixture {
         admin,
