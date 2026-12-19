@@ -733,13 +733,87 @@ function NotesFold({ children, entries }: { children: ReactNode; entries: readon
   )
 }
 
+/**
+ * An agent's work on one reply, folded into one box (AWD-338): its interim
+ * messages, or a run's steps, the way a coding agent shows its work. Open
+ * while it is the newest thing here, so it can be watched; once anything
+ * follows (usually the answer), it closes on its own unless someone opened
+ * or closed it by hand. A link to one of its messages opens it.
+ */
+function WorkFold({
+  children,
+  entries,
+  live,
+  name,
+}: {
+  children: ReactNode
+  entries: readonly ConversationTimelineEntry[]
+  live: boolean
+  name: string
+}) {
+  const location = useLocation()
+  const linked = entries.some((entry) => entry.message && location.hash === `#message-${entry.message.id}`)
+  const [chosen, setChosen] = useState<boolean | null>(linked ? true : null)
+  if (linked && chosen !== true) setChosen(true)
+  const open = chosen ?? live
+  const first = entries[0]
+  const last = entries[entries.length - 1]
+  const from = formatTime(first.createdAt)
+  const to = formatTime(last.createdAt)
+  const latest = last.message?.plainText.trim().split('\n')[0] ?? last.workerEvent?.summary ?? ''
+  return (
+    <div className={open ? 'aw-work is-open' : 'aw-work'} data-part="agent-work">
+      <button aria-expanded={open} className="aw-work__toggle" onClick={() => setChosen(!open)} type="button">
+        <span className="aw-work__icon">{live ? <Dots /> : <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />}</span>
+        <span className="aw-work__line">
+          <span className="aw-work__title">{live ? `${name} is working` : `${name} worked`}</span>
+          <span className="aw-work__meta">
+            {' · '}
+            {countLabel(entries.length, 'step')}
+            {' · '}
+            <time dateTime={first.createdAt} title={formatFullDate(first.createdAt)}>
+              {from === to ? from : `${from} to ${to}`}
+            </time>
+          </span>
+          {open || !latest ? null : <span className="aw-work__preview">{latest}</span>}
+        </span>
+      </button>
+      {open ? <div className="aw-work__list">{children}</div> : null}
+    </div>
+  )
+}
+
+/** Who a work fold's entry belongs to: the author of an interim message, or the run behind a step. */
+function workOwner(entry: ConversationTimelineEntry): string | null {
+  if (entry.message) return entry.message.interim && !entry.message.removed ? `message:${entry.message.author.id}` : null
+  if (entry.workerEvent) return `run:${entry.workerEvent.agentRunId}`
+  return null
+}
+
+/** How long after its last interim message an agent still reads as working. */
+const INTERIM_LIVE_MS = 10 * 60 * 1000
+
+/**
+ * Whether the newest work fold is work going on: a run's steps while that
+ * run is the active one, an agent's interim messages while the last is
+ * recent (its answer ends the fold).
+ */
+function stillWorking(run: { entries: ConversationTimelineEntry[]; work: string | null } | null, activeRunId: string | null): boolean {
+  if (!run?.work) return false
+  if (run.work.startsWith('run:')) return activeRunId !== null && run.work === `run:${activeRunId}`
+  const last = run.entries[run.entries.length - 1]
+  return Date.now() - new Date(last.createdAt).getTime() < INTERIM_LIVE_MS
+}
+
 /** Day dividers, the New line and Slack-style grouping for a run of timeline entries. */
 export function TimelineEntries({
+  activeRunId = null,
   agentName,
   conversationId,
   entries,
   firstUnreadSequence,
   foldNotes = true,
+  foldWork = true,
   onOpenHistory,
   renderEditor,
   renderExtras,
@@ -747,6 +821,8 @@ export function TimelineEntries({
   renderToolbar,
   viewerId,
 }: {
+  /** The run still working here, if any: only its steps show as work going on. */
+  activeRunId?: string | null
   /** The name of the agent behind a run's events, by run id. */
   agentName?: (agentRunId: string) => string
   /** Where the entries are, for actions on a message such as hiding a link preview. */
@@ -760,6 +836,8 @@ export function TimelineEntries({
    * mention you, are never folded.
    */
   foldNotes?: boolean
+  /** Fold an agent's interim messages and run steps into one box (layout part `talk.agent_work`). */
+  foldWork?: boolean
   onOpenHistory?: (message: ConversationMessage) => void
   /** The inline editor for the message being edited, if any. */
   renderEditor?: (entry: ConversationTimelineEntry) => ReactNode
@@ -773,15 +851,28 @@ export function TimelineEntries({
   let previous: ConversationTimelineEntry | null = null
   let previousFolded = false
   let newShown = false
-  // The run of notes being folded, and its rows.
-  let run: { entries: ConversationTimelineEntry[]; rows: ReactNode[] } | null = null
-  const closeRun = () => {
+  // The run of notes or of one agent's work being folded, and its rows.
+  let run: { entries: ConversationTimelineEntry[]; rows: ReactNode[]; work: string | null } | null = null
+  const closeRun = (live = false) => {
     if (!run) return
-    rows.push(
-      <NotesFold entries={run.entries} key={`notes-${run.entries[0].id}`}>
-        {run.rows}
-      </NotesFold>,
-    )
+    const first = run.entries[0]
+    if (run.work === null) {
+      rows.push(
+        <NotesFold entries={run.entries} key={`notes-${first.id}`}>
+          {run.rows}
+        </NotesFold>,
+      )
+    } else if (run.entries.length === 1 && !first.message) {
+      // One step on its own needs no box.
+      rows.push(run.rows[0])
+    } else {
+      const name = first.message?.author.displayName ?? (first.workerEvent ? agentName?.(first.workerEvent.agentRunId) : undefined) ?? 'The agent'
+      rows.push(
+        <WorkFold entries={run.entries} key={`work-${first.id}`} live={live} name={name}>
+          {run.rows}
+        </WorkFold>,
+      )
+    }
     run = null
   }
   for (const entry of entries) {
@@ -838,13 +929,15 @@ export function TimelineEntries({
     } else {
       row = <SystemRow createdAt={entry.createdAt} event={entry.system} />
     }
-    if (folded) {
+    const work = folded || !foldWork ? null : workOwner(entry)
+    if (folded || work) {
       // A day or New line ends the run: it stays where it belongs.
       if (dividers.length) {
         closeRun()
         rows.push(<Fragment key={`dividers-${entry.id}`}>{dividers}</Fragment>)
       }
-      run ??= { entries: [], rows: [] }
+      if (run && run.work !== work) closeRun()
+      run ??= { entries: [], rows: [], work }
       run.entries.push(entry)
       run.rows.push(<Fragment key={entry.id}>{row}</Fragment>)
       continue
@@ -857,7 +950,8 @@ export function TimelineEntries({
       </Fragment>,
     )
   }
-  closeRun()
+  // Work still going on is the newest thing here: it stays open to watch.
+  closeRun(stillWorking(run, activeRunId))
   return <>{rows}</>
 }
 

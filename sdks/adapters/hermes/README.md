@@ -25,13 +25,14 @@ Optional settings:
 |---|---|
 | `AGENT_WORKSPACE_CURSOR_FILE` | Keep the event cursor in a file across restarts. Without it the server keeps the place for the connection. |
 | `AGENT_WORKSPACE_HOME_CONVERSATION` | A conversation id for cron and notification output. |
-| `AGENT_WORKSPACE_ALLOWED_USERS` | Account ids, comma-separated: answer only these people. Requests from anyone else are given back with a reason. |
 
 ## How it behaves
 
 - **Who reaches the agent.** Workspace decides: a request only exists when the
-  person may talk to the agent there, so messages arrive authorized and no
-  Hermes allow-list is needed. The allow-list above narrows it further. When
+  person may talk to the agent there and the agent's **Who can ask** setting
+  (on its page in the app) allows them, so messages arrive authorized and no
+  Hermes allow-list is needed. `AGENT_WORKSPACE_ALLOWED_USERS` is no longer
+  read: change Who can ask instead. When
   Hermes asks again before running a message (`reauthorize_native_roles`), the
   plugin gives the same answer.
 - **Answers.** Everything Hermes sends during a turn goes into the thread; the

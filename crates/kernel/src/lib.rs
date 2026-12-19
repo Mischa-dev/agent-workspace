@@ -44,3 +44,4 @@ pub mod roles;
 pub mod runs;
 pub mod sign_in;
 pub mod visibility;
+pub mod wakes;

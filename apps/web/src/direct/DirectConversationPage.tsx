@@ -228,6 +228,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
   // Starring it, or keeping it in a section you named (C2.9).
   const homeExperience = useHomeExperience()
   const placement = useSidebarPlacement(conversationId, homeExperience.shows('talk.sidebar_sections'))
+  const workFolded = homeExperience.shows('talk.agent_work')
   // Whether the agent here has a home in this workspace; one met through
   // another workspace has none here.
   const hasHome = useHasAgentHome(other && actorKind(other.kind) === 'agent' ? other.id : null)
@@ -421,6 +422,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
         {valid && !olderCursor ? intro : null}
         <TimelineEntries
           conversationId={conversationId}
+          foldWork={workFolded}
           entries={entries}
           firstUnreadSequence={unread.firstUnreadSequence}
           onOpenHistory={messageActions.openHistory}
@@ -430,6 +432,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
               <>
                 {entry.message.removed ? null : (
                   <ReplyStatusList
+                    conversationId={conversationId}
                     onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
                     onStop={page?.capabilities.sendMessage ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
                     requests={requestsByMessage.get(entry.message.id) ?? []}
