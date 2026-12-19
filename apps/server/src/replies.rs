@@ -1907,7 +1907,19 @@ async fn expire_leases_here(pool: &PgPool) -> Result<(), AppError> {
     )
     .fetch_all(&mut *transaction)
     .await?;
-    for (request_id, project_id, conversation_id, agent) in stranded {
+    // Another instance's sweep may have picked the same ones: only the one
+    // whose update still finds it untold tells it.
+    let ids: Vec<Uuid> = stranded.iter().map(|row| row.0).collect();
+    let mine = sqlx::query_scalar::<_, Uuid>(
+        "UPDATE reply_requests SET woken_at = now() \
+         WHERE id = ANY($1) AND status = 'pending' AND woken_at IS NULL RETURNING id",
+    )
+    .bind(&ids)
+    .fetch_all(&mut *transaction)
+    .await?;
+    for (request_id, project_id, conversation_id, agent) in
+        stranded.into_iter().filter(|row| mine.contains(&row.0))
+    {
         wake(
             &mut transaction,
             project_id,
