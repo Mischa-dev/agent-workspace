@@ -72,6 +72,8 @@ const SEEDED: Array<[string, QueryKey, unknown?]> = [
   ['members', queryKeys.members(P)],
   ['workspace members', ['organization', WS, 'members']],
   ['agent profiles', agentKeys.profiles(P)],
+  ['channel why', ['op', WS, 'reply_reason_get', { agent: 'a', conversationId: CHANNEL, messageId: 'm' }]],
+  ['dm why', ['op', WS, 'reply_reason_get', { agent: 'a', conversationId: DM, messageId: 'm' }]],
 ]
 
 function seeded() {
@@ -140,9 +142,9 @@ describe('per-event handlers', () => {
     expect(await replay(event('message.reactions_changed', { conversationId: CHANNEL }, CHANNEL))).toEqual([
       'channel timeline',
     ])
-    expect(await replay(event('conversation.reply_requests_changed', { conversationId: CHANNEL }, CHANNEL))).toEqual([
-      'channel timeline',
-    ])
+    expect(await replay(event('conversation.reply_requests_changed', { conversationId: CHANNEL }, CHANNEL))).toEqual(
+      sorted(['channel timeline', 'channel why']),
+    )
     expect(await replay(event('conversation.read', { conversationId: CHANNEL }, CHANNEL))).toEqual(
       sorted(['sidebar', 'rail']),
     )

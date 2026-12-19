@@ -826,22 +826,13 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.workspace.named("message_send"), [])
         self.assertEqual(self.workspace.named("reply_release"), [])
 
-    async def test_an_allow_list_releases_requests_from_anyone_else(self):
-        self.adapter.allowed_users = {"someone-else"}
-        await self.hear(reply_event("reply.requested", "r1", "e1"))
-        self.assertEqual(self.adapter.handled, [])
-        self.assertEqual([r["requestId"] for r in self.workspace.named("reply_release")], ["r1"])
-
-    async def test_hermes_recheck_of_a_sender_follows_workspace_and_the_allow_list(self):
+    async def test_hermes_recheck_of_a_sender_follows_workspace(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
         source = self.adapter.handled[0].source
         # Hermes calls it on the class, with the adapter: check(adapter, source).
         check = type(self.adapter).reauthorize_native_roles
         self.assertIs(await check(self.adapter, source), True)
-        self.adapter.allowed_users = {"someone-else"}
-        self.assertIs(await check(self.adapter, source), False)
-        self.adapter.allowed_users = {ASKER}
-        self.assertIs(await check(self.adapter, source), True)
+        self.assertEqual(self.workspace.named("reply_release"), [])
 
     async def test_requests_waiting_at_startup_are_picked_up(self):
         workspace = FakeWorkspace(waiting=[{"requestId": "w1", "status": "pending"}, {"requestId": "w2", "status": "done"}])

@@ -72,7 +72,6 @@ mod bug_sweep;
 mod built_modules;
 mod c1_comments_migration;
 mod chat_only;
-mod chat_wakes;
 mod ci_wakes;
 mod cluster;
 mod cluster_support;

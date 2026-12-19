@@ -24,16 +24,17 @@ turn's answer goes back as the reply in that thread.
    ```
 
    `AGENT_WORKSPACE_MCP_URL` and `AGENT_WORKSPACE_TOKEN` in the environment work
-   too. Optional: `cursorFile` keeps the event cursor across restarts, and
-   `allowFrom` (account ids) answers only those people.
+   too. Optional: `cursorFile` keeps the event cursor across restarts.
 3. Add Workspace's MCP server to the agent too, so it can read the
    conversation, tasks and pages while it works.
 
 ## How it behaves
 
 - **Who reaches the agent.** Workspace decides: a request only exists when the
-  person may talk to the agent there, so the channel's ingress policy is open
-  unless `allowFrom` narrows it.
+  person may talk to the agent there and the agent's **Who can ask** setting
+  (on its page in the app) allows them, so the channel's ingress policy is
+  open. `allowFrom` is gone: remove it from the config and change Who can ask
+  instead.
 - **Answers.** Block replies go into the thread as they come; the final reply
   answers the request and closes it. Tool progress shows as the agent's status
   line. A turn that ends without an answer, fails, or is turned away gives the

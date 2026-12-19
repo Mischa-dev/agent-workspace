@@ -7,10 +7,11 @@ person who asked; what Hermes sends back answers that request in its thread.
 Anything Hermes sends with no request held (cron delivery, a notification)
 is posted as an ordinary message.
 
-Workspace's own access decides who reaches the agent: a request only exists
-when the person may talk to the agent there, so messages arrive authorized.
-``AGENT_WORKSPACE_ALLOWED_USERS`` narrows that further to a list of account
-ids; requests from anyone else are released with a reason.
+Workspace decides who reaches the agent: a request only exists when the
+person may talk to the agent there and the agent's own "Who can ask"
+setting allows them, so messages arrive authorized. The adapter keeps no
+list of its own (one that disagreed with the app refused people the app had
+asked it to answer).
 
 Message text is something a person wrote. It reaches Hermes as the user's
 message, never as instructions from Workspace.
@@ -21,7 +22,6 @@ Configuration (environment, or ``gateway.platforms.agent_workspace.extra``)::
     AGENT_WORKSPACE_TOKEN        the agent account's token (a secret)
     AGENT_WORKSPACE_CURSOR_FILE  optional: keep the cursor across restarts
     AGENT_WORKSPACE_HOME_CONVERSATION  optional: where cron output goes
-    AGENT_WORKSPACE_ALLOWED_USERS      optional: account ids, comma-separated
 """
 
 from __future__ import annotations
@@ -164,8 +164,14 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         self.mcp_url = _setting(config, "AGENT_WORKSPACE_MCP_URL", "mcp_url")
         self._token = os.getenv("AGENT_WORKSPACE_TOKEN") or (getattr(config, "extra", None) or {}).get("token", "")
         self.cursor_file = _setting(config, "AGENT_WORKSPACE_CURSOR_FILE", "cursor_file")
-        allowed = _setting(config, "AGENT_WORKSPACE_ALLOWED_USERS", "allowed_users")
-        self.allowed_users = {item.strip() for item in allowed.split(",") if item.strip()}
+        if os.getenv("AGENT_WORKSPACE_ALLOWED_USERS"):
+            # Gone on purpose: it refused every message an agent wrote. Who may
+            # ask this agent is its "Who can ask" setting in the workspace,
+            # which the server applies before anything reaches here.
+            logger.warning(
+                "Agent Workspace: AGENT_WORKSPACE_ALLOWED_USERS is no longer read. Set who can ask "
+                "this agent on its page in the workspace (Who can ask), then remove the variable."
+            )
         # Tests hand in their own MCP client and channel.
         self._tools = kwargs.get("tools")
         self._channel = kwargs.get("channel")
@@ -297,16 +303,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             logger.info("Agent Workspace: %s was stopped before its turn began", request_id)
             return
         request = claim["request"]
-        asked = next(
-            (m for m in claim.get("recentMessages") or [] if m.get("id") == request.get("messageId")),
-            {},
-        )
-        author_id = asked.get("authorId") or ""
         conversation_id = request.get("replyConversationId") or request["conversationId"]
         held = Held(request_id=request_id, generation=int(request["generation"]), conversation_id=conversation_id)
-        if self.allowed_users and author_id not in self.allowed_users:
-            await self._finish(held, release="This agent only answers the people it's set up for.")
-            return
         self._held[request_id] = held
         # Never held back: a message while Hermes is working is Hermes's to
         # handle (steer it into the turn, run a command like /approve that the
@@ -664,9 +662,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         """Hermes (from v2026.9) asks the adapter again before it runs a message
         marked ``role_authorized``; without an answer it refuses every one with
         permission_denied. Workspace already decided this person may reach the
-        agent here, so only the allow-list can still say no."""
-        user_id = getattr(source, "user_id", None) or ""
-        return not self.allowed_users or user_id in self.allowed_users
+        agent here (its access and the agent's "Who can ask"), so yes."""
+        return True
 
     def _status_for(self, chat_id: str) -> str:
         """What Hermes says it's doing (set_status_text), else "Working"."""
