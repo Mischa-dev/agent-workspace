@@ -7591,6 +7591,20 @@
     "kind": "describe",
     "long": false,
     "module": "whiteboards",
+    "name": "whiteboard_facilitation_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Read a whiteboard's voting and timer"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "whiteboards",
     "name": "whiteboard_get",
     "permission": null,
     "preview": false,
@@ -7675,6 +7689,22 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "whiteboard.timer_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_timer_set",
+    "permission": "whiteboards.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Set a whiteboard's timer"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "task.created"
     ],
     "idempotent": true,
@@ -7735,6 +7765,54 @@
     "preview": false,
     "proposable": false,
     "title": "Draw on whiteboard"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "whiteboard.voting_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_vote_set",
+    "permission": "whiteboards.comment",
+    "preview": false,
+    "proposable": false,
+    "title": "Vote for a whiteboard element"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "whiteboard.voting_changed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_voting_start",
+    "permission": "whiteboards.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Start voting on a whiteboard"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "whiteboard.voting_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_voting_stop",
+    "permission": "whiteboards.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "End voting on a whiteboard"
   },
   {
     "automation": false,

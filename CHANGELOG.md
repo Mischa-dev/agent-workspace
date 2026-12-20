@@ -171,6 +171,50 @@ an open source licence.
   reads at that moment and only for someone who can open its source
   (`docs/frontend/page-import-export.md`). A sheet moved to another space
   now tells the tabs that have it open. Nothing to do by hand.
+- **Editing a sheet: one formula bar, pointing, fill, and a paste as one
+  change.** The formula bar is a box to type in, and it and the cell are
+  the same edit: text typed in one shows in the other, Enter and Tab save,
+  Escape leaves the cell as it was. While a formula waits for a reference
+  (after `=`, an operator, a comma or an opening bracket), a click on a
+  cell writes it and a drag writes the range. The corner of the selection
+  drags a fill down, up, right or left: numbers and dates carry on by
+  their step, "Week 1" counts on, anything else repeats, and formulas move
+  with their cells (a `$` holds a row or column). Ctrl or Cmd with D and R
+  fill down and right. A copy pasted inside the grid moves its formulas
+  the same way, and one copied cell pasted over a selection fills it. A
+  paste or fill is one change and one revision however many cells it sets
+  (it used to be split at 2,000 cells into revisions undone one by one):
+  the web sends `{"type": "block", "tab", "row", "column", "rows"}` and
+  `sheet_update` takes `blocks`, up to 50,000 cells in a write. Requests to
+  a sheet's changes may be up to 4 MB. Nothing to do by hand.
+- **Tables and summaries on a sheet.** Format › "Format as a table" gives
+  a block with a header row a name and a type for each column (text, a
+  number, a date, a checkbox, one of a list), guessed from its cells: the
+  name is a named range, and each type a validation rule the server holds
+  every writer to. A chart can now summarize its block first, as a pivot
+  table does: rows grouped by one column, split across a second, with the
+  sum, count, average, smallest or largest of a third, shown as a table or
+  drawn as bars, a line or a donut (`docs/public-api.md`, "Summaries of a
+  sheet's block"). A summary is worked out when it is read, so it follows
+  the cells, and a page embeds it like any chart. One migration
+  (`sheet_charts.summary`, and `table` among the chart styles).
+- **Whiteboards: frames, presenting, voting, a timer and cards.** A board
+  lists its frames in reading order; each has a link (`?frame=<id>`) that
+  opens the board there, and "Present" steps through them full screen with
+  the arrow keys. A page embeds one frame of a board by that link and
+  follows it as it is drawn. Someone who can edit a board can start a
+  vote: everyone who can comment gets the same number of votes, a vote
+  stays private until the voting ends, and then the board shows each
+  element's count and never who voted (`whiteboard_voting_start`,
+  `whiteboard_vote_set`, `whiteboard_voting_stop`,
+  `whiteboard_facilitation_get`). A timer counts down for everyone at the
+  board (`whiteboard_timer_set`). "Add a card" puts a page, task, sheet,
+  whiteboard or artifact on the board as a card that shows its name to
+  those who can open it and follows a rename; the thing lists the board
+  under "Referenced in" (`whiteboard_update_elements` adds one
+  with `type: "card"`). What the drawing engine owns and what the app adds is
+  in `docs/frontend/whiteboard-engine.md`. One migration (three tables for
+  votes and timers). Nothing to do by hand.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,

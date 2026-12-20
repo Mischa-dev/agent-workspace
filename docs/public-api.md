@@ -402,6 +402,100 @@ changed. A copy made this way holds what the link shows and no more:
 `doc_duplicate` copies the whole thing, for someone who can open it
 itself. A link of another workspace is not found.
 
+## Writing a block of a sheet
+
+A table, a pasted range or a column of values is written as a block: one
+change, and with the rest of its call one revision of the sheet, which
+"undo" takes back in one step. `sheet_update` takes `blocks` beside
+`cells`:
+
+```json
+{"sheet": "Budget", "blocks": [
+  {"tab": "Costs", "cell": "A2", "rows": [["Rent", "1200"], ["Power", "=B2*0.07"]]}
+]}
+```
+
+`rows` are inputs as a cell's `input` is, row by row from the block's top
+left `cell`; an empty string clears its cell and a short row leaves the
+cells past its end alone. `ifRevision` refuses the whole block when one of
+its cells changed after that revision. A call holds up to 2,000 changes,
+not counting the cells of its blocks, and sets up to 50,000 cells. A
+refusal names the block (`blocks[0]`), and nothing of the call is saved.
+
+## Summaries of a sheet's block
+
+A chart can summarize its block before it draws it, as a pivot table does.
+`sheet_chart_set` takes a `summary`:
+
+```json
+{"sheetId": "…", "title": "Sales by region", "style": "table", "source": "Sales",
+ "summary": {"by": "Region", "across": "Quarter", "measure": "sum", "value": "Amount"}}
+```
+
+- `by` is the column whose values name the groups; `across`, when given,
+  splits each group over a second column's values. A column is named by its
+  header (the block's first row, case aside) or by its letter on the sheet.
+- `measure` is `sum` (the default), `count`, `average`, `min` or `max` of
+  the `value` column. `count` without `value` counts rows; with it, the
+  column's filled cells. An average, a least and a most read numbers only.
+- Rows with nothing in them are skipped, so a source with room to grow
+  (a named range down to row 200) reads as the rows it has. Text groups
+  whatever its case. Numbers come first in number order, then text, then
+  `(empty)`.
+- `style: "table"` shows the summary as rows and columns and needs a
+  summary; any other style draws one figure a group (the group's total).
+  `plain: true` drops a chart's summary.
+
+Nothing is written to the sheet: `sheet_chart_get` works the summary out
+from the cells as they are. Beside `points` and `total` it answers
+`columns` (the grouping column's header, one heading a value across, then
+`Total`; or the measure when nothing is split) and `rows` (a group a row:
+its name, then its figures, `null` where it has none; the last row is the
+totals). A summary shows up to 200 groups down and 24 across; `truncated`
+says there were more, which the totals still count. When a column the
+summary names is gone (its header was renamed), `problem` says which and
+there are no figures. A page embeds a summary as it embeds any chart
+(`?chart=<id>`), and a copy of the sheet keeps it.
+
+A table made in the web's "Format as a table" is not a new kind of thing:
+it is a named range over the block, a bold (and, on row 1, frozen) header
+row, and one validation rule a typed column. Agents make the same with
+`sheet_range_set` and `sheet_update`'s `validations`.
+
+## Voting, a timer and cards on a whiteboard
+
+`whiteboard_facilitation_get { whiteboardId }` answers what is going on at
+a board for the caller: `voting` (the open session, or the last one that
+ended), `timer`, and whether the caller may run them (`canRun`, someone
+who can edit the board) or vote (`canVote`, someone who can comment).
+
+- `whiteboard_voting_start { whiteboardId, title?, votesEach? }` opens a
+  session (three votes each unless said, at most 20; one open session per
+  board). `whiteboard_vote_set { whiteboardId, elementId, on }` puts the
+  caller's vote on an element or takes it back, one vote per element.
+  `whiteboard_voting_stop { whiteboardId }` ends it.
+- While a session is open, `voting` holds only the caller's own votes
+  (`mine`), how many they have left and how many people have voted. The
+  counts (`tally`: `elementId`, `votes`, a short `label`, `gone` when the
+  element was removed since) are in the answer only after it has ended,
+  and who voted for what is never in any answer.
+- A vote can't be cast by an automation rule: each account casts its own.
+- `whiteboard_timer_set { whiteboardId, seconds }` starts a countdown of
+  up to four hours for everyone at the board, and `seconds: 0` stops it.
+  `timer` gives `endsAt` and `remainingSeconds` as the server counts them;
+  it is one moment everyone counts down to, and nothing happens at zero.
+- `whiteboard.voting_changed` and `whiteboard.timer_changed` carry the
+  board's id and nothing else.
+
+A card stands for a page, task, sheet, whiteboard or artifact.
+`whiteboard_update_elements` adds one with
+`{ "op": "add", "type": "card", "card": { "kind": "page", "id": "…" } }`.
+It is stored as a rectangle that names the thing and holds none of its
+words, so the board's picture shows a box that says "Linked page" and
+`whiteboard_get` lists the element with its `card`. Whoever reads the board
+reads the thing with their own access. The thing's `thing_get` lists the
+board among its links (`embeds`).
+
 ## Wakes on a task
 
 Each time a task is assigned or handed to an account (other than by the

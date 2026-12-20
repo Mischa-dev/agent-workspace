@@ -280,6 +280,15 @@ pub async fn write_elements(
     .bind(caller.actor_id)
     .execute(&mut **transaction)
     .await?;
+    // The things the board has cards of are its links (AWD-340).
+    if super::cards::touched(
+        accepted.iter().map(|element| &element.data),
+        accepted
+            .iter()
+            .filter_map(|element| stored.get(&element.id).map(|(_, _, data)| data)),
+    ) {
+        super::cards::sync(transaction, whiteboard_id, caller.actor_id).await?;
+    }
     let touched = accepted
         .iter()
         .map(|element| crate::change_sets::ElementBefore {

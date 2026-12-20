@@ -240,9 +240,9 @@ pub(crate) async fn copy(
         sqlx::query(
             "INSERT INTO sheet_charts \
                (id, workspace_id, space_id, sheet_id, title, style, source, position, \
-                created_by_actor_id) \
+                created_by_actor_id, summary) \
              SELECT gen_random_uuid(), chart.workspace_id, $2, $3, chart.title, chart.style, \
-                    chart.source, chart.position, $4 \
+                    chart.source, chart.position, $4, chart.summary \
              FROM sheet_charts chart WHERE chart.sheet_id = $1",
         )
         .bind(sheet_id)

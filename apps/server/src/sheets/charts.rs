@@ -1,46 +1,90 @@
 //! Charts on sheets (C1.18): a block of a sheet drawn as bars, a line, a
-//! donut or one number. A chart keeps what it reads (`source`: a named
-//! range, which moves with its cells, or a block such as Summary!A1:B12)
-//! and works its figures out when it is read, so it always shows the
-//! cells as they are. The grid shows a sheet's charts, a page embeds one by
-//! its id, and agents read one as figures with an SVG picture.
+//! donut, one number or a table. A chart keeps what it reads (`source`: a
+//! named range, which moves with its cells, or a block such as
+//! Summary!A1:B12) and works its figures out when it is read, so it always
+//! shows the cells as they are. One with a summary (AWD-340) groups the
+//! block's rows first, as a pivot table does ([`super::summaries`]). The
+//! grid shows a sheet's charts, a page embeds one by its id, and agents
+//! read one as figures with an SVG picture.
 
 use rmcp::schemars::{self, JsonSchema};
-use serde::Serialize;
-use sqlx::{FromRow, PgConnection};
+use serde::{Deserialize, Serialize};
+use serde_json::Value as Json;
+use sqlx::{FromRow, PgConnection, types::Json as Stored};
 use uuid::Uuid;
 
+use super::summaries::{self, ChartSummary};
 use crate::{
-    dashboards::{Figures, range_figures},
+    dashboards::{FigureGroup, Figures, range_figures},
     error::AppError,
-    views::definition::ChartStyle,
 };
+
+/// How a sheet's chart is drawn.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SheetChartStyle {
+    #[default]
+    Bar,
+    Line,
+    Donut,
+    /// One number: every figure added up, or a summary's total.
+    Number,
+    /// A summary as rows and columns.
+    Table,
+}
 
 /// The most charts one sheet keeps.
 pub const MAX_CHARTS: i64 = 50;
 
 /// A chart as stored.
-#[derive(Clone, Debug, FromRow, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Chart {
     #[schemars(with = "String")]
     pub id: Uuid,
     pub title: String,
-    /// bar, line, donut or number.
+    /// bar, line, donut, number or table.
     pub style: String,
     /// What it draws: a named range or a block such as Summary!A1:B12.
     pub source: String,
+    /// How the block's rows are grouped first, when they are.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<ChartSummary>,
+}
+
+#[derive(FromRow)]
+struct ChartRow {
+    id: Uuid,
+    title: String,
+    style: String,
+    source: String,
+    summary: Option<Stored<ChartSummary>>,
+}
+
+impl From<ChartRow> for Chart {
+    fn from(row: ChartRow) -> Self {
+        Self {
+            id: row.id,
+            title: row.title,
+            style: row.style,
+            source: row.source,
+            summary: row.summary.map(|summary| summary.0),
+        }
+    }
 }
 
 /// A sheet's charts, in order.
 pub async fn list(connection: &mut PgConnection, sheet_id: Uuid) -> Result<Vec<Chart>, AppError> {
-    Ok(sqlx::query_as::<_, Chart>(
-        "SELECT id, title, style, source FROM sheet_charts \
+    Ok(sqlx::query_as::<_, ChartRow>(
+        "SELECT id, title, style, source, summary FROM sheet_charts \
          WHERE sheet_id = $1 ORDER BY position, created_at, id",
     )
     .bind(sheet_id)
     .fetch_all(connection)
-    .await?)
+    .await?
+    .into_iter()
+    .map(Chart::from)
+    .collect())
 }
 
 /// One chart with its sheet, if it is one of a sheet `reader` sees.
@@ -49,8 +93,18 @@ pub async fn find(
     chart_id: Uuid,
     reader: Uuid,
 ) -> Result<Option<(Chart, Uuid, String)>, AppError> {
-    let row = sqlx::query_as::<_, (Uuid, String, String, String, Uuid, String)>(
-        "SELECT chart.id, chart.title, chart.style, chart.source, sheet.id, sheet.name \
+    type Found = (
+        Uuid,
+        String,
+        String,
+        String,
+        Option<Stored<ChartSummary>>,
+        Uuid,
+        String,
+    );
+    let row = sqlx::query_as::<_, Found>(
+        "SELECT chart.id, chart.title, chart.style, chart.source, chart.summary, sheet.id, \
+                sheet.name \
          FROM sheet_charts chart JOIN sheets sheet ON sheet.id = chart.sheet_id \
          WHERE chart.id = $1 AND subject_visible_to('sheet', sheet.id, $2)",
     )
@@ -58,45 +112,118 @@ pub async fn find(
     .bind(reader)
     .fetch_optional(connection)
     .await?;
-    Ok(row.map(|(id, title, style, source, sheet_id, sheet_name)| {
-        (
-            Chart {
-                id,
-                title,
-                style,
-                source,
-            },
-            sheet_id,
-            sheet_name,
-        )
-    }))
+    Ok(row.map(
+        |(id, title, style, source, summary, sheet_id, sheet_name)| {
+            (
+                Chart {
+                    id,
+                    title,
+                    style,
+                    source,
+                    summary: summary.map(|summary| summary.0),
+                },
+                sheet_id,
+                sheet_name,
+            )
+        },
+    ))
 }
 
 /// A chart's figures now; `None` when its source names nothing (a named
-/// range removed, a tab gone).
+/// range removed, a tab gone). A summary whose columns are gone comes back
+/// with `error` saying which.
 pub async fn figures(
     connection: &mut PgConnection,
     chart: &Chart,
     sheet_id: Uuid,
     sheet_name: String,
 ) -> Result<Option<Figures>, AppError> {
-    range_figures(
-        connection,
-        sheet_id,
-        sheet_name,
-        &chart.source,
-        &chart.style,
-    )
-    .await
+    let Some(summary) = &chart.summary else {
+        return range_figures(
+            connection,
+            sheet_id,
+            sheet_name,
+            &chart.source,
+            &chart.style,
+        )
+        .await;
+    };
+    let Some(located) = super::ranges::resolve(&mut *connection, sheet_id, &chart.source).await?
+    else {
+        return Ok(None);
+    };
+    let block = super::ranges::read_range(&mut *connection, located.tab_id, located.range).await?;
+    let view_name = located
+        .name
+        .unwrap_or_else(|| format!("{}!{}", located.tab, located.range.name()));
+    let mut figures = Figures {
+        view_type: "chart".to_owned(),
+        view_name,
+        collection_name: sheet_name,
+        total: 0,
+        value: None,
+        style: Some(chart.style.clone()),
+        measure: None,
+        groups: Vec::new(),
+        records: Vec::new(),
+        columns: Vec::new(),
+        rows: Vec::new(),
+        ran_at: None,
+        running: false,
+        truncated: block.truncated,
+        error: None,
+    };
+    match summaries::summarize(&block.rows, located.range.columns.0, summary) {
+        Ok(table) => {
+            figures.total = table.counted;
+            figures.value = table.total;
+            figures.measure = Some(table.measure);
+            figures.truncated |= table.truncated;
+            figures.groups = table
+                .groups
+                .into_iter()
+                .map(|(name, value, count)| FigureGroup {
+                    key: name.clone(),
+                    name,
+                    color: None,
+                    count,
+                    value,
+                })
+                .collect();
+            figures.columns = table.columns;
+            figures.rows = table.rows.into_iter().map(Json::Array).collect();
+        }
+        Err(message) => figures.error = Some(message),
+    }
+    Ok(Some(figures))
+}
+
+/// Checks a summary against the cells it would read: `Ok(None)` when the
+/// source names nothing, `Ok(Some(Err))` with what is wrong when a column
+/// it names isn't there.
+pub async fn check_summary(
+    connection: &mut PgConnection,
+    sheet_id: Uuid,
+    source: &str,
+    summary: &ChartSummary,
+) -> Result<Option<Result<(), String>>, AppError> {
+    let Some(located) = super::ranges::resolve(&mut *connection, sheet_id, source).await? else {
+        return Ok(None);
+    };
+    let block = super::ranges::read_range(&mut *connection, located.tab_id, located.range).await?;
+    Ok(Some(
+        summaries::summarize(&block.rows, located.range.columns.0, summary).map(|_| ()),
+    ))
 }
 
 /// The style's stored name.
-pub fn style_name(style: ChartStyle) -> &'static str {
+pub fn style_name(style: SheetChartStyle) -> &'static str {
     match style {
-        ChartStyle::Bar => "bar",
-        ChartStyle::Line => "line",
-        ChartStyle::Donut => "donut",
-        ChartStyle::Number => "number",
+        SheetChartStyle::Bar => "bar",
+        SheetChartStyle::Line => "line",
+        SheetChartStyle::Donut => "donut",
+        SheetChartStyle::Number => "number",
+        SheetChartStyle::Table => "table",
     }
 }
 
@@ -145,6 +272,13 @@ pub fn svg(title: &str, style: &str, figures: Option<&Figures>) -> String {
         out.push_str(
             "<text x=\"16\" y=\"60\" font-size=\"13\" fill=\"#868E96\">No figures to show.</text></svg>",
         );
+        return out;
+    }
+    if style == "table"
+        && let Some(figures) = figures
+    {
+        table(&mut out, figures);
+        out.push_str("</svg>");
         return out;
     }
     let (left, top, right, bottom) = (48.0, 44.0, WIDTH - 16.0, HEIGHT - 40.0);
@@ -277,6 +411,56 @@ pub fn svg(title: &str, style: &str, figures: Option<&Figures>) -> String {
     out
 }
 
+/// Rows and columns of a summary a picture has room for.
+const TABLE_ROWS: usize = 10;
+const TABLE_COLUMNS: usize = 5;
+
+/// A summary as a table: its headings, its first groups and its totals.
+fn table(out: &mut String, figures: &Figures) {
+    let columns = figures.columns.len().min(TABLE_COLUMNS);
+    if columns == 0 {
+        return;
+    }
+    let width = (WIDTH - 32.0) / columns as f64;
+    let mut line = |y: f64, cells: Vec<String>, strong: bool| {
+        for (index, cell) in cells.into_iter().enumerate().take(columns) {
+            let short: String = cell.chars().take(16).collect();
+            let (x, anchor) = if index == 0 {
+                (16.0, "start")
+            } else {
+                (16.0 + width * (index as f64 + 1.0) - 6.0, "end")
+            };
+            out.push_str(&format!(
+                "<text x=\"{x:.1}\" y=\"{y}\" font-size=\"12\" text-anchor=\"{anchor}\" \
+                 font-weight=\"{}\" fill=\"#212529\">{}</text>",
+                if strong { "600" } else { "400" },
+                escape(&short)
+            ));
+        }
+    };
+    line(56.0, figures.columns.clone(), true);
+    // The last row is the totals: it stays when the groups don't all fit.
+    let body = figures.rows.len().saturating_sub(1);
+    let kept = body.min(TABLE_ROWS - 1);
+    let words = |row: &Json| {
+        row.as_array()
+            .into_iter()
+            .flatten()
+            .map(|cell| match cell {
+                Json::String(text) => text.clone(),
+                Json::Number(number) => number.as_f64().map(shown).unwrap_or_default(),
+                _ => String::new(),
+            })
+            .collect::<Vec<_>>()
+    };
+    for (index, row) in figures.rows.iter().take(kept).enumerate() {
+        line(78.0 + 20.0 * index as f64, words(row), false);
+    }
+    if let Some(totals) = figures.rows.last() {
+        line(78.0 + 20.0 * kept as f64, words(totals), true);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,5 +508,28 @@ mod tests {
         assert!(svg("Costs", "bar", Some(&shown)).contains("<rect x="));
         assert!(svg("Costs", "number", Some(&shown)).contains(">1500<"));
         assert!(svg("Costs", "bar", None).contains("No figures"));
+    }
+
+    #[test]
+    fn a_table_draws_its_headings_groups_and_totals() {
+        let mut shown = figures(&[("North", 160.0), ("South", 50.0)]);
+        shown.columns = vec!["Region".to_owned(), "Q1 <a>".to_owned(), "Total".to_owned()];
+        shown.rows = vec![
+            serde_json::json!(["North", 100.0, 160.0]),
+            serde_json::json!(["South", null, 50.5]),
+            serde_json::json!(["Total", 100.0, 210.5]),
+        ];
+        let picture = svg("By region", "table", Some(&shown));
+        assert!(picture.ends_with("</svg>"));
+        for word in [
+            "Region",
+            "Q1 &lt;a&gt;",
+            "North",
+            ">160<",
+            ">50.50<",
+            ">210.50<",
+        ] {
+            assert!(picture.contains(word), "{word}: {picture}");
+        }
     }
 }

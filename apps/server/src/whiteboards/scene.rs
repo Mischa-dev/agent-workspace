@@ -22,6 +22,8 @@ pub const DEFAULT_FONT_SIZE: f64 = 20.0;
 pub const DEFAULT_FONT_FAMILY: i64 = 5;
 pub const LINE_HEIGHT: f64 = 1.25;
 /// Space between a container's edge and its label, as Excalidraw keeps it.
+/// How big a card is when its size isn't given.
+pub const CARD_SIZE: (f64, f64) = (280.0, 88.0);
 const LABEL_PADDING: f64 = 5.0;
 /// Space between a shape and the end of an arrow bound to it.
 const ARROW_GAP: f64 = 6.0;
@@ -217,8 +219,8 @@ pub struct Operation {
     /// The elements move, delete, align, distribute, layout, group, ungroup
     /// and order act on. layout without ids lays out every shape.
     pub ids: Option<Vec<String>>,
-    /// For add: rectangle, ellipse, diamond, text, arrow, line, frame, or
-    /// image.
+    /// For add: rectangle, ellipse, diamond, text, arrow, line, frame,
+    /// image, or card (a box that stands for another thing: see card).
     #[serde(rename = "type")]
     pub kind: Option<String>,
     /// For an added image: one already on this board, by its file id.
@@ -281,6 +283,31 @@ pub struct Operation {
     pub direction: Option<String>,
     /// For order: front or back.
     pub position: Option<String>,
+    /// For an added card: the thing it stands for.
+    pub card: Option<CardOf>,
+}
+
+/// The thing a card stands for: another thing of this workspace, such as a
+/// page, a sheet, a task or an artifact. The board keeps its kind and id
+/// and nothing of what it says; whoever opens the board is shown the card
+/// as themselves.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[schemars(rename = "WhiteboardCardOf")]
+pub struct CardOf {
+    /// The thing's kind, as thing_get names it: page, sheet, task, artifact…
+    pub kind: String,
+    /// The thing's id.
+    pub id: String,
+}
+
+/// The card an element is, if it is one.
+pub fn card_of(element: &Object) -> Option<CardOf> {
+    let resource = element.get("customData")?.get("resource")?;
+    Some(CardOf {
+        kind: resource.get("kind")?.as_str()?.to_owned(),
+        id: resource.get("id")?.as_str()?.to_owned(),
+    })
 }
 
 #[derive(Clone, Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -776,7 +803,7 @@ impl Scene {
 
     fn add(&mut self, operation: &Operation) -> Result<Vec<String>, OpError> {
         let kind = operation.kind.as_deref().ok_or(
-            "add needs a type: rectangle, ellipse, diamond, text, arrow, line, frame, or image.",
+            "add needs a type: rectangle, ellipse, diamond, text, arrow, line, frame, image, or card.",
         )?;
         let new_id = self.new_id(operation.id.as_deref())?;
         let (x, y) = (operation.x.unwrap_or(0.0), operation.y.unwrap_or(0.0));
@@ -810,6 +837,43 @@ impl Scene {
                     self.set_label(&new_id, text, operation.font_size);
                     created.extend(self.label_of(&new_id));
                 }
+            }
+            "card" => {
+                let card = operation
+                    .card
+                    .as_ref()
+                    .ok_or("A card needs card: {kind, id}, the thing it stands for.")?;
+                let named = !card.kind.is_empty()
+                    && card.kind.len() <= 32
+                    && card
+                        .kind
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c == '_');
+                let Some(thing) = card.id.parse::<uuid::Uuid>().ok().filter(|_| named) else {
+                    return Err(
+                        "A card names a thing by its kind (page, sheet, task, artifact…) \
+                         and its id."
+                            .to_owned(),
+                    );
+                };
+                let b = Bounds {
+                    x,
+                    y,
+                    width: positive(operation.width, "width")?.unwrap_or(CARD_SIZE.0),
+                    height: positive(operation.height, "height")?.unwrap_or(CARD_SIZE.1),
+                };
+                // A card is a plain box to the drawing: what it shows is
+                // read for each person who looks at the board.
+                let mut element = self.base("rectangle", &new_id, b);
+                element.insert("roughness".to_owned(), json!(0));
+                element.insert("strokeWidth".to_owned(), json!(1));
+                element.insert(
+                    "customData".to_owned(),
+                    json!({ "resource": { "kind": card.kind, "id": thing } }),
+                );
+                style(&mut element, operation)?;
+                self.insert(element);
+                self.set_common(&new_id, operation)?;
             }
             "text" => {
                 let text = operation
@@ -890,7 +954,7 @@ impl Scene {
             }
             other => {
                 return Err(format!(
-                    "{other} can't be added: use rectangle, ellipse, diamond, text, arrow, line, frame, or image."
+                    "{other} can't be added: use rectangle, ellipse, diamond, text, arrow, line, frame, image, or card."
                 ));
             }
         }
@@ -1914,6 +1978,9 @@ pub struct ElementSummary {
     /// For an image: its file on this board, to add it again by fileId.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_id: Option<String>,
+    /// For a card: the thing it stands for (read it with thing_get).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<CardOf>,
     /// The stored version: it goes up by one with every change.
     pub version: i64,
 }
@@ -1972,6 +2039,7 @@ pub fn summarize(element: &Object, scene: &Scene) -> ElementSummary {
             .unwrap_or(false),
         point_count: is_linear(&element_kind).then(|| points(element).len()),
         file_id: text_field(element, "fileId").map(str::to_owned),
+        card: card_of(element),
         version: element.get("version").and_then(Value::as_i64).unwrap_or(0),
         kind: element_kind,
     }
