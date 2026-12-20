@@ -162,7 +162,32 @@ export type EmbedRegistration = {
     part?: PartId
     view: () => Promise<{ default: ComponentType<EmbedPickerProps> }>
   }
+  /**
+   * For a thing that keeps versions it can show again: an embed can stay on
+   * the one that is current now instead of following the newest.
+   */
+  pin?: {
+    /** What the address stays on, in words such as "design 3", or null while it follows. */
+    held: (params: EmbedParams) => string | null
+    /** What following means here, such as "the newest design". */
+    follows: string
+    /** The same address without what it stays on. */
+    follow: (href: string) => string
+    /** Reads what is current and answers the address that stays on it. */
+    stay: () => Promise<{ default: (href: string, params: EmbedParams) => Promise<{ href: string; held: string }> }>
+  }
+  /**
+   * Reads what the embed shows now as something a page can hold itself (a
+   * table of values, a picture), for "Keep a copy here". Left out where a
+   * copy would not be the thing (an artifact that runs, a list that is worked in).
+   */
+  copy?: () => Promise<{ default: (params: EmbedParams) => Promise<EmbedCopy> }>
 }
+
+/** What an embed shows now, as the page can keep it. `from` names the source in the copy's caption. */
+export type EmbedCopy =
+  | { kind: 'table'; from: string; header: string[]; rows: string[][]; cut?: string }
+  | { kind: 'picture'; from: string; svg: string; width?: number; height?: number; name: string }
 
 /**
  * Keeps open pages current when something of the module's changes (M1.5):

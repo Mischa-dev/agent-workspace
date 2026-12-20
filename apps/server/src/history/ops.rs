@@ -34,8 +34,8 @@ pub(crate) async fn visible_kind(call: &OpCall<'_>, id: Uuid) -> Result<String, 
     let mut connection = crate::db::scoped_tx(&state.pool)
         .await
         .map_err(crate::error::AppError::from)?;
-    let kind = match crate::things::locate(&mut connection, id).await? {
-        Some(located) if !located.deleted => located.kind.to_string(),
+    let (kind, home) = match crate::things::locate(&mut connection, id).await? {
+        Some(located) if !located.deleted => (located.kind.to_string(), located.space_id),
         _ => return Err(not_found()),
     };
     // Messages have no resolver yet; the target's own check held them to
@@ -51,7 +51,9 @@ pub(crate) async fn visible_kind(call: &OpCall<'_>, id: Uuid) -> Result<String, 
     }
     let task_projects =
         crate::search::projects_showing_tasks(&state.pool, account, &projects).await?;
-    let modules = match call.ctx.space_id {
+    // The modules of the space the thing is in, which for the far end of a
+    // link needn't be the one the call landed in.
+    let modules = match home.or(call.ctx.space_id) {
         Some(space) => state::for_project(&mut connection, space, account)
             .await?
             .unwrap_or_default(),

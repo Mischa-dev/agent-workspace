@@ -85,6 +85,8 @@ import { TemplateBanner } from '../templates/TemplateBanner'
 
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
+const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
+const CodeLinksSection = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksSection })))
 const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 const SharedPageDetail = lazy(() => import('./SharedPageDetail'))
 const VersionChanges = lazy(() => import('./VersionChanges').then((module) => ({ default: module.VersionChanges })))
@@ -426,6 +428,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   const [moving, setMoving] = useState(false)
   const [copying, setCopying] = useState(false)
   const [templating, setTemplating] = useState(false)
+  const [coding, setCoding] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [makingChild, setMakingChild] = useState(false)
   const viewer = useRef<HTMLDivElement>(null)
@@ -538,6 +541,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
     copy: showsMove && !current.archived && !current.isTemplate ? () => setCopying(true) : null,
     template: experience.shows('workspace.templates') && !current.archived && !current.isTemplate ? () => setTemplating(true) : null,
     move: showsMove && canEdit && !current.archived && !current.isGuide && !current.isTemplate ? () => setMoving(true) : null,
+    code: experience.shows('area.code') && !current.isTemplate ? () => setCoding(true) : null,
     downloads: experience.shows('page.import_export'),
   })
   return (
@@ -567,6 +571,11 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
             onCopied={(copy) => void queryClient.invalidateQueries({ queryKey: memoryKeys.pages(copy.spaceId) })}
             spaceId={projectId}
           />
+        </Suspense>
+      ) : null}
+      {coding ? (
+        <Suspense fallback={null}>
+          <CodeLinksDialog canEdit={canEdit && !current.archived} onClose={() => setCoding(false)} thing={{ kind: 'page', id: current.id, title: current.title }} />
         </Suspense>
       ) : null}
       {templating ? (
@@ -755,6 +764,11 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
       <Suspense fallback={null}>
         <LinkedWhiteboards canEdit={canEdit && !current.archived} projectId={projectId} targetId={current.id} targetKind="page" />
       </Suspense>
+      {experience.shows('area.code') ? (
+        <Suspense fallback={null}>
+          <CodeLinksSection thing={{ kind: 'page', id: current.id, title: current.title }} />
+        </Suspense>
+      ) : null}
       {experience.shows('page.references') ? (
         <Suspense fallback={null}>
           <ReferencedIn id={current.id} kind="page" />

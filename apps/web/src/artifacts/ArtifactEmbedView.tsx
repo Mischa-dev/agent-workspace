@@ -24,7 +24,7 @@ export default function ArtifactEmbedView({ label, params }: EmbedViewProps) {
   const artifactId = params.artifactId ?? ''
   // An address that names a design stays on it; any other follows the newest.
   const pinned = params.design ? Number(params.design) : null
-  const detail = useQuery({ ...opQuery('artifact_get', { artifactId, revision: pinned }), enabled: Boolean(artifactId), retry: false })
+  const detail = useQuery({ ...opQuery('artifact_get', { artifactId }), enabled: Boolean(artifactId), retry: false })
   const showing = `${artifactId}:${pinned ?? ''}`
   const [open, setOpenState] = useState(() => SHOWING.has(showing))
   const setOpen = (next: boolean) => {
@@ -36,7 +36,9 @@ export default function ArtifactEmbedView({ label, params }: EmbedViewProps) {
   if (detail.isError) return <ErrorState error={detail.error} onRetry={() => void detail.refetch()} title={`${label || 'This artifact'} can’t be shown`} />
   const { artifact, dependencies } = detail.data
   const href = `${spaceHref(artifact.spaceId, `/artifacts/${encodeURIComponent(artifact.id)}`)}${pinned ? `?design=${pinned}` : ''}`
-  const design = pinned ? `Design ${artifact.revision} of ${artifact.revisionCount}, kept as it was` : null
+  // The answer describes the artifact as it is now; the design shown is the one the address names, while it is one the artifact has.
+  const shown = pinned && pinned <= artifact.revision ? pinned : artifact.revision
+  const design = pinned ? (shown === pinned ? `Design ${shown} of ${artifact.revisionCount}, kept as it was` : `Design ${pinned} is gone, showing the newest`) : null
   return (
     <div className="aw-artifact-card">
       <div className="aw-artifact-card__head">
@@ -57,8 +59,8 @@ export default function ArtifactEmbedView({ label, params }: EmbedViewProps) {
         <ArtifactFrame
           artifactId={artifact.id}
           dependencies={dependencies}
-          key={`${artifact.revision}:${frameState(artifact)}`}
-          revision={artifact.revision}
+          key={`${shown}:${frameState(artifact)}`}
+          revision={shown}
           state={frameState(artifact)}
           title={artifact.title}
         />

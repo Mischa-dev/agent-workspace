@@ -59,6 +59,7 @@ const SheetValidationDialog = lazy(() => import('./SheetValidationDialog').then(
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
+const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
 const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 
 type Dialogs =
@@ -67,6 +68,7 @@ type Dialogs =
   | { kind: 'copy' }
   | { kind: 'share' }
   | { kind: 'template' }
+  | { kind: 'code' }
   | { kind: 'add-tab' }
   | { kind: 'rename-tab'; tab: SheetTab }
   | { kind: 'remove-tab'; tab: SheetTab }
@@ -658,6 +660,7 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
       resourceItem.history(() => setHistoryOpen(true)),
       { label: body.ranges.length ? `Named ranges and links (${body.ranges.length})` : 'Named ranges and links', icon: 'table' as const, onSelect: () => setNaming(true) },
       experience.shows('sheet.charts') && { label: body.charts.length ? `Charts (${body.charts.length})` : 'Charts', icon: 'chart' as const, onSelect: () => setCharting(true) },
+      experience.shows('area.code') && !isTemplate && resourceItem.code(() => setDialog({ kind: 'code' })),
     ],
     // A template isn't a document of the Docs tree: it is shared, copied and moved by starting from it.
     place: [
@@ -1003,6 +1006,11 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
       {dialog?.kind === 'share' ? (
         <Suspense fallback={null}>
           <ShareDialog onClose={() => setDialog(null)} thing={{ kind: 'sheet', id: sheetId, title: body.sheet.name }} />
+        </Suspense>
+      ) : null}
+      {dialog?.kind === 'code' ? (
+        <Suspense fallback={null}>
+          <CodeLinksDialog canEdit={editable && !body.sheet.archived} onClose={() => setDialog(null)} thing={{ kind: 'sheet', id: sheetId, title: body.sheet.name }} />
         </Suspense>
       ) : null}
       {dialog?.kind === 'template' ? (

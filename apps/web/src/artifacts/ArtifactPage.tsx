@@ -21,10 +21,11 @@ import { ArtifactSource } from './ArtifactSource'
 import { dependencyProblem, frameState, lifeLine } from './model'
 
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
+const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
 const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 
 type Tab = 'view' | 'source' | 'responses'
-type Asking = 'rename' | 'move' | 'copy' | 'share' | 'template' | null
+type Asking = 'rename' | 'move' | 'copy' | 'share' | 'template' | 'code' | null
 
 const READS = ['artifact_get', 'artifact_list', 'artifact_history'] as const
 
@@ -133,6 +134,7 @@ export function ArtifactPage() {
         (artifact.retention === 'pinned'
           ? { label: 'Unpin', icon: 'star' as const, onSelect: () => void retain('kept', `${artifact.title} unpinned`) }
           : { label: 'Pin in this space', icon: 'star' as const, onSelect: () => void retain('pinned', `${artifact.title} pinned`) }),
+      !isTemplate && experience.shows('area.code') && resourceItem.code(() => setAsking('code')),
     ],
     place: [
       // A scratch artifact expires, so it is kept before it is shared.
@@ -274,6 +276,11 @@ export function ArtifactPage() {
         {tab === 'responses' ? <ArtifactResponses artifact={artifact} /> : null}
       </div>
       {asking === 'rename' ? <RenameArtifactDialog artifact={artifact} onClose={() => setAsking(null)} /> : null}
+      {asking === 'code' ? (
+        <Suspense fallback={null}>
+          <CodeLinksDialog canEdit={can.edit && !archived} onClose={() => setAsking(null)} thing={{ kind: 'artifact', id: artifact.id, title: artifact.title }} />
+        </Suspense>
+      ) : null}
       {asking === 'template' ? (
         <Suspense fallback={null}>
           <SaveAsTemplateDialog onClose={() => setAsking(null)} spaceId={projectId} thing={{ kind: 'artifact', id: artifact.id, title: artifact.title }} />

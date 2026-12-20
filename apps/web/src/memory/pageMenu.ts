@@ -13,6 +13,7 @@ export function pageMenu({
   copy,
   template,
   move,
+  code,
   downloads,
 }: {
   pageId: string
@@ -20,11 +21,13 @@ export function pageMenu({
   copy: (() => void) | null
   template: (() => void) | null
   move: (() => void) | null
+  /** The repositories and pull requests the page is about. */
+  code: (() => void) | null
   downloads: boolean
 }): MenuEntry[] {
   return resourceMenu({
     link: [resourceItem.copyLink('page', pageId)],
-    about: [details && resourceItem.rename(details, 'Edit details')],
+    about: [details && resourceItem.rename(details, 'Edit details'), code && resourceItem.code(code)],
     place: [copy && resourceItem.copy(copy), template && resourceItem.template(template), move && resourceItem.moveSpace(move)],
     out: downloads ? pageDownloadItems(pageId) : [],
   })

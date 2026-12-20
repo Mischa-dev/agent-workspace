@@ -66,6 +66,7 @@ import './whiteboards.css'
 const BoardCanvas = lazy(() => import('./BoardCanvas'))
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
+const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
 const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
 
@@ -106,7 +107,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   })
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [editors, setEditors] = useState<Editor[]>([])
-  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'move' | 'copy' | 'template' | 'share' | 'purge' | 'comments' | 'proposals' | 'frames' | 'results' | 'voting' | 'card' | null>(null)
+  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'move' | 'copy' | 'template' | 'code' | 'share' | 'purge' | 'comments' | 'proposals' | 'frames' | 'results' | 'voting' | 'card' | null>(null)
   // Suggest mode (C1.11): what's drawn here waits until it's sent as a proposal.
   const phone = usePhoneWidth()
   const fitRef = useRef<(() => void) | null>(null)
@@ -400,6 +401,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
               phone && Boolean(whiteboard.projectId) && showsRecent && { label: allEdits ? 'Hide recent edits' : 'Show recent edits', onSelect: () => setAllEdits(!allEdits) },
               { ...resourceItem.rename(() => setPanel('rename')), disabled: !editable },
               resourceItem.history(() => setPanel('history')),
+              Boolean(whiteboard.projectId) && !whiteboard.isTemplate && projectExperience.shows('area.code') && resourceItem.code(() => setPanel('code')),
               ...(whiteboard.projectId && !whiteboard.deleted && projectExperience.shows('whiteboard.convert')
                 ? [
                     { label: 'Make tasks from notes', icon: 'checklist' as const, onSelect: () => void notesToTasks(whiteboard.projectId as string) },
@@ -574,6 +576,11 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
       <LinksDialog canEdit={canEdit} detail={detail.data} onClose={() => setPanel(null)} open={panel === 'links'} />
       <HistoryDialog canEdit={editable} detail={detail.data} onClose={() => setPanel(null)} open={panel === 'history'} />
       <RenameDialog board={whiteboard} onClose={() => setPanel(null)} open={panel === 'rename'} />
+      {panel === 'code' ? (
+        <Suspense fallback={null}>
+          <CodeLinksDialog canEdit={editable && !whiteboard.deleted} onClose={() => setPanel(null)} thing={{ kind: 'whiteboard', id: whiteboard.id, title: whiteboard.title }} />
+        </Suspense>
+      ) : null}
       {panel === 'template' && whiteboard.projectId ? (
         <Suspense fallback={null}>
           <SaveAsTemplateDialog onClose={() => setPanel(null)} spaceId={whiteboard.projectId} thing={{ kind: 'whiteboard', id: whiteboard.id, title: whiteboard.title }} />

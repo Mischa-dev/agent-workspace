@@ -215578,7 +215578,7 @@
     },
     "/api/v2/w/{workspace}/ops/thing_link": {
       "post": {
-        "description": "Link one thing to another in the same workspace: about (it discusses or concerns the other), relates_to, or made_from. Both show the link from their side (thing_get). For dependencies, relations and duplicates between two tasks use task_link.",
+        "description": "Link one thing to another in the same workspace: about (it discusses or concerns the other), relates_to, or made_from. Both show the link from their side (thing_get). The other end can be a pull request or a repository of a space whose code you may see (their ids come from pull_request_list and repository_list). For dependencies, relations and duplicates between two tasks use task_link.",
         "operationId": "thing_link",
         "parameters": [
           {

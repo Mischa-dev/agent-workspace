@@ -23,6 +23,7 @@ export async function copyThingLink(kind: string, id: string) {
 /** The shared actions, each as a menu item. */
 export const resourceItem = {
   copyLink: (kind: string, id: string): Item => ({ label: 'Copy link', icon: 'link', onSelect: () => void copyThingLink(kind, id) }),
+  code: (onSelect: () => void): Item => ({ label: 'Repositories and pull requests', icon: 'branch', onSelect }),
   rename: (onSelect: () => void, label = 'Rename'): Item => ({ label, icon: 'pencil', onSelect }),
   history: (onSelect: () => void): Item => ({ label: 'History', icon: 'clock', onSelect }),
   copy: (onSelect: () => void): Item => ({ label: 'Make a copy', icon: 'copy', onSelect }),

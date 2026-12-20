@@ -169,6 +169,26 @@ an open source licence.
   decision. Events and a firing's record hold ids and the decision, never
   what was sent. One migration (three columns on `artifact_responses`, and
   the list of rule triggers). Nothing to do by hand.
+- **Pages, sheets, whiteboards and artifacts link to code.** Each one's
+  menu has "Repositories and pull requests": link the repository or pull
+  request it is about (`thing_link` with kind `about`; an artifact can now
+  start a link too). A linked pull request shows its state and opens where
+  the code host keeps it. The links are read with the reader's access:
+  only someone who may see the space's code, and for a pull request opened
+  from a private thread only that thread's readers, and nobody while Code
+  is off there. `thing_link` now refuses a far end whose readers the
+  server can't check (a message, a file), which it used to accept by id.
+  No migration. Nothing to do by hand.
+- **Controls on what a page shows.** In the page editor, each embed has a
+  menu on its top edge: Open, Copy link, Remove, and what it follows. An
+  artifact can stay on the design that is current now and later follow the
+  newest again. A sheet's range, a sheet's chart and a whiteboard's frame
+  can be kept as a copy: a table of the values or a picture that is the
+  page's own, with a line saying where and when it came from. The copy no
+  longer changes with its source, and everyone who reads the page reads
+  it, which the question says before it is made. Fixes an artifact embed
+  that named a design and showed the newest one. No migration. Nothing to
+  do by hand.
 - **Share a sheet, a whiteboard or an artifact by link**, as a page already
   could be (`docs/public-api.md`, "Sharing one thing by link"). "Share" in
   each one's menu makes a link, for signed-in people or for anyone; the

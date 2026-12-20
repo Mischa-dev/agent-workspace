@@ -269,6 +269,17 @@ const HTTP_EXCLUSIONS: &[(&str, &str)] = &[
          privacy_inside_workspace (a_shared_page_opens_only_itself) and awd340_sharing",
     ),
     (
+        "/api/v1/shared/{token}/files/{file_id}",
+        "a picture of a page opened by a link's secret token: only a file that page shows, \
+         for whoever the link opens the page for; covered in awd340_sharing \
+         (a_link_serves_the_pictures_its_page_shows_and_no_other_file)",
+    ),
+    (
+        "/api/v1/public/things/{token}/files/{file_id}",
+        "the same picture by a public link's secret token, with no session at all; covered \
+         in awd340_sharing (a_link_serves_the_pictures_its_page_shows_and_no_other_file)",
+    ),
+    (
         "/api/v1/forms/{token}",
         "a form's public page reads it by the link's secret token, not a session; it holds \
          only the form (the collection's name and the asked fields), never records or \

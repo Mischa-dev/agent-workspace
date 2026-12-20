@@ -29,6 +29,16 @@ export default {
       },
       view: () => import('./ArtifactEmbedView'),
       loading: 'the artifact',
+      pin: {
+        held: (params) => (params.design ? `design ${params.design}` : null),
+        follows: 'the newest design',
+        follow: (href) => {
+          const address = new URL(href, 'https://app.invalid')
+          address.searchParams.delete('design')
+          return `${address.pathname}${address.search}`
+        },
+        stay: () => import('./embedPin'),
+      },
     },
   ],
   live: [

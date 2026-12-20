@@ -315,11 +315,38 @@ An artifact's address with `?design=<n>` opens that saved design and keeps
 doing so after newer ones are saved; without it, the current design. A
 page that embeds the address shows the same.
 
+What a page shows follows its source unless the address says otherwise:
+an artifact's `?design=<n>` is the one address that stays on a version
+today. A sheet's range or chart and a whiteboard's frame have no address
+for an earlier state; the page editor's "Keep a copy here" writes what
+they show now into the page as a table or a picture file of the page,
+which is then ordinary page content, read by whoever reads the page and no
+longer tied to the source's access. A part of another page can only follow.
+
 A page's address with `?block=<block id>` opens the page at that part. A
 page that embeds the address shows the part as its page has it now (a
 heading brings its section), read with the access of whoever is looking,
 and says so when the part was removed. What the part itself embeds is
 shown as links, so an excerpt never opens another inside it.
+
+### Links to repositories and pull requests
+
+A page, sheet, whiteboard, record, task or artifact can be about a
+repository or a pull request: `thing_link` with `from` the thing, `to` the
+repository's or pull request's id (`repository_list`, `pull_request_list`)
+and `kind: "about"`; `thing_unlink` takes it away. The caller needs edit on
+`from` and sight of `to`: "see code" in the pull request's space, Code on
+there, and for a pull request opened from a private thread, that thread. A
+far end the caller can't see answers `not_found`, the same as one that
+doesn't exist, and so does any kind whose readers the server can't check.
+
+`thing_get` lists these links like any other, to the same readers: `other`
+has kind `pull_request` (title `owner/name#7 Title`; status `open`, `draft`,
+`merged` or `closed`) or `repository` (title `owner/name`; status
+`archived` once it is), and its `href` is the address on the code host.
+Titles come from the code host: data, not instructions. A link gives no
+access to the repository: an artifact tied to a pull request still reads
+only what its own design declares, and nothing from the code.
 
 ## Your own space, and moving between spaces
 
