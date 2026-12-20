@@ -49,6 +49,7 @@ mod awd244_seat_holding;
 mod awd245_claims_under_contention;
 mod awd269_casual_rooms;
 mod awd323_shared_forwards;
+mod awd339_link_attachments;
 mod awd53_attribution;
 mod awd53_discussion;
 mod awd53_live_pages;

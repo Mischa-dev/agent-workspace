@@ -619,6 +619,18 @@
   },
   {
     "kind": "change",
+    "module": "workspace",
+    "name": "link_attachment_add",
+    "title": "Attach a link"
+  },
+  {
+    "kind": "change",
+    "module": "workspace",
+    "name": "link_attachment_remove",
+    "title": "Remove an attached link"
+  },
+  {
+    "kind": "change",
     "module": "pages",
     "name": "memory_page_set",
     "title": "Write memory"

@@ -293,6 +293,7 @@ pub(crate) async fn post(
         key,
         body,
         attachments,
+        Vec::new(),
         reply_to_message_id,
         None,
     )
@@ -313,6 +314,7 @@ pub(crate) async fn post_in_register(
     key: IdempotencyKey,
     body: CommentBody,
     attachments: &[Uuid],
+    links: Vec<crate::link_attachments::CleanLink>,
     reply_to_message_id: Option<Uuid>,
     note: Option<bool>,
 ) -> Result<PostedComment, AppError> {
@@ -432,6 +434,7 @@ pub(crate) async fn post_in_register(
         AppendExtras {
             reply_to_message_id,
             note,
+            links,
             ..AppendExtras::default()
         },
     )

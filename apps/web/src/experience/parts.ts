@@ -62,6 +62,7 @@ export const PART_IDS = [
   'page.comments',
   'page.import_export',
   'page.nesting',
+  'page.links',
   'page.recent_edits',
   'page.move',
   'page.sharing',

@@ -129,6 +129,29 @@
   color: var(--content-fg-muted);
 }
 
+/* External links (AWD-339): the file card's shape with a link icon and the host they go to. */
+.aw-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  /* A long title truncates instead of widening whatever holds the list. */
+  contain: inline-size;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  white-space: normal;
+}
+
+.aw-link {
+  gap: var(--space-1);
+}
+
+.aw-link__host {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A picture full size */
 .aw-viewer {
   position: fixed;
@@ -296,6 +319,8 @@
 }
 
 @media (pointer: coarse) {
+  .aw-links .aw-iconbtn,
+  .aw-link-chips .aw-iconbtn,
   .aw-files .aw-iconbtn,
   .aw-viewer__bar .aw-iconbtn,
   .aw-uploads .aw-iconbtn,
@@ -434,6 +459,34 @@
 .aw-composer .aw-uploads {
   max-height: min(140px, calc(var(--app-height, 100dvh) * 0.18));
   overflow-y: auto;
+}
+
+/* Links waiting to be sent, under the text like files. */
+.aw-composer__links {
+  max-height: min(140px, calc(var(--app-height, 100dvh) * 0.18));
+  padding: 0 var(--space-3);
+  overflow-y: auto;
+}
+
+.aw-composer__links .aw-links {
+  margin-top: var(--space-2);
+}
+
+.aw-composer__links .aw-file {
+  min-height: 44px;
+  padding-block: var(--space-1);
+  box-shadow: none;
+}
+
+@media (max-width: 860px), (max-height: 540px) {
+  .aw-composer__links {
+    padding: 0 var(--space-2);
+  }
+
+  .aw-composer__links .aw-links {
+    gap: var(--space-1);
+    margin-top: var(--space-1);
+  }
 }
 
 /* Above a keyboard, make room for two complete remove targets. More

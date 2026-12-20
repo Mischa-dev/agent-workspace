@@ -2200,6 +2200,9 @@ async fn carry_over(
         // The discussion goes with the task: its comments, replies,
         // reactions and files, as they were (C1.4).
         carry_discussion(transaction, &mover.target, task.id, new_id).await?;
+        // Its attached links go with it too (AWD-339).
+        crate::link_attachments::hand_over_task(transaction, task.id, new_id, target_project_id)
+            .await?;
 
         // Handoff notes go with the task, so whoever claims it in its new
         // project still reads where the last holder left it.
