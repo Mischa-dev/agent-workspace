@@ -7,6 +7,7 @@ import { isApiError } from '../api/errors'
 import { opPrefix, opQuery } from '../api/ops'
 import { AnchoredThreadPanel } from '../discussion/AnchoredThreadPanel'
 import { HistoryPanel } from '../pieces/HistoryPanel'
+import { resourceItem, resourceMenu } from '../pieces/resourceActions'
 import { RecentEditsBar, RecentEditsToggle } from '../changes/RecentEdits'
 import { outlineTitle, useRecentEdits } from '../changes/useRecentEdits'
 import { useProjectExperience } from '../experience/layout'
@@ -607,48 +608,25 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
     link.click()
     link.remove()
   }
-  const sheetItems: MenuEntry[] = [
-    { label: 'Download as Excel (.xlsx)', icon: Download, onSelect: () => download('xlsx') },
-    { label: 'Download this tab as CSV', icon: Download, onSelect: () => download('csv') },
-    { label: body.ranges.length ? `Named ranges and links (${body.ranges.length})` : 'Named ranges and links', onSelect: () => setNaming(true) },
-    ...(experience.shows('sheet.charts') ? [{ label: body.charts.length ? `Charts (${body.charts.length})` : 'Charts', onSelect: () => setCharting(true) }] : []),
-    { label: 'History', icon: 'clock', onSelect: () => setHistoryOpen(true) },
-    ...(editable ? [{ separator: true as const }] : []),
-    ...(editable && !body.sheet.archived
-      ? [
-          {
-            label: 'Edit name and description',
-            icon: 'pencil' as const,
-            onSelect: () => setDialog({ kind: 'details' }),
-          },
-        ]
-      : []),
-    ...(editable && !body.sheet.archived
-      ? [
-          {
-            label: 'Move to another space',
-            icon: 'arrow-right' as const,
-            onSelect: () => setDialog({ kind: 'move' }),
-          },
-        ]
-      : []),
-    ...(!body.sheet.archived ? [{ label: 'Make a copy', icon: 'copy' as const, onSelect: () => setDialog({ kind: 'copy' }) }] : []),
-    ...(editable
-      ? [
-          body.sheet.archived
-            ? {
-                label: 'Restore sheet',
-                icon: 'retry' as const,
-                onSelect: () => void archive(false),
-              }
-            : {
-                label: 'Archive sheet',
-                icon: 'archive' as const,
-                onSelect: () => void archive(true),
-              },
-        ]
-      : []),
-  ]
+  // The shared set (AWD-340): the link, the sheet itself, where it lives, downloads, and putting it away.
+  const sheetItems: MenuEntry[] = resourceMenu({
+    link: [resourceItem.copyLink('sheet', sheetId)],
+    about: [
+      editable && !body.sheet.archived && resourceItem.rename(() => setDialog({ kind: 'details' }), 'Edit name and description'),
+      resourceItem.history(() => setHistoryOpen(true)),
+      { label: body.ranges.length ? `Named ranges and links (${body.ranges.length})` : 'Named ranges and links', icon: 'table' as const, onSelect: () => setNaming(true) },
+      experience.shows('sheet.charts') && { label: body.charts.length ? `Charts (${body.charts.length})` : 'Charts', icon: 'chart' as const, onSelect: () => setCharting(true) },
+    ],
+    place: [
+      !body.sheet.archived && resourceItem.copy(() => setDialog({ kind: 'copy' })),
+      editable && !body.sheet.archived && resourceItem.moveSpace(() => setDialog({ kind: 'move' })),
+    ],
+    out: [
+      { label: 'Download as Excel (.xlsx)', icon: Download, onSelect: () => download('xlsx') },
+      { label: 'Download this tab as CSV', icon: Download, onSelect: () => download('csv') },
+    ],
+    end: [editable && (body.sheet.archived ? resourceItem.restore(() => void archive(false)) : resourceItem.archive(() => void archive(true)))],
+  })
   const tabItems = (entry: SheetTab): MenuEntry[] => [
     {
       label: 'Rename tab',

@@ -6,6 +6,7 @@ import type { DocEntry } from '../api/generated/operations'
 import { opQuery, useOp } from '../api/ops'
 import { spaceHref } from '../app/href'
 import { useProjectExperience } from '../experience/layout'
+import { resourceItem, resourceMenu } from '../pieces/resourceActions'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
 import { projectAreaHref } from '../projects/locations'
@@ -130,29 +131,31 @@ function Docs({ projectId }: { projectId: string }) {
     </>
   )
 
+  // The shared set (AWD-340), as far as each row has it.
   const rowMenu = ({ entry, holds }: DocRow): MenuEntry[] => {
-    const copies: MenuEntry[] = MOVES_BETWEEN_SPACES.includes(entry.kind) ? [{ label: 'Make a copy', icon: 'copy', onSelect: () => setOpen({ dialog: 'copy', entry }) }] : []
+    const between = MOVES_BETWEEN_SPACES.includes(entry.kind)
+    // A folder has no address, and a dashboard has no permanent one yet.
+    const link = entry.kind === 'folder' || entry.kind === 'dashboard' ? [] : [resourceItem.copyLink(entry.kind, entry.id)]
+    const copy = between && resourceItem.copy(() => setOpen({ dialog: 'copy', entry }))
     if (!canEdit.has(entry.kind) && !(entry.kind === 'folder' && canFolder)) {
       // Someone who can only read it can still take a copy to their own space.
-      return [...copies, ...(entry.restricted && !personal ? [{ label: 'Who can see it', icon: 'lock' as const, onSelect: () => setOpen({ dialog: 'access', entry }) }] : [])]
+      return resourceMenu({ link, place: [copy, entry.restricted && !personal && resourceItem.access(() => setOpen({ dialog: 'access', entry }))] })
     }
     const insidePage = entry.kind === 'page' && byId.get(entry.parentId ?? '')?.kind === 'page'
-    const items: MenuEntry[] = []
-    if (entry.kind === 'folder') {
-      const inside = newItems(entry.id)
-      if (inside.length) items.push({ heading: 'New in this folder' }, ...inside, { separator: true })
-      items.push({ label: 'Rename', icon: 'pencil', onSelect: () => setOpen({ dialog: 'rename', entry }) })
-    }
-    if (!insidePage) items.push({ label: 'Move', icon: 'folder', onSelect: () => setOpen({ dialog: 'move', entry }) })
-    if (MOVES_BETWEEN_SPACES.includes(entry.kind)) items.push({ label: 'Move to another space', icon: 'arrow-right', onSelect: () => setOpen({ dialog: 'space', entry }) })
-    items.push(...copies)
-    if (!personal) items.push({ label: 'Who can see it', icon: 'lock', onSelect: () => setOpen({ dialog: 'access', entry }) })
-    if (entry.kind === 'folder') {
-      items.push(
-        { separator: true },
-        {
+    const inside = entry.kind === 'folder' ? newItems(entry.id) : []
+    return resourceMenu({
+      link,
+      about: [...(inside.length ? [{ heading: 'New in this folder' }, ...inside, { separator: true as const }] : []), entry.kind === 'folder' && resourceItem.rename(() => setOpen({ dialog: 'rename', entry }))],
+      place: [
+        copy,
+        !insidePage && resourceItem.move(() => setOpen({ dialog: 'move', entry })),
+        between && resourceItem.moveSpace(() => setOpen({ dialog: 'space', entry })),
+        !personal && resourceItem.access(() => setOpen({ dialog: 'access', entry })),
+      ],
+      end: [
+        entry.kind === 'folder' && {
           label: 'Remove folder',
-          icon: 'trash',
+          icon: 'trash' as const,
           danger: true,
           disabled: holds > 0,
           onSelect: () => {
@@ -160,9 +163,8 @@ function Docs({ projectId }: { projectId: string }) {
             setOpen({ dialog: 'remove', entry })
           },
         },
-      )
-    }
-    return items
+      ],
+    })
   }
 
   const reveal = ({ entry, parents }: DocRow) => {

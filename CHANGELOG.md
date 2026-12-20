@@ -115,6 +115,22 @@ an open source licence.
   in your own space unless you pick a project. Fixed: making a page from a
   DM's or group's message was refused as "message not found" wherever the
   page was to go.
+- **A link names the part it shows.** A page that shows a sheet's chart, a
+  link to a named range, an artifact that reads a block of cells: the sheet
+  now says which of its charts and ranges each of them shows ("Referenced
+  in", and beside each chart and named range), and asks before one that is
+  shown elsewhere is removed. `thing_get` gives each link's `parts`, with
+  whether the part is gone. An artifact's address can name one saved design
+  (`?design=3`, "Copy link to design 3"), and a page that embeds that
+  address keeps showing that design. One migration, nothing to do by hand.
+- **The same actions everywhere.** A page, a sheet, a whiteboard, an
+  artifact and each row of the Docs tree word their actions the same way
+  and list them in the same order: Copy link, then the thing itself
+  (rename, history), where it lives (Make a copy, Move to another space,
+  Who can see it), downloads, and archive. "Copy link" is new on pages,
+  sheets and whiteboards and copies the permanent address
+  (`/w/<workspace>/t/<kind>/<id>`), which still opens the thing after it
+  is renamed or moved to another space.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,

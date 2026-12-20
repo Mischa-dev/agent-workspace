@@ -17,6 +17,7 @@ import { useShellPage } from '../shell/shellStore'
 import { ThingCommentsPanel } from '../discussion/ThingCommentsPanel'
 import { useProjectExperience, useWorkspaceExperience } from '../experience/layout'
 import { usePageTitle } from '../shell/documentTitleModel'
+import { resourceItem, resourceMenu } from '../pieces/resourceActions'
 import { projectLocationHref } from '../projects/locations'
 import { useTheme } from '../theme/themeContext'
 import {
@@ -287,38 +288,38 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
           </Button>
         )}
         <Menu
-          items={[
-            { label: 'Fit drawing', icon: 'search', onSelect: () => fitRef.current?.() },
-            ...(phone && whiteboard.projectId && showsRecent
-              ? [{ label: allEdits ? 'Hide recent edits' : 'Show recent edits', onSelect: () => setAllEdits(!allEdits) }]
-              : []),
-            { label: 'Rename', icon: 'pencil', disabled: !editable, onSelect: () => setPanel('rename') },
-            { label: 'History', icon: 'clock', onSelect: () => setPanel('history') },
-            // A board in a space is copied there or into another; one that isn't in the tree copies in place.
-            whiteboard.projectId && !whiteboard.deleted
-              ? { label: 'Make a copy', icon: 'copy' as const, onSelect: () => setPanel('copy') }
-              : { label: 'Duplicate', icon: 'copy' as const, onSelect: () => void duplicate() },
-            ...(whiteboard.projectId && editable && !whiteboard.deleted ? [{ label: 'Move to another space', icon: 'arrow-right' as const, onSelect: () => setPanel('move') }] : []),
-            ...(whiteboard.projectId && !whiteboard.deleted && projectExperience.shows('whiteboard.convert')
-              ? [
-                  { label: 'Make tasks from notes', icon: 'checklist' as const, onSelect: () => void notesToTasks(whiteboard.projectId as string) },
-                  { label: 'Make a page from board', icon: 'list' as const, onSelect: () => void toPage(whiteboard.projectId as string) },
-                ]
-              : []),
-            {
-              label: whiteboard.isTemplate ? 'Stop using as a template' : 'Use as a template',
-              icon: 'copy',
-              disabled: !editable,
-              onSelect: () => void setTemplate(!whiteboard.isTemplate),
-            },
-            { separator: true },
-            ...(whiteboard.deleted
+          items={resourceMenu({
+            link: [resourceItem.copyLink('whiteboard', whiteboard.id)],
+            about: [
+              { label: 'Fit drawing', icon: 'search', onSelect: () => fitRef.current?.() },
+              phone && Boolean(whiteboard.projectId) && showsRecent && { label: allEdits ? 'Hide recent edits' : 'Show recent edits', onSelect: () => setAllEdits(!allEdits) },
+              { ...resourceItem.rename(() => setPanel('rename')), disabled: !editable },
+              resourceItem.history(() => setPanel('history')),
+              ...(whiteboard.projectId && !whiteboard.deleted && projectExperience.shows('whiteboard.convert')
+                ? [
+                    { label: 'Make tasks from notes', icon: 'checklist' as const, onSelect: () => void notesToTasks(whiteboard.projectId as string) },
+                    { label: 'Make a page from board', icon: 'list' as const, onSelect: () => void toPage(whiteboard.projectId as string) },
+                  ]
+                : []),
+              {
+                label: whiteboard.isTemplate ? 'Stop using as a template' : 'Use as a template',
+                icon: 'copy',
+                disabled: !editable,
+                onSelect: () => void setTemplate(!whiteboard.isTemplate),
+              },
+            ],
+            place: [
+              // A board in a space is copied there or into another; one that isn't in the tree copies in place.
+              resourceItem.copy(whiteboard.projectId && !whiteboard.deleted ? () => setPanel('copy') : () => void duplicate()),
+              Boolean(whiteboard.projectId) && editable && !whiteboard.deleted && resourceItem.moveSpace(() => setPanel('move')),
+            ],
+            end: whiteboard.deleted
               ? [
                   { label: 'Restore from trash', icon: 'undo' as const, disabled: !canEdit, onSelect: () => void trash(false) },
                   { label: 'Delete forever', icon: 'trash' as const, danger: true, disabled: !canEdit, onSelect: () => setPanel('purge') },
                 ]
-              : [{ label: 'Move to trash', icon: 'trash' as const, danger: true, disabled: !canEdit, onSelect: () => void trash(true) }]),
-          ]}
+              : [{ label: 'Move to trash', icon: 'trash' as const, danger: true, disabled: !canEdit, onSelect: () => void trash(true) }],
+          })}
           label="Whiteboard actions"
           placement="bottom-end"
           trigger={<IconButton icon="more" label="Whiteboard actions" size="sm" />}

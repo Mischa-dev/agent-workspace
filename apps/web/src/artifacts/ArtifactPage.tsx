@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import type { ArtifactGetOutput, ArtifactRetention } from '../api/generated/operations'
 import { callOp, invalidateOps, opQuery } from '../api/ops'
 import { spaceHref } from '../app/href'
 import { toastError } from '../app/toastError'
+import { resourceItem, resourceMenu } from '../pieces/resourceActions'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
 import { audienceLine } from '../projects/moveBetween'
@@ -26,7 +27,21 @@ const READS = ['artifact_get', 'artifact_list', 'artifact_history'] as const
 export function ArtifactPage() {
   const { projectId = '', artifactId = '' } = useParams()
   const project = useProject(projectId)
-  const [chosen, setChosen] = useState<number | null>(null)
+  // The design on screen is in the address (?design=3), so a link to one
+  // design keeps showing that one; without it, the current design.
+  const [search, setSearch] = useSearchParams()
+  const named = Number(search.get('design'))
+  const chosen = Number.isInteger(named) && named > 0 ? named : null
+  const setChosen = (design: number | null) =>
+    setSearch(
+      (before) => {
+        const next = new URLSearchParams(before)
+        if (design === null) next.delete('design')
+        else next.set('design', String(design))
+        return next
+      },
+      { replace: true },
+    )
   const detail = useQuery({ ...opQuery('artifact_get', { artifactId, revision: chosen }), enabled: Boolean(artifactId) })
   const history = useQuery({ ...opQuery('artifact_history', { artifactId }), enabled: Boolean(artifactId) })
   const [tab, setTab] = useState<Tab>('view')
@@ -63,10 +78,12 @@ export function ArtifactPage() {
   }
   const retain = (retention: ArtifactRetention, done: string) =>
     run(`${artifact.title} wasn’t changed`, () => callOp('artifact_update', { artifactId, retention }), done)
-  const copyLink = async () => {
+  const copyDesignLink = async (design: number) => {
     try {
-      await navigator.clipboard.writeText(new URL(spaceHref(projectId, `/artifacts/${encodeURIComponent(artifactId)}`), window.location.origin).toString())
-      showToast({ tone: 'success', title: 'Link copied' })
+      const address = new URL(spaceHref(projectId, `/artifacts/${encodeURIComponent(artifactId)}`), window.location.origin)
+      address.searchParams.set('design', String(design))
+      await navigator.clipboard.writeText(address.toString())
+      showToast({ tone: 'success', title: `Link to design ${design} copied`, description: 'It keeps showing this design, in a page too.' })
     } catch (error) {
       toastError('The link wasn’t copied', error)
     }
@@ -81,26 +98,27 @@ export function ArtifactPage() {
       `Design ${shownRevision} is current again`,
     )
 
-  const menu: MenuEntry[] = [{ label: 'Copy link', icon: 'link', onSelect: () => void copyLink() }]
-  if (can.edit && !archived) {
-    menu.push(
-      { label: 'Rename', icon: 'pencil', onSelect: () => setAsking('rename') },
-      artifact.retention === 'pinned'
-        ? { label: 'Unpin', icon: 'star', onSelect: () => void retain('kept', `${artifact.title} unpinned`) }
-        : { label: 'Pin in this space', icon: 'star', onSelect: () => void retain('pinned', `${artifact.title} pinned`) },
-      { separator: true },
-      { label: 'Copy to another space', icon: 'copy', onSelect: () => setAsking('copy') },
-      { label: 'Move to another space', icon: 'folder', onSelect: () => setAsking('move') },
-      { separator: true },
-      {
-        label: 'Archive',
-        icon: 'archive',
-        onSelect: () => void run(`${artifact.title} wasn’t archived`, () => callOp('artifact_archive', { artifactId }), `${artifact.title} archived`),
-      },
-    )
-  } else if (can.edit) {
-    menu.push({ label: 'Copy to another space', icon: 'copy', onSelect: () => setAsking('copy') })
-  }
+  // The shared set (AWD-340). An artifact's link follows the newest design; the second one stays on the design on screen.
+  const menu: MenuEntry[] = resourceMenu({
+    link: [
+      resourceItem.copyLink('artifact', artifactId),
+      artifact.revisionCount > 1 && { label: `Copy link to design ${shownRevision}`, icon: 'link' as const, onSelect: () => void copyDesignLink(shownRevision) },
+    ],
+    about: [
+      can.edit && !archived && resourceItem.rename(() => setAsking('rename')),
+      can.edit &&
+        !archived &&
+        (artifact.retention === 'pinned'
+          ? { label: 'Unpin', icon: 'star' as const, onSelect: () => void retain('kept', `${artifact.title} unpinned`) }
+          : { label: 'Pin in this space', icon: 'star' as const, onSelect: () => void retain('pinned', `${artifact.title} pinned`) }),
+    ],
+    place: [can.edit && resourceItem.copy(() => setAsking('copy')), can.edit && !archived && resourceItem.moveSpace(() => setAsking('move'))],
+    end: [
+      can.edit &&
+        !archived &&
+        resourceItem.archive(() => void run(`${artifact.title} wasn’t archived`, () => callOp('artifact_archive', { artifactId }), `${artifact.title} archived`)),
+    ],
+  })
 
   const facts = [
     lifeLine(artifact),

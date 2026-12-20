@@ -1,6 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderInput } from 'lucide-react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
@@ -71,7 +70,7 @@ import {
 import { discussionKey, getDiscussion, type CommentAnchor } from './discussion/api'
 import { excerptText } from './excerpt'
 import { PageEmbed } from './embeds/PageEmbed'
-import { pageDownloadItems } from './pageDownloads'
+import { pageMenu } from './pageMenu'
 import { PageImportButton } from './PageTransfer'
 import { pageTree, parentChoices, type TreePage } from './pageTree'
 import type { LiveDiscussion } from './live/LivePage'
@@ -518,16 +517,15 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
       source={current.body}
     />
   )
-  const moreItems: MenuEntry[] = [
-    ...(canEdit && live ? [{ label: 'Edit details…', icon: 'settings' as const, onSelect: () => setEditing(true) }] : []),
-    ...(showsMove && canEdit && !current.archived && !current.isGuide ? [{ label: 'Move…', icon: FolderInput, onSelect: () => setMoving(true) }] : []),
+  // The shared set (AWD-340): the link first, then the page itself, where it lives, and what leaves the app.
+  const moreItems: MenuEntry[] = pageMenu({
+    pageId,
+    details: canEdit && live ? () => setEditing(true) : null,
     // Whoever can read the page can take a copy, into this space where they write pages or into their own.
-    ...(showsMove && !current.archived ? [{ label: 'Make a copy…', icon: 'copy' as const, onSelect: () => setCopying(true) }] : []),
-  ]
-  if (experience.shows('page.import_export')) {
-    if (moreItems.length) moreItems.push({ separator: true })
-    moreItems.push(...pageDownloadItems(pageId))
-  }
+    copy: showsMove && !current.archived ? () => setCopying(true) : null,
+    move: showsMove && canEdit && !current.archived && !current.isGuide ? () => setMoving(true) : null,
+    downloads: experience.shows('page.import_export'),
+  })
   return (
     <>
       {inChannel ? null : <RememberPlace location={{ kind: 'page', pageId }} project={project} />}

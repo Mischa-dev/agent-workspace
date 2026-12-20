@@ -176,7 +176,7 @@ for (const width of [1440, 390] as const) {
 
     // From the copy itself, one back into My space.
     await page.getByRole('button', { name: 'More page actions' }).click()
-    await page.getByRole('menuitem', { name: 'Make a copy…' }).click()
+    await page.getByRole('menuitem', { name: 'Make a copy' }).click()
     const back = page.getByRole('dialog', { name: `Copy “${title}”` })
     await back.getByLabel('Copy to').selectOption({ label: 'My space (only you)' })
     await expect(back.getByText('Only you can open it.')).toBeVisible()
