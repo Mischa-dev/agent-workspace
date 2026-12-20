@@ -23,6 +23,7 @@
 //! with the reader's access and drops what they can't see.
 
 pub mod ops;
+pub mod parts;
 
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
@@ -40,30 +41,34 @@ pub struct StoredLink {
     /// The other end's kind in the registry.
     pub other_kind: String,
     pub other_id: Uuid,
+    /// The parts of the link's target the source names, as stored
+    /// (`chart:<id>`, `name:<range>`, …); see [`parts`]. The target is the
+    /// other end of an outgoing link and this thing of an incoming one.
+    pub parts: Vec<String>,
 }
 
 const FOR_THING: &str = r#"
     WITH me AS (SELECT id, kind::text AS kind, parent_id FROM things WHERE id = $1)
     SELECT 'part_of' AS link, 'outgoing' AS direction, parent.kind::text AS other_kind,
-           parent.id AS other_id
+           parent.id AS other_id, '{}'::text[] AS parts
     FROM me JOIN things parent ON parent.id = me.parent_id
     WHERE me.kind = 'task' AND parent.kind = 'task' AND parent.deleted_at IS NULL
     UNION ALL
-    SELECT 'part_of', 'incoming', child.kind::text, child.id
+    SELECT 'part_of', 'incoming', child.kind::text, child.id, '{}'::text[]
     FROM me JOIN things child ON child.parent_id = me.id
     WHERE me.kind = 'task' AND child.kind = 'task'
       AND child.archived_at IS NULL AND child.deleted_at IS NULL
     UNION ALL
     SELECT CASE WHEN link.kind = 'mentions' OR link.origin = 'field' THEN 'about'
                 ELSE link.kind END,
-           'outgoing', other.kind::text, other.id
+           'outgoing', other.kind::text, other.id, link.parts
     FROM links link
     JOIN things other ON other.id = link.to_thing_id
     WHERE link.from_thing_id = $1 AND other.deleted_at IS NULL
     UNION ALL
     SELECT CASE WHEN link.kind = 'mentions' OR link.origin = 'field' THEN 'about'
                 ELSE link.kind END,
-           'incoming', holder.kind::text, holder.id
+           'incoming', holder.kind::text, holder.id, link.parts
     FROM links link
     JOIN things source ON source.id = link.from_thing_id
     JOIN things holder
@@ -85,12 +90,29 @@ pub async fn for_thing(
         .bind(thing)
         .fetch_all(&mut *connection)
         .await?;
-    let mut seen = std::collections::BTreeSet::new();
-    Ok(rows
-        .into_iter()
-        .filter(|row| seen.insert((row.link.clone(), row.direction.clone(), row.other_id)))
-        .take(limit)
-        .collect())
+    // The same kind, direction and other end is one link, whatever made it
+    // (a mention and a link field, two messages of one conversation); it
+    // names every part any of them names.
+    let mut merged: Vec<StoredLink> = Vec::new();
+    for row in rows {
+        let same = merged.iter().position(|kept| {
+            kept.link == row.link
+                && kept.direction == row.direction
+                && kept.other_id == row.other_id
+        });
+        match same {
+            Some(at) => {
+                for part in row.parts {
+                    if !merged[at].parts.contains(&part) {
+                        merged[at].parts.push(part);
+                    }
+                }
+            }
+            None if merged.len() < limit => merged.push(row),
+            None => {}
+        }
+    }
+    Ok(merged)
 }
 
 /// Why an explicit link can't be made.
@@ -220,25 +242,27 @@ pub async fn put_checked(
 }
 
 /// Makes `from`'s derived links of `kind` exactly `to`: the things its own
-/// content says it draws on (an artifact's bound sheets). Ends that aren't
-/// things in `from`'s workspace are left out.
+/// content says it draws on (an artifact's bound sheets), each with the
+/// parts of it that are read (see [`parts`]). Ends that aren't things in
+/// `from`'s workspace are left out.
 pub async fn set_derived(
     connection: &mut PgConnection,
     from: Uuid,
     kind: &str,
-    to: &[Uuid],
+    to: &[(Uuid, Vec<String>)],
     by: Option<Uuid>,
 ) -> Result<(), AppError> {
+    let ids = to.iter().map(|(id, _)| *id).collect::<Vec<_>>();
     sqlx::query(
         "DELETE FROM links WHERE from_thing_id = $1 AND kind = $2 AND origin = 'derived' \
            AND NOT (to_thing_id = ANY($3))",
     )
     .bind(from)
     .bind(kind)
-    .bind(to)
+    .bind(&ids)
     .execute(&mut *connection)
     .await?;
-    for target in to {
+    for (target, parts) in to {
         sqlx::query("SELECT links_put($1, $2, $3, 'derived', NULL, NULL, NULL, $4)")
             .bind(from)
             .bind(target)
@@ -246,6 +270,18 @@ pub async fn set_derived(
             .bind(by)
             .execute(&mut *connection)
             .await?;
+        let parts = parts.iter().take(parts::MAX_PARTS).collect::<Vec<_>>();
+        sqlx::query(
+            "UPDATE links SET parts = $4 \
+             WHERE from_thing_id = $1 AND kind = $2 AND to_thing_id = $3 \
+               AND origin = 'derived' AND parts IS DISTINCT FROM $4",
+        )
+        .bind(from)
+        .bind(kind)
+        .bind(target)
+        .bind(&parts)
+        .execute(&mut *connection)
+        .await?;
     }
     Ok(())
 }

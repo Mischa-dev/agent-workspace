@@ -9118,6 +9118,78 @@
           }
         ]
       },
+      "LinkPart": {
+        "description": "A part of a thing that a link names.",
+        "properties": {
+          "gone": {
+            "description": "The thing no longer has this part: the chart was deleted, the named\nrange removed. What links to it shows nothing there.",
+            "type": "boolean"
+          },
+          "key": {
+            "description": "What names the part within its thing; see the kind.",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LinkPartKind"
+          },
+          "label": {
+            "description": "Its name as the thing has it now, such as a chart's title. Empty\nwhen it has none, or it is someone's own.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "key",
+          "label",
+          "gone"
+        ],
+        "type": "object"
+      },
+      "LinkPartKind": {
+        "description": "What kind of part of a thing a link names.",
+        "oneOf": [
+          {
+            "const": "chart",
+            "description": "A sheet's chart; the key is its id.",
+            "type": "string"
+          },
+          {
+            "const": "range",
+            "description": "A sheet's named range; the key is its name.",
+            "type": "string"
+          },
+          {
+            "const": "cells",
+            "description": "A block of a sheet's cells; the key is `Tab!A1:B9`.",
+            "type": "string"
+          },
+          {
+            "const": "tab",
+            "description": "One tab of a sheet; the key is its id.",
+            "type": "string"
+          },
+          {
+            "const": "view",
+            "description": "A collection's view; the key is its id.",
+            "type": "string"
+          },
+          {
+            "const": "design",
+            "description": "One design (revision) of an artifact; the key is its number.",
+            "type": "string"
+          },
+          {
+            "const": "frame",
+            "description": "A whiteboard's frame; the key is the frame's element id.",
+            "type": "string"
+          },
+          {
+            "const": "block",
+            "description": "A block of a page; the key is the block's id.",
+            "type": "string"
+          }
+        ]
+      },
       "LinkTarget": {
         "oneOf": [
           {
@@ -18913,13 +18985,21 @@
           },
           "other": {
             "$ref": "#/components/schemas/Thing"
+          },
+          "parts": {
+            "description": "The parts of the linked-to thing the link names (the other thing\nfor an outgoing link, this one for an incoming link): the chart a\npage shows, the named range an artifact reads. Empty when it names\nthe thing as a whole.",
+            "items": {
+              "$ref": "#/components/schemas/LinkPart"
+            },
+            "type": "array"
           }
         },
         "required": [
           "kind",
           "direction",
           "label",
-          "other"
+          "other",
+          "parts"
         ],
         "type": "object"
       },

@@ -261,6 +261,27 @@ server. Artifacts are a module a workspace or a space can turn off.
   artifact; 20 bindings, 10 channels and 20 polls; a response up to 16 KiB;
   200 kept values of up to 32 KiB for each viewer.
 
+## Links that name a part
+
+A link is between two things, and it can name parts of the one it points
+at. `thing_get` gives each link's `parts`: `kind` (`chart`, `range` for a
+named range, `cells`, `tab`, `view`, `design`, `frame`, `block`), `key`
+(a chart's id, a range's name, `Tab!A1:B9`, a design's number), `label`
+(the part's name as the thing has it now) and `gone` (the thing no longer
+has it, so what shows it shows nothing there). The parts are read from the
+address a page, message, task or cell wrote: a sheet's `?chart=<id>`,
+`?name=<named range>` or `?tab=<id>&range=A1:B9`, a collection's
+`?view=<id>`, an artifact's `?design=<n>`. An artifact's link to a sheet
+it reads names the ranges its design declares. A sheet read this way says
+which of its charts and named ranges are shown elsewhere before one is
+removed. Parts are of the linked-to thing: the other thing for an outgoing
+link, the thing asked about for an incoming one, and only links whose
+other end the caller can see are listed at all.
+
+An artifact's address with `?design=<n>` opens that saved design and keeps
+doing so after newer ones are saved; without it, the current design. A
+page that embeds the address shows the same.
+
 ## Your own space, and moving between spaces
 
 Every account has one private space in each workspace: `"me"` wherever a

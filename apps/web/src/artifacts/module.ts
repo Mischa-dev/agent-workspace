@@ -20,11 +20,12 @@ export default {
   things: [{ kind: 'artifact', label: 'Artifact', icon: 'artifact' }],
   embeds: [
     {
-      // An artifact shown in a page: /projects/{projectId}/artifacts/{artifactId}.
+      // An artifact shown in a page: /projects/{projectId}/artifacts/{artifactId}, with ?design= to stay on
+      // one saved design instead of following the newest.
       id: 'artifact',
-      match: (path) => {
+      match: (path, search) => {
         const found = /^\/projects\/([^/]+)\/artifacts\/([^/]+)\/?$/.exec(path)
-        return found ? { projectId: decodeURIComponent(found[1]), artifactId: decodeURIComponent(found[2]) } : null
+        return found ? { projectId: decodeURIComponent(found[1]), artifactId: decodeURIComponent(found[2]), design: /^[1-9][0-9]{0,8}$/.test(search.get('design') ?? '') ? search.get('design') : null } : null
       },
       view: () => import('./ArtifactEmbedView'),
       loading: 'the artifact',

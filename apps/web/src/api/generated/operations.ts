@@ -456,6 +456,10 @@ export type LinkDirection = "outgoing" | "incoming"
 
 export type LinkKind = ("relates_to" | "duplicates") | "part_of" | "blocks" | "about" | "made_from" | "embeds"
 
+export type LinkPart = { gone: boolean; key: string; kind: LinkPartKind; label: string }
+
+export type LinkPartKind = "chart" | "range" | "cells" | "tab" | "view" | "design" | "frame" | "block"
+
 export type LinkTarget = ("task" | "page") | "record"
 
 export type LinkValue = { changed: boolean; key: string; kind: string; linked: boolean; notes?: string[]; role?: string | null; targetId: string; taskId: string; taskUrl: string; version: number }
@@ -946,7 +950,7 @@ export type ThingInput = { id: string; kind: SubjectKind }
 
 export type ThingKind = "page"
 
-export type ThingLink = { direction: LinkDirection; kind: LinkKind; label: string; other: Thing }
+export type ThingLink = { direction: LinkDirection; kind: LinkKind; label: string; other: Thing; parts: LinkPart[] }
 
 export type ThingOwner = { id: string; name: string }
 

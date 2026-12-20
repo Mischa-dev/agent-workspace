@@ -19,7 +19,7 @@ use super::support::{
 
 /// Calls `name` as `who`: a person through the v2 route, an agent through
 /// its MCP tool. Both answer `{outcome, value}`.
-async fn op(world: &Workspace, who: &str, name: &str, input: Value) -> Value {
+pub(super) async fn op(world: &Workspace, who: &str, name: &str, input: Value) -> Value {
     let key = Uuid::now_v7().to_string();
     if let Some(agent) = world.agents.get(who) {
         let mut input = input;
@@ -50,12 +50,12 @@ async fn op(world: &Workspace, who: &str, name: &str, input: Value) -> Value {
     .1
 }
 
-fn ok(answer: &Value) -> &Value {
+pub(super) fn ok(answer: &Value) -> &Value {
     assert_eq!(answer["outcome"], "ok", "{answer}");
     &answer["value"]
 }
 
-fn id_of(answer: &Value) -> String {
+pub(super) fn id_of(answer: &Value) -> String {
     let value = ok(answer);
     value["id"]
         .as_str()
@@ -64,7 +64,7 @@ fn id_of(answer: &Value) -> String {
         .to_owned()
 }
 
-async fn personal_space(world: &Workspace, who: &str) -> String {
+pub(super) async fn personal_space(world: &Workspace, who: &str) -> String {
     let mine = op(world, who, "space_personal_get", json!({})).await;
     ok(&mine)["id"].as_str().expect("personal space").to_owned()
 }
@@ -82,7 +82,7 @@ async fn rows_in(world: &Workspace, table: &str, sheet: &str, space: &str) -> i6
 }
 
 /// A sheet with a formula, made by `who` in `space`.
-async fn budget(world: &Workspace, who: &str, space: &str, name: &str) -> String {
+pub(super) async fn budget(world: &Workspace, who: &str, space: &str, name: &str) -> String {
     let made = op(
         world,
         who,

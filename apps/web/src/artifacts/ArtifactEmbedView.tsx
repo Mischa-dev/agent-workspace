@@ -22,17 +22,21 @@ const SHOWING = new Set<string>()
  */
 export default function ArtifactEmbedView({ label, params }: EmbedViewProps) {
   const artifactId = params.artifactId ?? ''
-  const detail = useQuery({ ...opQuery('artifact_get', { artifactId, revision: null }), enabled: Boolean(artifactId), retry: false })
-  const [open, setOpenState] = useState(() => SHOWING.has(artifactId))
+  // An address that names a design stays on it; any other follows the newest.
+  const pinned = params.design ? Number(params.design) : null
+  const detail = useQuery({ ...opQuery('artifact_get', { artifactId, revision: pinned }), enabled: Boolean(artifactId), retry: false })
+  const showing = `${artifactId}:${pinned ?? ''}`
+  const [open, setOpenState] = useState(() => SHOWING.has(showing))
   const setOpen = (next: boolean) => {
-    if (next) SHOWING.add(artifactId)
-    else SHOWING.delete(artifactId)
+    if (next) SHOWING.add(showing)
+    else SHOWING.delete(showing)
     setOpenState(next)
   }
   if (detail.isPending) return <div aria-busy="true" className="aw-artifact-card" />
   if (detail.isError) return <ErrorState error={detail.error} onRetry={() => void detail.refetch()} title={`${label || 'This artifact'} can’t be shown`} />
   const { artifact, dependencies } = detail.data
-  const href = spaceHref(artifact.spaceId, `/artifacts/${encodeURIComponent(artifact.id)}`)
+  const href = `${spaceHref(artifact.spaceId, `/artifacts/${encodeURIComponent(artifact.id)}`)}${pinned ? `?design=${pinned}` : ''}`
+  const design = pinned ? `Design ${artifact.revision} of ${artifact.revisionCount}, kept as it was` : null
   return (
     <div className="aw-artifact-card">
       <div className="aw-artifact-card__head">
@@ -41,7 +45,7 @@ export default function ArtifactEmbedView({ label, params }: EmbedViewProps) {
           <Link className="aw-artifact-card__title" to={href}>
             {artifact.title}
           </Link>
-          <span className="aw-artifact-card__meta">{[lifeLine(artifact), `by ${artifact.createdByName}`].filter(Boolean).join(' · ')}</span>
+          <span className="aw-artifact-card__meta">{[lifeLine(artifact), design, `by ${artifact.createdByName}`].filter(Boolean).join(' · ')}</span>
         </div>
         {artifact.archivedAt ? null : (
           <Button aria-expanded={open} onClick={() => setOpen(!open)} size="sm" variant="ghost">

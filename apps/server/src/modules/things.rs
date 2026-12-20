@@ -554,6 +554,29 @@ pub async fn links(
             .is_empty(),
         None => true,
     });
+    // The parts each link names, described once per linked-to thing: this
+    // thing for the links that point at it, the other end otherwise (kept
+    // only if the viewer can see it).
+    let mut named: BTreeMap<(String, Uuid), BTreeSet<String>> = BTreeMap::new();
+    for row in rows.iter().filter(|row| !row.parts.is_empty()) {
+        let target = if row.direction == "incoming" {
+            (thing.kind.clone(), thing.id)
+        } else if others.iter().any(|other| other.id == row.other_id) {
+            (row.other_kind.clone(), row.other_id)
+        } else {
+            continue;
+        };
+        named
+            .entry(target)
+            .or_default()
+            .extend(row.parts.iter().cloned());
+    }
+    let mut described = BTreeMap::new();
+    for ((kind, id), entries) in &named {
+        let parts =
+            crate::links::parts::describe(connection, viewer.actor_id, kind, *id, entries).await?;
+        described.insert(*id, parts);
+    }
     Ok(rows
         .into_iter()
         .filter_map(|row| {
@@ -567,8 +590,22 @@ pub async fn links(
                 .iter()
                 .find(|other| other.id == row.other_id)?
                 .clone();
+            let target = match direction {
+                LinkDirection::Incoming => thing.id,
+                LinkDirection::Outgoing => other.id,
+            };
+            let parts = described
+                .get(&target)
+                .map(|known| {
+                    row.parts
+                        .iter()
+                        .filter_map(|entry| known.get(entry).cloned())
+                        .collect()
+                })
+                .unwrap_or_default();
             let (outgoing, incoming) = kind.words();
             Some(ThingLink {
+                parts,
                 kind,
                 direction,
                 label: match direction {

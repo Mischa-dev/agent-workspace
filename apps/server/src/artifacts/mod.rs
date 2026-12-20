@@ -37,7 +37,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
-use self::manifest::{FileFacts, Manifest, Problem};
+use self::manifest::{BindingSource, FileFacts, Manifest, Problem};
 use crate::error::AppError;
 
 /// The setting for how many days a scratch artifact lasts.
@@ -1339,13 +1339,21 @@ pub(crate) async fn link_sources(
     manifest: &Manifest,
     actor: Uuid,
 ) -> Result<(), AppError> {
-    let mut sources = manifest
-        .bindings
-        .iter()
-        .map(|binding| binding.source.thing().1)
-        .collect::<Vec<_>>();
-    sources.sort();
-    sources.dedup();
+    let mut sources: Vec<(Uuid, Vec<String>)> = Vec::new();
+    for binding in &manifest.bindings {
+        let sheet = binding.source.thing().1;
+        let part = match &binding.source {
+            BindingSource::SheetRange { tab, range, .. } => {
+                crate::links::parts::cells(tab.as_deref(), range)
+            }
+            BindingSource::SheetNamedRange { name, .. } => crate::links::parts::named_range(name),
+        };
+        match sources.iter_mut().find(|(id, _)| *id == sheet) {
+            Some((_, parts)) if !parts.contains(&part) => parts.push(part),
+            Some(_) => {}
+            None => sources.push((sheet, vec![part])),
+        }
+    }
     crate::links::set_derived(connection, artifact_id, "about", &sources, Some(actor)).await
 }
 

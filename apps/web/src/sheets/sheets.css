@@ -440,8 +440,13 @@
 
 .aw-sheet__ranges li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-3);
+}
+
+.aw-sheet__ranges li > .aw-partuses__warning {
+  flex-basis: 100%;
 }
 
 .aw-sheet__range-name {
