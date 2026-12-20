@@ -34,6 +34,7 @@ pub mod proposals;
 pub mod ranges;
 pub mod row_ops;
 pub mod shared;
+pub mod summaries;
 pub mod tool_ops;
 pub mod transfer;
 pub mod validation;
@@ -1136,14 +1137,71 @@ pub async fn apply_with(
     limit: usize,
     engine: &(impl FormulaEngine + Clone + 'static),
 ) -> Result<Result<Applied, Problem>, AppError> {
-    if changes.len() > MAX_CHANGES {
+    // A block (a paste or a fill) arrives written out as its cells, so cells
+    // are counted by what a sheet holds and everything else by the list.
+    let cells = changes
+        .iter()
+        .filter(|change| matches!(change, Change::Cell { .. }))
+        .count();
+    if changes.len() - cells > MAX_CHANGES {
         return Ok(Err(problem(
             0,
             ProblemKind::Invalid,
             format!("Send up to {MAX_CHANGES} changes at a time."),
         )));
     }
+    if cells > MAX_CELLS {
+        return Ok(Err(problem(
+            0,
+            ProblemKind::Invalid,
+            format!("One write sets up to {MAX_CELLS} cells."),
+        )));
+    }
     apply_unbounded(connection, sheet, actor_id, changes, limit, engine).await
+}
+
+/// A block of inputs written out as the cell changes it stands for: `rows`
+/// from the cell at `row`, `column`, each row left to right. It is how a
+/// paste or a fill travels: one change on the wire and one revision of the
+/// sheet, however many cells it sets. An empty input clears its cell. The
+/// answer is what is wrong with the block's shape, when something is.
+pub fn block_changes(
+    tab: &TabRef,
+    (row, column): (i32, i32),
+    rows: &[Vec<String>],
+    if_revision: Option<i64>,
+) -> Result<Vec<Change>, String> {
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    if width == 0 {
+        return Err("A block needs at least one row with a cell in it.".to_owned());
+    }
+    let cells = rows.iter().map(Vec::len).sum::<usize>();
+    if cells > MAX_CELLS {
+        return Err(format!("One write sets up to {MAX_CELLS} cells."));
+    }
+    let fits = |start: i32, count: usize, most: i32| {
+        i32::try_from(count).is_ok_and(|count| start >= 1 && start - 1 + count <= most)
+    };
+    if !fits(row, rows.len(), MAX_ROWS) || !fits(column, width, MAX_COLUMNS) {
+        return Err(format!(
+            "The block doesn't fit: rows go from 1 to {MAX_ROWS} and columns from A to {} \
+             ({MAX_COLUMNS}).",
+            column_name(MAX_COLUMNS)
+        ));
+    }
+    let mut changes = Vec::with_capacity(cells);
+    for (down, line) in (0_i32..).zip(rows) {
+        for (across, input) in (0_i32..).zip(line) {
+            changes.push(Change::Cell {
+                tab: tab.clone(),
+                row: row + down,
+                column: column + across,
+                input: input.clone(),
+                if_revision,
+            });
+        }
+    }
+    Ok(changes)
 }
 
 /// Fills a sheet just created from an imported file (see [`transfer`]),
@@ -2627,6 +2685,44 @@ mod tests {
         );
         assert_eq!(normalize_name(&Uuid::now_v7().to_string()), None);
         assert_eq!(normalize_header("=SUM(A1)"), None);
+    }
+
+    #[test]
+    fn a_block_is_written_out_as_its_cells() {
+        let rows = vec![vec!["a".to_owned(), "b".to_owned()], vec!["c".to_owned()]];
+        let changes = block_changes(&Some("Costs".to_owned()), (3, 2), &rows, Some(7))
+            .expect("a block that fits");
+        let cells = changes
+            .iter()
+            .map(|change| match change {
+                Change::Cell {
+                    tab,
+                    row,
+                    column,
+                    input,
+                    if_revision,
+                } => (tab.clone(), *row, *column, input.clone(), *if_revision),
+                other => panic!("a block writes cells only, not {other:?}"),
+            })
+            .collect::<Vec<_>>();
+        let costs = Some("Costs".to_owned());
+        assert_eq!(
+            cells,
+            vec![
+                (costs.clone(), 3, 2, "a".to_owned(), Some(7)),
+                (costs.clone(), 3, 3, "b".to_owned(), Some(7)),
+                (costs, 4, 2, "c".to_owned(), Some(7)),
+            ]
+        );
+        // Nothing to write, off the grid either way, and more than a sheet holds.
+        assert!(block_changes(&None, (1, 1), &[], None).is_err());
+        assert!(block_changes(&None, (1, 1), &[vec![]], None).is_err());
+        assert!(block_changes(&None, (0, 1), &rows, None).is_err());
+        assert!(block_changes(&None, (MAX_ROWS, 1), &rows, None).is_err());
+        assert!(block_changes(&None, (1, MAX_COLUMNS), &rows, None).is_err());
+        assert!(block_changes(&None, (MAX_ROWS - 1, MAX_COLUMNS - 1), &rows, None).is_ok());
+        let full = vec![vec![String::new(); 200]; 251];
+        assert!(block_changes(&None, (1, 1), &full, None).is_err());
     }
 
     #[test]
