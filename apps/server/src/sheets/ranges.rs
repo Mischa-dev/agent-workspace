@@ -203,6 +203,35 @@ pub async fn read_range(
     tab_id: Uuid,
     range: Range,
 ) -> Result<Block, AppError> {
+    read_block(connection, tab_id, range, MAX_READ_CELLS, MAX_READ_CELLS).await
+}
+
+/// The most places (filled or empty) a whole read lays out: ten times what
+/// a sheet can hold, so only a block that is nearly all empty is cut.
+const MAX_WHOLE_PLACES: i64 = 500_000;
+
+/// Reads all of a block for something that totals it, such as a chart's
+/// summary: every cell a sheet can hold (`MAX_CELLS`), where `read_range`
+/// stops at what one read returns. `truncated` is set only when the block
+/// is so sparse that laying it out passes `MAX_WHOLE_PLACES`.
+pub async fn read_whole(
+    connection: &mut PgConnection,
+    tab_id: Uuid,
+    range: Range,
+) -> Result<Block, AppError> {
+    let cells = i64::try_from(super::MAX_CELLS).unwrap_or(i64::MAX);
+    read_block(connection, tab_id, range, cells, MAX_WHOLE_PLACES).await
+}
+
+/// `range` as far as the tab is used: at most `most_cells` filled cells,
+/// laid out over at most `most_places` places, whole rows only.
+async fn read_block(
+    connection: &mut PgConnection,
+    tab_id: Uuid,
+    range: Range,
+    most_cells: i64,
+    most_places: i64,
+) -> Result<Block, AppError> {
     let (used_rows, used_columns) = super::used_extent(&mut *connection, tab_id).await?;
     let rows = (range.rows.0, range.rows.1.min(used_rows));
     let columns = (range.columns.0, range.columns.1.min(used_columns));
@@ -210,14 +239,14 @@ pub async fn read_range(
         return Ok(Block::default());
     }
     let width = i64::from(columns.1 - columns.0 + 1);
-    let fit = i32::try_from((MAX_READ_CELLS / width).max(1)).unwrap_or(i32::MAX);
+    let fit = i32::try_from((most_places / width).max(1)).unwrap_or(i32::MAX);
     let last = rows.1.min(rows.0.saturating_add(fit - 1));
     let cells = super::cells_in(
         &mut *connection,
         tab_id,
         (rows.0, last),
         columns,
-        MAX_READ_CELLS,
+        most_cells,
         true,
     )
     .await?;

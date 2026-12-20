@@ -41,6 +41,8 @@
   the plans behind it; [`plans/`](plans/) also holds how existing pieces
   were built.
 - [`frontend/`](frontend/): the web app's module boundaries, themes and
-  tokens, and the polish checklist every new page passes.
+  tokens, and the polish checklist every new page passes;
+  [`frontend/whiteboard-engine.md`](frontend/whiteboard-engine.md) says what
+  the drawing engine owns and what the app adds to a board.
 - [`history/`](history/): first-build documents, kept for the record and
   not to be followed.

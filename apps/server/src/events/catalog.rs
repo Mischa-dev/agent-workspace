@@ -625,6 +625,20 @@ pub static WHITEBOARD_PROPOSALS_CHANGED: EventType = fact(
     Some("whiteboard"),
     "A change to a whiteboard was proposed, or a proposal on it decided",
 );
+/// A board's voting session started, took or lost a vote, or ended
+/// (AWD-340). It names the board alone: who voted for what is in no event.
+pub static WHITEBOARD_VOTING_CHANGED: EventType = fact(
+    "whiteboard.voting_changed",
+    "whiteboards",
+    Some("whiteboard"),
+    "Voting on a whiteboard started, changed or ended",
+);
+pub static WHITEBOARD_TIMER_CHANGED: EventType = fact(
+    "whiteboard.timer_changed",
+    "whiteboards",
+    Some("whiteboard"),
+    "A whiteboard's timer was started or stopped",
+);
 pub static WHITEBOARD_PURGED: EventType = fact(
     "whiteboard.purged",
     "whiteboards",
@@ -1184,6 +1198,8 @@ pub fn catalog() -> &'static [&'static EventType] {
         &WHITEBOARD_UPDATED,
         &WHITEBOARD_VERSION_RESTORED,
         &WHITEBOARD_PROPOSALS_CHANGED,
+        &WHITEBOARD_VOTING_CHANGED,
+        &WHITEBOARD_TIMER_CHANGED,
         &WHITEBOARD_PURGED,
         &COLLECTION_UPDATED,
         &RECORD_CREATED,

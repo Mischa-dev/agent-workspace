@@ -180,6 +180,10 @@ async fn a_sheet_leaves_my_space_with_everything_it_holds_and_comes_back() {
     assert_ne!(hidden["outcome"], "ok", "{hidden}");
 
     // The move: the same sheet, now the project's.
+    let before_move = sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>("SELECT now()")
+        .fetch_one(world.pool())
+        .await
+        .expect("now");
     let moved = op(
         &world,
         "owner",
@@ -205,6 +209,24 @@ async fn a_sheet_leaves_my_space_with_everything_it_holds_and_comes_back() {
         );
     }
     assert_eq!(rows_in(&world, "sheet_cells", &sheet, &work).await, cells);
+    // Both spaces hear it, so an open tab and each list read again.
+    let told = sqlx::query_scalar::<_, i64>(&format!(
+        "SELECT count(DISTINCT project_id) FROM {notices} notice \
+         WHERE event_type = 'sheet.updated' AND resource_id = $1::uuid \
+           AND project_id IN ($2::uuid, $3::uuid) AND created_at >= $4",
+        notices = super::support::NOTICES
+    ))
+    .bind(&sheet)
+    .bind(&mine)
+    .bind(&work)
+    .bind(before_move)
+    .fetch_one(world.pool())
+    .await
+    .expect("events");
+    assert_eq!(
+        told, 2,
+        "the move told the space it left and the one it joined"
+    );
     let read = op(
         &world,
         "lena",

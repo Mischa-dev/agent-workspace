@@ -17,8 +17,9 @@ pub(crate) async fn to_space(
     to: Uuid,
     by: Uuid,
 ) -> Result<(), OpError> {
-    let (name, archived) = sqlx::query_as::<_, (String, bool)>(
-        "SELECT name, archived_at IS NOT NULL FROM sheets WHERE id = $1 FOR UPDATE",
+    let (name, archived, from, revision) = sqlx::query_as::<_, (String, bool, Uuid, i64)>(
+        "SELECT name, archived_at IS NOT NULL, project_id, revision FROM sheets \
+         WHERE id = $1 FOR UPDATE",
     )
     .bind(sheet_id)
     .fetch_optional(&mut **tx)
@@ -81,5 +82,10 @@ pub(crate) async fn to_space(
     .map_err(AppError::from)?;
     crate::discussion::follow(tx, crate::discussion::SubjectKind::Sheet, sheet_id, to).await?;
     crate::memory::page_move::follow_space(tx, "sheet", sheet_id, to).await?;
+    // Whoever has the sheet open, and the sheet lists of both spaces, hear
+    // that it changed: a read by its old address then says where it went.
+    for place in [from, to] {
+        crate::events::notice::sheet_updated(tx, place, sheet_id, revision).await?;
+    }
     Ok(())
 }

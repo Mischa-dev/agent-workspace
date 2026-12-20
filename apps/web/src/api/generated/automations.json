@@ -1608,6 +1608,12 @@
     "title": "Propose a whiteboard change"
   },
   {
+    "kind": "change",
+    "module": "whiteboards",
+    "name": "whiteboard_timer_set",
+    "title": "Set a whiteboard's timer"
+  },
+  {
     "kind": "create",
     "module": "tasks",
     "name": "whiteboard_to_tasks",
@@ -1630,6 +1636,18 @@
     "module": "whiteboards",
     "name": "whiteboard_update_elements",
     "title": "Draw on whiteboard"
+  },
+  {
+    "kind": "create",
+    "module": "whiteboards",
+    "name": "whiteboard_voting_start",
+    "title": "Start voting on a whiteboard"
+  },
+  {
+    "kind": "change",
+    "module": "whiteboards",
+    "name": "whiteboard_voting_stop",
+    "title": "End voting on a whiteboard"
   },
   {
     "kind": "change",

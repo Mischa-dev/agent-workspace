@@ -177,7 +177,8 @@ test('a page embeds a task and a task list, as their module declares them', asyn
 
   // The toolbar embeds the task from its address, as a card.
   await endOf(page, 'Keep it short.')
-  await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Embed' }).click()
+  await page.getByRole('toolbar', { name: 'Formatting' }).getByRole('button', { name: 'Insert' }).click()
+  await page.getByRole('menuitem', { name: 'Embed…', exact: true }).click()
   const picker = page.getByRole('form', { name: 'Embed in the page' })
   await picker.getByLabel('Address').fill(`${new URL(page.url()).origin}/projects/${projectId}/work-items/${task.id}`)
   await picker.getByRole('button', { name: 'Add to page' }).click()
