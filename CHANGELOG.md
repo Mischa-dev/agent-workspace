@@ -85,6 +85,14 @@ an open source licence.
   `link_attachment_get` and `link_attachment_remove`. Search finds them
   (`kind:link`). The server never fetches a link. One migration, nothing to
   do by hand.
+- **Artifacts** (`docs/self-host/artifacts.md`): small interactive pages
+  people and agents make in a space (design options to compare, a
+  calculator over a sheet's numbers, a poll, a form), each saved design
+  kept, shown in a frame that can reach nothing of the app. By hand when
+  upgrading, if you want them shown: point a second host name at the
+  server and set `AGENT_WORKSPACE_CONTENT_ORIGIN` to it. Without it
+  artifacts can be made, read and revised, but not opened, and the app
+  says so.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,

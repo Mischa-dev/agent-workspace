@@ -203,6 +203,64 @@ nothing at the destination.
   only its members, a task's those who can read the task, a page's those
   who can read the page.
 
+## Artifacts
+
+An artifact is a small interactive page that opens inside the workspace: a
+design alternative, a calculator over a sheet's numbers, a poll, a form.
+It is static files (HTML, CSS, browser JavaScript, pictures, fonts) that
+run only in the browser of whoever opens it. Nothing of it runs on the
+server. Artifacts are a module a workspace or a space can turn off.
+
+- **Making one.** `artifact_create` takes a `spaceId` (`"me"` for your own
+  space), a `title`, and either `files` (`[{path, text}]` or
+  `[{path, base64}]`, `index.html` first) with an optional `manifest`, or a
+  `template` (`artifact_template_list` names the built-in ones and their
+  inputs). The answer has its id, revision, address, who can open it, what
+  it depends on and when it expires. Every problem with a bundle comes back
+  in one refusal, and `preview: true` checks without saving. A retry with
+  the same request id makes nothing more.
+- **Reading and revising.** `artifact_get` (with `includeFiles` and
+  `includeSource` for the files' text), `artifact_list` and
+  `artifact_history`. `artifact_update` saves a new design: pass the
+  revision you read as `expectedRevision`, and a design someone saved in
+  between answers a conflict that names the current one. Every saved design
+  is kept and can be made current again (`restoreRevision`). A revision is
+  never changed.
+- **How long it lasts.** An artifact starts as `scratch` and is archived
+  after `artifacts.scratch_days` (7 unless the workspace sets another).
+  `retention: "kept"` keeps it, `"pinned"` also lists it first. An archived
+  one can be restored (`artifact_restore`) for `artifacts.recovery_days`
+  (30), then it is removed, unless something still links to it or it holds
+  responses. Only a kept artifact takes votes and responses.
+- **Where it lives.** It is read by whoever reads its space, and nobody
+  else. `artifact_move` takes it to another space and says who could open
+  it before and who can after; if it holds votes or responses it asks
+  `collected: "bring"` or `"discard"`. `artifact_duplicate` copies the
+  current design alone.
+- **The manifest.** `{interface: 1, entry, bindings, responses, polls,
+  state}`. A binding names a sheet's range or named range the bundle may
+  read. A response channel and a poll name what it collects, each with
+  optional `labels` for whoever reads the result. `state: true` lets it
+  keep a few values for each viewer. A bundle gets nothing it didn't
+  declare.
+- **The host interface.** A bundle loads `<script src="_aw/host.js">` and
+  uses `window.workspace`: `ready()`, `read(name)`, `state.get(key)`,
+  `state.set(key, value)`, `respond(channel, payload)`, `vote(poll,
+  choice)`, `polls()`, `open(name)`, `resize(height)` and `on('theme' |
+  'data', fn)`. Each call is answered as the person looking, for the design
+  on screen: a binding reads only if that person can read the sheet, the
+  account that saved the design still can, and Sheets is on where the sheet
+  lives. A vote is one per account. Responses are read with
+  `artifact_response_list` by those who hold "Read artifact responses".
+- **What a bundle can't do.** It has no network, no forms, no pop-ups, no
+  cookies and no storage, and it can't read the page around it. Its files
+  are served from a separate content address with a short-lived pass
+  (`docs/self-host/artifacts.md`); where a server has none, artifacts can be
+  made, read and revised but not opened, and `artifact_view_start` says so.
+- **Limits.** 200 files and 8 MiB a design, 4 MiB a file, 500 designs an
+  artifact; 20 bindings, 10 channels and 20 polls; a response up to 16 KiB;
+  200 kept values of up to 32 KiB for each viewer.
+
 ## Wakes on a task
 
 Each time a task is assigned or handed to an account (other than by the

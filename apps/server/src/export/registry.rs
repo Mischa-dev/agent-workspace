@@ -1984,7 +1984,14 @@ pub const DECLARATIONS: &[ExportDecl] = &[
             KindDecl {
                 kind: "artifact_revision_files",
                 table: "artifact_revision_files",
-                references: &[("artifact_id", "artifacts"), ("space_id", "projects")],
+                // A file is of one design and holds one blob: both are
+                // named with the artifact's id, by number and by digest.
+                references: &[
+                    ("artifact_id", "artifacts"),
+                    ("space_id", "projects"),
+                    ("revision", "artifact_revisions"),
+                    ("sha256", "artifact_blobs"),
+                ],
                 text_references: &[],
                 exclude: &[],
             },
