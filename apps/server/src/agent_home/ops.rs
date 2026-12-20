@@ -515,13 +515,14 @@ impl Operation for AgentActivityList {
         let agent_id = agent_of(call, input.agent);
         let agent = agent_card(call, agent_id).await?;
         let caller = call.ctx.caller.clone();
-        let reach = super::Reach::of(&caller);
         let (workspace, viewer) = (call.ctx.workspace_id, call.account_id());
         let limit = i64::from(input.limit.unwrap_or(40));
         let first = input.before.is_none();
         let tx = call.tx().await?;
+        // A shared agent answering someone shows only what they could see too.
+        let reach = super::Reach::bounded(tx, &caller).await?;
         let (mut waiting, runs, replies, tasks) = if first {
-            let waiting = crate::requests::open_raised_by(tx, workspace, agent_id, &caller)
+            let waiting = crate::requests::open_raised_by(tx, workspace, agent_id, &caller, &reach)
                 .await?
                 .into_iter()
                 .map(|(row, may_answer)| WaitingRequest {

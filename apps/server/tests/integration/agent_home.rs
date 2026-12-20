@@ -337,3 +337,102 @@ async fn activity_holds_to_the_credentials_reach() {
     assert_eq!(held["outcome"], "ok", "{held}");
     assert!(!mentions(&held, "Out of the token's reach"), "{held}");
 }
+
+#[tokio::test]
+async fn a_shared_agent_shows_its_requester_only_what_they_may_see() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("vic", "member")
+        .person("lena", "member")
+        .agent("rook", "member")
+        .dm("lena", "rook")
+        .build("agent_home_requester")
+        .await
+    else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let call = |arguments: Value| {
+        tool(
+            &world.app,
+            &rook.token,
+            &rook.session,
+            "agent_activity_list",
+            arguments,
+        )
+    };
+    // Rook says something in its DM with Lena and opens a task in WORK.
+    let dm = world.conversations["lena+rook"].clone();
+    let sent = tool(
+        &world.app,
+        &rook.token,
+        &rook.session,
+        "message_send",
+        json!({"conversationId": dm, "text": "Lena's numbers.", "clientRequestId": "home-dm"}),
+    )
+    .await;
+    assert_eq!(sent["outcome"], "ok", "{sent}");
+    let made = tool(
+        &world.app,
+        &rook.token,
+        &rook.session,
+        "task_create",
+        json!({"spaceId": world.project("WORK"), "title": "Shared work", "clientRequestId": "home-task"}),
+    )
+    .await;
+    assert_eq!(made["outcome"], "ok", "{made}");
+    drain_events(&world.state).await;
+    let in_dm = |body: &Value| {
+        body["value"]["entries"]
+            .as_array()
+            .expect("entries")
+            .iter()
+            .any(|entry| entry["conversationId"] == dm.as_str())
+    };
+    let own = call(json!({})).await;
+    assert_eq!(own["outcome"], "ok", "{own}");
+    assert!(in_dm(&own), "rook sees its own DM: {own}");
+
+    // Held to its requester and acting for Vic, who isn't in that DM, rook
+    // shows what Vic could see and nothing more.
+    sqlx::query(
+        "UPDATE workspace_roles SET act_within_requester = true WHERE id = \
+         (SELECT role_id FROM project_memberships WHERE project_id = $1::uuid AND actor_id = $2)",
+    )
+    .bind(world.project("WORK"))
+    .bind(rook.actor)
+    .execute(world.pool())
+    .await
+    .expect("rook's role is held to its requester");
+    let run = tool(
+        &world.app,
+        &rook.token,
+        &rook.session,
+        "run_create",
+        json!({"spaceId": world.project("WORK"), "title": "For Vic", "cause": {"kind": "manual"}}),
+    )
+    .await;
+    assert_eq!(run["outcome"], "ok", "{run}");
+    let run_id = run["value"]["run"]["runId"]
+        .as_str()
+        .expect("run")
+        .to_owned();
+    sqlx::query("UPDATE runs SET requested_by_account_id = $2 WHERE id = $1::uuid")
+        .bind(&run_id)
+        .bind(world.people["vic"].actor)
+        .execute(world.pool())
+        .await
+        .expect("Vic asked for it");
+    let for_vic = call(json!({"context": {"runId": run_id}})).await;
+    assert_eq!(for_vic["outcome"], "ok", "{for_vic}");
+    assert!(
+        !in_dm(&for_vic),
+        "Lena's DM stays out of Vic's view: {for_vic}"
+    );
+    assert!(!mentions(&for_vic, "Lena's numbers"), "{for_vic}");
+    assert!(
+        mentions(&for_vic, "Shared work"),
+        "what Vic may see still shows: {for_vic}"
+    );
+    world.finish().await;
+}

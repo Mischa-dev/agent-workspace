@@ -296,7 +296,7 @@ pub async fn for_agent_home(
                 run.created_at, run.finished_at
          FROM runs run
          WHERE run.account_id = $2 AND run.workspace_id = $1 AND run.finished_at IS NULL
-           AND run_visible_to(run.id, $3) AND {reach}
+           AND run_visible_to(run.id, $3) AND {reach} AND {requester}
          ORDER BY run.created_at DESC
          LIMIT 50)
         UNION ALL
@@ -305,11 +305,12 @@ pub async fn for_agent_home(
                 run.created_at, run.finished_at
          FROM runs run
          WHERE run.account_id = $2 AND run.workspace_id = $1 AND run.finished_at IS NOT NULL
-           AND run_visible_to(run.id, $3) AND {reach}
+           AND run_visible_to(run.id, $3) AND {reach} AND {requester}
          ORDER BY run.finished_at DESC
          LIMIT $4)
         "#,
         reach = crate::agent_home::Reach::condition("run.space_id", "run.conversation_id", 5),
+        requester = crate::runs::store::visible_to_requester("run.id", 8),
     ))
     .bind(workspace)
     .bind(agent)
@@ -318,6 +319,7 @@ pub async fn for_agent_home(
     .bind(&reach.spaces)
     .bind(&reach.direct)
     .bind(reach.connection)
+    .bind(reach.requester)
     .fetch_all(&mut **transaction)
     .await?)
 }

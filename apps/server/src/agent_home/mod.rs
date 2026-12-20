@@ -35,6 +35,9 @@ pub struct Reach {
     pub spaces: Option<Vec<Uuid>>,
     pub direct: Option<Vec<Uuid>>,
     pub connection: Option<Uuid>,
+    /// The account whose sight also bounds this call, when the caller is
+    /// held to its requester (K1.25): a row is shown only if both see it.
+    pub requester: Option<Uuid>,
 }
 
 impl Reach {
@@ -44,7 +47,19 @@ impl Reach {
             spaces: bounds.spaces,
             direct: bounds.direct,
             connection: caller.connection_id,
+            requester: None,
         }
+    }
+
+    /// The reach of `caller`, bounded also by its requester's sight when
+    /// one of its roles is held to the account it acts for.
+    pub async fn bounded(
+        connection: &mut sqlx::PgConnection,
+        caller: &crate::access::Caller,
+    ) -> Result<Self, AppError> {
+        let mut reach = Self::of(caller);
+        reach.requester = crate::replies::asker::read_bound(connection, caller.account_id).await?;
+        Ok(reach)
     }
 
     /// The SQL condition for a row in `space` (or in none, the direct
@@ -552,6 +567,7 @@ pub async fn open_replies(
           AND request.status IN ('pending', 'claimed')
           AND held.workspace_id IN ($1, direct_scope_id())
           AND conversation_visible_to(held.id, $3)
+          AND ($7::uuid IS NULL OR conversation_visible_to(held.id, $7))
           AND {reach}
         ORDER BY request.created_at DESC
         LIMIT 50
@@ -564,6 +580,7 @@ pub async fn open_replies(
     .bind(&reach.spaces)
     .bind(&reach.direct)
     .bind(reach.connection)
+    .bind(reach.requester)
     .fetch_all(&mut **transaction)
     .await?)
 }
@@ -599,6 +616,7 @@ pub async fn working_tasks(
           AND thing.status IN ('started', 'review', 'verification')
           AND thing.archived_at IS NULL AND thing.deleted_at IS NULL
           AND subject_visible_to('task', thing.id, $3)
+          AND ($7::uuid IS NULL OR subject_visible_to('task', thing.id, $7))
           AND {reach}
         ORDER BY thing.updated_at DESC
         LIMIT 20
@@ -611,6 +629,7 @@ pub async fn working_tasks(
     .bind(&reach.spaces)
     .bind(&reach.direct)
     .bind(reach.connection)
+    .bind(reach.requester)
     .fetch_all(&mut **transaction)
     .await?)
 }
@@ -695,6 +714,7 @@ pub async fn activity(
             spaces: &reach.spaces,
             direct: &reach.direct,
             connection: reach.connection,
+            requester: reach.requester,
         },
     )
     .await?;
