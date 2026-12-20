@@ -485,6 +485,24 @@ async fn page_links_are_added_listed_and_removed() {
     .await;
     assert_eq!(listed["outcome"], "ok", "{listed}");
     assert_eq!(urls(&listed["value"]["links"]).len(), 1, "{listed}");
+    // The shortest address the checks accept is kept too (an intranet host).
+    let short = agent(
+        &world,
+        "rook",
+        "link_attachment_add",
+        json!({"pageId": page_id, "url": "http://a"}),
+    )
+    .await;
+    assert_eq!(short["outcome"], "ok", "{short}");
+    assert_eq!(short["value"]["link"]["url"], "http://a/", "{short}");
+    let removed = agent(
+        &world,
+        "rook",
+        "link_attachment_remove",
+        json!({"linkId": short["value"]["link"]["id"]}),
+    )
+    .await;
+    assert_eq!(removed["outcome"], "ok", "{removed}");
     let link = added["link"]["id"].as_str().expect("id").to_owned();
     let removed = agent(
         &world,

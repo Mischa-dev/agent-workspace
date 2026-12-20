@@ -28,7 +28,7 @@ CREATE TABLE link_attachments (
     work_item_id UUID REFERENCES work_items(id) ON DELETE CASCADE,
     page_id UUID REFERENCES project_pages(id) ON DELETE CASCADE,
     url TEXT NOT NULL CHECK (
-        char_length(url) BETWEEN 10 AND 2048
+        char_length(url) BETWEEN 8 AND 2048
         AND url ~* '^https?://[^/?#[:space:]]'
         AND url !~ '[[:space:][:cntrl:]]'
     ),
