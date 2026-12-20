@@ -60,13 +60,19 @@ pub fn router() -> Router<AppState> {
         )
         .route(
             "/api/v1/projects/{project_id}/sheets/{sheet_id}/changes",
-            post(change_sheet),
+            // A pasted block is one request, and a tab's worth of cells is more text than
+            // other requests carry.
+            post(change_sheet).layer(DefaultBodyLimit::max(MAX_CHANGE_BYTES)),
         )
         .route(
             "/api/v1/projects/{project_id}/sheets/{sheet_id}/export",
             get(export_sheet),
         )
 }
+
+/// The most bytes one request of changes carries: room for a block of
+/// `MAX_CELLS` cells of ordinary length, and no more than an imported file.
+pub const MAX_CHANGE_BYTES: usize = 4 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // Access
@@ -748,6 +754,17 @@ enum ChangeRequest {
         /// The sheet revision the cell was read at.
         if_revision: Option<i64>,
     },
+    /// A block of inputs from the cell at `row`, `column`: a paste or a
+    /// fill as one change, row by row, each row left to right.
+    #[serde(rename_all = "camelCase")]
+    Block {
+        tab: String,
+        row: i32,
+        column: i32,
+        rows: Vec<Vec<String>>,
+        /// The sheet revision the cells were read at.
+        if_revision: Option<i64>,
+    },
     #[serde(rename_all = "camelCase")]
     InsertRows { tab: String, row: i32, count: i32 },
     #[serde(rename_all = "camelCase")]
@@ -814,9 +831,28 @@ enum ChangeRequest {
 }
 
 impl ChangeRequest {
+    /// The changes it stands for (a block is its cells; anything else is
+    /// one), or the field that's wrong and why.
+    fn into_changes(self) -> Result<Vec<Change>, (&'static str, String)> {
+        match self {
+            Self::Block {
+                tab,
+                row,
+                column,
+                rows,
+                if_revision,
+            } => super::block_changes(&Some(tab), (row, column), &rows, if_revision)
+                .map_err(|message| ("rows", message)),
+            other => other.into_change().map(|change| vec![change]),
+        }
+    }
+
     /// The change, or the look field that's wrong and why.
     fn into_change(self) -> Result<Change, (&'static str, String)> {
         Ok(match self {
+            Self::Block { .. } => {
+                return Err(("rows", "A block is written out by into_changes.".to_owned()));
+            }
             Self::Cell {
                 tab,
                 row,
@@ -986,15 +1022,26 @@ async fn change_sheet(
         ));
     }
     let mut changes = Vec::with_capacity(request.changes.len());
+    // Which change as sent each one came from: a block is many.
+    let mut sent_as = Vec::with_capacity(request.changes.len());
     for (index, change) in request.changes.iter().cloned().enumerate() {
-        match change.into_change() {
-            Ok(change) => changes.push(change),
+        let block = matches!(change, ChangeRequest::Block { .. });
+        match change.into_changes() {
+            Ok(written) => {
+                sent_as.extend(std::iter::repeat_n(index, written.len()));
+                changes.extend(written);
+            }
             Err((field, message)) => {
+                let field = if block {
+                    format!("changes[{index}].{field}")
+                } else {
+                    format!("changes[{index}].look.{field}")
+                };
                 return Ok(refusal(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "validation_failed",
                     format!("Nothing was saved. {message}"),
-                    json!({ "field": format!("changes[{index}].look.{field}"), "index": index }),
+                    json!({ "field": field, "index": index }),
                 ));
             }
         }
@@ -1029,7 +1076,10 @@ async fn change_sheet(
                 status,
                 code,
                 format!("Nothing was saved. {}", problem.message),
-                json!({ "field": format!("changes[{}]", problem.index), "index": problem.index }),
+                {
+                    let index = sent_as.get(problem.index).copied().unwrap_or(problem.index);
+                    json!({ "field": format!("changes[{index}]"), "index": index })
+                },
             ));
         }
     };

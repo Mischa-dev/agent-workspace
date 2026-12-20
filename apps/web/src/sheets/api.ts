@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 
 import { apiUrl, requestJson } from '../api/client'
+import type { ChartSummary as SentChartSummary, SheetChartStyle, SummaryMeasure } from '../api/generated/operations'
 import { sheetKeys } from './keys'
 
 /**
@@ -129,10 +130,33 @@ export type SheetBody = {
   charts: SheetChart[]
 }
 
-/** A chart of a block of the sheet: bars, a line, a donut or one number (C1.18). */
-export type SheetChart = { id: string; title: string; style: 'bar' | 'line' | 'donut' | 'number'; source: string }
+/**
+ * How a chart groups its block's rows before drawing them, as a pivot table
+ * does: by one column, across a second, with a figure from a third. Columns
+ * are named by their header or their letter.
+ */
+export type ChartSummary = Filled<Omit<SentChartSummary, 'measure'>> & { measure: SummaryMeasure }
 
-const CHART_STYLES = ['bar', 'line', 'donut', 'number'] as const
+/** The server's shape with its blanks read: a field left out stays out, and none is null. */
+type Filled<T> = { [K in keyof T]: NonNullable<T[K]> }
+
+export const SUMMARY_MEASURES = ['sum', 'count', 'average', 'min', 'max'] as const satisfies readonly SummaryMeasure[]
+
+/** A chart of a block of the sheet: bars, a line, a donut, one number, or a summary as a table (C1.18). */
+export type SheetChart = { id: string; title: string; style: SheetChartStyle; source: string; summary?: ChartSummary }
+
+const CHART_STYLES = ['bar', 'line', 'donut', 'number', 'table'] as const satisfies readonly SheetChartStyle[]
+
+function normalizeSummary(value: unknown): ChartSummary | undefined {
+  const raw = asRecord(value)
+  if (typeof raw.by !== 'string') return undefined
+  return {
+    by: raw.by,
+    measure: SUMMARY_MEASURES.find((known) => known === raw.measure) ?? 'sum',
+    ...(typeof raw.across === 'string' && raw.across ? { across: raw.across } : {}),
+    ...(typeof raw.value === 'string' && raw.value ? { value: raw.value } : {}),
+  }
+}
 
 /** A block of one tab with a name, such as Totals for Costs!A1:B9 (C1.20). */
 export type NamedRange = { name: string; tabId: string; tab: string; range: string }
@@ -145,6 +169,15 @@ export type SheetChange =
       row: number
       column: number
       input: string
+      ifRevision?: number
+    }
+  /** A block of inputs from its top-left cell, row by row: a paste or a fill, one change however many cells. */
+  | {
+      type: 'block'
+      tab: string
+      row: number
+      column: number
+      rows: string[][]
       ifRevision?: number
     }
   | {
@@ -291,7 +324,8 @@ export function normalizeBody(value: unknown): SheetBody {
     charts: asArray(raw.charts).flatMap((entry) => {
       const chart = asRecord(entry)
       const style = CHART_STYLES.find((known) => known === chart.style) ?? 'bar'
-      return typeof chart.id === 'string' ? [{ id: chart.id, title: asString(chart.title), style, source: asString(chart.source) }] : []
+      const summary = normalizeSummary(chart.summary)
+      return typeof chart.id === 'string' ? [{ id: chart.id, title: asString(chart.title), style, source: asString(chart.source), ...(summary ? { summary } : {}) }] : []
     }),
   }
 }

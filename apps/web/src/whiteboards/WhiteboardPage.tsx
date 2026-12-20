@@ -2,9 +2,9 @@
 import { here } from '../app/href'
 import './assetPath'
 
-import { Suspense, lazy, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { callOp, newRequestId, opPrefix, opQuery } from '../api/ops'
 import { toastError } from '../app/mutations'
@@ -36,7 +36,12 @@ import {
   describeError,
   showToast,
 } from '../ui'
-import type { DraftHandle, SaveFailure } from './BoardCanvas'
+import type { BoardView, DraftHandle, SaveFailure } from './BoardCanvas'
+import { AddCardDialog, BoardCards } from './BoardCards'
+import { FramesPanel, PresentBar } from './BoardFrames'
+import { ResultsPanel, SessionStrip, StartVotingDialog, VoteMarks } from './BoardSession'
+import type { BoardCard, Box } from './cards'
+import { sessionMenu, useFacilitation, useFacilitationWrites, votedIds } from './facilitation'
 import { BoardProposalsDialog } from './BoardProposals'
 import { useBoardProposals } from './proposalModel'
 import {
@@ -51,6 +56,7 @@ import {
   type Editor,
 } from './api'
 import { HistoryDialog, LinksDialog } from './BoardPanels'
+import type { BoardFrame } from './frames'
 import { AskDialog, BoardPins, SelectionActions } from './ElementComments'
 import { anchorFor, pinnedThreads, sameIds, type BoardSelection, type BoardViewport, type ElementsAnchor } from './pins'
 import { RenameDialog } from './dialogs'
@@ -99,7 +105,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   })
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [editors, setEditors] = useState<Editor[]>([])
-  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'move' | 'copy' | 'share' | 'purge' | 'comments' | 'proposals' | null>(null)
+  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'move' | 'copy' | 'share' | 'purge' | 'comments' | 'proposals' | 'frames' | 'results' | 'voting' | 'card' | null>(null)
   // Suggest mode (C1.11): what's drawn here waits until it's sent as a proposal.
   const phone = usePhoneWidth()
   const fitRef = useRef<(() => void) | null>(null)
@@ -129,6 +135,65 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   const [viewport, setViewport] = useState<BoardViewport | null>(null)
   const [commenting, setCommenting] = useState<{ anchor: ElementsAnchor; threadId?: string } | null>(null)
   const [asking, setAsking] = useState<BoardSelection | null>(null)
+  // Frames (AWD-340): a list to jump by, an address per frame, and a
+  // presentation that shows them one after another.
+  const [search] = useSearchParams()
+  const wantedFrame = search.get('frame')
+  const viewRef = useRef<BoardView | null>(null)
+  const [frames, setFrames] = useState<BoardFrame[] | null>(null)
+  const [presenting, setPresenting] = useState<string | null>(null)
+  const canvasReady = frames !== null
+  useEffect(() => {
+    if (!canvasReady || !wantedFrame) return
+    if (!viewRef.current?.showFrame(wantedFrame, false)) {
+      showToast({ tone: 'info', title: 'That frame isn’t on this board any more', description: 'The link opened the whole board instead.' })
+    }
+  }, [canvasReady, wantedFrame])
+  // Presenting fills the window (the whole screen where the browser allows),
+  // so the frame is fitted again whenever the canvas changes size.
+  const presentingNow = presenting !== null
+  useEffect(() => {
+    if (!presentingNow) return
+    const leftFullScreen = () => {
+      if (!document.fullscreenElement) setPresenting(null)
+    }
+    document.addEventListener('fullscreenchange', leftFullScreen)
+    return () => {
+      document.removeEventListener('fullscreenchange', leftFullScreen)
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined)
+    }
+  }, [presentingNow])
+  useEffect(() => {
+    if (!presenting) return
+    let frame = 0
+    // After the layout settles: the canvas reads its new size a frame later.
+    const refit = (animate: boolean) => {
+      window.cancelAnimationFrame(frame)
+      frame = window.requestAnimationFrame(() => {
+        frame = window.requestAnimationFrame(() => viewRef.current?.showFrame(presenting, animate))
+      })
+    }
+    refit(true)
+    const onResize = () => refit(false)
+    window.addEventListener('resize', onResize)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.removeEventListener('resize', onResize)
+    }
+  }, [presenting])
+  // Cards, voting and the timer (AWD-340). The session is read as whoever
+  // looks; a board in the trash runs none.
+  const [cards, setCards] = useState<BoardCard[]>([])
+  const [boxes, setBoxes] = useState<Record<string, Box>>({})
+  // Where this layout hides voting and the timer, nothing of a session is read or drawn.
+  const boardExperience = detail.data?.whiteboard.projectId ? projectExperience : workspaceExperience
+  const showsSession = boardExperience.shows('whiteboard.facilitation')
+  // A layout can leave the frames list and presenting out; an address that names a frame still shows it.
+  const showsFrames = boardExperience.shows('whiteboard.frames')
+  const facilitation = useFacilitation(whiteboardId, showsSession && Boolean(detail.data) && !detail.data?.whiteboard.deleted)
+  const session = useFacilitationWrites(whiteboardId)
+  const voting = facilitation.data?.voting ?? null
+  const marked = useMemo(() => votedIds(voting), [voting])
   usePageTitle(detail.data?.whiteboard.title ?? null)
   if (detail.isPending || scene.isPending) return <PageSkeleton cards={1} label="Loading whiteboard" />
   if (detail.isError || scene.isError || !detail.data || !scene.data) {
@@ -219,6 +284,12 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
     callOp('page_make', { whiteboardId: whiteboard.id, spaceId: projectId }, { requestId: newRequestId() })
       .then((made) => navigate(projectLocationHref(made.spaceId, { kind: 'page', pageId: made.id })))
       .catch((reason: unknown) => toastError('The page wasn’t made', reason))
+  const present = (frameId: string) => {
+    setPanel(null)
+    setCommenting(null)
+    setPresenting(frameId)
+    void document.documentElement.requestFullscreen?.().catch(() => undefined)
+  }
   const duplicate = () =>
     duplicateWhiteboard(whiteboard.id)
       .then((copy) => {
@@ -227,7 +298,10 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
       })
       .catch((reason: unknown) => toastError('The whiteboard wasn’t copied', reason))
   return (
-    <div className="aw-wb">
+    <div className={presenting ? 'aw-wb is-presenting' : 'aw-wb'}>
+      {presenting ? (
+        <PresentBar current={presenting} frames={frames ?? []} onEnd={() => setPresenting(null)} onShow={setPresenting} />
+      ) : null}
       <header className="aw-wb__bar">
         <Link aria-label="Whiteboards" className="aw-wb__back" to={here('/whiteboards')}>
           <Icon name="arrow-left" size={16} />
@@ -281,6 +355,24 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
             Comments
           </Button>
         ) : null}
+        {facilitation.data?.canRun && !phone ? (
+          <Menu
+            items={sessionMenu({
+              facilitation: facilitation.data,
+              onEndVoting: () => void session.endVoting().then((ended) => ended && setPanel('results')),
+              onSetTimer: (seconds) => void session.setTimer(seconds),
+              onStartVoting: () => setPanel('voting'),
+            })}
+            label="Voting and timer"
+            placement="bottom-end"
+            trigger={<IconButton icon="clock" label="Voting and timer" size="sm" />}
+          />
+        ) : null}
+        {!phone && showsFrames ? (
+          <Button icon="layers" onClick={() => setPanel(panel === 'frames' ? null : 'frames')} size="sm">
+            {frames?.length ? `Frames (${frames.length})` : 'Frames'}
+          </Button>
+        ) : null}
         {phone ? (
           <IconButton icon="link" label={links.length ? `Linked (${links.length})` : 'Link'} onClick={() => setPanel('links')} />
         ) : (
@@ -293,6 +385,17 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
             link: [resourceItem.copyLink('whiteboard', whiteboard.id)],
             about: [
               { label: 'Fit drawing', icon: 'search', onSelect: () => fitRef.current?.() },
+              phone && showsFrames && { label: 'Frames', icon: 'layers', onSelect: () => setPanel('frames') },
+              showsFrames && Boolean(frames?.length) && { label: 'Present', icon: 'play', onSelect: () => present(frames?.[0]?.id ?? '') },
+              (editable || suggesting) && { label: 'Add a card…', icon: 'plus', onSelect: () => setPanel('card') },
+              ...(facilitation.data?.canRun && phone
+                ? sessionMenu({
+                    facilitation: facilitation.data,
+                    onEndVoting: () => void session.endVoting().then((ended) => ended && setPanel('results')),
+                    onSetTimer: (seconds) => void session.setTimer(seconds),
+                    onStartVoting: () => setPanel('voting'),
+                  }).filter((entry) => !('separator' in entry))
+                : []),
               phone && Boolean(whiteboard.projectId) && showsRecent && { label: allEdits ? 'Hide recent edits' : 'Show recent edits', onSelect: () => setAllEdits(!allEdits) },
               { ...resourceItem.rename(() => setPanel('rename')), disabled: !editable },
               resourceItem.history(() => setPanel('history')),
@@ -328,7 +431,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
           trigger={<IconButton icon="more" label="Whiteboard actions" size="sm" />}
         />
       </header>
-      {whiteboard.deleted ? (
+      {whiteboard.deleted && !presenting ? (
         <Banner
           action={
             canEdit ? (
@@ -348,72 +451,106 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
           {canEdit ? null : 'Ask someone who can edit it to restore it.'}
         </Banner>
       ) : null}
-      {saveFailure && editable ? (
+      {saveFailure && editable && !presenting ? (
         <Banner onRetry={saveFailure.retry} tone="danger" title="Your latest changes aren’t saved.">
           {saveFailure.message} Keep this page open so they aren’t lost.
         </Banner>
       ) : null}
-      {showsRecent && recent.newest ? (
+      {presenting || !showsSession ? null : (
+        <SessionStrip
+          onEndVoting={() => void session.endVoting().then((ended) => ended && setPanel('results'))}
+          onResults={() => setPanel('results')}
+          onStopTimer={() => void session.setTimer(0)}
+          read={facilitation}
+        />
+      )}
+      {showsRecent && recent.newest && !presenting ? (
         <div className="aw-wb__recent">
           <RecentEditsBar canUndo={editable} change={recent.newest} kind="whiteboard" />
         </div>
       ) : null}
-      <div className="aw-wb__canvas" ref={labelCanvasMenu}>
-        <Suspense fallback={<PageSkeleton cards={1} decorative label="Loading the canvas" />}>
-          <BoardCanvas
-            dark={isDarkPreset(preset)}
-            draftRef={draftRef}
-            fitRef={fitRef}
-            editable={editable}
-            edited={recent.shown}
-            initial={scene.data}
-            onDraft={setDraftCount}
-            onEditors={setEditors}
-            onSaveFailure={setSaveFailure}
-            onSaveState={setSaveState}
-            onSelection={setSelection}
-            onViewport={setViewport}
-            paused={sending}
-            showPeers={showsPeers}
-            suggesting={suggesting}
+      <div className="aw-wb__stage">
+        <div className="aw-wb__canvas" ref={labelCanvasMenu}>
+          <Suspense fallback={<PageSkeleton cards={1} decorative label="Loading the canvas" />}>
+            <BoardCanvas
+              dark={isDarkPreset(preset)}
+              draftRef={draftRef}
+              fitRef={fitRef}
+              editable={editable}
+              edited={recent.shown}
+              initial={scene.data}
+              onDraft={setDraftCount}
+              marked={marked}
+              onCards={setCards}
+              onEditors={setEditors}
+              onFrames={setFrames}
+              onMarked={setBoxes}
+              onSaveFailure={setSaveFailure}
+              onSaveState={setSaveState}
+              onSelection={setSelection}
+              onViewport={setViewport}
+              paused={sending}
+              presenting={presentingNow}
+              showPeers={showsPeers}
+              suggesting={suggesting}
+              viewRef={viewRef}
+              whiteboardId={whiteboard.id}
+            />
+          </Suspense>
+          <BoardCards cards={cards} viewport={viewport} />
+          {presenting || !showsSession ? null : (
+            <VoteMarks boxes={boxes} busy={session.busy} canVote={Boolean(facilitation.data?.canVote)} onVote={(elementId, on) => void session.vote(elementId, on)} selection={selection} viewport={viewport} voting={voting} />
+          )}
+          {showComments && !presenting ? (
+            <>
+              <BoardPins onOpen={(entry) => setCommenting({ anchor: entry.anchor, threadId: entry.thread.id })} pinned={pinned} viewport={viewport} />
+              <SelectionActions
+                canAsk={!whiteboard.deleted && Boolean(comments.data?.acceptsComments)}
+                onAsk={() => setAsking(selection)}
+                onComment={commentOnSelection}
+                selection={selection}
+                viewport={viewport}
+              />
+            </>
+          ) : null}
+        </div>
+        {panel === 'frames' && showsFrames && !presenting ? (
+          <FramesPanel
+            frames={frames ?? []}
+            onClose={() => setPanel(null)}
+            onPresent={present}
+            onShow={(frameId) => viewRef.current?.showFrame(frameId)}
             whiteboardId={whiteboard.id}
           />
-        </Suspense>
-        {showComments ? (
-          <>
-            <BoardPins onOpen={(entry) => setCommenting({ anchor: entry.anchor, threadId: entry.thread.id })} pinned={pinned} viewport={viewport} />
-            <SelectionActions
-              canAsk={!whiteboard.deleted && Boolean(comments.data?.acceptsComments)}
-              onAsk={() => setAsking(selection)}
-              onComment={commentOnSelection}
-              selection={selection}
-              viewport={viewport}
+        ) : null}
+        {panel === 'results' && voting && !voting.open && !presenting ? (
+          <ResultsPanel onClose={() => setPanel(null)} onShow={(elementId) => viewRef.current?.showElement(elementId)} voting={voting} />
+        ) : null}
+        {showComments && panel === 'comments' ? (
+          <SidePanel onClose={() => setPanel(null)} title="Comments">
+            <ThingCommentsPanel kind="whiteboard" thingId={whiteboard.id} viewerId={viewerId} />
+          </SidePanel>
+        ) : null}
+        {showComments && commenting && comments.data ? (
+          <SidePanel
+            onClose={() => setCommenting(null)}
+            title={commenting.anchor.elementIds.length === 1 ? 'Comments on an element' : `Comments on ${commenting.anchor.elementIds.length} elements`}
+          >
+            <AnchoredThreadPanel
+              acceptsComments={comments.data.acceptsComments}
+              anchor={commenting.anchor}
+              kind="whiteboard"
+              onStarted={(threadId) => setCommenting((open) => (open ? { ...open, threadId } : open))}
+              spaceId={comments.data.spaceId ?? whiteboard.projectId ?? ''}
+              thingId={whiteboard.id}
+              thread={commentingThread}
+              viewerId={viewerId}
             />
-          </>
+          </SidePanel>
         ) : null}
       </div>
-      {showComments && panel === 'comments' ? (
-        <SidePanel onClose={() => setPanel(null)} title="Comments">
-          <ThingCommentsPanel kind="whiteboard" thingId={whiteboard.id} viewerId={viewerId} />
-        </SidePanel>
-      ) : null}
-      {showComments && commenting && comments.data ? (
-        <SidePanel
-          onClose={() => setCommenting(null)}
-          title={commenting.anchor.elementIds.length === 1 ? 'Comments on an element' : `Comments on ${commenting.anchor.elementIds.length} elements`}
-        >
-          <AnchoredThreadPanel
-            acceptsComments={comments.data.acceptsComments}
-            anchor={commenting.anchor}
-            kind="whiteboard"
-            onStarted={(threadId) => setCommenting((open) => (open ? { ...open, threadId } : open))}
-            spaceId={comments.data.spaceId ?? whiteboard.projectId ?? ''}
-            thingId={whiteboard.id}
-            thread={commentingThread}
-            viewerId={viewerId}
-          />
-        </SidePanel>
-      ) : null}
+      {panel === 'voting' ? <StartVotingDialog onClose={() => setPanel(null)} whiteboardId={whiteboard.id} /> : null}
+      {panel === 'card' ? <AddCardDialog onAdd={(thing) => viewRef.current?.addCard(thing)} onClose={() => setPanel(null)} whiteboardId={whiteboard.id} /> : null}
       {asking ? (
         <AskDialog
           onAsked={(threadId) => {

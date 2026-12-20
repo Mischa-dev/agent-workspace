@@ -518,6 +518,22 @@ pub fn read_blocks(state: &[u8]) -> Result<Vec<Block>, AppError> {
     ydoc::read_doc(&doc).map_err(|_| AppError::Internal("read page document"))
 }
 
+/// The page's blocks as its document has them now, on a connection the
+/// caller holds. None where the page has no document yet: its blocks have
+/// no ids until it gets one.
+pub async fn blocks_on(
+    connection: &mut sqlx::PgConnection,
+    page_id: Uuid,
+) -> Result<Option<Vec<Block>>, AppError> {
+    let state = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT state FROM project_page_documents WHERE page_id = $1",
+    )
+    .bind(page_id)
+    .fetch_optional(connection)
+    .await?;
+    state.as_deref().map(read_blocks).transpose()
+}
+
 /// What a browser at state vector `since` lacks of a stored document, and
 /// the document's state vector.
 pub fn missing(state: &[u8], since: &[u8]) -> Result<(Vec<u8>, Vec<u8>), AppError> {

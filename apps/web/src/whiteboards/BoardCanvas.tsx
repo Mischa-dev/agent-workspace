@@ -2,7 +2,7 @@ import '@excalidraw/excalidraw/index.css'
 
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { CaptureUpdateAction, Excalidraw, reconcileElements, restoreElements } from '@excalidraw/excalidraw'
+import { CaptureUpdateAction, Excalidraw, convertToExcalidrawElements, reconcileElements, restoreElements } from '@excalidraw/excalidraw'
 import type { OrderedExcalidrawElement } from '@excalidraw/excalidraw/element/types'
 import type { AppState, BinaryFileData, BinaryFiles, Collaborator, ExcalidrawImperativeAPI, NormalizedZoomValue, SocketId } from '@excalidraw/excalidraw/types'
 import { useNavigate } from 'react-router-dom'
@@ -13,6 +13,8 @@ import type { DocumentRef } from '../realtime/live/protocol'
 import { useLiveControls, useOptionalRealtime, useWatchDocument, type DocumentFrame } from '../realtime/realtimeContext'
 import { onWhiteboardChange } from '../realtime/liveDocuments'
 import type { Outline } from '../changes/recentEdits'
+import { boxesOf, cardsOf, newCard, sameBoxes, sameCards, type BoardCard, type Box } from './cards'
+import { framesOf, sameFrames, type BoardFrame } from './frames'
 import { sameIds, selectionBounds, type BoardSelection, type BoardViewport } from './pins'
 import { describeError } from '../ui'
 import { getFile, getScene, uploadFile, writeScene, type Editor, type SceneView, type StoredElement } from './api'
@@ -43,6 +45,16 @@ export type DraftHandle = {
   discard: () => Promise<void>
 }
 
+/** Moves the view of an open board. */
+export type BoardView = {
+  /** Brings a frame into view, filling the canvas with it; false when it isn't on the board. */
+  showFrame: (id: string, animate?: boolean) => boolean
+  /** Selects an element and brings it into view; false when it isn't on the board. */
+  showElement: (id: string) => boolean
+  /** Puts a card of a thing in the middle of the view, selected, to be placed. */
+  addCard: (thing: { kind: string; id: string }) => void
+}
+
 export type BoardCanvasProps = {
   whiteboardId: string
   initial: SceneView
@@ -68,6 +80,16 @@ export type BoardCanvasProps = {
   onSelection?: (selection: BoardSelection | null) => void
   /** The board scrolled or zoomed, to place comment pins over it. */
   onViewport?: (viewport: BoardViewport) => void
+  /** The board's frames, told once the canvas has a size and again when one is added, named, moved or removed. */
+  onFrames?: (frames: BoardFrame[]) => void
+  viewRef?: MutableRefObject<BoardView | null>
+  /** The board's cards (AWD-340), told when one is added, moved or removed. */
+  onCards?: (cards: BoardCard[]) => void
+  /** Elements the page draws something over, such as a vote: their boxes are told as they move. */
+  marked?: readonly string[]
+  onMarked?: (boxes: Record<string, Box>) => void
+  /** Presenting (AWD-340): the board holds still and its tools step aside. */
+  presenting?: boolean
 }
 
 type Element = OrderedExcalidrawElement
@@ -92,6 +114,12 @@ export default function BoardCanvas({
   showPeers = true,
   onSelection,
   onViewport,
+  onFrames,
+  viewRef,
+  onCards,
+  marked,
+  onMarked,
+  presenting = false,
 }: BoardCanvasProps) {
   const navigate = useNavigate()
   const realtime = useOptionalRealtime()
@@ -223,11 +251,11 @@ export default function BoardCanvas({
   const retryTimer = useRef<number | undefined>(undefined)
   // Once the board closes, a last save may still go out, but nothing retries.
   const closed = useRef(false)
-  const callbacks = useRef({ onSaveState, onEditors, onSaveFailure, onDraft, onSelection, onViewport })
+  const callbacks = useRef({ onSaveState, onEditors, onSaveFailure, onDraft, onSelection, onViewport, onFrames, onCards, onMarked, marked })
   const saveRef = useRef<() => Promise<void>>(() => Promise.resolve())
   useEffect(() => {
-    callbacks.current = { onSaveState, onEditors, onSaveFailure, onDraft, onSelection, onViewport }
-  }, [onDraft, onEditors, onSaveFailure, onSaveState, onSelection, onViewport])
+    callbacks.current = { onSaveState, onEditors, onSaveFailure, onDraft, onSelection, onViewport, onFrames, onCards, onMarked, marked }
+  }, [marked, onCards, onDraft, onEditors, onFrames, onMarked, onSaveFailure, onSaveState, onSelection, onViewport])
   useEffect(() => {
     closed.current = false
     return () => {
@@ -397,7 +425,40 @@ export default function BoardCanvas({
   // What's selected and where the board is, told only when they change.
   const lastSelection = useRef<string[]>([])
   const lastViewport = useRef<BoardViewport | null>(null)
+  const lastFrames = useRef<BoardFrame[] | null>(null)
+  const lastCards = useRef<BoardCard[]>([])
+  const lastMarked = useRef<Record<string, Box>>({})
+  const watchOver = useCallback((elements: readonly Element[]) => {
+    if (callbacks.current.onCards) {
+      const cards = cardsOf(elements)
+      if (!sameCards(cards, lastCards.current)) {
+        lastCards.current = cards
+        callbacks.current.onCards(cards)
+      }
+    }
+    if (callbacks.current.onMarked) {
+      const boxes = boxesOf(elements, callbacks.current.marked ?? [])
+      if (!sameBoxes(boxes, lastMarked.current)) {
+        lastMarked.current = boxes
+        callbacks.current.onMarked(boxes)
+      }
+    }
+  }, [])
+  // A new set of marked elements is boxed at once, not at the next change.
+  useEffect(() => {
+    const board = api.current
+    if (board) watchOver(board.getSceneElements() as Element[])
+  }, [marked, watchOver])
   const watch = useCallback((elements: readonly Element[], appState: AppState) => {
+    watchOver(elements)
+    // Frames are told once the canvas has a size, so a frame can be shown at once.
+    if (callbacks.current.onFrames && appState.width > 0) {
+      const frames = framesOf(elements)
+      if (!lastFrames.current || !sameFrames(frames, lastFrames.current)) {
+        lastFrames.current = frames
+        callbacks.current.onFrames(frames)
+      }
+    }
     const ids = Object.keys(appState.selectedElementIds)
       .filter((id) => appState.selectedElementIds[id])
       .sort()
@@ -416,7 +477,7 @@ export default function BoardCanvas({
     }
     // The others see the new selection or view; a still board says nothing.
     if (moved && mine.current) present({})
-  }, [present])
+  }, [present, watchOver])
 
   const fit = useCallback(() => {
     const board = api.current
@@ -428,6 +489,41 @@ export default function BoardCanvas({
     fitRef.current = fit
     return () => { fitRef.current = null }
   }, [fit, fitRef])
+  useEffect(() => {
+    if (!viewRef) return
+    viewRef.current = {
+      showFrame: (id, animate = true) => {
+        const board = api.current
+        const frame = board?.getSceneElements().find((element) => element.id === id && (element.type === 'frame' || element.type === 'magicframe'))
+        if (!board || !frame) return false
+        // The frame and what sits in it, so its name above the edge shows too.
+        board.scrollToContent(frame, { fitToViewport: true, viewportZoomFactor: 0.9, animate, duration: 250 })
+        return true
+      },
+      showElement: (id) => {
+        const board = api.current
+        const element = board?.getSceneElements().find((candidate) => candidate.id === id)
+        if (!board || !element) return false
+        board.updateScene({ appState: { selectedElementIds: { [id]: true } }, captureUpdate: CaptureUpdateAction.NEVER })
+        board.scrollToContent(element, { fitToViewport: true, viewportZoomFactor: 0.5, maxZoom: 1, animate: true, duration: 250 })
+        return true
+      },
+      addCard: (thing) => {
+        const board = api.current
+        if (!board) return
+        const state = board.getAppState()
+        const zoom = state.zoom.value
+        const centre = { x: state.width / 2 / zoom - state.scrollX, y: state.height / 2 / zoom - state.scrollY }
+        const [card] = convertToExcalidrawElements([newCard(thing, centre)])
+        board.updateScene({
+          elements: [...board.getSceneElementsIncludingDeleted(), card],
+          appState: { selectedElementIds: { [card.id]: true } },
+          captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+        })
+      },
+    }
+    return () => { viewRef.current = null }
+  }, [viewRef])
   // Frame the first view on small screens. Live edits should never reset a
   // reader's zoom, or move someone who opened an empty board and began drawing.
   const frameInitial = useRef(initial.elements.length > 0)
@@ -583,7 +679,8 @@ export default function BoardCanvas({
         canvasActions: { loadScene: false, saveToActiveFile: false, toggleTheme: false, export: false },
       }}
       validateEmbeddable={false}
-      viewModeEnabled={paused || (!editable && !suggesting)}
+      viewModeEnabled={presenting || paused || (!editable && !suggesting)}
+      zenModeEnabled={presenting}
     />
   )
 }

@@ -13,6 +13,9 @@ describe('link parts', () => {
     expect(partWords({ kind: 'cells', key: 'Budget!A1:B9', label: 'Budget!A1:B9', gone: false })).toBe('cells Budget!A1:B9')
     expect(partWords({ kind: 'view', key: 'v1', label: '', gone: false })).toBe('a view')
     expect(partWords({ kind: 'chart', key: 'c1', label: '', gone: true })).toBe('a chart that is gone')
+    expect(partWords({ kind: 'block', key: 'b1', label: 'Goals', gone: false })).toBe('part “Goals”')
+    expect(partWords({ kind: 'block', key: 'b1', label: '', gone: false })).toBe('a part')
+    expect(partWords({ kind: 'block', key: 'b1', label: '', gone: true })).toBe('a part that is gone')
   })
 
   it('says what a link shows or uses', () => {

@@ -35,6 +35,7 @@ import {
   Row,
   RowList,
   Section,
+  SegmentedControl,
   SelectField,
   StatusChip,
   TextField,
@@ -84,6 +85,7 @@ import { here, spaceHref } from '../app/href'
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
 const SharedPageDetail = lazy(() => import('./SharedPageDetail'))
+const VersionChanges = lazy(() => import('./VersionChanges').then((module) => ({ default: module.VersionChanges })))
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
 
 /** A collection's view, or whatever else a page embeds, live where the page is read. */
@@ -415,6 +417,8 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
     setParams(next, { replace: true })
   }
   const [viewing, setViewing] = useState<Viewing | null>(null)
+  // An old version is read as it was, or as what the page gained and lost since.
+  const [comparing, setComparing] = useState(false)
   const [loadingVersion, setLoadingVersion] = useState<number | null>(null)
   const [restoring, setRestoring] = useState(false)
   const [moving, setMoving] = useState(false)
@@ -652,7 +656,24 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
             }
             title={`Version ${viewing.version}: ${viewing.title}`}
           >
-            <Markdown className="aw-doc" empty="This version was empty." renderEmbed={renderEmbed} renderLink={thingLink} source={viewing.body} />
+            <div className="aw-memory__compare">
+              <SegmentedControl
+                label="What to show of this version"
+                onChange={(value) => setComparing(value === 'changes')}
+                options={[
+                  { value: 'version', label: 'This version' },
+                  { value: 'changes', label: 'Changes since' },
+                ]}
+                value={comparing ? 'changes' : 'version'}
+              />
+            </div>
+            {comparing ? (
+              <Suspense fallback={<ListSkeleton label="Comparing with the page now" rows={3} />}>
+                <VersionChanges after={current.body} before={viewing.body} version={viewing.version} />
+              </Suspense>
+            ) : (
+              <Markdown className="aw-doc" empty="This version was empty." renderEmbed={renderEmbed} renderLink={thingLink} source={viewing.body} />
+            )}
           </Section>
         </div>
       ) : live ? (
