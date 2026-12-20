@@ -175,7 +175,8 @@ nothing at the destination.
 
 - **Sending.** `message_send`, `reply_send`, `task_comment_create` and
   `comment_create` take `links`: up to 10 of `{"url": …, "title": …}`. With
-  links the text may be left out. A retry with the same request id attaches
+  links the text of a message or comment may be left out (a reply still
+  needs its text). A retry with the same request id attaches
   nothing more; the same id with other links is a conflict.
 - **Tasks and pages.** `link_attachment_add` takes `taskId` or `pageId`,
   `url` and an optional `title`, and needs the right to edit the task or

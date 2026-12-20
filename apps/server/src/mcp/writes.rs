@@ -1485,6 +1485,20 @@ async fn post_update_inner(
             }
             content
         }
+        // Links alone are a comment too.
+        (None, None)
+            if arguments
+                .links
+                .as_ref()
+                .is_some_and(|links| !links.is_empty()) =>
+        {
+            MessageContent {
+                version: 1,
+                nodes: vec![crate::message_content::MessageNode::Text {
+                    text: String::new(),
+                }],
+            }
+        }
         _ => return Ok(WriteResult::invalid("text", "Pass either text or content.")),
     };
     let Some(key) = parse_request_id(&arguments.client_request_id) else {

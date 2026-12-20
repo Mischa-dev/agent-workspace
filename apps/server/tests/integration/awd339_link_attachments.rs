@@ -788,6 +788,23 @@ async fn whoever_may_comment_takes_their_comments_links_off() {
         .await;
     assert_eq!(status, StatusCode::OK, "{listed}");
     let link = listed["links"][0]["id"].as_str().expect("link").to_owned();
+    // Links alone are a comment too, through either comment operation.
+    let (status, only_links) = cara
+        .op(
+            &world.app,
+            "task_comment_create",
+            json!({"taskId": task, "links": [{"url": "https://docs.example.com/b"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{only_links}");
+    let (status, only_links) = cara
+        .op(
+            &world.app,
+            "comment_create",
+            json!({"thing": {"kind": "task", "id": task}, "links": [{"url": "https://docs.example.com/c"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{only_links}");
     // Removing it asks for the task's comment permission, not channel posting.
     let (status, removed) = cara
         .op(

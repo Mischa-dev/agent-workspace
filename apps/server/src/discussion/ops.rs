@@ -183,10 +183,14 @@ impl Operation for CommentCreate {
         let body = match (input.text, input.content) {
             (Some(text), None) if !text.trim().is_empty() => CommentBody::Text(text),
             (None, Some(content)) => CommentBody::Content(content),
+            // Links alone are a comment too.
+            (_, None) if !input.links.is_empty() => CommentBody::Content(
+                json!({ "version": 1, "nodes": [{ "type": "text", "text": "" }] }),
+            ),
             _ => {
                 return Err(OpError::invalid(
                     "text",
-                    "Say something: pass text, or content as the composer writes it.",
+                    "Say something: pass text, content as the composer writes it, or links.",
                 ));
             }
         };
