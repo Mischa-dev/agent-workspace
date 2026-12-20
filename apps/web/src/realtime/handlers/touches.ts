@@ -2,6 +2,7 @@ import type { InvalidateQueryFilters } from '@tanstack/react-query'
 
 import { isThingKey, isThingReferencesKey, queryKeys } from '../../api/queryKeys'
 import { threadsRootKey } from '../../conversations/threadModel'
+import { fileKeys } from '../../files/keys'
 import { field, uuid, type RealtimeEnvelope } from '../realtimeModel'
 
 /**
@@ -35,6 +36,17 @@ export const conversation = (projectId: string, conversationId: string): Touch =
   filters: { queryKey: queryKeys.conversation(projectId, conversationId) },
 })
 
+/** How a group's agents join in (its room settings, and whether a round is going). */
+export const room = (conversationId: string): Touch => ({
+  id: `room:${conversationId}`,
+  filters: {
+    predicate: (query) => {
+      const [scope, , op, input] = query.queryKey
+      return scope === 'op' && op === 'conversation_room_get' && (input as { conversation?: unknown } | undefined)?.conversation === conversationId
+    },
+  },
+})
+
 /** A thread, channel or conversation embedded in a page as a card. */
 export const conversationThing = (conversationId: string): Touch => ({
   id: `thing:conversation:${conversationId}`,
@@ -54,6 +66,19 @@ export const conversationThing = (conversationId: string): Touch => ({
 export const thing = (kind: string, id: string): Touch => ({
   id: `thing:${kind}:${id}`,
   filters: { predicate: (query) => isThingKey(query.queryKey, kind, id) },
+})
+
+/** The task link lists showing a link sent with this message (a task holds its comments' links). */
+export const linksOfMessage = (messageId: string): Touch => ({
+  id: `links:message:${messageId}`,
+  filters: {
+    predicate: (query) => {
+      const [scope, part, kind] = query.queryKey
+      if (scope !== fileKeys.all[0] || part !== 'links' || kind !== 'task') return false
+      const links = query.state.data
+      return Array.isArray(links) && links.some((link: { messageId?: unknown }) => link?.messageId === messageId)
+    },
+  },
 })
 
 /** "Referenced in" lists: a message, comment or description may have added or dropped a link. */

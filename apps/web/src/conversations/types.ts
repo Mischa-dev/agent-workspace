@@ -50,6 +50,8 @@ export type ConversationMessage = {
   reactions?: MessageReaction[]
   /** Files sent with it, as the server sent them: read with normalizeFiles. None once removed. */
   attachments?: unknown[]
+  /** External links sent with it (AWD-339): read with normalizeLinks. None once removed. */
+  links?: unknown[]
   /** Pages it links to, once fetched and not hidden: read with normalizeLinkPreviews. */
   linkPreviews?: unknown[]
   /** A forward: the message it quotes, as you may see it now (a ForwardedMessage, read by ForwardedQuote). */

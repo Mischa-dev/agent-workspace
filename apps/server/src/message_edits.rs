@@ -632,6 +632,7 @@ pub(crate) async fn apply_edit(
             mentioned_actor_ids: &newly_mentioned,
             note,
             reply_to_message_id: None,
+            by_hand: false,
             asker: None,
         },
     )
@@ -698,6 +699,7 @@ pub(crate) async fn apply_removal(
         .execute(&mut **transaction)
         .await?;
     crate::files::forget_message_files(transaction, locked.id, actor.actor_id).await?;
+    crate::link_attachments::forget_message_links(transaction, locked.id, actor.actor_id).await?;
     let updated = sqlx::query(
         r#"
         UPDATE messages

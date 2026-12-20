@@ -529,6 +529,7 @@ export function ThreadPage() {
           searchActors={searchActors}
           searchWorkItems={searchWorkItems}
           toolbar={modeSwitch}
+          attachLinks
           upload={uploadFile({ kind: 'conversation', conversationId: threadId })}
           {...tools.composer}
         />

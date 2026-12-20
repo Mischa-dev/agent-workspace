@@ -9,8 +9,9 @@ import { ActivityRow, ActorTag, Avatar, Button, Dialog, DocumentSkeleton, Dots, 
 import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { Markdown } from '../ui/markdown/Markdown'
 import { Attachments, LinkPreviews } from '../files/Attachments'
-import type { FileAttachment } from '../files/model'
-import { normalizeFiles, normalizeLinkPreviews } from '../files/model'
+import { LinkAttachments } from '../files/LinkAttachments'
+import type { ComposerLink, FileAttachment } from '../files/model'
+import { normalizeFiles, normalizeLinkPreviews, normalizeLinks } from '../files/model'
 import './chat.css'
 import type { ComposerSubmission } from './composerModel'
 import { ForwardedQuote } from './ForwardedQuote'
@@ -584,6 +585,7 @@ export function MessageRow({
               </>
             ) : null}
             {message.attachments?.length ? <Attachments files={normalizeFiles(message.attachments)} /> : null}
+            {message.links?.length ? <LinkAttachments links={normalizeLinks(message.links)} /> : null}
             {message.linkPreviews?.length ? (
               <LinkPreviews
                 canHide={Boolean(viewerId) && viewerId === message.author.id}
@@ -959,6 +961,7 @@ export function TimelineEntries({
 export function PendingMessageRow({
   actors = [],
   attachments,
+  links,
   content,
   continued = false,
   name,
@@ -969,6 +972,7 @@ export function PendingMessageRow({
 }: {
   actors?: ConversationActor[]
   attachments?: FileAttachment[]
+  links?: ComposerLink[]
   content?: MessageContentV1
   continued?: boolean
   name: string
@@ -996,6 +1000,7 @@ export function PendingMessageRow({
             <MessageContent actors={actors} content={content} fallbackPlainText={text ?? ''} workItems={workItems} />
           ) : null}
           {attachments?.length ? <Attachments files={attachments} /> : null}
+          {links?.length ? <LinkAttachments links={links} /> : null}
         </div>
       </div>
     </article>
@@ -1032,6 +1037,7 @@ export function PendingMessages({
         <PendingMessageRow
           actors={item.mentions}
           attachments={item.attachments}
+          links={item.links}
           content={item.content}
           continued={index > 0 || joins}
           key={item.idempotencyKey}

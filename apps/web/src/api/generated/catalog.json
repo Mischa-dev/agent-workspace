@@ -1416,7 +1416,7 @@
     "permission": null,
     "preview": false,
     "proposable": false,
-    "title": "List a conversation's files"
+    "title": "List a conversation's files and links"
   },
   {
     "automation": false,
@@ -1491,6 +1491,36 @@
     "preview": false,
     "proposable": false,
     "title": "Change members"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "messages",
+    "name": "conversation_room_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "A group's casual room settings"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "conversation.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "messages",
+    "name": "conversation_room_set",
+    "permission": "channels.post",
+    "preview": false,
+    "proposable": false,
+    "title": "Set a group's casual room"
   },
   {
     "automation": true,
@@ -3300,6 +3330,66 @@
     "preview": false,
     "proposable": false,
     "title": "Set layout"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "link_attachment.added"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "link_attachment_add",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Attach a link"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "workspace",
+    "name": "link_attachment_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Open an attached link"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "link_attachment_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List attached links"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "link_attachment.removed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "link_attachment_remove",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Remove an attached link"
   },
   {
     "automation": false,

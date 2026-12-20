@@ -6,6 +6,7 @@ import { callOp } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
 import { useProjectExperience } from '../experience/layout'
 import { fileContentUrl, formatBytes } from '../files/api'
+import { linkLabel, normalizeLinks } from '../files/model'
 import { pinHref } from '../memory/pinHref'
 import { usePins } from '../memory/hooks'
 import { Button, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, SegmentedControl, plainPreview } from '../ui'
@@ -148,13 +149,14 @@ function FilesTab({ channelId, projectId }: { channelId: string; projectId: stri
     queryKey: queryKeys.conversationFiles(projectId, channelId),
     queryFn: () => callOp('conversation_file_list', { conversationId: channelId }, { retries: 0 }),
   })
-  if (files.isPending) return <ListSkeleton label="Loading files" rows={3} />
-  if (files.isError) return <ErrorState error={files.error} onRetry={() => void files.refetch()} title="Files didn’t load" />
+  if (files.isPending) return <ListSkeleton label="Loading files and links" rows={3} />
+  if (files.isError) return <ErrorState error={files.error} onRetry={() => void files.refetch()} title="Files and links didn’t load" />
   const items = files.data.files
-  if (items.length === 0) {
+  const links = normalizeLinks(files.data.links)
+  if (items.length === 0 && links.length === 0) {
     return (
-      <EmptyState icon="link" title="No files yet">
-        Files sent in this channel show here.
+      <EmptyState icon="link" title="No files or links yet">
+        Files and links sent in this channel show here.
       </EmptyState>
     )
   }
@@ -167,6 +169,22 @@ function FilesTab({ channelId, projectId }: { channelId: string; projectId: stri
           </a>
           <span className="aw-chdetails__meta">
             {formatBytes(file.size)} · <a href={`#message-${file.messageId}`}>In the conversation</a>
+          </span>
+        </li>
+      ))}
+      {links.map((link) => (
+        <li key={link.id}>
+          <a href={link.url} rel="noopener noreferrer" target="_blank" title={link.url}>
+            <Icon name="link" size={14} /> {linkLabel(link)}
+          </a>
+          <span className="aw-chdetails__meta">
+            {link.host}
+            {link.messageId ? (
+              <>
+                {' · '}
+                <a href={`#message-${link.messageId}`}>In the conversation</a>
+              </>
+            ) : null}
           </span>
         </li>
       ))}
