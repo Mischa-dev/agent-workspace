@@ -271,6 +271,8 @@ function LiveEditor({
   title: string
 }) {
   const navigate = useNavigate()
+  // A layout can leave the list of headings beside the page out.
+  const showsOutline = useProjectExperience(projectId).shows('page.outline')
   const realtime = useOptionalRealtime()
   const live = realtime?.connection === 'live'
   const resync = realtime?.resyncGeneration ?? 0
@@ -594,7 +596,7 @@ function LiveEditor({
         ) : null}
       </div>
       {making ? <LazyMakePageDialog onClose={() => setMaking(null)} projectId={projectId} source={making} /> : null}
-      {editor ? <Outline editor={editor} /> : null}
+      {editor && showsOutline ? <Outline editor={editor} /> : null}
       <div className="aw-live__canvas" ref={canvas}>
         <div className="aw-live__page" ref={mount} />
         {editor && snapshot.canEdit ? <BlockHandle canvas={canvas} editor={editor} options={blockOptions} /> : null}

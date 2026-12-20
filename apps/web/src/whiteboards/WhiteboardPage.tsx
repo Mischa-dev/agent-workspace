@@ -186,7 +186,10 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   const [cards, setCards] = useState<BoardCard[]>([])
   const [boxes, setBoxes] = useState<Record<string, Box>>({})
   // Where this layout hides voting and the timer, nothing of a session is read or drawn.
-  const showsSession = (detail.data?.whiteboard.projectId ? projectExperience : workspaceExperience).shows('whiteboard.facilitation')
+  const boardExperience = detail.data?.whiteboard.projectId ? projectExperience : workspaceExperience
+  const showsSession = boardExperience.shows('whiteboard.facilitation')
+  // A layout can leave the frames list and presenting out; an address that names a frame still shows it.
+  const showsFrames = boardExperience.shows('whiteboard.frames')
   const facilitation = useFacilitation(whiteboardId, showsSession && Boolean(detail.data) && !detail.data?.whiteboard.deleted)
   const session = useFacilitationWrites(whiteboardId)
   const voting = facilitation.data?.voting ?? null
@@ -365,7 +368,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
             trigger={<IconButton icon="clock" label="Voting and timer" size="sm" />}
           />
         ) : null}
-        {!phone ? (
+        {!phone && showsFrames ? (
           <Button icon="layers" onClick={() => setPanel(panel === 'frames' ? null : 'frames')} size="sm">
             {frames?.length ? `Frames (${frames.length})` : 'Frames'}
           </Button>
@@ -382,8 +385,8 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
             link: [resourceItem.copyLink('whiteboard', whiteboard.id)],
             about: [
               { label: 'Fit drawing', icon: 'search', onSelect: () => fitRef.current?.() },
-              phone && { label: 'Frames', icon: 'layers', onSelect: () => setPanel('frames') },
-              Boolean(frames?.length) && { label: 'Present', icon: 'play', onSelect: () => present(frames?.[0]?.id ?? '') },
+              phone && showsFrames && { label: 'Frames', icon: 'layers', onSelect: () => setPanel('frames') },
+              showsFrames && Boolean(frames?.length) && { label: 'Present', icon: 'play', onSelect: () => present(frames?.[0]?.id ?? '') },
               (editable || suggesting) && { label: 'Add a card…', icon: 'plus', onSelect: () => setPanel('card') },
               ...(facilitation.data?.canRun && phone
                 ? sessionMenu({
@@ -511,7 +514,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
             </>
           ) : null}
         </div>
-        {panel === 'frames' && !presenting ? (
+        {panel === 'frames' && showsFrames && !presenting ? (
           <FramesPanel
             frames={frames ?? []}
             onClose={() => setPanel(null)}

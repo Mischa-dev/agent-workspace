@@ -55,7 +55,26 @@ export function tableColumns(range: Range, inputAt: (row: number, column: number
   return columns
 }
 
-const within = (inner: Range, outer: Range) => inner.top >= outer.top && inner.bottom <= outer.bottom && inner.left >= outer.left && inner.right <= outer.right
+const rangeName = (cells: Range) => `${cellName({ row: cells.top, column: cells.left })}:${cellName({ row: cells.bottom, column: cells.right })}`
+
+/**
+ * What is left of `cells` outside `hole`: the block itself when they don't
+ * meet, nothing when the hole covers it, and otherwise up to four blocks
+ * (above the hole, below it, and to each side of it).
+ */
+export function outside(cells: Range, hole: Range): Range[] {
+  const top = Math.max(cells.top, hole.top)
+  const bottom = Math.min(cells.bottom, hole.bottom)
+  const left = Math.max(cells.left, hole.left)
+  const right = Math.min(cells.right, hole.right)
+  if (top > bottom || left > right) return [cells]
+  const parts: Range[] = []
+  if (cells.top < top) parts.push({ ...cells, bottom: top - 1 })
+  if (cells.bottom > bottom) parts.push({ ...cells, top: bottom + 1 })
+  if (cells.left < left) parts.push({ top, bottom, left: cells.left, right: left - 1 })
+  if (cells.right > right) parts.push({ top, bottom, left: right + 1, right: cells.right })
+  return parts
+}
 
 /** The rule that holds a column's cells, under the header, to its type; none for text. */
 export function columnRule(range: Range, column: TableColumn, strict: boolean): ValidationRule | null {
@@ -72,8 +91,10 @@ export function columnRule(range: Range, column: TableColumn, strict: boolean): 
 /**
  * The changes that make `range` a table on `tab`: its header row bold (and
  * frozen, when it is the sheet's first row and nothing is frozen yet), and
- * a rule for each typed column in place of any the block's cells had.
- * Rules elsewhere on the tab stay as they are.
+ * a rule for each typed column in place of any the block's cells had. A
+ * rule that reaches past the block keeps the cells it has outside it, so
+ * no cell of the table is held to two rules and none elsewhere loses its
+ * own.
  */
 export function tableChanges(
   tab: { id: string; frozenRows: number; validations?: ValidationRule[] },
@@ -82,14 +103,20 @@ export function tableChanges(
   strict: boolean,
 ): SheetChange[] {
   const body = { ...range, top: range.top + 1 }
-  const kept = (tab.validations ?? []).filter((rule) => {
+  const before = tab.validations ?? []
+  let cut = false
+  const kept = before.flatMap((rule) => {
     const cells = parseRange(rule.range)
-    return !cells || !within(cells, body)
+    if (!cells) return [rule]
+    const left = outside(cells, body)
+    if (left.length === 1 && left[0] === cells) return [rule]
+    cut = true
+    return left.map((part) => ({ ...rule, range: rangeName(part) }))
   })
   const rules = columns.flatMap((column) => columnRule(range, column, strict) ?? [])
   const changes: SheetChange[] = [{ type: 'format', tab: tab.id, rows: [range.top, range.top], columns: [range.left, range.right], look: { bold: true } }]
   if (range.top === 1 && tab.frozenRows === 0) changes.push({ type: 'freezeRows', tab: tab.id, rows: 1 })
-  if (rules.length || kept.length !== (tab.validations ?? []).length) changes.push({ type: 'validations', tab: tab.id, rules: [...kept, ...rules] })
+  if (rules.length || cut) changes.push({ type: 'validations', tab: tab.id, rules: [...kept, ...rules] })
   return changes
 }
 

@@ -152,7 +152,7 @@ pub async fn figures(
     else {
         return Ok(None);
     };
-    let block = super::ranges::read_range(&mut *connection, located.tab_id, located.range).await?;
+    let block = super::ranges::read_whole(&mut *connection, located.tab_id, located.range).await?;
     let view_name = located
         .name
         .unwrap_or_else(|| format!("{}!{}", located.tab, located.range.name()));

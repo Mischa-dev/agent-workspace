@@ -63,7 +63,7 @@
   "web": { "folder": "whiteboards" },
   "slots": {
     "pages": ["/whiteboards", "/whiteboards/:whiteboardId"],
-    "parts": ["area.whiteboards", "whiteboard.convert", "whiteboard.presence", "whiteboard.facilitation"],
+    "parts": ["area.whiteboards", "whiteboard.convert", "whiteboard.presence", "whiteboard.facilitation", "whiteboard.frames"],
     "sidebar": [],
     "home": [],
     "settings": [],

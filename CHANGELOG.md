@@ -196,7 +196,9 @@ an open source licence.
   sum, count, average, smallest or largest of a third, shown as a table or
   drawn as bars, a line or a donut (`docs/public-api.md`, "Summaries of a
   sheet's block"). A summary is worked out when it is read, so it follows
-  the cells, and a page embeds it like any chart. One migration
+  the cells, and a page embeds it like any chart; it totals all of its
+  block, however long. A table takes its cells out of any rule that
+  reached over them, so no cell answers to two rules. One migration
   (`sheet_charts.summary`, and `table` among the chart styles).
 - **Whiteboards: frames, presenting, voting, a timer and cards.** A board
   lists its frames in reading order; each has a link (`?frame=<id>`) that
@@ -209,7 +211,9 @@ an open source licence.
   `whiteboard_vote_set`, `whiteboard_voting_stop`,
   `whiteboard_facilitation_get`). A timer counts down for everyone at the
   board (`whiteboard_timer_set`). A layout can leave voting and the timer
-  out (the part "Voting and a timer on a whiteboard"). "Add a card" puts a page, task, sheet,
+  out (the part "Voting and a timer on a whiteboard"), and the frames list
+  with presenting ("Frames and presenting on a whiteboard"); a page's list
+  of headings is the part "On this page". "Add a card" puts a page, task, sheet,
   whiteboard or artifact on the board as a card that shows its name to
   those who can open it and follows a rename; the thing lists the board
   under "Referenced in" (`whiteboard_update_elements` adds one

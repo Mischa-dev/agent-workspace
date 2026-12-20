@@ -448,4 +448,40 @@ async fn a_summary_groups_a_blocks_rows_and_follows_its_cells() {
         Value::Null,
         "{plain}"
     );
+
+    // A block longer than one read returns is summed whole: 6,000 rows of
+    // two columns are 12,000 cells, past the 10,000 a read stops at.
+    let mut rows = vec![json!(["Team", "Amount"])];
+    rows.extend((0..6_000).map(|row| json!([if row % 2 == 0 { "Red" } else { "Blue" }, "1"])));
+    let long = call(
+        "sheet_create",
+        json!({"spaceId": "SUMS", "name": "Long", "blocks": [{"cell": "A1", "rows": rows}],
+               "clientRequestId": "sums-10"}),
+    )
+    .await;
+    assert_eq!(long["outcome"], "ok", "{long}");
+    let long = long["value"]["id"].as_str().expect("id").to_owned();
+    let charted = call(
+        "sheet_chart_set",
+        json!({"sheetId": long, "title": "By team", "style": "table", "source": "A1:B6001",
+               "summary": {"by": "Team", "value": "Amount"}, "clientRequestId": "sums-11"}),
+    )
+    .await;
+    assert_eq!(charted["outcome"], "ok", "{charted}");
+    let chart = charted["value"]["chartId"]
+        .as_str()
+        .expect("chart")
+        .to_owned();
+    let whole = call(
+        "sheet_chart_get",
+        json!({"sheetId": long, "chartId": chart}),
+    )
+    .await;
+    assert_eq!(whole["outcome"], "ok", "{whole}");
+    assert_eq!(
+        whole["value"]["rows"],
+        json!([["Blue", 3000.0], ["Red", 3000.0], ["Total", 6000.0]]),
+        "{whole}"
+    );
+    assert_eq!(whole["value"]["truncated"], false, "{whole}");
 }
