@@ -151,7 +151,9 @@ describe('an agent’s work in a timeline', () => {
     // Midday, so the messages half an hour back never fall on another day.
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 5, 15, 12, 0))
-    onTestFinished(() => vi.useRealTimers())
+    onTestFinished(() => {
+      vi.useRealTimers()
+    })
     view([entry(1, dana, 'Can you fix the build?'), recent(entry(2, rook, 'Reading the failing job.', { interim: true }), 30), recent(entry(3, rook, 'Running the tests.', { interim: true }), 20)])
     expect(screen.getByRole('button', { name: /Rook worked.*2 steps/ })).toBeTruthy()
   })
