@@ -676,6 +676,16 @@
   },
   {
     "kind": "change",
+    "name": "link_attachment_add",
+    "title": "Attach a link"
+  },
+  {
+    "kind": "change",
+    "name": "link_attachment_remove",
+    "title": "Remove an attached link"
+  },
+  {
+    "kind": "change",
     "name": "memory_page_set",
     "title": "Write memory"
   },

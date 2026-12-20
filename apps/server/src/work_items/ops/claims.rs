@@ -826,6 +826,7 @@ impl Operation for TaskFinish {
             None,
             None,
             None,
+            None,
         )
         .await?;
         let (version, url) = if outcome == "failed" {

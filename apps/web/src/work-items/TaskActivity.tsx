@@ -13,7 +13,10 @@ import type { ReplyTarget } from '../conversations/types'
 import { StructuredComposer } from '../conversations/StructuredComposer'
 import { useProjectExperience } from '../experience/layout'
 import { Attachments } from '../files/Attachments'
-import { uploadFile, type FileAttachment } from '../files/api'
+import { uploadFile, type FileAttachment, type LinkAttachment } from '../files/api'
+import { fileKeys } from '../files/keys'
+import { LinkAttachments } from '../files/LinkAttachments'
+import { useAttachedLinks } from '../files/useLinks'
 import { useProject } from '../projects/hooks'
 import { useRevealInThread } from '../threads/useRevealInThread'
 import {
@@ -177,6 +180,11 @@ export function TaskActivity({
   for (const file of files.data ?? []) {
     if (file.commentId) commentFiles.set(file.commentId, [...(commentFiles.get(file.commentId) ?? []), file])
   }
+  const links = useAttachedLinks({ kind: 'task', taskId: item.id }, experience.shows('area.files'))
+  const commentLinks = new Map<string, LinkAttachment[]>()
+  for (const link of links.data ?? []) {
+    if (link.messageId) commentLinks.set(link.messageId, [...(commentLinks.get(link.messageId) ?? []), link])
+  }
 
   const event = (entry: WorkItemTimelineEntry) => {
     const actor = entry.activity?.actor
@@ -249,6 +257,7 @@ export function TaskActivity({
           workItems={posted.referencedWorkItems}
         />
         <Attachments files={commentFiles.get(posted.id) ?? []} />
+        <LinkAttachments label="Links in this comment" links={commentLinks.get(posted.id) ?? []} />
       </div>
     )
     return (
@@ -374,10 +383,11 @@ export function TaskActivity({
           onInputRef={onCommentBox}
           outbox={{ kind: 'comment', projectId: item.projectId, workItemId: item.id, href: workItemHref(item.projectId, item.id) }}
           onReplyChange={replies ? setReplying : undefined}
-          onSubmit={async ({ attachments, content, idempotencyKey, replyTo, text }) => {
+          onSubmit={async ({ attachments, content, idempotencyKey, links, replyTo, text }) => {
             const words = commentContent({ attachments, content, text })
-            await createComment.mutateAsync({ projectId: item.projectId, workItemId: item.id, content: words, idempotencyKey, attachments, replyTo })
+            await createComment.mutateAsync({ projectId: item.projectId, workItemId: item.id, content: words, idempotencyKey, attachments, links, replyTo })
             if (attachments?.length) void queryClient.invalidateQueries({ queryKey: taskFilesKey(item.projectId, item.id) })
+            if (links?.length) void queryClient.invalidateQueries({ queryKey: fileKeys.links('task', item.id) })
           }}
           peopleOnly={!experience.shows('talk.agent_mentions')}
           replyTo={replies ? replying : null}
@@ -385,6 +395,7 @@ export function TaskActivity({
           searchActors={async (query) => (await searchMentionableActors(item.projectId, query)).actors}
           searchWorkItems={(query) => searchWorkItemReferences(item.projectId, query)}
           submitLabel="Comment"
+          attachLinks={experience.shows('area.files')}
           upload={experience.shows('area.files') ? uploadFile({ kind: 'task', projectId: item.projectId, workItemId: item.id, forComment: true }) : undefined}
         />
       ) : null}

@@ -768,6 +768,10 @@ pub struct TaskCommentCreateInput {
     /// and forComment: true on this task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment_ids: Option<Vec<String>>,
+    /// External links to post with it (up to 10): an http or https url and
+    /// an optional title each. Never fetched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
     /// To answer one comment on this task, its id (task_get lists them): it
     /// shows quoted above yours, and its author is told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -814,6 +818,7 @@ impl Operation for TaskCommentCreate {
                 content: input.content,
             },
             input.attachment_ids,
+            input.links,
             input.reply_to_comment_id,
             input.note,
         )

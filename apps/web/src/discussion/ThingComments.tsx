@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { callOp, invalidateOps, opQuery } from '../api/ops'
+import { linksToSend } from '../files/model'
 import type { CommentThreadView, SubjectKind } from '../api/generated/operations'
 import { queryKeys } from '../api/queryKeys'
 import { searchMentionableActors } from '../conversations/api'
@@ -42,6 +43,7 @@ export default function ThingComments({ kind, thingId, viewerId }: ThingComments
         thing,
         content: submission.content,
         attachmentIds: submission.attachments?.map((attachment) => attachment.id),
+        links: linksToSend(submission.links),
         replyToMessageId: submission.replyTo?.messageId ?? null,
       },
       { requestId: submission.idempotencyKey },
@@ -116,6 +118,7 @@ export default function ThingComments({ kind, thingId, viewerId }: ThingComments
       ) : null}
       {summary.data.acceptsComments ? (
         <StructuredComposer
+          attachLinks
           label="Comment"
           onSubmit={submit}
           placeholder="Comment"

@@ -6,6 +6,7 @@ import { queryKeys } from '../api/queryKeys'
 import { searchMentionableActors } from '../conversations/api'
 import type { ComposerSubmission } from '../conversations/composerModel'
 import { StructuredComposer } from '../conversations/StructuredComposer'
+import { linksToSend } from '../files/model'
 import { Button } from '../ui'
 import { DiscussionEntries } from './DiscussionEntries'
 import '../styles/conversation.css'
@@ -47,6 +48,7 @@ export default function AnchoredThread({ acceptsComments, anchor, kind, onStarte
         thing,
         content: submission.content,
         attachmentIds: submission.attachments?.map((attachment) => attachment.id),
+        links: linksToSend(submission.links),
         ...(thread ? { threadId: thread.id } : { anchor }),
       },
       { requestId: submission.idempotencyKey },
@@ -68,6 +70,7 @@ export default function AnchoredThread({ acceptsComments, anchor, kind, onStarte
       {!thread ? <p className="aw-thingcomments__empty">No comments here yet.</p> : null}
       {acceptsComments ? (
         <StructuredComposer
+          attachLinks
           label="Comment"
           onSubmit={submit}
           placeholder={thread ? 'Reply' : 'Comment'}

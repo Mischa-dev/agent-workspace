@@ -1,5 +1,6 @@
 import type { RealtimeEnvelope } from '../realtimeModel'
 import { conversationHandlers } from './conversations'
+import { linkHandlers } from './links'
 import { moduleHandlers } from './modules'
 import { outsideDataHandlers } from './outsideData'
 import { peopleHandlers } from './people'
@@ -19,6 +20,7 @@ export const HANDLERS: Readonly<Record<string, Handler>> = {
   ...peopleHandlers,
   ...outsideDataHandlers,
   ...moduleHandlers,
+  ...linkHandlers,
 }
 
 /** The queries an event makes stale. An event type the client doesn't know touches nothing. */

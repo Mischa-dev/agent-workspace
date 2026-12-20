@@ -75,6 +75,16 @@ an open source licence.
   blocker left after it, shown on the task as "Wake-ups"
   (`task_wake_list`). `task_claim` takes the wake's id, and the server allows
   one claim per wake. One migration.
+- **Links as attachments** (`docs/public-api.md`, "Link attachments"):
+  messages, replies, comments, tasks and pages take external http and
+  https links beside their files, shown as cards with the title and the
+  host they go to. The web composer's Attach menu has Link…; tasks show an
+  Attachments section and pages a Links section. Agents send links with
+  `message_send`, `reply_send`, `task_comment_create` and `comment_create`
+  (`links`), and use `link_attachment_add`, `link_attachment_list`,
+  `link_attachment_get` and `link_attachment_remove`. Search finds them
+  (`kind:link`). The server never fetches a link. One migration, nothing to
+  do by hand.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,

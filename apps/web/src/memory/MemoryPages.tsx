@@ -93,6 +93,8 @@ const renderEmbed = (embed: Embed) => <PageEmbed href={embed.href} label={embed.
 const LinkedWhiteboards = lazy(() =>
   import('../whiteboards/LinkedWhiteboards').then((module) => ({ default: module.LinkedWhiteboards })),
 )
+// A page's attached links load with their own small chunk too.
+const PageLinks = lazy(() => import('../files/PageLinks'))
 const ReferencedIn = lazy(() => import('../modules/references/ReferencedIn'))
 const ThingActivity = lazy(() => import('../modules/activity/ThingActivity'))
 // The live editor (AWD-53) loads in its own chunks when a page opens for writing.
@@ -684,6 +686,11 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
           parent={{ id: current.id, title: current.title }}
           projectId={projectId}
         />
+      ) : null}
+      {experience.shows('page.links') ? (
+        <Suspense fallback={null}>
+          <PageLinks canEdit={canEdit && !current.archived} pageId={current.id} />
+        </Suspense>
       ) : null}
       <Suspense fallback={null}>
         <LinkedWhiteboards canEdit={canEdit && !current.archived} projectId={projectId} targetId={current.id} targetKind="page" />

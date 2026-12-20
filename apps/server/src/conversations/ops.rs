@@ -69,6 +69,11 @@ pub struct MessageSendInput {
     /// conversation. With files, text may be left out.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment_ids: Option<Vec<IdRef>>,
+    /// External links to attach (up to 10), each an http or https url with
+    /// an optional title. They are kept with the message, never fetched, so
+    /// links behind a sign-in work. With links, text may be left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
     /// Reply to this message in the same conversation: it shows quoted
     /// above yours, with a jump back to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -96,8 +101,9 @@ impl Operation for MessageSend {
     const IDEMPOTENCY: Idempotency = Idempotency::Command;
     const TITLE: &'static str = "Send message";
     const DESCRIPTION: &'static str = "Send a message to a channel, thread, DM or group. Write \
-        plain text; @handles of people in the space become mentions and notify them. To answer \
-        one message there, pass replyToMessageId: it shows quoted above yours. With note: true \
+        plain text; @handles of people in the space become mentions and notify them. Attach \
+        files with attachmentIds and external links with links (url and an optional title). \
+        To answer one message there, pass replyToMessageId: it shows quoted above yours. With note: true \
         it is a working note: on the record for anyone who can read the conversation, but it \
         interrupts nobody except the accounts it mentions or answers.";
     const EMITS: &'static [&'static str] = &["message.created"];
@@ -118,6 +124,7 @@ impl Operation for MessageSend {
             input
                 .attachment_ids
                 .map(|ids| ids.into_iter().map(|id| id.id().to_string()).collect()),
+            input.links,
             input.reply_to_message_id.map(MessageRef::id),
             input.note,
         )
@@ -993,6 +1000,9 @@ pub struct ConversationFile {
 pub struct ConversationFiles {
     /// Newest first, at most 200; files of removed messages are left out.
     pub files: Vec<ConversationFile>,
+    /// The external links sent there, newest first, at most 200, with the
+    /// message each came with (AWD-339).
+    pub links: Vec<crate::link_attachments::LinkAttachment>,
 }
 
 impl Operation for ConversationFileList {
@@ -1001,9 +1011,9 @@ impl Operation for ConversationFileList {
     const MODULE: &'static str = "messages";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
-    const TITLE: &'static str = "List a conversation's files";
-    const DESCRIPTION: &'static str = "The files sent in a conversation, newest first, with \
-        the message each came with. file_get opens one.";
+    const TITLE: &'static str = "List a conversation's files and links";
+    const DESCRIPTION: &'static str = "The files and external links sent in a conversation, \
+        newest first, with the message each came with. file_get opens a file.";
 
     type Input = ConversationFileListInput;
     type Output = ConversationFiles;
@@ -1045,7 +1055,11 @@ impl Operation for ConversationFileList {
         .fetch_all(&mut **tx)
         .await
         .map_err(crate::error::AppError::from)?;
+        let links =
+            crate::link_attachments::for_conversation(tx, input.conversation_id.id(), caller, 200)
+                .await?;
         Ok(ConversationFiles {
+            links,
             files: rows
                 .into_iter()
                 .map(

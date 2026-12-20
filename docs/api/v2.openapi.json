@@ -2265,6 +2265,13 @@
           "id": {
             "type": "string"
           },
+          "links": {
+            "description": "External links posted with the comment.",
+            "items": {
+              "$ref": "#/components/schemas/LinkAttachment"
+            },
+            "type": "array"
+          },
           "note": {
             "description": "A working note: said for the record, not to get attention.",
             "type": "boolean"
@@ -3245,6 +3252,13 @@
           },
           "id": {
             "type": "string"
+          },
+          "links": {
+            "description": "External links sent with it: url, the host it goes to, and title.",
+            "items": {
+              "$ref": "#/components/schemas/LinkAttachment"
+            },
+            "type": "array"
           },
           "removed": {
             "description": "Removed for everyone; its text is gone.",
@@ -8080,6 +8094,85 @@
         ],
         "type": "object"
       },
+      "LinkAttachment": {
+        "description": "A link on a message, task or page, as readers see it.",
+        "properties": {
+          "addedBy": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "host": {
+            "description": "Where it really goes: the host the address names (and its port, if\nit names one), whatever the title says.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "messageId": {
+            "description": "The message it was sent with (a task comment's too).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pageId": {
+            "description": "The page it is on.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "taskId": {
+            "description": "The task it is on.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "description": "The title it was given, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "The address, as kept. Open it in a browser; the server never does.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "host",
+          "addedBy",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "LinkAttachmentInput": {
+        "additionalProperties": false,
+        "description": "A link to attach, as a caller gives it.",
+        "properties": {
+          "title": {
+            "description": "A title to show instead of the address (up to 300 characters). Left\nout, the card shows the address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "The address: an http or https URL, kept with its query and fragment.\nWithout a scheme, https is assumed. It is never opened or fetched.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "LinkDirection": {
         "description": "Which side of a link a thing is on.",
         "oneOf": [
@@ -8416,6 +8509,13 @@
           },
           "id": {
             "type": "string"
+          },
+          "links": {
+            "description": "External links attached to it: url, the host it goes to, and title.",
+            "items": {
+              "$ref": "#/components/schemas/LinkAttachment"
+            },
+            "type": "array"
           },
           "note": {
             "description": "A working note: a record that asked for nobody's attention.",
@@ -8798,6 +8898,13 @@
               "string",
               "null"
             ]
+          },
+          "links": {
+            "description": "External links sent with it: url, the host it goes to, and title.",
+            "items": {
+              "$ref": "#/components/schemas/LinkAttachment"
+            },
+            "type": "array"
           },
           "note": {
             "description": "A working note: said for the record and for whoever it addresses,\nnot to get everyone's attention. Answer one only if it addresses you.",
@@ -46436,6 +46543,13 @@
                   "content": {
                     "description": "Structured content instead of text."
                   },
+                  "links": {
+                    "description": "External links to post with it (up to 10): an http or https url and\nan optional title each. Never fetched.",
+                    "items": {
+                      "$ref": "#/components/schemas/LinkAttachmentInput"
+                    },
+                    "type": "array"
+                  },
                   "newThread": {
                     "default": false,
                     "description": "Start a new thread with no anchor (about the whole thing).",
@@ -56470,7 +56584,7 @@
     },
     "/api/v2/w/{workspace}/ops/conversation_file_list": {
       "post": {
-        "description": "The files sent in a conversation, newest first, with the message each came with. file_get opens one.",
+        "description": "The files and external links sent in a conversation, newest first, with the message each came with. file_get opens a file.",
         "operationId": "conversation_file_list",
         "parameters": [
           {
@@ -56542,10 +56656,18 @@
                                 "$ref": "#/components/schemas/ConversationFile"
                               },
                               "type": "array"
+                            },
+                            "links": {
+                              "description": "The external links sent there, newest first, at most 200, with the\nmessage each came with (AWD-339).",
+                              "items": {
+                                "$ref": "#/components/schemas/LinkAttachment"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
-                            "files"
+                            "files",
+                            "links"
                           ],
                           "title": "ConversationFiles",
                           "type": "object"
@@ -56688,10 +56810,18 @@
                                 "$ref": "#/components/schemas/ConversationFile"
                               },
                               "type": "array"
+                            },
+                            "links": {
+                              "description": "The external links sent there, newest first, at most 200, with the\nmessage each came with (AWD-339).",
+                              "items": {
+                                "$ref": "#/components/schemas/LinkAttachment"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
-                            "files"
+                            "files",
+                            "links"
                           ],
                           "title": "ConversationFiles",
                           "type": "object"
@@ -56799,7 +56929,7 @@
             "description": "Refused or failed: the outcome says why, and the status follows it."
           }
         },
-        "summary": "List a conversation's files",
+        "summary": "List a conversation's files and links",
         "tags": [
           "messages"
         ],
@@ -107168,6 +107298,1508 @@
         "x-operation-kind": "change"
       }
     },
+    "/api/v2/w/{workspace}/ops/link_attachment_add": {
+      "post": {
+        "description": "Attach an external link (an http or https URL, with an optional title) to a task or a page, beside its files. It is kept as given, query and fragment included, and never fetched, so links behind a sign-in work too; attaching it changes nothing at the destination. The same address already there answers with that link. To send links with a message or comment, pass links to message_send, reply_send, task_comment_create or comment_create instead.",
+        "operationId": "link_attachment_add",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "pageId": {
+                    "description": "Or the page to attach it to: its ID or link.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "taskId": {
+                    "description": "The task to attach it to: its ID, link, or key such as AW-12.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "description": "A title to show instead of the address (up to 300 characters).",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "url": {
+                    "description": "The address: an http or https URL, kept with its query and fragment.\nWithout a scheme, https is assumed. It is never opened or fetched.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "title": "LinkAttachmentAddInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "alreadyAttached": {
+                              "description": "True when the address was on it already: that link is answered, and\nnothing was added.",
+                              "type": "boolean"
+                            },
+                            "link": {
+                              "$ref": "#/components/schemas/LinkAttachment"
+                            }
+                          },
+                          "required": [
+                            "link"
+                          ],
+                          "title": "LinkAttached",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "alreadyAttached": {
+                              "description": "True when the address was on it already: that link is answered, and\nnothing was added.",
+                              "type": "boolean"
+                            },
+                            "link": {
+                              "$ref": "#/components/schemas/LinkAttachment"
+                            }
+                          },
+                          "required": [
+                            "link"
+                          ],
+                          "title": "LinkAttached",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Attach a link",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/link_attachment_get": {
+      "post": {
+        "description": "One attached link by its ID: its url, the host it really goes to, its title, who added it and what it is on (messageId, taskId or pageId). The server never fetches the address.",
+        "operationId": "link_attachment_get",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "linkId": {
+                    "description": "The link's ID, from a message, task or page, or link_attachment_list.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "linkId"
+                ],
+                "title": "LinkAttachmentGetInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "A link on a message, task or page, as readers see it.",
+                          "properties": {
+                            "addedBy": {
+                              "type": "string"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "host": {
+                              "description": "Where it really goes: the host the address names (and its port, if\nit names one), whatever the title says.",
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "messageId": {
+                              "description": "The message it was sent with (a task comment's too).",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "pageId": {
+                              "description": "The page it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "taskId": {
+                              "description": "The task it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "description": "The title it was given, if any.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "url": {
+                              "description": "The address, as kept. Open it in a browser; the server never does.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "host",
+                            "addedBy",
+                            "createdAt"
+                          ],
+                          "title": "LinkAttachment",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "A link on a message, task or page, as readers see it.",
+                          "properties": {
+                            "addedBy": {
+                              "type": "string"
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "host": {
+                              "description": "Where it really goes: the host the address names (and its port, if\nit names one), whatever the title says.",
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "messageId": {
+                              "description": "The message it was sent with (a task comment's too).",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "pageId": {
+                              "description": "The page it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "taskId": {
+                              "description": "The task it is on.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "title": {
+                              "description": "The title it was given, if any.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "url": {
+                              "description": "The address, as kept. Open it in a browser; the server never does.",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "url",
+                            "host",
+                            "addedBy",
+                            "createdAt"
+                          ],
+                          "title": "LinkAttachment",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Open an attached link",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "describe"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/link_attachment_list": {
+      "post": {
+        "description": "List the external links attached to a task (with its comments'), a page, a message, or sent in a conversation. Each has its url, the host it really goes to, and its title. Pass exactly one of taskId, pageId, messageId or conversationId.",
+        "operationId": "link_attachment_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "conversationId": {
+                    "description": "Or a channel, thread, DM or group: every link sent there, newest\nfirst, up to 200.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "messageId": {
+                    "description": "Or a message: the links sent with it, in order.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "pageId": {
+                    "description": "Or a page: its links, oldest first.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "taskId": {
+                    "description": "A task: its own links and its comments', oldest first.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "title": "LinkAttachmentListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "links": {
+                              "items": {
+                                "$ref": "#/components/schemas/LinkAttachment"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "links"
+                          ],
+                          "title": "LinkAttachmentListing",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "links": {
+                              "items": {
+                                "$ref": "#/components/schemas/LinkAttachment"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "links"
+                          ],
+                          "title": "LinkAttachmentListing",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "List attached links",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "query"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/link_attachment_remove": {
+      "post": {
+        "description": "Take an attached link off its task, page or message, for everyone. Anyone who can edit the task or page may; a link sent with a message only by whoever sent it. Nothing changes at the destination.",
+        "operationId": "link_attachment_remove",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "linkId": {
+                    "description": "The link's ID.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "linkId"
+                ],
+                "title": "LinkAttachmentRemoveInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "linkId": {
+                              "type": "string"
+                            },
+                            "removed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "linkId",
+                            "removed"
+                          ],
+                          "title": "LinkRemoved",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "linkId": {
+                              "type": "string"
+                            },
+                            "removed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "linkId",
+                            "removed"
+                          ],
+                          "title": "LinkRemoved",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Remove an attached link",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "change"
+      }
+    },
     "/api/v2/w/{workspace}/ops/memory_page_get": {
       "post": {
         "description": "The memory page of a space, channel or thread: what anyone working there should know first. Read it before acting there; page is null until someone writes it with memory_page_set.",
@@ -111392,7 +113024,7 @@
     },
     "/api/v2/w/{workspace}/ops/message_send": {
       "post": {
-        "description": "Send a message to a channel, thread, DM or group. Write plain text; @handles of people in the space become mentions and notify them. To answer one message there, pass replyToMessageId: it shows quoted above yours. With note: true it is a working note: on the record for anyone who can read the conversation, but it interrupts nobody except the accounts it mentions or answers. Needs \"Post messages\" where it acts.",
+        "description": "Send a message to a channel, thread, DM or group. Write plain text; @handles of people in the space become mentions and notify them. Attach files with attachmentIds and external links with links (url and an optional title). To answer one message there, pass replyToMessageId: it shows quoted above yours. With note: true it is a working note: on the record for anyone who can read the conversation, but it interrupts nobody except the accounts it mentions or answers. Needs \"Post messages\" where it acts.",
         "operationId": "message_send",
         "parameters": [
           {
@@ -111448,6 +113080,16 @@
                     "description": "The channel, thread, DM or group: its id or a link to it.",
                     "maxLength": 2048,
                     "type": "string"
+                  },
+                  "links": {
+                    "description": "External links to attach (up to 10), each an http or https url with\nan optional title. They are kept with the message, never fetched, so\nlinks behind a sign-in work. With links, text may be left out.",
+                    "items": {
+                      "$ref": "#/components/schemas/LinkAttachmentInput"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
                   },
                   "note": {
                     "description": "true sends it as a working note: kept and readable like any message,\nbut it makes nothing unread and tells only the accounts it mentions\nor answers. Use it for coordination nobody else needs to stop for\n(who takes which files, progress, findings). false sends an ordinary\nmessage. Left out, the conversation's own default applies.",
@@ -146493,6 +148135,16 @@
                     "format": "int32",
                     "type": [
                       "integer",
+                      "null"
+                    ]
+                  },
+                  "links": {
+                    "description": "External links to attach (up to 10): an http or https url and an\noptional title each, such as a pull request or a document. They are\nkept with the reply and never fetched.",
+                    "items": {
+                      "$ref": "#/components/schemas/LinkAttachmentInput"
+                    },
+                    "type": [
+                      "array",
                       "null"
                     ]
                   },
@@ -189217,6 +190869,16 @@
                     ],
                     "description": "Structured content instead of text."
                   },
+                  "links": {
+                    "description": "External links to post with it (up to 10): an http or https url and\nan optional title each. Never fetched.",
+                    "items": {
+                      "$ref": "#/components/schemas/LinkAttachmentInput"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
                   "note": {
                     "description": "true posts a working note: kept and readable like any comment, but\nit notifies nobody except the accounts it @mentions or answers. Use\nit for coordination between agents that people don't need to follow.",
                     "type": [
@@ -193305,6 +194967,13 @@
                         },
                         "value": {
                           "properties": {
+                            "attachedLinks": {
+                              "description": "External links attached to the task itself (url, the host it goes\nto, title), oldest first; link_attachment_add adds one. Comments\nlist their own.",
+                              "items": {
+                                "$ref": "#/components/schemas/LinkAttachment"
+                              },
+                              "type": "array"
+                            },
                             "blockedBy": {
                               "description": "Tasks that must finish first, each with its status. Tasks in projects\nyou can't reach are left out.",
                               "items": {
@@ -193621,6 +195290,13 @@
                         },
                         "value": {
                           "properties": {
+                            "attachedLinks": {
+                              "description": "External links attached to the task itself (url, the host it goes\nto, title), oldest first; link_attachment_add adds one. Comments\nlist their own.",
+                              "items": {
+                                "$ref": "#/components/schemas/LinkAttachment"
+                              },
+                              "type": "array"
+                            },
                             "blockedBy": {
                               "description": "Tasks that must finish first, each with its status. Tasks in projects\nyou can't reach are left out.",
                               "items": {
@@ -220987,7 +222663,7 @@
     },
     "/api/v2/w/{workspace}/ops/workspace_search": {
       "post": {
-        "description": "Search messages, threads, tasks, pages, decisions and collection records you can see. Settled things (decisions, pages, thread outcomes) rank first. Narrow by kind, space (projectId), conversation, author (from), or dates.",
+        "description": "Search messages, threads, tasks, pages, decisions, collection records, files and links you can see. Settled things (decisions, pages, thread outcomes) rank first. Narrow by kind, space (projectId), conversation, author (from), or dates.",
         "operationId": "workspace_search",
         "parameters": [
           {
