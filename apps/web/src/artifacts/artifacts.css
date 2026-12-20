@@ -109,8 +109,7 @@
   font-weight: var(--weight-semibold);
 }
 
-/* In the move dialog: who can open it now and who will, said before it happens. */
-.aw-artifact__audience,
+/* In the move dialog: what happens to what it collected. */
 .aw-artifact__collected {
   display: flex;
   flex-direction: column;
@@ -121,7 +120,6 @@
   font: var(--t-small);
 }
 
-.aw-artifact__audience p,
 .aw-artifact__collected p {
   margin: 0;
 }

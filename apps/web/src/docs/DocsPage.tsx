@@ -12,12 +12,13 @@ import { projectAreaHref } from '../projects/locations'
 import { useShellPage } from '../shell/shellStore'
 import { Button, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, TextField, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
 import { DocAccessDialog, MoveDocDialog, NewDocDialog, RenameFolderDialog } from './DocDialogs'
-import { MADE_KINDS, docHref, docRows, indexedDocs, kindIcon, kindLabel, readOpened, writeOpened, type DocRow, type MadeKind } from './docsModel'
+import { MoveToSpaceDialog } from './MoveToSpaceDialog'
+import { MADE_KINDS, MOVES_BETWEEN_SPACES, docHref, docRows, indexedDocs, kindIcon, kindLabel, readOpened, writeOpened, type DocRow, type MadeKind } from './docsModel'
 import './docs.css'
 
 type Open =
   | { dialog: 'new'; kind: MadeKind | 'folder'; folderId: string | null }
-  | { dialog: 'rename' | 'move' | 'access' | 'remove'; entry: DocEntry }
+  | { dialog: 'rename' | 'move' | 'space' | 'access' | 'remove'; entry: DocEntry }
 
 /** The lists each kind keeps of its own: templates, archived ones and the rest live there. */
 const BY_KIND: { module: string; label: string; path: (projectId: string) => string }[] = [
@@ -140,6 +141,7 @@ function Docs({ projectId }: { projectId: string }) {
       items.push({ label: 'Rename', icon: 'pencil', onSelect: () => setOpen({ dialog: 'rename', entry }) })
     }
     if (!insidePage) items.push({ label: 'Move', icon: 'folder', onSelect: () => setOpen({ dialog: 'move', entry }) })
+    if (MOVES_BETWEEN_SPACES.includes(entry.kind)) items.push({ label: 'Move to another space', icon: 'arrow-right', onSelect: () => setOpen({ dialog: 'space', entry }) })
     if (!personal) items.push({ label: 'Who can see it', icon: 'lock', onSelect: () => setOpen({ dialog: 'access', entry }) })
     if (entry.kind === 'folder') {
       items.push(
@@ -278,6 +280,7 @@ function Docs({ projectId }: { projectId: string }) {
       ) : null}
       {open?.dialog === 'rename' ? <RenameFolderDialog folder={open.entry} onClose={() => setOpen(null)} /> : null}
       {open?.dialog === 'move' ? <MoveDocDialog entries={entries} entry={open.entry} onClose={() => setOpen(null)} /> : null}
+      {open?.dialog === 'space' ? <MoveToSpaceDialog doc={open.entry} onClose={() => setOpen(null)} spaceId={projectId} /> : null}
       {open?.dialog === 'access' ? <DocAccessDialog entry={open.entry} noun={label(open.entry.kind).toLowerCase()} onClose={() => setOpen(null)} projectId={projectId} /> : null}
       {open?.dialog === 'remove' ? (
         <ConfirmDialog

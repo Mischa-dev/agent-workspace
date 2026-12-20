@@ -54,8 +54,6 @@ export type AppAgent = { accountId: string; actAs: string; agentConnectionId: st
 
 export type ArchiveParts = "archive" | "keep"
 
-export type ArtifactAudience = { members: number; openToWorkspace: boolean; private: boolean; spaceId: string; spaceKind: SpaceKind; spaceName: string }
-
 export type ArtifactBinding = { name: string; source: ArtifactBindingSource }
 
 export type ArtifactBindingSource = ({ kind: "sheet_range"; range: string; sheetId: string; tab?: string | null }) | { kind: "sheet_named_range"; name: string; sheetId: string }
@@ -862,6 +860,8 @@ export type SourceView = { error?: string | null; fetchedAt?: string | null; id:
 
 export type SpaceAbove = { icon?: string | null; id: string; key: string; name: string; url: string }
 
+export type SpaceAudience = { members: number; openToWorkspace: boolean; private: boolean; spaceId: string; spaceKind: SpaceKind; spaceName: string }
+
 export type SpaceInside = { depth: number; description: string; icon?: string | null; id: string; key: string; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; tasks?: TaskCounts | null; url: string }
 
 export type SpaceKind = "workspace" | "project" | "team" | "personal"
@@ -1190,11 +1190,11 @@ export type AppLimitSetOutput = { accountId: string; managed: boolean; permissio
 
 export type ArtifactArchiveInput = { artifactId: string }
 
-export type ArtifactArchiveOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactArchiveOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
 
 export type ArtifactCreateInput = { expiresInDays?: number | null; files?: ArtifactFileInput[] | null; manifest?: ArtifactManifest | null; note?: string | null; retention?: ArtifactRetention | null; source?: ArtifactSourceRevision | null; spaceId: string; summary?: string | null; template?: ArtifactTemplateInput | null; title: string }
 
-export type ArtifactCreateOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactCreateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
 
 export type ArtifactDataGetInput = { artifactId: string; bindings?: string[] | null; revision?: number | null }
 
@@ -1202,11 +1202,11 @@ export type ArtifactDataGetOutput = { artifactId: string; bindings: ArtifactBind
 
 export type ArtifactDuplicateInput = { artifactId: string; retention?: ArtifactRetention | null; title?: string | null; toSpaceId?: string | null }
 
-export type ArtifactDuplicateOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactDuplicateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
 
 export type ArtifactGetInput = { artifactId: string; includeFiles?: boolean; includeSource?: boolean; revision?: number | null }
 
-export type ArtifactGetOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactGetOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
 
 export type ArtifactHistoryInput = { artifactId: string; limit?: number | null }
 
@@ -1218,7 +1218,7 @@ export type ArtifactListOutput = { artifacts: ArtifactView[]; canEdit: boolean; 
 
 export type ArtifactMoveInput = { artifactId: string; collected?: ArtifactCollected | null; toSpaceId: string }
 
-export type ArtifactMoveOutput = { artifact: ArtifactView; audience: ArtifactAudience; audienceBefore: ArtifactAudience }
+export type ArtifactMoveOutput = { artifact: ArtifactView; audience: SpaceAudience; audienceBefore: SpaceAudience }
 
 export type ArtifactResponseListInput = { after?: string | null; artifactId: string; channel?: string | null; limit?: number | null }
 
@@ -1230,7 +1230,7 @@ export type ArtifactResponseSendOutput = { channel: string; responseId: string }
 
 export type ArtifactRestoreInput = { artifactId: string; keep?: boolean }
 
-export type ArtifactRestoreOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactRestoreOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
 
 export type ArtifactStateSetInput = { artifactId: string; key: string; value?: unknown }
 
@@ -1242,7 +1242,7 @@ export type ArtifactTemplateListOutput = { hostInterface: ArtifactHostInterface;
 
 export type ArtifactUpdateInput = { artifactId: string; expectedRevision?: number | null; expiresInDays?: number | null; files?: ArtifactFileInput[] | null; manifest?: ArtifactManifest | null; note?: string | null; removeFiles?: string[] | null; replaceFiles?: boolean; restoreRevision?: number | null; retention?: ArtifactRetention | null; source?: ArtifactSourceRevision | null; summary?: string | null; template?: ArtifactTemplateInput | null; title?: string | null }
 
-export type ArtifactUpdateOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+export type ArtifactUpdateOutput = { artifact: ArtifactView; audience: SpaceAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
 
 export type ArtifactViewStartInput = { artifactId: string; revision?: number | null }
 
@@ -1684,9 +1684,9 @@ export type DocListInput = { deep?: boolean; folderId?: string | null; spaceId: 
 
 export type DocListOutput = { canEdit: DocKind[]; entries: DocEntry[] }
 
-export type DocMoveInput = { folderId?: string | null; id: string }
+export type DocMoveInput = { folderId?: string | null; id: string; toSpaceId?: string | null }
 
-export type DocMoveOutput = { id: string; kind: DocKind; parentId?: string | null; title: string }
+export type DocMoveOutput = { audience?: SpaceAudience | null; audienceBefore?: SpaceAudience | null; id: string; kind: DocKind; parentId?: string | null; restricted: boolean; spaceId: string; title: string; wasRestricted: boolean }
 
 export type EnvironmentArchiveInput = { environment: string; projectId: string }
 

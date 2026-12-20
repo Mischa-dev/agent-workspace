@@ -11,6 +11,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::{DocEntry, DocKind, Found, MAX_FOLDER_DEPTH};
+use crate::spaces::moving::Audience;
 use crate::{
     access::{self, Need, Target as AccessTarget},
     error::AppError,
@@ -596,6 +597,41 @@ pub struct DocMoveInput {
     /// The folder it goes into. Left out, the top of the tree.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<IdRef>,
+    /// Move it to another space of the workspace: its id, link or key, or
+    /// "me" for your own space. A page, sheet or whiteboard can move;
+    /// folderId is then a folder there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_space_id: Option<IdRef>,
+}
+
+/// Where a moved document is now, and who could open it before and can now
+/// when it changed space.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DocMoved {
+    #[schemars(with = "String")]
+    pub id: Uuid,
+    pub kind: DocKind,
+    pub title: String,
+    /// The space it is in now.
+    #[schemars(with = "String")]
+    pub space_id: Uuid,
+    /// The folder it is in now. Left out at the top of the tree.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub parent_id: Option<Uuid>,
+    /// After a move to another space: who could open what is in the space
+    /// it left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audience_before: Option<Audience>,
+    /// After a move to another space: who can open what is in the space it
+    /// is in now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audience: Option<Audience>,
+    /// Before the move it was kept to chosen people (itself or its folder).
+    pub was_restricted: bool,
+    /// It is kept to chosen people now (itself or the folder it went into).
+    pub restricted: bool,
 }
 
 impl Targeted for DocMoveInput {
@@ -612,22 +648,35 @@ impl Operation for DocMove {
     const MODULE: &'static str = "workspace";
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const PREVIEW: bool = true;
     const TITLE: &'static str = "Move a document or folder";
     const DESCRIPTION: &'static str = "Put a page, sheet, whiteboard, collection, dashboard or \
         folder into a folder of its space's Docs tree (folderId), or at the top (folderId left \
         out). A folder takes everything in it along. Whatever is in a restricted folder is seen \
         only by the people that folder names, so moving something in or out changes who sees \
-        it. A page inside another page moves with that page. Needs a role that can edit that \
-        kind of document there.";
-    const EMITS: &'static [&'static str] = &["doc.tree_changed"];
+        it. A page inside another page moves with that page. With toSpaceId a page, sheet or \
+        whiteboard moves to another space (\"me\" is your own), such as a draft from your \
+        space into a project: it keeps its id, versions and comments, links to it keep \
+        working, and who can open it becomes the new space's. The answer says who could \
+        before and who can now; preview: true shows that without moving it. Needs a role \
+        that can edit that kind of document at both ends.";
+    /// `page.updated` is staged by the page's trigger as its space changes.
+    const EMITS: &'static [&'static str] = &["doc.tree_changed", "page.updated"];
 
     type Input = DocMoveInput;
-    type Output = DocPlaced;
+    type Output = DocMoved;
 
-    async fn run(call: &mut OpCall<'_>, input: DocMoveInput) -> Result<DocPlaced, OpError> {
+    async fn run(call: &mut OpCall<'_>, input: DocMoveInput) -> Result<DocMoved, OpError> {
         let id = input.id.id();
         let moving = found(call, id).await?;
         need_edit(call, moving.kind).await?;
+        if let Some(to_space) = input
+            .to_space_id
+            .map(|to| to.id())
+            .filter(|to| *to != moving.space_id)
+        {
+            return move_between(call, moving, to_space, input.folder_id.map(|to| to.id())).await;
+        }
         let to = match input.folder_id {
             Some(to) => Some(folder(call, "folderId", to.id()).await?.id),
             None => None,
@@ -700,13 +749,154 @@ impl Operation for DocMove {
         // what they watch again.
         let tx = call.tx().await?;
         access_changed(tx, moving.workspace_id, moving.space_id).await?;
-        Ok(DocPlaced {
+        let restricted = restricted_now(tx, id).await?;
+        Ok(DocMoved {
             id,
             kind: moving.kind,
             title: moving.title,
+            space_id: moving.space_id,
             parent_id: to,
+            audience_before: None,
+            audience: None,
+            was_restricted: false,
+            restricted,
         })
     }
+}
+
+/// Whether the Docs rule keeps `id` to chosen people as it stands.
+async fn restricted_now(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+) -> Result<bool, AppError> {
+    Ok(
+        sqlx::query_scalar::<_, bool>("SELECT NOT doc_open_to($1, NULL)")
+            .bind(id)
+            .fetch_one(&mut **tx)
+            .await?,
+    )
+}
+
+/// `doc_move` to another space: a page, sheet or whiteboard leaves the
+/// call's space for `to`, into `folder` there or at the top. The caller
+/// already holds edit on its kind where it is; here it needs the same where
+/// it goes, with the kind's module on there.
+async fn move_between(
+    call: &mut OpCall<'_>,
+    moving: Found,
+    to: Uuid,
+    folder: Option<Uuid>,
+) -> Result<DocMoved, OpError> {
+    let id = moving.id;
+    let from = moving.space_id;
+    let (permission, module) = match (moving.kind.edit(), moving.kind.module()) {
+        (Some(permission), Some(module))
+            if matches!(
+                moving.kind,
+                DocKind::Page | DocKind::Sheet | DocKind::Whiteboard
+            ) =>
+        {
+            (permission, module)
+        }
+        (None, _) | (_, None) => {
+            return Err(invalid(
+                "id",
+                "A folder stays in its space. Move what is in it, one document at a time.",
+            ));
+        }
+        _ => {
+            return Err(invalid(
+                "id",
+                "Pages, sheets and whiteboards move between spaces. A collection or a dashboard \
+                 stays in the space it was made in.",
+            ));
+        }
+    };
+    crate::spaces::moving::may_put_in(call, to, permission, module, DocMove::NAME).await?;
+    let by = call.account_id();
+    let tx = call.tx().await?;
+    // Both trees change. Pages' own locks first, as a page move takes them,
+    // then each tree's, in one order whoever moves which way.
+    crate::memory::lock_page_trees(tx, &[from, to]).await?;
+    let mut trees = [from, to];
+    trees.sort();
+    for tree in trees {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('doc-tree:' || $1::text, 0))")
+            .bind(tree)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::from)?;
+    }
+    still(tx, id, by, from).await?;
+    if let Some(folder) = folder {
+        let there = super::find(tx, folder, by)
+            .await?
+            .is_some_and(|found| found.kind == DocKind::Folder && found.space_id == to);
+        if !there {
+            return Err(invalid(
+                "folderId",
+                "That isn't a folder of the space it is going to that you can see.",
+            ));
+        }
+    }
+    let was_restricted = restricted_now(tx, id).await?;
+    let audience_before = crate::spaces::moving::audience_of(tx, from).await?;
+    match moving.kind {
+        DocKind::Page => {
+            crate::memory::page_move::move_page(call, id, to, None, None).await?;
+        }
+        DocKind::Sheet => crate::sheets::moving::to_space(tx, id, to, by).await?,
+        _ => crate::whiteboards::moving::to_space(tx, id, to, by).await?,
+    }
+    let tx = call.tx().await?;
+    // Where it sits: the folder asked for, or the top of the new tree. A
+    // page's place follows its row; it keeps whether it is restricted.
+    sqlx::query(
+        "INSERT INTO doc_places (thing_id, thing_kind, workspace_id, space_id, parent_id) \
+         VALUES ($1, $2, $3, $4, $5) \
+         ON CONFLICT (thing_id) DO UPDATE \
+             SET space_id = EXCLUDED.space_id, parent_id = EXCLUDED.parent_id, updated_at = now()",
+    )
+    .bind(id)
+    .bind(moving.kind.key())
+    .bind(moving.workspace_id)
+    .bind(to)
+    .bind(folder)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    let restricted = restricted_now(tx, id).await?;
+    let audience = crate::spaces::moving::audience_of(tx, to).await?;
+    // Both spaces hear of it (one tree loses it, one gains it), and live
+    // connections in both check again what their accounts may watch.
+    for space in [from, to] {
+        let event = crate::events::NewEvent::thing(
+            &crate::events::catalog::DOC_TREE_CHANGED,
+            space,
+            moving.kind.key(),
+            id,
+        )
+        .workspace(moving.workspace_id)
+        .actor(by);
+        crate::events::emit(tx, event).await?;
+        access_changed(tx, moving.workspace_id, space).await?;
+    }
+    call.audit_target(
+        moving.kind.key(),
+        id,
+        json!({ "fromSpaceId": from, "toSpaceId": to, "folderId": folder }),
+    );
+    Ok(DocMoved {
+        id,
+        kind: moving.kind,
+        title: moving.title,
+        space_id: to,
+        parent_id: folder,
+        audience_before: Some(audience_before),
+        audience: Some(audience),
+        was_restricted,
+        restricted,
+    })
 }
 
 /// Stages `account.access_changed` for everyone in the space, as a

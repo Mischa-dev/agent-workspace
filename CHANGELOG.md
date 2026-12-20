@@ -93,6 +93,15 @@ an open source licence.
   server and set `AGENT_WORKSPACE_CONTENT_ORIGIN` to it. Without it
   artifacts can be made, read and revised, but not opened, and the app
   says so.
+- **My space, and moving a draft out of it.** Each person's own space is on
+  the rail and opens on everything in it; only they can open what is
+  there. A page, sheet or whiteboard moves to another space and back with
+  its versions and comments (`doc_move` with `toSpaceId`; `"me"` is the
+  caller's own space), and the move says who could open it before and who
+  can after (`preview: true` shows that without moving). A sheet's old
+  address leads to where it is now. Comments on a page, sheet, whiteboard
+  or record now work wherever that document's module is on, without
+  Channels. One migration, nothing to do by hand.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,

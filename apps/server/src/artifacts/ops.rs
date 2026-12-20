@@ -31,7 +31,7 @@ use crate::{
         ConflictReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target,
         Targeted, refs::IdRef,
     },
-    spaces::SpaceKind,
+    spaces::moving::{Audience, audience_of},
 };
 
 pub fn register_ops(registry: &mut Registry) {
@@ -60,47 +60,6 @@ const BUNDLE_BODY_BYTES: usize = 12 * 1024 * 1024;
 
 // ---------------------------------------------------------------------------
 // Shared pieces
-
-/// Who can open an artifact: whoever reads the space it is in.
-#[derive(Clone, Debug, Serialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-#[schemars(rename = "ArtifactAudience")]
-pub struct Audience {
-    #[schemars(with = "String")]
-    pub space_id: Uuid,
-    pub space_name: String,
-    pub space_kind: SpaceKind,
-    /// It is in someone's own space: only they can open it.
-    pub private: bool,
-    /// How many accounts are members of the space.
-    pub members: i64,
-    /// Anyone in the workspace who can browse its spaces can open it too.
-    pub open_to_workspace: bool,
-}
-
-async fn audience_of(
-    connection: &mut sqlx::PgConnection,
-    space_id: Uuid,
-) -> Result<Audience, AppError> {
-    let (name, kind, open, members) = sqlx::query_as::<_, (String, String, bool, i64)>(
-        "SELECT space.name, space.kind, space.visibility = 'workspace', \
-                (SELECT count(*) FROM project_memberships member \
-                 WHERE member.project_id = space.id AND member.enabled) \
-         FROM projects space WHERE space.id = $1",
-    )
-    .bind(space_id)
-    .fetch_one(&mut *connection)
-    .await?;
-    let space_kind = SpaceKind::from_stored(&kind).unwrap_or(SpaceKind::Project);
-    Ok(Audience {
-        space_id,
-        space_name: name,
-        space_kind,
-        private: space_kind == SpaceKind::Personal,
-        members,
-        open_to_workspace: open && matches!(space_kind, SpaceKind::Project | SpaceKind::Team),
-    })
-}
 
 /// One thing a design draws on, and how it stands for the caller.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -1128,46 +1087,16 @@ impl Operation for ArtifactRestore {
 // artifact_duplicate, artifact_move
 
 /// Checks the caller may make artifacts in another space of this
-/// workspace, and that Artifacts is on there. A space they can't see, or
-/// one of another workspace, isn't found.
+/// workspace, and that Artifacts is on there.
 async fn may_put_in(call: &mut OpCall<'_>, space_id: Uuid, doing: &str) -> Result<(), OpError> {
-    let caller = &call.ctx.caller;
-    let workspace_id = call.ctx.workspace_id;
-    let account = call.account_id();
-    let tx = call.tx().await?;
-    let there = sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM projects space \
-                        WHERE space.id = $1 AND space.organization_id = $2 \
-                          AND space.archived_at IS NULL AND space_readable_by(space.id, $3))",
-    )
-    .bind(space_id)
-    .bind(workspace_id)
-    .bind(account)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(AppError::from)?;
-    if !there {
-        return Err(OpError::not_found("That space"));
-    }
-    crate::ops::also_needs(
-        tx,
-        caller,
-        crate::access::Target::Space(space_id),
+    crate::spaces::moving::may_put_in(
+        call,
+        space_id,
         Perm::ArtifactsEdit,
+        ArtifactCreate::MODULE,
         doing,
     )
-    .await?;
-    let on = crate::modules::state::for_project(tx, space_id, account)
-        .await?
-        .is_some_and(|modules| modules.contains(ArtifactCreate::MODULE));
-    if on {
-        Ok(())
-    } else {
-        Err(OpError::invalid(
-            "toSpaceId",
-            "Artifacts is turned off in that space. Turn it on there, or pick another space.",
-        ))
-    }
+    .await
 }
 
 pub struct ArtifactDuplicate;

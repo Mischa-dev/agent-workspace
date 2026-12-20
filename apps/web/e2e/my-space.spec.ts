@@ -2,11 +2,13 @@ import { expect, test } from '@playwright/test'
 
 import { spaceHref } from '../src/app/href'
 import { storageStatePath } from './environment'
-import { look, reviewWriter } from './support/review'
+import { freshSpace, look, reviewWriter } from './support/review'
 
 // AWD-340: My space. The rail leads each person to their own space; it
 // opens on everything in it and says nobody else can open it. What a
-// personal space doesn't hold says so, and its bare address opens it.
+// personal space doesn't hold says so, and its bare address opens it. A
+// draft moves out into a project and back, and each move says who can open
+// it before and after.
 
 test.use({ storageState: storageStatePath, deviceScaleFactor: 2 })
 
@@ -45,7 +47,8 @@ for (const width of [1440, 390] as const) {
     await page.reload()
     await expect(page.getByRole('link', { name: `Budget draft ${tag}` })).toBeVisible()
     await page.getByRole('button', { name: `Actions for Budget draft ${tag}` }).click()
-    await expect(page.getByRole('menuitem', { name: 'Move' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Move', exact: true })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Move to another space' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Who can see it' })).toHaveCount(0)
     await page.keyboard.press('Escape')
 
@@ -69,6 +72,55 @@ for (const width of [1440, 390] as const) {
     await look(page, 'my-space-no-tasks')
     await page.getByRole('link', { name: 'Open My space' }).click()
     await expect(page.getByRole('heading', { level: 1, name: 'My space' })).toBeVisible()
+
+    expect(errors).toEqual([])
+  })
+}
+
+for (const width of [1440, 390] as const) {
+  test(`A draft moves from My space into a project and back at ${width}px`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const { op, projectId, tag } = await freshSpace(page, 'Launch plan')
+    const project = `Launch plan ${tag}`
+    const mine = await op('space_personal_get', {})
+    const name = `Costs draft ${tag}`
+    const sheet = await op('sheet_create', { projectId: mine.id, name, cells: [{ cell: 'A1', input: 'Item' }, { cell: 'B1', input: '12' }] })
+
+    // From My space: the row's menu asks where, and says who can open it now and after.
+    await page.goto(spaceHref(mine.id, '/docs', 'smoke-org'))
+    await page.getByRole('button', { name: `Actions for ${name}` }).click()
+    await page.getByRole('menuitem', { name: 'Move to another space' }).click()
+    const dialog = page.getByRole('dialog', { name: `Move “${name}”` })
+    await dialog.getByLabel('Move to').selectOption({ label: project })
+    await expect(dialog.getByText('Only you can open it.')).toBeVisible()
+    await expect(dialog.getByText(new RegExp(`of ${project} can open it\\.`))).toBeVisible()
+    await look(page, 'move-out-of-my-space')
+    await dialog.getByRole('button', { name: 'Move', exact: true }).click()
+    await expect(page.getByText(`Moved to ${project}`)).toBeVisible()
+    await expect(page.getByRole('link', { name })).toHaveCount(0)
+
+    // The address it had in My space leads to where it is now.
+    await page.goto(spaceHref(mine.id, `/sheets/${sheet.id}`, 'smoke-org'))
+    await expect(page).toHaveURL(new RegExp(`/s/${projectId}/sheets/${sheet.id}`))
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+
+    // And back, from the sheet itself: private again.
+    await page.getByRole('button', { name: 'Sheet actions' }).click()
+    await page.getByRole('menuitem', { name: 'Move to another space' }).click()
+    const back = page.getByRole('dialog', { name: `Move “${name}”` })
+    await back.getByLabel('Move to').selectOption({ label: 'My space (only you)' })
+    await expect(back.getByText('After the move:')).toBeVisible()
+    await expect(back.getByText('Only you can open it.')).toBeVisible()
+    await look(page, 'move-into-my-space')
+    await back.getByRole('button', { name: 'Move', exact: true }).click()
+    await expect(page.getByText('Moved to My space')).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`/s/${mine.id}/sheets/${sheet.id}`))
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
 
     expect(errors).toEqual([])
   })

@@ -82,7 +82,7 @@ import './memory.css'
 import '../styles/pages.css'
 import { here, spaceHref } from '../app/href'
 
-const MovePageDialog = lazy(() => import('./MovePageDialog').then((module) => ({ default: module.MovePageDialog })))
+const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const SharedPageDetail = lazy(() => import('./SharedPageDetail'))
 const SharePageDialog = lazy(() => import('./SharePageDialog').then((module) => ({ default: module.SharePageDialog })))
 
@@ -529,7 +529,17 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
       {inChannel ? null : <RememberPlace location={{ kind: 'page', pageId }} project={project} />}
       {moving && showsMove ? (
         <Suspense fallback={null}>
-          <MovePageDialog onClose={() => setMoving(false)} page={current} projectId={projectId} />
+          <MoveToSpaceDialog
+            doc={{ id: current.id, kind: 'page', title: current.title }}
+            onClose={() => setMoving(false)}
+            onMoved={(moved) => {
+              void queryClient.invalidateQueries({ queryKey: memoryKeys.pages(projectId) })
+              void queryClient.invalidateQueries({ queryKey: memoryKeys.pages(moved.spaceId) })
+              // The page reads as being in its new space, and this screen follows it there.
+              void queryClient.invalidateQueries({ queryKey: memoryKeys.page(projectId, pageId) })
+            }}
+            spaceId={projectId}
+          />
         </Suspense>
       ) : null}
       {sharing && showsSharing ? (

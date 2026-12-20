@@ -57,6 +57,7 @@ import { saveLabel, type SaveState } from './sync'
 import './whiteboards.css'
 
 const BoardCanvas = lazy(() => import('./BoardCanvas'))
+const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 
 /** Someone counts as drawing now while their last change is this recent. */
 const DRAWING_MS = 2 * 60_000
@@ -95,7 +96,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   })
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [editors, setEditors] = useState<Editor[]>([])
-  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'purge' | 'comments' | 'proposals' | null>(null)
+  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'move' | 'purge' | 'comments' | 'proposals' | null>(null)
   // Suggest mode (C1.11): what's drawn here waits until it's sent as a proposal.
   const phone = usePhoneWidth()
   const fitRef = useRef<(() => void) | null>(null)
@@ -293,6 +294,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
             { label: 'Rename', icon: 'pencil', disabled: !editable, onSelect: () => setPanel('rename') },
             { label: 'History', icon: 'clock', onSelect: () => setPanel('history') },
             { label: 'Duplicate', icon: 'copy', onSelect: () => void duplicate() },
+            ...(whiteboard.projectId && editable && !whiteboard.deleted ? [{ label: 'Move to another space', icon: 'arrow-right' as const, onSelect: () => setPanel('move') }] : []),
             ...(whiteboard.projectId && !whiteboard.deleted && projectExperience.shows('whiteboard.convert')
               ? [
                   { label: 'Make tasks from notes', icon: 'checklist' as const, onSelect: () => void notesToTasks(whiteboard.projectId as string) },
@@ -423,6 +425,11 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
       <LinksDialog canEdit={canEdit} detail={detail.data} onClose={() => setPanel(null)} open={panel === 'links'} />
       <HistoryDialog canEdit={editable} detail={detail.data} onClose={() => setPanel(null)} open={panel === 'history'} />
       <RenameDialog board={whiteboard} onClose={() => setPanel(null)} open={panel === 'rename'} />
+      {panel === 'move' && whiteboard.projectId ? (
+        <Suspense fallback={null}>
+          <MoveToSpaceDialog doc={{ id: whiteboard.id, kind: 'whiteboard', title: whiteboard.title }} onClose={() => setPanel(null)} onMoved={() => void refresh()} spaceId={whiteboard.projectId} />
+        </Suspense>
+      ) : null}
       {panel === 'purge' ? (
         <PurgeDialog
           id={whiteboard.id}

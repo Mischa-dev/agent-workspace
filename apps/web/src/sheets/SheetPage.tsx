@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { Suspense, lazy, useMemo, useState } from 'react'
 import { Download } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
 import { opPrefix, opQuery } from '../api/ops'
@@ -49,8 +49,11 @@ import { bounds, cards, cellKey, cellMap, cellName, columnName, columnNumber, ex
 import { spaceHref } from '../app/href'
 import { useWatchDocument } from '../realtime/realtimeContext'
 
+const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
+
 type Dialogs =
   | { kind: 'details' }
+  | { kind: 'move' }
   | { kind: 'add-tab' }
   | { kind: 'rename-tab'; tab: SheetTab }
   | { kind: 'remove-tab'; tab: SheetTab }
@@ -108,6 +111,10 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab') ?? ''
   const sheet = useSheet(projectId, sheetId, tabParam)
+  const navigate = useNavigate()
+  // A sheet that isn't here may have moved to another space: its old address leads to where it is now.
+  const missing = isApiError(sheet.error) && sheet.error.status === 404
+  const elsewhere = useQuery({ ...opQuery('thing_get', { kind: 'sheet', id: sheetId }), enabled: missing, retry: false })
   const [selection, setSelection] = useState<Selection>(START)
   // Inputs sent and not saved yet, by `tabId:row:column`.
   const [pending, setPending] = useState<Map<string, string>>(() => new Map())
@@ -169,7 +176,16 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
     )
   }
   if (!body) {
-    const gone = isApiError(sheet.error) && sheet.error.status === 404
+    const gone = missing
+    const now = elsewhere.data?.thing.spaceId
+    if (gone && now && now !== projectId) return <Navigate replace to={{ pathname: spaceHref(now, `/sheets/${sheetId}`), search: params.toString() }} />
+    if (gone && elsewhere.isPending) {
+      return (
+        <div aria-busy="true" className="aw-page aw-page--full">
+          <ListSkeleton label="Loading the sheet" rows={6} />
+        </div>
+      )
+    }
     return (
       <div className="aw-page">
         {gone ? (
@@ -605,6 +621,15 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
           },
         ]
       : []),
+    ...(editable && !body.sheet.archived
+      ? [
+          {
+            label: 'Move to another space',
+            icon: 'arrow-right' as const,
+            onSelect: () => setDialog({ kind: 'move' }),
+          },
+        ]
+      : []),
     ...(editable
       ? [
           body.sheet.archived
@@ -915,6 +940,19 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
           tabId={tab.id}
           view={viewDialog.view}
         />
+      ) : null}
+      {dialog?.kind === 'move' ? (
+        <Suspense fallback={null}>
+          <MoveToSpaceDialog
+            doc={{ id: sheetId, kind: 'sheet', title: body.sheet.name }}
+            onClose={() => setDialog(null)}
+            onMoved={(moved) => {
+              void client.invalidateQueries({ queryKey: sheetKeys.list(projectId) })
+              navigate(spaceHref(moved.spaceId, `/sheets/${sheetId}`), { replace: true })
+            }}
+            spaceId={projectId}
+          />
+        </Suspense>
       ) : null}
       {dialog?.kind === 'details' ? (
         <SheetDetailsDialog

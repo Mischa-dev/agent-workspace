@@ -1,5 +1,5 @@
-import type { ArtifactAudience, ArtifactDependency, ArtifactFileView, ArtifactView } from '../api/generated/operations'
-import { countLabel, formatRelative, formatShortDate } from '../ui'
+import type { ArtifactDependency, ArtifactFileView, ArtifactView } from '../api/generated/operations'
+import { formatRelative, formatShortDate } from '../ui'
 
 /** How long an artifact lasts, in words; null when there is nothing to say (kept, the usual state once someone keeps it). */
 export function lifeLine(artifact: Pick<ArtifactView, 'archivedAt' | 'archivedReason' | 'expiresAt' | 'restorableUntil' | 'retention'>, now = new Date()): string | null {
@@ -9,15 +9,6 @@ export function lifeLine(artifact: Pick<ArtifactView, 'archivedAt' | 'archivedRe
   }
   if (artifact.retention === 'scratch') return artifact.expiresAt ? `Scratch, archived ${formatRelative(artifact.expiresAt, now)}` : 'Scratch'
   return artifact.retention === 'pinned' ? 'Pinned' : null
-}
-
-/** Who can open an artifact where it lives, as one plain sentence. */
-export function audienceLine(audience: ArtifactAudience): string {
-  if (audience.private) return 'Only you can open it'
-  const members = countLabel(audience.members, 'member')
-  return audience.openToWorkspace
-    ? `Anyone in the workspace can open it (${audience.spaceName} is open)`
-    : `The ${members} of ${audience.spaceName} can open it`
 }
 
 /** Why a design's data isn't shown to this viewer, or null when it is. */

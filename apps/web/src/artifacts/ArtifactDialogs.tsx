@@ -2,11 +2,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 
 import { isApiError } from '../api/errors'
-import type { ArtifactAudience, ArtifactCollected, ArtifactView } from '../api/generated/operations'
-import { callOp, invalidateOps, opQuery } from '../api/ops'
+import type { SpaceAudience, ArtifactCollected, ArtifactView } from '../api/generated/operations'
+import { callOp, invalidateOps } from '../api/ops'
+import { AudienceChange } from '../projects/AudienceChange'
+import { audienceLine, useMoveDestinations } from '../projects/moveBetween'
 import { Banner, Button, Dialog, SegmentedControl, SelectField, TextArea, TextField, describeError, showToast } from '../ui'
 import { artifactKeys } from './keys'
-import { audienceLine } from './model'
 
 const READS = ['artifact_get', 'artifact_list', 'artifact_history'] as const
 
@@ -68,13 +69,12 @@ export function MoveArtifactDialog({
   onDone,
 }: {
   artifact: ArtifactView
-  audience: ArtifactAudience
+  audience: SpaceAudience
   copy: boolean
   onClose: () => void
   onDone: (artifact: ArtifactView) => void
 }) {
-  const spaces = useQuery(opQuery('space_list', {}))
-  const mine = useQuery(opQuery('space_personal_get', {}))
+  const { destinations: options, error: spacesError } = useMoveDestinations(artifact.spaceId)
   const [to, setTo] = useState('')
   const [collected, setCollected] = useState<ArtifactCollected>('discard')
   const [busy, setBusy] = useState(false)
@@ -95,12 +95,6 @@ export function MoveArtifactDialog({
     enabled: !copy && Boolean(to),
     gcTime: 0,
   })
-  const options = [
-    ...(mine.data && mine.data.id !== artifact.spaceId ? [{ id: mine.data.id, name: 'My space (only you)' }] : []),
-    ...(spaces.data?.spaces ?? [])
-      .filter((space) => !space.archived && space.id !== artifact.spaceId && space.id !== mine.data?.id && space.kind !== 'personal')
-      .map((space) => ({ id: space.id, name: space.name })),
-  ]
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
@@ -137,7 +131,7 @@ export function MoveArtifactDialog({
     >
       {failed ? <Banner tone="danger">{failed}</Banner> : null}
       <SelectField
-        error={spaces.isError ? describeError(spaces.error).message : undefined}
+        error={spacesError ? describeError(spacesError).message : undefined}
         hint={copy ? 'The copy starts with the current design and nothing the original collected.' : undefined}
         label={copy ? 'Copy to' : 'Move to'}
         onChange={(event) => setTo(event.target.value)}
@@ -152,18 +146,10 @@ export function MoveArtifactDialog({
         ))}
       </SelectField>
       {!copy && to ? (
-        <div aria-live="polite" className="aw-artifact__audience">
-          <p>
-            <strong>Now:</strong> {audienceLine(audience)}.
-          </p>
+        <AudienceChange after={preview.isSuccess ? `${audienceLine(preview.data.moved.audience)}.` : undefined} now={`${audienceLine(audience)}.`}>
           {preview.isPending ? <p>Checking who will be able to open it…</p> : null}
           {preview.isError ? <Banner tone="danger">{describeError(preview.error).message}</Banner> : null}
-          {preview.isSuccess ? (
-            <p>
-              <strong>After the move:</strong> {audienceLine(preview.data.moved.audience)}.
-            </p>
-          ) : null}
-        </div>
+        </AudienceChange>
       ) : null}
       {!copy && preview.data?.asks ? (
         <div className="aw-artifact__collected">

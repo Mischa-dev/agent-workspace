@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import type { ArtifactAudience, ArtifactDependency } from '../api/generated/operations'
-import { audienceLine, dependencyProblem, fileChanges, frameState, kindOf, lifeLine, payloadLines } from './model'
+import type { ArtifactDependency } from '../api/generated/operations'
+import { dependencyProblem, fileChanges, frameState, kindOf, lifeLine, payloadLines } from './model'
 
 const now = new Date('2026-12-20T12:00:00Z')
 
@@ -18,16 +18,6 @@ describe('how long an artifact lasts', () => {
   it('tells an expired one from an archived one, and until when it can come back', () => {
     expect(lifeLine({ ...base, archivedAt: '2026-12-19T00:00:00Z', archivedReason: 'expired', restorableUntil: '2027-01-18T00:00:00Z' }, now)).toMatch(/^Expired, kept until /)
     expect(lifeLine({ ...base, archivedAt: '2026-12-19T00:00:00Z', archivedReason: 'archived' }, now)).toBe('Archived')
-  })
-})
-
-describe('who can open an artifact', () => {
-  const audience: ArtifactAudience = { spaceId: 's', spaceName: 'Launch', spaceKind: 'project', private: false, openToWorkspace: false, members: 4 }
-
-  it('is one sentence for each kind of place', () => {
-    expect(audienceLine({ ...audience, private: true })).toBe('Only you can open it')
-    expect(audienceLine(audience)).toBe('The 4 members of Launch can open it')
-    expect(audienceLine({ ...audience, openToWorkspace: true })).toBe('Anyone in the workspace can open it (Launch is open)')
   })
 })
 

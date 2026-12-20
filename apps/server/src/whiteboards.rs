@@ -17,6 +17,7 @@ pub mod edit;
 pub mod elements;
 pub mod fractional;
 mod http;
+pub mod moving;
 pub mod ops;
 pub mod outline;
 pub mod proposals;

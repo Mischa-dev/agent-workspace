@@ -836,42 +836,6 @@
           }
         ]
       },
-      "ArtifactAudience": {
-        "description": "Who can open an artifact: whoever reads the space it is in.",
-        "properties": {
-          "members": {
-            "description": "How many accounts are members of the space.",
-            "format": "int64",
-            "type": "integer"
-          },
-          "openToWorkspace": {
-            "description": "Anyone in the workspace who can browse its spaces can open it too.",
-            "type": "boolean"
-          },
-          "private": {
-            "description": "It is in someone's own space: only they can open it.",
-            "type": "boolean"
-          },
-          "spaceId": {
-            "type": "string"
-          },
-          "spaceKind": {
-            "$ref": "#/components/schemas/SpaceKind"
-          },
-          "spaceName": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "spaceId",
-          "spaceName",
-          "spaceKind",
-          "private",
-          "members",
-          "openToWorkspace"
-        ],
-        "type": "object"
-      },
       "ArtifactBinding": {
         "additionalProperties": false,
         "description": "One source of data, under the name the bundle asks for it by.",
@@ -17184,6 +17148,42 @@
           "key",
           "name",
           "url"
+        ],
+        "type": "object"
+      },
+      "SpaceAudience": {
+        "description": "Who can open what is in a space: whoever reads the space.",
+        "properties": {
+          "members": {
+            "description": "How many accounts are members of the space.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "openToWorkspace": {
+            "description": "Anyone in the workspace who can browse its spaces can open it too.",
+            "type": "boolean"
+          },
+          "private": {
+            "description": "It is someone's own space: only they can open what is in it.",
+            "type": "boolean"
+          },
+          "spaceId": {
+            "type": "string"
+          },
+          "spaceKind": {
+            "$ref": "#/components/schemas/SpaceKind"
+          },
+          "spaceName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "spaceId",
+          "spaceName",
+          "spaceKind",
+          "private",
+          "members",
+          "openToWorkspace"
         ],
         "type": "object"
       },
@@ -35654,7 +35654,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -35823,7 +35823,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -36137,7 +36137,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -36306,7 +36306,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -36999,7 +36999,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -37168,7 +37168,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -37401,7 +37401,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -37570,7 +37570,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -38549,11 +38549,11 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience",
+                              "$ref": "#/components/schemas/SpaceAudience",
                               "description": "Who can open it now."
                             },
                             "audienceBefore": {
-                              "$ref": "#/components/schemas/ArtifactAudience",
+                              "$ref": "#/components/schemas/SpaceAudience",
                               "description": "Who could open it before."
                             }
                           },
@@ -38701,11 +38701,11 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience",
+                              "$ref": "#/components/schemas/SpaceAudience",
                               "description": "Who can open it now."
                             },
                             "audienceBefore": {
-                              "$ref": "#/components/schemas/ArtifactAudience",
+                              "$ref": "#/components/schemas/SpaceAudience",
                               "description": "Who could open it before."
                             }
                           },
@@ -39657,7 +39657,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -39826,7 +39826,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -40868,7 +40868,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -41037,7 +41037,7 @@
                               "$ref": "#/components/schemas/ArtifactView"
                             },
                             "audience": {
-                              "$ref": "#/components/schemas/ArtifactAudience"
+                              "$ref": "#/components/schemas/SpaceAudience"
                             },
                             "can": {
                               "$ref": "#/components/schemas/ArtifactCan"
@@ -85381,7 +85381,7 @@
     },
     "/api/v2/w/{workspace}/ops/doc_move": {
       "post": {
-        "description": "Put a page, sheet, whiteboard, collection, dashboard or folder into a folder of its space's Docs tree (folderId), or at the top (folderId left out). A folder takes everything in it along. Whatever is in a restricted folder is seen only by the people that folder names, so moving something in or out changes who sees it. A page inside another page moves with that page. Needs a role that can edit that kind of document there.",
+        "description": "Put a page, sheet, whiteboard, collection, dashboard or folder into a folder of its space's Docs tree (folderId), or at the top (folderId left out). A folder takes everything in it along. Whatever is in a restricted folder is seen only by the people that folder names, so moving something in or out changes who sees it. A page inside another page moves with that page. With toSpaceId a page, sheet or whiteboard moves to another space (\"me\" is your own), such as a draft from your space into a project: it keeps its id, versions and comments, links to it keep working, and who can open it becomes the new space's. The answer says who could before and who can now; preview: true shows that without moving it. Needs a role that can edit that kind of document at both ends.",
         "operationId": "doc_move",
         "parameters": [
           {
@@ -85401,6 +85401,15 @@
             "schema": {
               "maxLength": 128,
               "type": "string"
+            }
+          },
+          {
+            "description": "Run it and roll it back.",
+            "in": "query",
+            "name": "preview",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -85422,6 +85431,14 @@
                     "description": "What to move: the id of a page, sheet, whiteboard, collection,\ndashboard or folder, or a link to it.",
                     "maxLength": 2048,
                     "type": "string"
+                  },
+                  "toSpaceId": {
+                    "description": "Move it to another space of the workspace: its id, link or key, or\n\"me\" for your own space. A page, sheet or whiteboard can move;\nfolderId is then a folder there.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -85464,7 +85481,30 @@
                           "type": "string"
                         },
                         "value": {
+                          "description": "Where a moved document is now, and who could open it before and can now\nwhen it changed space.",
                           "properties": {
+                            "audience": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SpaceAudience"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "After a move to another space: who can open what is in the space it\nis in now."
+                            },
+                            "audienceBefore": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SpaceAudience"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "After a move to another space: who could open what is in the space\nit left."
+                            },
                             "id": {
                               "type": "string"
                             },
@@ -85478,16 +85518,31 @@
                                 "null"
                               ]
                             },
+                            "restricted": {
+                              "description": "It is kept to chosen people now (itself or the folder it went into).",
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "description": "The space it is in now.",
+                              "type": "string"
+                            },
                             "title": {
                               "type": "string"
+                            },
+                            "wasRestricted": {
+                              "description": "Before the move it was kept to chosen people (itself or its folder).",
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "kind",
-                            "title"
+                            "title",
+                            "spaceId",
+                            "wasRestricted",
+                            "restricted"
                           ],
-                          "title": "DocPlaced",
+                          "title": "DocMoved",
                           "type": "object"
                         }
                       },
@@ -85621,7 +85676,30 @@
                           "type": "string"
                         },
                         "value": {
+                          "description": "Where a moved document is now, and who could open it before and can now\nwhen it changed space.",
                           "properties": {
+                            "audience": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SpaceAudience"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "After a move to another space: who can open what is in the space it\nis in now."
+                            },
+                            "audienceBefore": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SpaceAudience"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "description": "After a move to another space: who could open what is in the space\nit left."
+                            },
                             "id": {
                               "type": "string"
                             },
@@ -85635,16 +85713,31 @@
                                 "null"
                               ]
                             },
+                            "restricted": {
+                              "description": "It is kept to chosen people now (itself or the folder it went into).",
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "description": "The space it is in now.",
+                              "type": "string"
+                            },
                             "title": {
                               "type": "string"
+                            },
+                            "wasRestricted": {
+                              "description": "Before the move it was kept to chosen people (itself or its folder).",
+                              "type": "boolean"
                             }
                           },
                           "required": [
                             "id",
                             "kind",
-                            "title"
+                            "title",
+                            "spaceId",
+                            "wasRestricted",
+                            "restricted"
                           ],
-                          "title": "DocPlaced",
+                          "title": "DocMoved",
                           "type": "object"
                         }
                       },

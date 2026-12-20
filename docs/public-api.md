@@ -261,6 +261,30 @@ server. Artifacts are a module a workspace or a space can turn off.
   artifact; 20 bindings, 10 channels and 20 polls; a response up to 16 KiB;
   200 kept values of up to 32 KiB for each viewer.
 
+## Your own space, and moving between spaces
+
+Every account has one private space in each workspace: `"me"` wherever a
+call takes a space (`spaceId`, `projectId`, `toSpaceId`), made on first
+use. Only that account can open what is in it. It holds pages, sheets,
+whiteboards, collections and artifacts, not tasks or channels. A
+credential held to one space never reaches it.
+
+`doc_move` with `toSpaceId` moves a page, sheet or whiteboard to another
+space: out of your own space into a project when a draft is ready, or
+back. It keeps its id, versions and comments, and links to it keep
+working. Who can open it becomes whoever reads the new space, so the
+answer carries `audienceBefore` and `audience` (the space, whether it is
+private, how many members, whether it is open to the workspace), and
+`preview: true` returns them without moving anything. The caller needs to
+edit that kind of document at both ends, and its module has to be on where
+it goes. A folder, a collection and a dashboard stay in their space.
+Moving something into a private space takes other people's comments on it
+along, out of their reach.
+
+A sheet is addressed by its space and its id. A call that names the space
+a moved sheet left answers `not_found` with where it is now, when the
+caller can read that space.
+
 ## Wakes on a task
 
 Each time a task is assigned or handed to an account (other than by the

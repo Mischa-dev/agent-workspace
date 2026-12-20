@@ -50,6 +50,7 @@ mod awd269_casual_rooms;
 mod awd323_shared_forwards;
 mod awd339_link_attachments;
 mod awd340_artifacts;
+mod awd340_doc_move;
 mod awd53_attribution;
 mod awd53_discussion;
 mod awd53_live_pages;
