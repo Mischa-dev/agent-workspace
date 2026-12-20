@@ -594,7 +594,11 @@ impl Operation for AgentActivityList {
                 let (load, older): (Vec<_>, Vec<_>) = archives
                     .into_iter()
                     .partition(|file| file.last_position >= floor);
-                let more = !older.is_empty() || load.iter().any(|file| file.first_position < floor);
+                // Live facts below the floor still count: the live read ran
+                // to its end, so `entries` holds every one the reader sees.
+                let more = !older.is_empty()
+                    || load.iter().any(|file| file.first_position < floor)
+                    || entries.iter().any(|entry| entry.position < floor);
                 // Fetching is a network call: no transaction is held across it.
                 call.release_tx().await?;
                 let actor = agent_id.to_string();

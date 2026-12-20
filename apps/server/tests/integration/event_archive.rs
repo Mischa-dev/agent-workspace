@@ -278,3 +278,68 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
         .expect("clean up");
     world.finish().await;
 }
+
+#[tokio::test]
+async fn activity_reads_live_facts_below_another_scopes_file() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("agent_home_cold_scopes")
+        .await
+    else {
+        return;
+    };
+    let (app, pool, state) = (&world.app, world.pool(), &world.state);
+    let rook = &world.agents["rook"];
+    let call = |name: &'static str, arguments: Value| async move {
+        let result = tool(app, &rook.token, &rook.session, name, arguments).await;
+        assert_eq!(result["outcome"], "ok", "{name}: {result}");
+        result
+    };
+    // A workspace fact first, then a DM: only the direct scope gets a file.
+    call(
+        "task_create",
+        json!({"spaceId": world.project("WORK"), "title": "Paint", "clientRequestId": "cold-scopes"}),
+    )
+    .await;
+    call(
+        "conversation_start",
+        json!({"people": ["@owner"], "text": "The gate is painted."}),
+    )
+    .await;
+    events::catch_up(pool).await.expect("catch up");
+    let all = async || {
+        let mut all = Vec::new();
+        let mut before: Option<i64> = None;
+        loop {
+            let mut arguments = json!({"limit": 50});
+            if let Some(before) = before {
+                arguments["before"] = json!(before);
+            }
+            let page = call("agent_activity_list", arguments).await;
+            all.extend(
+                page["value"]["entries"]
+                    .as_array()
+                    .expect("entries")
+                    .iter()
+                    .map(|entry| entry["position"].as_i64().expect("position")),
+            );
+            match page["value"]["nextBefore"].as_i64() {
+                Some(next) => before = Some(next),
+                None => return all,
+            }
+        }
+    };
+    let before = all().await;
+    assert!(
+        archive::archive_once(state, agent_workspace_server::spaces::DIRECT, 0)
+            .await
+            .expect("archive the direct scope")
+    );
+    upkeep::retain(pool, 36_500, 0).await.expect("retain");
+    let after = all().await;
+    assert_eq!(
+        after, before,
+        "the live workspace facts below the file stay reachable"
+    );
+}
