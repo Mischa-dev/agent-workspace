@@ -44,6 +44,7 @@ import { proposedOn, useSheetProposals } from './sheetProposals'
 import { SheetChartsDialog } from './SheetCharts'
 import { SheetFind } from './SheetFind'
 import { deleteSheetView, useSheetViews, viewSpec, type SheetView } from './sheetViews'
+import { rebased } from './sheetWrites'
 import { commentedCells, selectionAnchor, threadAt, type SheetAnchor } from './sheetComments'
 import { asBlocks, bounds, cards, cellKey, cellMap, cellName, columnName, columnNumber, display, extent, patched, sourceColumns, viewRows, type Selection } from './sheetModel'
 import { spaceHref } from '../app/href'
@@ -283,23 +284,7 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
         const result = await changeSheet(
           projectId,
           sheetId,
-          changes.map((change) => {
-            if (change.type === 'block' && change.ifRevision !== undefined) {
-              // A block builds on this screen's own writes to its cells, unless someone else changed one of them since.
-              let newest = change.ifRevision
-              for (let rowOffset = 0; rowOffset < change.rows.length; rowOffset += 1) {
-                for (let columnOffset = 0; columnOffset < change.rows[rowOffset].length; columnOffset += 1) {
-                  const seen = seenAt(change.tab, change.row + rowOffset, change.column + columnOffset)
-                  if (seen > change.ifRevision && !mine.has(seen)) return change
-                  newest = Math.max(newest, seen)
-                }
-              }
-              return { ...change, ifRevision: newest }
-            }
-            if (change.type !== 'cell' || change.ifRevision === undefined) return change
-            const seen = seenAt(change.tab, change.row, change.column)
-            return seen > change.ifRevision && mine.has(seen) ? { ...change, ifRevision: seen } : change
-          }),
+          changes.map((change) => rebased(change, seenAt, mine)),
         )
         // Only a revision this write made is ours; one that changed nothing
         // answers with whatever the sheet was at, maybe someone else's.

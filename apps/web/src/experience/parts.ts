@@ -68,6 +68,7 @@ export const PART_IDS = [
   'page.sharing',
   'whiteboard.convert',
   'whiteboard.presence',
+  'whiteboard.facilitation',
   'sheet.charts',
   'sheet.validation',
   'page.references',

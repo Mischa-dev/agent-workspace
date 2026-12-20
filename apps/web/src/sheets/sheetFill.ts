@@ -131,9 +131,11 @@ function constantStep(values: number[]) {
  *
  * - numbers that step evenly carry on (1, 2 → 3, 4; 10, 20 → 30); one
  *   number alone is copied;
- * - dates (2026-12-20) carry on by their step, or by a day from one date;
- * - text that ends in a number counts on (Week 1 → Week 2), keeping any
- *   zeros in front (Item 007 → Item 008);
+ * - dates (2026-12-20) carry on by their step, or by a day from one date
+ *   (a day back when the fill goes up or left);
+ * - text that ends in a number counts on (Week 1 → Week 2, and back to
+ *   Week 1 going up or left), keeping any zeros in front (Item 007 →
+ *   Item 008);
  * - anything else repeats in order, and a formula moves with the cell it
  *   lands in.
  *
@@ -144,6 +146,8 @@ export function fillAfter(source: string[], count: number, along: { rows: number
   const size = source.length
   if (!size || count <= 0) return []
   const filled = source.every((input) => input.trim() !== '')
+  // One date or numbered label alone counts on by one the way the fill goes: back when filling up or left.
+  const alone = along.rows < 0 || along.columns < 0 ? -1 : 1
   if (filled && size >= 2 && source.every((input) => PLAIN_NUMBER.test(input.trim()))) {
     const values = source.map((input) => Number(input.trim()))
     const step = constantStep(values)
@@ -158,13 +162,13 @@ export function fillAfter(source: string[], count: number, along: { rows: number
   if (filled) {
     const days = source.map((input) => dayNumber(input.trim()))
     if (days.every((day): day is number => day !== null)) {
-      const step = size === 1 ? 1 : constantStep(days)
+      const step = size === 1 ? alone : constantStep(days)
       if (step !== null) return Array.from({ length: count }, (_, index) => dayText(days[size - 1] + step * (index + 1)))
     }
     const numbered = source.map((input) => (input.startsWith('=') || PLAIN_NUMBER.test(input.trim()) ? null : ENDS_IN_NUMBER.exec(input)))
     if (numbered.every((match): match is RegExpExecArray => match !== null) && numbered.every((match) => match[1] === numbered[0][1] && match[1] !== '')) {
       const values = numbered.map((match) => Number(match[2]))
-      const step = size === 1 ? 1 : constantStep(values)
+      const step = size === 1 ? alone : constantStep(values)
       if (step !== null) {
         const width = numbered[size - 1][2].startsWith('0') ? numbered[size - 1][2].length : 0
         return Array.from({ length: count }, (_, index) => {

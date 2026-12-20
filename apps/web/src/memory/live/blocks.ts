@@ -37,6 +37,24 @@ export function blockId(node: ProseMirrorNode): string | null {
   return typeof id === 'string' && id ? id : null
 }
 
+/** A top-level block as it was when something was opened for it. */
+export type BlockMark = { id: string | null; node: ProseMirrorNode }
+
+/**
+ * Where a marked top-level block is now. Other people change the page while a
+ * menu is open, so a place in the list of blocks says nothing later: the
+ * block is found by its lasting id, or, before it has one, by being the very
+ * same node (an unchanged node stays itself through other people's edits).
+ * Null when it is gone, or changed with no id to know it by.
+ */
+export function indexOfMarked(doc: ProseMirrorNode, mark: BlockMark): number | null {
+  for (let index = 0; index < doc.childCount; index += 1) {
+    const node = doc.child(index)
+    if (mark.id ? blockId(node) === mark.id : node === mark.node) return index
+  }
+  return null
+}
+
 /** Where the block with this id starts, at any depth. */
 export function positionOfBlock(doc: ProseMirrorNode, id: string): number | null {
   let found: number | null = null

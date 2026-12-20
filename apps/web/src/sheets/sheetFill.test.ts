@@ -46,6 +46,11 @@ describe('fillAfter', () => {
     expect(fillAfter(['2026-12-30'], 3, down)).toEqual(['2026-12-31', '2027-01-01', '2027-01-02'])
     expect(fillAfter(['2026-01-01', '2026-01-08'], 2, down)).toEqual(['2026-01-15', '2026-01-22'])
     expect(fillAfter(['Week 1'], 2, down)).toEqual(['Week 2', 'Week 3'])
+    // One date or label alone goes back when the fill goes up or left.
+    expect(fillAfter(['2026-12-20'], 2, { rows: -1, columns: 0 })).toEqual(['2026-12-19', '2026-12-18'])
+    expect(fillAfter(['2026-12-20'], 1, { rows: 0, columns: -1 })).toEqual(['2026-12-19'])
+    expect(fillAfter(['Week 3'], 2, { rows: -1, columns: 0 })).toEqual(['Week 2', 'Week 1'])
+    expect(fillAfter(['Week 0'], 1, { rows: -1, columns: 0 })).toEqual(['Week 0'])
     expect(fillAfter(['Item 007', 'Item 009'], 2, down)).toEqual(['Item 011', 'Item 013'])
     expect(fillAfter(['Q3', 'Q2'], 3, down)).toEqual(['Q1', 'Q0', 'Q3'])
   })

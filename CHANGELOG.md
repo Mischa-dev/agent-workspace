@@ -208,7 +208,8 @@ an open source licence.
   element's count and never who voted (`whiteboard_voting_start`,
   `whiteboard_vote_set`, `whiteboard_voting_stop`,
   `whiteboard_facilitation_get`). A timer counts down for everyone at the
-  board (`whiteboard_timer_set`). "Add a card" puts a page, task, sheet,
+  board (`whiteboard_timer_set`). A layout can leave voting and the timer
+  out (the part "Voting and a timer on a whiteboard"). "Add a card" puts a page, task, sheet,
   whiteboard or artifact on the board as a card that shows its name to
   those who can open it and follows a rename; the thing lists the board
   under "Referenced in" (`whiteboard_update_elements` adds one

@@ -1,6 +1,7 @@
 import { Editor, type JSONContent } from '@tiptap/core'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
+import { blockMenu } from './blockMenu'
 import { blockAtIndex, deleteBlock, duplicateBlock, headingsOf, moveBlock, positionOfBlock, shapeOf, topBlockAt, turnInto } from './blocks'
 import { pageExtensions } from './schema'
 import { slashMatches, slashQueryAt, type SlashItem } from './slash'
@@ -89,6 +90,41 @@ describe('a page’s blocks', () => {
     expect(shape(page)).toEqual(['paragraph:b:Two'])
     expect(deleteBlock(page, 0)).toBe(true)
     expect(shape(page)).toEqual(['paragraph::'])
+  })
+
+  it('acts on the block its menu was opened for after someone adds a block above it', () => {
+    const page = open([paragraph('a', 'One'), paragraph('b', 'Two'), paragraph(null, 'Three')])
+    let gone = 0
+    const options = { onCopyLink: () => undefined, onGone: () => (gone += 1) }
+    const pick = (index: number, label: string) => {
+      const items = blockMenu(page, index, options)
+      return () => {
+        const item = items.find((entry) => 'label' in entry && entry.label === label)
+        if (item && 'onSelect' in item) item.onSelect?.()
+      }
+    }
+    // The menus open for "Two" (it has an id) and "Three" (typed a moment ago, no id yet).
+    const deleteTwo = pick(1, 'Delete')
+    const deleteThree = pick(2, 'Delete')
+    const moveThree = pick(2, 'Move up')
+    // Someone else adds a line at the top while they are open.
+    page.view.dispatch(page.state.tr.insert(0, page.schema.nodes.paragraph.create({ id: 'new' }, page.schema.text('Zero'))))
+    deleteTwo()
+    expect(shape(page)).toEqual(['paragraph:new:Zero', 'paragraph:a:One', 'paragraph::Three'])
+    moveThree()
+    expect(shape(page)).toEqual(['paragraph:new:Zero', 'paragraph::Three', 'paragraph:a:One'])
+    // A line with no id that someone changes meanwhile can't be told from another: its menu does nothing rather than guess.
+    page.view.dispatch(page.state.tr.insertText('!', 7))
+    expect(shape(page)).toEqual(['paragraph:new:Zero', 'paragraph::!Three', 'paragraph:a:One'])
+    deleteThree()
+    expect(shape(page)).toEqual(['paragraph:new:Zero', 'paragraph::!Three', 'paragraph:a:One'])
+    expect(gone).toBe(1)
+    // A block that was removed meanwhile is gone too.
+    const deleteOne = pick(2, 'Delete')
+    deleteBlock(page, 2)
+    deleteOne()
+    expect(shape(page)).toEqual(['paragraph:new:Zero', 'paragraph::!Three'])
+    expect(gone).toBe(2)
   })
 
   it('turns a line into a heading and back with its id', () => {

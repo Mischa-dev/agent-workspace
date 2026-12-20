@@ -16,7 +16,8 @@ export type FacilitationRead = { data: WhiteboardFacilitationGetOutput | undefin
  */
 export function useFacilitation(whiteboardId: string, enabled: boolean): FacilitationRead {
   const query = useQuery({ ...opQuery('whiteboard_facilitation_get', { whiteboardId }), enabled, staleTime: 30_000 })
-  return { data: query.data, readAt: query.dataUpdatedAt }
+  // Not read where it isn't shown, even when another screen left it in the cache.
+  return { data: enabled ? query.data : undefined, readAt: query.dataUpdatedAt }
 }
 
 /**

@@ -465,6 +465,7 @@ function LiveEditor({
         () => showToast({ title: 'The link wasn’t copied.', tone: 'danger' }),
       )
     },
+    onGone: () => showToast({ title: 'That part changed while its menu was open', description: 'Nothing was done. Open its menu again.' }),
   }
   const openLink = () => {
     setEmbedding(null)

@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 
 import { apiUrl, requestJson } from '../api/client'
+import type { ChartSummary as SentChartSummary, SheetChartStyle, SummaryMeasure } from '../api/generated/operations'
 import { sheetKeys } from './keys'
 
 /**
@@ -134,14 +135,17 @@ export type SheetBody = {
  * does: by one column, across a second, with a figure from a third. Columns
  * are named by their header or their letter.
  */
-export type ChartSummary = { by: string; across?: string; measure: (typeof SUMMARY_MEASURES)[number]; value?: string }
+export type ChartSummary = Filled<Omit<SentChartSummary, 'measure'>> & { measure: SummaryMeasure }
 
-export const SUMMARY_MEASURES = ['sum', 'count', 'average', 'min', 'max'] as const
+/** The server's shape with its blanks read: a field left out stays out, and none is null. */
+type Filled<T> = { [K in keyof T]: NonNullable<T[K]> }
+
+export const SUMMARY_MEASURES = ['sum', 'count', 'average', 'min', 'max'] as const satisfies readonly SummaryMeasure[]
 
 /** A chart of a block of the sheet: bars, a line, a donut, one number, or a summary as a table (C1.18). */
-export type SheetChart = { id: string; title: string; style: (typeof CHART_STYLES)[number]; source: string; summary?: ChartSummary }
+export type SheetChart = { id: string; title: string; style: SheetChartStyle; source: string; summary?: ChartSummary }
 
-const CHART_STYLES = ['bar', 'line', 'donut', 'number', 'table'] as const
+const CHART_STYLES = ['bar', 'line', 'donut', 'number', 'table'] as const satisfies readonly SheetChartStyle[]
 
 function normalizeSummary(value: unknown): ChartSummary | undefined {
   const raw = asRecord(value)

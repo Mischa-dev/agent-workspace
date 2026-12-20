@@ -185,7 +185,9 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   // looks; a board in the trash runs none.
   const [cards, setCards] = useState<BoardCard[]>([])
   const [boxes, setBoxes] = useState<Record<string, Box>>({})
-  const facilitation = useFacilitation(whiteboardId, Boolean(detail.data) && !detail.data?.whiteboard.deleted)
+  // Where this layout hides voting and the timer, nothing of a session is read or drawn.
+  const showsSession = (detail.data?.whiteboard.projectId ? projectExperience : workspaceExperience).shows('whiteboard.facilitation')
+  const facilitation = useFacilitation(whiteboardId, showsSession && Boolean(detail.data) && !detail.data?.whiteboard.deleted)
   const session = useFacilitationWrites(whiteboardId)
   const voting = facilitation.data?.voting ?? null
   const marked = useMemo(() => votedIds(voting), [voting])
@@ -451,7 +453,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
           {saveFailure.message} Keep this page open so they aren’t lost.
         </Banner>
       ) : null}
-      {presenting ? null : (
+      {presenting || !showsSession ? null : (
         <SessionStrip
           onEndVoting={() => void session.endVoting().then((ended) => ended && setPanel('results'))}
           onResults={() => setPanel('results')}
@@ -493,7 +495,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
             />
           </Suspense>
           <BoardCards cards={cards} viewport={viewport} />
-          {presenting ? null : (
+          {presenting || !showsSession ? null : (
             <VoteMarks boxes={boxes} busy={session.busy} canVote={Boolean(facilitation.data?.canVote)} onVote={(elementId, on) => void session.vote(elementId, on)} selection={selection} viewport={viewport} voting={voting} />
           )}
           {showComments && !presenting ? (
