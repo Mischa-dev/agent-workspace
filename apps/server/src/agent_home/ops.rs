@@ -574,14 +574,14 @@ impl Operation for AgentActivityList {
         // older remains.
         let limit = limit.clamp(1, 200);
         let full = entries.len() as i64 >= limit;
-        // How far down the live read is known: to its last entry when the
-        // page filled, to where it stopped when it ran out of scan, and all
-        // the way when it reached the end.
-        let known_to = if full {
-            entries.last().map(|entry| entry.position)
-        } else {
-            next_before
-        };
+        // How far down the live read is known: to where its next page
+        // starts (its last entry when the page filled first, where the scan
+        // stopped when it ran out, even past a full page), to its last entry
+        // when it ended exactly full, and all the way when it reached the end.
+        let known_to = next_before.or_else(|| {
+            full.then(|| entries.last().map(|entry| entry.position))
+                .flatten()
+        });
         let mut archives = Vec::new();
         for scope in [workspace, crate::spaces::DIRECT] {
             archives.extend(
