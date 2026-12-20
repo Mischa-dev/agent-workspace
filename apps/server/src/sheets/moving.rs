@@ -4,6 +4,8 @@
 //! commits. Links, embeds and artifact bindings name it by id and keep
 //! reading it for whoever can see it where it is now.
 
+use std::borrow::Cow;
+
 use uuid::Uuid;
 
 use crate::{error::AppError, ops::OpError};
@@ -28,6 +30,26 @@ pub(crate) async fn to_space(
             "id",
             "That sheet is archived. Bring it back first.",
         ));
+    }
+    // A space keeps so many sheets (the list shows no more), however one
+    // gets there: made, copied or moved in.
+    let (active, all) = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT count(*) FILTER (WHERE archived_at IS NULL), count(*) \
+         FROM sheets WHERE project_id = $1",
+    )
+    .bind(to)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::from)?;
+    if active >= super::MAX_ACTIVE_SHEETS || all >= super::MAX_SHEET_ROWS {
+        return Err(OpError::Invalid {
+            field: Cow::Borrowed("toSpaceId"),
+            message: Cow::Owned(format!(
+                "That space has as many sheets as it can keep ({} active). Archive one there \
+                 first.",
+                super::MAX_ACTIVE_SHEETS
+            )),
+        });
     }
     let clash = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS (SELECT 1 FROM sheets there \

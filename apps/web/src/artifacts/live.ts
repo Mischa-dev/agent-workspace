@@ -11,14 +11,26 @@ function idOf(payload: Record<string, unknown>, camel: string, snake: string) {
 
 /**
  * An artifact changed: the space's list and that artifact's own reads refetch,
- * once for a burst. Votes and a sheet's cells also tell open frames to ask
- * again, so a poll's tally or a what-if's numbers
+ * once for a burst. Votes, a sheet's cells and its named ranges also tell
+ * open frames to ask again, so a poll's tally or a what-if's numbers
  * follow without a reload.
  */
 const artifactChanged: LiveHandler = (queryClient, event) => {
-  if (event.type === 'sheet.updated') {
+  if (event.type === 'sheet.updated' || event.type === 'sheet.ranges_changed') {
     const sheetId = idOf(event.payload, 'sheetId', 'sheet_id')
-    if (sheetId) later(`artifact-sheet:${sheetId}`, COLLECTION_DELAY_MS, () => signalArtifacts({ sheetId }))
+    if (!sheetId) return
+    later(`artifact-sheet:${sheetId}:${event.type}`, COLLECTION_DELAY_MS, () => {
+      // A named range moved or went: an open artifact that reads this sheet
+      // says so (its page lists what it can no longer read), then asks again.
+      if (event.type === 'sheet.ranges_changed') {
+        void queryClient.invalidateQueries({
+          predicate: (query) =>
+            isOpKey(query.queryKey, 'artifact_get') &&
+            Boolean((query.state.data as { dependencies?: Array<{ thingId?: string }> } | undefined)?.dependencies?.some((dependency) => dependency.thingId === sheetId)),
+        })
+      }
+      signalArtifacts({ sheetId })
+    })
     return
   }
   const artifactId = idOf(event.payload, 'artifactId', 'artifact_id')

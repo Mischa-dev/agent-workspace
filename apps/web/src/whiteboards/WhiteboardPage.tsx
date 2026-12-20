@@ -311,9 +311,10 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
             ],
             place: [
               Boolean(whiteboard.projectId) && editable && !whiteboard.deleted && !whiteboard.isTemplate && resourceItem.share(() => setPanel('share')),
-              // A board in a space is copied there or into another; one that isn't in the tree copies in place.
-              resourceItem.copy(whiteboard.projectId && !whiteboard.deleted ? () => setPanel('copy') : () => void duplicate()),
-              Boolean(whiteboard.projectId) && editable && !whiteboard.deleted && resourceItem.moveSpace(() => setPanel('move')),
+              // A board in a space is copied there or into another; one that isn't in the tree
+              // (a template, one in the trash) copies in place, and stays where it is.
+              resourceItem.copy(whiteboard.projectId && !whiteboard.deleted && !whiteboard.isTemplate ? () => setPanel('copy') : () => void duplicate()),
+              Boolean(whiteboard.projectId) && editable && !whiteboard.deleted && !whiteboard.isTemplate && resourceItem.moveSpace(() => setPanel('move')),
             ],
             end: whiteboard.deleted
               ? [

@@ -40,6 +40,7 @@ export default {
         'artifact.response_received',
         'artifact.votes_changed',
         'sheet.updated',
+        'sheet.ranges_changed',
       ],
       handler: () => import('./live'),
     },

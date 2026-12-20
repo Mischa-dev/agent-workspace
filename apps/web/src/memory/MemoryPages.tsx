@@ -370,8 +370,10 @@ function NewPageDialog({
 
 export function PageDetailPage() {
   const { pageId = '', projectId = '' } = useParams()
+  const { search } = useLocation()
   // A moved page's old link leads to where it is now (C1.37), even for a
   // reader who can't open the space it left: the page is read by its id.
+  // The rest of the address goes along, so a link to one part still shows it.
   const page = useQuery({ queryKey: memoryKeys.page(projectId, pageId), queryFn: () => getPage(pageId) })
   // Shared with them on its own (C1.27): the page alone, without its space.
   if (page.data?.sharedLevel) {
@@ -382,7 +384,7 @@ export function PageDetailPage() {
     )
   }
   if (page.data && page.data.projectId !== projectId) {
-    return <Navigate replace to={projectLocationHref(page.data.projectId, { kind: 'page', pageId })} />
+    return <Navigate replace to={`${projectLocationHref(page.data.projectId, { kind: 'page', pageId })}${search}`} />
   }
   return <ProjectFrame>{(project) => <PageDetail key={pageId} pageId={pageId} project={project} />}</ProjectFrame>
 }
@@ -482,7 +484,10 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   if (page.isError) return <ErrorState error={page.error} onRetry={() => void page.refetch()} title="This page didn’t load" />
   const current = page.data
   // A page moved to another space opens there, so old links keep working.
-  if (current.projectId !== projectId) return <Navigate replace to={projectLocationHref(current.projectId, { kind: 'page', pageId })} />
+  if (current.projectId !== projectId) {
+    const rest = params.toString()
+    return <Navigate replace to={`${projectLocationHref(current.projectId, { kind: 'page', pageId })}${rest ? `?${rest}` : ''}`} />
+  }
   const open = (version: number) => {
     setLoadingVersion(version)
     void getPageVersion(pageId, version)
@@ -522,8 +527,9 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
     pageId,
     details: canEdit && live ? () => setEditing(true) : null,
     // Whoever can read the page can take a copy, into this space where they write pages or into their own.
-    copy: showsMove && !current.archived ? () => setCopying(true) : null,
-    move: showsMove && canEdit && !current.archived && !current.isGuide ? () => setMoving(true) : null,
+    // A template isn't a document of the Docs tree, which is what these two act on.
+    copy: showsMove && !current.archived && !current.isTemplate ? () => setCopying(true) : null,
+    move: showsMove && canEdit && !current.archived && !current.isGuide && !current.isTemplate ? () => setMoving(true) : null,
     downloads: experience.shows('page.import_export'),
   })
   return (

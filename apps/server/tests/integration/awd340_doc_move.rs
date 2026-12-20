@@ -555,6 +555,62 @@ async fn a_move_is_refused_where_the_mover_cant_put_it() {
 }
 
 /// The id after `/files/` in a page's text.
+/// A space keeps a hundred active sheets, however a sheet gets there: a
+/// move into a full space is refused like a new sheet or a copy would be,
+/// and the sheet stays where it was. Past the limit the space's list would
+/// silently stop showing its oldest sheets.
+#[tokio::test]
+async fn a_sheet_isnt_moved_into_a_space_that_is_full_of_sheets() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("FULL")
+        .build("awd340_sheet_move_full")
+        .await
+    else {
+        return;
+    };
+    let (work, full) = (
+        world.project("WORK").to_owned(),
+        world.project("FULL").to_owned(),
+    );
+    for number in 1..=100 {
+        let made = op(
+            &world,
+            "owner",
+            "sheet_create",
+            json!({"projectId": full, "name": format!("Sheet {number}")}),
+        )
+        .await;
+        assert_eq!(made["outcome"], "ok", "{made}");
+    }
+    let sheet = budget(&world, "owner", &work, "One more").await;
+    for preview in [true, false] {
+        let moved = op(
+            &world,
+            "owner",
+            "doc_move",
+            json!({"id": sheet, "toSpaceId": full, "preview": preview}),
+        )
+        .await;
+        assert_eq!(moved["outcome"], "invalid_request", "{moved}");
+        assert!(
+            moved["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("as many sheets as it can keep"),
+            "{moved}"
+        );
+    }
+    let read = op(
+        &world,
+        "owner",
+        "sheet_get",
+        json!({"projectId": work, "sheet": sheet}),
+    )
+    .await;
+    assert_eq!(read["outcome"], "ok", "{read}");
+}
+
 fn file_in(body: &str) -> String {
     let at = body.find("/files/").expect("a file in the page") + "/files/".len();
     body[at..at + 36].to_owned()
