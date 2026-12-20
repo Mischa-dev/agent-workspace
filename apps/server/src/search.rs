@@ -489,6 +489,29 @@ async fn find(
     if kinds.is_empty() {
         return Ok(Found::Hits(Vec::new()));
     }
+    // An agent held to its requester (K1.25) searches only what they could
+    // too: spaces they can read, and ($14) the conversations, pages and
+    // boards each source checks for them as well as for the agent.
+    let (requester, projects) = {
+        let mut connection = crate::db::scoped_tx(pool).await?;
+        let requester = crate::replies::asker::read_bound(&mut connection, viewer).await?;
+        let projects = match requester {
+            Some(requester) => {
+                sqlx::query_scalar::<_, Uuid>(
+                    "SELECT id FROM unnest($1::uuid[]) id \
+                     WHERE id = direct_scope_id() OR space_readable_by(id, $2)",
+                )
+                .bind(projects)
+                .bind(requester)
+                .fetch_all(&mut *connection)
+                .await?
+            }
+            None => projects.to_vec(),
+        };
+        connection.commit().await?;
+        (requester, projects)
+    };
+    let projects = &projects[..];
     // AWD-75: each kind searches only where its module is on.
     let modules = {
         let mut connection = crate::db::scoped_tx(pool).await?;
@@ -635,7 +658,8 @@ async fn find(
                 .bind(&board_workspaces[..])
                 .bind(&filter.flags[..])
                 .bind(filter.workspace)
-                .bind(task_words.as_deref());
+                .bind(task_words.as_deref())
+                .bind(requester);
             for projects in &arm_projects {
                 query = query.bind(&projects[..]);
             }
@@ -680,13 +704,15 @@ async fn find(
 // DMs and groups kept there (personal ones, in the direct scope, show in
 // every workspace, as they do in Messages; a space's rows are kept by
 // `{projects}`), and tasks read $13, any of the query's words
-// (`any_of_the_words`). `{projects}` becomes the source's own list of
-// projects, from $14 on. `{no_words}` is `true` when only filters narrow
+// (`any_of_the_words`). Every source that reads a conversation, page or
+// board checks $14 too: the account an agent held to its requester (K1.25)
+// is reading for, NULL otherwise, so it finds nothing they couldn't open.
+// `{projects}` becomes the source's own list of projects, from $15 on. `{no_words}` is `true` when only filters narrow
 // the search, and `false` otherwise, so the planner keeps the words'
 // condition whole and can look it up in the column's index; the text
 // match may be checked before the row rules because it is marked
 // LEAKPROOF (deploy/redhat/app-role.sql).
-const FIRST_PROJECTS_PARAMETER: usize = 14;
+const FIRST_PROJECTS_PARAMETER: usize = 15;
 
 /// The tasks with any of the query's words in their title or their
 /// description, each found through its column's index: a superset of the
@@ -786,6 +812,7 @@ const MESSAGES_SQL: &str = r#"
       AND ($12::uuid IS NULL OR message.project_id IS NOT NULL OR conversation.workspace_id IN ($12, direct_scope_id()))
       AND conversation.archived_at IS NULL
       AND conversation_visible_to(conversation.id, $1)
+      AND ($14::uuid IS NULL OR conversation_visible_to(conversation.id, $14))
       AND ($3::uuid[] IS NULL OR conversation.id = ANY($3) OR conversation.parent_channel_id = ANY($3))
       AND ($4::uuid[] IS NULL OR message.author_actor_id = ANY($4))
       AND ($5::timestamptz IS NULL OR message.created_at >= $5)
@@ -853,6 +880,7 @@ const THREADS_SQL: &str = r#"
       AND ($12::uuid IS NULL OR thread.project_id IS NOT NULL OR thread.workspace_id IN ($12, direct_scope_id()))
       AND thread.archived_at IS NULL
       AND conversation_visible_to(thread.id, $1)
+      AND ($14::uuid IS NULL OR conversation_visible_to(thread.id, $14))
       AND ($3::uuid[] IS NULL OR parent.id = ANY($3) OR thread.id = ANY($3))
       AND ($4::uuid[] IS NULL OR thread.thread_status_changed_by_actor_id = ANY($4))
       AND ($5::timestamptz IS NULL OR thread.created_at >= $5)
@@ -920,6 +948,7 @@ const PAGES_SQL: &str = r#"
       AND page.project_id = ANY({projects})
       AND page.archived_at IS NULL
       AND (page.memory_for_kind IS DISTINCT FROM 'conversation' OR page_visible_to(page.id, $1))
+      AND ($14::uuid IS NULL OR page_visible_to(page.id, $14))
       AND module_part_on('page', page.id) AND module_part_on('skill', page.id)
       AND $3::uuid[] IS NULL
       AND ($4::uuid[] IS NULL OR page.updated_by_actor_id = ANY($4))
@@ -953,6 +982,8 @@ const DECISIONS_SQL: &str = r#"
       AND decision.project_id = ANY({projects})
       AND (decision.source_conversation_id IS NULL
            OR conversation_visible_to(decision.source_conversation_id, $1))
+      AND (decision.source_conversation_id IS NULL OR $14::uuid IS NULL
+           OR conversation_visible_to(decision.source_conversation_id, $14))
       AND ($3::uuid[] IS NULL OR decision.source_conversation_id = ANY($3))
       AND ($4::uuid[] IS NULL OR decision.decided_by_actor_id = ANY($4))
       AND ($5::timestamptz IS NULL OR decision.created_at >= $5)
@@ -1032,6 +1063,7 @@ const WHITEBOARDS_SQL: &str = r#"
       AND (board.project_id = ANY({projects})
            OR (board.project_id IS NULL AND board.organization_id = ANY($10)))
       AND whiteboard_visible_to(board.id, $1)
+      AND ($14::uuid IS NULL OR whiteboard_visible_to(board.id, $14))
       AND $3::uuid[] IS NULL
       AND ($4::uuid[] IS NULL OR COALESCE(board.updated_by_actor_id, board.created_by_actor_id) = ANY($4))
       AND ($5::timestamptz IS NULL OR board.updated_at >= $5)
@@ -1115,6 +1147,7 @@ const FILES_SQL: &str = r#"
           message.removed_at IS NULL
           AND conversation.archived_at IS NULL
           AND conversation_visible_to(conversation.id, $1)
+          AND ($14::uuid IS NULL OR conversation_visible_to(conversation.id, $14))
       ))
       AND (file.work_item_id IS NULL OR item.archived_at IS NULL)
       -- $8 (files only): projects where the viewer still sees tasks, so a
@@ -1188,12 +1221,14 @@ const LINKS_SQL: &str = r#"
           message.removed_at IS NULL
           AND conversation.archived_at IS NULL
           AND conversation_visible_to(conversation.id, $1)
+          AND ($14::uuid IS NULL OR conversation_visible_to(conversation.id, $14))
       ))
       -- $8: a task's link only where the viewer still sees tasks.
       AND (link.work_item_id IS NULL OR (item.archived_at IS NULL AND link.space_id = ANY($8)))
       AND (link.page_id IS NULL OR (
           page.archived_at IS NULL
           AND page_visible_to(page.id, $1)
+          AND ($14::uuid IS NULL OR page_visible_to(page.id, $14))
           AND module_part_on('page', page.id)
       ))
       -- $9: a message's link only where its conversations show.

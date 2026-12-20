@@ -643,3 +643,78 @@ async fn links_go_with_a_page_or_task_moved_to_another_space() {
     );
     world.finish().await;
 }
+
+#[tokio::test]
+async fn an_agent_held_to_its_requester_finds_only_what_they_could() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("vic", "member")
+        .person("lena", "member")
+        .agent("rook", "member")
+        .dm("lena", "rook")
+        .build("awd339_search_requester")
+        .await
+    else {
+        return;
+    };
+    let dm = world.conversations["lena+rook"].clone();
+    let sent = agent(
+        &world,
+        "rook",
+        "message_send",
+        json!({"conversationId": dm, "text": "The quillboard numbers.",
+               "links": [{"url": "https://secret.example.com/q?key=1"}],
+               "clientRequestId": "dm-link"}),
+    )
+    .await;
+    assert_eq!(sent["outcome"], "ok", "{sent}");
+    let found = |context: Option<Value>, kinds: &'static str, query: &'static str| {
+        let mut arguments = json!({"query": query, "kinds": [kinds]});
+        if let Some(context) = context {
+            arguments["context"] = context;
+        }
+        agent(&world, "rook", "workspace_search", arguments)
+    };
+    // On its own, rook finds its DM's link and message.
+    let own = found(None, "links", "secret").await;
+    assert_eq!(hits_of(&own, "link"), 1, "{own}");
+    let own = found(None, "messages", "quillboard").await;
+    assert_eq!(hits_of(&own, "message"), 1, "{own}");
+
+    // Held to its requester and acting for Vic, who isn't in that DM: it
+    // finds neither, though its own sight would.
+    sqlx::query(
+        "UPDATE workspace_roles SET act_within_requester = true WHERE id = \
+         (SELECT role_id FROM project_memberships WHERE project_id = $1::uuid AND actor_id = $2)",
+    )
+    .bind(world.project("WORK"))
+    .bind(world.agents["rook"].actor)
+    .execute(world.pool())
+    .await
+    .expect("rook's role is held to its requester");
+    let run = agent(
+        &world,
+        "rook",
+        "run_create",
+        json!({"spaceId": world.project("WORK"), "title": "For Vic", "cause": {"kind": "manual"}}),
+    )
+    .await;
+    assert_eq!(run["outcome"], "ok", "{run}");
+    let run_id = run["value"]["run"]["runId"]
+        .as_str()
+        .expect("run")
+        .to_owned();
+    sqlx::query("UPDATE runs SET requested_by_account_id = $2 WHERE id = $1::uuid")
+        .bind(&run_id)
+        .bind(world.people["vic"].actor)
+        .execute(world.pool())
+        .await
+        .expect("Vic asked for it");
+    let for_vic = json!({"runId": run_id});
+    let theirs = found(Some(for_vic.clone()), "links", "secret").await;
+    assert_eq!(theirs["outcome"], "ok", "{theirs}");
+    assert_eq!(hits_of(&theirs, "link"), 0, "{theirs}");
+    let theirs = found(Some(for_vic), "messages", "quillboard").await;
+    assert_eq!(hits_of(&theirs, "message"), 0, "{theirs}");
+    world.finish().await;
+}
