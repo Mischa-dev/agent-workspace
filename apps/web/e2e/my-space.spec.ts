@@ -93,6 +93,8 @@ for (const width of [1440, 390] as const) {
     const mine = await op('space_personal_get', {})
     const name = `Costs draft ${tag}`
     const sheet = await op('sheet_create', { projectId: mine.id, name, cells: [{ cell: 'A1', input: 'Item' }, { cell: 'B1', input: '12' }] })
+    // A page that shows the sheet, by the address it has before it moves.
+    const note = await op('page_create', { projectId: mine.id, title: `Costs note ${tag}`, body: `[Costs](${spaceHref(mine.id, `/sheets/${sheet.id}`, 'smoke-org')}?range=A1:B1 "embed")\n` })
 
     // From My space: the row's menu asks where, and says who can open it now and after.
     await page.goto(spaceHref(mine.id, '/docs', 'smoke-org'))
@@ -110,6 +112,15 @@ for (const width of [1440, 390] as const) {
     // The address it had in My space leads to where it is now.
     await page.goto(spaceHref(mine.id, `/sheets/${sheet.id}`, 'smoke-org'))
     await expect(page).toHaveURL(new RegExp(`/s/${projectId}/sheets/${sheet.id}`))
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+
+    // A page that showed it before the move still shows it.
+    await page.goto(spaceHref(mine.id, `/pages/${note.id}`, 'smoke-org'))
+    await expect(page.getByRole('heading', { level: 1, name: `Costs note ${tag}` })).toBeVisible()
+    await expect(page.getByText('Item', { exact: true })).toBeVisible()
+    await expect(page.getByText('12', { exact: true })).toBeVisible()
+    await look(page, 'embed-follows-a-moved-sheet')
+    await page.goto(spaceHref(projectId, `/sheets/${sheet.id}`, 'smoke-org'))
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
 
     // And back, from the sheet itself: private again.
