@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { spaceHref } from '../src/app/href'
+import { at } from './addresses'
 import { storageStatePath } from './environment'
 import { freshSpace, look, reviewWriter } from './support/review'
 
@@ -9,7 +10,8 @@ import { freshSpace, look, reviewWriter } from './support/review'
 // personal space doesn't hold says so, and its bare address opens it. A
 // draft moves out into a project and back, and each move says who can open
 // it before and after. A copy leaves the draft where it is and says who can
-// open the copy.
+// open the copy. A new whiteboard, and a page made from a DM's message,
+// can start in My space.
 
 test.use({ storageState: storageStatePath, deviceScaleFactor: 2 })
 
@@ -171,6 +173,52 @@ for (const width of [1440, 390] as const) {
     await look(page, 'copy-into-my-space')
     await back.getByRole('button', { name: 'Make a copy' }).click()
     await expect(page.getByText('Copied to My space')).toBeVisible()
+
+    expect(errors).toEqual([])
+  })
+
+  test(`A whiteboard and a page from a DM start in My space at ${width}px`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const { op, tag } = await reviewWriter(page)
+    const mine = await op('space_personal_get', {})
+
+    // A new whiteboard asks who can see it: only me is one of the answers.
+    await page.goto(at('/whiteboards'))
+    await page.getByRole('button', { name: 'New whiteboard' }).first().click()
+    const dialog = page.getByRole('dialog', { name: 'New whiteboard' })
+    await dialog.getByLabel('Title').fill(`Private sketch ${tag}`)
+    await dialog.getByLabel('Who can see it').selectOption({ label: 'Only you (My space)' })
+    await look(page, 'new-board-in-my-space')
+    await dialog.getByRole('button', { name: 'Create whiteboard' }).click()
+    await expect(page).toHaveURL(/\/whiteboards\/[^/]+$/)
+    const board = await op('thing_get', { kind: 'whiteboard', id: page.url().split('/').at(-1) ?? '' })
+    expect(board.thing.spaceId).toBe(mine.id)
+
+    // A message in a DM becomes a page, in My space unless a project is picked.
+    const agent = await op('agent_create', { displayName: `Scout ${tag}`, handle: `scout-${tag}` })
+    const words = `The supplier quoted 4200 (${tag}).`
+    const dm = await op('conversation_start', { people: [agent.accountId], text: words })
+    await page.goto(at(`/dm/${dm.conversation.id}`))
+    const message = page.locator('article.aw-msg', { hasText: words })
+    await expect(message).toBeVisible()
+    await message.hover()
+    await message.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('menuitem', { name: 'Make a page…' }).click()
+    const make = page.getByRole('dialog', { name: 'Make a page' })
+    await expect(make.getByLabel('Where')).toHaveValue(mine.id)
+    await expect(make.getByRole('option', { name: 'My space (only you)' })).toBeAttached()
+    await make.getByLabel('Title').fill(`Supplier quote ${tag}`)
+    await look(page, 'page-from-dm-in-my-space')
+    await make.getByRole('button', { name: 'Make page' }).click()
+    await expect(page.getByText(`Made “Supplier quote ${tag}”`)).toBeVisible()
+    await page.getByRole('button', { name: 'Open', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`/s/${mine.id}/pages/`))
+    await expect(page.getByText(words)).toBeVisible()
 
     expect(errors).toEqual([])
   })

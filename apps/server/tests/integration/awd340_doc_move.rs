@@ -1054,3 +1054,64 @@ async fn a_copy_is_refused_where_the_copier_cant_put_it_and_keeps_a_restriction(
     assert_ne!(hidden["outcome"], "ok", "{hidden}");
     world.finish().await;
 }
+
+#[tokio::test]
+async fn a_message_from_a_dm_becomes_a_page_only_its_maker_reads() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("mara", "member")
+        .dm("lena", "mara")
+        .build("awd340_dm_page")
+        .await
+    else {
+        return;
+    };
+    let talk = world.conversations["lena+mara"].clone();
+    let said = op(
+        &world,
+        "mara",
+        "message_send",
+        json!({"conversationId": talk, "text": "The supplier quoted 4200."}),
+    )
+    .await;
+    let message = ok(&said)["messageId"]
+        .as_str()
+        .or_else(|| ok(&said)["message"]["id"].as_str())
+        .unwrap_or_else(|| panic!("a message id in {said}"))
+        .to_owned();
+
+    // Lena keeps it as a page in her own space ("me"): no project is named.
+    let made = op(
+        &world,
+        "lena",
+        "page_make",
+        json!({"spaceId": "me", "messages": [message], "title": "Supplier quote"}),
+    )
+    .await;
+    let page = id_of(&made);
+    let mine = personal_space(&world, "lena").await;
+    assert_eq!(ok(&made)["spaceId"], json!(mine), "{made}");
+    let read = op(&world, "lena", "page_get", json!({"pageId": page})).await;
+    assert!(
+        ok(&read)["body"]
+            .to_string()
+            .contains("The supplier quoted 4200."),
+        "{read}"
+    );
+    // Not the person who wrote the message, nor the workspace's owner.
+    for who in ["mara", "owner"] {
+        let hidden = op(&world, who, "page_get", json!({"pageId": page})).await;
+        assert_ne!(hidden["outcome"], "ok", "{who}: {hidden}");
+    }
+    // Someone who isn't in the conversation can't make a page of it.
+    let stranger = op(
+        &world,
+        "owner",
+        "page_make",
+        json!({"spaceId": "me", "messages": [message]}),
+    )
+    .await;
+    assert_ne!(stranger["outcome"], "ok", "{stranger}");
+    world.finish().await;
+}

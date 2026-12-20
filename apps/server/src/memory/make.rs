@@ -276,9 +276,12 @@ async fn reach_source(
     };
     let located =
         crate::ops::target::locate(tx, &source, caller.account_id, Some(workspace_id)).await?;
-    let scope = match located.space_id {
-        Some(space) => access::Target::Space(space),
-        None => access::Target::Workspace(located.workspace_id),
+    // A DM or group is in no space: reading it is asked of the
+    // conversation, as the dispatcher asks for a target of its own.
+    let scope = match (located.space_id, located.direct) {
+        (Some(space), _) => access::Target::Space(space),
+        (None, Some(conversation)) => access::Target::Conversation(conversation),
+        (None, None) => access::Target::Workspace(located.workspace_id),
     };
     access::check_locked(tx, caller, need, scope)
         .await?

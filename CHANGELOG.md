@@ -110,6 +110,11 @@ an open source licence.
   while the draft stays private, and anyone who can read a shared document
   can take a copy into their own space. The dialog says who will be able
   to open the copy before it is made.
+- **Start things in My space.** A new whiteboard can be "Only you (My
+  space)", and "Make a page" from a message in a DM or group puts the page
+  in your own space unless you pick a project. Fixed: making a page from a
+  DM's or group's message was refused as "message not found" wherever the
+  page was to go.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,
