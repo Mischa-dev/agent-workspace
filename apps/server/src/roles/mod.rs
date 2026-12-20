@@ -732,6 +732,8 @@ pub(crate) fn starting_points() -> Vec<StartingPoint> {
                 "whiteboards.edit",
                 "collections.edit",
                 "sheets.edit",
+                "artifacts.edit",
+                "artifacts.use",
                 "runs.launch",
                 "runs.interrupt",
                 "code.view",
@@ -768,6 +770,8 @@ pub(crate) fn starting_points() -> Vec<StartingPoint> {
                 "collections.edit",
                 "collections.build",
                 "sheets.edit",
+                "artifacts.edit",
+                "artifacts.use",
                 "directory.view",
             ],
             agent_limit: Some(vec![

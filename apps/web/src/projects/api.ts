@@ -81,7 +81,9 @@ export function normalizeProject(value: unknown): Project {
     id,
     organizationId: asString(record.organizationId),
     key: asString(record.key, asString(record.projectKey)),
-    name: asString(record.name),
+    // Someone's own space is stored under their name, and only they ever
+    // read it: to them it is My space, wherever a space is named.
+    name: record.kind === 'personal' ? 'My space' : asString(record.name),
     icon: typeof record.icon === 'string' && record.icon ? record.icon : null,
     archivedAt,
     role: asString(record.role),

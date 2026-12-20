@@ -85,7 +85,7 @@ macro_rules! spec {
     };
 }
 
-static REGISTRY: [ThingKindSpec; 19] = [
+static REGISTRY: [ThingKindSpec; 20] = [
     spec!(
         PROJECT,
         "projects",
@@ -156,6 +156,13 @@ static REGISTRY: [ThingKindSpec; 19] = [
         Support::Yes(&["sheet.updated"]),
         Support::Yes("sheets"),
         Support::Yes("sheet")
+    ),
+    spec!(
+        ARTIFACT,
+        "artifacts",
+        "artifacts",
+        Support::Yes(&["artifact.created", "artifact.revised", "artifact.updated"]),
+        Support::Not("artifacts are found in their space's list")
     ),
     spec!(
         COLLECTION,
@@ -369,6 +376,7 @@ mod tests {
         include_str!("../../migrations/20261114192000_thing_registry.sql"),
         include_str!("../../migrations/20261114195000_more_thing_kinds.sql"),
         include_str!("../../migrations/20261114195600_run_and_request_things.sql"),
+        include_str!("../../migrations/20261220034117_artifacts.sql"),
     );
 
     #[test]

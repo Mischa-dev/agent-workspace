@@ -2014,6 +2014,50 @@ pub(crate) async fn remove_file(
     Ok(())
 }
 
+/// Gives a copy of a document the files the original keeps (a page's
+/// pictures and attachments): one new row per file under `ids` (old id,
+/// new id), on `to` in the space `to_space`. The bytes are shared, as a
+/// copied board's are, and stay while either row holds them; a thumbnail
+/// belongs to one row, so the copies have none.
+pub(crate) async fn copy_to_thing(
+    transaction: &mut Transaction<'_, Postgres>,
+    kind: &str,
+    ids: &[(Uuid, Uuid)],
+    to: Uuid,
+    to_space: Uuid,
+    actor: Uuid,
+) -> Result<(), AppError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let (old, new): (Vec<Uuid>, Vec<Uuid>) = ids.iter().copied().unzip();
+    sqlx::query(
+        r#"
+        INSERT INTO files (
+            id, organization_id, project_id, uploaded_by_actor_id, name, content_type,
+            byte_size, sha256, store_id, storage_key, image_width, image_height, attached_at,
+            thing_kind, thing_id, purpose, external_key, preview_text, position
+        )
+        SELECT pair.new_id, file.organization_id, $4, $5, file.name, file.content_type,
+               file.byte_size, file.sha256, file.store_id, file.storage_key, file.image_width,
+               file.image_height, now(), file.thing_kind, $3, file.purpose, file.external_key,
+               file.preview_text, file.position
+        FROM unnest($1::uuid[], $2::uuid[]) AS pair(old_id, new_id)
+        JOIN files file ON file.id = pair.old_id
+        WHERE file.thing_kind = $6 AND file.removed_at IS NULL
+        "#,
+    )
+    .bind(&old)
+    .bind(&new)
+    .bind(to)
+    .bind(to_space)
+    .bind(actor)
+    .bind(kind)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Cleanup
 

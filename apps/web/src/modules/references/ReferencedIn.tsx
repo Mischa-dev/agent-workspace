@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 
 import { queryKeys } from '../../api/queryKeys'
 import { Icon, Row, RowList, Section } from '../../ui'
+import { linkWords } from './linkParts'
 import { thingIcon, thingQuery } from './thingQuery'
 import './references.css'
 
@@ -18,6 +19,7 @@ const KIND_WORDS: Record<string, string> = {
   record: 'Record',
   sheet: 'Sheet',
   collection: 'Collection',
+  artifact: 'Artifact',
 }
 
 /**
@@ -35,20 +37,25 @@ export default function ReferencedIn({ kind, id }: { kind: string; id: string })
   return (
     <Section id={`referenced-in-${id}`} title="Referenced in">
       <RowList label="Referenced in">
-        {references.map(({ kind, other }) => (
-          <Row
-            key={`${kind}:${other.kind}:${other.id}`}
-            leading={<Icon name={thingIcon(other.kind)} size={16} />}
-            meta={
-              <span className="aw-references__kind">
-                {KIND_WORDS[other.kind] ?? 'Link'}
-                {kind === 'embeds' ? ' · embeds it' : ''}
-                {other.status ? ` · ${other.status}` : ''}
-              </span>
-            }
-            title={<Link to={other.href}>{other.title}</Link>}
-          />
-        ))}
+        {references.map((link) => {
+          const { kind, other } = link
+          // Which part of this it shows or reads, such as a sheet's chart.
+          const words = linkWords(link)
+          return (
+            <Row
+              key={`${kind}:${other.kind}:${other.id}`}
+              leading={<Icon name={thingIcon(other.kind)} size={16} />}
+              meta={
+                <span className="aw-references__kind">
+                  {KIND_WORDS[other.kind] ?? 'Link'}
+                  {words ? ` · ${words}` : ''}
+                  {other.status ? ` · ${other.status}` : ''}
+                </span>
+              }
+              title={<Link to={other.href}>{other.title}</Link>}
+            />
+          )
+        })}
       </RowList>
     </Section>
   )

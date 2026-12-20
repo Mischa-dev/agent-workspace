@@ -5,6 +5,8 @@
 /** What a tool does, in the one pattern every module's tools follow. */
 export type ToolVerb = 'describe' | 'query' | 'create' | 'change' | 'suggest'
 
+import type { LinkPart } from '../api/generated/operations'
+
 /** How one thing relates to another; every link reads both ways. */
 export type LinkKind = 'part_of' | 'blocks' | 'about' | 'made_from' | 'relates_to' | 'duplicates' | 'embeds'
 
@@ -80,6 +82,8 @@ export type ThingLink = {
   /** The link in words from this side, such as "Blocked by". */
   label: string
   other: Thing
+  /** The parts of the linked-to thing the link names, such as the chart a page shows. */
+  parts?: LinkPart[]
 }
 
 /** The fields every thing has, whatever its kind. */

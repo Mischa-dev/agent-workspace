@@ -24,13 +24,16 @@ pub mod address;
 pub mod chart_ops;
 pub mod charts;
 pub mod conditional;
+pub mod copying;
 pub mod engine;
 pub mod history;
 pub mod http;
+pub mod moving;
 pub mod ops;
 pub mod proposals;
 pub mod ranges;
 pub mod row_ops;
+pub mod shared;
 pub mod tool_ops;
 pub mod transfer;
 pub mod validation;
@@ -319,6 +322,28 @@ pub async fn find(
     .bind(project_id)
     .bind(id)
     .bind(collapse(reference))
+    .fetch_optional(executor)
+    .await?)
+}
+
+/// Where a sheet named by its id is now, when that is a space `reader`
+/// can read: the space's id and name. For the answer to a call that names
+/// the space a moved sheet left.
+pub async fn moved_to(
+    executor: impl sqlx::PgExecutor<'_>,
+    reference: &str,
+    reader: Uuid,
+) -> Result<Option<(Uuid, String)>, AppError> {
+    let Some(id) = id_in(reference.trim()) else {
+        return Ok(None);
+    };
+    Ok(sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT space.id, space.name FROM sheets sheet \
+         JOIN projects space ON space.id = sheet.project_id \
+         WHERE sheet.id = $1 AND space_readable_by(space.id, $2)",
+    )
+    .bind(id)
+    .bind(reader)
     .fetch_optional(executor)
     .await?)
 }

@@ -563,6 +563,251 @@
     "title": "Set app limit"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_archive",
+    "permission": "artifacts.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Archive an artifact"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_create",
+    "permission": "artifacts.edit",
+    "preview": true,
+    "proposable": false,
+    "title": "Create an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_data_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Read an artifact's data"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_duplicate",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Copy an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Open an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_history",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List an artifact's designs"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List artifacts"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_move",
+    "permission": "artifacts.edit",
+    "preview": true,
+    "proposable": false,
+    "title": "Move an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_response_list",
+    "permission": "artifacts.responses",
+    "preview": false,
+    "proposable": false,
+    "title": "List an artifact's responses"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.response_received"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_response_send",
+    "permission": "artifacts.use",
+    "preview": false,
+    "proposable": false,
+    "title": "Send a response to an artifact"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_restore",
+    "permission": "artifacts.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Restore an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "artifact.state_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_state_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Keep an artifact's state for you"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_template_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List artifact templates"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "artifact.revised",
+      "artifact.updated"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_update",
+    "permission": "artifacts.edit",
+    "preview": true,
+    "proposable": false,
+    "title": "Change an artifact"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "artifact.viewed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_view_start",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Open an artifact's frame"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "artifact.votes_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_vote_set",
+    "permission": "artifacts.use",
+    "preview": false,
+    "proposable": false,
+    "title": "Vote in an artifact's poll"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],
@@ -2170,6 +2415,26 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_duplicate",
+    "permission": null,
+    "preview": true,
+    "proposable": false,
+    "title": "Copy a document"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "doc.tree_changed"
     ],
     "idempotent": true,
@@ -2216,7 +2481,8 @@
     "automation": true,
     "destructive": false,
     "emits": [
-      "doc.tree_changed"
+      "doc.tree_changed",
+      "page.updated"
     ],
     "idempotent": true,
     "kind": "change",
@@ -2224,7 +2490,7 @@
     "module": "workspace",
     "name": "doc_move",
     "permission": null,
-    "preview": false,
+    "preview": true,
     "proposable": false,
     "title": "Move a document or folder"
   },
@@ -5623,6 +5889,27 @@
     "title": "Update setting"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached",
+      "artifact.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "shared_thing_duplicate",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Save what a link opens"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],
@@ -6896,9 +7183,9 @@
     "idempotent": true,
     "kind": "create",
     "long": false,
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_link_create",
-    "permission": "pages.edit",
+    "permission": null,
     "preview": false,
     "proposable": false,
     "title": "Make a link to one thing"
@@ -6926,9 +7213,9 @@
     "idempotent": false,
     "kind": "query",
     "long": false,
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_share_list",
-    "permission": "pages.edit",
+    "permission": null,
     "preview": false,
     "proposable": false,
     "title": "List one thing's shares"
@@ -6942,9 +7229,9 @@
     "idempotent": true,
     "kind": "change",
     "long": false,
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_share_remove",
-    "permission": "pages.edit",
+    "permission": null,
     "preview": false,
     "proposable": false,
     "title": "Stop sharing one thing"
