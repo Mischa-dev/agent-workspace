@@ -369,14 +369,30 @@ made to a restricted thing or a scratch artifact.
 `shared_thing_duplicate` with `token` and `toSpaceId` (`"me"` for your own
 space) is "Save to my space": a member of the thing's workspace who holds
 a working link takes a copy into a space where they can make that kind of
-thing. The copy is the page's text and files, the sheet's values, the
-board's drawing or the artifact's current design; comments, history,
-responses, votes and other people's access stay with the original, which
-isn't changed. A sheet copied this way holds what the link shows and no
-more: each formula becomes the value it had, with the cell's look, and
-the sheet's rules, named ranges, views and charts stay behind (`doc_duplicate`
-copies those, for someone who can open the sheet itself). A link of
-another workspace is not found.
+thing. The copy is the page's text, the sheet's values, the board's
+drawing or the artifact's current design; comments, history, responses,
+votes and other people's access stay with the original, which isn't
+changed. A copy made this way holds what the link shows and no more:
+
+- A page's pictures and attached files stay with the original. A link
+  serves the text and none of them, so the copy holds none, and where the
+  text shows one the copy shows nothing in its place.
+- In a sheet, each formula becomes the value it had, with the cell's
+  look, and the sheet's rules, named ranges, views and charts stay
+  behind. A shared view carries a sheet's first 20,000 cells with
+  something in them and says `truncated` when there are more; the copy
+  of such a sheet holds those cells and no others.
+- A board's copy holds the shapes it draws now and the pictures they
+  show, not a picture taken off the board, an address behind a shape or
+  data another tool left on one.
+- An artifact's copy holds the current design's files and what the design
+  asks of its viewers. It reads a source only where the copier can open
+  that source themselves; other bindings are left out, so the copy names
+  no sheet or range its copier can't open. The repository, commit and
+  template the design was made from stay with the original.
+
+`doc_duplicate` copies the whole thing, for someone who can open it
+itself. A link of another workspace is not found.
 
 ## Wakes on a task
 

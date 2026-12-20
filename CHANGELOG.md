@@ -138,8 +138,11 @@ an open source licence.
   link opens a read-only view with no app around it: a sheet's values, a
   picture of a board, an artifact's current design without the workspace's
   data behind it. Someone signed in to the workspace can "Save to my space"
-  from that view (`shared_thing_duplicate`); a sheet saved that way holds
-  values, never formulas. One migration. To know when upgrading:
+  from that view (`shared_thing_duplicate`); the copy holds what the link
+  shows and no more: a page's text without its files, a sheet's values
+  (never formulas, and of a very big sheet the part the view shows), a
+  board's drawing with the pictures in it. One migration. To know when
+  upgrading:
   - A share link now ends when its document moves to another space, and a
     move into someone's own space also ends its shares with named people.
     Before, a page's links and shares survived a move, even into a private

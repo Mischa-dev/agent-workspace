@@ -340,9 +340,12 @@ impl Operation for SharedCopy {
     const TITLE: &'static str = "Save what a link opens";
     const DESCRIPTION: &'static str = "Copy the page, sheet, whiteboard or artifact a share link \
         opens into a space of yours (toSpaceId; \"me\" is your own space, where only you can \
-        open it). The copy is what the link shows now: a page's text and files, a sheet's \
-        tabs and cells, a board's drawing, an artifact's current design. Comments, history, \
-        responses, votes and other people's access stay with the original, which isn't \
+        open it). The copy is what the link shows now and no more: a page's text (its \
+        pictures and attached files stay with the original), a sheet's values (never a \
+        formula; of a sheet bigger than a shared view shows, the cells the view shows), a \
+        board's drawing with the pictures in it, an artifact's current design (reading \
+        only the sources you can open yourself). Comments, \
+        history, responses, votes and other people's access stay with the original, which isn't \
         changed and doesn't learn of the copy. Works for a link to something in this \
         workspace, while the link still opens it. Needs a role that can make that kind of \
         thing where the copy goes.";
@@ -380,7 +383,9 @@ impl Operation for SharedCopy {
                 let tx = call.tx().await?;
                 crate::memory::lock_page_trees(tx, &[to]).await?;
                 crate::docs::lock_tree(tx, to).await?;
-                crate::memory::page_copy::copy_page(tx, writer, id, to, &found.title)
+                // The text, as the link shows the page: none of its files.
+                let take = crate::memory::page_copy::Take::Text;
+                crate::memory::page_copy::copy_page(tx, writer, id, to, &found.title, take)
                     .await
                     .map_err(OpError::from)?
             }

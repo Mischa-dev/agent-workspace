@@ -178279,7 +178279,7 @@
     },
     "/api/v2/w/{workspace}/ops/shared_thing_duplicate": {
       "post": {
-        "description": "Copy the page, sheet, whiteboard or artifact a share link opens into a space of yours (toSpaceId; \"me\" is your own space, where only you can open it). The copy is what the link shows now: a page's text and files, a sheet's tabs and cells, a board's drawing, an artifact's current design. Comments, history, responses, votes and other people's access stay with the original, which isn't changed and doesn't learn of the copy. Works for a link to something in this workspace, while the link still opens it. Needs a role that can make that kind of thing where the copy goes.",
+        "description": "Copy the page, sheet, whiteboard or artifact a share link opens into a space of yours (toSpaceId; \"me\" is your own space, where only you can open it). The copy is what the link shows now and no more: a page's text (its pictures and attached files stay with the original), a sheet's values (never a formula; of a sheet bigger than a shared view shows, the cells the view shows), a board's drawing with the pictures in it, an artifact's current design (reading only the sources you can open yourself). Comments, history, responses, votes and other people's access stay with the original, which isn't changed and doesn't learn of the copy. Works for a link to something in this workspace, while the link still opens it. Needs a role that can make that kind of thing where the copy goes.",
         "operationId": "shared_thing_duplicate",
         "parameters": [
           {

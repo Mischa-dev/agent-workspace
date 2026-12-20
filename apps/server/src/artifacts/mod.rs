@@ -1195,20 +1195,13 @@ pub(crate) async fn restore(
     Ok(true)
 }
 
-/// Copies an artifact's current design into a new artifact in `space_id`:
-/// its files and manifest, none of its responses, votes, viewers' state or
-/// history. Bindings stay as written: each viewer of the copy reads them
-/// with their own access.
-pub(crate) async fn duplicate(
+/// An artifact's title, summary and current design, as a copy starts from
+/// them.
+async fn to_copy(
     connection: &mut PgConnection,
     source_id: Uuid,
-    workspace_id: Uuid,
-    space_id: Uuid,
-    actor: Uuid,
-    title: Option<String>,
-    retention: Retention,
-) -> Result<Uuid, WriteError> {
-    let (source_title, summary, revision) = sqlx::query_as::<_, (String, Option<String>, i32)>(
+) -> Result<(String, Option<String>, Design), AppError> {
+    let (title, summary, revision) = sqlx::query_as::<_, (String, Option<String>, i32)>(
         "SELECT title, summary, revision FROM artifacts WHERE id = $1",
     )
     .bind(source_id)
@@ -1219,7 +1212,25 @@ pub(crate) async fn duplicate(
         .await?
         .ok_or(AppError::NotFound("artifact"))?;
     design.restored_from = None;
-    design.note = Some(format!("Copied from “{}”", truncate(&source_title, 80)));
+    design.note = Some(format!("Copied from “{}”", truncate(&title, 80)));
+    Ok((title, summary, design))
+}
+
+/// Copies an artifact's current design into a new artifact in `space_id`:
+/// its files and manifest, none of its responses, votes, viewers' state or
+/// history. Bindings stay as written: each viewer of the copy reads them
+/// with their own access. The caller has checked the copier may open the
+/// artifact, so its manifest is nothing new to them.
+pub(crate) async fn duplicate(
+    connection: &mut PgConnection,
+    source_id: Uuid,
+    workspace_id: Uuid,
+    space_id: Uuid,
+    actor: Uuid,
+    title: Option<String>,
+    retention: Retention,
+) -> Result<Uuid, WriteError> {
+    let (source_title, summary, design) = to_copy(connection, source_id).await?;
     // The design was checked when its source was saved, so only the copy's
     // own limits are checked here.
     insert(
@@ -1239,6 +1250,42 @@ pub(crate) async fn duplicate(
         },
     )
     .await
+}
+
+/// Copies what a link shows of an artifact into a new, kept artifact in
+/// `space_id` (`shared_thing_duplicate`), and answers its id and title. A
+/// link serves the current design's files and what the design asks of its
+/// viewers, with none of the workspace behind it, so the copy holds no
+/// more: a binding stays only where the copier can read its source
+/// themselves (the rule for anyone saving a design), and the repository,
+/// commit and template the design was made from stay with the original.
+pub(crate) async fn duplicate_shown(
+    connection: &mut PgConnection,
+    source_id: Uuid,
+    workspace_id: Uuid,
+    space_id: Uuid,
+    actor: Uuid,
+) -> Result<(Uuid, String), WriteError> {
+    let (title, summary, mut design) = to_copy(connection, source_id).await?;
+    design.manifest.bindings = host::readable_bindings(connection, actor, &design.manifest).await?;
+    design.source = SourceRevision::default();
+    design.template = None;
+    let id = insert(
+        connection,
+        &NewArtifact {
+            workspace_id,
+            space_id,
+            title: title.clone(),
+            summary,
+            created_by: actor,
+            owner: actor,
+            retention: Retention::Kept,
+            scratch_days: None,
+            design,
+        },
+    )
+    .await?;
+    Ok((id, title))
 }
 
 fn truncate(text: &str, most: usize) -> String {

@@ -727,6 +727,326 @@ async fn whoever_holds_a_working_link_saves_a_copy_to_their_own_space() {
     world.finish().await;
 }
 
+/// A copy saved from a link is what the link shows and no more. The link
+/// serves a page's text and none of its files, the first cells of a sheet
+/// bigger than a shared view carries, and a picture of what a board draws
+/// now: a file the page keeps, a cell past the cutoff and an image taken
+/// off the board must not reach the copier through "Save to my space".
+#[tokio::test]
+async fn a_copy_saved_from_a_link_holds_only_what_the_link_shows() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("mara", "member")
+        .build("awd340_share_copy_bounds")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    leave(&world, "mara", &work).await;
+    let save = async |token: &str| {
+        let saved = op(
+            &world,
+            "mara",
+            "shared_thing_duplicate",
+            json!({"token": token, "toSpaceId": "me"}),
+        )
+        .await;
+        ok(&saved)["id"].as_str().expect("copy").to_owned()
+    };
+
+    // A page that shows one file and keeps another its text never names.
+    let page = op(
+        &world,
+        "owner",
+        "page_create",
+        json!({"projectId": work, "title": "Plan", "body": "Step one."}),
+    )
+    .await;
+    let page = id_of(&page);
+    let mut files = Vec::new();
+    let mut embed = String::new();
+    for (name, text) in [("figures.txt", "Rent 1200"), ("salaries.txt", "Mara 4100")] {
+        let kept = op(
+            &world,
+            "owner",
+            "page_file_upload",
+            json!({"pageId": page, "name": name, "text": text}),
+        )
+        .await;
+        files.push(ok(&kept)["fileId"].as_str().expect("file").to_owned());
+        if embed.is_empty() {
+            embed = ok(&kept)["embed"].as_str().expect("embed").to_owned();
+        }
+    }
+    let read = op(&world, "owner", "page_get", json!({"pageId": page})).await;
+    let version = ok(&read)["version"].as_i64().expect("version");
+    let written = op(
+        &world,
+        "owner",
+        "page_update",
+        json!({"pageId": page, "expectedVersion": version,
+               "body": format!("Step one.\n\n{embed}\n")}),
+    )
+    .await;
+    assert_eq!(written["outcome"], "ok", "{written}");
+    let (_, token) = link(&world, "owner", "page", &page, false).await;
+    let copy = save(&token).await;
+    let read = op(&world, "mara", "page_get", json!({"pageId": copy})).await;
+    assert!(ok(&read).to_string().contains("Step one."), "{read}");
+    let carried = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM files WHERE thing_kind = 'page' AND thing_id = $1::uuid",
+    )
+    .bind(&copy)
+    .fetch_one(world.pool())
+    .await
+    .expect("the copy's files");
+    assert_eq!(carried, 0, "a link serves none of the page's files");
+    for file in &files {
+        let theirs = op(&world, "mara", "file_get", json!({"fileId": file})).await;
+        assert_ne!(theirs["outcome"], "ok", "{theirs}");
+    }
+    // Someone who can open the page copies it whole, files and all.
+    let whole = op(
+        &world,
+        "owner",
+        "doc_duplicate",
+        json!({"id": page, "toSpaceId": "me"}),
+    )
+    .await;
+    let carried = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM files WHERE thing_kind = 'page' AND thing_id = $1::uuid",
+    )
+    .bind(ok(&whole)["id"].as_str().expect("copy"))
+    .fetch_one(world.pool())
+    .await
+    .expect("the whole copy's files");
+    assert_eq!(carried, 2, "{whole}");
+
+    // A sheet with more cells than a shared view carries: 20,008 with
+    // something in them, the last of them a formula.
+    let sheet = budget(&world, "owner", &work, "Ledger").await;
+    let late = op(
+        &world,
+        "owner",
+        "sheet_update",
+        json!({"projectId": work, "sheet": sheet, "cells": [
+            {"cell": "A500", "input": "=B2*2"},
+        ]}),
+    )
+    .await;
+    assert_eq!(late["outcome"], "ok", "{late}");
+    sqlx::query(
+        "INSERT INTO sheet_cells \
+           (project_id, sheet_id, tab_id, row_number, column_number, input, kind, value, \
+            revision, updated_by_actor_id) \
+         SELECT seed.project_id, seed.sheet_id, seed.tab_id, r, c, 'v' || r || 'x' || c, \
+                'text', to_jsonb('v' || r || 'x' || c), seed.revision, seed.updated_by_actor_id \
+         FROM sheet_cells seed, generate_series(5, 404) r, generate_series(1, 50) c \
+         WHERE seed.sheet_id = $1::uuid AND seed.row_number = 1 AND seed.column_number = 1",
+    )
+    .bind(&sheet)
+    .execute(world.pool())
+    .await
+    .expect("a big sheet");
+    let (_, token) = link(&world, "owner", "sheet", &sheet, false).await;
+    let (status, shown) = open(&world, Some("mara"), &token).await;
+    assert_eq!(status, StatusCode::OK, "{shown}");
+    assert_eq!(shown["truncated"], true);
+    let text = shown.to_string();
+    assert!(
+        text.contains("v404x43") && !text.contains("v404x44"),
+        "the cutoff moved"
+    );
+    assert!(!text.contains("2400"), "the last cell is past the cutoff");
+    let copy = save(&token).await;
+    let cells = sqlx::query_as::<_, (i32, i32, String)>(
+        "SELECT row_number, column_number, input FROM sheet_cells \
+         WHERE sheet_id = $1::uuid ORDER BY row_number, column_number",
+    )
+    .bind(&copy)
+    .fetch_all(world.pool())
+    .await
+    .expect("the copy's cells");
+    assert_eq!(cells.len(), 20_000, "exactly the cells the link shows");
+    let last = cells.last().expect("cells");
+    assert_eq!((last.0, last.1, last.2.as_str()), (404, 43, "v404x43"));
+    assert!(
+        cells
+            .iter()
+            .any(|(row, column, input)| (*row, *column) == (4, 2) && input == "1280"),
+        "a shown formula is its value"
+    );
+    let searched =
+        sqlx::query_scalar::<_, String>("SELECT text_content FROM sheets WHERE id = $1::uuid")
+            .bind(&copy)
+            .fetch_one(world.pool())
+            .await
+            .expect("the copy's search text");
+    let whole = sqlx::query_scalar::<_, String>("SELECT sheet_text_content($1::uuid)")
+        .bind(&copy)
+        .fetch_one(world.pool())
+        .await
+        .expect("the copy's own text");
+    assert_eq!(
+        searched, whole,
+        "search reads the copy's cells, not the original's"
+    );
+
+    // A board that shows one picture and keeps another it no longer
+    // draws, with an address behind a shape.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let mut other = STANDARD.decode(png).expect("png");
+    other.extend_from_slice(b"another picture");
+    let made = op(
+        &world,
+        "owner",
+        "whiteboard_create",
+        json!({"title": "Screens", "projectId": work, "operations": [
+            {"op": "add", "type": "rectangle", "id": "box", "text": "First idea"},
+            {"op": "add", "type": "image", "id": "shown", "dataBase64": png, "mimeType": "image/png"},
+            {"op": "add", "type": "image", "id": "gone", "dataBase64": STANDARD.encode(&other),
+             "mimeType": "image/png", "x": 300},
+        ]}),
+    )
+    .await;
+    let sketch = id_of(&made);
+    let file_of = |read: &Value, id: &str| {
+        ok(read)["elements"]
+            .as_array()
+            .and_then(|elements| elements.iter().find(|element| element["id"] == id))
+            .and_then(|element| element["fileId"].as_str())
+            .map(str::to_owned)
+    };
+    let read = op(
+        &world,
+        "owner",
+        "whiteboard_get",
+        json!({"whiteboardId": sketch}),
+    )
+    .await;
+    let shown = file_of(&read, "shown").unwrap_or_else(|| panic!("{read}"));
+    let gone = file_of(&read, "gone").unwrap_or_else(|| panic!("{read}"));
+    assert_ne!(shown, gone, "{read}");
+    let removed = op(
+        &world,
+        "owner",
+        "whiteboard_update_elements",
+        json!({"whiteboardId": sketch, "operations": [{"op": "delete", "ids": ["gone"]}]}),
+    )
+    .await;
+    assert_eq!(removed["outcome"], "ok", "{removed}");
+    sqlx::query(
+        "UPDATE whiteboard_elements \
+         SET data = data || '{\"link\": \"https://example.test/behind\"}'::jsonb \
+         WHERE whiteboard_id = $1::uuid AND element_id = 'box'",
+    )
+    .bind(&sketch)
+    .execute(world.pool())
+    .await
+    .expect("an address behind the shape");
+    let kept = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM files WHERE thing_kind = 'whiteboard' AND thing_id = $1::uuid \
+         AND removed_at IS NULL",
+    )
+    .bind(&sketch)
+    .fetch_one(world.pool())
+    .await
+    .expect("the board's files");
+    assert_eq!(
+        kept, 2,
+        "the board still keeps the picture it stopped drawing"
+    );
+    let (_, token) = link(&world, "owner", "whiteboard", &sketch, false).await;
+    let copy = save(&token).await;
+    let carried = sqlx::query_as::<_, (Option<String>, i64)>(
+        "SELECT external_key, byte_size FROM files \
+         WHERE thing_kind = 'whiteboard' AND thing_id = $1::uuid",
+    )
+    .bind(&copy)
+    .fetch_all(world.pool())
+    .await
+    .expect("the copy's files");
+    assert_eq!(carried.len(), 1, "{carried:?}");
+    assert_eq!(carried[0].0.as_deref(), Some(shown.as_str()));
+    let (bytes, behind) = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT (SELECT file_bytes FROM whiteboards WHERE id = $1::uuid), \
+                (SELECT count(*) FROM whiteboard_elements \
+                 WHERE whiteboard_id = $1::uuid AND data ? 'link' \
+                   AND data->>'link' IS NOT NULL)",
+    )
+    .bind(&copy)
+    .fetch_one(world.pool())
+    .await
+    .expect("the copy");
+    assert_eq!(bytes, carried[0].1, "the copy counts its own picture");
+    assert_eq!(behind, 0, "the picture shows no address behind a shape");
+    let read = op(
+        &world,
+        "mara",
+        "whiteboard_get",
+        json!({"whiteboardId": copy}),
+    )
+    .await;
+    assert!(ok(&read).to_string().contains("First idea"), "{read}");
+    assert_eq!(file_of(&read, "shown").as_deref(), Some(shown.as_str()));
+    assert_eq!(file_of(&read, "gone"), None, "{read}");
+
+    // An artifact that reads the sheet and says which commit it previews.
+    // A link shows its design with none of the workspace behind it, so a
+    // copy names no sheet or range its copier can't open, and no commit.
+    let made = op(
+        &world,
+        "owner",
+        "artifact_create",
+        json!({"spaceId": work, "title": "What if", "retention": "kept",
+               "files": super::awd340_artifacts::page("wombatword-bounds"),
+               "source": {"commit": "0123abc", "label": "branch quiet-plan"},
+               "manifest": {"bindings": [{"name": "numbers",
+                   "source": {"kind": "sheet_range", "sheetId": sheet, "range": "A1:B3"}}]}}),
+    )
+    .await;
+    let tool = ok(&made)["artifact"]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{made}"))
+        .to_owned();
+    let (_, token) = link(&world, "owner", "artifact", &tool, false).await;
+    let copy = save(&token).await;
+    let read = op(&world, "mara", "artifact_get", json!({"artifactId": copy})).await;
+    let text = ok(&read).to_string();
+    assert!(
+        !text.contains(&sheet) && !text.contains("A1:B3"),
+        "the copy names a sheet its copier can't open: {text}"
+    );
+    assert!(
+        !text.contains("quiet-plan") && !text.contains("0123abc"),
+        "the copy says what the design was made from: {text}"
+    );
+    // Someone who can read the sheet keeps the binding in a copy from the
+    // same link: it gives them nothing they lacked.
+    let theirs = op(
+        &world,
+        "owner",
+        "shared_thing_duplicate",
+        json!({"token": token, "toSpaceId": "me"}),
+    )
+    .await;
+    let theirs = ok(&theirs)["id"].as_str().expect("copy").to_owned();
+    let read = op(
+        &world,
+        "owner",
+        "artifact_get",
+        json!({"artifactId": theirs}),
+    )
+    .await;
+    let text = ok(&read).to_string();
+    assert!(text.contains(&sheet), "{text}");
+    assert!(!text.contains("quiet-plan"), "{text}");
+    world.finish().await;
+}
+
 #[tokio::test]
 async fn a_link_of_another_workspace_is_read_but_never_copied_across() {
     let Some(fixture) = super::support::two_workspaces::two_workspaces("awd340_share_across").await

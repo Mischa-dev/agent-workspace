@@ -46,6 +46,14 @@ export function ArtifactPage() {
     )
   const detail = useQuery({ ...opQuery('artifact_get', { artifactId, revision: chosen }), enabled: Boolean(artifactId) })
   const history = useQuery({ ...opQuery('artifact_history', { artifactId }), enabled: Boolean(artifactId) })
+  // A design that no longer asks for responses still holds what earlier ones
+  // were sent: whoever reads responses keeps the way to them.
+  const asksNow = Boolean(detail.data?.artifact.manifest.responses?.length || detail.data?.artifact.manifest.polls?.length)
+  const held = useQuery({
+    ...opQuery('artifact_response_list', { artifactId, limit: 1 }),
+    enabled: Boolean(artifactId) && detail.data?.can.responses === true && !asksNow,
+  })
+  const holdsEarlier = Object.values(held.data?.counts ?? {}).some((count) => count > 0)
   const [tab, setTab] = useState<Tab>('view')
   const [device, setDevice] = useState<Device>('fit')
   const [asking, setAsking] = useState<Asking>(null)
@@ -205,7 +213,7 @@ export function ArtifactPage() {
             options={[
               { value: 'view', label: 'Preview' },
               { value: 'source', label: 'Source' },
-              ...(can.responses && collects ? [{ value: 'responses' as const, label: 'Responses' }] : []),
+              ...(can.responses && (collects || holdsEarlier) ? [{ value: 'responses' as const, label: 'Responses' }] : []),
             ]}
             value={tab}
           />

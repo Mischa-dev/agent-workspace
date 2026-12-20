@@ -20,7 +20,11 @@ export function ArtifactResponses({ artifact }: { artifact: ArtifactView }) {
     getNextPageParam: (last) => (last.responses.length === PAGE ? (last.responses[last.responses.length - 1]?.id ?? null) : null),
   })
   const sent = responses.data?.pages.flatMap((page) => page.responses) ?? []
-  const total = Object.values(responses.data?.pages[0]?.counts ?? {}).reduce((sum, count) => sum + count, 0)
+  const counts = responses.data?.pages[0]?.counts ?? {}
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0)
+  // What earlier designs collected stays readable when the current one no longer asks for it.
+  const asks = Boolean(artifact.manifest.responses?.length)
+  const severalChannels = Math.max(artifact.manifest.responses?.length ?? 0, Object.keys(counts).length) > 1
   const data = useQuery(opQuery('artifact_data_get', { artifactId: artifact.id, bindings: [] }))
   const polls = artifact.manifest.polls ?? []
   const labelsOf = (channel: string) => artifact.manifest.responses?.find((declared) => declared.channel === channel)?.labels
@@ -44,8 +48,8 @@ export function ArtifactResponses({ artifact }: { artifact: ArtifactView }) {
             : null}
         </Section>
       ) : null}
-      {artifact.manifest.responses?.length ? (
-        <Section title="Responses">
+      {asks || total > 0 ? (
+        <Section description={asks ? undefined : 'Sent to an earlier design. This one doesn’t ask for responses.'} title="Responses">
           {responses.isPending ? <ListSkeleton label="Loading responses" rows={3} /> : null}
           {responses.isError ? <ErrorState error={responses.error} onRetry={() => void responses.refetch()} title="Responses didn’t load" /> : null}
           {responses.isSuccess && sent.length === 0 ? (
@@ -67,7 +71,7 @@ export function ArtifactResponses({ artifact }: { artifact: ArtifactView }) {
                       ))}
                     </span>
                   }
-                  title={`${response.sentByName} · ${formatRelative(response.sentAt)}${(artifact.manifest.responses?.length ?? 0) > 1 ? ` · ${response.channel}` : ''}`}
+                  title={`${response.sentByName} · ${formatRelative(response.sentAt)}${severalChannels ? ` · ${response.channel}` : ''}`}
                 />
               ))}
             </RowList>

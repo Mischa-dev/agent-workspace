@@ -6,9 +6,11 @@
 //!
 //! A copy saved from a share link (`shared_thing_duplicate`) takes values
 //! only, as the link shows them: each formula becomes the value it had,
-//! and the rules, named ranges, views and charts stay behind.
+//! and the rules, named ranges, views and charts stay behind. Of a sheet
+//! bigger than a shared view carries it takes the cells the view shows
+//! (`shared::shown`), never one the view left out.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashSet};
 
 use serde_json::json;
 use uuid::Uuid;
@@ -103,6 +105,30 @@ pub(crate) async fn copy(
             )),
         });
     }
+    // A link shows the start of a sheet bigger than its view carries, and
+    // a copy made from one takes those cells and no others.
+    let only = match take {
+        Take::Whole => None,
+        Take::Values => {
+            let shown = super::shared::shown(tx, sheet_id).await?;
+            shown.truncated.then(|| {
+                shown
+                    .cells
+                    .iter()
+                    .map(|(cell, _)| (cell.tab_id, cell.row_number, cell.column_number))
+                    .collect::<HashSet<_>>()
+            })
+        }
+    };
+    let only_columns = only.as_ref().map(|only| {
+        let mut columns = (vec![], vec![], vec![]);
+        for (tab, row, column) in only {
+            columns.0.push(*tab);
+            columns.1.push(*row);
+            columns.2.push(*column);
+        }
+        columns
+    });
     let name = free_name(tx, to, name).await?;
     let copy = Uuid::now_v7();
     sqlx::query(
@@ -160,7 +186,10 @@ pub(crate) async fn copy(
                 cell.kind, cell.value, 1, $5, cell.format, cell.style, cell.display, \
                 CASE WHEN $6 THEN cell.conditional END \
          FROM {TABS} JOIN sheet_cells cell ON cell.tab_id = tab.old_id \
-         WHERE $6 OR left(cell.input, 1) <> '='"
+         WHERE ($6 OR left(cell.input, 1) <> '=') \
+           AND ($7::uuid[] IS NULL \
+                OR (cell.tab_id, cell.row_number, cell.column_number) IN ( \
+                    SELECT * FROM unnest($7::uuid[], $8::int[], $9::int[])))"
     ))
     .bind(&old_tabs)
     .bind(&new_tabs)
@@ -168,6 +197,9 @@ pub(crate) async fn copy(
     .bind(copy)
     .bind(by)
     .bind(whole)
+    .bind(only_columns.as_ref().map(|columns| &columns.0))
+    .bind(only_columns.as_ref().map(|columns| &columns.1))
+    .bind(only_columns.as_ref().map(|columns| &columns.2))
     .execute(&mut **tx)
     .await
     .map_err(AppError::from)?;
@@ -221,7 +253,22 @@ pub(crate) async fn copy(
         .await
         .map_err(AppError::from)?;
     } else {
-        values(tx, sheet_id, (&old_tabs, &new_tabs), to, copy, by).await?;
+        values(
+            tx,
+            sheet_id,
+            (&old_tabs, &new_tabs),
+            only.as_ref(),
+            to,
+            copy,
+            by,
+        )
+        .await?;
+        // What search finds in the copy is the copy's own text.
+        sqlx::query("UPDATE sheets SET text_content = sheet_text_content(id) WHERE id = $1")
+            .bind(copy)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::from)?;
     }
     super::insert_revision(
         tx,
@@ -243,6 +290,7 @@ async fn values(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     sheet_id: Uuid,
     (old_tabs, new_tabs): (&[Uuid], &[Uuid]),
+    only: Option<&HashSet<(Uuid, i32, i32)>>,
     to: Uuid,
     copy: Uuid,
     by: Uuid,
@@ -251,6 +299,11 @@ async fn values(
         .await?
         .into_iter()
         .filter(|cell| cell.input.starts_with('='))
+        .filter(|cell| {
+            only.is_none_or(|only| {
+                only.contains(&(cell.tab_id, cell.row_number, cell.column_number))
+            })
+        })
         .collect::<Vec<_>>();
     if computed.is_empty() {
         return Ok(());

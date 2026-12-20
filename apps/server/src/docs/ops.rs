@@ -1121,9 +1121,12 @@ impl Operation for DocDuplicate {
             None => None,
         };
         let (copy, title) = match source.kind {
-            DocKind::Page => crate::memory::page_copy::copy_page(tx, writer, id, to, &wanted)
-                .await
-                .map_err(OpError::from)?,
+            DocKind::Page => {
+                let take = crate::memory::page_copy::Take::Whole;
+                crate::memory::page_copy::copy_page(tx, writer, id, to, &wanted, take)
+                    .await
+                    .map_err(OpError::from)?
+            }
             DocKind::Sheet => {
                 let take = crate::sheets::copying::Take::Whole;
                 crate::sheets::copying::copy(tx, id, to, by, &wanted, take).await?

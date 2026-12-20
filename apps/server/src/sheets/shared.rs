@@ -46,6 +46,45 @@ pub struct SharedCell {
     pub numeric: bool,
 }
 
+/// The cells a link shows, each with its text, and whether the sheet has
+/// more than these.
+pub(crate) struct Shown {
+    pub cells: Vec<(super::StoredCell, String)>,
+    pub truncated: bool,
+}
+
+/// The one reading of what a link shows of a sheet: its first `MOST_CELLS`
+/// cells that show something, in the order cells are stored. The view and
+/// a copy made from a link (`copying::Take::Values`) both take exactly
+/// these, so a copy never holds a cell the view left out.
+pub(crate) async fn shown(
+    connection: &mut PgConnection,
+    sheet_id: Uuid,
+) -> Result<Shown, AppError> {
+    let tabs = super::tabs(&mut *connection, sheet_id)
+        .await?
+        .into_iter()
+        .map(|tab| tab.id)
+        .collect::<Vec<_>>();
+    let mut cells = Vec::new();
+    let mut truncated = false;
+    for cell in super::cells(&mut *connection, sheet_id).await? {
+        let text = match cell.display.clone() {
+            Some(display) => display,
+            None => super::text_of(&cell.value()),
+        };
+        if text.is_empty() || !tabs.contains(&cell.tab_id) {
+            continue;
+        }
+        if cells.len() == MOST_CELLS {
+            truncated = true;
+            break;
+        }
+        cells.push((cell, text));
+    }
+    Ok(Shown { cells, truncated })
+}
+
 /// The sheet's values. The caller has checked a link may open it
 /// (`crate::shared::source`).
 pub(crate) async fn view(
@@ -69,34 +108,21 @@ pub(crate) async fn view(
             )
         })
         .collect::<Vec<_>>();
-    let mut shown = 0usize;
-    let mut truncated = false;
-    for cell in super::cells(&mut *connection, sheet_id).await? {
-        let value = cell.value();
-        let text = match cell.display.clone() {
-            Some(display) => display,
-            None => super::text_of(&value),
-        };
-        if text.is_empty() {
-            continue;
-        }
+    let shown = shown(&mut *connection, sheet_id).await?;
+    for (cell, text) in shown.cells {
         let Some((_, tab)) = tabs.iter_mut().find(|(id, _)| *id == cell.tab_id) else {
             continue;
         };
-        if shown == MOST_CELLS {
-            truncated = true;
-            break;
-        }
-        shown += 1;
         tab.rows = tab.rows.max(cell.row_number);
         tab.columns = tab.columns.max(cell.column_number);
         tab.cells.push(SharedCell {
             row: cell.row_number,
             column: cell.column_number,
             text,
-            numeric: matches!(value, Value::Number(_)),
+            numeric: matches!(cell.value(), Value::Number(_)),
         });
     }
+    let truncated = shown.truncated;
     Ok(SharedSheet {
         id: sheet_id,
         title,

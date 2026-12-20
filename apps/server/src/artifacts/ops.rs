@@ -1099,9 +1099,10 @@ async fn may_put_in(call: &mut OpCall<'_>, space_id: Uuid, doing: &str) -> Resul
     .await
 }
 
-/// Copies the artifact a link opens into `space_id` (`shared_thing_duplicate`): its
-/// current design, kept, and nothing it collected. The caller has checked
-/// the link opens it and that the copier may make artifacts there.
+/// Copies the artifact a link opens into `space_id` (`shared_thing_duplicate`): what
+/// the link shows of its current design (`duplicate_shown`), kept, and
+/// nothing it collected. The caller has checked the link opens it and that
+/// the copier may make artifacts there.
 pub(crate) async fn copy_shared(
     call: &mut OpCall<'_>,
     source: Uuid,
@@ -1110,23 +1111,9 @@ pub(crate) async fn copy_shared(
     let actor = call.account_id();
     let workspace_id = call.ctx.workspace_id;
     let tx = call.tx().await?;
-    let title = sqlx::query_scalar::<_, String>("SELECT title FROM artifacts WHERE id = $1")
-        .bind(source)
-        .fetch_optional(&mut **tx)
+    let (id, title) = super::duplicate_shown(tx, source, workspace_id, space_id, actor)
         .await
-        .map_err(AppError::from)?
-        .ok_or(OpError::not_found("That link"))?;
-    let id = super::duplicate(
-        tx,
-        source,
-        workspace_id,
-        space_id,
-        actor,
-        Some(title.clone()),
-        Retention::Kept,
-    )
-    .await
-    .map_err(refused)?;
+        .map_err(refused)?;
     if let Some((manifest, _)) = host::design_manifest(tx, id, 1).await? {
         super::link_sources(tx, id, &manifest, actor).await?;
     }

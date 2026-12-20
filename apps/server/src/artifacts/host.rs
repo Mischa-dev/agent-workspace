@@ -198,6 +198,29 @@ pub(crate) async fn check_bindings(
     Ok(problems)
 }
 
+/// The bindings of a design that `reader` could have written themselves:
+/// each one's source is something they can read now, and its range is
+/// there. A copy made from a link keeps these and drops the rest, so it
+/// names no sheet, tab or range its copier can't open.
+pub(crate) async fn readable_bindings(
+    connection: &mut PgConnection,
+    reader: Uuid,
+    manifest: &Manifest,
+) -> Result<Vec<Binding>, AppError> {
+    let mut kept = Vec::new();
+    for binding in &manifest.bindings {
+        let (_, sheet_id) = binding.source.thing();
+        if sheet_readable(connection, sheet_id, binding.source.module(), reader)
+            .await?
+            .is_ok()
+            && locate(connection, &binding.source).await?.is_some()
+        {
+            kept.push(binding.clone());
+        }
+    }
+    Ok(kept)
+}
+
 /// One binding's values as `viewer` reads them now. `approver` is whoever
 /// saved the design that declares it.
 pub(crate) async fn read_binding(

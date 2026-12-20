@@ -221,7 +221,7 @@ function SaveCopy({ thing, token, workspace }: { thing: SharedThing; token: stri
       )}
       {saved ? (
         <p className="aw-ppage__quiet" role="status">
-          Saved to My space. Only you can open the copy.
+          Saved to My space. {leftBehind(thing)}Only you can open the copy.
         </p>
       ) : null}
       {failed ? (
@@ -231,6 +231,13 @@ function SaveCopy({ thing, token, workspace }: { thing: SharedThing; token: stri
       ) : null}
     </div>
   )
+}
+
+/** What a copy made here doesn't hold, said once it is saved: a copy is what the link shows and no more. */
+function leftBehind(thing: SharedThing) {
+  if (thing.kind === 'sheet' && thing.truncated) return 'It holds the start of the sheet, as shown here. '
+  if (thing.kind === 'page' && /\/files\/[0-9a-f-]{36}/i.test(thing.body)) return 'The page’s pictures and files stay with the original. '
+  return ''
 }
 
 /** A body that opens with the page's own title as a heading doesn't say it twice. */
