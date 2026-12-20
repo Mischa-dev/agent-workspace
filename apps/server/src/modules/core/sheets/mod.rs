@@ -1,7 +1,7 @@
 //! The Sheets module's registration. Its feature code lives where it
 //! always has; this folder is how the server finds the module.
 
-use crate::modules::registry::{CoreModule, ExportPart, Registrar};
+use crate::modules::registry::{CoreModule, ExportPart, ModuleFilter, Registrar};
 
 pub struct Module;
 
@@ -16,6 +16,14 @@ impl CoreModule for Module {
         module.routes(crate::sheets::http::router);
         module.operations(crate::sheets::ops::register_ops);
         module.operations(crate::sheets::tool_ops::register_ops);
+        // A comment sits on a document, so it works where the document's
+        // module is on, whether or not the space has channels (someone's
+        // own space has none).
+        module.filter(ModuleFilter::AlsoServes(&[
+            "comment_create",
+            "comment_list",
+            "comment_thread_update",
+        ]));
         module.export(ExportPart {
             name: "sheets",
             describe: "Sheets as workbooks.",

@@ -128,6 +128,11 @@ pub enum Permission {
     ChannelsMentionEveryone,
     // H1.9: exporting the whole workspace as one archive.
     WorkspaceExport,
+    // AWD-340: artifacts.
+    ArtifactsEdit,
+    ArtifactsUse,
+    ArtifactsResponses,
+    ArtifactsPublish,
 }
 
 /// Where a permission is checked: in a project (by the role someone has
@@ -210,7 +215,7 @@ const MANAGERS: [bool; 4] = [true, true, false, false];
 const OWNERS: [bool; 4] = [true, false, false, false];
 
 /// Every permission, in the order the Roles page shows them.
-pub const PERMISSIONS: [PermissionInfo; 74] = [
+pub const PERMISSIONS: [PermissionInfo; 78] = [
     on(
         "space",
         Level::See,
@@ -937,6 +942,43 @@ pub const PERMISSIONS: [PermissionInfo; 74] = [
         "Download the whole workspace as one archive: its spaces, conversations, tasks, pages, files and history, never secrets.",
         PermissionScope::Workspace,
         OWNERS,
+    ), // AWD-340: artifacts. Reading one needs nothing beyond reading its
+    // space.
+    on(
+        "artifact",
+        Level::Edit,
+        permission(
+            Permission::ArtifactsEdit,
+            "artifacts.edit",
+            "Edit artifacts",
+            "Create artifacts, save new designs of them, and keep, move or archive them. Anyone in the space can still open them.",
+            PermissionScope::Project,
+            WORKERS,
+        ),
+    ),
+    permission(
+        Permission::ArtifactsUse,
+        "artifacts.use",
+        "Take part in artifacts",
+        "Send a response and vote in an artifact that asks for them.",
+        PermissionScope::Project,
+        WORKERS,
+    ),
+    permission(
+        Permission::ArtifactsResponses,
+        "artifacts.responses",
+        "Read artifact responses",
+        "Read what people sent to an artifact, and who voted for what.",
+        PermissionScope::Project,
+        MANAGERS,
+    ),
+    permission(
+        Permission::ArtifactsPublish,
+        "artifacts.publish",
+        "Publish artifacts",
+        "Publish an artifact for people outside the space, and take it back.",
+        PermissionScope::Project,
+        MANAGERS,
     ),
 ];
 

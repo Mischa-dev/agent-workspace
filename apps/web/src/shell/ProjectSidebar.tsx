@@ -88,6 +88,10 @@ export function ProjectSidebar({
       .then(() => showToast({ tone: 'success', title: pinned ? `${project.name} unpinned from the rail` : `${project.name} pinned to the rail` }))
       .catch((reason: unknown) => toastError('The pin didn’t change', reason))
   }
+  // Someone's own space: nobody to invite, nothing to pin, and its first
+  // page is its Docs (the project overview belongs to projects).
+  const personal = project.kind === 'personal'
+  const title = project.name
   const menu: MenuEntry[] = [
     ...(canCreate ? [{ label: 'New channel', icon: 'plus' as const, onSelect: () => setCreating(true) }] : []),
     ...(project.capabilities.manage && experience.shows('area.subprojects') ? [{ label: 'New project inside', icon: 'layers' as const, onSelect: () => go(newInside) }] : []),
@@ -127,21 +131,25 @@ export function ProjectSidebar({
       actions={
         <IconButton
           icon="search"
-          label={`Search ${project.name}`}
+          label={`Search ${title}`}
           onClick={() => go(here(`/search?projectId=${encodeURIComponent(project.id)}`))}
           side="bottom"
         />
       }
       id="project-sidebar"
-      label={`${project.name} navigation`}
-      menu={menu}
+      label={`${title} navigation`}
+      menu={personal ? undefined : menu}
       mobileOpen={mobileOpen}
       mark={project.icon ? <ProjectInitials project={project} size={22} /> : null}
-      title={project.name}
+      title={title}
     >
       <ul className="aw-section__list aw-sidebar__top">
         {parent && experience.shows('area.subprojects') ? <SidebarLink icon="arrow-left" label={`Back to ${parent.name}`} onNavigate={onNavigate} to={spaceHref(parent.id)} /> : null}
-        <SidebarLink end icon="home" label="Overview" onNavigate={onNavigate} to={base} />
+        {personal ? (
+          <SidebarLink end icon="folder" label="Everything" onNavigate={onNavigate} to={spaceHref(project.id, '/docs')} />
+        ) : (
+          <SidebarLink end icon="home" label="Overview" onNavigate={onNavigate} to={base} />
+        )}
         {topRows}
         <Suspense fallback={null}>
           <BuiltModuleRows onNavigate={onNavigate} project={project} />

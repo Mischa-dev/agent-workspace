@@ -129,6 +129,11 @@ pub struct AppConfig {
     /// front of this one, on the public origin's host. The web app reads it
     /// from `/client-config`.
     pub live_origin: Option<String>,
+    /// The content site (`AGENT_WORKSPACE_CONTENT_ORIGIN`, AWD-340): the
+    /// origin artifacts' own files are served from, on a host no page of
+    /// the app is served from, so code someone made never runs where a
+    /// sign-in is. Unset, artifacts can be made and read but not opened.
+    pub content_origin: Option<String>,
     pub database_url: SecretString,
     /// The session connection the wake listener uses (K5.4): the main URL
     /// unless `AGENT_WORKSPACE_DATABASE_LISTEN_URL` names another (straight
@@ -566,6 +571,7 @@ impl AppConfig {
         let public_origin = public_origin(values)?;
         let live_origin = live_origin(values, public_origin.as_deref())?;
         let allowed_origins = allowed_origins(values, environment, public_origin.as_deref())?;
+        let content_origin = content_origin(values, public_origin.as_deref(), &allowed_origins)?;
         let mcp_hosts = mcp_hosts(values)?;
 
         validate_loopback("SERVER_ADDR", server_addr, environment)?;
@@ -920,6 +926,7 @@ impl AppConfig {
             )
             .map(SecretString::new),
             live_origin,
+            content_origin,
             database_url: SecretString::new(database_url),
             database_max_connections,
             database_statement_cache,
@@ -1428,6 +1435,38 @@ fn live_origin(
         });
     }
     Ok(Some(live))
+}
+
+/// `CONTENT_ORIGIN`: an origin on a host of its own. A bundle someone made
+/// is served from it into a sandboxed frame; were it a host the app is
+/// served from, that code would sit where sign-in cookies are, so such a
+/// setting is refused here.
+fn content_origin(
+    values: &BTreeMap<String, String>,
+    public_origin: Option<&str>,
+    allowed_origins: &[String],
+) -> Result<Option<String>, ConfigError> {
+    let Some(content) = origin_setting(values, "CONTENT_ORIGIN")? else {
+        return Ok(None);
+    };
+    let host = |origin: &str| url::Url::parse(origin).ok()?.host_str().map(str::to_owned);
+    let content_host = host(&content);
+    let shared = public_origin
+        .into_iter()
+        .chain(allowed_origins.iter().map(String::as_str))
+        .any(|origin| host(origin) == content_host);
+    if content_host.is_none() || shared {
+        return Err(ConfigError::Invalid {
+            key: format!("{PREFIX}CONTENT_ORIGIN"),
+            reason: format!(
+                "must be on a host of its own, not the host of {PREFIX}PUBLIC_ORIGIN or of any \
+                 of {PREFIX}ALLOWED_ORIGINS: artifacts' files are served there so that they \
+                 never run where people are signed in. Point another name at this server \
+                 (such as content.example.com beside workspace.example.com) and set that"
+            ),
+        });
+    }
+    Ok(Some(content))
 }
 
 /// An origin setting such as `PUBLIC_ORIGIN` or `LIVE_ORIGIN`: https, or

@@ -25,6 +25,7 @@ vi.mock('../auth/session', () => ({
 }))
 
 vi.mock('../projects/hooks', () => ({
+  useProject: () => ({ data: undefined }),
   useProjects: vi.fn(),
   useSetRailOrder: () => ({ mutate: vi.fn() }),
   useSwitchProject: vi.fn(),
@@ -112,6 +113,27 @@ describe('ProjectRail', () => {
     )
     expect(switchProject).not.toHaveBeenCalled()
     expect(onNavigate).toHaveBeenCalledOnce()
+  })
+
+  it('leads to My space beside Home and Messages, and is lit on the way in', () => {
+    const tile = (at: string) => {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const view = render(
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={[at]}>
+            <ProjectRail currentProjectId={null} mobileOpen onNavigate={vi.fn()} user={user} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+      const link = screen.getByRole('link', { name: 'My space' })
+      const found = { current: link.getAttribute('aria-current'), href: link.getAttribute('href') }
+      view.unmount()
+      return found
+    }
+    // One address for everyone: each person's leads to their own space.
+    expect(tile('/home').href).toMatch(/\/my-space$/)
+    expect(tile('/home').current).toBeNull()
+    expect(tile('/my-space').current).toBe('page')
   })
 
   it('opens the command menu from its search tile', () => {

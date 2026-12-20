@@ -1,18 +1,26 @@
-// Share one page (C1.27): with someone in this workspace who isn't in its
-// space, or by a link. Either way they read this page and nothing else; a
-// public link opens it without signing in.
+// Share one thing (C1.27, AWD-340). A page is shared with someone in this
+// workspace who isn't in its space, or by a link; a sheet, a whiteboard and
+// an artifact by a link. Either way they read that one thing and nothing
+// else; a public link opens it without signing in.
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { publicPageUrl } from '../app/href'
+import { sharedUrl } from '../app/href'
 import { useWorkspaceId } from '../app/workspace'
 import { callOp, newRequestId } from '../api/ops'
 import { projectLocationHref } from '../projects/locations'
 import { Banner, Button, Checkbox, Dialog, SelectField, TextField, describeError, formatDateTime, showToast } from '../ui'
-import type { ShareLevel } from './api'
+import type { ShareLevel } from '../memory/api'
+import { shareKeys, type SharedKind } from './keys'
+import './share.css'
 
-const sharesKey = (pageId: string) => ['page-shares', pageId] as const
-const peopleKey = (workspaceId: string | null, search: string) => ['page-share-people', workspaceId, search] as const
+/** What a link shows of each kind, said where the link is made. */
+const SHOWS: Record<SharedKind, { noun: string; note: string }> = {
+  page: { noun: 'page', note: 'They get this page and nothing else in its space.' },
+  sheet: { noun: 'sheet', note: 'A link shows this sheet’s values as they are now, without its formulas, comments or history, and nothing else in its space.' },
+  whiteboard: { noun: 'whiteboard', note: 'A link shows a picture of this whiteboard as it is now, and nothing else in its space.' },
+  artifact: { noun: 'artifact', note: 'A link shows this artifact’s current design on its own: without the data it reads here, and without votes or responses.' },
+}
 
 const LEVELS: { value: ShareLevel; label: string }[] = [
   { value: 'see', label: 'Can read' },
@@ -32,11 +40,21 @@ function LevelPicker({ label, onChange, value }: { label: string; onChange: (lev
   )
 }
 
-export function SharePageDialog({ onClose, page }: { onClose: () => void; page: { id: string; projectId: string; title: string } }) {
+export function ShareDialog({
+  onClose,
+  thing,
+}: {
+  onClose: () => void
+  /** What is shared. A page names its space, for the address sent to people it is shared with. */
+  thing: { kind: SharedKind; id: string; title: string; projectId?: string }
+}) {
   const queryClient = useQueryClient()
+  const { kind, id } = thing
+  const { noun, note } = SHOWS[kind]
+  const withPeople = kind === 'page'
   const shares = useQuery({
-    queryKey: sharesKey(page.id),
-    queryFn: ({ signal }) => callOp('thing_share_list', { kind: 'page', id: page.id }, { signal }),
+    queryKey: shareKeys.of(kind, id),
+    queryFn: ({ signal }) => callOp('thing_share_list', { kind, id }, { signal }),
   })
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
@@ -47,9 +65,9 @@ export function SharePageDialog({ onClose, page }: { onClose: () => void; page: 
   // Only people of the page's workspace can be shared with, so only they are offered.
   const workspaceId = useWorkspaceId()
   const people = useQuery({
-    queryKey: peopleKey(workspaceId, search),
+    queryKey: shareKeys.people(workspaceId, search),
     queryFn: ({ signal }) => callOp('people_search', { query: search, limit: 6 }, { signal, workspaceId: workspaceId ?? undefined }),
-    enabled: search.length > 0,
+    enabled: withPeople && search.length > 0,
   })
   const [level, setLevel] = useState<ShareLevel>('comment')
   const [publicLink, setPublicLink] = useState(true)
@@ -58,7 +76,7 @@ export function SharePageDialog({ onClose, page }: { onClose: () => void; page: 
   const [error, setError] = useState<string | null>(null)
 
   const changed = (view: Awaited<ReturnType<typeof callOp<'thing_share_list'>>>) => {
-    queryClient.setQueryData(sharesKey(page.id), view)
+    queryClient.setQueryData(shareKeys.of(kind, id), view)
   }
   const run = (key: string, action: () => Promise<void>, failed: string) => {
     setBusy(key)
@@ -73,7 +91,7 @@ export function SharePageDialog({ onClose, page }: { onClose: () => void; page: 
       `share-${accountId}`,
       async () => {
         changed(
-          await callOp('thing_share_add', { kind: 'page', id: page.id, account: accountId, level: as, ...(expiresAt ? { expiresAt } : {}) }, { requestId: newRequestId() }),
+          await callOp('thing_share_add', { kind, id, account: accountId, level: as, ...(expiresAt ? { expiresAt } : {}) }, { requestId: newRequestId() }),
         )
         if (changing) return
         setQuery('')
@@ -84,16 +102,16 @@ export function SharePageDialog({ onClose, page }: { onClose: () => void; page: 
   const unshare = (input: { account?: string; link?: string }) =>
     run(
       `remove-${input.account ?? input.link}`,
-      async () => changed(await callOp('thing_share_remove', { kind: 'page', id: page.id, ...input }, { requestId: newRequestId() })),
+      async () => changed(await callOp('thing_share_remove', { kind, id, ...input }, { requestId: newRequestId() })),
       'It wasn’t stopped.',
     )
   const makeLink = () =>
     run(
       'link',
       async () => {
-        const link = await callOp('thing_link_create', { kind: 'page', id: page.id, public: publicLink }, { requestId: newRequestId() })
-        if (link.token) setMade({ url: publicPageUrl(link.token), public: publicLink })
-        await queryClient.invalidateQueries({ queryKey: sharesKey(page.id) })
+        const link = await callOp('thing_link_create', { kind, id, public: publicLink }, { requestId: newRequestId() })
+        if (link.token) setMade({ url: sharedUrl(link.token), public: publicLink })
+        await queryClient.invalidateQueries({ queryKey: shareKeys.of(kind, id) })
       },
       'The link wasn’t made.',
     )
@@ -105,74 +123,77 @@ export function SharePageDialog({ onClose, page }: { onClose: () => void; page: 
     )
   }
 
+  const address = thing.projectId ? `${window.location.origin}${projectLocationHref(thing.projectId, { kind: 'page', pageId: id })}` : null
   const shared = new Set(shares.data?.accounts.map((account) => account.account))
   const matches = (people.data?.people ?? []).filter((person) => !shared.has(person.id)).slice(0, 6)
   return (
     <Dialog
-      description="They get this page and nothing else in its project."
+      description={note}
       footer={<Button onClick={onClose}>Done</Button>}
       onClose={onClose}
       open
-      title={`Share “${page.title}”`}
+      title={`Share “${thing.title}”`}
     >
       {error ? <Banner tone="danger">{error}</Banner> : null}
       {shares.isError ? <Banner tone="danger">{`The shares didn’t load. ${describeError(shares.error).message}`}</Banner> : null}
-      <section aria-labelledby="share-people" className="aw-share">
-        <h3 className="aw-share__heading" id="share-people">
-          People
-        </h3>
-        <div className="aw-share__add">
-          <TextField label="Add someone from this workspace" onChange={(event) => setQuery(event.target.value)} placeholder="Name or @handle" value={query} />
-          <LevelPicker label="What they can do" onChange={setLevel} value={level} />
-        </div>
-        {search && matches.length ? (
-          <ul className="aw-share__list">
-            {matches.map((person) => (
-              <li className="aw-share__row" key={person.id}>
-                <span>
-                  {person.name} <span className="aw-share__muted">@{person.handle}</span>
-                </span>
-                <Button busy={busy === `share-${person.id}`} onClick={() => share(person.id, person.name, level)} size="sm">
-                  Share
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : search && people.isSuccess ? (
-          <p className="aw-share__muted">Nobody by that name.</p>
-        ) : null}
-        {shares.data?.accounts.length ? (
-          <ul className="aw-share__list">
-            {shares.data.accounts.map((account) => (
-              <li className="aw-share__row" key={account.account}>
-                <span>
-                  {account.displayName || 'Someone'}
-                  {account.expiresAt ? <span className="aw-share__muted"> · until {formatDateTime(account.expiresAt)}</span> : null}
-                </span>
-                <span className="aw-share__actions">
-                  <LevelPicker
-                    label={`What ${account.displayName || 'they'} can do`}
-                    onChange={(next) => share(account.account, account.displayName, next, true, account.expiresAt)}
-                    value={account.level}
-                  />
-                  <Button busy={busy === `remove-${account.account}`} onClick={() => unshare({ account: account.account })} size="sm" variant="ghost">
-                    Stop sharing
-                  </Button>
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : shares.isSuccess ? (
-          <p className="aw-share__muted">Not shared with anyone on its own.</p>
-        ) : null}
-        {shares.data?.accounts.length ? (
-          <div>
-            <Button icon="copy" onClick={() => copy(`${window.location.origin}${projectLocationHref(page.projectId, { kind: 'page', pageId: page.id })}`)} size="sm" variant="ghost">
-              Copy the page’s address to send them
-            </Button>
+      {withPeople ? (
+        <section aria-labelledby="share-people" className="aw-share">
+          <h3 className="aw-share__heading" id="share-people">
+            People
+          </h3>
+          <div className="aw-share__add">
+            <TextField label="Add someone from this workspace" onChange={(event) => setQuery(event.target.value)} placeholder="Name or @handle" value={query} />
+            <LevelPicker label="What they can do" onChange={setLevel} value={level} />
           </div>
-        ) : null}
-      </section>
+          {search && matches.length ? (
+            <ul className="aw-share__list">
+              {matches.map((person) => (
+                <li className="aw-share__row" key={person.id}>
+                  <span>
+                    {person.name} <span className="aw-share__muted">@{person.handle}</span>
+                  </span>
+                  <Button busy={busy === `share-${person.id}`} onClick={() => share(person.id, person.name, level)} size="sm">
+                    Share
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : search && people.isSuccess ? (
+            <p className="aw-share__muted">Nobody by that name.</p>
+          ) : null}
+          {shares.data?.accounts.length ? (
+            <ul className="aw-share__list">
+              {shares.data.accounts.map((account) => (
+                <li className="aw-share__row" key={account.account}>
+                  <span>
+                    {account.displayName || 'Someone'}
+                    {account.expiresAt ? <span className="aw-share__muted"> · until {formatDateTime(account.expiresAt)}</span> : null}
+                  </span>
+                  <span className="aw-share__actions">
+                    <LevelPicker
+                      label={`What ${account.displayName || 'they'} can do`}
+                      onChange={(next) => share(account.account, account.displayName, next, true, account.expiresAt)}
+                      value={account.level}
+                    />
+                    <Button busy={busy === `remove-${account.account}`} onClick={() => unshare({ account: account.account })} size="sm" variant="ghost">
+                      Stop sharing
+                    </Button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : shares.isSuccess ? (
+            <p className="aw-share__muted">Not shared with anyone on its own.</p>
+          ) : null}
+          {shares.data?.accounts.length && address ? (
+            <div>
+              <Button icon="copy" onClick={() => copy(address)} size="sm" variant="ghost">
+                Copy the page’s address to send them
+              </Button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
       <section aria-labelledby="share-links" className="aw-share">
         <h3 className="aw-share__heading" id="share-links">
           Links
@@ -185,10 +206,10 @@ export function SharePageDialog({ onClose, page }: { onClose: () => void; page: 
                   Copy
                 </Button>
               }
-              title={made.public ? 'Anyone with this link can read the page.' : 'Anyone signed in with this link can read the page.'}
+              title={made.public ? `Anyone with this link can open the ${noun}.` : `Anyone signed in with this link can open the ${noun}.`}
               tone="info"
             >
-              You won’t see it again. It works for 7 days.
+              You won’t see it again. It works for 7 days, or until the {noun} moves to another space.
             </Banner>
             <code className="aw-share__url">{made.url}</code>
           </div>

@@ -63,6 +63,7 @@ pub const KINDS: &[&str] = &[
     "record",
     "sheet",
     "collection",
+    "artifact",
 ];
 
 #[derive(Debug, FromRow)]
@@ -286,6 +287,18 @@ const COLLECTIONS_SQL: &str = r#"
       AND collection.archived_at IS NULL
 "#;
 
+/// A space's artifacts (AWD-340) that aren't archived: whoever reads the
+/// space opens them.
+const ARTIFACTS_SQL: &str = r#"
+    SELECT artifact.id, 'artifact' AS kind, artifact.title, NULL::text AS status,
+           artifact.owner_actor_id AS owner_id, owner.display_name AS owner_name,
+           artifact.space_id AS project_id, NULL::uuid AS organization_id, false AS direct
+    FROM artifacts artifact
+    LEFT JOIN project_memberships owner
+      ON owner.project_id = artifact.space_id AND owner.actor_id = artifact.owner_actor_id
+    WHERE artifact.id = ANY($1) AND artifact.space_id = ANY($2) AND artifact.archived_at IS NULL
+"#;
+
 fn resolver(kind: &str) -> Option<&'static str> {
     Some(match kind {
         "task" => TASKS_SQL,
@@ -297,6 +310,7 @@ fn resolver(kind: &str) -> Option<&'static str> {
         "record" => RECORDS_SQL,
         "sheet" => SHEETS_SQL,
         "collection" => COLLECTIONS_SQL,
+        "artifact" => ARTIFACTS_SQL,
         _ => return None,
     })
 }
@@ -540,6 +554,29 @@ pub async fn links(
             .is_empty(),
         None => true,
     });
+    // The parts each link names, described once per linked-to thing: this
+    // thing for the links that point at it, the other end otherwise (kept
+    // only if the viewer can see it).
+    let mut named: BTreeMap<(String, Uuid), BTreeSet<String>> = BTreeMap::new();
+    for row in rows.iter().filter(|row| !row.parts.is_empty()) {
+        let target = if row.direction == "incoming" {
+            (thing.kind.clone(), thing.id)
+        } else if others.iter().any(|other| other.id == row.other_id) {
+            (row.other_kind.clone(), row.other_id)
+        } else {
+            continue;
+        };
+        named
+            .entry(target)
+            .or_default()
+            .extend(row.parts.iter().cloned());
+    }
+    let mut described = BTreeMap::new();
+    for ((kind, id), entries) in &named {
+        let parts =
+            crate::links::parts::describe(connection, viewer.actor_id, kind, *id, entries).await?;
+        described.insert(*id, parts);
+    }
     Ok(rows
         .into_iter()
         .filter_map(|row| {
@@ -553,8 +590,22 @@ pub async fn links(
                 .iter()
                 .find(|other| other.id == row.other_id)?
                 .clone();
+            let target = match direction {
+                LinkDirection::Incoming => thing.id,
+                LinkDirection::Outgoing => other.id,
+            };
+            let parts = described
+                .get(&target)
+                .map(|known| {
+                    row.parts
+                        .iter()
+                        .filter_map(|entry| known.get(entry).cloned())
+                        .collect()
+                })
+                .unwrap_or_default();
             let (outgoing, incoming) = kind.words();
             Some(ThingLink {
+                parts,
                 kind,
                 direction,
                 label: match direction {

@@ -2871,7 +2871,7 @@ async fn keys_to_ids(
         changed = true;
     }
     // K4.9: "me" names the caller's personal space, made on first use.
-    for field in ["projectId", "spaceId"] {
+    for field in ["projectId", "spaceId", "toSpaceId"] {
         if unresolved(arguments, field).as_deref() == Some(PERSONAL_SPACE_NAME)
             && let Some(project_id) = personal_space_of(state, principal).await?
         {
@@ -2879,7 +2879,7 @@ async fn keys_to_ids(
             changed = true;
         }
     }
-    for field in ["projectId", "toProjectId", "spaceId"] {
+    for field in ["projectId", "toProjectId", "spaceId", "toSpaceId"] {
         if let Some(key) = unresolved(arguments, field)
             && is_project_key(&key)
             && let Some(project_id) = project_by_key(state, principal, &key).await?

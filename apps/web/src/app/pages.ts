@@ -11,6 +11,7 @@ export const ForgotPasswordPage = lazy(() => import('../auth/PasswordResetPages'
 export const ResetPasswordPage = lazy(() => import('../auth/PasswordResetPages').then((module) => ({ default: module.ResetPasswordPage })))
 export const VerifyEmailPage = lazy(() => import('../auth/PasswordResetPages').then((module) => ({ default: module.VerifyEmailPage })))
 export const JoinPage = lazy(() => import('../invitations/JoinPage').then((module) => ({ default: module.JoinPage })))
+export const SharedView = lazy(() => import('../sharing/SharedView'))
 export const HomePage = lazy(() => import('../projects/HomePage').then((module) => ({ default: module.HomePage })))
 export const OnboardingPage = lazy(() => import('../onboarding/OnboardingPage').then((module) => ({ default: module.OnboardingPage })))
 export const NotFoundPage = lazy(() => import('./NotFoundPage').then((module) => ({ default: module.NotFoundPage })))
@@ -18,4 +19,8 @@ export const DesignSystemPage = lazy(() => import('../design/DesignSystemPage').
 export const PieceGallery = lazy(() => import('../pieces/PieceGallery').then((module) => ({ default: module.PieceGallery })))
 // A thing's permanent address (W1.14b): rarely opened, so it loads when it is.
 export const ThingRedirect = lazy(() => import('./ThingRedirect').then((module) => ({ default: module.ThingRedirect })))
+// Docs is every space's, whatever modules are on there: a personal space
+// opens on it.
+export const DocsPage = lazy(() => import('../docs/DocsPage'))
+export const MySpacePage = lazy(() => import('../docs/MySpacePage'))
 export const SearchPage = lazy(() => import('../memory/SearchPage').then((module) => ({ default: module.SearchPage })))

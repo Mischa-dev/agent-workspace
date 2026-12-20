@@ -14,6 +14,7 @@ pub mod agent_sessions;
 pub mod agent_setup_links;
 pub mod ai;
 pub mod api;
+pub mod artifacts;
 pub mod audit_log;
 pub mod auth;
 pub mod automations;
@@ -138,6 +139,7 @@ pub mod server;
 pub mod server_status;
 pub mod settings;
 pub mod setup;
+pub mod shared;
 pub mod sheets;
 pub mod sign_ins;
 pub mod signing;
@@ -222,7 +224,13 @@ pub fn router(state: AppState) -> Router {
         "same-origin"
     };
 
-    Router::new()
+    // The content site (AWD-340), when this server has one: a request that
+    // named its host reaches artifacts' files and nothing else, and no
+    // other request reaches them.
+    let content = artifacts::content::Site::of(&state.config)
+        .map(|site| (artifacts::content::router(state.clone(), &site), site));
+
+    let app = Router::new()
         .merge(health::router(HealthState {
             pool: state.pool.clone(),
         }))
@@ -343,7 +351,25 @@ pub fn router(state: AppState) -> Router {
         .layer(SetResponseHeaderLayer::overriding(
             HeaderName::from_static("cross-origin-resource-policy"),
             HeaderValue::from_static(resource_policy),
-        ))
+        ));
+
+    let Some((content, site)) = content else {
+        return app;
+    };
+    Router::new().fallback(move |request: Request<axum::body::Body>| {
+        let serving = if site.serves(request.headers(), request.uri()) {
+            content.clone()
+        } else {
+            app.clone()
+        };
+        async move {
+            use tower::ServiceExt as _;
+            match serving.oneshot(request).await {
+                Ok(response) => response,
+                Err(never) => match never {},
+            }
+        }
+    })
 }
 
 /// The path a request's log lines carry: the route's pattern, such as

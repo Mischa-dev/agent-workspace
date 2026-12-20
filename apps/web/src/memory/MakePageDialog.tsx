@@ -2,12 +2,13 @@
 // of another page's blocks (copied, or moved with an embed left behind).
 // The new page remembers what it was made from.
 import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 
-import { callOp, newRequestId } from '../api/ops'
+import { callOp, newRequestId, opQuery } from '../api/ops'
 import type { Project } from '../projects/types'
 import { projectLocationHref } from '../projects/locations'
+import { MY_SPACE_CHOICE } from '../projects/moveBetween'
 import { Banner, Button, Checkbox, Dialog, SelectField, TextField, describeError, showToast } from '../ui'
 import { memoryKeys } from './keys'
 
@@ -27,7 +28,7 @@ export function MakePageDialog({
   onClose: () => void
   /** The space the source is in. */
   projectId: string
-  /** For a DM or group: the spaces the page can go in. */
+  /** For a DM or group: the projects the page can go in. The person's own space is offered first. */
   projects?: Project[] | null
   source: PageSource
   suggestedTitle?: string
@@ -35,7 +36,11 @@ export function MakePageDialog({
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [title, setTitle] = useState(suggestedTitle)
-  const [target, setTarget] = useState(() => projects?.[0]?.id ?? projectId)
+  // From a DM or group the page goes in the person's own space unless they pick a project: nobody else reads it there.
+  const mine = useQuery({ ...opQuery('space_personal_get', {}), enabled: Boolean(projects) })
+  const places = projects ? [...(mine.data ? [{ id: mine.data.id, name: MY_SPACE_CHOICE }] : []), ...projects] : null
+  const [picked, setTarget] = useState('')
+  const target = picked || (places ? (mine.isPending ? '' : (places[0]?.id ?? '')) : projectId)
   const [move, setMove] = useState(false)
   // A line in the conversation that says the messages became a page.
   const [saySo, setSaySo] = useState(false)
@@ -76,7 +81,7 @@ export function MakePageDialog({
     source.kind === 'blocks'
       ? 'The blocks you picked become a new page, which links back here.'
       : projects
-        ? 'The messages are quoted on a page in a project you pick. Its members will see the page, but not this conversation.'
+        ? 'The messages are quoted on a page in your own space or a project you pick. A project’s members will see the page, but not this conversation.'
         : 'The messages are quoted on a new page that links back to them.'
 
   return (
@@ -96,9 +101,9 @@ export function MakePageDialog({
       title="Make a page"
     >
       {error ? <Banner tone="danger">{error}</Banner> : null}
-      {projects ? (
-        <SelectField label="Project" onChange={(event) => setTarget(event.target.value)} value={target}>
-          {projects.map((project) => (
+      {places ? (
+        <SelectField label="Where" onChange={(event) => setTarget(event.target.value)} value={target}>
+          {places.map((project) => (
             <option key={project.id} value={project.id}>
               {project.name}
             </option>

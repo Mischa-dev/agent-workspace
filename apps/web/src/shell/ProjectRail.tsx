@@ -10,7 +10,7 @@ import { clearAuthenticatedQueryCache, logout, SIGNED_OUT, useAuthenticatedSessi
 import { useDirectOverview } from '../direct/api'
 import { useHomeExperience } from '../experience/layout'
 import { projectLocationHref } from '../projects/locations'
-import { useProjects, useSetRailOrder, useSwitchProject } from '../projects/hooks'
+import { useProject, useProjects, useSetRailOrder, useSwitchProject } from '../projects/hooks'
 import { ProjectInitials } from '../projects/ProjectInitials'
 import type { Project } from '../projects/types'
 import { Avatar, Badge, Icon, Menu, Tooltip, initials, showToast, swatchFor, type IconName } from '../ui'
@@ -258,6 +258,12 @@ export function ProjectRail({
 
   const here = legacyPathOf(location.pathname)
   const inMessages = here.startsWith('/messages')
+  // My space: the tile is lit on its way in and anywhere inside it. The
+  // space in view is read from the page's own cached read; nothing asks for
+  // the personal space before the person opens it (it is made on first use).
+  const listed = !currentProjectId || openProjects.some((project) => project.id === currentProjectId)
+  const spaceInView = useProject(listed ? '' : (currentProjectId ?? ''))
+  const inMySpace = here === '/my-space' || spaceInView.data?.kind === 'personal'
   const workspaceId = useWorkspaceId()
   const statuses = useStatuses(workspaceId, [user.actorId])
   const myStatus = shownStatus(statuses.data ?? [], user.actorId)
@@ -295,6 +301,9 @@ export function ProjectRail({
               onClick={onSpaceSelected}
               to={href('/messages')}
             />
+          ) : null}
+          {experience.shows('workspace.my_space') ? (
+            <UtilityTile active={inMySpace} icon="user" label="My space" onClick={onSpaceSelected} to={href('/my-space')} />
           ) : null}
           <span className="aw-rail__divider" role="separator" />
           {/* Where Projects is off and no space shows, there's nothing to list (W1.39). */}

@@ -1,0 +1,210 @@
+/* Artifacts (AWD-340): the list, one artifact with its designs, and the frame
+   a design runs in. Loaded with the pages and embeds that show them. */
+
+.aw-artifacts,
+.aw-artifact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.aw-artifact__summary {
+  max-width: 72ch;
+  margin: 0;
+  font: var(--t-body);
+}
+
+.aw-artifact__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* Trying a design at another size only makes sense on a screen wider than those sizes. */
+@media (max-width: 860px) {
+  .aw-artifact__sizes {
+    display: none;
+  }
+}
+
+/* The design picker sits at the far end and gives way first on a narrow screen. */
+.aw-artifact__designs {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+.aw-artifact__note {
+  margin: 0;
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+/* A file's path opens its text; it reads as a path, not as a button. */
+.aw-artifact__file,
+.aw-artifact__path {
+  min-width: 0;
+  font: var(--t-code);
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.aw-artifact__file {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  cursor: pointer;
+}
+
+.aw-artifact__file:hover {
+  text-decoration: underline;
+}
+
+.aw-artifact__file:focus-visible {
+  border-radius: var(--radius-xs);
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.aw-artifact__code {
+  max-height: 60vh;
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3);
+  overflow: auto;
+  border: var(--border-width) solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font: var(--t-code);
+  tab-size: 2;
+}
+
+.aw-artifact__code:focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.aw-artifact__poll + .aw-artifact__poll {
+  margin-top: var(--space-4);
+}
+
+.aw-artifact__poll-title {
+  margin: 0 0 var(--space-1);
+  font: var(--t-heading);
+}
+
+/* What one person sent: each field on its own line under their name. */
+.aw-artifact__payload {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-half);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.aw-artifact__payload strong {
+  font-weight: var(--weight-semibold);
+}
+
+/* Under a long list of responses: how many are shown, and the way to the rest. */
+.aw-artifact__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+/* In the move dialog: what happens to what it collected. */
+.aw-artifact__collected {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font: var(--t-small);
+}
+
+.aw-artifact__collected p {
+  margin: 0;
+}
+
+/* The frame a design runs in. It is as wide as the page unless a device size
+   is picked, and then it sits in the middle on a sunken backdrop so its edge
+   is plain. */
+.aw-artifact-frame {
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  overflow: hidden;
+  border: var(--border-width) solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--content-bg);
+}
+
+.aw-artifact-frame[data-device='tablet'],
+.aw-artifact-frame[data-device='phone'] {
+  padding: var(--space-4);
+  background: var(--surface-sunken);
+}
+
+.aw-artifact-frame__window {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  border: 0;
+  background: var(--content-bg);
+  color-scheme: inherit;
+}
+
+.aw-artifact-frame[data-device='tablet'] .aw-artifact-frame__window,
+.aw-artifact-frame[data-device='phone'] .aw-artifact-frame__window {
+  border: var(--border-width) solid var(--content-border);
+  border-radius: var(--radius-md);
+}
+
+/* An artifact named in a page or a message: a card first, the running design
+   only when someone asks for it. */
+.aw-artifact-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: var(--space-10);
+}
+
+.aw-artifact-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  min-width: 0;
+  color: var(--content-fg-muted);
+}
+
+.aw-artifact-card__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.aw-artifact-card__title {
+  overflow: hidden;
+  color: var(--content-fg);
+  font: var(--t-ui-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-artifact-card__meta {
+  overflow: hidden;
+  font: var(--t-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

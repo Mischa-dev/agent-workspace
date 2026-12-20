@@ -59,6 +59,7 @@ impl ThingKind {
     pub const AUTOMATION: Self = Self::named("automation");
     pub const RUN: Self = Self::named("run");
     pub const REQUEST: Self = Self::named("request");
+    pub const ARTIFACT: Self = Self::named("artifact");
 
     pub const fn named(name: &'static str) -> Self {
         Self(Cow::Borrowed(name))

@@ -387,7 +387,7 @@ export function ShellFrame({
           {conversationLayout ? null : (
             <div className="aw-mobilebar">
               {/* The bar names where you are (the space); the page's own header names the page. */}
-              <MenuButton project={project} label={project ? project.name : direct ? 'Messages' : space === 'settings' ? 'Settings' : (workspace?.name ?? 'Agent Workspace')} />
+              <MenuButton project={project?.kind === 'personal' ? null : project} label={project ? project.name : direct ? 'Messages' : space === 'settings' ? 'Settings' : (workspace?.name ?? 'Agent Workspace')} />
             </div>
           )}
           {realtime?.connection === 'retrying' && (

@@ -78,4 +78,8 @@ export const PERMISSION_KEYS = [
   'modules.manage', // workspace
   'workspace.delete', // workspace
   'workspace.export', // workspace
+  'artifacts.edit', // artifacts
+  'artifacts.use', // artifacts
+  'artifacts.responses', // artifacts
+  'artifacts.publish', // artifacts
 ] as const

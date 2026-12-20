@@ -3,7 +3,7 @@
   "id": "everything",
   "version": "1.0.0",
   "name": "Everything",
-  "description": "Every module on: chat, projects, tasks, pages, whiteboards, collections, sheets, runs, code and automations. Change anything later.",
+  "description": "Every module on: chat, projects, tasks, pages, whiteboards, collections, sheets, artifacts, runs, code and automations. Change anything later.",
   "target": "workspace",
   "contents": [
     {

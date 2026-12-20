@@ -316,6 +316,48 @@ pub struct ThingLink {
     /// The link in words from this side, such as "Blocked by".
     pub label: String,
     pub other: Thing,
+    /// The parts of the linked-to thing the link names (the other thing
+    /// for an outgoing link, this one for an incoming link): the chart a
+    /// page shows, the named range an artifact reads. Empty when it names
+    /// the thing as a whole.
+    pub parts: Vec<LinkPart>,
+}
+
+/// What kind of part of a thing a link names.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkPartKind {
+    /// A sheet's chart; the key is its id.
+    Chart,
+    /// A sheet's named range; the key is its name.
+    Range,
+    /// A block of a sheet's cells; the key is `Tab!A1:B9`.
+    Cells,
+    /// One tab of a sheet; the key is its id.
+    Tab,
+    /// A collection's view; the key is its id.
+    View,
+    /// One design (revision) of an artifact; the key is its number.
+    Design,
+    /// A whiteboard's frame; the key is the frame's element id.
+    Frame,
+    /// A block of a page; the key is the block's id.
+    Block,
+}
+
+/// A part of a thing that a link names.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkPart {
+    pub kind: LinkPartKind,
+    /// What names the part within its thing; see the kind.
+    pub key: String,
+    /// Its name as the thing has it now, such as a chart's title. Empty
+    /// when it has none, or it is someone's own.
+    pub label: String,
+    /// The thing no longer has this part: the chart was deleted, the named
+    /// range removed. What links to it shows nothing there.
+    pub gone: bool,
 }
 
 #[cfg(test)]
