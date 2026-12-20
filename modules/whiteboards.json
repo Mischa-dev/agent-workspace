@@ -22,11 +22,16 @@
     "whiteboard_trash_empty": "change",
     "whiteboard_duplicate": "create",
     "whiteboard_ask": "create",
-    "whiteboard_link": "change"
+    "whiteboard_link": "change",
+    "whiteboard_facilitation_get": "describe",
+    "whiteboard_voting_start": "create",
+    "whiteboard_voting_stop": "change",
+    "whiteboard_vote_set": "change",
+    "whiteboard_timer_set": "change"
   },
   "routes": ["/api/v1/whiteboards*", "/api/v1/whiteboard-links", "/api/v1/whiteboard-trash/*"],
   "events": {
-    "emits": ["whiteboard.scene_changed", "whiteboard.updated", "whiteboard.version_restored", "whiteboard.proposals_changed", "whiteboard.purged"],
+    "emits": ["whiteboard.scene_changed", "whiteboard.updated", "whiteboard.version_restored", "whiteboard.proposals_changed", "whiteboard.voting_changed", "whiteboard.timer_changed", "whiteboard.purged"],
     "listens": []
   },
   "notifications": [],
@@ -58,7 +63,7 @@
   "web": { "folder": "whiteboards" },
   "slots": {
     "pages": ["/whiteboards", "/whiteboards/:whiteboardId"],
-    "parts": ["area.whiteboards", "whiteboard.convert", "whiteboard.presence"],
+    "parts": ["area.whiteboards", "whiteboard.convert", "whiteboard.presence", "whiteboard.facilitation", "whiteboard.frames"],
     "sidebar": [],
     "home": [],
     "settings": [],

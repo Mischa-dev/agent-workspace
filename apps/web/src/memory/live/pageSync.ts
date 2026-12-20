@@ -21,8 +21,10 @@ export function saveLabel(state: SaveState) {
       return 'Saved'
     case 'saving':
       return 'Saving…'
+    // One short word, like its neighbours: the label sits beside the tools
+    // and changes as a page is typed in, so a longer one would push them.
     case 'unsaved':
-      return 'Unsaved changes'
+      return 'Unsaved'
     case 'offline':
       return 'Offline. Saves on reconnect.'
     case 'error':

@@ -25,3 +25,30 @@
   gap: var(--space-2);
   color: var(--link);
 }
+
+/* A part of another page, shown as that page has it now. The embed's box is
+   its frame, so the text sits in it without a card of its own. */
+.aw-excerpt__body {
+  min-width: 0;
+  color: var(--content-fg);
+  font: var(--t-body);
+  overflow-wrap: anywhere;
+}
+
+.aw-excerpt__body > :first-child {
+  margin-top: 0;
+}
+
+.aw-excerpt__body > :last-child {
+  margin-bottom: 0;
+}
+
+.aw-md .aw-excerpt__from,
+.aw-excerpt__from {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  margin: 0;
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
