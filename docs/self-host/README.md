@@ -17,6 +17,8 @@ service outside it (the CI checks that, see "Offline" below).
    on less.
 8. [The container image](container.md): what runs, and building it.
 9. [Serving the web app from a static host](static-web-app.md).
+10. [Artifacts and the content site](artifacts.md): the second address
+    that pages people and agents make are shown from.
 
 For hosting at larger scale, the shapes and what each costs idle are in
 [`docs/hosting/shapes.md`](../hosting/shapes.md). The Red Hat guide,

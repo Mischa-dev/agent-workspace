@@ -286,6 +286,13 @@ const KINDS: &[(&str, &str)] = &[
          WHERE proposal.id = $1 \
            AND subject_visible_to(proposal.thing_kind, proposal.thing_id, $2)",
     ),
+    // AWD-340: an artifact, for whoever reads its space (a private one
+    // lives in someone's own space).
+    (
+        "artifact",
+        "SELECT workspace_id, space_id FROM artifacts \
+         WHERE id = $1 AND space_readable_by(space_id, $2)",
+    ),
     (
         "sheet",
         "SELECT project.organization_id, project.id FROM sheets sheet \
@@ -515,6 +522,7 @@ const PRIVATE_KINDS: &[&str] = &[
     "change_set",
     "proposal",
     "sheet",
+    "artifact",
     "whiteboard",
     "thing",
     "file",
@@ -649,6 +657,7 @@ fn what_of(kind: &str) -> &'static str {
         "proposal" => "That proposal",
         "change_set" => "That change",
         "sheet" => "That sheet",
+        "artifact" => "That artifact",
         "record" => "That record",
         "form" => "That form",
         "record_template" => "That template",

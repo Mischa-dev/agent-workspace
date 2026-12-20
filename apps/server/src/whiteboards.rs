@@ -17,6 +17,7 @@ pub mod edit;
 pub mod elements;
 pub mod fractional;
 mod http;
+pub mod moving;
 pub mod ops;
 pub mod outline;
 pub mod proposals;
@@ -474,8 +475,113 @@ pub async fn duplicate(
         whiteboard_id,
         Placement::Project(source.project_id),
         &title,
+        Take::Whole,
     )
     .await
+}
+
+/// Copies a board the caller can see into the space `to`, where they must
+/// be able to make boards (`doc_duplicate`). Links, comments and history
+/// stay with the original.
+pub(crate) async fn copy_to_space(
+    transaction: &mut Transaction<'_, Postgres>,
+    caller: &Caller,
+    whiteboard_id: Uuid,
+    to: Uuid,
+    title: &str,
+) -> Result<Uuid, AppError> {
+    access(transaction, caller, whiteboard_id, false).await?;
+    let title = normalize_title(title)?;
+    copy_into(
+        transaction,
+        caller,
+        whiteboard_id,
+        Placement::Project(to),
+        &title,
+        Take::Whole,
+    )
+    .await
+}
+
+/// Copies a board a link opens into the space `to` (`shared_thing_duplicate`). The
+/// caller has checked the link opens it and that the copier may make
+/// boards there.
+pub(crate) async fn copy_shared(
+    transaction: &mut Transaction<'_, Postgres>,
+    caller: &Caller,
+    whiteboard_id: Uuid,
+    to: Uuid,
+    title: &str,
+) -> Result<Uuid, AppError> {
+    let title = normalize_title(title)?;
+    let id = copy_into(
+        transaction,
+        caller,
+        whiteboard_id,
+        Placement::Project(to),
+        &title,
+        Take::Shown,
+    )
+    .await?;
+    Ok(id)
+}
+
+/// What a copy of a board takes from the original.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Take {
+    /// The scene and every image the board keeps: the copier can open it.
+    Whole,
+    /// What the board's picture shows, which is all a link opens: the
+    /// shapes drawn now and the images they show. An image nothing on the
+    /// board shows any more, an address behind a shape and data other
+    /// tools left on one stay with the original.
+    Shown,
+}
+
+/// A board as a link opens it (AWD-340): its title and a picture of the
+/// drawing, and nothing from around it. No comments, history or who drew
+/// what.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedBoard {
+    pub id: Uuid,
+    pub title: String,
+    pub updated_at: String,
+    /// The drawing as an SVG image, to show as a picture (never as markup
+    /// of the page).
+    pub picture: String,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// The board's picture. The caller has checked a link may open it
+/// (`crate::shared::source`).
+pub(crate) async fn shared_view(
+    state: &crate::AppState,
+    whiteboard_id: Uuid,
+    title: String,
+    updated_at: String,
+    dark: bool,
+) -> Result<SharedBoard, AppError> {
+    let elements = store::live_elements(&state.pool, whiteboard_id).await?;
+    let files = store::files_for(state, whiteboard_id, &elements).await?;
+    let rendered = render::svg(
+        &elements,
+        &files,
+        &render::Options {
+            only: None,
+            background: true,
+            dark,
+        },
+    );
+    Ok(SharedBoard {
+        id: whiteboard_id,
+        title,
+        updated_at,
+        picture: rendered.svg,
+        width: rendered.width,
+        height: rendered.height,
+    })
 }
 
 /// Makes a board at `placement` with a copy of another board's scene and
@@ -486,36 +592,66 @@ async fn copy_into(
     whiteboard_id: Uuid,
     placement: Placement,
     title: &str,
+    take: Take,
 ) -> Result<Uuid, AppError> {
     let id = create(transaction, caller, placement, title).await?;
+    let shown = take == Take::Shown;
+    // The picture draws an embed's address and no other shape's.
     sqlx::query(
         r#"
         INSERT INTO whiteboard_elements (
             whiteboard_id, element_id, element_type, version, version_nonce, is_deleted,
             sort_index, data, seq, updated_by_actor_id
         )
-        SELECT $2, element_id, element_type, version, version_nonce, false, sort_index, data, 1, $3
+        SELECT $2, element_id, element_type, version, version_nonce, false, sort_index,
+               CASE WHEN NOT $4 THEN data
+                    WHEN element_type = 'embeddable' THEN data - 'customData'
+                    ELSE data - 'customData' - 'link' END,
+               1, $3
         FROM whiteboard_elements WHERE whiteboard_id = $1 AND NOT is_deleted
         "#,
     )
     .bind(whiteboard_id)
     .bind(id)
     .bind(caller.actor_id)
+    .bind(shown)
     .execute(&mut **transaction)
     .await?;
-    store::copy_files(transaction, whiteboard_id, id, caller.actor_id).await?;
+    let only = if shown {
+        Some(
+            sqlx::query_scalar::<_, String>(
+                "SELECT DISTINCT data->>'fileId' FROM whiteboard_elements \
+                 WHERE whiteboard_id = $1 AND NOT is_deleted AND data->>'fileId' IS NOT NULL",
+            )
+            .bind(whiteboard_id)
+            .fetch_all(&mut **transaction)
+            .await?,
+        )
+    } else {
+        None
+    };
+    let copied = store::copy_files(
+        transaction,
+        whiteboard_id,
+        id,
+        caller.actor_id,
+        only.as_deref(),
+    )
+    .await?;
     sqlx::query(
         r#"
         UPDATE whiteboards copy
         SET scene_seq = 1, duplicated_from_id = source.id,
             element_count = source.element_count, text_content = source.text_content,
-            file_bytes = source.file_bytes
+            file_bytes = CASE WHEN $3 THEN $4 ELSE source.file_bytes END
         FROM whiteboards source
         WHERE copy.id = $2 AND source.id = $1
         "#,
     )
     .bind(whiteboard_id)
     .bind(id)
+    .bind(shown)
+    .bind(copied)
     .execute(&mut **transaction)
     .await?;
     Ok(id)

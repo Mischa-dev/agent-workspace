@@ -260,13 +260,13 @@ const HTTP_EXCLUSIONS: &[(&str, &str)] = &[
     ),
     (
         "/api/v1/shared/{token}",
-        "a page opened by a link's secret token, made for that one page; covered in \
-         privacy_inside_workspace (a_shared_page_opens_only_itself)",
+        "a thing opened by a link's secret token, made for that one thing; covered in \
+         privacy_inside_workspace (a_shared_page_opens_only_itself) and awd340_sharing",
     ),
     (
-        "/api/v1/public/pages/{token}",
-        "a page opened by a public link's secret token, made for that one page; covered in \
-         privacy_inside_workspace (a_shared_page_opens_only_itself)",
+        "/api/v1/public/things/{token}",
+        "a thing opened by a public link's secret token, made for that one thing; covered in \
+         privacy_inside_workspace (a_shared_page_opens_only_itself) and awd340_sharing",
     ),
     (
         "/api/v1/forms/{token}",

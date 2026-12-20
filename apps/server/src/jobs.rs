@@ -418,6 +418,7 @@ pub fn default_registry() -> JobRegistry {
     crate::later::register_jobs(&mut registry);
     crate::statuses::register_jobs(&mut registry);
     crate::memberships::expiry::register_jobs(&mut registry);
+    crate::artifacts::cleanup::register_jobs(&mut registry);
     crate::drafts::register_jobs(&mut registry);
     crate::history::cold::register_jobs(&mut registry);
     crate::releases::register_jobs(&mut registry);

@@ -85,6 +85,73 @@ an open source licence.
   `link_attachment_get` and `link_attachment_remove`. Search finds them
   (`kind:link`). The server never fetches a link. One migration, nothing to
   do by hand.
+- **Artifacts** (`docs/self-host/artifacts.md`): small interactive pages
+  people and agents make in a space (design options to compare, a
+  calculator over a sheet's numbers, a poll, a form), each saved design
+  kept, shown in a frame that can reach nothing of the app. By hand when
+  upgrading, if you want them shown: point a second host name at the
+  server and set `AGENT_WORKSPACE_CONTENT_ORIGIN` to it. Without it
+  artifacts can be made, read and revised, but not opened, and the app
+  says so. Search finds an artifact by its title and summary
+  (`kind:artifact`), where its space is readable and Artifacts is on.
+- **My space, and moving a draft out of it.** Each person's own space is on
+  the rail and opens on everything in it; only they can open what is
+  there. A page, sheet or whiteboard moves to another space and back with
+  its versions and comments (`doc_move` with `toSpaceId`; `"me"` is the
+  caller's own space), and the move says who could open it before and who
+  can after (`preview: true` shows that without moving). A sheet's old
+  address leads to where it is now. Comments on a page, sheet, whiteboard
+  or record now work wherever that document's module is on, without
+  Channels. One migration, nothing to do by hand.
+- **Make a copy.** A page, sheet or whiteboard is copied into the space it
+  is in or another one (`doc_duplicate`; "Make a copy" in the Docs tree
+  and on each document): the copy holds what the original holds now, with
+  files of its own, and none of its comments or history. The original
+  stays where it is, so a private draft can be put in front of a project
+  while the draft stays private, and anyone who can read a shared document
+  can take a copy into their own space. The dialog says who will be able
+  to open the copy before it is made.
+- **Start things in My space.** A new whiteboard can be "Only you (My
+  space)", and "Make a page" from a message in a DM or group puts the page
+  in your own space unless you pick a project. Fixed: making a page from a
+  DM's or group's message was refused as "message not found" wherever the
+  page was to go.
+- **A link names the part it shows.** A page that shows a sheet's chart, a
+  link to a named range, an artifact that reads a block of cells: the sheet
+  now says which of its charts and ranges each of them shows ("Referenced
+  in", and beside each chart and named range), and asks before one that is
+  shown elsewhere is removed. `thing_get` gives each link's `parts`, with
+  whether the part is gone. An artifact's address can name one saved design
+  (`?design=3`, "Copy link to design 3"), and a page that embeds that
+  address keeps showing that design. One migration, nothing to do by hand.
+- **The same actions everywhere.** A page, a sheet, a whiteboard, an
+  artifact and each row of the Docs tree word their actions the same way
+  and list them in the same order: Copy link, then the thing itself
+  (rename, history), where it lives (Make a copy, Move to another space,
+  Who can see it), downloads, and archive. "Copy link" is new on pages,
+  sheets and whiteboards and copies the permanent address
+  (`/w/<workspace>/t/<kind>/<id>`), which still opens the thing after it
+  is renamed or moved to another space.
+- **Share a sheet, a whiteboard or an artifact by link**, as a page already
+  could be (`docs/public-api.md`, "Sharing one thing by link"). "Share" in
+  each one's menu makes a link, for signed-in people or for anyone; the
+  link opens a read-only view with no app around it: a sheet's values, a
+  picture of a board, an artifact's current design without the workspace's
+  data behind it. Someone signed in to the workspace can "Save to my space"
+  from that view (`shared_thing_duplicate`); the copy holds what the link
+  shows and no more: a page's text without its files, a sheet's values
+  (never formulas, and of a very big sheet the part the view shows), a
+  board's drawing with the pictures in it. One migration. To know when
+  upgrading:
+  - A share link now ends when its document moves to another space, and a
+    move into someone's own space also ends its shares with named people.
+    Before, a page's links and shares survived a move, even into a private
+    space. Links made before the upgrade keep working until then.
+  - `GET /api/v1/public/pages/{token}` is now
+    `GET /api/v1/public/things/{token}`, and both link routes answer with a
+    `kind`. The address people were sent (`/p/<token>`) is unchanged.
+  - Opening a sheet or a whiteboard to everyone in its space again no
+    longer turns its links off.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,

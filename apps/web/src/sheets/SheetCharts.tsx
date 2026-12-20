@@ -8,6 +8,8 @@ import { useQuery } from '@tanstack/react-query'
 import { callOp, opQuery } from '../api/ops'
 import { ChartFigure } from '../collections/CollectionChartView'
 import { chartNumber } from '../collections/collectionModel'
+import { PartRemovalWarning, PartUseNote } from '../modules/references/PartUses'
+import { usePartUses } from '../modules/references/usePartUses'
 import { Banner, Button, Dialog, EmptyState, IconButton, ListSkeleton, SelectField, TextField, describeError } from '../ui'
 import type { SheetChart } from './api'
 import './sheetChart.css'
@@ -59,6 +61,9 @@ export function SheetChartsDialog({
   const [editing, setEditing] = useState<{ id: string | null; title: string; style: SheetChart['style']; source: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  // The pages that show each chart, and the chart being asked about before it goes.
+  const usesOf = usePartUses('sheet', sheetId)
+  const [removing, setRemoving] = useState<string | null>(null)
 
   const save = async () => {
     if (!editing) return
@@ -85,6 +90,7 @@ export function SheetChartsDialog({
     setProblem(null)
     try {
       await callOp('sheet_chart_set', { sheetId, chartId: chart.id, remove: true })
+      setRemoving(null)
       onChanged()
     } catch (error) {
       setProblem(describeError(error).message)
@@ -145,21 +151,26 @@ export function SheetChartsDialog({
         </EmptyState>
       ) : null}
       <div className="aw-sheet-chart__list">
-        {charts.map((chart) => (
-          <section aria-label={chart.title} className="aw-sheet-chart" key={chart.id}>
-            <header className="aw-sheet-chart__head">
-              <h3>{chart.title}</h3>
-              <span className="aw-sheet-chart__source">{chart.source}</span>
-              {canEdit ? (
-                <>
-                  <IconButton icon="pencil" label={`Change ${chart.title}`} onClick={() => setEditing({ id: chart.id, title: chart.title, style: chart.style, source: chart.source })} size="sm" />
-                  <IconButton disabled={busy} icon="trash" label={`Remove ${chart.title}`} onClick={() => void remove(chart)} size="sm" />
-                </>
-              ) : null}
-            </header>
-            <SheetChartFigure chart={chart} sheetId={sheetId} />
-          </section>
-        ))}
+        {charts.map((chart) => {
+          const uses = usesOf('chart', chart.id)
+          return (
+            <section aria-label={chart.title} className="aw-sheet-chart" key={chart.id}>
+              <header className="aw-sheet-chart__head">
+                <h3>{chart.title}</h3>
+                <span className="aw-sheet-chart__source">{chart.source}</span>
+                {canEdit ? (
+                  <>
+                    <IconButton icon="pencil" label={`Change ${chart.title}`} onClick={() => setEditing({ id: chart.id, title: chart.title, style: chart.style, source: chart.source })} size="sm" />
+                    <IconButton disabled={busy} icon="trash" label={`Remove ${chart.title}`} onClick={() => (uses.length ? setRemoving(chart.id) : void remove(chart))} size="sm" />
+                  </>
+                ) : null}
+              </header>
+              <PartUseNote uses={uses} />
+              {removing === chart.id ? <PartRemovalWarning busy={busy} name={chart.title} onKeep={() => setRemoving(null)} onRemove={() => void remove(chart)} uses={uses} /> : null}
+              <SheetChartFigure chart={chart} sheetId={sheetId} />
+            </section>
+          )
+        })}
       </div>
     </Dialog>
   )

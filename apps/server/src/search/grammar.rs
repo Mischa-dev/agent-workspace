@@ -10,7 +10,7 @@
 //! - `during:2026`, `during:2026-10`, `on:2026-10-05`, `before:`, `after:`
 //!   (UTC days; `after:` starts the day after, `before:` ends the day before).
 //! - `has:file|link|reaction|pin|task`, `is:thread|dm|unread|saved`.
-//! - `kind:message|thread|task|page|decision|record|whiteboard|sheet|file`.
+//! - `kind:message|thread|task|page|decision|record|whiteboard|sheet|artifact|file|link`.
 //!
 //! A filter with a value it doesn't take is listed in `errors`; a word with
 //! a colon that names no filter (a link, a time) stays a word.
@@ -190,6 +190,7 @@ fn kind(value: &str) -> Option<&'static str> {
         "record" | "records" => "records",
         "whiteboard" | "whiteboards" | "board" | "boards" => "whiteboards",
         "sheet" | "sheets" => "sheets",
+        "artifact" | "artifacts" => "artifacts",
         "file" | "files" => "files",
         "link" | "links" => "links",
         _ => return None,

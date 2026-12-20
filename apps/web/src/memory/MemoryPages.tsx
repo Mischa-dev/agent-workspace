@@ -1,6 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { FolderInput } from 'lucide-react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
@@ -71,7 +70,7 @@ import {
 import { discussionKey, getDiscussion, type CommentAnchor } from './discussion/api'
 import { excerptText } from './excerpt'
 import { PageEmbed } from './embeds/PageEmbed'
-import { pageDownloadItems } from './pageDownloads'
+import { pageMenu } from './pageMenu'
 import { PageImportButton } from './PageTransfer'
 import { pageTree, parentChoices, type TreePage } from './pageTree'
 import type { LiveDiscussion } from './live/LivePage'
@@ -82,9 +81,10 @@ import './memory.css'
 import '../styles/pages.css'
 import { here, spaceHref } from '../app/href'
 
-const MovePageDialog = lazy(() => import('./MovePageDialog').then((module) => ({ default: module.MovePageDialog })))
+const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
+const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
 const SharedPageDetail = lazy(() => import('./SharedPageDetail'))
-const SharePageDialog = lazy(() => import('./SharePageDialog').then((module) => ({ default: module.SharePageDialog })))
+const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
 
 /** A collection's view, or whatever else a page embeds, live where the page is read. */
 const renderEmbed = (embed: Embed) => <PageEmbed href={embed.href} label={embed.label} />
@@ -370,8 +370,10 @@ function NewPageDialog({
 
 export function PageDetailPage() {
   const { pageId = '', projectId = '' } = useParams()
+  const { search } = useLocation()
   // A moved page's old link leads to where it is now (C1.37), even for a
   // reader who can't open the space it left: the page is read by its id.
+  // The rest of the address goes along, so a link to one part still shows it.
   const page = useQuery({ queryKey: memoryKeys.page(projectId, pageId), queryFn: () => getPage(pageId) })
   // Shared with them on its own (C1.27): the page alone, without its space.
   if (page.data?.sharedLevel) {
@@ -382,7 +384,7 @@ export function PageDetailPage() {
     )
   }
   if (page.data && page.data.projectId !== projectId) {
-    return <Navigate replace to={projectLocationHref(page.data.projectId, { kind: 'page', pageId })} />
+    return <Navigate replace to={`${projectLocationHref(page.data.projectId, { kind: 'page', pageId })}${search}`} />
   }
   return <ProjectFrame>{(project) => <PageDetail key={pageId} pageId={pageId} project={project} />}</ProjectFrame>
 }
@@ -416,6 +418,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   const [loadingVersion, setLoadingVersion] = useState<number | null>(null)
   const [restoring, setRestoring] = useState(false)
   const [moving, setMoving] = useState(false)
+  const [copying, setCopying] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [makingChild, setMakingChild] = useState(false)
   const viewer = useRef<HTMLDivElement>(null)
@@ -481,7 +484,10 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   if (page.isError) return <ErrorState error={page.error} onRetry={() => void page.refetch()} title="This page didn’t load" />
   const current = page.data
   // A page moved to another space opens there, so old links keep working.
-  if (current.projectId !== projectId) return <Navigate replace to={projectLocationHref(current.projectId, { kind: 'page', pageId })} />
+  if (current.projectId !== projectId) {
+    const rest = params.toString()
+    return <Navigate replace to={`${projectLocationHref(current.projectId, { kind: 'page', pageId })}${rest ? `?${rest}` : ''}`} />
+  }
   const open = (version: number) => {
     setLoadingVersion(version)
     void getPageVersion(pageId, version)
@@ -516,25 +522,48 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
       source={current.body}
     />
   )
-  const moreItems: MenuEntry[] = [
-    ...(canEdit && live ? [{ label: 'Edit details…', icon: 'settings' as const, onSelect: () => setEditing(true) }] : []),
-    ...(showsMove && canEdit && !current.archived && !current.isGuide ? [{ label: 'Move…', icon: FolderInput, onSelect: () => setMoving(true) }] : []),
-  ]
-  if (experience.shows('page.import_export')) {
-    if (moreItems.length) moreItems.push({ separator: true })
-    moreItems.push(...pageDownloadItems(pageId))
-  }
+  // The shared set (AWD-340): the link first, then the page itself, where it lives, and what leaves the app.
+  const moreItems: MenuEntry[] = pageMenu({
+    pageId,
+    details: canEdit && live ? () => setEditing(true) : null,
+    // Whoever can read the page can take a copy, into this space where they write pages or into their own.
+    // A template isn't a document of the Docs tree, which is what these two act on.
+    copy: showsMove && !current.archived && !current.isTemplate ? () => setCopying(true) : null,
+    move: showsMove && canEdit && !current.archived && !current.isGuide && !current.isTemplate ? () => setMoving(true) : null,
+    downloads: experience.shows('page.import_export'),
+  })
   return (
     <>
       {inChannel ? null : <RememberPlace location={{ kind: 'page', pageId }} project={project} />}
       {moving && showsMove ? (
         <Suspense fallback={null}>
-          <MovePageDialog onClose={() => setMoving(false)} page={current} projectId={projectId} />
+          <MoveToSpaceDialog
+            doc={{ id: current.id, kind: 'page', title: current.title }}
+            onClose={() => setMoving(false)}
+            onMoved={(moved) => {
+              void queryClient.invalidateQueries({ queryKey: memoryKeys.pages(projectId) })
+              void queryClient.invalidateQueries({ queryKey: memoryKeys.pages(moved.spaceId) })
+              // The page reads as being in its new space, and this screen follows it there.
+              void queryClient.invalidateQueries({ queryKey: memoryKeys.page(projectId, pageId) })
+            }}
+            spaceId={projectId}
+          />
+        </Suspense>
+      ) : null}
+      {copying && showsMove ? (
+        <Suspense fallback={null}>
+          <CopyDocDialog
+            canCopyHere={canEdit}
+            doc={{ id: current.id, kind: 'page', title: current.title }}
+            onClose={() => setCopying(false)}
+            onCopied={(copy) => void queryClient.invalidateQueries({ queryKey: memoryKeys.pages(copy.spaceId) })}
+            spaceId={projectId}
+          />
         </Suspense>
       ) : null}
       {sharing && showsSharing ? (
         <Suspense fallback={null}>
-          <SharePageDialog onClose={() => setSharing(false)} page={current} />
+          <ShareDialog onClose={() => setSharing(false)} thing={{ kind: 'page', id: current.id, title: current.title, projectId: current.projectId }} />
         </Suspense>
       ) : null}
       <div className={hasTitleHeading ? 'aw-memory__context' : undefined}>

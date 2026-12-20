@@ -47,6 +47,9 @@ pub const POLL_KIND: &str = "hosts.a2a_poll";
 pub const AGENT_REF: &str = "agent";
 /// The well-known place of a card under an agent's address.
 const CARD_PATH: &str = "/.well-known/agent-card.json";
+/// The field of an A2A task that lists what the agent produced (the
+/// protocol's word, not this app's Artifacts module).
+const TASK_ARTIFACTS: &str = "artifacts";
 const MAX_CARD_BYTES: usize = 64 * 1024;
 const MAX_ANSWER_BYTES: usize = 1024 * 1024;
 const MAX_TEXT_CHARS: usize = 20_000;
@@ -761,7 +764,7 @@ pub fn snapshot(task: &Value) -> Snapshot {
         }
     }
     for (index, artifact) in task
-        .get("artifacts")
+        .get(TASK_ARTIFACTS)
         .and_then(Value::as_array)
         .into_iter()
         .flatten()

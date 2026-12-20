@@ -115,6 +115,56 @@
     "title": "Set app limit"
   },
   {
+    "kind": "change",
+    "name": "artifact_archive",
+    "title": "Archive an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_create",
+    "title": "Create an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_duplicate",
+    "title": "Copy an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_move",
+    "title": "Move an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_response_send",
+    "title": "Send a response to an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_restore",
+    "title": "Restore an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_state_set",
+    "title": "Keep an artifact's state for you"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_update",
+    "title": "Change an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_view_start",
+    "title": "Open an artifact's frame"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_vote_set",
+    "title": "Vote in an artifact's poll"
+  },
+  {
     "kind": "create",
     "name": "automation_create",
     "title": "Create automation"
@@ -438,6 +488,11 @@
     "kind": "change",
     "name": "doc_access_set",
     "title": "Say who can see a document or folder"
+  },
+  {
+    "kind": "create",
+    "name": "doc_duplicate",
+    "title": "Copy a document"
   },
   {
     "kind": "create",
@@ -1173,6 +1228,11 @@
     "kind": "change",
     "name": "setting_update",
     "title": "Update setting"
+  },
+  {
+    "kind": "create",
+    "name": "shared_thing_duplicate",
+    "title": "Save what a link opens"
   },
   {
     "kind": "change",
