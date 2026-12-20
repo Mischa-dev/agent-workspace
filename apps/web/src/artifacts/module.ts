@@ -38,6 +38,7 @@ export default {
         'artifact.revised',
         'artifact.updated',
         'artifact.response_received',
+        'artifact.response_reviewed',
         'artifact.votes_changed',
         'sheet.updated',
         'sheet.ranges_changed',

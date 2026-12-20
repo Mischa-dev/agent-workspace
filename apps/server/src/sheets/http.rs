@@ -458,6 +458,7 @@ async fn sheet_body(
             cells: cell_count,
             revision: sheet.revision,
             archived: sheet.archived,
+            is_template: sheet.is_template,
             created_at: sheet.created_at.clone(),
             updated_at: sheet.updated_at.clone(),
         },

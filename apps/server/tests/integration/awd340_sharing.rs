@@ -12,6 +12,7 @@ use axum::{
     http::{Request, StatusCode, header},
 };
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{
     awd340_artifacts::{CONTENT_HOST, CONTENT_ORIGIN, content_get, page, path_of},
@@ -725,6 +726,173 @@ async fn whoever_holds_a_working_link_saves_a_copy_to_their_own_space() {
         assert_eq!(late["outcome"], "not_found", "{kind}: {late}");
     }
     world.finish().await;
+}
+
+/// A link to a page serves the pictures its text shows, and no other file:
+/// not an attachment, not a picture the text stopped showing, not another
+/// page's picture under this link's address, and nothing once the link is
+/// revoked. A copy saved from the link holds the same pictures as files of
+/// its own.
+#[tokio::test]
+async fn a_link_serves_the_pictures_its_page_shows_and_no_other_file() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("mara", "member")
+        .build("awd340_share_pictures")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    leave(&world, "mara", &work).await;
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+    let page_with = async |title: &str| {
+        let page = op(
+            &world,
+            "owner",
+            "page_create",
+            json!({"projectId": work, "title": title, "body": "Step one."}),
+        )
+        .await;
+        id_of(&page)
+    };
+    let upload = async |page: &str, name: &str, input: Value| {
+        let mut input = input;
+        input["pageId"] = json!(page);
+        input["name"] = json!(name);
+        let kept = op(&world, "owner", "page_file_upload", input).await;
+        let kept = ok(&kept);
+        (
+            kept["fileId"].as_str().expect("file").to_owned(),
+            kept["embed"].as_str().expect("embed").to_owned(),
+        )
+    };
+    let write = async |page: &str, body: String| {
+        let read = op(&world, "owner", "page_get", json!({"pageId": page})).await;
+        let version = ok(&read)["version"].as_i64().expect("version");
+        let written = op(
+            &world,
+            "owner",
+            "page_update",
+            json!({"pageId": page, "expectedVersion": version, "body": body}),
+        )
+        .await;
+        assert_eq!(written["outcome"], "ok", "{written}");
+    };
+    let fetch = async |token: &str, file: &str, who: Option<&str>| {
+        let request = match who {
+            Some(who) => world.people[who].browser.request(
+                "GET",
+                &format!("/api/v1/shared/{token}/files/{file}"),
+                None,
+                Value::Null,
+            ),
+            None => Request::builder()
+                .method("GET")
+                .uri(format!("/api/v1/public/things/{token}/files/{file}"))
+                .header(header::HOST, "127.0.0.1")
+                .body(Body::empty())
+                .expect("request"),
+        };
+        let response = tower::ServiceExt::oneshot(world.app.clone(), request)
+            .await
+            .expect("response");
+        let status = response.status();
+        let kind = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_owned();
+        (status, kind)
+    };
+
+    let plan = page_with("Plan").await;
+    let (shown, shown_embed) = upload(&plan, "chart.png", json!({"dataBase64": png})).await;
+    let (dropped, _) = upload(&plan, "old.png", json!({"dataBase64": png})).await;
+    let (notes, notes_embed) = upload(&plan, "salaries.txt", json!({"text": "Mara 4100"})).await;
+    write(
+        &plan,
+        format!("Step one.\n\n{shown_embed}\n\n{notes_embed}\n"),
+    )
+    .await;
+    let other = page_with("Elsewhere").await;
+    let (theirs, theirs_embed) = upload(&other, "secret.png", json!({"dataBase64": png})).await;
+    write(&other, format!("Hidden.\n\n{theirs_embed}\n")).await;
+
+    let (grant, token) = link(&world, "owner", "page", &plan, true).await;
+    let (status, opened) = open(&world, None, &token).await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+    assert_eq!(opened["pictures"], json!([shown]), "{opened}");
+
+    // The picture the text shows is served to anyone with the link, as a picture.
+    let (status, kind) = fetch(&token, &shown, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(kind, "image/png");
+    let (status, _) = fetch(&token, &shown, Some("mara")).await;
+    assert_eq!(status, StatusCode::OK);
+    // A picture the text doesn't show, a file that is no picture, and
+    // another page's picture are not.
+    for file in [&dropped, &notes, &theirs] {
+        let (status, _) = fetch(&token, file, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{file}");
+        let (status, _) = fetch(&token, file, Some("mara")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{file}");
+    }
+    // Holding the link makes nobody a reader of the file itself.
+    let direct = op(&world, "mara", "file_get", json!({"fileId": shown})).await;
+    assert_ne!(direct["outcome"], "ok", "{direct}");
+
+    // The copy holds the shown picture as a file of its own, and nothing else.
+    let saved = op(
+        &world,
+        "mara",
+        "shared_thing_duplicate",
+        json!({"token": token, "toSpaceId": "me"}),
+    )
+    .await;
+    let copy = ok(&saved)["id"].as_str().expect("copy").to_owned();
+    let carried = sqlx::query_as::<_, (Uuid, String)>(
+        "SELECT id, name FROM files WHERE thing_kind = 'page' AND thing_id = $1::uuid",
+    )
+    .bind(&copy)
+    .fetch_all(world.pool())
+    .await
+    .expect("the copy's files");
+    assert_eq!(carried.len(), 1, "{carried:?}");
+    assert_eq!(carried[0].1, "chart.png");
+    assert_ne!(carried[0].0.to_string(), shown);
+    let read = op(&world, "mara", "page_get", json!({"pageId": copy})).await;
+    let body = ok(&read).to_string();
+    assert!(body.contains(&carried[0].0.to_string()), "{body}");
+    assert!(!body.contains(&shown), "{body}");
+
+    // A picture the text stops showing stops being served.
+    write(&plan, "Step one.\n".to_owned()).await;
+    let (status, _) = fetch(&token, &shown, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    write(&plan, format!("Step one.\n\n{shown_embed}\n")).await;
+    let (status, _) = fetch(&token, &shown, None).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // A link that isn't public serves nobody who isn't signed in.
+    let (_, private) = link(&world, "owner", "page", &plan, false).await;
+    let (status, _) = fetch(&private, &shown, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = fetch(&private, &shown, Some("mara")).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Revoked, the link serves nothing.
+    let ended = op(
+        &world,
+        "owner",
+        "thing_share_remove",
+        json!({"kind": "page", "id": plan, "link": grant}),
+    )
+    .await;
+    assert_eq!(ended["outcome"], "ok", "{ended}");
+    let (status, _) = fetch(&token, &shown, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
 /// A copy saved from a link is what the link shows and no more. The link

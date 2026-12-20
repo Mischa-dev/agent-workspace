@@ -109,6 +109,21 @@
   font-weight: var(--weight-semibold);
 }
 
+/* Above the responses: which to show by what was decided about them. */
+.aw-artifact__review-bar {
+  display: flex;
+  margin-bottom: var(--space-2);
+  overflow-x: auto;
+}
+
+/* A response with its decision and the buttons that make one: on a narrow
+   screen they go under what was sent instead of squeezing it. */
+@media (max-width: 640px) {
+  .aw-artifact__response {
+    flex-wrap: wrap;
+  }
+}
+
 /* Under a long list of responses: how many are shown, and the way to the rest. */
 .aw-artifact__more {
   display: flex;
@@ -207,4 +222,26 @@
   font: var(--t-caption);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* How a design made from a template looks: a quiet group under the template's own fields. */
+.aw-artifact__look {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--content-border);
+}
+
+.aw-artifact__look-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+@media (max-width: 640px) {
+  .aw-artifact__look-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

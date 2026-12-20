@@ -993,6 +993,130 @@
         ],
         "type": "object"
       },
+      "ArtifactBrand": {
+        "additionalProperties": false,
+        "description": "How a design made from a template looks. Every value is optional; what\nis left out comes from the pack.",
+        "properties": {
+          "accent": {
+            "description": "Buttons, links and what is picked. Colours are `#rgb` or `#rrggbb`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accentText": {
+            "description": "Text on the accent colour.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "background": {
+            "description": "The page behind everything. Setting it, `surface` or `text` needs\n`scheme`, so the design reads the same in a light and a dark app.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "border": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "font": {
+            "description": "`system`, `serif`, `rounded` or `mono`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logo": {
+            "description": "The path of a picture sent in `files` (png, jpg, gif or webp),\nshown beside the name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "muted": {
+            "description": "Quieter text, such as hints.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "A name shown above the design, up to 60 characters.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pack": {
+            "description": "The pack to start from: `workspace` (the default: the look of the\nworkspace of whoever opens it, light or dark) or `generic` (a fixed\nneutral look, for a design shown outside the workspace).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "radius": {
+            "description": "Corner radius in pixels, 0 to 24.",
+            "format": "uint8",
+            "maximum": 255,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "scheme": {
+            "description": "`light` or `dark`: what the colours above were chosen for.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "surface": {
+            "description": "Cards and fields.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ArtifactBrandPack": {
+        "description": "A pack as it is listed.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "values": {
+            "$ref": "#/components/schemas/ArtifactBrand",
+            "description": "The values it sets, in the shape of `brand`."
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "description",
+          "values"
+        ],
+        "type": "object"
+      },
       "ArtifactCan": {
         "description": "What the caller may do with an artifact.",
         "properties": {
@@ -1374,6 +1498,32 @@
             "type": "string"
           },
           "payload": true,
+          "review": {
+            "description": "approved or declined. Left out while it waits for a decision.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewedBy": {
+            "description": "Who decided, and when.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reviewedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "revision": {
             "description": "The design that was on screen when it was sent.",
             "format": "int32",
@@ -1526,8 +1676,15 @@
           "description": {
             "type": "string"
           },
+          "example": {
+            "description": "Inputs that make a working design, to start from. An id in it\nstands for one of yours."
+          },
+          "guidance": {
+            "description": "How to fill it well, in a few lines.",
+            "type": "string"
+          },
           "inputs": {
-            "description": "The JSON Schema of its inputs."
+            "description": "The JSON Schema of its inputs, `brand` among them."
           },
           "key": {
             "type": "string"
@@ -1545,7 +1702,9 @@
           "version",
           "title",
           "description",
-          "inputs"
+          "guidance",
+          "inputs",
+          "example"
         ],
         "type": "object"
       },
@@ -1629,6 +1788,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "isTemplate": {
+            "description": "A template (thing_template_list): new artifacts start from a copy of it,\nand it is in no list of artifacts.",
+            "type": "boolean"
           },
           "manifest": {
             "$ref": "#/components/schemas/ArtifactManifest",
@@ -16781,6 +16944,10 @@
           "id": {
             "type": "string"
           },
+          "isTemplate": {
+            "description": "A template (thing_template_list): new sheets start from it.",
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -16907,6 +17074,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "isTemplate": {
+            "description": "A template (thing_template_list): new sheets start from it.",
+            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -18796,6 +18967,168 @@
         ],
         "type": "object"
       },
+      "TemplateEntry": {
+        "description": "One template, and how to start from it.",
+        "properties": {
+          "id": {
+            "description": "The template thing's id, or a built-in template's name. Pass it as\ntemplateId.",
+            "type": "string"
+          },
+          "inputs": {
+            "description": "For a built-in artifact template: the JSON Schema of the inputs it\nis filled with."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ThingKind"
+          },
+          "library": {
+            "$ref": "#/components/schemas/TemplateLibrary"
+          },
+          "module": {
+            "description": "The module its kind needs on where it is used.",
+            "type": "string"
+          },
+          "spaceId": {
+            "description": "The space it lives in. Left out for a built-in one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spaceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startWith": {
+            "description": "The operation that starts from it: thing_from_template, or\nartifact_create with `template: {key, inputs}` for a built-in\nartifact template, whose inputs this entry describes.",
+            "type": "string"
+          },
+          "summary": {
+            "description": "What it is for, or how it starts. Empty when it says nothing.",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "When it last changed. Left out for a built-in one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usable": {
+            "description": "Whether you can start from it in the space asked about.",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The template's version now. What is made from it records this, and\nstays as made when the template changes later.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "whyNot": {
+            "description": "Why not, when you can't: the module is off there, or your role there\ndoesn't make that kind.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "summary",
+          "library",
+          "version",
+          "module",
+          "usable",
+          "startWith"
+        ],
+        "type": "object"
+      },
+      "TemplateLeftOut": {
+        "description": "What a template copy left with the original, said so nobody has to\nguess what travelled.",
+        "properties": {
+          "bindings": {
+            "description": "An artifact's bindings whose source is outside the space the copy\nwent to, by name: the copy asks for them and gets nothing until\nsomeone binds a source there (artifact_update).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "files": {
+            "description": "Files of a page that its text doesn't show as a picture.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "outsideThings": {
+            "description": "Embeds (in a page) or cards (on a whiteboard) of things outside the\nspace the copy went to: taken out of the copy.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "outsideThings",
+          "files",
+          "bindings"
+        ],
+        "type": "object"
+      },
+      "TemplateLibrary": {
+        "description": "Which library a template is in.",
+        "oneOf": [
+          {
+            "const": "built_in",
+            "description": "It ships with the server.",
+            "type": "string"
+          },
+          {
+            "const": "workspace",
+            "description": "The workspace's own space: everyone in the workspace.",
+            "type": "string"
+          },
+          {
+            "const": "space",
+            "description": "A project's or a team's space: whoever reads that space.",
+            "type": "string"
+          },
+          {
+            "const": "personal",
+            "description": "Your own space: only you.",
+            "type": "string"
+          }
+        ]
+      },
+      "TemplateLibraryPlace": {
+        "description": "A space that is a library, as `thing_template_save` takes it.",
+        "properties": {
+          "kinds": {
+            "description": "The kinds you can save a template of there.",
+            "items": {
+              "$ref": "#/components/schemas/ThingKind"
+            },
+            "type": "array"
+          },
+          "library": {
+            "$ref": "#/components/schemas/TemplateLibrary"
+          },
+          "spaceId": {
+            "type": "string"
+          },
+          "spaceName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "library",
+          "spaceId",
+          "spaceName",
+          "kinds"
+        ],
+        "type": "object"
+      },
       "TemplateSubtask": {
         "additionalProperties": false,
         "properties": {
@@ -19958,6 +20291,67 @@
                   "string",
                   "null"
                 ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Someone sends a response to an artifact, in the project or to this\none. channel narrows it to one of the design's response channels.\nFires for what the rule's maker may read: it needs the role that\nreads responses. Takes no task conditions. To act only on what\nsomeone has looked at, use response_reviewed instead.",
+            "properties": {
+              "artifactId": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "kind": {
+                "const": "response_received",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Someone approves or declines a response to an artifact\n(artifact_response_review), in the project or on this one.\ndecisions narrows it to approved or declined; empty means either.\nFires once for a response and a decision, never when a decision is\ntaken back. Takes no task conditions.",
+            "properties": {
+              "artifactId": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "default": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "decisions": {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "const": "response_reviewed",
+                "type": "string"
               }
             },
             "required": [
@@ -39212,7 +39606,7 @@
     },
     "/api/v2/w/{workspace}/ops/artifact_response_list": {
       "post": {
-        "description": "List what people sent to an artifact, oldest first: who sent it, when, on which channel and from which design. Pass the last responseId as after to read on. Needs \"Read artifact responses\" where it acts.",
+        "description": "List what people sent to an artifact, oldest first: who sent it, when, on which channel and from which design, and whether someone approved or declined it (artifact_response_review). review narrows the list to waiting, approved or declined. Pass the last responseId as after to read on. Needs \"Read artifact responses\" where it acts.",
         "operationId": "artifact_response_list",
         "parameters": [
           {
@@ -39256,6 +39650,13 @@
                     "format": "int64",
                     "type": [
                       "integer",
+                      "null"
+                    ]
+                  },
+                  "review": {
+                    "description": "Only those in this state: waiting (no decision yet), approved or\ndeclined.",
+                    "type": [
+                      "string",
                       "null"
                     ]
                   }
@@ -39314,11 +39715,17 @@
                                 "$ref": "#/components/schemas/ArtifactResponseView"
                               },
                               "type": "array"
+                            },
+                            "waiting": {
+                              "description": "How many still wait for a decision (artifact_response_review).",
+                              "format": "int64",
+                              "type": "integer"
                             }
                           },
                           "required": [
                             "responses",
-                            "counts"
+                            "counts",
+                            "waiting"
                           ],
                           "title": "ArtifactResponses",
                           "type": "object"
@@ -39468,11 +39875,17 @@
                                 "$ref": "#/components/schemas/ArtifactResponseView"
                               },
                               "type": "array"
+                            },
+                            "waiting": {
+                              "description": "How many still wait for a decision (artifact_response_review).",
+                              "format": "int64",
+                              "type": "integer"
                             }
                           },
                           "required": [
                             "responses",
-                            "counts"
+                            "counts",
+                            "waiting"
                           ],
                           "title": "ArtifactResponses",
                           "type": "object"
@@ -39585,6 +39998,381 @@
           "artifacts"
         ],
         "x-operation-kind": "query"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/artifact_response_review": {
+      "post": {
+        "description": "Record your decision about one response an artifact collected: approved, declined, or waiting to take a decision back. What was sent is never changed; the response says who decided and when. Anything that should happen only for a reviewed response (an automation that writes somewhere else) waits for approved. Needs the role that reads the artifact's responses. Needs \"Read artifact responses\" where it acts.",
+        "operationId": "artifact_response_review",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "artifactId": {
+                    "description": "an id, or a link to it",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "decision": {
+                    "description": "approved, declined, or waiting to take a decision back.",
+                    "type": "string"
+                  },
+                  "responseId": {
+                    "description": "The response (artifact_response_list).",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "artifactId",
+                  "responseId",
+                  "decision"
+                ],
+                "title": "ArtifactResponseReviewInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "changed": {
+                              "description": "False when it was in that state already.",
+                              "type": "boolean"
+                            },
+                            "response": {
+                              "$ref": "#/components/schemas/ArtifactResponseView",
+                              "description": "The response as it now reads."
+                            },
+                            "waiting": {
+                              "description": "How many of the artifact's responses still wait for a decision.",
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "response",
+                            "changed",
+                            "waiting"
+                          ],
+                          "title": "ArtifactResponseReviewed",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "changed": {
+                              "description": "False when it was in that state already.",
+                              "type": "boolean"
+                            },
+                            "response": {
+                              "$ref": "#/components/schemas/ArtifactResponseView",
+                              "description": "The response as it now reads."
+                            },
+                            "waiting": {
+                              "description": "How many of the artifact's responses still wait for a decision.",
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "response",
+                            "changed",
+                            "waiting"
+                          ],
+                          "title": "ArtifactResponseReviewed",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Approve or decline a response to an artifact",
+        "tags": [
+          "artifacts"
+        ],
+        "x-operation-kind": "change"
       }
     },
     "/api/v2/w/{workspace}/ops/artifact_response_send": {
@@ -40712,7 +41500,7 @@
     },
     "/api/v2/w/{workspace}/ops/artifact_template_list": {
       "post": {
-        "description": "List the built-in artifact templates (a poll, a form, a what-if over a sheet's numbers, options to compare, a blank page), each with the schema of its inputs, and how a bundle of your own uses the host interface. Make one with artifact_create and template.",
+        "description": "List the built-in artifact templates (a poll, a form, a what-if over a sheet's numbers, options to compare, a blank page), each with the schema of its inputs, a note on filling it and an example that works as sent; the looks its brand input can start from (a name, a logo, colours, a font); and how a bundle of your own uses the host interface. Make one with artifact_create and template.",
         "operationId": "artifact_template_list",
         "parameters": [
           {
@@ -40768,6 +41556,13 @@
                         },
                         "value": {
                           "properties": {
+                            "brandPacks": {
+                              "description": "The looks a template's `brand` input can start from. Every template\ntakes `brand`; its schema is in each template's inputs.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactBrandPack"
+                              },
+                              "type": "array"
+                            },
                             "hostInterface": {
                               "$ref": "#/components/schemas/ArtifactHostInterface",
                               "description": "The host interface a bundle can use, for anyone writing their own."
@@ -40781,6 +41576,7 @@
                           },
                           "required": [
                             "templates",
+                            "brandPacks",
                             "hostInterface"
                           ],
                           "title": "ArtifactTemplates",
@@ -40918,6 +41714,13 @@
                         },
                         "value": {
                           "properties": {
+                            "brandPacks": {
+                              "description": "The looks a template's `brand` input can start from. Every template\ntakes `brand`; its schema is in each template's inputs.",
+                              "items": {
+                                "$ref": "#/components/schemas/ArtifactBrandPack"
+                              },
+                              "type": "array"
+                            },
                             "hostInterface": {
                               "$ref": "#/components/schemas/ArtifactHostInterface",
                               "description": "The host interface a bundle can use, for anyone writing their own."
@@ -40931,6 +41734,7 @@
                           },
                           "required": [
                             "templates",
+                            "brandPacks",
                             "hostInterface"
                           ],
                           "title": "ArtifactTemplates",
@@ -213995,6 +214799,433 @@
         "x-operation-kind": "change"
       }
     },
+    "/api/v2/w/{workspace}/ops/thing_from_template": {
+      "post": {
+        "description": "Make a new page, sheet, whiteboard or artifact from a template (thing_template_list has them) in a space (toSpaceId; \"me\" is your own space). The new one holds the template's structure: a page's text and pictures with {{date}}, {{author}} and {{project}} filled in, a sheet's tabs, formulas, formats and charts, a whiteboard's drawing and frames, an artifact's design. Embeds, cards and bindings of things outside the space it goes to are left out (leftOut says what): bind sources of your own with artifact_update. It records the template and the version it was made from, and stays as made when the template changes. For a built-in artifact template use artifact_create with template: {key, inputs}. A template grants nothing: needs a role that makes that kind of thing where it goes.",
+        "operationId": "thing_from_template",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "$ref": "#/components/schemas/ThingKind",
+                    "description": "What kind of thing the template makes: `page`, `sheet`, `whiteboard`\nor `artifact`."
+                  },
+                  "templateId": {
+                    "description": "The template: its id or a link to it, or a built-in page or\nwhiteboard template's name, as thing_template_list gives it.",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "The new thing's title. Left out, the template's own. A page or\nsheet title already taken there is numbered.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "toSpaceId": {
+                    "description": "The space the new thing goes in: its id, link or key, or \"me\" for\nyour own space.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "templateId",
+                  "toSpaceId"
+                ],
+                "title": "ThingFromTemplateInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "What was made, and who can open it.",
+                          "properties": {
+                            "audience": {
+                              "$ref": "#/components/schemas/SpaceAudience",
+                              "description": "Who can open what is in that space."
+                            },
+                            "id": {
+                              "description": "The new thing's id.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "$ref": "#/components/schemas/ThingKind"
+                            },
+                            "leftOut": {
+                              "$ref": "#/components/schemas/TemplateLeftOut"
+                            },
+                            "spaceId": {
+                              "description": "The space it is in.",
+                              "type": "string"
+                            },
+                            "templateId": {
+                              "description": "The template it was made from: a thing's id or a built-in's name.",
+                              "type": "string"
+                            },
+                            "templateVersion": {
+                              "description": "The template's version it was made from. It stays as made when the\ntemplate changes.",
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "spaceId",
+                            "audience",
+                            "templateId",
+                            "templateVersion",
+                            "leftOut"
+                          ],
+                          "title": "MadeFromTemplate",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "What was made, and who can open it.",
+                          "properties": {
+                            "audience": {
+                              "$ref": "#/components/schemas/SpaceAudience",
+                              "description": "Who can open what is in that space."
+                            },
+                            "id": {
+                              "description": "The new thing's id.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "$ref": "#/components/schemas/ThingKind"
+                            },
+                            "leftOut": {
+                              "$ref": "#/components/schemas/TemplateLeftOut"
+                            },
+                            "spaceId": {
+                              "description": "The space it is in.",
+                              "type": "string"
+                            },
+                            "templateId": {
+                              "description": "The template it was made from: a thing's id or a built-in's name.",
+                              "type": "string"
+                            },
+                            "templateVersion": {
+                              "description": "The template's version it was made from. It stays as made when the\ntemplate changes.",
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "spaceId",
+                            "audience",
+                            "templateId",
+                            "templateVersion",
+                            "leftOut"
+                          ],
+                          "title": "MadeFromTemplate",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Start from a template",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "create"
+      }
+    },
     "/api/v2/w/{workspace}/ops/thing_get": {
       "post": {
         "description": "Open any thing (a task, page, decision, whiteboard, sheet, thread, channel, conversation, project, collection or record) by its ID alone, with its title, status, owner, version and link, and its links read both ways: part of, blocks and blocked by, about and referenced in, related to, duplicates. Only things you can see, from modules that are on.",
@@ -216259,6 +217490,804 @@
           "workspace"
         ],
         "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/thing_template_list": {
+      "post": {
+        "description": "The templates you can start a page, sheet, whiteboard or artifact from in a space (spaceId; \"me\" is your own space): the built-in ones, this space's library, the workspace's and your own. Each says its kind, the library it is in, its version, whether you can use it there (usable, and whyNot when not: its module is off there or your role doesn't make that kind) and the operation that starts from it (startWith). A built-in artifact template carries the JSON Schema of its inputs, to fill with artifact_create. Start from any other with thing_from_template; save something as a template with thing_template_save into one of the libraries listed.",
+        "operationId": "thing_template_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/ThingKind"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Only templates of this kind: `page`, `sheet`, `whiteboard` or\n`artifact`."
+                  },
+                  "query": {
+                    "description": "Only templates whose title or summary holds these words.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "spaceId": {
+                    "description": "The space a template would be used in: its id, link or key, or \"me\"\nfor your own space. Its library, the workspace's and your own are\nlisted, with the built-in ones.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "spaceId"
+                ],
+                "title": "TemplateListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "libraries": {
+                              "description": "The libraries a template can be saved to from here, where you may\nmake at least one kind: this space's, the workspace's and your own.",
+                              "items": {
+                                "$ref": "#/components/schemas/TemplateLibraryPlace"
+                              },
+                              "type": "array"
+                            },
+                            "templates": {
+                              "description": "Built-in ones first, then by title.",
+                              "items": {
+                                "$ref": "#/components/schemas/TemplateEntry"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "templates",
+                            "libraries"
+                          ],
+                          "title": "TemplateListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "libraries": {
+                              "description": "The libraries a template can be saved to from here, where you may\nmake at least one kind: this space's, the workspace's and your own.",
+                              "items": {
+                                "$ref": "#/components/schemas/TemplateLibraryPlace"
+                              },
+                              "type": "array"
+                            },
+                            "templates": {
+                              "description": "Built-in ones first, then by title.",
+                              "items": {
+                                "$ref": "#/components/schemas/TemplateEntry"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "templates",
+                            "libraries"
+                          ],
+                          "title": "TemplateListOutput",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "List templates",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "query"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/thing_template_save": {
+      "post": {
+        "description": "Make a template from a page, sheet, whiteboard or artifact: a copy that keeps its structure, for new ones to start from (thing_from_template). A page keeps its text and the pictures it shows; a sheet its tabs, formulas, formats, rules, named ranges and charts; a whiteboard its drawing and frames; an artifact its current design. Comments, history, votes, responses, other people's access, a page's other files, and embeds, cards and bindings of things outside the space the template goes to stay with the original (leftOut says what). The template goes in a library (toSpaceId): the same space when left out, the workspace's own space for everyone, or \"me\" for yourself. Whoever reads that space can use it. The original isn't changed. Needs a role that makes that kind of thing where the template goes.",
+        "operationId": "thing_template_save",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "description": "The thing to make a template from: its id or a link to it. It stays\nas it is.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "$ref": "#/components/schemas/ThingKind",
+                    "description": "What kind of thing: `page`, `sheet`, `whiteboard` or `artifact`."
+                  },
+                  "title": {
+                    "description": "The template's title. Left out, the thing's title with \"template\".",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "toSpaceId": {
+                    "description": "The library the template goes in, as a space: its id, link or key,\nor \"me\" for your own. Left out, the space the thing is in.\nthing_template_list names the libraries you can save to.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "title": "ThingTemplateSaveInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "The template, and who can use it.",
+                          "properties": {
+                            "audience": {
+                              "$ref": "#/components/schemas/SpaceAudience",
+                              "description": "Who can open what is in that space, and so use the template."
+                            },
+                            "copiedFromId": {
+                              "description": "What was made a template of, which stays as it was.",
+                              "type": "string"
+                            },
+                            "id": {
+                              "description": "The template's id: pass it to thing_from_template as templateId.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "$ref": "#/components/schemas/ThingKind"
+                            },
+                            "leftOut": {
+                              "$ref": "#/components/schemas/TemplateLeftOut"
+                            },
+                            "library": {
+                              "$ref": "#/components/schemas/TemplateLibrary"
+                            },
+                            "spaceId": {
+                              "description": "The space the template is in.",
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "library",
+                            "spaceId",
+                            "audience",
+                            "copiedFromId",
+                            "leftOut"
+                          ],
+                          "title": "TemplateSaved",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "The template, and who can use it.",
+                          "properties": {
+                            "audience": {
+                              "$ref": "#/components/schemas/SpaceAudience",
+                              "description": "Who can open what is in that space, and so use the template."
+                            },
+                            "copiedFromId": {
+                              "description": "What was made a template of, which stays as it was.",
+                              "type": "string"
+                            },
+                            "id": {
+                              "description": "The template's id: pass it to thing_from_template as templateId.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "$ref": "#/components/schemas/ThingKind"
+                            },
+                            "leftOut": {
+                              "$ref": "#/components/schemas/TemplateLeftOut"
+                            },
+                            "library": {
+                              "$ref": "#/components/schemas/TemplateLibrary"
+                            },
+                            "spaceId": {
+                              "description": "The space the template is in.",
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "library",
+                            "spaceId",
+                            "audience",
+                            "copiedFromId",
+                            "leftOut"
+                          ],
+                          "title": "TemplateSaved",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Save as a template",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "create"
       }
     },
     "/api/v2/w/{workspace}/ops/thing_unlink": {

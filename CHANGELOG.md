@@ -132,6 +132,43 @@ an open source licence.
   sheets and whiteboards and copies the permanent address
   (`/w/<workspace>/t/<kind>/<id>`), which still opens the thing after it
   is renamed or moved to another space.
+- **One template library.** A space has a Templates page (Docs › Templates,
+  or New › "From a template…") with the built-in templates, the space's
+  own, the workspace's and each person's, for pages, sheets, whiteboards
+  and artifacts: search, a kind filter, a preview, and "Use". Every one of
+  those four has "Save as template" in its menu, which copies its structure
+  into a library and leaves the original as it is (it replaces the page's
+  "Use it as a template" tick and the board's "Use as a template", which
+  flagged the original). A sheet template keeps its formulas, formats,
+  rules and charts, a board its frames, a page its pictures, an artifact
+  its design. Comments, history, votes, responses and access stay behind,
+  and so does anything from another space: an embed, a card or a binding
+  of a thing outside the space the copy goes to is left out and counted
+  in the answer. What is made from a template records the template's
+  version and stays as made. Agents use the same three operations
+  (`thing_template_list`, `thing_template_save`, `thing_from_template`;
+  `docs/public-api.md`, "Templates"). A layout can leave the library out
+  (the part "Templates"). One migration (`sheets.is_template`,
+  `artifacts.is_template`). Nothing to do by hand.
+- **A look for artifacts made from a template.** The five built-in artifact
+  templates take a `brand`: a name and logo above the design, an accent,
+  page colours, one of four fonts and a corner radius, starting from the
+  workspace's own look or a fixed neutral one (`generic`). "New artifact"
+  has a Look, a name and an accent colour. Colours are checked for
+  contrast, and a brand can add no script or outside font. Each template
+  now also carries a note on filling it and an example that works as sent
+  (`artifact_template_list`), and `examples/brand-packs/` has a brand to
+  start from. Nothing to do by hand.
+- **Approve or decline a response to an artifact.** Each response waits for
+  a decision from someone who reads responses (Approve, Decline and Take
+  back under an artifact's Responses, with a filter; `artifact_response_review`
+  for agents). What was sent is never changed. Automation rules have two
+  new triggers, "A response to an artifact is approved or declined" and
+  "Someone sends a response to an artifact", which fire only for a maker
+  whose role reads responses; the first fires once for a response and a
+  decision. Events and a firing's record hold ids and the decision, never
+  what was sent. One migration (three columns on `artifact_responses`, and
+  the list of rule triggers). Nothing to do by hand.
 - **Share a sheet, a whiteboard or an artifact by link**, as a page already
   could be (`docs/public-api.md`, "Sharing one thing by link"). "Share" in
   each one's menu makes a link, for signed-in people or for anyone; the
@@ -139,7 +176,8 @@ an open source licence.
   picture of a board, an artifact's current design without the workspace's
   data behind it. Someone signed in to the workspace can "Save to my space"
   from that view (`shared_thing_duplicate`); the copy holds what the link
-  shows and no more: a page's text without its files, a sheet's values
+  shows and no more: a page's text with the pictures it shows and none of
+  its other files, a sheet's values
   (never formulas, and of a very big sheet the part the view shows), a
   board's drawing with the pictures in it. One migration. To know when
   upgrading:

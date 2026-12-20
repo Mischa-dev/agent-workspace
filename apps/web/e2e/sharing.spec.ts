@@ -72,6 +72,27 @@ for (const width of [1440, 390] as const) {
     })
     const plan = `Plan ${tag}`
     const note = await op('page_create', { projectId, title: plan, body: 'We open the doors at nine.\n\n- Venue booked\n- Catering chosen' })
+    // The page shows one picture and names one file that is no picture.
+    const drawing = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 640
+      canvas.height = 280
+      const pen = canvas.getContext('2d')
+      if (!pen) return ''
+      pen.fillStyle = '#f4f1ea'
+      pen.fillRect(0, 0, 640, 280)
+      pen.fillStyle = '#3d6b5c'
+      ;[120, 190, 90, 220].forEach((tall, at) => pen.fillRect(60 + at * 140, 250 - tall, 90, tall))
+      return canvas.toDataURL('image/png').split(',')[1]
+    })
+    const seating = await op('page_file_upload', { pageId: note.id, name: 'seating.png', dataBase64: drawing })
+    const costs = await op('page_file_upload', { pageId: note.id, name: 'costs.txt', text: 'Venue 4200' })
+    const written = await op('page_get', { pageId: note.id })
+    await op('page_update', {
+      pageId: note.id,
+      expectedVersion: written.version,
+      body: `We open the doors at nine.\n\n- Venue booked\n- Catering chosen\n\n${seating.embed}\n\n${costs.embed}\n`,
+    })
     const sketch = `Sketch ${tag}`
     const board = await op('whiteboard_create', { projectId, title: sketch, operations: [{ op: 'add', type: 'rectangle', id: 'box', text: 'Stage left' }] })
     const whatIf = `What if ${tag}`
@@ -152,7 +173,21 @@ for (const width of [1440, 390] as const) {
     await visitor.goto(pageLink)
     await expect(visitor.getByRole('heading', { level: 1, name: plan })).toBeVisible()
     await expect(visitor.getByText('We open the doors at nine.')).toBeVisible()
+    // The picture the page shows is drawn through the link; its other file is only named.
+    const seats = visitor.getByRole('img', { name: 'seating.png' })
+    await expect.poll(() => seats.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(640)
+    expect(await seats.getAttribute('src')).toContain('/api/v1/public/things/')
+    await expect(visitor.getByText('costs.txt · a file kept with the original')).toBeVisible()
+    await expect(visitor.getByRole('link', { name: 'costs.txt' })).toHaveCount(0)
     await look(visitor, 'shared-page')
+
+    // A copy saved from the link holds the picture, and says what it left.
+    await page.goto(pageLink)
+    await expect(page.getByRole('heading', { level: 1, name: plan })).toBeVisible()
+    await expect.poll(() => page.getByRole('img', { name: 'seating.png' }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(640)
+    await page.getByRole('button', { name: 'Save to my space' }).click()
+    await expect(page.getByText('It holds the page’s words and pictures. Its other files stay with the original.', { exact: false })).toBeVisible()
+    await look(page, 'shared-page-saved')
 
     // Turned off: the visitor's link opens nothing.
     await page.goto(at(`/whiteboards/${board.whiteboard.id}`))

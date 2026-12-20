@@ -28,6 +28,7 @@ export const resourceItem = {
   copy: (onSelect: () => void): Item => ({ label: 'Make a copy', icon: 'copy', onSelect }),
   move: (onSelect: () => void): Item => ({ label: 'Move', icon: 'folder', onSelect }),
   moveSpace: (onSelect: () => void): Item => ({ label: 'Move to another space', icon: 'arrow-right', onSelect }),
+  template: (onSelect: () => void): Item => ({ label: 'Save as template', icon: 'layers', onSelect }),
   share: (onSelect: () => void): Item => ({ label: 'Share', icon: 'users', onSelect }),
   access: (onSelect: () => void): Item => ({ label: 'Who can see it', icon: 'lock', onSelect }),
   archive: (onSelect: () => void): Item => ({ label: 'Archive', icon: 'archive', onSelect }),

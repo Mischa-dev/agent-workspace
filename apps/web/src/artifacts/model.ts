@@ -72,3 +72,19 @@ function plain(value: unknown): string {
 export function frameState(artifact: Pick<ArtifactView, 'archivedAt' | 'retention'>): string {
   return `${artifact.retention === 'scratch' ? 'scratch' : 'kept'}:${artifact.archivedAt ? 'archived' : 'open'}`
 }
+
+/** The ways the responses list is narrowed by what was decided about each. */
+export type ReviewFilter = 'all' | 'waiting' | 'approved' | 'declined'
+
+export const REVIEW_FILTERS: readonly { value: ReviewFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'waiting', label: 'Waiting' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'declined', label: 'Declined' },
+]
+
+/** What was decided about a response and by whom: "Approved by Mara". */
+export function reviewLine(response: { review?: string | null; reviewedByName?: string | null }): string {
+  const word = response.review === 'approved' ? 'Approved' : response.review === 'declined' ? 'Declined' : 'Waiting'
+  return response.review && response.reviewedByName ? `${word} by ${response.reviewedByName}` : word
+}

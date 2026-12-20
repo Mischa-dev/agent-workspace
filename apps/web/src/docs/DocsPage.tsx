@@ -11,7 +11,7 @@ import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageSta
 import { useProject } from '../projects/hooks'
 import { projectAreaHref } from '../projects/locations'
 import { useShellPage } from '../shell/shellStore'
-import { Button, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, TextField, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
+import { Button, ButtonLink, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, TextField, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
 import { CopyDocDialog } from './CopyDocDialog'
 import { DocAccessDialog, MoveDocDialog, NewDocDialog, RenameFolderDialog } from './DocDialogs'
 import { MoveToSpaceDialog } from './MoveToSpaceDialog'
@@ -99,7 +99,11 @@ function Docs({ projectId }: { projectId: string }) {
     ...(makes.length && canFolder ? [{ separator: true as const }] : []),
     ...(canFolder ? [{ label: 'Folder', icon: 'folder' as const, onSelect: () => setOpen({ dialog: 'new', kind: 'folder' as const, folderId }) }] : []),
   ]
-  const topNew = newItems(null)
+  const showsTemplates = experience.shows('workspace.templates')
+  const topNew: MenuEntry[] = [
+    ...newItems(null),
+    ...(makes.length && showsTemplates ? [{ separator: true as const }, { label: 'From a template…', icon: 'layers' as const, onSelect: () => void navigate(spaceHref(projectId, '/templates')) }] : []),
+  ]
   const newButton = topNew.length ? (
     <Menu
       items={topNew}
@@ -126,6 +130,11 @@ function Docs({ projectId }: { projectId: string }) {
             </Button>
           }
         />
+      ) : null}
+      {showsTemplates ? (
+        <ButtonLink icon="layers" to={spaceHref(projectId, '/templates')} variant="ghost">
+          Templates
+        </ButtonLink>
       ) : null}
       {newButton}
     </>

@@ -135,6 +135,11 @@
     "title": "Move an artifact"
   },
   {
+    "kind": "change",
+    "name": "artifact_response_review",
+    "title": "Approve or decline a response to an artifact"
+  },
+  {
     "kind": "create",
     "name": "artifact_response_send",
     "title": "Send a response to an artifact"
@@ -1485,6 +1490,11 @@
     "title": "Change theme"
   },
   {
+    "kind": "create",
+    "name": "thing_from_template",
+    "title": "Start from a template"
+  },
+  {
     "kind": "change",
     "name": "thing_link",
     "title": "Link two things"
@@ -1503,6 +1513,11 @@
     "kind": "change",
     "name": "thing_share_remove",
     "title": "Stop sharing one thing"
+  },
+  {
+    "kind": "create",
+    "name": "thing_template_save",
+    "title": "Save as a template"
   },
   {
     "kind": "change",

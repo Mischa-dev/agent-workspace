@@ -66,6 +66,7 @@ import './whiteboards.css'
 const BoardCanvas = lazy(() => import('./BoardCanvas'))
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
+const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
 
 /** Someone counts as drawing now while their last change is this recent. */
@@ -105,7 +106,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   })
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [editors, setEditors] = useState<Editor[]>([])
-  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'move' | 'copy' | 'share' | 'purge' | 'comments' | 'proposals' | 'frames' | 'results' | 'voting' | 'card' | null>(null)
+  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'move' | 'copy' | 'template' | 'share' | 'purge' | 'comments' | 'proposals' | 'frames' | 'results' | 'voting' | 'card' | null>(null)
   // Suggest mode (C1.11): what's drawn here waits until it's sent as a proposal.
   const phone = usePhoneWidth()
   const fitRef = useRef<(() => void) | null>(null)
@@ -405,9 +406,11 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
                     { label: 'Make a page from board', icon: 'list' as const, onSelect: () => void toPage(whiteboard.projectId as string) },
                   ]
                 : []),
-              {
+              // A board in a space is saved as a template by copying it into a library (place, below);
+              // a template is turned back into a board here, and a workspace's board is one in place.
+              (whiteboard.isTemplate || !whiteboard.projectId) && {
                 label: whiteboard.isTemplate ? 'Stop using as a template' : 'Use as a template',
-                icon: 'copy',
+                icon: 'copy' as const,
                 disabled: !editable,
                 onSelect: () => void setTemplate(!whiteboard.isTemplate),
               },
@@ -417,6 +420,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
               // A board in a space is copied there or into another; one that isn't in the tree
               // (a template, one in the trash) copies in place, and stays where it is.
               resourceItem.copy(whiteboard.projectId && !whiteboard.deleted && !whiteboard.isTemplate ? () => setPanel('copy') : () => void duplicate()),
+              Boolean(whiteboard.projectId) && !whiteboard.deleted && !whiteboard.isTemplate && projectExperience.shows('workspace.templates') && resourceItem.template(() => setPanel('template')),
               Boolean(whiteboard.projectId) && editable && !whiteboard.deleted && !whiteboard.isTemplate && resourceItem.moveSpace(() => setPanel('move')),
             ],
             end: whiteboard.deleted
@@ -570,6 +574,11 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
       <LinksDialog canEdit={canEdit} detail={detail.data} onClose={() => setPanel(null)} open={panel === 'links'} />
       <HistoryDialog canEdit={editable} detail={detail.data} onClose={() => setPanel(null)} open={panel === 'history'} />
       <RenameDialog board={whiteboard} onClose={() => setPanel(null)} open={panel === 'rename'} />
+      {panel === 'template' && whiteboard.projectId ? (
+        <Suspense fallback={null}>
+          <SaveAsTemplateDialog onClose={() => setPanel(null)} spaceId={whiteboard.projectId} thing={{ kind: 'whiteboard', id: whiteboard.id, title: whiteboard.title }} />
+        </Suspense>
+      ) : null}
       {panel === 'copy' && whiteboard.projectId ? (
         <Suspense fallback={null}>
           <CopyDocDialog canCopyHere={canEdit} doc={{ id: whiteboard.id, kind: 'whiteboard', title: whiteboard.title }} onClose={() => setPanel(null)} onCopied={() => void refresh()} spaceId={whiteboard.projectId} />

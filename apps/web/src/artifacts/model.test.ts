@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ArtifactDependency } from '../api/generated/operations'
-import { dependencyProblem, fileChanges, frameState, kindOf, lifeLine, payloadLines } from './model'
+import { dependencyProblem, fileChanges, frameState, kindOf, lifeLine, payloadLines, reviewLine } from './model'
 
 const now = new Date('2026-12-20T12:00:00Z')
 
@@ -85,5 +85,13 @@ describe('small things the screens say', () => {
     ]
     expect(new Set(states).size).toBe(3)
     expect(frameState({ retention: 'pinned', archivedAt: null })).toBe(states[1])
+  })
+})
+
+describe('what was decided about a response', () => {
+  it('names the decision and who made it', () => {
+    expect(reviewLine({})).toBe('Waiting')
+    expect(reviewLine({ review: 'approved', reviewedByName: 'Mara' })).toBe('Approved by Mara')
+    expect(reviewLine({ review: 'declined' })).toBe('Declined')
   })
 })

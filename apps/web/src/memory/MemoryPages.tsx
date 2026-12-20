@@ -81,9 +81,11 @@ import { outlineTitle, useRecentEdits } from '../changes/useRecentEdits'
 import './memory.css'
 import '../styles/pages.css'
 import { here, spaceHref } from '../app/href'
+import { TemplateBanner } from '../templates/TemplateBanner'
 
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
+const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 const SharedPageDetail = lazy(() => import('./SharedPageDetail'))
 const VersionChanges = lazy(() => import('./VersionChanges').then((module) => ({ default: module.VersionChanges })))
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
@@ -423,6 +425,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   const [restoring, setRestoring] = useState(false)
   const [moving, setMoving] = useState(false)
   const [copying, setCopying] = useState(false)
+  const [templating, setTemplating] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [makingChild, setMakingChild] = useState(false)
   const viewer = useRef<HTMLDivElement>(null)
@@ -533,6 +536,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
     // Whoever can read the page can take a copy, into this space where they write pages or into their own.
     // A template isn't a document of the Docs tree, which is what these two act on.
     copy: showsMove && !current.archived && !current.isTemplate ? () => setCopying(true) : null,
+    template: experience.shows('workspace.templates') && !current.archived && !current.isTemplate ? () => setTemplating(true) : null,
     move: showsMove && canEdit && !current.archived && !current.isGuide && !current.isTemplate ? () => setMoving(true) : null,
     downloads: experience.shows('page.import_export'),
   })
@@ -563,6 +567,11 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
             onCopied={(copy) => void queryClient.invalidateQueries({ queryKey: memoryKeys.pages(copy.spaceId) })}
             spaceId={projectId}
           />
+        </Suspense>
+      ) : null}
+      {templating ? (
+        <Suspense fallback={null}>
+          <SaveAsTemplateDialog onClose={() => setTemplating(false)} spaceId={projectId} thing={{ kind: 'page', id: current.id, title: current.title }} />
         </Suspense>
       ) : null}
       {sharing && showsSharing ? (
@@ -616,6 +625,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
         </Banner>
       ) : null}
       {current.archived ? <Banner tone="offline">This page is archived.</Banner> : null}
+      {current.isTemplate && !current.archived ? <TemplateBanner noun="page" spaceId={projectId} /> : null}
       {current.skillDescription && !editing ? (
         <Banner tone="agent" title="Skill">
           Agents read this page when it fits their work: {current.skillDescription}
@@ -944,12 +954,15 @@ function PageEditor({
               ))}
             </SelectField>
           ) : null}
-          <Checkbox
-            checked={isTemplate}
-            description="New pages can start from a copy of it, with {{date}}, {{author}} and {{project}} filled in."
-            label="Use it as a template"
-            onChange={setIsTemplate}
-          />
+          {/* A page becomes a template by “Save as template” in its menu, which copies it into a library; one that is a template is turned back here. */}
+          {page.isTemplate ? (
+            <Checkbox
+              checked={isTemplate}
+              description="New pages can start from a copy of it, with {{date}}, {{author}} and {{project}} filled in. Unticked, it is a page again."
+              label="Keep it as a template"
+              onChange={setIsTemplate}
+            />
+          ) : null}
           <Checkbox
             checked={skill}
             description="Agents see the list of skills in a project and follow one when its description fits their work."

@@ -650,6 +650,13 @@
       "default": true
     },
     {
+      "id": "workspace.templates",
+      "group": "workspace",
+      "label": "Templates",
+      "description": "The template library of a space, starting a page, sheet, whiteboard or artifact from a template, and Save as template in each one's menu.",
+      "default": true
+    },
+    {
       "id": "workspace.agent_directory",
       "group": "workspace",
       "label": "Agent directory",

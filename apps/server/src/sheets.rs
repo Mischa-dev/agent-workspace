@@ -138,12 +138,14 @@ pub struct Sheet {
     pub description: String,
     pub revision: i64,
     pub archived: bool,
+    /// A template: new sheets start from it, and it is in no list of sheets.
+    pub is_template: bool,
     pub created_at: String,
     pub updated_at: String,
 }
 
 const COLUMNS: &str = "sheet.id, sheet.project_id, sheet.name, sheet.description, \
-     sheet.revision, sheet.archived_at IS NOT NULL AS archived, \
+     sheet.revision, sheet.archived_at IS NOT NULL AS archived, sheet.is_template, \
      sheet.created_at::text AS created_at, sheet.updated_at::text AS updated_at";
 
 #[derive(Clone, Debug, FromRow)]
@@ -250,6 +252,9 @@ pub struct SheetSummary {
     /// Goes up by one with every change; pass it back as ifRevision.
     pub revision: i64,
     pub archived: bool,
+    /// A template (thing_template_list): new sheets start from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_template: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -272,6 +277,7 @@ impl From<SummaryRow> for SheetSummary {
             cells: row.cells,
             revision: row.sheet.revision,
             archived: row.sheet.archived,
+            is_template: row.sheet.is_template,
             created_at: row.sheet.created_at,
             updated_at: row.sheet.updated_at,
         }
@@ -279,6 +285,7 @@ impl From<SummaryRow> for SheetSummary {
 }
 
 /// A project's sheets, last changed first; archived ones when asked for.
+/// A template is in no list of sheets (`template_list` has it).
 pub async fn list(
     executor: impl sqlx::PgExecutor<'_>,
     project_id: Uuid,
@@ -292,6 +299,7 @@ pub async fn list(
             WHERE cell.sheet_id = sheet.id AND cell.input <> '') AS cells \
          FROM sheets sheet \
          WHERE sheet.project_id = $1 AND ($2 OR sheet.archived_at IS NULL) \
+           AND NOT sheet.is_template \
          ORDER BY sheet.archived_at IS NOT NULL, sheet.updated_at DESC, sheet.id \
          LIMIT {MAX_SHEET_ROWS}"
     ))
