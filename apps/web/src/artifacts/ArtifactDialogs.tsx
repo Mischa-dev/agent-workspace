@@ -148,7 +148,13 @@ export function MoveArtifactDialog({
       {!copy && to ? (
         <AudienceChange after={preview.isSuccess ? `${audienceLine(preview.data.moved.audience)}.` : undefined} now={`${audienceLine(audience)}.`}>
           {preview.isPending ? <p>Checking who will be able to open it…</p> : null}
-          {preview.isError ? <Banner tone="danger">{describeError(preview.error).message}</Banner> : null}
+          {preview.isError ? (
+            <Banner tone="danger">
+              {isApiError(preview.error) && preview.error.code === 'permission_denied'
+                ? 'It holds responses or votes, and a move either brings them or clears them. That needs a role that can read responses here. Make a copy instead: a copy takes the design alone.'
+                : describeError(preview.error).message}
+            </Banner>
+          ) : null}
           {preview.data?.moved.linksEnded ? (
             <p>{`${countLabel(preview.data.moved.linksEnded, 'share link')} to it ${preview.data.moved.linksEnded === 1 ? 'stops' : 'stop'} working: a link was made for the people who can open it now.`}</p>
           ) : null}

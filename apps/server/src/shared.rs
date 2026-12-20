@@ -387,7 +387,9 @@ impl Operation for SharedCopy {
             ThingKind::Sheet => {
                 let tx = call.tx().await?;
                 crate::docs::lock_tree(tx, to).await?;
-                crate::sheets::copying::copy(tx, id, to, by, &found.title).await?
+                // Values only, as the link shows the sheet: never a formula.
+                let take = crate::sheets::copying::Take::Values;
+                crate::sheets::copying::copy(tx, id, to, by, &found.title, take).await?
             }
             ThingKind::Whiteboard => {
                 let caller = crate::mcp::whiteboard_commands::caller_of(call.ctx);

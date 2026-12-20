@@ -237,8 +237,11 @@ server. Artifacts are a module a workspace or a space can turn off.
 - **Where it lives.** It is read by whoever reads its space, and nobody
   else. `artifact_move` takes it to another space and says who could open
   it before and who can after; if it holds votes or responses it asks
-  `collected: "bring"` or `"discard"`. `artifact_duplicate` copies the
-  current design alone.
+  `collected: "bring"` or `"discard"`, and either needs the right to read
+  artifact responses where it is now (`artifacts.responses`): a move into
+  the mover's own space would otherwise hand them every response.
+  `artifact_duplicate` copies the current design alone. A response's
+  `payload` is any JSON but `null`.
 - **The manifest.** `{interface: 1, entry, bindings, responses, polls,
   state}`. A binding names a sheet's range or named range the bundle may
   read. A response channel and a poll name what it collects, each with
@@ -366,10 +369,14 @@ made to a restricted thing or a scratch artifact.
 `shared_thing_duplicate` with `token` and `toSpaceId` (`"me"` for your own
 space) is "Save to my space": a member of the thing's workspace who holds
 a working link takes a copy into a space where they can make that kind of
-thing. The copy is the page's text and files, the sheet's tabs and cells,
-the board's drawing or the artifact's current design; comments, history,
+thing. The copy is the page's text and files, the sheet's values, the
+board's drawing or the artifact's current design; comments, history,
 responses, votes and other people's access stay with the original, which
-isn't changed. A link of another workspace is not found.
+isn't changed. A sheet copied this way holds what the link shows and no
+more: each formula becomes the value it had, with the cell's look, and
+the sheet's rules, named ranges, views and charts stay behind (`doc_duplicate`
+copies those, for someone who can open the sheet itself). A link of
+another workspace is not found.
 
 ## Wakes on a task
 

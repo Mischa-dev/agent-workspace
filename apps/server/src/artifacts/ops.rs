@@ -28,8 +28,8 @@ use crate::{
     error::AppError,
     events::{Audience as EventAudience, EventType, NewEvent, catalog},
     ops::{
-        ConflictReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target,
-        Targeted, refs::IdRef,
+        ConflictReason, DenyReason, Idempotency, OpCall, OpError, OpKind, Operation, Perm,
+        Registry, Target, Targeted, refs::IdRef,
     },
     spaces::moving::{Audience, audience_of},
 };
@@ -1326,6 +1326,21 @@ impl Operation for ArtifactMove {
         }
         may_put_in(call, to_space, "artifact_move").await?;
         let collected = super::has_collected(call.tx().await?, id).await?;
+        // A move brings what it collected or clears it, and into a space
+        // of the mover's own it would hand them every response: either
+        // is for someone who may read the responses where it is now.
+        if collected && !holds(call, Perm::ArtifactsResponses).await? {
+            return Err(OpError::Denied {
+                reason: DenyReason::Role {
+                    permission: Perm::ArtifactsResponses,
+                },
+                message: Cow::Borrowed(
+                    "This artifact holds responses or votes, and a move either brings them \
+                     or clears them: that needs a role that can read artifact responses \
+                     here. artifact_duplicate copies the design alone.",
+                ),
+            });
+        }
         let bring = match (collected, input.collected) {
             (true, None) => {
                 return Err(OpError::invalid(

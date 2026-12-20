@@ -483,6 +483,37 @@ async fn whoever_holds_a_working_link_saves_a_copy_to_their_own_space() {
     let work = world.project("WORK").to_owned();
     leave(&world, "mara", &work).await;
     let sheet = budget(&world, "owner", &work, "Budget").await;
+    // What a link doesn't show stays behind in a copy made from it: how
+    // a figure is worked out, a rule, a named range.
+    let more = op(
+        &world,
+        "owner",
+        "sheet_update",
+        json!({"projectId": work, "sheet": sheet, "cells": [
+            {"cell": "C1", "input": "=\"00\"&\"12\""},
+            {"cell": "D1", "input": "wombatrate"}, {"cell": "D2", "input": "0.5"},
+        ]}),
+    )
+    .await;
+    assert_eq!(more["outcome"], "ok", "{more}");
+    let named = op(
+        &world,
+        "owner",
+        "sheet_range_set",
+        json!({"sheetId": sheet, "name": "wombatrate", "range": "D2"}),
+    )
+    .await;
+    assert_eq!(named["outcome"], "ok", "{named}");
+    let worked = op(
+        &world,
+        "owner",
+        "sheet_update",
+        json!({"projectId": work, "sheet": sheet, "cells": [
+            {"cell": "C2", "input": "=B2*D2"},
+        ]}),
+    )
+    .await;
+    assert_eq!(worked["outcome"], "ok", "{worked}");
     let noted = op(
         &world,
         "owner",
@@ -553,6 +584,50 @@ async fn whoever_holds_a_working_link_saves_a_copy_to_their_own_space() {
                 .await;
                 let text = ok(&read).to_string();
                 assert!(text.contains("Rent") && text.contains("1280"), "{text}");
+                // Values, never the formulas behind them: the total is a
+                // number she can edit, and text that looks like a number
+                // stays text.
+                let inputs = sqlx::query_as::<_, (i32, i32, String)>(
+                    "SELECT row_number, column_number, input FROM sheet_cells \
+                     WHERE sheet_id = $1::uuid ORDER BY row_number, column_number",
+                )
+                .bind(&copy_id)
+                .fetch_all(world.pool())
+                .await
+                .expect("the copy's cells");
+                assert!(
+                    inputs.iter().all(|(_, _, input)| !input.starts_with('=')),
+                    "{inputs:?}"
+                );
+                let input = |row: i32, column: i32| {
+                    inputs
+                        .iter()
+                        .find(|(r, c, _)| (*r, *c) == (row, column))
+                        .map(|(_, _, input)| input.as_str())
+                };
+                assert_eq!(input(4, 2), Some("1280"), "{inputs:?}");
+                assert_eq!(input(1, 3), Some("'0012"), "{inputs:?}");
+                assert_eq!(input(2, 3), Some("600"), "{inputs:?}");
+                assert_eq!(input(2, 2), Some("1200"), "{inputs:?}");
+                let ranges = sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM sheet_named_ranges WHERE sheet_id = $1::uuid",
+                )
+                .bind(&copy_id)
+                .fetch_one(world.pool())
+                .await
+                .expect("the copy's named ranges");
+                assert_eq!(ranges, 0);
+                // The copy still works as a sheet: a change recalculates it.
+                let changed = op(
+                    &world,
+                    "mara",
+                    "sheet_update",
+                    json!({"projectId": mine, "sheet": copy_id, "cells": [
+                        {"cell": "E1", "input": "=B4+1"},
+                    ]}),
+                )
+                .await;
+                assert_eq!(changed["outcome"], "ok", "{changed}");
                 let comments = sqlx::query_scalar::<_, i64>(
                     "SELECT count(*) FROM conversations \
                      WHERE subject_kind = 'sheet' AND subject_id = $1::uuid",

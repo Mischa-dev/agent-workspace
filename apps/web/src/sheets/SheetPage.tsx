@@ -101,11 +101,23 @@ export function SheetPage() {
     )
   }
   if (project.isError) {
-    return (
-      <ProjectPageError error={project.error} onRetry={() => void project.refetch()} />
-    )
+    return <SheetElsewhere error={project.error} onRetry={() => void project.refetch()} projectId={projectId} sheetId={sheetId} />
   }
   return <SheetWorkspace key={sheetId} project={project.data} sheetId={sheetId} />
+}
+
+/**
+ * The address names a space this reader can't open. The sheet may have
+ * moved out of it since (a draft from someone's own space, say): if they
+ * can read it where it is now, the old address leads there.
+ */
+function SheetElsewhere({ error, onRetry, projectId, sheetId }: { error: unknown; onRetry: () => void; projectId: string; sheetId: string }) {
+  const [params] = useSearchParams()
+  const elsewhere = useQuery({ ...opQuery('thing_get', { kind: 'sheet', id: sheetId }), enabled: Boolean(sheetId), retry: false })
+  const now = elsewhere.data?.thing.spaceId
+  if (now && now !== projectId) return <Navigate replace to={{ pathname: spaceHref(now, `/sheets/${sheetId}`), search: params.toString() }} />
+  if (sheetId && elsewhere.isPending) return <ProjectPageLoading label="Loading the sheet" />
+  return <ProjectPageError error={error} onRetry={onRetry} />
 }
 
 function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: string }) {

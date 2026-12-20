@@ -1124,7 +1124,10 @@ impl Operation for DocDuplicate {
             DocKind::Page => crate::memory::page_copy::copy_page(tx, writer, id, to, &wanted)
                 .await
                 .map_err(OpError::from)?,
-            DocKind::Sheet => crate::sheets::copying::copy(tx, id, to, by, &wanted).await?,
+            DocKind::Sheet => {
+                let take = crate::sheets::copying::Take::Whole;
+                crate::sheets::copying::copy(tx, id, to, by, &wanted, take).await?
+            }
             _ => {
                 let copy =
                     crate::whiteboards::copy_to_space(tx, &board_caller, id, to, &wanted).await?;

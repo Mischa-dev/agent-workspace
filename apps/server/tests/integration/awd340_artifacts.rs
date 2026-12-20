@@ -919,6 +919,56 @@ async fn a_move_names_the_new_audience_and_asks_about_what_was_collected() {
     )
     .await;
     assert_eq!(note["outcome"], "ok", "{note}");
+    // A response is any JSON but null: a rating is a number, a choice a word.
+    for payload in [
+        json!(4),
+        json!("the second one"),
+        json!(["a", "b"]),
+        json!(true),
+    ] {
+        let sent = op(
+            &world,
+            "lena",
+            "artifact_response_send",
+            json!({"artifactId": id, "channel": "responses", "payload": payload}),
+        )
+        .await;
+        assert_eq!(sent["outcome"], "ok", "{sent}");
+    }
+    // Someone who may edit artifacts but not read their responses can't
+    // move one that holds responses: into her own space she would own it
+    // and read them all, and clearing them is not hers to do either.
+    let _ = personal_space(&world, "lena").await;
+    for collected in ["bring", "discard"] {
+        for preview in [true, false] {
+            let taken = op(
+                &world,
+                "lena",
+                "artifact_move",
+                json!({"artifactId": id, "toSpaceId": "me", "collected": collected,
+                       "preview": preview}),
+            )
+            .await;
+            assert_eq!(taken["outcome"], "permission_denied", "{taken}");
+            assert!(
+                taken["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("read artifact responses")),
+                "{taken}"
+            );
+        }
+    }
+    assert_eq!(
+        count(
+            &world,
+            "SELECT count(*) FROM artifact_responses WHERE artifact_id = $1::uuid",
+            &id
+        )
+        .await,
+        5
+    );
+    let stayed = op(&world, "owner", "artifact_get", json!({"artifactId": id})).await;
+    assert_eq!(ok(&stayed)["artifact"]["spaceId"], json!(work), "{stayed}");
     let back = op(
         &world,
         "owner",
@@ -934,7 +984,7 @@ async fn a_move_names_the_new_audience_and_asks_about_what_was_collected() {
             &id
         )
         .await,
-        1
+        5
     );
     let gone = op(&world, "lena", "artifact_get", json!({"artifactId": id})).await;
     assert_eq!(gone["outcome"], "not_found", "{gone}");
@@ -979,6 +1029,15 @@ async fn a_move_names_the_new_audience_and_asks_about_what_was_collected() {
     )
     .await;
     assert_ne!(lenas["outcome"], "ok", "{lenas}");
+    // One that holds nothing collected she moves to her own space freely.
+    let hers = op(
+        &world,
+        "lena",
+        "artifact_move",
+        json!({"artifactId": copy_id, "toSpaceId": "me"}),
+    )
+    .await;
+    assert_eq!(ok(&hers)["audience"]["private"], true, "{hers}");
     world.finish().await;
 }
 
