@@ -1,3 +1,4 @@
+import { queryKeys } from '../api/queryKeys'
 import type { LiveHandler } from '../modules/define'
 import { COLLECTION_DELAY_MS, isCommentSummary, isOpKey, later, sheetChange } from '../realtime/liveDocuments'
 import { sheetKeys } from './keys'
@@ -17,6 +18,10 @@ function chartsSheet(data: unknown, sheetId: string) {
 const sheetChanged: LiveHandler = (queryClient, event) => {
   const sheet = sheetChange(event)
   if (!sheet) return
+  // What shows one of its charts or named ranges is told when that one is gone (AWD-340).
+  if (event.type === 'sheet.ranges_changed' || event.type === 'sheet.charts_changed') {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.thingReferences('sheet', sheet.sheetId) })
+  }
   later(`sheet:${event.projectId}:${sheet.sheetId}`, COLLECTION_DELAY_MS, () => {
     void queryClient.invalidateQueries({ queryKey: sheetKeys.one(event.projectId, sheet.sheetId) })
     void queryClient.invalidateQueries({ queryKey: sheetKeys.list(event.projectId) })

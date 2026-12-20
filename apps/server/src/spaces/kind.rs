@@ -53,9 +53,9 @@ impl SpaceKind {
                 "agents",
                 "runs",
             ]),
-            // Drafts and notes: pages, boards, sheets and collections; no
-            // chat, since nobody else is there.
-            Self::Personal => Some(&["pages", "whiteboards", "sheets", "collections"]),
+            // Drafts and notes: pages, boards, sheets, collections and
+            // artifacts; no chat, since nobody else is there.
+            Self::Personal => Some(&["pages", "whiteboards", "sheets", "collections", "artifacts"]),
             Self::Project | Self::Team => None,
         }
     }

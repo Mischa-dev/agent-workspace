@@ -204,14 +204,20 @@ pub const SYSTEM_REASONS: &[(&str, &[&str])] = &[
             "accounts/claims.rs",
             "password_reset.rs",
             "bug_reports.rs",
-            "memory.rs",
+            "shared.rs",
             "agent_setup_links.rs",
             "spaces/invite_links.rs",
             "github/connect.rs",
             "push/receipts.rs",
             "push/actions.rs",
+            // A view ticket names the one design it opens on the content
+            // site, where nobody is signed in.
+            "artifacts/content.rs",
         ],
     ),
+    // Scratch artifacts whose time has come and archived ones past their
+    // recovery window, in every workspace.
+    ("artifacts.sweep", &["artifacts/cleanup.rs"]),
     // A signed incoming-hook delivery: its hook, and so its workspace, is
     // known only once it is read.
     ("hooks.incoming", &["incoming_hooks/mod.rs"]),

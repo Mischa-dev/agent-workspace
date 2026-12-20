@@ -39,6 +39,8 @@
           "whiteboards.edit",
           "collections.edit",
           "sheets.edit",
+          "artifacts.edit",
+          "artifacts.use",
           "runs.launch",
           "runs.interrupt",
           "code.view",

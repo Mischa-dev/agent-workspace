@@ -1070,13 +1070,16 @@ pub async fn files_for(
 
 /// Copies a board's images to its duplicate: new rows of the copy over
 /// the same stored bytes in the same store, so nothing is copied (C1.29). Images still in the
-/// old table are copied there, and move with the rest.
+/// old table are copied there, and move with the rest. With `only`, just the
+/// images those file ids name (a copy made from a link takes the ones the
+/// board still shows). Answers how many bytes the copy's images take.
 pub async fn copy_files(
     transaction: &mut Transaction<'_, Postgres>,
     from: Uuid,
     to: Uuid,
     actor: Uuid,
-) -> Result<(), AppError> {
+    only: Option<&[String]>,
+) -> Result<i64, AppError> {
     // Images still in the old table are held first: this waits out a move
     // of one of them in flight (whose row is then in `files`, which the
     // next statement sees), and the move job skips the ones held until
@@ -1101,25 +1104,40 @@ pub async fn copy_files(
         WHERE file.thing_kind = 'whiteboard' AND file.thing_id = $1
           AND file.removed_at IS NULL AND file.thumbnail_key IS NULL
           AND file.organization_id = copy.organization_id
+          AND ($4::text[] IS NULL OR file.external_key = ANY($4))
         "#,
     )
     .bind(from)
     .bind(to)
     .bind(actor)
+    .bind(only)
     .execute(&mut **transaction)
     .await?;
     sqlx::query(
         r#"
         INSERT INTO whiteboard_files (whiteboard_id, file_id, mime_type, data, created_by_actor_id)
-        SELECT $2, file_id, mime_type, data, $3 FROM whiteboard_files WHERE whiteboard_id = $1
+        SELECT $2, file_id, mime_type, data, $3 FROM whiteboard_files
+        WHERE whiteboard_id = $1 AND ($4::text[] IS NULL OR file_id = ANY($4))
         "#,
     )
     .bind(from)
     .bind(to)
     .bind(actor)
+    .bind(only)
     .execute(&mut **transaction)
     .await?;
-    Ok(())
+    Ok(sqlx::query_scalar::<_, i64>(
+        r#"
+        SELECT COALESCE((SELECT sum(byte_size) FROM files
+                         WHERE thing_kind = 'whiteboard' AND thing_id = $1
+                           AND removed_at IS NULL AND thumbnail_key IS NULL), 0)::bigint
+             + COALESCE((SELECT sum(octet_length(data)) FROM whiteboard_files
+                         WHERE whiteboard_id = $1), 0)::bigint
+        "#,
+    )
+    .bind(to)
+    .fetch_one(&mut **transaction)
+    .await?)
 }
 
 /// Marks a purged board's images removed, so the file cleanup takes their

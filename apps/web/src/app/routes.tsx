@@ -17,7 +17,9 @@ import {
   DesignSystemPage,
   ThingRedirect,
   ForgotPasswordPage,
+  DocsPage,
   HomePage,
+  MySpacePage,
   JoinPage,
   NotFoundPage,
   OnboardingPage,
@@ -26,6 +28,7 @@ import {
   SearchPage,
   SettingsArea,
   SetupPage,
+  SharedView,
   SignInPage,
   VerifyEmailPage,
 } from './pages'
@@ -91,6 +94,8 @@ const publicRoutes: AppRoute[] = [
   publicPage('/reset-password', ResetPasswordPage),
   publicPage('/verify-email', VerifyEmailPage),
   publicPage('/join', JoinPage),
+  // What a share link opens, whatever kind of thing it is.
+  publicPage('/p/:token', SharedView),
   ...moduleRoutes('publicRoutes'),
 ]
 
@@ -108,6 +113,8 @@ const sessionRoutes: AppRoute[] = [
   // Account settings, and old workspace settings links (they redirect).
   page('/settings/*', SettingsArea, 'settings'),
   page('/home', HomePage, 'home'),
+  page('/my-space', MySpacePage, 'workspace'),
+  page('/projects/:projectId/docs', DocsPage, 'project'),
   page('/welcome', OnboardingPage, 'workspace'),
   page('/search', SearchPage, 'workspace'),
   page('/design-system', DesignSystemPage, 'workspace'),

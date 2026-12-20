@@ -17,6 +17,7 @@ import { useShellPage } from '../shell/shellStore'
 import { ThingCommentsPanel } from '../discussion/ThingCommentsPanel'
 import { useProjectExperience, useWorkspaceExperience } from '../experience/layout'
 import { usePageTitle } from '../shell/documentTitleModel'
+import { resourceItem, resourceMenu } from '../pieces/resourceActions'
 import { projectLocationHref } from '../projects/locations'
 import { useTheme } from '../theme/themeContext'
 import {
@@ -57,6 +58,9 @@ import { saveLabel, type SaveState } from './sync'
 import './whiteboards.css'
 
 const BoardCanvas = lazy(() => import('./BoardCanvas'))
+const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
+const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
+const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
 
 /** Someone counts as drawing now while their last change is this recent. */
 const DRAWING_MS = 2 * 60_000
@@ -95,7 +99,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   })
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [editors, setEditors] = useState<Editor[]>([])
-  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'purge' | 'comments' | 'proposals' | null>(null)
+  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'move' | 'copy' | 'share' | 'purge' | 'comments' | 'proposals' | null>(null)
   // Suggest mode (C1.11): what's drawn here waits until it's sent as a proposal.
   const phone = usePhoneWidth()
   const fitRef = useRef<(() => void) | null>(null)
@@ -285,34 +289,40 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
           </Button>
         )}
         <Menu
-          items={[
-            { label: 'Fit drawing', icon: 'search', onSelect: () => fitRef.current?.() },
-            ...(phone && whiteboard.projectId && showsRecent
-              ? [{ label: allEdits ? 'Hide recent edits' : 'Show recent edits', onSelect: () => setAllEdits(!allEdits) }]
-              : []),
-            { label: 'Rename', icon: 'pencil', disabled: !editable, onSelect: () => setPanel('rename') },
-            { label: 'History', icon: 'clock', onSelect: () => setPanel('history') },
-            { label: 'Duplicate', icon: 'copy', onSelect: () => void duplicate() },
-            ...(whiteboard.projectId && !whiteboard.deleted && projectExperience.shows('whiteboard.convert')
-              ? [
-                  { label: 'Make tasks from notes', icon: 'checklist' as const, onSelect: () => void notesToTasks(whiteboard.projectId as string) },
-                  { label: 'Make a page from board', icon: 'list' as const, onSelect: () => void toPage(whiteboard.projectId as string) },
-                ]
-              : []),
-            {
-              label: whiteboard.isTemplate ? 'Stop using as a template' : 'Use as a template',
-              icon: 'copy',
-              disabled: !editable,
-              onSelect: () => void setTemplate(!whiteboard.isTemplate),
-            },
-            { separator: true },
-            ...(whiteboard.deleted
+          items={resourceMenu({
+            link: [resourceItem.copyLink('whiteboard', whiteboard.id)],
+            about: [
+              { label: 'Fit drawing', icon: 'search', onSelect: () => fitRef.current?.() },
+              phone && Boolean(whiteboard.projectId) && showsRecent && { label: allEdits ? 'Hide recent edits' : 'Show recent edits', onSelect: () => setAllEdits(!allEdits) },
+              { ...resourceItem.rename(() => setPanel('rename')), disabled: !editable },
+              resourceItem.history(() => setPanel('history')),
+              ...(whiteboard.projectId && !whiteboard.deleted && projectExperience.shows('whiteboard.convert')
+                ? [
+                    { label: 'Make tasks from notes', icon: 'checklist' as const, onSelect: () => void notesToTasks(whiteboard.projectId as string) },
+                    { label: 'Make a page from board', icon: 'list' as const, onSelect: () => void toPage(whiteboard.projectId as string) },
+                  ]
+                : []),
+              {
+                label: whiteboard.isTemplate ? 'Stop using as a template' : 'Use as a template',
+                icon: 'copy',
+                disabled: !editable,
+                onSelect: () => void setTemplate(!whiteboard.isTemplate),
+              },
+            ],
+            place: [
+              Boolean(whiteboard.projectId) && editable && !whiteboard.deleted && !whiteboard.isTemplate && resourceItem.share(() => setPanel('share')),
+              // A board in a space is copied there or into another; one that isn't in the tree
+              // (a template, one in the trash) copies in place, and stays where it is.
+              resourceItem.copy(whiteboard.projectId && !whiteboard.deleted && !whiteboard.isTemplate ? () => setPanel('copy') : () => void duplicate()),
+              Boolean(whiteboard.projectId) && editable && !whiteboard.deleted && !whiteboard.isTemplate && resourceItem.moveSpace(() => setPanel('move')),
+            ],
+            end: whiteboard.deleted
               ? [
                   { label: 'Restore from trash', icon: 'undo' as const, disabled: !canEdit, onSelect: () => void trash(false) },
                   { label: 'Delete forever', icon: 'trash' as const, danger: true, disabled: !canEdit, onSelect: () => setPanel('purge') },
                 ]
-              : [{ label: 'Move to trash', icon: 'trash' as const, danger: true, disabled: !canEdit, onSelect: () => void trash(true) }]),
-          ]}
+              : [{ label: 'Move to trash', icon: 'trash' as const, danger: true, disabled: !canEdit, onSelect: () => void trash(true) }],
+          })}
           label="Whiteboard actions"
           placement="bottom-end"
           trigger={<IconButton icon="more" label="Whiteboard actions" size="sm" />}
@@ -423,6 +433,21 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
       <LinksDialog canEdit={canEdit} detail={detail.data} onClose={() => setPanel(null)} open={panel === 'links'} />
       <HistoryDialog canEdit={editable} detail={detail.data} onClose={() => setPanel(null)} open={panel === 'history'} />
       <RenameDialog board={whiteboard} onClose={() => setPanel(null)} open={panel === 'rename'} />
+      {panel === 'copy' && whiteboard.projectId ? (
+        <Suspense fallback={null}>
+          <CopyDocDialog canCopyHere={canEdit} doc={{ id: whiteboard.id, kind: 'whiteboard', title: whiteboard.title }} onClose={() => setPanel(null)} onCopied={() => void refresh()} spaceId={whiteboard.projectId} />
+        </Suspense>
+      ) : null}
+      {panel === 'share' ? (
+        <Suspense fallback={null}>
+          <ShareDialog onClose={() => setPanel(null)} thing={{ kind: 'whiteboard', id: whiteboard.id, title: whiteboard.title }} />
+        </Suspense>
+      ) : null}
+      {panel === 'move' && whiteboard.projectId ? (
+        <Suspense fallback={null}>
+          <MoveToSpaceDialog doc={{ id: whiteboard.id, kind: 'whiteboard', title: whiteboard.title }} onClose={() => setPanel(null)} onMoved={() => void refresh()} spaceId={whiteboard.projectId} />
+        </Suspense>
+      ) : null}
       {panel === 'purge' ? (
         <PurgeDialog
           id={whiteboard.id}
