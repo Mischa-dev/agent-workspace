@@ -614,9 +614,25 @@ impl Operation for ReplyReasonGet {
                     note,
                     reply_to_message_id: reply_to,
                     asker: None,
+                    by_hand: false,
                 };
                 let outcome = crate::replies::explain(tx, &message, agent).await?;
+                // A casual room (AWD-269) tells a few of its agents to look
+                // and leaves the rest be: one its own settings would let be
+                // asked simply wasn't picked.
+                let in_room = matches!(outcome, Some(Outcome::Ask { .. }))
+                    && message.conversation_kind == "group"
+                    && conversation_id == message.members_conversation_id
+                    && crate::replies::room::is_casual(tx, conversation_id).await?;
                 match outcome {
+                    Some(Outcome::Ask { .. }) if in_room => {
+                        view.skipped = Some(Skip::NotAddressed.key().to_owned());
+                        view.summary = format!(
+                            "{} wasn't picked this time. In this group a few agents join in \
+                             after each message and the rest stay quiet.",
+                            view.display_name
+                        );
+                    }
                     Some(Outcome::Ask { because, .. }) => {
                         // The rules would ask it today; when the message
                         // was sent they didn't, most likely because it was

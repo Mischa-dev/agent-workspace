@@ -132,6 +132,7 @@ pub const TENANT_TABLES: &[(&str, &str)] = &[
     ("knowledge_readers", WORKSPACE_ID),
     ("launches", ORGANIZATION_ID),
     ("layout_presets", ORGANIZATION_ID),
+    ("link_attachments", WORKSPACE_ID),
     ("link_previews", ORGANIZATION_ID),
     ("links", WORKSPACE_ID),
     ("mcp_oauth_access_tokens", WORKSPACE_ID),
@@ -542,6 +543,7 @@ pub const DIRECT_SCOPE_TABLES: &[&str] = &[
     "reply_requests",
     "sidebar_items",
     "files",
+    "link_attachments",
 ];
 
 /// A table's tenant column, if it has one yet.

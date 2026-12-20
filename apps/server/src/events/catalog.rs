@@ -783,6 +783,18 @@ pub static FILE_REMOVED: EventType = fact(
     Some("file"),
     "A file was removed",
 );
+pub static LINK_ATTACHMENT_ADDED: EventType = fact(
+    "link_attachment.added",
+    "workspace",
+    Some("link_attachment"),
+    "A link was attached to a task or a page",
+);
+pub static LINK_ATTACHMENT_REMOVED: EventType = fact(
+    "link_attachment.removed",
+    "workspace",
+    Some("link_attachment"),
+    "An attached link was removed",
+);
 pub static FILE_UPLOAD_STARTED: EventType = signal(
     "file.upload_started",
     "workspace",
@@ -1155,6 +1167,8 @@ pub fn catalog() -> &'static [&'static EventType] {
         &MODULE_EVENT,
         &FILE_ATTACHED,
         &FILE_REMOVED,
+        &LINK_ATTACHMENT_ADDED,
+        &LINK_ATTACHMENT_REMOVED,
         &FILE_UPLOAD_STARTED,
         &WORKSPACE_FILE_STORE_CHANGED,
         &WORKSPACE_TRANSFER_CHANGED,

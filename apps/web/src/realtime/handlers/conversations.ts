@@ -6,10 +6,12 @@ import {
   conversationThing,
   direct,
   inbox,
+  linksOfMessage,
   opAnswers,
   payloadId,
   rail,
   references,
+  room,
   search,
   sidebar,
   sidebarSections,
@@ -69,6 +71,7 @@ const updated: Handler = (event, context) => {
     sidebarSections,
     conversationThing(id),
     inbox,
+    room(id),
     ...when(mayBeThread(event, context), threads(event.projectId)),
     ...when(mayBeDirect(event, context), direct),
   ]
@@ -76,12 +79,14 @@ const updated: Handler = (event, context) => {
 
 const archived: Handler = (event, context) => [...updated(event, context), rail]
 
-/** Who's been asked to reply: shown in the conversation's own timeline and its open "Why?" panels. */
+/** Who's been asked to reply: shown in the conversation's own timeline and its open "Why?" panels, and whether a group's round is still going. */
 const replyRequests: Handler = (event) => {
   const id = event.conversationId
   if (!id) return []
   return [
     conversation(event.projectId, id),
+    // Whether a casual group's round is still going.
+    room(id),
     // An agent's page lists what it was asked lately.
     opAnswers('agent_settings_get'),
     // An open "Why?" for a message here says what became of its request.
@@ -118,6 +123,7 @@ const messageCreated: Handler = (event, context) => {
 const messageUpdated: Handler = (event, context) => {
   const id = event.conversationId
   if (!id) return []
+  const messageId = payloadId(event, 'messageId', 'message_id')
   return [
     conversation(event.projectId, id),
     // Thread names come from the message they started from.
@@ -131,6 +137,8 @@ const messageUpdated: Handler = (event, context) => {
     inbox,
     references,
     conversationThing(id),
+    // A removed comment takes its links off its task's Attachments.
+    ...when(Boolean(messageId), linksOfMessage(messageId ?? '')),
     ...when(mayBeDirect(event, context), direct),
   ]
 }
@@ -155,7 +163,7 @@ const readState: Handler = (event, context) => [
 const memberRemoved: Handler = (event) => {
   const id = payloadId(event, 'conversationId', 'conversation_id')
   return [rail, direct, sidebar(event.projectId),
-    sidebarSections, ...(id ? [conversationThing(id)] : [])]
+    sidebarSections, ...(id ? [conversationThing(id), room(id)] : [])]
 }
 
 /**
