@@ -1,0 +1,197 @@
+import { useQuery } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+
+import type { ArtifactDependency } from '../api/generated/operations'
+import { callOp } from '../api/ops'
+import { thingHref } from '../app/thingHref'
+import { DocumentSkeleton, EmptyState, ErrorState } from '../ui'
+import { answer, frameLook as look, HOST_INTERFACE, isHello, MARK, MIN_FRAME_HEIGHT, parseRequest, requestBudget, type BridgeHost } from './bridge'
+import { artifactKeys } from './keys'
+import { onArtifactSignal } from './signals'
+
+export type Device = 'fit' | 'tablet' | 'phone'
+
+const DEVICE_WIDTH: Record<Device, number | null> = { fit: null, tablet: 820, phone: 390 }
+const START_HEIGHT = 480
+
+/**
+ * One design of an artifact, shown in a frame that can do nothing but run its
+ * own scripts: the files come from the content site with a pass made for this
+ * viewer, and the bundle reaches the workspace only by the requests answered
+ * here, for this artifact and this design.
+ */
+export function ArtifactFrame({
+  artifactId,
+  dependencies,
+  device = 'fit',
+  revision,
+  state,
+  title,
+}: {
+  artifactId: string
+  dependencies: ArtifactDependency[]
+  device?: Device
+  revision: number
+  /** `frameState(artifact)`: a frame is opened afresh, with a new pass, when this changes. */
+  state: string
+  title: string
+}) {
+  const frame = useRef<HTMLIFrameElement | null>(null)
+  const port = useRef<MessagePort | null>(null)
+  const [height, setHeight] = useState(START_HEIGHT)
+  const navigate = useNavigate()
+  // A pass is one viewer's, for one design, and is never kept: opening the artifact again makes another.
+  const started = useQuery({
+    queryKey: artifactKeys.view(artifactId, revision, state),
+    queryFn: ({ signal }) => callOp('artifact_view_start', { artifactId, revision }, { signal, retries: 0 }),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+  const depend = useRef(dependencies)
+  useEffect(() => {
+    depend.current = dependencies
+  }, [dependencies])
+  // The bundle says hello once, so the connection must outlive a rename:
+  // the title is read when the port is handed over, never a reason to redo it.
+  const named = useRef(title)
+  useEffect(() => {
+    named.current = title
+  }, [title])
+
+  const host = useMemo<BridgeHost>(() => {
+    const data = (bindings: string[]) => callOp('artifact_data_get', { artifactId, revision, bindings }, { retries: 0 })
+    return {
+      read: async (name) => {
+        const found = (await data([name])).bindings.find((binding) => binding.name === name)
+        if (!found) throw Object.assign(new Error('This artifact’s design declares no such data.'), { code: 'not_declared' })
+        return found
+      },
+      stateGet: async (key) => (await data([])).state?.[key] ?? null,
+      stateSet: (key, value) => callOp('artifact_state_set', { artifactId, key, value }),
+      respond: async (channel, payload) => {
+        const sent = await callOp('artifact_response_send', { artifactId, revision, channel, payload })
+        return { channel: sent.channel }
+      },
+      vote: async (poll, choice) => (await callOp('artifact_vote_set', { artifactId, revision, poll, choice })).poll,
+      polls: async () => (await data([])).polls,
+      open: async (name) => {
+        const source = depend.current.find((dependency) => dependency.name === name)
+        if (!source) throw Object.assign(new Error('This artifact’s design declares no such data.'), { code: 'not_declared' })
+        await navigate(thingHref(source.kind, source.thingId))
+        return { opened: true }
+      },
+      resize: async (asked) => {
+        setHeight(asked)
+        return { height: asked }
+      },
+    }
+  }, [artifactId, navigate, revision])
+
+  const connect = useCallback(
+    async (target: Window) => {
+      const info = await callOp('artifact_data_get', { artifactId, revision, bindings: [] }, { retries: 0 })
+      // The frame may have gone, or loaded something else, while that was read.
+      if (frame.current?.contentWindow !== target) return
+      port.current?.close()
+      const channel = new MessageChannel()
+      const budget = requestBudget()
+      channel.port1.onmessage = (event: MessageEvent) => {
+        const request = parseRequest(event.data)
+        if (!request) return
+        void answer(host, request, budget).then((reply) => channel.port1.postMessage(reply))
+      }
+      port.current = channel.port1
+      // The frame's document has an origin of its own that can't be named, so
+      // the port goes to the window this viewer made and to nothing else.
+      target.postMessage(
+        {
+          mark: MARK,
+          type: 'port',
+          info: {
+            interface: HOST_INTERFACE,
+            title: named.current,
+            revision,
+            ...look(),
+            bindings: depend.current.map((dependency) => ({ name: dependency.name, state: dependency.state })),
+            channels: info.channels.map((channel) => channel.channel),
+            polls: info.polls,
+            state: info.state ?? null,
+            collecting: info.collecting,
+          },
+        },
+        '*',
+        [channel.port2],
+      )
+    },
+    [artifactId, host, revision],
+  )
+
+  useEffect(() => {
+    const hello = (event: MessageEvent) => {
+      const target = frame.current?.contentWindow
+      // Only the frame this viewer made is heard, whatever a message claims.
+      if (!target || event.source !== target || !isHello(event.data)) return
+      void connect(target).catch(() => undefined)
+    }
+    window.addEventListener('message', hello)
+    return () => {
+      window.removeEventListener('message', hello)
+      port.current?.close()
+      port.current = null
+    }
+  }, [connect])
+
+  // What the bundle reads may have changed: it is told to ask again.
+  useEffect(
+    () =>
+      onArtifactSignal((change) => {
+        const mine = 'artifactId' in change ? change.artifactId === artifactId : depend.current.some((dependency) => dependency.thingId === change.sheetId)
+        if (mine) port.current?.postMessage({ event: 'data', value: null })
+      }),
+    [artifactId],
+  )
+
+  // It follows the theme the viewer picks while it is open.
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      const { theme, tokens } = look()
+      port.current?.postMessage({ event: 'theme', value: theme, tokens })
+    })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] })
+    return () => observer.disconnect()
+  }, [])
+
+  if (started.isPending) return <DocumentSkeleton label={`Loading ${title}`} />
+  if (started.isError) return <ErrorState error={started.error} onRetry={() => void started.refetch()} title="The artifact didn’t open" />
+  const url = started.data.contentUrl
+  if (!url) {
+    return started.data.unavailable === 'archived' ? (
+      <EmptyState icon="archive" title="This artifact is archived">
+        Restore it to open it again. Its designs and source can still be read.
+      </EmptyState>
+    ) : (
+      <EmptyState icon="artifact" title="This server can’t show artifacts yet">
+        Artifacts are shown from a separate content address, and this server has none set. Whoever runs it can add one; until then the designs and source
+        can still be read.
+      </EmptyState>
+    )
+  }
+  const width = DEVICE_WIDTH[device]
+  return (
+    <div className="aw-artifact-frame" data-device={device}>
+      <iframe
+        allow=""
+        className="aw-artifact-frame__window"
+        ref={frame}
+        referrerPolicy="no-referrer"
+        sandbox="allow-scripts"
+        src={url}
+        style={{ height: Math.max(height, MIN_FRAME_HEIGHT), width: width ?? undefined }}
+        title={title}
+      />
+    </div>
+  )
+}

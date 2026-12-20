@@ -606,6 +606,16 @@ async fn sheet_picture(
     name: Option<String>,
 ) -> Result<Option<pdf::EmbedPicture>, AppError> {
     use crate::sheets;
+    // The embed keeps the address the sheet had when it was embedded: one
+    // that moved to another space since is drawn from where it is now, for
+    // a reader who can read that space.
+    let project_id = sheets::moved_to(
+        crate::db::scoped(&state.pool),
+        &sheet_id.to_string(),
+        principal.actor_id,
+    )
+    .await?
+    .map_or(project_id, |(space, _)| space);
     if project_access(
         &state.pool,
         principal.actor_id,

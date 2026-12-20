@@ -124,15 +124,17 @@ function PlacePicker({
   workspaces: Workspace[]
 }) {
   const projects = useProjects()
+  const mine = useQuery(opQuery('space_personal_get', {}))
   const choices = [
     ...workspaces.map((workspace) => ({ value: `workspace:${workspace.id}`, label: `Everyone in ${workspace.name}` })),
+    ...(mine.data ? [{ value: `project:${mine.data.id}`, label: 'Only you (My space)' }] : []),
     ...(projects.data?.projects ?? [])
       .filter((project) => !project.archivedAt)
       .map((project) => ({ value: `project:${project.id}`, label: `${project.name} members` })),
   ]
   return (
     <SelectField
-      hint="A project’s whiteboards are only for its members."
+      hint="A project’s whiteboards are only for its members, and one in your own space only for you."
       label="Who can see it"
       onChange={(event) => onChange(event.target.value)}
       value={value}

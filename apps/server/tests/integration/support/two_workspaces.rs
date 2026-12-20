@@ -974,6 +974,59 @@ async fn build_workspace(
     let sheet_chart =
         Uuid::parse_str(&string_at(&sheet_chart, "/value/chartId")).expect("chart id");
 
+    // An artifact (AWD-340), kept so it collects: a design from a
+    // template and one written by hand, a vote, a note and a value it remembers. Its files are the only
+    // bytes held in rows, so they have to survive a move as bytes.
+    let artifact = call(
+        "artifact_create",
+        json!({
+            "spaceId": "WORK",
+            "title": format!("Which plan{m}"),
+            "retention": "kept",
+            "template": {"key": "compare", "inputs": {
+                "heading": format!("Which plan{m}?"),
+                "options": [{"id": "a", "title": "Plan A"}, {"id": "b", "title": "Plan B"}],
+                "vote": true, "notes": true,
+            }},
+            "clientRequestId": "artifact-1",
+        }),
+    )
+    .await;
+    let artifact = string_at(&artifact, "/value/artifact/id");
+    call(
+        "artifact_update",
+        json!({
+            "artifactId": artifact,
+            "expectedRevision": 1,
+            "files": [
+                {"path": "index.html", "text": format!(
+                    "<!doctype html><title>Plans</title>\
+                     <script src=\"_aw/host.js\"></script><p>Which plan now{m}?</p>")},
+            ],
+            "manifest": {
+                "state": true,
+                "polls": [{"id": "pick", "choices": ["a", "b"], "labels": {"a": "Plan A"}}],
+                "responses": [{"channel": "notes", "labels": {"note": "Note"}}],
+            },
+        }),
+    )
+    .await;
+    call(
+        "artifact_vote_set",
+        json!({"artifactId": artifact, "poll": "pick", "choice": "a"}),
+    )
+    .await;
+    call(
+        "artifact_response_send",
+        json!({"artifactId": artifact, "channel": "notes", "payload": {"note": format!("Plan A{m}")}}),
+    )
+    .await;
+    call(
+        "artifact_state_set",
+        json!({"artifactId": artifact, "key": "seen", "value": {"plan": "a"}}),
+    )
+    .await;
+
     let channel = create_channel(&setup, &project, "launch").await;
     let message = say(
         &setup,

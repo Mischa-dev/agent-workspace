@@ -167,18 +167,30 @@ fn request_key(value: Option<&str>) -> Option<IdempotencyKey> {
 async fn find_sheet<T>(
     connection: &mut PgConnection,
     project_id: Uuid,
+    reader: Uuid,
     reference: &str,
 ) -> Result<Result<Sheet, ToolResult<T>>, AppError> {
-    match sheets::find(&mut *connection, project_id, reference).await? {
-        Some(sheet) => Ok(Ok(sheet)),
-        None => Ok(Err(ToolResult::NotFound {
-            message: format!(
-                "No sheet called \"{}\" here. Its sheets: {}. sheet_list shows them.",
-                echo(reference),
-                sheets::active_names(&mut *connection, project_id).await?
-            ),
-        })),
+    if let Some(sheet) = sheets::find(&mut *connection, project_id, reference).await? {
+        return Ok(Ok(sheet));
     }
+    // A sheet named by its id that has moved to another space the caller
+    // reads: say where it is, so an address kept from before still leads
+    // to it.
+    if let Some((id, name)) = sheets::moved_to(&mut *connection, reference, reader).await? {
+        return Ok(Err(ToolResult::NotFound {
+            message: format!(
+                "That sheet isn't in this space any more: it moved to \"{}\". Pass projectId: \"{id}\".",
+                echo(&name)
+            ),
+        }));
+    }
+    Ok(Err(ToolResult::NotFound {
+        message: format!(
+            "No sheet called \"{}\" here. Its sheets: {}. sheet_list shows them.",
+            echo(reference),
+            sheets::active_names(&mut *connection, project_id).await?
+        ),
+    }))
 }
 
 /// A value as JSON: numbers, text, true or false, null for empty; an
@@ -458,7 +470,13 @@ pub(crate) async fn sheet_read(
         }
         let mut connection = crate::db::scoped_tx(&state.pool).await?;
         let sheet =
-            match find_sheet(&mut connection, principal.project_id, &arguments.sheet).await? {
+            match find_sheet(
+                &mut connection,
+                principal.project_id,
+                principal.actor_id,
+                &arguments.sheet,
+            )
+            .await? {
                 Ok(sheet) => sheet,
                 Err(refusal) => return Ok(refusal),
             };
@@ -1461,7 +1479,7 @@ pub(crate) async fn sheet_write(
                 }
             }
             Some(reference) => {
-                let sheet_id = match find_sheet(&mut transaction, project_id, reference).await? {
+                let sheet_id = match find_sheet(&mut transaction, project_id, principal.actor_id, reference).await? {
                     Ok(sheet) => sheet.id,
                     Err(refusal) => return Ok(refusal),
                 };

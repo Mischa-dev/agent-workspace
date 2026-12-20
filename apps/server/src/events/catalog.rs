@@ -499,6 +499,49 @@ pub static SHEET_UPDATED: EventType = fact(
     "A sheet's cells, tabs or name changed",
 )
 .automatable();
+// --- artifacts -------------------------------------------------------------
+pub static ARTIFACT_CREATED: EventType = fact(
+    "artifact.created",
+    "artifacts",
+    Some("artifact"),
+    "An artifact was made",
+);
+pub static ARTIFACT_REVISED: EventType = fact(
+    "artifact.revised",
+    "artifacts",
+    Some("artifact"),
+    "A new design of an artifact was saved",
+);
+pub static ARTIFACT_UPDATED: EventType = fact(
+    "artifact.updated",
+    "artifacts",
+    Some("artifact"),
+    "An artifact's title, how long it lasts or where it lives changed, or it was archived or restored",
+);
+pub static ARTIFACT_RESPONSE_RECEIVED: EventType = fact(
+    "artifact.response_received",
+    "artifacts",
+    Some("artifact"),
+    "Someone sent a response to an artifact",
+);
+pub static ARTIFACT_VOTES_CHANGED: EventType = fact(
+    "artifact.votes_changed",
+    "artifacts",
+    Some("artifact"),
+    "Someone voted in an artifact's poll",
+);
+pub static ARTIFACT_VIEWED: EventType = fact(
+    "artifact.viewed",
+    "artifacts",
+    Some("artifact"),
+    "Someone opened an artifact's design in a viewer",
+);
+pub static ARTIFACT_STATE_CHANGED: EventType = fact(
+    "artifact.state_changed",
+    "artifacts",
+    Some("artifact"),
+    "What an artifact keeps for one viewer changed",
+);
 pub static SHEET_VERSION_RESTORED: EventType = fact(
     "sheet.version_restored",
     "sheets",
@@ -1123,6 +1166,13 @@ pub fn catalog() -> &'static [&'static EventType] {
         &SHEET_RANGES_CHANGED,
         &SHEET_CHARTS_CHANGED,
         &SHEET_PROPOSALS_CHANGED,
+        &ARTIFACT_CREATED,
+        &ARTIFACT_REVISED,
+        &ARTIFACT_UPDATED,
+        &ARTIFACT_RESPONSE_RECEIVED,
+        &ARTIFACT_VOTES_CHANGED,
+        &ARTIFACT_VIEWED,
+        &ARTIFACT_STATE_CHANGED,
         &DASHBOARD_UPDATED,
         &DATA_CONNECTION_CHANGED,
         &DATA_QUERY_CHANGED,

@@ -19,6 +19,7 @@
           "collections",
           "dashboards",
           "sheets",
+          "artifacts",
           "code",
           "runs",
           "automations"

@@ -117,6 +117,13 @@
       "default": true
     },
     {
+      "id": "area.artifacts",
+      "group": "areas",
+      "label": "Artifacts",
+      "description": "Small interactive pages people and agents make: design alternatives, calculators, polls and forms.",
+      "default": true
+    },
+    {
       "id": "area.docs",
       "group": "areas",
       "label": "Docs",
@@ -619,6 +626,13 @@
       "default": true
     },
     {
+      "id": "workspace.my_space",
+      "group": "workspace",
+      "label": "My space",
+      "description": "Each person's own space for drafts and notes that nobody else can open, in the rail and where things are moved or copied.",
+      "default": true
+    },
+    {
       "id": "workspace.agent_directory",
       "group": "workspace",
       "label": "Agent directory",
@@ -714,6 +728,7 @@
         "area.whiteboards",
         "area.collections",
         "area.sheets",
+        "area.artifacts",
         "area.files",
         "task.labels",
         "task.custom_fields",
@@ -779,6 +794,7 @@
         "area.pages",
         "area.collections",
         "area.sheets",
+        "area.artifacts",
         "area.files",
         "task.labels",
         "task.custom_fields",
@@ -896,6 +912,7 @@
         "area.whiteboards",
         "area.collections",
         "area.sheets",
+        "area.artifacts",
         "area.files",
         "task.labels",
         "task.custom_fields",
@@ -957,6 +974,7 @@
         "area.whiteboards",
         "area.collections",
         "area.sheets",
+        "area.artifacts",
         "area.runs",
         "area.agents",
         "area.files",
@@ -1088,6 +1106,7 @@
         "area.whiteboards",
         "area.collections",
         "area.sheets",
+        "area.artifacts",
         "area.files",
         "task.priority",
         "task.delegate",
@@ -1213,6 +1232,7 @@
         "area.pages",
         "area.collections",
         "area.sheets",
+        "area.artifacts",
         "area.agents",
         "area.automations",
         "area.bug_reports",

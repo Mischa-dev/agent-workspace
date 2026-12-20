@@ -1,11 +1,11 @@
-import type { LiveHandler, WebModule } from './define'
+import type { LiveHandler, LiveRegistration, WebModule } from './define'
 import { WEB_MODULES } from './registry'
 
 // M1.5: the live-update events modules answer. The socket hands an event of
 // a registered type to its module's handler, loaded the first time one
 // arrives; the handler refreshes exactly what the event names.
 
-/** Which module answers each event type (the first to register it). */
+/** A module that answers each event type (the first to register it; others may answer it too). */
 export function liveEventOwners(modules: readonly WebModule[] = WEB_MODULES): Map<string, WebModule> {
   const owners = new Map<string, WebModule>()
   for (const module of modules) {
@@ -25,12 +25,7 @@ export function liveEventRegistered(type: string) {
 
 const loaded = new Map<string, Promise<LiveHandler>>()
 
-/** The handler for this event type, loading once; null when no module answers it. */
-export function liveHandlerFor(type: string, modules: readonly WebModule[] = WEB_MODULES): Promise<LiveHandler> | null {
-  const owners = modules === WEB_MODULES ? OWNERS : liveEventOwners(modules)
-  const module = owners.get(type)
-  const registration = module?.live?.find((entry) => entry.events.includes(type))
-  if (!module || !registration) return null
+function load(module: WebModule, registration: LiveRegistration): Promise<LiveHandler> {
   const key = `${module.id}:${registration.events.join(',')}`
   let handler = loaded.get(key)
   if (!handler) {
@@ -40,4 +35,23 @@ export function liveHandlerFor(type: string, modules: readonly WebModule[] = WEB
     loaded.set(key, handler)
   }
   return handler
+}
+
+/**
+ * The handler for this event type, loading once; null when no module answers
+ * it. More than one module may answer a type (a sheet's cells changing is
+ * Sheets' to refetch and also news to whatever reads those cells): each
+ * handler runs, and one that fails to load doesn't hold back the others.
+ */
+export function liveHandlerFor(type: string, modules: readonly WebModule[] = WEB_MODULES): Promise<LiveHandler> | null {
+  if (modules === WEB_MODULES && !OWNERS.has(type)) return null
+  const handlers = modules.flatMap((module) => (module.live ?? []).filter((entry) => entry.events.includes(type)).map((entry) => load(module, entry)))
+  if (handlers.length === 0) return null
+  if (handlers.length === 1) return handlers[0]
+  return Promise.allSettled(handlers).then((settled) => {
+    const ready = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+    return (queryClient, event) => {
+      for (const handle of ready) handle(queryClient, event)
+    }
+  })
 }
