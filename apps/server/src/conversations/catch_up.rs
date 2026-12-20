@@ -95,6 +95,9 @@ pub struct ListedMessage {
     /// everyone who reads the forward: someone else's words, quoted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub forwarded: Option<SharedForward>,
+    /// External links attached to it: url, the host it goes to, and title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::link_attachments::LinkAttachment>,
 }
 
 /// The text a forward shared on purpose, as its forwarder read it.
@@ -376,6 +379,8 @@ impl Operation for MessageList {
             .map(|row| row.id)
             .collect::<Vec<_>>();
         let mut copies = crate::forwarding::shared_copies(&mut **tx, &forwards).await?;
+        let listed = rows.iter().map(|row| row.id).collect::<Vec<_>>();
+        let mut links = crate::link_attachments::for_messages(tx, &listed).await?;
         let mut conversations = Vec::<ListedConversation>::new();
         let mut messages = Vec::with_capacity(rows.len());
         for row in rows {
@@ -417,6 +422,7 @@ impl Operation for MessageList {
                     trust: "content",
                     removed: copy.removed,
                 }),
+                links: links.remove(&row.id).unwrap_or_default(),
             });
         }
         Ok(MessagePage {

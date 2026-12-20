@@ -14,6 +14,8 @@ import {
 
 import { holdUnsent, isConnectionError, onReconnect, readLocal, writeLocal } from '../app/localDrafts'
 import type { Uploader } from '../files/api'
+import { AddLinkDialog, LinkAttachments } from '../files/LinkAttachments'
+import { MAX_MESSAGE_LINKS } from '../files/model'
 import { UploadChips } from '../files/UploadChips'
 import { useUploads } from '../files/useUploads'
 import { matchSlashCommand, suggestSlashCommands, type SlashCommand, type SlashOutcome } from '../later/slashCommands'
@@ -48,6 +50,7 @@ import {
   renameHandles,
   typedHandles,
   type ComposerDraft,
+  type ComposerLink,
   type ComposerSubmission,
   type OutboxTarget,
   type QueuedSend,
@@ -107,6 +110,8 @@ type StructuredComposerProps = {
    * Each uploads at once; the submission carries the ones that finished.
    */
   upload?: Uploader
+  /** Lets people attach external links (Attach → Link), sent with the message. */
+  attachLinks?: boolean
   /**
    * Keep the draft in this browser under this key (a conversation's id), so a
    * reload or a dropped connection doesn't lose it, and keep sends that fail
@@ -231,6 +236,7 @@ function ComposerBox({
   draftKey,
   outbox,
   upload,
+  attachLinks = false,
   commands,
   onCommand,
   onSchedule,
@@ -254,6 +260,12 @@ function ComposerBox({
   const liveControls = useLiveControls()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const uploads = useUploads(upload)
+  // Links waiting to go out are kept with the draft in this browser.
+  const [links, setLinks] = useState<ComposerLink[]>(() => {
+    const kept = draftKey && !initialDraft ? readLocal<{ links?: unknown }>(`draft:${draftKey}`)?.links : null
+    return Array.isArray(kept) ? (kept as ComposerLink[]).filter((link) => typeof link?.url === 'string' && typeof link?.id === 'string') : []
+  })
+  const [addingLink, setAddingLink] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [formatting, setFormatting] = useState(false)
   const idempotencyKeyRef = useRef(createIdempotencyKey())
@@ -315,8 +327,11 @@ function ComposerBox({
   // The draft is saved as it's typed and forgotten once it's sent.
   useEffect(() => {
     if (!draftKey) return
-    writeLocal<ComposerDraft>(`draft:${draftKey}`, text.trim() ? { text, mentions, workItems } : null)
-  }, [draftKey, text, mentions, workItems])
+    writeLocal<ComposerDraft & { links?: ComposerLink[] }>(
+      `draft:${draftKey}`,
+      text.trim() || links.length ? { text, mentions, workItems, ...(links.length ? { links } : {}) } : null,
+    )
+  }, [draftKey, text, mentions, workItems, links])
   // C2.28: and kept on the server, to wait on this person's other devices.
   useDraftSync(draftKey, { text, mentions, workItems }, !initialDraft && !saved?.text.trim(), (draft) => {
     if (textRef.current.trim()) return
@@ -345,6 +360,7 @@ function ComposerBox({
     setMentions((current) => [...mentioned, ...current.filter((actor) => !mentioned.some((m) => m.id === actor.id))])
     setWorkItems((current) => [...referenced, ...current.filter((work) => !referenced.some((w) => w.id === work.id))])
     if (item.attachments?.length) uploads.restore(item.attachments)
+    if (item.links?.length) setLinks((current) => [...(item.links ?? []), ...current])
     // It goes back as a reply too, unless the box is already replying to another.
     if (item.replyTo && !replyTo) onReplyChange?.(item.replyTo)
   }
@@ -363,6 +379,7 @@ function ComposerBox({
             idempotencyKey: item.idempotencyKey,
             text: item.text,
             attachments: item.attachments,
+            links: item.links,
             // Still a reply: the same key with the same request, so a send
             // that did reach the server replays instead of conflicting.
             replyTo: item.replyTo,
@@ -399,8 +416,8 @@ function ComposerBox({
   const scalarValues = composerScalarValues(text)
   const overLimit = scalarValues > MAX_MESSAGE_SCALAR_VALUES
   const typed = overLimit ? null : buildMessageContent(text, mentions, workItems)
-  // A message can be only files.
-  const content = typed ?? (!overLimit && uploads.ready.length > 0 ? BLANK_MESSAGE_CONTENT : null)
+  // A message can be only files or links.
+  const content = typed ?? (!overLimit && (uploads.ready.length > 0 || links.length > 0) ? BLANK_MESSAGE_CONTENT : null)
   const canSend = Boolean(content) && !disabled && !uploads.uploading && !resolving
   useEffect(() => {
     textRef.current = text
@@ -638,9 +655,10 @@ function ComposerBox({
   // post it twice. The next message gets a fresh key.
   const send = (draft: ComposerDraft) => {
     const built = buildMessageContent(draft.text, draft.mentions, draft.workItems)
-    const message = built ?? (uploads.ready.length > 0 ? BLANK_MESSAGE_CONTENT : null)
+    const message = built ?? (uploads.ready.length > 0 || links.length > 0 ? BLANK_MESSAGE_CONTENT : null)
     if (!message) return
     const attachments = uploads.ready.length ? uploads.ready : undefined
+    const sentLinks = links.length ? links : undefined
     const key = idempotencyKeyRef.current
     // The reply goes with this message; the box stops replying at once.
     const replying = replyTo ?? undefined
@@ -657,15 +675,16 @@ function ComposerBox({
       setMentions([])
       setWorkItems([])
       uploads.clear()
+      setLinks([])
     }
     const sentText = draft.text.trim()
-    void onSubmit({ content: message, idempotencyKey: key, text: sentText, attachments, mentions: draft.mentions, workItems: draft.workItems, replyTo: replying })
+    void onSubmit({ content: message, idempotencyKey: key, text: sentText, attachments, links: sentLinks, mentions: draft.mentions, workItems: draft.workItems, replyTo: replying })
       .catch((reason: unknown) => {
         if (draftKey && !keepDraftWhileSaving && isConnectionError(reason)) {
           // Kept and sent again when the connection is back; never dropped.
           queue((current) => [
             ...current,
-            { content: message, idempotencyKey: key, text: sentText, attachments, mentions: draft.mentions, workItems: draft.workItems, replyTo: replying, target: outbox },
+            { content: message, idempotencyKey: key, text: sentText, attachments, links: sentLinks, mentions: draft.mentions, workItems: draft.workItems, replyTo: replying, target: outbox },
           ])
           return
         }
@@ -684,6 +703,7 @@ function ComposerBox({
         }
         idempotencyKeyRef.current = key
         if (attachments && !keepDraftWhileSaving) uploads.restore(attachments)
+        if (sentLinks && !keepDraftWhileSaving) setLinks((current) => [...sentLinks, ...current.filter((link) => !sentLinks.some((sent) => sent.url === link.url))])
         if (replying) onReplyChange?.(replying)
         setText((current) => (current.trim() ? current : draft.text))
         setMentions((current) => [...draft.mentions, ...current.filter((actor) => !draft.mentions.some((m) => m.id === actor.id))])
@@ -868,7 +888,8 @@ function ComposerBox({
             {queued.map((item) => (
               <div className="aw-composer__queued-item" key={item.idempotencyKey} role="listitem">
                 <span className="aw-composer__queued-text">
-                  {item.text || (item.attachments?.length ? countLabel(item.attachments.length, 'file') : '')}
+                  {item.text ||
+                    (item.attachments?.length ? countLabel(item.attachments.length, 'file') : item.links?.length ? countLabel(item.links.length, 'link') : '')}
                 </span>
                 <Button disabled={retrying} onClick={() => editQueued(item)} size="sm" variant="ghost">
                   Edit
@@ -1007,11 +1028,35 @@ function ComposerBox({
           value={text}
         />
         <UploadChips items={uploads.items} onRemove={uploads.remove} />
+        {links.length ? (
+          <div className="aw-composer__links">
+            <LinkAttachments
+              label="Links to send"
+              links={links}
+              waiting
+              onRemove={(link) => setLinks((current) => current.filter((waiting) => waiting.id !== link.id))}
+            />
+          </div>
+        ) : null}
         <div className="aw-composer__bar">
           <div className="aw-composer__tools">
+            {attachLinks && !upload ? (
+              <IconButton disabled={disabled || busy} icon="link" label="Add a link" onClick={() => setAddingLink(true)} size="sm" />
+            ) : null}
             {upload ? (
               <>
-                <IconButton disabled={disabled || busy} icon={Paperclip} label="Attach files" onClick={() => fileInputRef.current?.click()} size="sm" />
+                {attachLinks ? (
+                  <Menu
+                    items={[
+                      { label: 'Upload files…', icon: Paperclip, onSelect: () => fileInputRef.current?.click() },
+                      { label: 'Link…', icon: 'link', onSelect: () => setAddingLink(true) },
+                    ]}
+                    label="Attach"
+                    trigger={<IconButton disabled={disabled || busy} icon={Paperclip} label="Attach" size="sm" />}
+                  />
+                ) : (
+                  <IconButton disabled={disabled || busy} icon={Paperclip} label="Attach files" onClick={() => fileInputRef.current?.click()} size="sm" />
+                )}
                 <input
                   aria-label="Choose files to attach"
                   className="visually-hidden"
@@ -1070,11 +1115,11 @@ function ComposerBox({
                 placement="bottom-end"
                 trigger={
                   <IconButton
-                    disabled={!canSend || busy || uploads.items.length > 0 || Boolean(replyTo) || Boolean(matchSlashCommand(text, commands))}
+                    disabled={!canSend || busy || uploads.items.length > 0 || links.length > 0 || Boolean(replyTo) || Boolean(matchSlashCommand(text, commands))}
                     icon="clock"
                     label={
-                      uploads.items.length > 0
-                        ? 'Files can’t be scheduled yet'
+                      uploads.items.length > 0 || links.length > 0
+                        ? 'Attachments can’t be scheduled yet'
                         : replyTo
                           ? 'Replies can’t be scheduled yet'
                           : 'Schedule message'
@@ -1120,6 +1165,22 @@ function ComposerBox({
     {/* Outside the form: a portal's submit would bubble into it. */}
     {customSchedule ? (
       <TimeDialog action="Schedule" onClose={() => setCustomSchedule(false)} onPick={schedule} title="Schedule message" />
+    ) : null}
+    {attachLinks ? (
+      <AddLinkDialog
+        onAdd={(link) => {
+          setAddingLink(false)
+          if (links.some((waiting) => waiting.url === link.url)) return
+          if (links.length >= MAX_MESSAGE_LINKS) {
+            showNote(`A message takes up to ${MAX_MESSAGE_LINKS} links.`)
+            return
+          }
+          setLinks((current) => [...current, { ...link, id: createIdempotencyKey() }])
+          window.requestAnimationFrame(() => textareaRef.current?.focus())
+        }}
+        onClose={() => setAddingLink(false)}
+        open={addingLink}
+      />
     ) : null}
     </>
   )

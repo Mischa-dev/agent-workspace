@@ -123,6 +123,10 @@ pub(crate) struct MessageSendArguments {
     /// Files to attach (up to 10), uploaded first with file_upload to this
     /// conversation. With files, text may be left out.
     pub attachment_ids: Option<Vec<String>>,
+    /// External links to attach (up to 10): an http or https url and an
+    /// optional title each. With links, text may be left out.
+    #[serde(default)]
+    pub links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
     /// Reply to this message in the same conversation (an ID or a link): it
     /// shows quoted above yours, with a jump back to it. To answer at length
     /// or start a side discussion in a channel, use thread_start instead.
@@ -348,6 +352,9 @@ pub(crate) struct MessageItem {
     /// Files attached to the message. Read one with file_get.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<super::file_tools::FileSummary>,
+    /// External links sent with it: url, the host it goes to, and title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::link_attachments::LinkAttachment>,
     /// The message this one replies to, quoted as you may see it now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<ReplyQuote>,
@@ -1273,6 +1280,7 @@ pub(super) async fn message_items(
         .collect::<Vec<_>>();
     let mut reactions = reaction_rows(&state.pool, conversation_id, &live, viewer).await?;
     let mut attachments = super::file_tools::message_attachments(state, &live).await?;
+    let mut links = crate::link_attachments::for_messages_in(&state.pool, &live).await?;
     // What replies answer and forwards carry, read for the viewer through
     // the connection they use: a quote they can't see now shows only its ID,
     // or, for a forward, the copy its forwarder shared (AWD-323).
@@ -1301,6 +1309,10 @@ pub(super) async fn message_items(
                 .message_id
                 .and_then(|id| attachments.remove(&id))
                 .unwrap_or_default();
+            let sent_links = row
+                .message_id
+                .and_then(|id| links.remove(&id))
+                .unwrap_or_default();
             let reply_to = row
                 .reply_to_message_id
                 .filter(|_| !row.removed.unwrap_or(false))
@@ -1318,6 +1330,7 @@ pub(super) async fn message_items(
             let mut item = message_item(row);
             item.reactions = reaction_summaries(summaries);
             item.attachments = files;
+            item.links = sent_links;
             item.reply_to = reply_to;
             item.forwarded = forwarded;
             item
@@ -1456,6 +1469,7 @@ fn message_item(row: MessageRow) -> MessageItem {
             .unwrap_or_default(),
         reactions: Vec::new(),
         attachments: Vec::new(),
+        links: Vec::new(),
         reply_to: None,
         forwarded: None,
         note: row.note.unwrap_or(false),
@@ -1825,24 +1839,31 @@ pub(super) async fn message_send(
         Ok(ids) => ids,
         Err(refused) => return refused,
     };
-    let content =
-        if attachments.is_empty() || arguments.text.is_some() || arguments.content.is_some() {
-            match message_content(
-                state,
-                principal,
-                Some(conversation_id),
-                arguments.text.as_deref(),
-                arguments.content,
-                "message_send",
-            )
-            .await
-            {
-                Ok(content) => content,
-                Err(refused) => return refused,
-            }
-        } else {
-            super::file_tools::blank_content()
+    let links =
+        match crate::link_attachments::clean_all(arguments.links.as_deref().unwrap_or_default()) {
+            Ok(links) => links,
+            Err(message) => return ToolResult::invalid("links", message),
         };
+    let content = if (attachments.is_empty() && links.is_empty())
+        || arguments.text.is_some()
+        || arguments.content.is_some()
+    {
+        match message_content(
+            state,
+            principal,
+            Some(conversation_id),
+            arguments.text.as_deref(),
+            arguments.content,
+            "message_send",
+        )
+        .await
+        {
+            Ok(content) => content,
+            Err(refused) => return refused,
+        }
+    } else {
+        super::file_tools::blank_content()
+    };
     // A conversation the caller can read whose module is off here says so;
     // anything else is left to `send`, which answers as it always has, so
     // this says nothing about conversations they can't see.
@@ -1863,6 +1884,7 @@ pub(super) async fn message_send(
         conversation_id,
         content,
         &attachments,
+        links,
         arguments.client_request_id,
         reply_to_message_id,
         arguments.note,
@@ -2062,6 +2084,7 @@ async fn send(
     conversation_id: Uuid,
     content: serde_json::Value,
     attachments: &[Uuid],
+    links: Vec<crate::link_attachments::CleanLink>,
     client_request_id: Option<String>,
     reply_to_message_id: Option<Uuid>,
     note: Option<bool>,
@@ -2091,6 +2114,7 @@ async fn send(
             reply_to_message_id,
             client_keyed,
             note,
+            links,
             ..crate::conversations::AppendExtras::default()
         },
     )
@@ -2264,6 +2288,7 @@ pub(crate) async fn conversation_start(
                     conversation_id,
                     content,
                     &[],
+                    Vec::new(),
                     None,
                     None,
                     arguments.note,
@@ -2637,6 +2662,7 @@ async fn post_optional(
             conversation_id,
             content,
             &[],
+            Vec::new(),
             key,
             None,
             None,

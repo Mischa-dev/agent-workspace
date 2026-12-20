@@ -74,6 +74,7 @@ pub mod later;
 pub mod launch;
 pub mod layouts;
 pub mod limits;
+pub mod link_attachments;
 pub mod link_previews;
 pub mod links;
 pub mod mail;

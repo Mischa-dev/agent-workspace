@@ -268,6 +268,11 @@ pub(crate) struct ReplySendInput {
     /// request's conversation (or its thread), such as a run's output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment_ids: Option<Vec<String>>,
+    /// External links to attach (up to 10): an http or https url and an
+    /// optional title each, such as a pull request or a document. They are
+    /// kept with the reply and never fetched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
     /// With a final reply: other requests of yours in the same conversation
     /// that this reply answers too (up to 20), such as follow-ups a person
     /// sent while you worked and you took into this answer. Each one you
@@ -322,6 +327,7 @@ impl Operation for ReplySend {
                         text: input.text,
                         final_reply: input.final_reply,
                         attachment_ids: input.attachment_ids,
+                        links: input.links,
                         also_answers: input.also_answers,
                         client_request_id: call.ctx.request_id.clone(),
                     },

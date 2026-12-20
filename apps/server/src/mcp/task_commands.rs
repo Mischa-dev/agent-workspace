@@ -409,12 +409,14 @@ pub(crate) struct CommentText {
     pub content: Option<crate::message_content::MessageContent>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn comment(
     state: &AppState,
     ctx: &OpContext,
     task_id: Uuid,
     body: CommentText,
     attachment_ids: Option<Vec<String>>,
+    links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
     reply_to_comment_id: Option<String>,
     note: Option<bool>,
 ) -> Result<TaskWritten, OpError> {
@@ -431,6 +433,7 @@ pub(crate) async fn comment(
                 reply_to_comment_id,
                 content: body.content,
                 note,
+                links,
             },
         )
         .await,

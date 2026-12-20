@@ -51,6 +51,10 @@
     "file_get": "describe",
     "file_link_get": "describe",
     "file_delete": "change",
+    "link_attachment_add": "create",
+    "link_attachment_list": "query",
+    "link_attachment_get": "describe",
+    "link_attachment_remove": "change",
     "activity_list": "query",
     "history_list": "query",
     "history_get": "describe",
@@ -200,6 +204,7 @@
   "events": {
     "emits": ["account.access_changed", "account.profile_changed", "account.status_changed", "budgets.changed", "connected_thing.changed", "custom_emoji.changed", "doc.tree_changed",
       "file.attached", "file.removed", "file.upload_started", "follows.changed", "group.changed", "link.created",
+      "link_attachment.added", "link_attachment.removed",
       "link.deleted", "module.connected", "module.created", "module.event", "module.operation_ran", "module.panel_pressed",
       "module.removed", "module.switched", "module.updated", "proposal.created",
       "proposal.decided", "role.changed", "saved_searches.changed", "session.revoked", "setting.changed", "space.archived",
@@ -208,7 +213,7 @@
     "listens": []
   },
   "notifications": ["thing_update", "budget_warning", "account_retired"],
-  "search": ["files"],
+  "search": ["files", "links"],
   "automations": { "triggers": ["module_event", "proposal_made"], "actions": [] },
   "things": [],
   "links": [],

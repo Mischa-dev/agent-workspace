@@ -1396,6 +1396,10 @@ pub async fn send_on(
                 .payload(json!({
                     "conversationId": p.conversation_id,
                     "messageId": p.message_id,
+                    // What it is about, so an open view of that thing (a
+                    // task's Attachments) refreshes only for it.
+                    "subject": kind,
+                    "subjectId": thing_id,
                 })),
         )
         .await?;
