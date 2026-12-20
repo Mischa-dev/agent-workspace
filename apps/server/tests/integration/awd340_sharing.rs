@@ -702,3 +702,89 @@ async fn a_link_of_another_workspace_is_read_but_never_copied_across() {
     assert_eq!(sheets().await, before);
     fixture.finish().await;
 }
+
+/// An artifact is found in search by its title and summary, only by people
+/// who read its space, and not once it is archived or Artifacts is off there.
+#[tokio::test]
+async fn search_finds_an_artifact_only_for_readers_of_its_space() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .person("mara", "member")
+        .build("awd340_artifact_search")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    leave(&world, "mara", &work).await;
+    let made = op(
+        &world,
+        "lena",
+        "artifact_create",
+        json!({"spaceId": work, "title": "Quokkaplan pricing", "summary": "Try a numbatprice",
+               "retention": "kept", "files": page("hidden-in-the-design")}),
+    )
+    .await;
+    let id = ok(&made)["artifact"]["id"]
+        .as_str()
+        .expect("artifact")
+        .to_owned();
+    let found = async |who: &str, query: &str| {
+        let found = op(
+            &world,
+            who,
+            "workspace_search",
+            json!({"query": query, "kinds": ["artifacts"]}),
+        )
+        .await;
+        ok(&found)["results"]
+            .as_array()
+            .expect("results")
+            .iter()
+            .filter(|hit| hit["kind"] == "artifact")
+            .map(|hit| {
+                (
+                    hit["id"].as_str().unwrap_or_default().to_owned(),
+                    hit["url"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+
+    // By title and by summary, with the address it opens at.
+    let hits = found("lena", "quokkaplan").await;
+    assert_eq!(hits.len(), 1, "{hits:?}");
+    assert_eq!(hits[0].0, id);
+    assert!(hits[0].1.ends_with(&format!("/artifacts/{id}")), "{hits:?}");
+    assert_eq!(found("owner", "numbatprice").await.len(), 1);
+    // The design's own text is not searched.
+    assert!(found("lena", "hidden-in-the-design").await.is_empty());
+    // Someone who can't read the space finds nothing.
+    assert!(found("mara", "quokkaplan").await.is_empty());
+
+    // Artifacts off in the space: not found. On again: found.
+    for on in [false, true] {
+        let set = op(
+            &world,
+            "owner",
+            "workspace_update",
+            json!({"projectId": work, "inProjectOnly": true, "modules": {"artifacts": on}}),
+        )
+        .await;
+        assert_eq!(set["outcome"], "ok", "{set}");
+        assert_eq!(found("lena", "quokkaplan").await.len(), usize::from(on));
+    }
+
+    // Archived: not found.
+    let archived = op(
+        &world,
+        "lena",
+        "artifact_archive",
+        json!({"artifactId": id}),
+    )
+    .await;
+    assert_eq!(archived["outcome"], "ok", "{archived}");
+    assert!(found("lena", "quokkaplan").await.is_empty());
+    world.finish().await;
+}

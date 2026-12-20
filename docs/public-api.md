@@ -225,7 +225,9 @@ server. Artifacts are a module a workspace or a space can turn off.
   revision you read as `expectedRevision`, and a design someone saved in
   between answers a conflict that names the current one. Every saved design
   is kept and can be made current again (`restoreRevision`). A revision is
-  never changed.
+  never changed. `workspace_search` finds an artifact by its title and
+  summary (`kinds: ["artifacts"]`, or `kind:artifact` in the query); the
+  text of a design's files is not searched.
 - **How long it lasts.** An artifact starts as `scratch` and is archived
   after `artifacts.scratch_days` (7 unless the workspace sets another).
   `retention: "kept"` keeps it, `"pinned"` also lists it first. An archived

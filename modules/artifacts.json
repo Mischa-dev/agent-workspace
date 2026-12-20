@@ -33,7 +33,7 @@
     "listens": []
   },
   "notifications": [],
-  "search": [],
+  "search": ["artifacts"],
   "automations": { "triggers": [], "actions": [] },
   "things": [
     {

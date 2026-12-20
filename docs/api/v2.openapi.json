@@ -231047,7 +231047,7 @@
                     ]
                   },
                   "kinds": {
-                    "description": "Any of: messages, threads, tasks, pages, decisions, records, files, whiteboards, sheets. Default: all.",
+                    "description": "Any of: messages, threads, tasks, pages, decisions, records, files, links, whiteboards, sheets, artifacts. Default: all.",
                     "items": {
                       "type": "string"
                     },
