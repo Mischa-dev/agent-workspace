@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 import { spaceHref } from '../src/app/href'
 import { ports, storageStatePath, webOrigin } from './environment'
@@ -26,6 +26,26 @@ test.beforeEach(async ({ page }) => {
 })
 
 const CONTENT_HOST = `localhost:${ports.server}`
+
+/**
+ * Waits until an artifact's frame has kept its place and size for a moment.
+ * A browser may drop a click on a frame of another site that moved or grew
+ * just before (CI's did, right after the frame fitted itself to its design),
+ * so the walk presses nothing in a frame until it has settled.
+ */
+async function settled(page: Page, title: string) {
+  const frame = page.locator(`iframe[title="${title}"]`)
+  let last = ''
+  let since = Date.now()
+  await expect(async () => {
+    const box = JSON.stringify(await frame.boundingBox())
+    if (box !== last) {
+      last = box
+      since = Date.now()
+    }
+    expect(Date.now() - since).toBeGreaterThan(700)
+  }).toPass({ intervals: [100], timeout: 15_000 })
+}
 
 for (const width of [1440, 390] as const) {
   test(`an artifact is made, kept, used and revised at ${width}px`, async ({ page, playwright }) => {
@@ -109,14 +129,25 @@ for (const width of [1440, 390] as const) {
     await expect(page.getByText(`${title} kept`)).toBeVisible()
     await expect(page.locator(`iframe[title="${title}"]`)).not.toHaveAttribute('src', scratchPass ?? '')
     await expect(frame.getByRole('button', { name: 'Pick this one' }).first()).toBeEnabled()
+    await settled(page, title)
+    // Whether the pick left the page at all, said when it doesn't show: a click the browser dropped sends nothing.
+    let asked = 0
+    page.on('request', (request) => {
+      if (request.url().includes('/ops/artifact_vote_set')) asked += 1
+    })
     await frame.getByRole('button', { name: 'Pick this one' }).first().click()
-    await expect(frame.getByRole('button', { name: 'Your pick' })).toBeVisible()
+    await expect(frame.getByRole('button', { name: 'Your pick' }))
+      .toBeVisible()
+      .catch((error: Error) => {
+        throw new Error(`${error.message}\nVote requests the page sent: ${asked}`)
+      })
     await expect(frame.getByText('1 pick', { exact: true })).toHaveCount(1)
 
     // An agent picks the other one; the count arrives without a reload.
     const picked = await agent.call('artifact_vote_set', { artifactId, poll: 'pick', choice: 'o2' }, workspace)
     expect(picked.outcome, picked.message).toBe('ok')
     await expect(frame.getByText('1 pick', { exact: true })).toHaveCount(2)
+    await settled(page, title)
     await frame.getByLabel('A note for whoever decides (optional)').fill('The tour hides step four until the end.')
     await frame.getByRole('button', { name: 'Send note' }).click()
     await expect(frame.getByText('Your note was sent.')).toBeVisible()
