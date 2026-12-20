@@ -1,13 +1,26 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 
 import type { ArtifactView } from '../api/generated/operations'
-import { opQuery } from '../api/ops'
-import { DetailList, EmptyState, ErrorState, ListSkeleton, Row, RowList, Section, countLabel, formatRelative } from '../ui'
+import { callOp, opKey, opQuery } from '../api/ops'
+import { Button, DetailList, EmptyState, ErrorState, ListSkeleton, Row, RowList, Section, countLabel, formatRelative } from '../ui'
 import { payloadLines } from './model'
+
+/** How many responses are read at a time; the rest follow on "Show more". */
+const PAGE = 100
 
 /** What an artifact collected, for those who manage its responses: each poll's tally and every response as it was sent. */
 export function ArtifactResponses({ artifact }: { artifact: ArtifactView }) {
-  const responses = useQuery(opQuery('artifact_response_list', { artifactId: artifact.id }))
+  // Oldest first, a page at a time: each page reads on from the last
+  // response of the one before, so none past the first hundred is out of reach.
+  const responses = useInfiniteQuery({
+    queryKey: opKey('artifact_response_list', { artifactId: artifact.id }),
+    queryFn: ({ pageParam, signal }) =>
+      callOp('artifact_response_list', { artifactId: artifact.id, limit: PAGE, ...(pageParam ? { after: pageParam } : {}) }, { signal, retries: 0 }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => (last.responses.length === PAGE ? (last.responses[last.responses.length - 1]?.id ?? null) : null),
+  })
+  const sent = responses.data?.pages.flatMap((page) => page.responses) ?? []
+  const total = Object.values(responses.data?.pages[0]?.counts ?? {}).reduce((sum, count) => sum + count, 0)
   const data = useQuery(opQuery('artifact_data_get', { artifactId: artifact.id, bindings: [] }))
   const polls = artifact.manifest.polls ?? []
   const labelsOf = (channel: string) => artifact.manifest.responses?.find((declared) => declared.channel === channel)?.labels
@@ -35,14 +48,14 @@ export function ArtifactResponses({ artifact }: { artifact: ArtifactView }) {
         <Section title="Responses">
           {responses.isPending ? <ListSkeleton label="Loading responses" rows={3} /> : null}
           {responses.isError ? <ErrorState error={responses.error} onRetry={() => void responses.refetch()} title="Responses didn’t load" /> : null}
-          {responses.isSuccess && responses.data.responses.length === 0 ? (
+          {responses.isSuccess && sent.length === 0 ? (
             <EmptyState icon="inbox" title="No responses yet">
               {artifact.retention === 'scratch' ? 'A scratch artifact doesn’t take responses. Keep it to start collecting.' : 'Responses show up here as people send them.'}
             </EmptyState>
           ) : null}
-          {responses.data?.responses.length ? (
+          {sent.length ? (
             <RowList label="Responses">
-              {responses.data.responses.map((response) => (
+              {sent.map((response) => (
                 <Row
                   key={response.id}
                   meta={
@@ -58,6 +71,14 @@ export function ArtifactResponses({ artifact }: { artifact: ArtifactView }) {
                 />
               ))}
             </RowList>
+          ) : null}
+          {responses.hasNextPage ? (
+            <p className="aw-artifact__more">
+              <span>{total > sent.length ? `Showing ${sent.length} of ${total} responses, oldest first.` : `Showing the first ${sent.length} responses.`}</span>
+              <Button busy={responses.isFetchingNextPage} onClick={() => void responses.fetchNextPage()} size="sm" variant="ghost">
+                Show more
+              </Button>
+            </p>
           ) : null}
         </Section>
       ) : null}

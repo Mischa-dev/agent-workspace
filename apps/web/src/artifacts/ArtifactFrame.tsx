@@ -54,6 +54,12 @@ export function ArtifactFrame({
   useEffect(() => {
     depend.current = dependencies
   }, [dependencies])
+  // The bundle says hello once, so the connection must outlive a rename:
+  // the title is read when the port is handed over, never a reason to redo it.
+  const named = useRef(title)
+  useEffect(() => {
+    named.current = title
+  }, [title])
 
   const host = useMemo<BridgeHost>(() => {
     const data = (bindings: string[]) => callOp('artifact_data_get', { artifactId, revision, bindings }, { retries: 0 })
@@ -106,7 +112,7 @@ export function ArtifactFrame({
           type: 'port',
           info: {
             interface: HOST_INTERFACE,
-            title,
+            title: named.current,
             revision,
             ...look(),
             bindings: depend.current.map((dependency) => ({ name: dependency.name, state: dependency.state })),
@@ -120,7 +126,7 @@ export function ArtifactFrame({
         [channel.port2],
       )
     },
-    [artifactId, host, revision, title],
+    [artifactId, host, revision],
   )
 
   useEffect(() => {

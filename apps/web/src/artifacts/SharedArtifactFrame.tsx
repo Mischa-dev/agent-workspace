@@ -20,6 +20,11 @@ export function SharedArtifactFrame({ design, title, url }: { design: number; ti
   const frame = useRef<HTMLIFrameElement | null>(null)
   const port = useRef<MessagePort | null>(null)
   const [height, setHeight] = useState(START_HEIGHT)
+  // The design says hello once, so the connection outlives a new title.
+  const named = useRef(title)
+  useEffect(() => {
+    named.current = title
+  }, [title])
   const host = useMemo<BridgeHost>(
     () => ({
       // The answer a design gets for data its viewer can’t read: whoever holds a link reads none of it.
@@ -56,7 +61,7 @@ export function SharedArtifactFrame({ design, title, url }: { design: number; ti
         {
           mark: MARK,
           type: 'port',
-          info: { interface: HOST_INTERFACE, title, revision: design, ...frameLook(), bindings: [], channels: [], polls: [], state: null, collecting: false },
+          info: { interface: HOST_INTERFACE, title: named.current, revision: design, ...frameLook(), bindings: [], channels: [], polls: [], state: null, collecting: false },
         },
         '*',
         [channel.port2],
@@ -68,7 +73,7 @@ export function SharedArtifactFrame({ design, title, url }: { design: number; ti
       port.current?.close()
       port.current = null
     }
-  }, [design, host, title])
+  }, [design, host])
 
   // It follows the theme the reader's device picks while it is open.
   useEffect(() => {

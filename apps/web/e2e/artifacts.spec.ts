@@ -128,6 +128,16 @@ for (const width of [1440, 390] as const) {
       })
     await expect(frame.getByText('1 pick', { exact: true })).toHaveCount(1)
 
+    // A new title reaches the open page, and the design stays connected: it
+    // says hello once, so a connection dropped by a rename would leave every
+    // later pick and note unanswered until a reload.
+    for (const next of [`${title} (final)`, title]) {
+      const renamed = await agent.call('artifact_update', { artifactId, title: next }, workspace)
+      expect(renamed.outcome, renamed.message).toBe('ok')
+      await expect(page.getByRole('heading', { name: next, exact: true })).toBeVisible()
+      await expect(page.locator(`iframe[title="${next}"]`)).toBeVisible()
+    }
+
     // An agent picks the other one; the count arrives without a reload.
     const picked = await agent.call('artifact_vote_set', { artifactId, poll: 'pick', choice: 'o2' }, workspace)
     expect(picked.outcome, picked.message).toBe('ok')

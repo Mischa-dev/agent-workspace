@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { lazy, Suspense, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import type { ArtifactGetOutput, ArtifactRetention } from '../api/generated/operations'
 import { callOp, invalidateOps, opQuery } from '../api/ops'
@@ -54,6 +54,13 @@ export function ArtifactPage() {
   const navigate = useNavigate()
   useShellPage({ project: project.data })
 
+  // The artifact is read by its id, so an address kept from before it moved
+  // (out of someone's own space, say) leads to where it is now, even for a
+  // reader who can't open the space it left, and keeps the design it names.
+  const now = detail.data?.artifact.spaceId
+  if (now && now !== projectId) {
+    return <Navigate replace to={{ pathname: spaceHref(now, `/artifacts/${encodeURIComponent(artifactId)}`), search: search.toString() }} />
+  }
   if (project.isPending || detail.isPending) return <ProjectPageLoading label="Loading the artifact" />
   if (project.isError) return <ProjectPageError error={project.error} onRetry={() => void project.refetch()} />
   if (detail.isError) return <ProjectPageError error={detail.error} onRetry={() => void detail.refetch()} />

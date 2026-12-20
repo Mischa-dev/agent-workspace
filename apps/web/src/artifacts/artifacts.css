@@ -109,6 +109,17 @@
   font-weight: var(--weight-semibold);
 }
 
+/* Under a long list of responses: how many are shown, and the way to the rest. */
+.aw-artifact__more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
 /* In the move dialog: what happens to what it collected. */
 .aw-artifact__collected {
   display: flex;
