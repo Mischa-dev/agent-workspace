@@ -1613,6 +1613,37 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 exclude: &[],
             },
             KindDecl {
+                kind: "whiteboard_timers",
+                table: "whiteboard_timers",
+                references: &[
+                    ("whiteboard_id", "whiteboards"),
+                    ("started_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "whiteboard_votes",
+                table: "whiteboard_votes",
+                references: &[
+                    ("voting_id", "whiteboard_votings"),
+                    ("voter_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "whiteboard_votings",
+                table: "whiteboard_votings",
+                references: &[
+                    ("whiteboard_id", "whiteboards"),
+                    ("started_by_actor_id", "actors"),
+                    ("ended_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
                 kind: "whiteboards",
                 table: "whiteboards",
                 references: &[

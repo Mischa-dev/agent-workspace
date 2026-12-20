@@ -9,11 +9,13 @@ import { screenshotDir } from '../environment'
 import { asAgent, workspaceId, writer } from './done'
 
 /** Preserve scroll, focus and the visible bars across both color schemes. */
-export async function look(page: Page, name: string) {
+export async function look(page: Page, name: string, drawn?: () => Promise<void>) {
   await page.evaluate(() => document.fonts.ready)
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme })
     await expect(page.locator('html')).toHaveAttribute('data-theme', scheme === 'dark' ? 'quiet-dark' : 'quiet')
+    // Something drawn again for the scheme (a picture the server makes) is waited for.
+    await drawn?.()
     await page.screenshot({ path: `${screenshotDir}/review/${name}-${page.viewportSize()?.width}-${scheme}.png`, animations: 'disabled' })
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
   }

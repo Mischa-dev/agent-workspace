@@ -667,8 +667,9 @@ impl Operation for DocMove {
         working, and who can open it becomes the new space's. The answer says who could \
         before and who can now; preview: true shows that without moving it. Needs a role \
         that can edit that kind of document at both ends.";
-    /// `page.updated` is staged by the page's trigger as its space changes.
-    const EMITS: &'static [&'static str] = &["doc.tree_changed", "page.updated"];
+    /// `page.updated` is staged by the page's trigger as its space changes;
+    /// `sheet.updated` tells a moved sheet's open tabs and both spaces' lists.
+    const EMITS: &'static [&'static str] = &["doc.tree_changed", "page.updated", "sheet.updated"];
 
     type Input = DocMoveInput;
     type Output = DocMoved;

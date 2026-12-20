@@ -57,8 +57,9 @@ test('reach a page with the keyboard from its list and from search, then return 
   await expect(editor).toBeFocused()
   await page.keyboard.press('Shift+Tab')
   await expect(last).toBeFocused()
+  // Past the last tool, the arrow comes round to the first.
   await page.keyboard.press('ArrowRight')
-  await expect(heading).toBeFocused()
+  await expect(bar.locator('button:enabled').first()).toBeFocused()
 
   await page.goto(at('/search'))
   const search = page.locator('#search-query')

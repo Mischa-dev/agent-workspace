@@ -42,14 +42,19 @@ import { SheetProposalsDialog } from './SheetProposals'
 import { SheetRangesDialog } from './SheetRanges'
 import { proposedOn, useSheetProposals } from './sheetProposals'
 import { SheetChartsDialog } from './SheetCharts'
-import { SheetFind, SheetRulesDialog, SheetViewDialog } from './SheetTools'
-import { SheetValidationDialog } from './SheetValidationDialog'
+import { SheetFind } from './SheetFind'
 import { deleteSheetView, useSheetViews, viewSpec, type SheetView } from './sheetViews'
+import { rebased } from './sheetWrites'
 import { commentedCells, selectionAnchor, threadAt, type SheetAnchor } from './sheetComments'
-import { bounds, cards, cellKey, cellMap, cellName, columnName, columnNumber, extent, patched, viewRows, type Selection } from './sheetModel'
+import { asBlocks, bounds, cards, cellKey, cellMap, cellName, columnName, columnNumber, display, extent, patched, sourceColumns, viewRows, type Selection } from './sheetModel'
 import { spaceHref } from '../app/href'
 import { useWatchDocument } from '../realtime/realtimeContext'
 
+// Opened from the Format menu, so they load when asked for and stay out of the grid's download.
+const SheetRulesDialog = lazy(() => import('./SheetTools').then((module) => ({ default: module.SheetRulesDialog })))
+const SheetViewDialog = lazy(() => import('./SheetTools').then((module) => ({ default: module.SheetViewDialog })))
+const SheetTableDialog = lazy(() => import('./SheetTableDialog').then((module) => ({ default: module.SheetTableDialog })))
+const SheetValidationDialog = lazy(() => import('./SheetValidationDialog').then((module) => ({ default: module.SheetValidationDialog })))
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
@@ -133,6 +138,7 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
   const missing = isApiError(sheet.error) && sheet.error.status === 404
   const elsewhere = useQuery({ ...opQuery('thing_get', { kind: 'sheet', id: sheetId }), enabled: missing, retry: false })
   const [selection, setSelection] = useState<Selection>(START)
+  const [barSlot, setBarSlot] = useState<HTMLElement | null>(null)
   // Inputs sent and not saved yet, by `tabId:row:column`.
   const [pending, setPending] = useState<Map<string, string>>(() => new Map())
   const [dialog, setDialog] = useState<Dialogs | null>(null)
@@ -158,6 +164,7 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
   const [viewDialog, setViewDialog] = useState<{ view: SheetView | null } | null>(null)
   const [editingRules, setEditingRules] = useState(false)
   const [editingValidation, setEditingValidation] = useState(false)
+  const [tabling, setTabling] = useState(false)
   const [charting, setCharting] = useState(false)
   const [naming, setNaming] = useState(false)
   const views = useSheetViews(sheetId, body?.tab, !phone)
@@ -273,20 +280,22 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
         const mine = own.get(sheetId) ?? new Set<number>()
         const wrote = written.get(sheetId) ?? new Map<string, number>()
         const known = cellMap(client.getQueryData<SheetBody>(key)?.cells ?? [])
+        const seenAt = (tabId: string, row: number, column: number) => Math.max(known.get(cellKey(row, column))?.revision ?? 0, wrote.get(`${tabId}:${row}:${column}`) ?? 0)
         const result = await changeSheet(
           projectId,
           sheetId,
-          changes.map((change) => {
-            if (change.type !== 'cell' || change.ifRevision === undefined) return change
-            const seen = Math.max(known.get(cellKey(change.row, change.column))?.revision ?? 0, wrote.get(`${change.tab}:${change.row}:${change.column}`) ?? 0)
-            return seen > change.ifRevision && mine.has(seen) ? { ...change, ifRevision: seen } : change
-          }),
+          changes.map((change) => rebased(change, seenAt, mine)),
         )
         // Only a revision this write made is ours; one that changed nothing
         // answers with whatever the sheet was at, maybe someone else's.
         if (result.revision !== result.previousRevision) own.set(sheetId, mine.add(result.revision))
         if (result.revision !== result.previousRevision) {
-          for (const change of changes) if (change.type === 'cell') wrote.set(`${change.tab}:${change.row}:${change.column}`, result.revision)
+          for (const change of changes) {
+            if (change.type === 'cell') wrote.set(`${change.tab}:${change.row}:${change.column}`, result.revision)
+            if (change.type === 'block') {
+              change.rows.forEach((line, rowOffset) => line.forEach((_, columnOffset) => wrote.set(`${change.tab}:${change.row + rowOffset}:${change.column + columnOffset}`, result.revision)))
+            }
+          }
         }
         written.set(sheetId, wrote)
         const current = client.getQueryData<SheetBody>(key)
@@ -326,6 +335,16 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
     const revision = body.sheet.revision
     const at = (entry: GridEdit) => `${tab.id}:${cellKey(entry.row, entry.column)}`
     setPending((current) => new Map([...current, ...edits.map((entry) => [at(entry), entry.input] as const)]))
+    // A paste or a fill is one change, and one revision to undo, however many cells it sets.
+    const blocks = asBlocks(edits)
+    if (blocks) {
+      for (const block of blocks) {
+        const shown = new Map<string, string>()
+        block.rows.forEach((line, rowOffset) => line.forEach((input, columnOffset) => shown.set(`${tab.id}:${cellKey(block.row + rowOffset, block.column + columnOffset)}`, input)))
+        void send([{ type: 'block', tab: tab.id, row: block.row, column: block.column, rows: block.rows, ifRevision: block.revision ?? revision }], shown)
+      }
+      return
+    }
     for (let start = 0; start < edits.length; start += 2_000) {
       const batch = edits.slice(start, start + 2_000)
       void send(
@@ -582,7 +601,12 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
         })),
         { separator: true },
         { label: 'Conditional formatting', onSelect: () => setEditingRules(true) },
-        ...(experience.shows('sheet.validation') ? [{ label: 'Data validation', onSelect: () => setEditingValidation(true) }] : []),
+        ...(experience.shows('sheet.validation')
+          ? [
+              { label: 'Format as a table', onSelect: () => setTabling(true) },
+              { label: 'Data validation', onSelect: () => setEditingValidation(true) },
+            ]
+          : []),
         { label: 'Clear formatting', onSelect: () => look({ clear: true }) },
       ]
     : []
@@ -739,9 +763,8 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
           <>
             <div className="aw-sheet__bar">
               <span className="aw-sheet__address">{cellName(selection.focus)}</span>
-              <span className="aw-sheet__formula" title={focusCell?.input}>
-                {tabPending.get(cellKey(selection.focus.row, selection.focus.column)) ?? focusCell?.input ?? ''}
-              </span>
+              {/* The grid draws the formula bar's box here, bound to the cell being edited. */}
+              <span className="aw-sheet__formula" ref={setBarSlot} />
               {showComments && comments.data && (comments.data.acceptsComments || focusThread) ? (
                 <Button icon="message" onClick={openComments} size="sm" variant="ghost">
                   {focusThread ? 'Comments' : 'Comment'}
@@ -813,6 +836,7 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
             ) : null}
             {tab ? (
               <SheetGrid
+                barSlot={barSlot}
                 cells={cells}
                 commented={marks}
                 edited={editedHere}
@@ -881,33 +905,52 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
         />
       ) : null}
       {editingRules && tab ? (
-        <SheetRulesDialog
-          onClose={() => setEditingRules(false)}
-          onSave={async (rules) => {
-            const saved = await send([{ type: 'conditionalFormats', tab: tab.id, rules }])
-            if (saved) void refresh()
-            return saved
-          }}
-          selection={`${cellName({ row: box.top, column: box.left })}:${cellName({ row: box.bottom, column: box.right })}`}
-          tab={tab}
-        />
+        <Suspense fallback={null}>
+          <SheetRulesDialog
+            onClose={() => setEditingRules(false)}
+            onSave={async (rules) => {
+              const saved = await send([{ type: 'conditionalFormats', tab: tab.id, rules }])
+              if (saved) void refresh()
+              return saved
+            }}
+            selection={`${cellName({ row: box.top, column: box.left })}:${cellName({ row: box.bottom, column: box.right })}`}
+            tab={tab}
+          />
+        </Suspense>
       ) : null}
       {editingValidation && tab && experience.shows('sheet.validation') ? (
-        <SheetValidationDialog
-          onClose={() => setEditingValidation(false)}
-          onSave={async (rules) => {
-            const saved = await send([{ type: 'validations', tab: tab.id, rules }])
-            if (saved) void refresh()
-            return saved
-          }}
-          selection={`${cellName({ row: box.top, column: box.left })}:${cellName({ row: box.bottom, column: box.right })}`}
-          tab={tab}
-        />
+        <Suspense fallback={null}>
+          <SheetValidationDialog
+            onClose={() => setEditingValidation(false)}
+            onSave={async (rules) => {
+              const saved = await send([{ type: 'validations', tab: tab.id, rules }])
+              if (saved) void refresh()
+              return saved
+            }}
+            selection={`${cellName({ row: box.top, column: box.left })}:${cellName({ row: box.bottom, column: box.right })}`}
+            tab={tab}
+          />
+        </Suspense>
+      ) : null}
+      {tabling && tab && experience.shows('sheet.validation') ? (
+        <Suspense fallback={null}>
+          <SheetTableDialog
+            inputAt={(row, column) => tabPending.get(cellKey(row, column)) ?? cells.get(cellKey(row, column))?.input ?? ''}
+            onChanged={() => void refresh()}
+            onChanges={(changes) => send(changes)}
+            onClose={() => setTabling(false)}
+            ranges={body.ranges}
+            selection={rowCount === 1 && columnCount === 1 ? { top: 1, left: 1, bottom: Math.max(2, tab.rows), right: Math.max(1, tab.columns) } : box}
+            sheetId={sheetId}
+            tab={tab}
+          />
+        </Suspense>
       ) : null}
       {charting && tab && experience.shows('sheet.charts') ? (
         <SheetChartsDialog
           canEdit={editable && !body.sheet.archived}
           charts={body.charts}
+          columnsOf={(source) => sourceColumns(source, tab, body.ranges, (row, column) => display(cells.get(cellKey(row, column))))}
           onChanged={() => void refresh()}
           onClose={() => setCharting(false)}
           selection={`${/^[A-Za-z0-9_]+$/.test(tab.name) ? tab.name : `'${tab.name.replace(/'/g, "''")}'`}!${cellName({ row: box.top, column: box.left })}:${cellName({ row: box.bottom, column: box.right })}`}
@@ -927,15 +970,17 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
         />
       ) : null}
       {viewDialog && tab ? (
-        <SheetViewDialog
-          canShare={editable}
-          columns={Math.max(used.columns, 1)}
-          onClose={() => setViewDialog(null)}
-          onSaved={(view) => setViewId(view.id)}
-          sheetId={sheetId}
-          tabId={tab.id}
-          view={viewDialog.view}
-        />
+        <Suspense fallback={null}>
+          <SheetViewDialog
+            canShare={editable}
+            columns={Math.max(used.columns, 1)}
+            onClose={() => setViewDialog(null)}
+            onSaved={(view) => setViewId(view.id)}
+            sheetId={sheetId}
+            tabId={tab.id}
+            view={viewDialog.view}
+          />
+        </Suspense>
       ) : null}
       {dialog?.kind === 'copy' ? (
         <Suspense fallback={null}>

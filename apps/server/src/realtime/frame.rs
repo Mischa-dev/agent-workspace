@@ -59,6 +59,10 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("artifact.updated", &["artifactId"]),
     ("artifact.response_received", &["artifactId"]),
     ("artifact.votes_changed", &["artifactId"]),
+    // A board's own notices already name it to its space; these say only
+    // that its voting or timer is to be read again.
+    ("whiteboard.voting_changed", &["whiteboardId"]),
+    ("whiteboard.timer_changed", &["whiteboardId"]),
 ];
 
 /// What a signal's frame carries of the payload it was logged with; None

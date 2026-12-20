@@ -13,8 +13,10 @@
 //! for agents, `actor_can_access_project` on the board's project.
 
 pub mod ask;
+pub mod cards;
 pub mod edit;
 pub mod elements;
+pub mod facilitation;
 pub mod fractional;
 mod http;
 pub mod moving;
@@ -617,6 +619,10 @@ async fn copy_into(
     .bind(shown)
     .execute(&mut **transaction)
     .await?;
+    // A whole copy keeps the original's cards, and so links what they name.
+    if !shown {
+        cards::sync(transaction, id, caller.actor_id).await?;
+    }
     let only = if shown {
         Some(
             sqlx::query_scalar::<_, String>(

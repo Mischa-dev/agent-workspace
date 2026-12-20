@@ -118,6 +118,8 @@ export type BatchTaskLine = { environment: string; key: string; priority: string
 
 export type BlockLine = { hash: string; id: string; level?: number | null; markdown?: string | null; position: number; preview?: string | null; type: string }
 
+export type BlockWrite = { cell: string; ifRevision?: number | null; rows: string[][]; tab?: string | null }
+
 export type BlockedAccount = { accountId: string; blockedAt: string; name?: string | null }
 
 export type BlockedProjection = { blockedAt: string; blockedByActorId: string; reason: string }
@@ -162,11 +164,13 @@ export type ChangedFile = { added?: number | null; path: string; removed?: numbe
 
 export type ChangedTask = { finished?: boolean | null; id: string; key: string; status?: string | null; statusGroup?: string | null; title?: string | null }
 
-export type Chart = { id: string; source: string; style: string; title: string }
+export type Chart = { id: string; source: string; style: string; summary?: ChartSummary | null; title: string }
 
 export type ChartPoint = { label: string; value: number }
 
 export type ChartStyle = ("bar" | "line" | "donut") | "number"
+
+export type ChartSummary = { across?: string | null; by: string; measure?: SummaryMeasure; value?: string | null }
 
 export type ChartWrite = { field?: string | null; measure?: MeasureOp | null; style?: ChartStyle | null }
 
@@ -284,7 +288,7 @@ export type EditOutcome = { changed: string[]; proposalId?: string | null; resul
 
 export type Editor = { actorId: string; at: string; kind: string; name: string }
 
-export type ElementSummary = { angle?: number | null; backgroundColor?: string | null; containerId?: string | null; fileId?: string | null; frameId?: string | null; from?: string | null; groupIds?: string[]; height: number; id: string; link?: string | null; locked?: boolean; name?: string | null; pointCount?: number | null; strokeColor?: string | null; text?: string | null; to?: string | null; type: string; version: number; width: number; x: number; y: number }
+export type ElementSummary = { angle?: number | null; backgroundColor?: string | null; card?: WhiteboardCardOf | null; containerId?: string | null; fileId?: string | null; frameId?: string | null; from?: string | null; groupIds?: string[]; height: number; id: string; link?: string | null; locked?: boolean; name?: string | null; pointCount?: number | null; strokeColor?: string | null; text?: string | null; to?: string | null; type: string; version: number; width: number; x: number; y: number }
 
 export type EmbedDecl = { description: string; id: string; label: string; piece: Piece; thing: string }
 
@@ -556,7 +560,7 @@ export type NotificationPointer = { about: string; aboutId: string; at: string; 
 
 export type Offer = { hostId: string; hostName: string; offer: Record<string, unknown> }
 
-export type Operation = { arrowheads?: string | null; axis?: string | null; backgroundColor?: string | null; dataBase64?: string | null; direction?: string | null; dx?: number | null; dy?: number | null; edge?: string | null; fileId?: string | null; fillStyle?: string | null; fontSize?: number | null; frameId?: string | null; from?: string | null; gap?: number | null; height?: number | null; id?: string | null; ids?: string[] | null; link?: string | null; locked?: boolean | null; mimeType?: string | null; name?: string | null; op: string; opacity?: number | null; points?: number[][] | null; position?: string | null; roughness?: number | null; rounded?: boolean | null; strokeColor?: string | null; strokeStyle?: string | null; strokeWidth?: number | null; text?: string | null; textAlign?: string | null; to?: string | null; type?: string | null; width?: number | null; x?: number | null; y?: number | null }
+export type Operation = { arrowheads?: string | null; axis?: string | null; backgroundColor?: string | null; card?: WhiteboardCardOf | null; dataBase64?: string | null; direction?: string | null; dx?: number | null; dy?: number | null; edge?: string | null; fileId?: string | null; fillStyle?: string | null; fontSize?: number | null; frameId?: string | null; from?: string | null; gap?: number | null; height?: number | null; id?: string | null; ids?: string[] | null; link?: string | null; locked?: boolean | null; mimeType?: string | null; name?: string | null; op: string; opacity?: number | null; points?: number[][] | null; position?: string | null; roughness?: number | null; rounded?: boolean | null; strokeColor?: string | null; strokeStyle?: string | null; strokeWidth?: number | null; text?: string | null; textAlign?: string | null; to?: string | null; type?: string | null; width?: number | null; x?: number | null; y?: number | null }
 
 export type OperationResult = { ids: string[]; op: string }
 
@@ -850,6 +854,8 @@ export type SharedLink = { expiresAt?: string | null; id: string; public: boolea
 
 export type SharedSpace = { id: string; name: string }
 
+export type SheetChartStyle = ("bar" | "line" | "donut") | "number" | "table"
+
 export type SheetImport = { csv?: string | null; fileId?: string | null }
 
 export type SheetLine = { archived: boolean; cells: number; createdAt: string; description?: string; id: string; name: string; revision: number; tabs: string[]; updatedAt: string; url: string }
@@ -931,6 +937,8 @@ export type SuggestedEdit = { before?: string | null; blockId?: string | null; m
 export type SuggestionLine = { appliedVersion?: number | null; at: string; author?: string | null; authorId: string; baseVersion: number; decidedBy?: string | null; edits: SuggestedEdit[]; id: string; note?: string | null; status: string }
 
 export type SuggestionMade = { message: string; status: string; suggestionId: string }
+
+export type SummaryMeasure = ("average" | "min" | "max") | "sum" | "count"
 
 export type TabLine = { conditionalFormats?: ConditionalRule[]; frozenRows: number; id: string; name: string; used?: string; validations?: unknown[] }
 
@@ -1038,9 +1046,17 @@ export type WatchView = { createdAt: string; event: string; id: string; kind: Wa
 
 export type WatcherRef = { handle: string; kind: string; name: string }
 
+export type WhiteboardCardOf = { id: string; kind: string }
+
 export type WhiteboardLine = { createdAt: string; createdBy?: string | null; deleted: boolean; elementCount: number; id: string; isTemplate: boolean; linkCount: number; organizationId: string; organizationName: string; projectId?: string | null; projectName?: string | null; sceneSeq: number; sceneUpdatedAt: string; title: string; updatedAt: string; updatedBy?: string | null; updatedByKind?: string | null; url: string; version: number }
 
+export type WhiteboardTallyLine = { elementId: string; gone: boolean; label: string; votes: number }
+
 export type WhiteboardTemplateView = { builtIn: boolean; id: string; projectName?: string | null; title: string }
+
+export type WhiteboardTimer = { endsAt: string; remainingSeconds: number; seconds: number }
+
+export type WhiteboardVoting = { endedAt?: string | null; id: string; mine: string[]; open: boolean; startedAt: string; tally?: WhiteboardTallyLine[] | null; title: string; voters: number; votesEach: number; votesLeft: number }
 
 export type WindowLine = { label: string; limitReached: boolean; resetsAt?: string | null; source: string; unusedPercent?: number | null; usedPercent?: number | null }
 
@@ -2638,13 +2654,13 @@ export type SharedThingDuplicateOutput = { audience: SpaceAudience; id: string; 
 
 export type SheetChartGetInput = { chartId: string; sheetId: string; withoutPicture?: boolean }
 
-export type SheetChartGetOutput = { found: boolean; id: string; measure?: string | null; points: ChartPoint[]; source: string; style: string; svg?: string | null; title: string; total?: number | null }
+export type SheetChartGetOutput = { columns: string[]; found: boolean; id: string; measure?: string | null; points: ChartPoint[]; problem?: string | null; rows: unknown[]; source: string; style: string; summary?: ChartSummary | null; svg?: string | null; title: string; total?: number | null; truncated: boolean }
 
-export type SheetChartSetInput = { chartId?: string | null; remove?: boolean; sheetId: string; source?: string | null; style?: ChartStyle | null; title?: string | null }
+export type SheetChartSetInput = { chartId?: string | null; plain?: boolean; remove?: boolean; sheetId: string; source?: string | null; style?: SheetChartStyle | null; summary?: ChartSummary | null; title?: string | null }
 
 export type SheetChartSetOutput = { chartId?: string | null; charts: Chart[] }
 
-export type SheetCreateInput = { cells?: CellWrite[]; clientRequestId?: string | null; conditionalFormats?: ConditionalFormatsWrite[]; description?: string | null; formats?: FormatWrite[]; import?: SheetImport | null; name?: string | null; projectId: string; rows?: RowWrite[]; sorts?: SheetSortWrite[]; tabs?: TabWrite[]; validations?: ValidationsWrite[] }
+export type SheetCreateInput = { blocks?: BlockWrite[]; cells?: CellWrite[]; clientRequestId?: string | null; conditionalFormats?: ConditionalFormatsWrite[]; description?: string | null; formats?: FormatWrite[]; import?: SheetImport | null; name?: string | null; projectId: string; rows?: RowWrite[]; sorts?: SheetSortWrite[]; tabs?: TabWrite[]; validations?: ValidationsWrite[] }
 
 export type SheetCreateOutput = { archived: boolean; cellsChanged: number; changed?: ChangedCellLine[]; created: boolean; formatsChanged?: number; id: string; idempotentReplay?: boolean; name: string; proposalId?: string | null; proposed?: ProposedCellLine[]; revision: number; url: string; valuesChanged: number }
 
@@ -2668,7 +2684,7 @@ export type SheetSearchInput = { inFormulas?: boolean; limit?: number | null; ma
 
 export type SheetSearchOutput = { matches: SheetMatch[]; revision: number; truncated: boolean }
 
-export type SheetUpdateInput = { archived?: boolean | null; cells?: CellWrite[]; clientRequestId?: string | null; conditionalFormats?: ConditionalFormatsWrite[]; description?: string | null; formats?: FormatWrite[]; import?: SheetImport | null; name?: string | null; projectId: string; rows?: RowWrite[]; sheet: string | null; sorts?: SheetSortWrite[]; tabs?: TabWrite[]; validations?: ValidationsWrite[] }
+export type SheetUpdateInput = { archived?: boolean | null; blocks?: BlockWrite[]; cells?: CellWrite[]; clientRequestId?: string | null; conditionalFormats?: ConditionalFormatsWrite[]; description?: string | null; formats?: FormatWrite[]; import?: SheetImport | null; name?: string | null; projectId: string; rows?: RowWrite[]; sheet: string | null; sorts?: SheetSortWrite[]; tabs?: TabWrite[]; validations?: ValidationsWrite[] }
 
 export type SheetUpdateOutput = { archived: boolean; cellsChanged: number; changed?: ChangedCellLine[]; created: boolean; formatsChanged?: number; id: string; idempotentReplay?: boolean; name: string; proposalId?: string | null; proposed?: ProposedCellLine[]; revision: number; url: string; valuesChanged: number }
 
@@ -3068,6 +3084,10 @@ export type WhiteboardDuplicateInput = { title?: string | null; whiteboardId: st
 
 export type WhiteboardDuplicateOutput = { edit?: EditOutcome | null; idempotentReplay?: boolean; whiteboard: WhiteboardLine }
 
+export type WhiteboardFacilitationGetInput = { whiteboardId: string }
+
+export type WhiteboardFacilitationGetOutput = { canRun: boolean; canVote: boolean; timer?: WhiteboardTimer | null; voting?: WhiteboardVoting | null }
+
 export type WhiteboardGetInput = { elementIds?: string[] | null; raw?: boolean | null; whiteboardId: string }
 
 export type WhiteboardGetOutput = { bounds?: number[] | null; canEdit: boolean; elements: ElementSummary[]; links: LinkView[]; raw?: unknown[] | null; recentEditors: Editor[]; revisions: RevisionSummary[]; sceneSeq: number; truncated: boolean; whiteboard: WhiteboardLine }
@@ -3092,6 +3112,10 @@ export type WhiteboardTemplateListInput = { spaceId?: string | null }
 
 export type WhiteboardTemplateListOutput = { templates: WhiteboardTemplateView[] }
 
+export type WhiteboardTimerSetInput = { seconds: number; whiteboardId: string }
+
+export type WhiteboardTimerSetOutput = { canRun: boolean; canVote: boolean; timer?: WhiteboardTimer | null; voting?: WhiteboardVoting | null }
+
 export type WhiteboardToTasksInput = { elementIds?: string[]; spaceId?: string | null; whiteboardId: string }
 
 export type WhiteboardToTasksOutput = { createdLabels: string[]; tasks: MadeTask[] }
@@ -3107,6 +3131,18 @@ export type WhiteboardUpdateOutput = { edit?: EditOutcome | null; idempotentRepl
 export type WhiteboardUpdateElementsInput = { confirmDelete?: boolean | null; expectedSceneSeq?: number | null; fromMessageId?: string | null; operations: Operation[]; saySo?: boolean; whiteboardId: string }
 
 export type WhiteboardUpdateElementsOutput = { changed: string[]; proposalId?: string | null; results: OperationResult[]; savedRevision?: number | null; sceneSeq: number }
+
+export type WhiteboardVoteSetInput = { elementId: string; on?: boolean | null; whiteboardId: string }
+
+export type WhiteboardVoteSetOutput = { canRun: boolean; canVote: boolean; timer?: WhiteboardTimer | null; voting?: WhiteboardVoting | null }
+
+export type WhiteboardVotingStartInput = { title?: string | null; votesEach?: number | null; whiteboardId: string }
+
+export type WhiteboardVotingStartOutput = { canRun: boolean; canVote: boolean; timer?: WhiteboardTimer | null; voting?: WhiteboardVoting | null }
+
+export type WhiteboardVotingStopInput = { whiteboardId: string }
+
+export type WhiteboardVotingStopOutput = { canRun: boolean; canVote: boolean; timer?: WhiteboardTimer | null; voting?: WhiteboardVoting | null }
 
 export type WorkflowGetInput = { projectId: string }
 
@@ -3677,16 +3713,21 @@ export type Operations = {
   whiteboard_create: { input: WhiteboardCreateInput; output: WhiteboardCreateOutput }
   whiteboard_delete: { input: WhiteboardDeleteInput; output: WhiteboardDeleteOutput }
   whiteboard_duplicate: { input: WhiteboardDuplicateInput; output: WhiteboardDuplicateOutput }
+  whiteboard_facilitation_get: { input: WhiteboardFacilitationGetInput; output: WhiteboardFacilitationGetOutput }
   whiteboard_get: { input: WhiteboardGetInput; output: WhiteboardGetOutput }
   whiteboard_link: { input: WhiteboardLinkInput; output: WhiteboardLinkOutput }
   whiteboard_list: { input: WhiteboardListInput; output: WhiteboardListOutput }
   whiteboard_propose: { input: WhiteboardProposeInput; output: WhiteboardProposeOutput }
   whiteboard_render: { input: WhiteboardRenderInput; output: WhiteboardRenderOutput }
   whiteboard_template_list: { input: WhiteboardTemplateListInput; output: WhiteboardTemplateListOutput }
+  whiteboard_timer_set: { input: WhiteboardTimerSetInput; output: WhiteboardTimerSetOutput }
   whiteboard_to_tasks: { input: WhiteboardToTasksInput; output: WhiteboardToTasksOutput }
   whiteboard_trash_empty: { input: WhiteboardTrashEmptyInput; output: WhiteboardTrashEmptyOutput }
   whiteboard_update: { input: WhiteboardUpdateInput; output: WhiteboardUpdateOutput }
   whiteboard_update_elements: { input: WhiteboardUpdateElementsInput; output: WhiteboardUpdateElementsOutput }
+  whiteboard_vote_set: { input: WhiteboardVoteSetInput; output: WhiteboardVoteSetOutput }
+  whiteboard_voting_start: { input: WhiteboardVotingStartInput; output: WhiteboardVotingStartOutput }
+  whiteboard_voting_stop: { input: WhiteboardVotingStopInput; output: WhiteboardVotingStopOutput }
   workflow_get: { input: WorkflowGetInput; output: WorkflowGetOutput }
   workflow_update: { input: WorkflowUpdateInput; output: WorkflowUpdateOutput }
   workspace_delete: { input: WorkspaceDeleteInput; output: WorkspaceDeleteOutput }
