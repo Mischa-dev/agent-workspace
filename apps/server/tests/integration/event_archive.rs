@@ -308,11 +308,11 @@ async fn activity_reads_live_facts_below_another_scopes_file() {
     )
     .await;
     events::catch_up(pool).await.expect("catch up");
-    let all = async || {
+    let all = async |limit: i64| {
         let mut all = Vec::new();
         let mut before: Option<i64> = None;
         loop {
-            let mut arguments = json!({"limit": 50});
+            let mut arguments = json!({"limit": limit});
             if let Some(before) = before {
                 arguments["before"] = json!(before);
             }
@@ -330,16 +330,20 @@ async fn activity_reads_live_facts_below_another_scopes_file() {
             }
         }
     };
-    let before = all().await;
+    let before = all(50).await;
     assert!(
         archive::archive_once(state, agent_workspace_server::spaces::DIRECT, 0)
             .await
             .expect("archive the direct scope")
     );
     upkeep::retain(pool, 36_500, 0).await.expect("retain");
-    let after = all().await;
-    assert_eq!(
-        after, before,
-        "the live workspace facts below the file stay reachable"
-    );
+    // Small pages too: a full live page of older workspace facts must not
+    // hide the newer facts in the direct scope's file.
+    for limit in [50, 2, 1] {
+        assert_eq!(
+            all(limit).await,
+            before,
+            "every fact stays reachable in order, {limit} to a page"
+        );
+    }
 }
