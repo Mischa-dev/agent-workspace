@@ -68,16 +68,18 @@ export const thing = (kind: string, id: string): Touch => ({
   filters: { predicate: (query) => isThingKey(query.queryKey, kind, id) },
 })
 
-/** The open tasks' link lists, which hold their comments' links too: a comment sent or removed may change them. */
-export const openTaskLinks: Touch = {
-  id: 'links:open-tasks',
+/** The task link lists showing a link sent with this message (a task holds its comments' links). */
+export const linksOfMessage = (messageId: string): Touch => ({
+  id: `links:message:${messageId}`,
   filters: {
     predicate: (query) => {
       const [scope, part, kind] = query.queryKey
-      return scope === fileKeys.all[0] && part === 'links' && kind === 'task' && query.getObserversCount() > 0
+      if (scope !== fileKeys.all[0] || part !== 'links' || kind !== 'task') return false
+      const links = query.state.data
+      return Array.isArray(links) && links.some((link: { messageId?: unknown }) => link?.messageId === messageId)
     },
   },
-}
+})
 
 /** "Referenced in" lists: a message, comment or description may have added or dropped a link. */
 export const references: Touch = { id: 'references', filters: { predicate: (query) => isThingReferencesKey(query.queryKey) } }

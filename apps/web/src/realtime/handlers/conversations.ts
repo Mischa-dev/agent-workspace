@@ -6,8 +6,8 @@ import {
   conversationThing,
   direct,
   inbox,
+  linksOfMessage,
   opAnswers,
-  openTaskLinks,
   payloadId,
   rail,
   references,
@@ -111,8 +111,6 @@ const messageCreated: Handler = (event, context) => {
     rail,
     conversationThing(id),
     references,
-    // A task comment may have brought links to its task's Attachments.
-    openTaskLinks,
     ...when(mayBeThread(event, context), threads(event.projectId)),
     ...when(mayBeDirect(event, context), direct),
   ]
@@ -125,6 +123,7 @@ const messageCreated: Handler = (event, context) => {
 const messageUpdated: Handler = (event, context) => {
   const id = event.conversationId
   if (!id) return []
+  const messageId = payloadId(event, 'messageId', 'message_id')
   return [
     conversation(event.projectId, id),
     // Thread names come from the message they started from.
@@ -139,7 +138,7 @@ const messageUpdated: Handler = (event, context) => {
     references,
     conversationThing(id),
     // A removed comment takes its links off its task's Attachments.
-    openTaskLinks,
+    ...when(Boolean(messageId), linksOfMessage(messageId ?? '')),
     ...when(mayBeDirect(event, context), direct),
   ]
 }

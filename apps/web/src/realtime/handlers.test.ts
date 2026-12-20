@@ -62,7 +62,7 @@ const SEEDED: Array<[string, QueryKey, unknown?]> = [
   ['task list', queryKeys.workItems(P, {})],
   ['task detail', queryKeys.workItem(P, TASK)],
   ['task history', queryKeys.workItemTimeline(P, TASK)],
-  ['task links', fileKeys.links('task', TASK)],
+  ['task links', fileKeys.links('task', TASK), [{ id: RUN, messageId: SHEET }]],
   ['page links', fileKeys.links('page', SHEET)],
   ['planning', aiKeys.suggestions(P, {})],
   ['command menu', queryKeys.commandMenuTasks(P, 'lau')],
@@ -132,6 +132,17 @@ describe('per-event handlers', () => {
     expect(
       await replay(event('link_attachment.removed', { linkId: RUN, messageId: RUN, conversationId: CHANNEL }, CHANNEL)),
     ).toEqual(sorted(['channel timeline', 'search']))
+    // A task comment's link, in its task's Attachments.
+    expect(
+      await replay(event('link_attachment.removed', { linkId: RUN, messageId: SHEET, conversationId: CHANNEL }, CHANNEL)),
+    ).toEqual(sorted(['channel timeline', 'task links', 'search']))
+  })
+
+  it("a comment refreshes its task's links, and a removed message only the link lists that show its links", async () => {
+    expect(await replay(event('comment.created', { conversationId: CHANNEL, messageId: SHEET, subject: 'task', subjectId: TASK }, CHANNEL))).toEqual(['task links'])
+    expect(await replay(event('comment.created', { conversationId: CHANNEL, messageId: SHEET, subject: 'page', subjectId: SHEET }, CHANNEL))).toEqual([])
+    expect(await replay(event('message.removed', { conversationId: CHANNEL, messageId: SHEET }, CHANNEL))).toContain('task links')
+    expect(await replay(event('message.removed', { conversationId: CHANNEL, messageId: RUN }, CHANNEL))).not.toContain('task links')
   })
 
   it('an edited message refetches everything that quotes it', async () => {
