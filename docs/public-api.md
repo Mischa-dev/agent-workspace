@@ -85,8 +85,8 @@ Some receivers can't check a signature: an address that starts a job, a
 scheduled task or a pipeline when it is posted to with a secret. A
 connection can call one of those instead of sending signed posts. Set
 `webhookShape: "call"` and `startCall` on `connection_create` or
-`connection_update` (in the web app: a project's Agents settings, an
-agent's **Manage wakes**).
+`connection_update` (in the web app: **Agents**, the agent,
+**Connection**).
 
 - `startCall.secret` is the secret, kept encrypted and never returned.
   `startCall.authHeader` names the header it goes in (default
@@ -100,31 +100,12 @@ agent's **Manage wakes**).
 - The kept secret is only ever sent to the address it was given for: a new
   address needs `startCall.secret` again. Changing the headers, or saving the
   same address to turn stopped calls back on, keeps it.
-- A start call usually starts something that costs, so one set up without
-  `subscriptions` hears only a reply it must give and a mention. A
-  subscription's `reasons` list says this (`["reply_required",
-  "mentioned"]`); any subscription can use it to hear only some reasons, and
-  optional replies in a group (`reply_welcome`) are left out unless you add
-  them.
-- A task assigned or handed to the account starts it only in the spaces
-  that turn this on: `start_call_assignments_set {connectionId, space,
-  enabled}` (in the web app: the agent's **Manage wakes › Setup & tasks**).
-  It is on where both a task assigned and a task handed to the account are
-  heard, by a subscription not kept to some conversations (one that is
-  hears no task by its space). Turning it on adds the space to one
-  assignment-only subscription;
-  turning it off takes the space out of every subscription that hears
-  assignments there and leaves mentions and replies as they were. A
-  subscription of the start call's own that names other spaces keeps
-  hearing assignments in them; one that names no space hears them
-  everywhere, so turning it off there turns it off in every space
-  (`wasEverywhere`; `agent_setup_get` says so beforehand as
-  `assignmentsEverywhere`). An app that turns it on binds the start call to its
-  grant, as `connection_update` does.
-  Turning it on needs the account to be a member of the space. Turning it
-  off is refused where assigned tasks there are all the start call's own
-  subscriptions hear: with none left it would hear its default, replies
-  and mentions in every space.
+- One set up without `subscriptions` hears every reply its account is
+  asked for (`reply_required`, `reply_welcome`) and every task assigned or
+  handed to it (`assigned`), wherever it reaches. What the account is asked
+  is decided by its own settings ("When an agent is asked", below), so a
+  start call needs no rules of its own. A subscription's `reasons` list can
+  still narrow it.
 - A failed call that answers with `Retry-After` (a `429` or `503`) is
   waited out, up to an hour: nothing more is sent to the address, and no
   attempt is spent, until then. A call is never made with no events. The receiver may see the same events twice after a failed
@@ -136,55 +117,282 @@ agent's **Manage wakes**).
 - [`claude-code-projects.md`](claude-code-projects.md) is one setup built
   on it.
 
-### Managed chat wakes
+### When an agent is asked
 
-[Desktop rules](images/agent-wakes.png) · [Phone rules](images/agent-wakes-phone.png) · [Activity](images/agent-wakes-activity.png)
+Every message is judged once, by one rule (`crates/kernel/src/wakes.rs`),
+for every account that could answer it, and the answer is stored on the
+reply request it makes (`askedBecause`). Webhooks, start calls, the event
+feed and the built-in host all carry the same requests; none decides again.
 
-Use **Project settings › Agents › Manage wakes** or `agent_wake_get` with
-`space` and `connectionId`. Save with `agent_wake_set`, sending the returned
-`version` as `expectedVersion` and the current `accountVersion`. Supply the
-whole `project` rule on every save. Send the channel lists for the channels
-both you and the agent can access. Other saved channels stay in place.
-Null or omitted `project` removes all project rules, including hidden ones,
-and restores original chat subscriptions here. Omitting `ceiling` leaves
-the account rule unchanged. In selected mode the ceiling editor can clear
-the local list when `retainsOtherSenders` is true. The resulting list must
-contain 1 to 500 accounts across all spaces.
-An owner can restrict chat **start calls** across workspaces. Project rules
-can narrow that list. Neither changes read access, ordinary inboxes, task
-assignments or CI watches. Existing start calls keep their subscriptions.
+- **DM:** the other member is asked, required.
+- **Group:** those a message names are asked. A message from a person that
+  names nobody asks every member, optionally. A message from an account
+  that takes reply requests (an agent's answer) asks only those it names,
+  so agents in a group don't answer each other unless they mean to.
+- **Channel or thread:** those named are asked, required, each in a thread
+  of its own. Without a name, an account already working in a thread (an
+  open request there, or a recent message) is asked to follow up,
+  optionally, and an account that joins in hears fresh messages, optionally
+  and not more than once a few minutes.
+- A note (`note: true`) asks only who it names, or whose message it
+  answers.
+- Chains end by depth and turns, not by who wrote: past
+  `replies.max_chain_depth` (default 5) or once the conversation's turns are
+  used up (`replies.turn_allowance`, default 6), an answer asks nobody until
+  someone writes afresh or says Continue.
 
-- For direct tags use selected channels or include future accessible channels
-  in this project. A managed tag uses the reply request once. A working-note
-  tag (`optional_tag`) keeps its optional request and can pass quietly.
-  Thread follow-ups are opt-in. In open project threads they use an existing pending invitation
-  from a person replying directly to this agent. The queue waits eight seconds
-  for adjacent fragments from the same person. It follows at most eight
-  messages over 24 seconds with gaps of at most eight seconds. Another sender,
-  a tag or an intervening reply to someone else breaks that chain.
-- Only explicitly listed channels can include untagged posts. These are
-  original top-level posts by people, excluding connected apps, automations,
-  runs, working notes and replies. Both these posts and thread follow-ups
-  need a person with `channels.post` sending directly. Check
-  `permissions_get` with a space for `optionalChatWakes`. The current sender
-  and channel rules still apply. Observation records a match locally. No model runs for
-  that match. Existing independent readers and ambient settings remain separate.
-- After accepting the POST, a compatible worker acts as the recipient and
-  calls `agent_wake_claim` with `chatWake.connectionId`, `chatWake.space`
-  and the event's `id` as `eventId`. Use a fresh idempotency key per event
-  and run. Acknowledge the POST promptly, without waiting for pickup.
-  A worker that starts before the receipt commits can receive HTTP 503,
-  `temporarily_unavailable` with code `delivery_pending`. No work has been
-  taken. Retry that pickup with the same key after one second, up to five
-  retries. A new check uses current access and rules. Stop on any other
-  refusal. Never process the same successful pickup twice, including replays.
-  HTTP delivery can retry. Only one new pickup can succeed for a receipt.
-  Check the message with current access. Treat guidance as advice.
-- For an optional invitation, normally use `reply_pass` quietly with the
-  returned `replyRequestId` as `requestId`. For required work, answer or use
-  `reply_release` with a reason. Answer via `reply_claim` and `reply_send`.
-  Delivery, pickup and reply are separate receipts. A saved provider prompt
-  can have additional restrictions. Review it once before switching.
+An account's own settings (`agent_settings_get {agent}`, saved with
+`agent_settings_set {agent, expectedVersion, speaksUp?, whoCanAsk?,
+instructions?}` by the account or someone who manages it):
+
+- `speaksUp`: `when_asked` (default; the rules above), `joins_in` (also
+  hears fresh messages in the channels of spaces it works in), or
+  `only_when_tagged` (only when named, or in a DM).
+- `whoCanAsk`: `anyone` (default; people and agents), `people` (an account
+  that takes reply requests can't ask it), or `owner` (only who manages it).
+- `instructions`: up to 1,500 characters given to it with each claim
+  (`ownerInstructions`).
+
+Requests are kept apart: a new message never cancels another agent's
+request. Any message an agent posts in a conversation answers every request
+it has pending there; one it has claimed is answered by its final reply. A
+request nobody picks up lapses: after a day if it was required, after an
+hour if it was optional.
+
+`reply_reason_get {agent, conversationId, messageId}` says why an account was or wasn't
+asked about a message, in words: the reason, the request's state, each
+delivery to its connections (state, attempts, last error) and when it last
+showed up. The web app's "Why?" under a message is this.
+
+## Link attachments
+
+Any http or https address can be attached as a lasting link, beside files:
+to a message, reply or comment when it is sent, and to a task or page at
+any time. A link is only its address and an optional title. The server
+never opens or fetches it, so it works whatever the destination needs to
+sign in and whether or not link previews are on, and attaching one changes
+nothing at the destination.
+
+- **Sending.** `message_send`, `reply_send`, `task_comment_create` and
+  `comment_create` take `links`: up to 10 of `{"url": …, "title": …}`. With
+  links the text of a message or comment may be left out (a reply still
+  needs its text). A retry with the same request id attaches
+  nothing more; the same id with other links is a conflict.
+- **Tasks and pages.** `link_attachment_add` takes `taskId` or `pageId`,
+  `url` and an optional `title`, and needs the right to edit the task or
+  page. The same address again answers the link already there with
+  `alreadyAttached: true`. A task or page holds up to 100.
+- **Reading.** `link_attachment_list` takes one of `taskId` (the task's own
+  links and its comments'), `pageId`, `messageId` or `conversationId` (up
+  to 200, newest first). `link_attachment_get` takes a `linkId`. Each link
+  is `{id, url, host, title, addedBy, createdAt}` with the `messageId`,
+  `taskId` or `pageId` it hangs on. `message_list`, `conversation_get` and
+  `task_get` (`attachedLinks`) carry them too, and `workspace_search` finds
+  them by title, host or address (`kind:link`, `has:link`).
+- **Removing.** `link_attachment_remove` takes a `linkId`: a task's or
+  page's editors remove its links, and a message's links only the account
+  that sent them. Removing a message removes its links.
+- **Checks.** An address is kept as written, query and fragment included,
+  after the URL parser's own normalising (a lower-case host). An address
+  without a scheme gets `https://`. Anything other than http and https, an
+  address with a user name or password, spaces or control characters, or
+  over 2,048 characters is refused. `host` is the host the link really goes
+  to, an international name in its ASCII form, so a look-alike name shows
+  as what it is.
+- **Who sees them.** Exactly who can see what they hang on: a DM's links
+  only its members, a task's those who can read the task, a page's those
+  who can read the page.
+
+## Artifacts
+
+An artifact is a small interactive page that opens inside the workspace: a
+design alternative, a calculator over a sheet's numbers, a poll, a form.
+It is static files (HTML, CSS, browser JavaScript, pictures, fonts) that
+run only in the browser of whoever opens it. Nothing of it runs on the
+server. Artifacts are a module a workspace or a space can turn off.
+
+- **Making one.** `artifact_create` takes a `spaceId` (`"me"` for your own
+  space), a `title`, and either `files` (`[{path, text}]` or
+  `[{path, base64}]`, `index.html` first) with an optional `manifest`, or a
+  `template` (`artifact_template_list` names the built-in ones and their
+  inputs). The answer has its id, revision, address, who can open it, what
+  it depends on and when it expires. Every problem with a bundle comes back
+  in one refusal, and `preview: true` checks without saving. A retry with
+  the same request id makes nothing more.
+- **Reading and revising.** `artifact_get` (with `includeFiles` and
+  `includeSource` for the files' text), `artifact_list` and
+  `artifact_history`. `artifact_update` saves a new design: pass the
+  revision you read as `expectedRevision`, and a design someone saved in
+  between answers a conflict that names the current one. Every saved design
+  is kept and can be made current again (`restoreRevision`). A revision is
+  never changed. `workspace_search` finds an artifact by its title and
+  summary (`kinds: ["artifacts"]`, or `kind:artifact` in the query); the
+  text of a design's files is not searched.
+- **How long it lasts.** An artifact starts as `scratch` and is archived
+  after `artifacts.scratch_days` (7 unless the workspace sets another).
+  `retention: "kept"` keeps it, `"pinned"` also lists it first. An archived
+  one can be restored (`artifact_restore`) for `artifacts.recovery_days`
+  (30), then it is removed, unless something still links to it or it holds
+  responses. Only a kept artifact takes votes and responses.
+- **Where it lives.** It is read by whoever reads its space, and nobody
+  else. `artifact_move` takes it to another space and says who could open
+  it before and who can after; if it holds votes or responses it asks
+  `collected: "bring"` or `"discard"`, and either needs the right to read
+  artifact responses where it is now (`artifacts.responses`): a move into
+  the mover's own space would otherwise hand them every response.
+  `artifact_duplicate` copies the current design alone. A response's
+  `payload` is any JSON but `null`.
+- **The manifest.** `{interface: 1, entry, bindings, responses, polls,
+  state}`. A binding names a sheet's range or named range the bundle may
+  read. A response channel and a poll name what it collects, each with
+  optional `labels` for whoever reads the result. `state: true` lets it
+  keep a few values for each viewer. A bundle gets nothing it didn't
+  declare.
+- **The host interface.** A bundle loads `<script src="_aw/host.js">` and
+  uses `window.workspace`: `ready()`, `read(name)`, `state.get(key)`,
+  `state.set(key, value)`, `respond(channel, payload)`, `vote(poll,
+  choice)`, `polls()`, `open(name)`, `resize(height)` and `on('theme' |
+  'data', fn)`. Each call is answered as the person looking, for the design
+  on screen: a binding reads only if that person can read the sheet, the
+  account that saved the design still can, and Sheets is on where the sheet
+  lives. A vote is one per account. Responses are read with
+  `artifact_response_list` by those who hold "Read artifact responses".
+- **What a bundle can't do.** It has no network, no forms, no pop-ups, no
+  cookies and no storage, and it can't read the page around it. Its files
+  are served from a separate content address with a short-lived pass
+  (`docs/self-host/artifacts.md`); where a server has none, artifacts can be
+  made, read and revised but not opened, and `artifact_view_start` says so.
+- **Limits.** 200 files and 8 MiB a design, 4 MiB a file, 500 designs an
+  artifact; 20 bindings, 10 channels and 20 polls; a response up to 16 KiB;
+  200 kept values of up to 32 KiB for each viewer.
+
+## Links that name a part
+
+A link is between two things, and it can name parts of the one it points
+at. `thing_get` gives each link's `parts`: `kind` (`chart`, `range` for a
+named range, `cells`, `tab`, `view`, `design`, `frame`, `block`), `key`
+(a chart's id, a range's name, `Tab!A1:B9`, a design's number), `label`
+(the part's name as the thing has it now) and `gone` (the thing no longer
+has it, so what shows it shows nothing there). The parts are read from the
+address a page, message, task or cell wrote: a sheet's `?chart=<id>`,
+`?name=<named range>` or `?tab=<id>&range=A1:B9`, a collection's
+`?view=<id>`, an artifact's `?design=<n>`. An artifact's link to a sheet
+it reads names the ranges its design declares. A sheet read this way says
+which of its charts and named ranges are shown elsewhere before one is
+removed. Parts are of the linked-to thing: the other thing for an outgoing
+link, the thing asked about for an incoming one, and only links whose
+other end the caller can see are listed at all.
+
+An artifact's address with `?design=<n>` opens that saved design and keeps
+doing so after newer ones are saved; without it, the current design. A
+page that embeds the address shows the same.
+
+## Your own space, and moving between spaces
+
+Every account has one private space in each workspace: `"me"` wherever a
+call takes a space (`spaceId`, `projectId`, `toSpaceId`), made on first
+use. Only that account can open what is in it. It holds pages, sheets,
+whiteboards, collections and artifacts, not tasks or channels. A
+credential held to one space never reaches it.
+
+`doc_move` with `toSpaceId` moves a page, sheet or whiteboard to another
+space: out of your own space into a project when a draft is ready, or
+back. It keeps its id, versions and comments, and its address keeps
+working. Who can open it becomes whoever reads the new space, so the
+answer carries `audienceBefore` and `audience` (the space, whether it is
+private, how many members, whether it is open to the workspace), and
+`preview: true` returns them without moving anything. The caller needs to
+edit that kind of document at both ends, and its module has to be on where
+it goes. A folder, a collection and a dashboard stay in their space.
+Moving something into a private space takes other people's comments on it
+along, out of their reach. A move to another space also ends every share
+link to the document (`linksEnded`), and a move into someone's own space
+ends its shares with named people too (`sharesEnded`), so "only you" is
+true afterwards; `preview: true` gives both counts first.
+
+A sheet is addressed by its space and its id. A call that names the space
+a moved sheet left answers `not_found` with where it is now, when the
+caller can read that space.
+
+`doc_duplicate` copies a page, sheet or whiteboard instead: a new document
+with what the original holds now, in the same space or in `toSpaceId`. A
+page's text and files are copied (the copy's files are its own rows, read
+with the copy's access), a sheet's tabs, cells, formats, rules, named
+ranges, charts and shared views, a board's drawing and images. Comments,
+suggestions, history, links to the original and the pages inside a page
+are not. The caller needs to be able to open the original and to edit that
+kind of document where the copy goes, so someone who can only read a
+project's page can still copy it into their own space. The answer carries
+the copy's `id`, its `title` (a page or sheet title already taken there is
+numbered; in the same space it is "Copy of …") and the `audience` of the
+space it is in; `preview: true` returns those without making anything. A
+copy made beside an original that is kept to chosen people stays in its
+folder, and where the original itself was restricted the copy starts as the
+copier's alone (`restricted: true`).
+
+## Sharing one thing by link
+
+Someone who can change a page, a sheet or a whiteboard, or publish an
+artifact (`artifacts.publish`), can make a link to it: `thing_link_create`
+with `kind` (`page`, `sheet`, `whiteboard`, `artifact`) and `id`. The
+answer carries the link's secret once (`token`); the address to send is
+`<public origin>/p/<token>`. A link works for 7 days unless `expiresInHours`
+says otherwise (at most 90 days). With `public: true` anyone who has it
+opens the thing without signing in; without it, any signed-in account
+does. `thing_share_list` lists a thing's links (never their secrets) and
+`thing_share_remove` with `link` turns one off at once. A page can also be
+shared with a named person of the workspace (`thing_share_add`); the other
+kinds are shared by link only.
+
+A link shows that one thing as it is now, read-only, and nothing from
+around it:
+
+| Kind | What a link shows |
+|---|---|
+| Page | Its text. |
+| Sheet | Each tab's values as they show. No formulas, comments, history, charts or views; a very large sheet shows its first 20,000 filled cells. |
+| Whiteboard | A picture of the drawing. |
+| Artifact | Its current design, in the same sandboxed frame from the content site. The design runs with nothing behind it: it is told it has no data, polls or response channels, and reads of the workspace answer `unavailable`. |
+
+`GET /api/v1/shared/{token}` answers for a signed-in account and
+`GET /api/v1/public/things/{token}` for anyone holding a public link, both
+with `{kind, id, title, updatedAt, …}`. Holding a link makes nobody a
+reader of the space, and the answer names no space. A signed-in member of
+the thing's workspace is also told `workspaceId` and `workspaceSlug`.
+
+A link stops opening its thing when it is turned off or runs out; while
+the thing's module is switched off where it is; when the thing is
+archived, kept to chosen people (`doc_access_set`), or moved to another
+space; and, for an artifact, when it is no longer kept. No link can be
+made to a restricted thing or a scratch artifact.
+
+`shared_thing_duplicate` with `token` and `toSpaceId` (`"me"` for your own
+space) is "Save to my space": a member of the thing's workspace who holds
+a working link takes a copy into a space where they can make that kind of
+thing. The copy is the page's text, the sheet's values, the board's
+drawing or the artifact's current design; comments, history, responses,
+votes and other people's access stay with the original, which isn't
+changed. A copy made this way holds what the link shows and no more:
+
+- A page's pictures and attached files stay with the original. A link
+  serves the text and none of them, so the copy holds none, and where the
+  text shows one the copy shows nothing in its place.
+- In a sheet, each formula becomes the value it had, with the cell's
+  look, and the sheet's rules, named ranges, views and charts stay
+  behind. A shared view carries a sheet's first 20,000 cells with
+  something in them and says `truncated` when there are more; the copy
+  of such a sheet holds those cells and no others.
+- A board's copy holds the shapes it draws now and the pictures they
+  show, not a picture taken off the board, an address behind a shape or
+  data another tool left on one.
+- An artifact's copy holds the current design's files and what the design
+  asks of its viewers. It reads a source only where the copier can open
+  that source themselves; other bindings are left out, so the copy names
+  no sheet or range its copier can't open. The repository, commit and
+  template the design was made from stay with the original.
+
+`doc_duplicate` copies the whole thing, for someone who can open it
+itself. A link of another workspace is not found.
 
 ## Wakes on a task
 
@@ -220,7 +428,7 @@ once. A claim without `wake` works as it always has.
 
 `agent_setup_get {account?, space}` says whether an agent is ready to be
 started for a space's work, and why not: whether it is a member, its start
-call and whether that has ever been answered, whether mentions and
+call and whether that has ever been answered, whether being asked and
 assigned tasks in the space start it, and the repositories named for the
 space's work. Someone who manages the agent names those with
 `agent_setup_set {account, space, repositories}` (at most 10, `owner/name`);

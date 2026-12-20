@@ -3,7 +3,7 @@
   "id": "everything",
   "version": "1.0.0",
   "name": "Everything",
-  "description": "Every module on, with a first project and a #general channel to start in. Change anything later.",
+  "description": "Every module on: chat, projects, tasks, pages, whiteboards, collections, sheets, artifacts, runs, code and automations. It starts with a first project and a #general channel. Change anything later.",
   "target": "workspace",
   "contents": [
     {

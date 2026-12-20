@@ -137,6 +137,21 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 exclude: &["move_lease", "move_lease_until"],
             },
             KindDecl {
+                kind: "link_attachments",
+                table: "link_attachments",
+                references: &[
+                    ("space_id", "projects"),
+                    ("conversation_id", "conversations"),
+                    ("message_id", "messages"),
+                    ("work_item_id", "work_items"),
+                    ("page_id", "project_pages"),
+                    ("added_by_actor_id", "actors"),
+                    ("removed_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
                 kind: "layout_presets",
                 table: "layout_presets",
                 references: &[
@@ -744,10 +759,6 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "agent_setup_repositories",
                 "what an agent reported it could reach from where it ran; checked again after import",
             ),
-            (
-                "agent_chat_wakes",
-                "start call rules belong to a destination reconnected after import",
-            ),
             ("deliveries", "a delivery log"),
             (
                 "external_agent_connections",
@@ -923,6 +934,16 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                     ("project_id", "projects"),
                     ("message_id", "messages"),
                     ("actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "message_forward_copies",
+                table: "message_forward_copies",
+                references: &[
+                    ("message_id", "messages"),
+                    ("source_message_id", "messages"),
                 ],
                 text_references: &[],
                 exclude: &[],
@@ -1919,6 +1940,99 @@ pub const DECLARATIONS: &[ExportDecl] = &[
             ),
             ("github_webhook_deliveries", "a delivery log"),
         ],
+    },
+    // Artifacts (AWD-340), after the sheets their bindings read and the
+    // repositories their previews name. View tickets never leave: they are
+    // short-lived passes.
+    ExportDecl {
+        module: "artifacts",
+        version: 1,
+        after: &["projects", "sheets", "code"],
+        kinds: &[
+            KindDecl {
+                kind: "artifacts",
+                table: "artifacts",
+                references: &[
+                    ("space_id", "projects"),
+                    ("created_by_actor_id", "actors"),
+                    ("owner_actor_id", "actors"),
+                    ("updated_by_actor_id", "actors"),
+                    ("archived_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "artifact_revisions",
+                table: "artifact_revisions",
+                references: &[
+                    ("artifact_id", "artifacts"),
+                    ("space_id", "projects"),
+                    ("source_repository_id", "repositories"),
+                    ("created_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "artifact_blobs",
+                table: "artifact_blobs",
+                references: &[("artifact_id", "artifacts"), ("space_id", "projects")],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "artifact_revision_files",
+                table: "artifact_revision_files",
+                // A file is of one design and holds one blob: both are
+                // named with the artifact's id, by number and by digest.
+                references: &[
+                    ("artifact_id", "artifacts"),
+                    ("space_id", "projects"),
+                    ("revision", "artifact_revisions"),
+                    ("sha256", "artifact_blobs"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "artifact_state",
+                table: "artifact_state",
+                references: &[
+                    ("artifact_id", "artifacts"),
+                    ("space_id", "projects"),
+                    ("actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "artifact_responses",
+                table: "artifact_responses",
+                references: &[
+                    ("artifact_id", "artifacts"),
+                    ("space_id", "projects"),
+                    ("actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "artifact_votes",
+                table: "artifact_votes",
+                references: &[
+                    ("artifact_id", "artifacts"),
+                    ("space_id", "projects"),
+                    ("actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+        ],
+        not_exported: &[(
+            "artifact_view_tickets",
+            "short-lived passes for an open viewer; opening an artifact again makes a new one",
+        )],
     },
     ExportDecl {
         module: "runs",

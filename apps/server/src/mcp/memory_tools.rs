@@ -77,7 +77,7 @@ pub(crate) struct SearchArguments {
     /// is:thread|dm|unread|saved|mine, kind:message|task|page|... . A query
     /// of filters alone lists matching messages, threads and files.
     pub query: String,
-    /// Any of: messages, threads, tasks, pages, decisions, records, files, whiteboards, sheets. Default: all.
+    /// Any of: messages, threads, tasks, pages, decisions, records, files, links, whiteboards, sheets, artifacts. Default: all.
     pub kinds: Option<Vec<String>>,
     // Read by the MCP middleware, which scopes the call to this project.
     #[allow(dead_code)]
@@ -145,7 +145,7 @@ pub(crate) async fn search_tool(
             None => {
                 return ToolResult::invalid(
                     "kinds",
-                    "Use messages, threads, tasks, pages, decisions, records, files, whiteboards, or sheets.",
+                    "Use messages, threads, tasks, pages, decisions, records, files, links, whiteboards, sheets, or artifacts.",
                 );
             }
         }

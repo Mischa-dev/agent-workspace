@@ -18,6 +18,7 @@ function send(target: OutboxTarget, item: QueuedSend) {
       content: item.content,
       idempotencyKey: item.idempotencyKey,
       attachments: item.attachments,
+      links: item.links,
       replyTo: item.replyTo,
     })
   }
@@ -27,6 +28,7 @@ function send(target: OutboxTarget, item: QueuedSend) {
     content: commentContent(item),
     idempotencyKey: item.idempotencyKey,
     attachments: item.attachments,
+    links: item.links,
     replyTo: item.replyTo,
   })
 }

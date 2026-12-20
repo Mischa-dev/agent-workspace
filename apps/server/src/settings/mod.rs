@@ -452,6 +452,24 @@ pub const REGISTRY: &[SettingDef] = &[
         default: "null",
     },
     SettingDef {
+        key: "artifacts.scratch_days",
+        label: "Scratch artifacts last (days)",
+        description: "How many days a scratch artifact lasts before it is archived, unless someone keeps it.",
+        kind: SettingType::Integer { min: 1, max: 365 },
+        scopes: TEAM_SCOPES,
+        launch_override: false,
+        default: "7",
+    },
+    SettingDef {
+        key: "artifacts.recovery_days",
+        label: "Archived artifacts can be restored for (days)",
+        description: "How many days an archived artifact can be restored before it is deleted. One that something links to, or that holds responses or votes, is never deleted this way.",
+        kind: SettingType::Integer { min: 1, max: 365 },
+        scopes: TEAM_SCOPES,
+        launch_override: false,
+        default: "30",
+    },
+    SettingDef {
         key: "launch.template",
         label: "Launch prompt",
         description: "The prompt Launch builds from a task, in Markdown. Fields such as {{task.title}}, {{task.criteria}}, {{project.guide}} and {{project.skills}} are filled in; {{#if task.pages}}…{{/if}} keeps a part only when the field has a value, and {{#harness codex_cloud}}…{{/harness}} only for that harness.",
@@ -818,6 +836,36 @@ pub async fn space_integer(
         "#,
     )
     .bind(space_id)
+    .bind(key)
+    .fetch_all(&mut *connection)
+    .await?;
+    Ok(stored
+        .into_iter()
+        .find(|value| definition.validate(value).is_ok())
+        .unwrap_or_else(|| definition.default_value())
+        .as_i64()
+        .unwrap_or_default())
+}
+
+/// One whole-number setting as it applies in a DM or group, which is in no
+/// space: the conversation's workspace's value, else the default.
+pub async fn direct_integer(
+    connection: &mut PgConnection,
+    conversation_id: Uuid,
+    key: &str,
+) -> Result<i64, AppError> {
+    let definition = definition(key).ok_or(AppError::Validation("setting key"))?;
+    let stored = sqlx::query_scalar::<_, Value>(
+        r#"
+        -- visibility: a setting of the workspace a conversation the caller acts in belongs to
+        SELECT setting.value
+        FROM settings setting
+        JOIN conversations conversation
+          ON conversation.workspace_id = setting.organization_id
+        WHERE conversation.id = $1 AND setting.key = $2 AND setting.scope = 'workspace'
+        "#,
+    )
+    .bind(conversation_id)
     .bind(key)
     .fetch_all(&mut *connection)
     .await?;

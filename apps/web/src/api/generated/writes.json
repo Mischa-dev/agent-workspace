@@ -75,6 +75,11 @@
     "title": "Resume agent"
   },
   {
+    "kind": "change",
+    "name": "agent_settings_set",
+    "title": "Set how an agent answers"
+  },
+  {
     "kind": "create",
     "name": "agent_setup_report",
     "title": "Report what you can reach from where you run"
@@ -83,16 +88,6 @@
     "kind": "change",
     "name": "agent_setup_set",
     "title": "Name the repositories an agent's setup is checked against"
-  },
-  {
-    "kind": "change",
-    "name": "agent_wake_claim",
-    "title": "Take a chat wake once"
-  },
-  {
-    "kind": "change",
-    "name": "agent_wake_set",
-    "title": "Set chat wake rules"
   },
   {
     "kind": "suggest",
@@ -118,6 +113,56 @@
     "kind": "change",
     "name": "app_limit_set",
     "title": "Set app limit"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_archive",
+    "title": "Archive an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_create",
+    "title": "Create an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_duplicate",
+    "title": "Copy an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_move",
+    "title": "Move an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_response_send",
+    "title": "Send a response to an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_restore",
+    "title": "Restore an artifact"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_state_set",
+    "title": "Keep an artifact's state for you"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_update",
+    "title": "Change an artifact"
+  },
+  {
+    "kind": "create",
+    "name": "artifact_view_start",
+    "title": "Open an artifact's frame"
+  },
+  {
+    "kind": "change",
+    "name": "artifact_vote_set",
+    "title": "Vote in an artifact's poll"
   },
   {
     "kind": "create",
@@ -305,6 +350,11 @@
     "title": "Change members"
   },
   {
+    "kind": "change",
+    "name": "conversation_room_set",
+    "title": "Set a group's casual room"
+  },
+  {
     "kind": "create",
     "name": "conversation_start",
     "title": "Start conversation"
@@ -438,6 +488,11 @@
     "kind": "change",
     "name": "doc_access_set",
     "title": "Say who can see a document or folder"
+  },
+  {
+    "kind": "create",
+    "name": "doc_duplicate",
+    "title": "Copy a document"
   },
   {
     "kind": "create",
@@ -673,6 +728,16 @@
     "kind": "change",
     "name": "layout_update",
     "title": "Set layout"
+  },
+  {
+    "kind": "change",
+    "name": "link_attachment_add",
+    "title": "Attach a link"
+  },
+  {
+    "kind": "change",
+    "name": "link_attachment_remove",
+    "title": "Remove an attached link"
   },
   {
     "kind": "change",
@@ -1140,6 +1205,11 @@
     "title": "Update setting"
   },
   {
+    "kind": "create",
+    "name": "shared_thing_duplicate",
+    "title": "Save what a link opens"
+  },
+  {
     "kind": "change",
     "name": "sheet_chart_set",
     "title": "Chart a sheet range"
@@ -1263,11 +1333,6 @@
     "kind": "change",
     "name": "space_update",
     "title": "Change a space"
-  },
-  {
-    "kind": "change",
-    "name": "start_call_assignments_set",
-    "title": "Start a call when a task is assigned"
   },
   {
     "kind": "change",

@@ -21,6 +21,7 @@ const SPACE_KINDS: Record<string, string> = {
   channels: 'channel',
   chat: 'channel',
   sheets: 'sheet',
+  artifacts: 'artifact',
   collections: 'collection',
   dashboards: 'dashboard',
 }

@@ -518,7 +518,7 @@ async fn a_restricted_folder_hides_what_it_holds_from_everyone_not_named() {
         json!({"kind": "page", "id": docs.page, "public": true}),
     )
     .await;
-    let link = format!("/api/v1/public/pages/{}", id_at(&link, "/token"));
+    let link = format!("/api/v1/public/things/{}", id_at(&link, "/token"));
     assert_eq!(link_opens(&world, &link).await, StatusCode::OK);
     for who in ["lena", "mara"] {
         assert!(watches(&world, who, &docs).await, "{who}");

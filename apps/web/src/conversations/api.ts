@@ -2,7 +2,7 @@ import { isSpaceAddress } from '../app/href'
 import { requestJson } from '../api/client'
 import { callOp, newRequestId } from '../api/ops'
 import { asRecord, capability, integer, normalizeConversationActor, nullableString, REMOVED_MESSAGE_CONTENT, string } from './sidebarApi'
-import type { FileAttachment } from '../files/model'
+import { linksToSend, type ComposerLink, type FileAttachment } from '../files/model'
 import {
   isSafeMessageText,
   parseMessageContent,
@@ -124,6 +124,7 @@ export function normalizeMessage(value: unknown): ConversationMessage | null {
     // Checked where they're shown (normalizeFiles, normalizeLinkPreviews), so
     // that code loads with the conversation pages rather than with the app.
     attachments: message.attachments as unknown[] | undefined,
+    links: message.links as unknown[] | undefined,
     linkPreviews: message.linkPreviews as unknown[] | undefined,
     // Checked where it's shown (ForwardedQuote), off the first load.
     forwarded: message.forwarded ?? null,
@@ -135,6 +136,7 @@ export function normalizeMessage(value: unknown): ConversationMessage | null {
         )
       : [],
     note: message.note === true,
+    interim: message.interim === true,
   }
 }
 
@@ -390,6 +392,8 @@ export async function sendConversationMessage(input: {
   content: MessageContentV1
   idempotencyKey: string
   attachments?: FileAttachment[]
+  /** External links sent with it (AWD-339). */
+  links?: ComposerLink[]
   /** The message in this conversation it replies to. */
   replyTo?: { messageId: string }
 }) {
@@ -401,6 +405,7 @@ export async function sendConversationMessage(input: {
         content: input.content,
         // Left out when there are none.
         ...(input.attachments?.length ? { attachmentIds: input.attachments.map((file) => file.id) } : {}),
+        ...(input.links?.length ? { links: linksToSend(input.links) } : {}),
         ...(input.replyTo ? { replyToMessageId: input.replyTo.messageId } : {}),
       },
       { requestId: input.idempotencyKey },

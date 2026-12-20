@@ -162,7 +162,15 @@ pub async fn create_from(
         return Err(AppError::NotFound("template").into());
     }
     let title = normalize_title(title.unwrap_or(&original))?;
-    Ok(copy_into(transaction, caller, template_id, placement, &title).await?)
+    Ok(copy_into(
+        transaction,
+        caller,
+        template_id,
+        placement,
+        &title,
+        super::Take::Whole,
+    )
+    .await?)
 }
 
 /// A board's ID, or the ID at the end of a link to it.

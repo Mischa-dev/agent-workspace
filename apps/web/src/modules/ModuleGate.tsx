@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, type ReactNode } from 'react'
-import { useLocation, useParams } from 'react-router-dom'
+import { Navigate, useLocation, useParams } from 'react-router-dom'
 
 import { requestJson } from '../api/client'
 import { isApiError } from '../api/errors'
 import { callOp } from '../api/ops'
+import { legacyPathOf, spaceHref } from '../app/href'
 import { useWorkspaceId } from '../app/workspace'
 import { useProjectExperience, useWorkspaceExperience } from '../experience/layout'
+import { useProject } from '../projects/hooks'
 import { runKeys } from '../runs/keys'
 import { whiteboardKeys } from '../whiteboards/keys'
 import { moduleSwitchable } from './ownership'
@@ -51,6 +53,9 @@ export function ModuleGate({ children, waiting }: { children: ReactNode; waiting
   const project = useProjectExperience(inProject)
   const workspace = useWorkspaceExperience(shown?.organizationId ?? homeId)
   const module = moduleOfPath(pathname)
+  // The page's own cached read of its space: what kind it is says why a
+  // module isn't there.
+  const space = useProject(inProject ?? '')
   const experience = inProject ? project : workspace
   if (module && moduleSwitchable(module) && !taskKey) {
     // The server refused the lookup because the module is off where the
@@ -65,9 +70,20 @@ export function ModuleGate({ children, waiting }: { children: ReactNode; waiting
     if (id && !shown) return target.isError ? children : waiting
     if (experience.modules === 'loading') return waiting
     if (!experience.moduleOn(module)) {
+      // On in the workspace and off here: the space doesn't hold it (someone's
+      // own space has no tasks or chat), or it is off there or for the
+      // person's role there. A space that isn't a project still opens by its
+      // own address (`/projects/<id>`, nothing after it), on the Docs every
+      // space has.
+      const here = inProject && workspace.modules === 'known' && workspace.moduleOn(module) ? inProject : null
+      const kind = here ? space.data?.kind : undefined
+      if (here && space.isPending) return waiting
+      if (projectId && (kind === 'personal' || kind === 'workspace') && legacyPathOf(pathname).split('/').filter(Boolean).length === 2) {
+        return <Navigate replace to={spaceHref(projectId, '/docs')} />
+      }
       return (
         <Suspense fallback={waiting}>
-          <TurnedOffPage module={module} />
+          <TurnedOffPage module={module} personal={kind === 'personal'} scope={here ? 'space' : 'workspace'} spaceId={here ?? undefined} />
         </Suspense>
       )
     }

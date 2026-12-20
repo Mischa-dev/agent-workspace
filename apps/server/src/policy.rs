@@ -196,20 +196,6 @@ pub use crate::access::catalogue::{
     Level, PERMISSIONS, Permission, PermissionInfo, PermissionScope, PermissionSet,
 };
 
-/// People-only permission for optional attention on an original post or
-/// follow-up. It derives from the role's channel posting permission. It
-/// never changes who may post or send a direct tag. Apps and runs cannot
-/// exercise it on the author's behalf.
-pub(crate) struct OptionalChatWake;
-
-impl OptionalChatWake {
-    pub const PERMISSION: Permission = Permission::ChannelsPost;
-
-    pub fn allows(author: crate::accounts::AccountKind, can_post: bool, automated: bool) -> bool {
-        can_post && !automated && matches!(author, crate::accounts::AccountKind::Person)
-    }
-}
-
 tokio::task_local! {
     static AGENT_LIMITS: AgentLimits;
 }
@@ -418,7 +404,7 @@ mod tests {
             .collect::<Vec<_>>();
         indexes.sort_unstable();
         assert_eq!(indexes, (0..PERMISSIONS.len()).collect::<Vec<_>>());
-        assert_eq!(Permission::WorkspaceExport as usize, PERMISSIONS.len() - 1);
+        assert_eq!(Permission::ArtifactsPublish as usize, PERMISSIONS.len() - 1);
         for info in PERMISSIONS {
             assert_eq!(Permission::from_key(info.key), Some(info.permission));
             assert_eq!(info.permission.info().key, info.key);

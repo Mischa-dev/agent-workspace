@@ -593,13 +593,37 @@ fn href(addresses: Addresses, row: &Row) -> String {
     addresses.in_workspace(row.workspace_id, &Target::task(row.project_id, row.id))
 }
 
-/// The project's open tasks, ranked, with each one's readiness.
+/// The project's open tasks, ranked, with each one's readiness: one page.
 pub async fn rank(
     pool: &PgPool,
     reader: Reader,
     project_id: Uuid,
     filter: &RankFilter,
 ) -> Result<Ranking, AppError> {
+    let ranked = ranked(pool, reader, project_id, filter).await?;
+    let total = ranked.len();
+    let limit = filter.limit.clamp(1, 200);
+    let tasks = ranked
+        .into_iter()
+        .skip(filter.offset)
+        .take(limit)
+        .collect::<Vec<_>>();
+    let next_offset = (filter.offset + tasks.len() < total).then_some(filter.offset + tasks.len());
+    Ok(Ranking {
+        tasks,
+        next_offset,
+        total,
+    })
+}
+
+/// Every open task of the project the filter's scope keeps, best first,
+/// ranked once. The filter's limit and offset are left to the caller.
+pub async fn ranked(
+    pool: &PgPool,
+    reader: Reader,
+    project_id: Uuid,
+    filter: &RankFilter,
+) -> Result<Vec<RankedTask>, AppError> {
     let loaded = load(pool, reader, project_id, false).await?;
     let place = run_place(pool, project_id).await?;
     let by_id = loaded
@@ -664,19 +688,7 @@ pub async fn rank(
             .cmp(&a.score)
             .then_with(|| natural_key(&a.key).cmp(&natural_key(&b.key)))
     });
-    let total = ranked.len();
-    let limit = filter.limit.clamp(1, 200);
-    let tasks = ranked
-        .into_iter()
-        .skip(filter.offset)
-        .take(limit)
-        .collect::<Vec<_>>();
-    let next_offset = (filter.offset + tasks.len() < total).then_some(filter.offset + tasks.len());
-    Ok(Ranking {
-        tasks,
-        next_offset,
-        total,
-    })
+    Ok(ranked)
 }
 
 /// Sorts `ACME-9` before `ACME-10`.

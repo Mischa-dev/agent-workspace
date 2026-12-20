@@ -41,7 +41,7 @@ import '../styles/pages.css'
 import { useHomeExperience, useProjectExperience } from '../experience/layout'
 
 type SearchHit = {
-  kind: 'message' | 'thread' | 'task' | 'page' | 'decision' | 'record' | 'file' | 'whiteboard' | 'sheet'
+  kind: 'message' | 'thread' | 'task' | 'page' | 'decision' | 'record' | 'file' | 'link' | 'whiteboard' | 'sheet' | 'artifact'
   id: string
   title: string
   /** A thread's or task's status, or "superseded" for a replaced decision. */
@@ -65,8 +65,10 @@ const KIND_LABEL: Record<SearchHit['kind'], string> = {
   record: 'Record',
   message: 'Message',
   file: 'File',
+  link: 'Link',
   whiteboard: 'Board',
   sheet: 'Sheet',
+  artifact: 'Artifact',
 }
 
 const KIND_ICON: Record<SearchHit['kind'], IconGlyph> = {
@@ -77,8 +79,10 @@ const KIND_ICON: Record<SearchHit['kind'], IconGlyph> = {
   record: 'layers',
   message: 'message',
   file: Paperclip,
+  link: 'link',
   whiteboard: 'whiteboard',
   sheet: 'table',
+  artifact: 'artifact',
 }
 
 /** The title and its status apart. Servers before `status` was its own field put it in the title's last brackets. */

@@ -1050,6 +1050,36 @@ impl FormulaEngine for IronCalc {
     }
 }
 
+/// What someone would type for a cell to hold each value itself, in
+/// order: a number as it is, text with a leading apostrophe where it would
+/// otherwise read as a number, a date or a formula, and nothing for an
+/// empty value. A copy made of values, not formulas, is typed this way.
+pub(crate) fn literals(values: impl Iterator<Item = Value>) -> Result<Vec<String>, EngineError> {
+    let mut scratch = Model::new_empty("scratch", LOCALE, TIMEZONE, LANGUAGE).map_err(whole)?;
+    values
+        .map(|value| {
+            Ok(match value {
+                Value::Empty => String::new(),
+                Value::Number(number) => number.to_string(),
+                Value::Boolean(true) => "TRUE".to_owned(),
+                Value::Boolean(false) => "FALSE".to_owned(),
+                Value::Error(error) => error,
+                Value::Text(text) => {
+                    let text = text.chars().take(MAX_LITERAL - 1).collect::<String>();
+                    if text.is_empty() || stays_text(&mut scratch, &text)? {
+                        text
+                    } else {
+                        format!("'{text}")
+                    }
+                }
+            })
+        })
+        .collect()
+}
+
+/// The longest input a cell keeps.
+const MAX_LITERAL: usize = 10_000;
+
 /// Whether `input` typed into a cell reads as text.
 fn stays_text(scratch: &mut Model, input: &str) -> Result<bool, EngineError> {
     scratch

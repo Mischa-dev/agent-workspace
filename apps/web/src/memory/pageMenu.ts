@@ -1,0 +1,17 @@
+import { resourceItem, resourceMenu } from '../pieces/resourceActions'
+import type { MenuEntry } from '../ui'
+import { pageDownloadItems } from './pageDownloads'
+
+/**
+ * A page's menu, from the shared set (AWD-340): the link first, then the
+ * page itself, where it lives, and what leaves the app. Each action is
+ * given only when it works for this page and this reader.
+ */
+export function pageMenu({ pageId, details, copy, move, downloads }: { pageId: string; details: (() => void) | null; copy: (() => void) | null; move: (() => void) | null; downloads: boolean }): MenuEntry[] {
+  return resourceMenu({
+    link: [resourceItem.copyLink('page', pageId)],
+    about: [details && resourceItem.rename(details, 'Edit details')],
+    place: [copy && resourceItem.copy(copy), move && resourceItem.moveSpace(move)],
+    out: downloads ? pageDownloadItems(pageId) : [],
+  })
+}

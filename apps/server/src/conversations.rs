@@ -401,6 +401,10 @@ pub struct MessageView {
     /// message is removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<crate::files::FileView>,
+    /// External links sent with it (AWD-339), in order. Empty once the
+    /// message is removed. Never fetched; see `link_attachments`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::link_attachments::LinkAttachment>,
     /// Previews of the web pages it links to that are ready and not hidden.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_previews: Vec<crate::link_previews::LinkPreviewView>,
@@ -422,6 +426,10 @@ pub struct MessageView {
     /// made nothing unread and told nobody it didn't address.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub note: bool,
+    /// An agent's interim message while it works on a reply (AWD-338): shown
+    /// folded with the rest of its work, under the answer it led to.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interim: bool,
 }
 
 /// The viewer's own saved-for-later mark on a message.
@@ -718,6 +726,7 @@ struct TimelineEntryRow {
     mentioned_actors: serde_json::Value,
     referenced_work_items: serde_json::Value,
     attachments: serde_json::Value,
+    links: serde_json::Value,
     link_previews: serde_json::Value,
     via: Option<String>,
     revision: Option<i32>,
@@ -732,6 +741,8 @@ struct TimelineEntryRow {
     reply_to_message_id: Option<Uuid>,
     #[sqlx(default)]
     note: Option<bool>,
+    #[sqlx(default)]
+    interim: Option<bool>,
     agent_run_event_id: Option<Uuid>,
     agent_run_id: Option<Uuid>,
     event_kind: Option<String>,
@@ -1527,10 +1538,13 @@ pub(crate) async fn append_message_command(
 }
 
 /// What a new message carries beyond its content.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct AppendExtras {
     /// The message it forwards (W21). The caller checked the sender can see it.
     pub(crate) forwarded_message_id: Option<Uuid>,
+    /// The text of what it forwards, shared on purpose (AWD-323): kept
+    /// beside the forward for everyone who can read it.
+    pub(crate) forward_copy: Option<crate::forwarding::ForwardCopy>,
     /// The message in the same conversation it replies to (AWD-70). Checked
     /// here, inside the send, against the conversation the sender may post in.
     pub(crate) reply_to_message_id: Option<Uuid>,
@@ -1543,6 +1557,9 @@ pub(crate) struct AppendExtras {
     /// Send it as a working note (AWD-220) or as an ordinary message. Left
     /// out, the conversation's own default decides.
     pub(crate) note: Option<bool>,
+    /// External links sent with it (AWD-339), checked by
+    /// `link_attachments::clean_all`. A message with links may have no text.
+    pub(crate) links: Vec<crate::link_attachments::CleanLink>,
 }
 
 /// `append_message_command` with files the sender uploaded to this
@@ -1578,6 +1595,16 @@ pub(crate) async fn append_message_command_with(
         }))?
     } else {
         match (extras.forwarded_message_id, extras.reply_to_message_id) {
+            // Sharing the text is part of what was asked: the same key and
+            // words with the other choice is a different request.
+            (Some(forwarded), None) if extras.forward_copy.is_some() => {
+                RequestHash::for_value(&serde_json::json!({
+                    "content": &content,
+                    "attachments": attachments,
+                    "forwards": forwarded,
+                    "sharesText": true,
+                }))?
+            }
             (Some(forwarded), None) => RequestHash::for_value(&serde_json::json!({
                 "content": &content,
                 "attachments": attachments,
@@ -1605,6 +1632,16 @@ pub(crate) async fn append_message_command_with(
             "note": note,
         }))?,
         None => request_hash,
+    };
+    // Links are part of what was asked: the same key with other links is a
+    // different request. Without links the hash is as it always was.
+    let request_hash = if extras.links.is_empty() {
+        request_hash
+    } else {
+        RequestHash::for_value(&serde_json::json!({
+            "request": request_hash.as_bytes(),
+            "links": &extras.links,
+        }))?
     };
     let scope = idempotency::resource_bound_scope("conversation", conversation_id, "message_send")?;
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
@@ -1652,7 +1689,7 @@ pub(crate) async fn append_message_command_with(
             let mut body: MessageAppendResponse = replay.decode()?;
             // Kept without quote text: read the quote again, as it is now.
             crate::forwarding::refresh_reply_quote(
-                &mut *transaction,
+                &mut transaction,
                 &mut body.message,
                 &mut body.entry,
                 actor.actor_id,
@@ -1687,7 +1724,7 @@ pub(crate) async fn append_message_command_with(
         &mut transaction,
         conversation.project_id,
         content,
-        !attachments.is_empty(),
+        !attachments.is_empty() || !extras.links.is_empty(),
     )
     .await?;
     let reply_to = match extras.reply_to_message_id {
@@ -1747,9 +1784,10 @@ pub(crate) async fn append_message_command_with(
         INSERT INTO messages (
             id, project_id, conversation_id, author_actor_id,
             content_version, content, plain_text, via_oauth_grant_id, forwarded_message_id,
-            reply_to_message_id, may_notify_everyone, agent_run_id, register, automated
+            reply_to_message_id, may_notify_everyone, agent_run_id, register, automated,
+            interim
         )
-        VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
         "#,
     )
     .bind(message_id)
@@ -1765,8 +1803,29 @@ pub(crate) async fn append_message_command_with(
     .bind(extras.agent_run_id)
     .bind(if note { "note" } else { "message" })
     .bind(actor.automated)
+    .bind(reply.as_ref().is_some_and(|reply| !reply.final_reply))
     .execute(&mut *transaction)
     .await?;
+    if let Some(copy) = &extras.forward_copy {
+        sqlx::query(
+            r#"
+            INSERT INTO message_forward_copies (
+                message_id, workspace_id, source_message_id, author_name, author_kind,
+                place, source_sent_at, text
+            )
+            SELECT id, workspace_id, $2, $3, $4, $5, $6, $7 FROM messages WHERE id = $1
+            "#,
+        )
+        .bind(message_id)
+        .bind(copy.source_message_id)
+        .bind(&copy.author_name)
+        .bind(&copy.author_kind)
+        .bind(&copy.place)
+        .bind(copy.sent_at)
+        .bind(&copy.text)
+        .execute(&mut *transaction)
+        .await?;
+    }
     insert_message_projections(
         &mut transaction,
         conversation.place(),
@@ -1781,6 +1840,13 @@ pub(crate) async fn append_message_command_with(
         message_id,
         actor.actor_id,
         attachments,
+    )
+    .await?;
+    let links = crate::link_attachments::attach_to_message(
+        &mut transaction,
+        message_id,
+        actor.actor_id,
+        &extras.links,
     )
     .await?;
     crate::link_previews::add_for_message(
@@ -1921,12 +1987,14 @@ pub(crate) async fn append_message_command_with(
         removed: None,
         reactions: Vec::new(),
         attachments: attached,
+        links,
         link_previews: Vec::new(),
         forwarded: None,
         reply_to,
         saved: None,
         made_into: Vec::new(),
         note,
+        interim: reply.as_ref().is_some_and(|reply| !reply.final_reply),
     };
     let body = MessageAppendResponse {
         conversation_id: conversation.id,
@@ -1941,7 +2009,7 @@ pub(crate) async fn append_message_command_with(
             system: None,
         },
     };
-    if let Some(reply) = reply {
+    if let Some(reply) = &reply {
         if reply.final_reply {
             replies::complete_with_reply(
                 &mut transaction,
@@ -1962,6 +2030,18 @@ pub(crate) async fn append_message_command_with(
             )
             .await?;
         }
+    }
+    // Any post answers what its author was asked here, except a working
+    // note and an interim message on a claim (more is coming).
+    let interim = reply.as_ref().is_some_and(|reply| !reply.final_reply);
+    if !note && !interim {
+        replies::close_answered(
+            &mut transaction,
+            actor.actor_id,
+            conversation.id,
+            message_id,
+        )
+        .await?;
     }
     enqueue_external_message_events(
         &mut transaction,
@@ -1985,6 +2065,12 @@ pub(crate) async fn append_message_command_with(
             mentioned_actor_ids: &mentioned_actor_ids,
             note,
             reply_to_message_id: extras.reply_to_message_id,
+            // A scheduled send, or one a rule makes, is not by hand either.
+            by_hand: !actor.automated
+                && actor.mcp_credential.is_none()
+                && actor.via_grant_id.is_none()
+                && actor.run_id.is_none(),
+            asker: None,
         },
     ))
     .await?;
@@ -2429,9 +2515,11 @@ const TIMELINE_ENTRY_SELECT: &str = r#"
             message.content,
             message.plain_text,
             message.register = 'note' AS note,
+            message.interim,
             COALESCE(mentions.actors, '[]'::jsonb) AS mentioned_actors,
             COALESCE(work_item_references.items, '[]'::jsonb) AS referenced_work_items,
             COALESCE(attachments.files, '[]'::jsonb) AS attachments,
+            COALESCE(attached_links.items, '[]'::jsonb) AS links,
             COALESCE(link_previews.items, '[]'::jsonb) AS link_previews,
             via_client.client_name AS via,
             message.revision,
@@ -2519,6 +2607,20 @@ const TIMELINE_ENTRY_SELECT: &str = r#"
               AND file.removed_at IS NULL
               AND message.removed_at IS NULL
         ) attachments ON true
+        LEFT JOIN LATERAL (
+            -- link_attachments::LINK_JSON, for the message's links (none once removed).
+            SELECT jsonb_agg(
+                jsonb_build_object(
+                    'id', link.id, 'url', link.url, 'host', link.host, 'title', link.title,
+                    'addedBy', link.added_by_actor_id, 'createdAt', link.created_at::text,
+                    'messageId', link.message_id
+                ) ORDER BY link.position, link.id
+            ) AS items
+            FROM link_attachments link
+            WHERE link.message_id = message.id
+              AND link.removed_at IS NULL
+              AND message.removed_at IS NULL
+        ) attached_links ON true
         LEFT JOIN LATERAL (
             -- link_previews::LinkPreviewView, for previews ready and not hidden.
             SELECT jsonb_agg(jsonb_build_object(
@@ -2624,7 +2726,11 @@ async fn conversation_timeline(
         principal.actor_id,
     )
     .await?;
-    crate::forwarding::attach_forwards(&state.pool, &mut entries, principal.actor_id).await?;
+    {
+        let mut quotes = crate::db::scoped_tx(&state.pool).await?;
+        crate::forwarding::attach_forwards(&mut quotes, &mut entries, principal.actor_id).await?;
+        quotes.commit().await?;
+    }
     // Task chips name their task only for a reader who sees tasks here.
     let sees_tasks = sees_tasks_in(&state.pool, principal.actor_id, conversation.place()).await?;
     if !sees_tasks {
@@ -3531,6 +3637,25 @@ async fn lock_conversation_scope(
     Ok(())
 }
 
+/// A conversation the account can see, read without a lock, for a read that
+/// only explains what happened there.
+pub(crate) async fn seen_conversation(
+    connection: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+    conversation_id: Uuid,
+) -> Result<ConversationAccessRow, AppError> {
+    let row = sqlx::query_as::<_, ConversationAccessRow>(&format!(
+        "SELECT {ACCESS_COLUMNS} {ACCESS_FROM}"
+    ))
+    .bind(conversation_id)
+    .bind(actor_id)
+    .fetch_optional(&mut *connection)
+    .await?
+    .ok_or(AppError::NotFound("conversation"))?;
+    authorize_conversation_row_for(actor_id, &row, Action::ProjectView, true)?;
+    Ok(row)
+}
+
 /// Lock a conversation for a person or agent, whether they came through a
 /// browser session or MCP. Visibility goes through `conversation_visible_to`.
 pub(crate) async fn lock_conversation_for(
@@ -3992,6 +4117,9 @@ fn timeline_entry_view(row: TimelineEntryRow) -> Result<TimelineEntryView, AppEr
             let attachments =
                 serde_json::from_value::<Vec<crate::files::FileView>>(row.attachments)
                     .map_err(|_| AppError::Internal("decode timeline Message files"))?;
+            let links =
+                serde_json::from_value::<Vec<crate::link_attachments::LinkAttachment>>(row.links)
+                    .map_err(|_| AppError::Internal("decode timeline Message links"))?;
             let link_previews =
                 serde_json::from_value::<Vec<crate::link_previews::LinkPreviewView>>(
                     row.link_previews,
@@ -4051,6 +4179,7 @@ fn timeline_entry_view(row: TimelineEntryRow) -> Result<TimelineEntryView, AppEr
                 removed,
                 reactions: Vec::new(),
                 attachments,
+                links,
                 link_previews,
                 forwarded: row
                     .forwarded_message_id
@@ -4061,6 +4190,7 @@ fn timeline_entry_view(row: TimelineEntryRow) -> Result<TimelineEntryView, AppEr
                 saved: None,
                 made_into: Vec::new(),
                 note: row.note.unwrap_or(false),
+                interim: row.interim.unwrap_or(false),
             })
         }
         None => None,

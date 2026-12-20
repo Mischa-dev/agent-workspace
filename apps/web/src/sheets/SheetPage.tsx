@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react'
+import { Suspense, lazy, useMemo, useState } from 'react'
 import { Download } from 'lucide-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { isApiError } from '../api/errors'
 import { opPrefix, opQuery } from '../api/ops'
 import { AnchoredThreadPanel } from '../discussion/AnchoredThreadPanel'
 import { HistoryPanel } from '../pieces/HistoryPanel'
+import { resourceItem, resourceMenu } from '../pieces/resourceActions'
 import { RecentEditsBar, RecentEditsToggle } from '../changes/RecentEdits'
 import { outlineTitle, useRecentEdits } from '../changes/useRecentEdits'
 import { useProjectExperience } from '../experience/layout'
@@ -49,8 +50,15 @@ import { bounds, cards, cellKey, cellMap, cellName, columnName, columnNumber, ex
 import { spaceHref } from '../app/href'
 import { useWatchDocument } from '../realtime/realtimeContext'
 
+const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
+const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
+const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
+
 type Dialogs =
   | { kind: 'details' }
+  | { kind: 'move' }
+  | { kind: 'copy' }
+  | { kind: 'share' }
   | { kind: 'add-tab' }
   | { kind: 'rename-tab'; tab: SheetTab }
   | { kind: 'remove-tab'; tab: SheetTab }
@@ -93,11 +101,23 @@ export function SheetPage() {
     )
   }
   if (project.isError) {
-    return (
-      <ProjectPageError error={project.error} onRetry={() => void project.refetch()} />
-    )
+    return <SheetElsewhere error={project.error} onRetry={() => void project.refetch()} projectId={projectId} sheetId={sheetId} />
   }
   return <SheetWorkspace key={sheetId} project={project.data} sheetId={sheetId} />
+}
+
+/**
+ * The address names a space this reader can't open. The sheet may have
+ * moved out of it since (a draft from someone's own space, say): if they
+ * can read it where it is now, the old address leads there.
+ */
+function SheetElsewhere({ error, onRetry, projectId, sheetId }: { error: unknown; onRetry: () => void; projectId: string; sheetId: string }) {
+  const [params] = useSearchParams()
+  const elsewhere = useQuery({ ...opQuery('thing_get', { kind: 'sheet', id: sheetId }), enabled: Boolean(sheetId), retry: false })
+  const now = elsewhere.data?.thing.spaceId
+  if (now && now !== projectId) return <Navigate replace to={{ pathname: spaceHref(now, `/sheets/${sheetId}`), search: params.toString() }} />
+  if (sheetId && elsewhere.isPending) return <ProjectPageLoading label="Loading the sheet" />
+  return <ProjectPageError error={error} onRetry={onRetry} />
 }
 
 function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: string }) {
@@ -108,6 +128,10 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab') ?? ''
   const sheet = useSheet(projectId, sheetId, tabParam)
+  const navigate = useNavigate()
+  // A sheet that isn't here may have moved to another space: its old address leads to where it is now.
+  const missing = isApiError(sheet.error) && sheet.error.status === 404
+  const elsewhere = useQuery({ ...opQuery('thing_get', { kind: 'sheet', id: sheetId }), enabled: missing, retry: false })
   const [selection, setSelection] = useState<Selection>(START)
   // Inputs sent and not saved yet, by `tabId:row:column`.
   const [pending, setPending] = useState<Map<string, string>>(() => new Map())
@@ -169,7 +193,16 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
     )
   }
   if (!body) {
-    const gone = isApiError(sheet.error) && sheet.error.status === 404
+    const gone = missing
+    const now = elsewhere.data?.thing.spaceId
+    if (gone && now && now !== projectId) return <Navigate replace to={{ pathname: spaceHref(now, `/sheets/${sheetId}`), search: params.toString() }} />
+    if (gone && elsewhere.isPending) {
+      return (
+        <div aria-busy="true" className="aw-page aw-page--full">
+          <ListSkeleton label="Loading the sheet" rows={6} />
+        </div>
+      )
+    }
     return (
       <div className="aw-page">
         {gone ? (
@@ -589,38 +622,26 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
     link.click()
     link.remove()
   }
-  const sheetItems: MenuEntry[] = [
-    { label: 'Download as Excel (.xlsx)', icon: Download, onSelect: () => download('xlsx') },
-    { label: 'Download this tab as CSV', icon: Download, onSelect: () => download('csv') },
-    { label: body.ranges.length ? `Named ranges and links (${body.ranges.length})` : 'Named ranges and links', onSelect: () => setNaming(true) },
-    ...(experience.shows('sheet.charts') ? [{ label: body.charts.length ? `Charts (${body.charts.length})` : 'Charts', onSelect: () => setCharting(true) }] : []),
-    { label: 'History', icon: 'clock', onSelect: () => setHistoryOpen(true) },
-    ...(editable ? [{ separator: true as const }] : []),
-    ...(editable && !body.sheet.archived
-      ? [
-          {
-            label: 'Edit name and description',
-            icon: 'pencil' as const,
-            onSelect: () => setDialog({ kind: 'details' }),
-          },
-        ]
-      : []),
-    ...(editable
-      ? [
-          body.sheet.archived
-            ? {
-                label: 'Restore sheet',
-                icon: 'retry' as const,
-                onSelect: () => void archive(false),
-              }
-            : {
-                label: 'Archive sheet',
-                icon: 'archive' as const,
-                onSelect: () => void archive(true),
-              },
-        ]
-      : []),
-  ]
+  // The shared set (AWD-340): the link, the sheet itself, where it lives, downloads, and putting it away.
+  const sheetItems: MenuEntry[] = resourceMenu({
+    link: [resourceItem.copyLink('sheet', sheetId)],
+    about: [
+      editable && !body.sheet.archived && resourceItem.rename(() => setDialog({ kind: 'details' }), 'Edit name and description'),
+      resourceItem.history(() => setHistoryOpen(true)),
+      { label: body.ranges.length ? `Named ranges and links (${body.ranges.length})` : 'Named ranges and links', icon: 'table' as const, onSelect: () => setNaming(true) },
+      experience.shows('sheet.charts') && { label: body.charts.length ? `Charts (${body.charts.length})` : 'Charts', icon: 'chart' as const, onSelect: () => setCharting(true) },
+    ],
+    place: [
+      editable && !body.sheet.archived && resourceItem.share(() => setDialog({ kind: 'share' })),
+      !body.sheet.archived && resourceItem.copy(() => setDialog({ kind: 'copy' })),
+      editable && !body.sheet.archived && resourceItem.moveSpace(() => setDialog({ kind: 'move' })),
+    ],
+    out: [
+      { label: 'Download as Excel (.xlsx)', icon: Download, onSelect: () => download('xlsx') },
+      { label: 'Download this tab as CSV', icon: Download, onSelect: () => download('csv') },
+    ],
+    end: [editable && (body.sheet.archived ? resourceItem.restore(() => void archive(false)) : resourceItem.archive(() => void archive(true)))],
+  })
   const tabItems = (entry: SheetTab): MenuEntry[] => [
     {
       label: 'Rename tab',
@@ -915,6 +936,35 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
           tabId={tab.id}
           view={viewDialog.view}
         />
+      ) : null}
+      {dialog?.kind === 'copy' ? (
+        <Suspense fallback={null}>
+          <CopyDocDialog
+            canCopyHere={editable}
+            doc={{ id: sheetId, kind: 'sheet', title: body.sheet.name }}
+            onClose={() => setDialog(null)}
+            onCopied={(copy) => void client.invalidateQueries({ queryKey: sheetKeys.list(copy.spaceId) })}
+            spaceId={projectId}
+          />
+        </Suspense>
+      ) : null}
+      {dialog?.kind === 'share' ? (
+        <Suspense fallback={null}>
+          <ShareDialog onClose={() => setDialog(null)} thing={{ kind: 'sheet', id: sheetId, title: body.sheet.name }} />
+        </Suspense>
+      ) : null}
+      {dialog?.kind === 'move' ? (
+        <Suspense fallback={null}>
+          <MoveToSpaceDialog
+            doc={{ id: sheetId, kind: 'sheet', title: body.sheet.name }}
+            onClose={() => setDialog(null)}
+            onMoved={(moved) => {
+              void client.invalidateQueries({ queryKey: sheetKeys.list(projectId) })
+              navigate(spaceHref(moved.spaceId, `/sheets/${sheetId}`), { replace: true })
+            }}
+            spaceId={projectId}
+          />
+        </Suspense>
       ) : null}
       {dialog?.kind === 'details' ? (
         <SheetDetailsDialog
