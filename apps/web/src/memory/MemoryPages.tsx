@@ -83,6 +83,7 @@ import '../styles/pages.css'
 import { here, spaceHref } from '../app/href'
 
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
+const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
 const SharedPageDetail = lazy(() => import('./SharedPageDetail'))
 const SharePageDialog = lazy(() => import('./SharePageDialog').then((module) => ({ default: module.SharePageDialog })))
 
@@ -416,6 +417,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   const [loadingVersion, setLoadingVersion] = useState<number | null>(null)
   const [restoring, setRestoring] = useState(false)
   const [moving, setMoving] = useState(false)
+  const [copying, setCopying] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [makingChild, setMakingChild] = useState(false)
   const viewer = useRef<HTMLDivElement>(null)
@@ -519,6 +521,8 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   const moreItems: MenuEntry[] = [
     ...(canEdit && live ? [{ label: 'Edit details…', icon: 'settings' as const, onSelect: () => setEditing(true) }] : []),
     ...(showsMove && canEdit && !current.archived && !current.isGuide ? [{ label: 'Move…', icon: FolderInput, onSelect: () => setMoving(true) }] : []),
+    // Whoever can read the page can take a copy, into this space where they write pages or into their own.
+    ...(showsMove && !current.archived ? [{ label: 'Make a copy…', icon: 'copy' as const, onSelect: () => setCopying(true) }] : []),
   ]
   if (experience.shows('page.import_export')) {
     if (moreItems.length) moreItems.push({ separator: true })
@@ -538,6 +542,17 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
               // The page reads as being in its new space, and this screen follows it there.
               void queryClient.invalidateQueries({ queryKey: memoryKeys.page(projectId, pageId) })
             }}
+            spaceId={projectId}
+          />
+        </Suspense>
+      ) : null}
+      {copying && showsMove ? (
+        <Suspense fallback={null}>
+          <CopyDocDialog
+            canCopyHere={canEdit}
+            doc={{ id: current.id, kind: 'page', title: current.title }}
+            onClose={() => setCopying(false)}
+            onCopied={(copy) => void queryClient.invalidateQueries({ queryKey: memoryKeys.pages(copy.spaceId) })}
             spaceId={projectId}
           />
         </Suspense>

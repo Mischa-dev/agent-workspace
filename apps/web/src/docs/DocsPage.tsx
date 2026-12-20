@@ -11,6 +11,7 @@ import { useProject } from '../projects/hooks'
 import { projectAreaHref } from '../projects/locations'
 import { useShellPage } from '../shell/shellStore'
 import { Button, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, TextField, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
+import { CopyDocDialog } from './CopyDocDialog'
 import { DocAccessDialog, MoveDocDialog, NewDocDialog, RenameFolderDialog } from './DocDialogs'
 import { MoveToSpaceDialog } from './MoveToSpaceDialog'
 import { MADE_KINDS, MOVES_BETWEEN_SPACES, docHref, docRows, indexedDocs, kindIcon, kindLabel, readOpened, writeOpened, type DocRow, type MadeKind } from './docsModel'
@@ -18,7 +19,7 @@ import './docs.css'
 
 type Open =
   | { dialog: 'new'; kind: MadeKind | 'folder'; folderId: string | null }
-  | { dialog: 'rename' | 'move' | 'space' | 'access' | 'remove'; entry: DocEntry }
+  | { dialog: 'rename' | 'move' | 'space' | 'copy' | 'access' | 'remove'; entry: DocEntry }
 
 /** The lists each kind keeps of its own: templates, archived ones and the rest live there. */
 const BY_KIND: { module: string; label: string; path: (projectId: string) => string }[] = [
@@ -130,8 +131,10 @@ function Docs({ projectId }: { projectId: string }) {
   )
 
   const rowMenu = ({ entry, holds }: DocRow): MenuEntry[] => {
+    const copies: MenuEntry[] = MOVES_BETWEEN_SPACES.includes(entry.kind) ? [{ label: 'Make a copy', icon: 'copy', onSelect: () => setOpen({ dialog: 'copy', entry }) }] : []
     if (!canEdit.has(entry.kind) && !(entry.kind === 'folder' && canFolder)) {
-      return entry.restricted && !personal ? [{ label: 'Who can see it', icon: 'lock', onSelect: () => setOpen({ dialog: 'access', entry }) }] : []
+      // Someone who can only read it can still take a copy to their own space.
+      return [...copies, ...(entry.restricted && !personal ? [{ label: 'Who can see it', icon: 'lock' as const, onSelect: () => setOpen({ dialog: 'access', entry }) }] : [])]
     }
     const insidePage = entry.kind === 'page' && byId.get(entry.parentId ?? '')?.kind === 'page'
     const items: MenuEntry[] = []
@@ -142,6 +145,7 @@ function Docs({ projectId }: { projectId: string }) {
     }
     if (!insidePage) items.push({ label: 'Move', icon: 'folder', onSelect: () => setOpen({ dialog: 'move', entry }) })
     if (MOVES_BETWEEN_SPACES.includes(entry.kind)) items.push({ label: 'Move to another space', icon: 'arrow-right', onSelect: () => setOpen({ dialog: 'space', entry }) })
+    items.push(...copies)
     if (!personal) items.push({ label: 'Who can see it', icon: 'lock', onSelect: () => setOpen({ dialog: 'access', entry }) })
     if (entry.kind === 'folder') {
       items.push(
@@ -281,6 +285,7 @@ function Docs({ projectId }: { projectId: string }) {
       {open?.dialog === 'rename' ? <RenameFolderDialog folder={open.entry} onClose={() => setOpen(null)} /> : null}
       {open?.dialog === 'move' ? <MoveDocDialog entries={entries} entry={open.entry} onClose={() => setOpen(null)} /> : null}
       {open?.dialog === 'space' ? <MoveToSpaceDialog doc={open.entry} onClose={() => setOpen(null)} spaceId={projectId} /> : null}
+      {open?.dialog === 'copy' ? <CopyDocDialog canCopyHere={canEdit.has(open.entry.kind)} doc={open.entry} onClose={() => setOpen(null)} spaceId={projectId} /> : null}
       {open?.dialog === 'access' ? <DocAccessDialog entry={open.entry} noun={label(open.entry.kind).toLowerCase()} onClose={() => setOpen(null)} projectId={projectId} /> : null}
       {open?.dialog === 'remove' ? (
         <ConfirmDialog

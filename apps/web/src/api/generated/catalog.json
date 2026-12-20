@@ -2415,6 +2415,26 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_duplicate",
+    "permission": null,
+    "preview": true,
+    "proposable": false,
+    "title": "Copy a document"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "doc.tree_changed"
     ],
     "idempotent": true,

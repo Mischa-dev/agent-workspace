@@ -416,6 +416,12 @@
   {
     "kind": "create",
     "module": "workspace",
+    "name": "doc_duplicate",
+    "title": "Copy a document"
+  },
+  {
+    "kind": "create",
+    "module": "workspace",
     "name": "doc_folder_create",
     "title": "Make a folder"
   },

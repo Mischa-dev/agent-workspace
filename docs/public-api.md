@@ -285,6 +285,22 @@ A sheet is addressed by its space and its id. A call that names the space
 a moved sheet left answers `not_found` with where it is now, when the
 caller can read that space.
 
+`doc_duplicate` copies a page, sheet or whiteboard instead: a new document
+with what the original holds now, in the same space or in `toSpaceId`. A
+page's text and files are copied (the copy's files are its own rows, read
+with the copy's access), a sheet's tabs, cells, formats, rules, named
+ranges, charts and shared views, a board's drawing and images. Comments,
+suggestions, history, links to the original and the pages inside a page
+are not. The caller needs to be able to open the original and to edit that
+kind of document where the copy goes, so someone who can only read a
+project's page can still copy it into their own space. The answer carries
+the copy's `id`, its `title` (a page or sheet title already taken there is
+numbered; in the same space it is "Copy of …") and the `audience` of the
+space it is in; `preview: true` returns those without making anything. A
+copy made beside an original that is kept to chosen people stays in its
+folder, and where the original itself was restricted the copy starts as the
+copier's alone (`restricted: true`).
+
 ## Wakes on a task
 
 Each time a task is assigned or handed to an account (other than by the

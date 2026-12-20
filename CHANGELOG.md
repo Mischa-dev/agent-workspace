@@ -102,6 +102,14 @@ an open source licence.
   address leads to where it is now. Comments on a page, sheet, whiteboard
   or record now work wherever that document's module is on, without
   Channels. One migration, nothing to do by hand.
+- **Make a copy.** A page, sheet or whiteboard is copied into the space it
+  is in or another one (`doc_duplicate`; "Make a copy" in the Docs tree
+  and on each document): the copy holds what the original holds now, with
+  files of its own, and none of its comments or history. The original
+  stays where it is, so a private draft can be put in front of a project
+  while the draft stays private, and anyone who can read a shared document
+  can take a copy into their own space. The dialog says who will be able
+  to open the copy before it is made.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,

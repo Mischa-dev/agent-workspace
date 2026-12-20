@@ -80,6 +80,7 @@
     "doc_folder_create": "create",
     "doc_folder_update": "change",
     "doc_move": "change",
+    "doc_duplicate": "create",
     "doc_access_get": "describe",
     "doc_access_set": "change",
     "space_personal_get": "describe",

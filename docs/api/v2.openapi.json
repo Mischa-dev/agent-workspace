@@ -84261,6 +84261,452 @@
         "x-operation-kind": "change"
       }
     },
+    "/api/v2/w/{workspace}/ops/doc_duplicate": {
+      "post": {
+        "description": "Copy a page, sheet or whiteboard as it is now into a new one, in the same space or another (toSpaceId; \"me\" is your own space). A page's text and files, a sheet's tabs, cells, formats, rules, named ranges and charts, a board's drawing and images are copied; comments, suggestions, history and links to the original are not, and the original stays where it is. This is how to put a private draft in front of a project while keeping your own, or to take a copy of a shared document to work on alone. Who can open the copy is the space it goes to (the answer says who; preview: true shows that without copying). Needs a role that can edit that kind of document where the copy goes.",
+        "operationId": "doc_duplicate",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Run it and roll it back.",
+            "in": "query",
+            "name": "preview",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "folderId": {
+                    "description": "The folder the copy goes into, in the space it goes to. Left out:\nbeside the original in the same space, the top of the tree in\nanother.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "id": {
+                    "description": "What to copy: the id of a page, sheet or whiteboard, or a link to it.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "The copy's title. Left out: the original's in another space, \"Copy\nof …\" in the same one. A page or sheet title already taken there is\nnumbered.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "toSpaceId": {
+                    "description": "The space the copy goes in: its id, link or key, or \"me\" for your\nown space. Left out, the same space.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "title": "DocDuplicateInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "The copy, and who can open it.",
+                          "properties": {
+                            "audience": {
+                              "$ref": "#/components/schemas/SpaceAudience",
+                              "description": "Who can open what is in the space the copy is in."
+                            },
+                            "copiedFromId": {
+                              "description": "What it was copied from, which stays as it was.",
+                              "type": "string"
+                            },
+                            "id": {
+                              "description": "The copy's id.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "$ref": "#/components/schemas/DocKind"
+                            },
+                            "parentId": {
+                              "description": "The folder it is in. Left out at the top of the tree.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "restricted": {
+                              "description": "The copy is kept to chosen people: it sits in a restricted folder,\nor the original was restricted and the copy, made beside it, is\nyours alone until you say who else sees it (doc_access_set).",
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "description": "The space the copy is in.",
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "spaceId",
+                            "copiedFromId",
+                            "audience",
+                            "restricted"
+                          ],
+                          "title": "DocDuplicated",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "The copy, and who can open it.",
+                          "properties": {
+                            "audience": {
+                              "$ref": "#/components/schemas/SpaceAudience",
+                              "description": "Who can open what is in the space the copy is in."
+                            },
+                            "copiedFromId": {
+                              "description": "What it was copied from, which stays as it was.",
+                              "type": "string"
+                            },
+                            "id": {
+                              "description": "The copy's id.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "$ref": "#/components/schemas/DocKind"
+                            },
+                            "parentId": {
+                              "description": "The folder it is in. Left out at the top of the tree.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "restricted": {
+                              "description": "The copy is kept to chosen people: it sits in a restricted folder,\nor the original was restricted and the copy, made beside it, is\nyours alone until you say who else sees it (doc_access_set).",
+                              "type": "boolean"
+                            },
+                            "spaceId": {
+                              "description": "The space the copy is in.",
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "spaceId",
+                            "copiedFromId",
+                            "audience",
+                            "restricted"
+                          ],
+                          "title": "DocDuplicated",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Copy a document",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "create"
+      }
+    },
     "/api/v2/w/{workspace}/ops/doc_folder_create": {
       "post": {
         "description": "Make a folder in a space's Docs tree, at the top or inside another folder (parentFolderId). A folder holds any kind of document and other folders. Put things in it with doc_move, and say who sees it with doc_access_set. Needs a role that can edit some kind of document there.",

@@ -1,10 +1,13 @@
 //! AWD-340: a page, sheet or whiteboard moves between spaces (`doc_move`
 //! with toSpaceId), such as a draft out of someone's own space into a
-//! project. The silent, costly failures: a private draft read before its
-//! owner moves it, a check that moves it, a sheet arriving without its
-//! cells, chart or comments, a move into a space the mover can't put
-//! things in or where its module is off, and an address kept from before
-//! the move that now leads nowhere.
+//! project, or is copied there (`doc_duplicate`). The silent, costly
+//! failures: a private draft read before its owner moves it, a check that
+//! moves it, a sheet arriving without its cells, chart or comments, a move
+//! into a space the mover can't put things in or where its module is off,
+//! an address kept from before the move that now leads nowhere; and for a
+//! copy, one that still reads or changes the original, brings the
+//! original's comments along, shows a file through the original's access,
+//! or opens a restricted document to everyone beside it.
 
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -548,5 +551,506 @@ async fn a_move_is_refused_where_the_mover_cant_put_it() {
     assert_eq!(closed["outcome"], "invalid_request", "{closed}");
     assert!(closed.to_string().contains("turned off"), "{closed}");
     assert_eq!(rows_in(&world, "sheet_cells", &sheet, &work).await, 7);
+    world.finish().await;
+}
+
+/// The id after `/files/` in a page's text.
+fn file_in(body: &str) -> String {
+    let at = body.find("/files/").expect("a file in the page") + "/files/".len();
+    body[at..at + 36].to_owned()
+}
+
+#[tokio::test]
+async fn a_copied_sheet_is_whole_and_its_own() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .build("awd340_sheet_copy")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let mine = personal_space(&world, "owner").await;
+    let sheet = budget(&world, "owner", &mine, "Draft budget").await;
+    for (name, input) in [
+        (
+            "sheet_chart_set",
+            json!({"sheetId": sheet, "title": "Costs", "source": "A1:B3"}),
+        ),
+        (
+            "sheet_range_set",
+            json!({"sheetId": sheet, "name": "Costs", "range": "B2:B3"}),
+        ),
+        (
+            "comment_create",
+            json!({"thing": {"kind": "sheet", "id": sheet}, "text": "Private note."}),
+        ),
+    ] {
+        let done = op(&world, "owner", name, input).await;
+        assert_eq!(done["outcome"], "ok", "{name}: {done}");
+    }
+    let sheets_in = async |space: &str| {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM sheets WHERE project_id = $1::uuid")
+            .bind(space)
+            .fetch_one(world.pool())
+            .await
+            .expect("count")
+    };
+
+    // A check says who will be able to open the copy, and makes nothing.
+    let check = op(
+        &world,
+        "owner",
+        "doc_duplicate",
+        json!({"id": sheet, "toSpaceId": work, "preview": true}),
+    )
+    .await;
+    assert_eq!(check["outcome"], "ok", "{check}");
+    assert_eq!(sheets_in(&work).await, 0);
+
+    let copied = op(
+        &world,
+        "owner",
+        "doc_duplicate",
+        json!({"id": sheet, "toSpaceId": work}),
+    )
+    .await;
+    let value = ok(&copied);
+    let copy = value["id"].as_str().expect("copy").to_owned();
+    assert_ne!(copy, sheet, "{copied}");
+    assert_eq!(value["kind"], "sheet", "{copied}");
+    assert_eq!(value["title"], "Draft budget", "{copied}");
+    assert_eq!(value["spaceId"], json!(work), "{copied}");
+    assert_eq!(value["copiedFromId"], json!(sheet), "{copied}");
+    assert_eq!(value["audience"]["private"], false, "{copied}");
+    assert_eq!(value["restricted"], false, "{copied}");
+
+    // The project's people read the copy whole: values, the formula, the
+    // named range and the chart, which reads the copy.
+    let read = op(
+        &world,
+        "lena",
+        "sheet_get",
+        json!({"projectId": work, "sheet": copy}),
+    )
+    .await;
+    assert_eq!(cell(&read, "B4")["value"].as_f64(), Some(1280.0), "{read}");
+    assert_eq!(ok(&read)["namedRanges"][0]["name"], "Costs", "{read}");
+    assert_eq!(rows_in(&world, "sheet_cells", &copy, &work).await, 7);
+    let chart = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM sheet_charts WHERE sheet_id = $1::uuid AND space_id = $2::uuid",
+    )
+    .bind(&copy)
+    .bind(&work)
+    .fetch_one(world.pool())
+    .await
+    .expect("the copy's chart");
+    let drawn = op(
+        &world,
+        "lena",
+        "sheet_chart_get",
+        json!({"sheetId": copy, "chartId": chart, "withoutPicture": true}),
+    )
+    .await;
+    assert_eq!(drawn["outcome"], "ok", "{drawn}");
+    // It lists in the project's tree, with a history that starts here.
+    let tree = op(&world, "lena", "doc_list", json!({"spaceId": work})).await;
+    assert!(ok(&tree).to_string().contains(&copy), "{tree}");
+    assert_eq!(rows_in(&world, "sheet_revisions", &copy, &work).await, 1);
+
+    // None of the original's comments came along, and the original is as
+    // private as it was.
+    let thread = op(
+        &world,
+        "lena",
+        "comment_list",
+        json!({"thing": {"kind": "sheet", "id": copy}}),
+    )
+    .await;
+    assert!(!thread.to_string().contains("Private note."), "{thread}");
+    assert_eq!(
+        ok(&thread)["messageCount"].as_i64().unwrap_or(0),
+        0,
+        "{thread}"
+    );
+    let hidden = op(
+        &world,
+        "lena",
+        "sheet_get",
+        json!({"projectId": mine, "sheet": sheet}),
+    )
+    .await;
+    assert_ne!(hidden["outcome"], "ok", "{hidden}");
+
+    // A change to the copy leaves the original, and the other way round.
+    let changed = op(
+        &world,
+        "lena",
+        "sheet_update",
+        json!({"projectId": work, "sheet": copy, "cells": [{"cell": "B3", "input": "100"}]}),
+    )
+    .await;
+    assert_eq!(changed["outcome"], "ok", "{changed}");
+    let original = op(
+        &world,
+        "owner",
+        "sheet_get",
+        json!({"projectId": mine, "sheet": sheet}),
+    )
+    .await;
+    assert_eq!(
+        cell(&original, "B4")["value"].as_f64(),
+        Some(1280.0),
+        "{original}"
+    );
+    let read = op(
+        &world,
+        "lena",
+        "sheet_get",
+        json!({"projectId": work, "sheet": copy}),
+    )
+    .await;
+    assert_eq!(cell(&read, "B4")["value"].as_f64(), Some(1300.0), "{read}");
+
+    // In the same space it is "Copy of …", numbered the second time; a
+    // second copy into the project is numbered too.
+    for expected in ["Copy of Draft budget", "Copy of Draft budget (2)"] {
+        let again = op(&world, "owner", "doc_duplicate", json!({"id": sheet})).await;
+        assert_eq!(ok(&again)["title"], expected, "{again}");
+        assert_eq!(ok(&again)["spaceId"], json!(mine), "{again}");
+        assert_eq!(ok(&again)["audience"]["private"], true, "{again}");
+    }
+    let second = op(
+        &world,
+        "owner",
+        "doc_duplicate",
+        json!({"id": sheet, "toSpaceId": work}),
+    )
+    .await;
+    assert_eq!(ok(&second)["title"], "Draft budget (2)", "{second}");
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn a_copied_page_has_its_own_files_and_a_board_its_drawing() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .agent("scout", "member")
+        .build("awd340_page_board_copy")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let mine = personal_space(&world, "owner").await;
+
+    // A private page that keeps a file and shows it.
+    let page = op(
+        &world,
+        "owner",
+        "page_create",
+        json!({"projectId": mine, "title": "Plan draft", "body": "Step one."}),
+    )
+    .await;
+    let page = id_of(&page);
+    let kept = op(
+        &world,
+        "owner",
+        "page_file_upload",
+        json!({"pageId": page, "name": "figures.txt", "text": "Rent 1200"}),
+    )
+    .await;
+    let old_file = ok(&kept)["fileId"].as_str().expect("file").to_owned();
+    let embed = ok(&kept)["embed"].as_str().expect("embed").to_owned();
+    let read = op(&world, "owner", "page_get", json!({"pageId": page})).await;
+    let version = ok(&read)["version"].as_i64().expect("version");
+    let written = op(
+        &world,
+        "owner",
+        "page_update",
+        json!({"pageId": page, "expectedVersion": version,
+               "body": format!("Step one.\n\n{embed}\n")}),
+    )
+    .await;
+    assert_eq!(written["outcome"], "ok", "{written}");
+    let noted = op(
+        &world,
+        "owner",
+        "comment_create",
+        json!({"thing": {"kind": "page", "id": page}, "text": "Private note."}),
+    )
+    .await;
+    assert_eq!(noted["outcome"], "ok", "{noted}");
+
+    let copied = op(
+        &world,
+        "owner",
+        "doc_duplicate",
+        json!({"id": page, "toSpaceId": work, "title": "Plan"}),
+    )
+    .await;
+    let copy = ok(&copied)["id"].as_str().expect("copy").to_owned();
+    assert_ne!(copy, page);
+    assert_eq!(ok(&copied)["title"], "Plan", "{copied}");
+
+    // The project reads the copy and the file it shows, which is the
+    // copy's own: the original's file stays the owner's alone.
+    let read = op(&world, "lena", "page_get", json!({"pageId": copy})).await;
+    let body = ok(&read)["body"].as_str().expect("body").to_owned();
+    assert!(body.contains("Step one."), "{read}");
+    assert_eq!(ok(&read)["projectId"], json!(work), "{read}");
+    let new_file = file_in(&body);
+    assert_ne!(new_file, old_file, "{body}");
+    assert!(!body.contains(&old_file), "{body}");
+    for who in ["lena", "scout"] {
+        let file = op(&world, who, "file_get", json!({"fileId": new_file})).await;
+        assert!(ok(&file).to_string().contains("Rent 1200"), "{who}: {file}");
+        let theirs = op(&world, who, "file_get", json!({"fileId": old_file})).await;
+        assert_ne!(theirs["outcome"], "ok", "{who}: {theirs}");
+        let original = op(&world, who, "page_get", json!({"pageId": page})).await;
+        assert_ne!(original["outcome"], "ok", "{who}: {original}");
+    }
+    let thread = op(
+        &world,
+        "lena",
+        "comment_list",
+        json!({"thing": {"kind": "page", "id": copy}}),
+    )
+    .await;
+    assert_eq!(
+        ok(&thread)["messageCount"].as_i64().unwrap_or(0),
+        0,
+        "{thread}"
+    );
+    // The owner's page still shows its own file.
+    let original = op(&world, "owner", "page_get", json!({"pageId": page})).await;
+    assert!(
+        ok(&original)["body"].to_string().contains(&old_file),
+        "{original}"
+    );
+    let file = op(&world, "owner", "file_get", json!({"fileId": old_file})).await;
+    assert_eq!(file["outcome"], "ok", "{file}");
+
+    // A board: an agent with a member's role copies a project's board into
+    // its own space ("me" is the caller's), and the copy is its alone.
+    let board = op(
+        &world,
+        "owner",
+        "whiteboard_create",
+        json!({"title": "Sketch", "projectId": work, "operations": [
+            {"op": "add", "type": "rectangle", "id": "box", "text": "First idea"},
+        ]}),
+    )
+    .await;
+    let board = id_of(&board);
+    let taken = op(
+        &world,
+        "scout",
+        "doc_duplicate",
+        json!({"id": board, "toSpaceId": "me"}),
+    )
+    .await;
+    let own = ok(&taken)["id"].as_str().expect("copy").to_owned();
+    assert_eq!(ok(&taken)["audience"]["private"], true, "{taken}");
+    assert_ne!(ok(&taken)["spaceId"], json!(mine), "{taken}");
+    assert_eq!(ok(&taken)["title"], "Sketch", "{taken}");
+    let seen = op(
+        &world,
+        "scout",
+        "whiteboard_get",
+        json!({"whiteboardId": own}),
+    )
+    .await;
+    assert!(ok(&seen).to_string().contains("First idea"), "{seen}");
+    for who in ["owner", "lena"] {
+        let hidden = op(&world, who, "whiteboard_get", json!({"whiteboardId": own})).await;
+        assert_ne!(hidden["outcome"], "ok", "{who}: {hidden}");
+    }
+    let still = op(
+        &world,
+        "lena",
+        "whiteboard_get",
+        json!({"whiteboardId": board}),
+    )
+    .await;
+    assert!(ok(&still).to_string().contains("First idea"), "{still}");
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn a_copy_is_refused_where_the_copier_cant_put_it_and_keeps_a_restriction() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("SIDE")
+        .person("lena", "member")
+        .person("vera", "viewer")
+        .build("awd340_copy_refusals")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let side = world.project("SIDE").to_owned();
+    let mine = personal_space(&world, "owner").await;
+    let private = op(
+        &world,
+        "owner",
+        "page_create",
+        json!({"projectId": mine, "title": "Private", "body": "Mine."}),
+    )
+    .await;
+    let private = id_of(&private);
+    let page = op(
+        &world,
+        "owner",
+        "page_create",
+        json!({"projectId": work, "title": "Plan", "body": "Shared."}),
+    )
+    .await;
+    let page = id_of(&page);
+    let pages = async || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM project_pages WHERE body = 'Shared.'")
+            .fetch_one(world.pool())
+            .await
+            .expect("count")
+    };
+
+    // What someone can't open can't be copied, and the answer doesn't say
+    // it exists.
+    let theirs = op(
+        &world,
+        "lena",
+        "doc_duplicate",
+        json!({"id": private, "toSpaceId": work}),
+    )
+    .await;
+    assert_eq!(theirs["outcome"], "not_found", "{theirs}");
+    // Nor into someone else's own space.
+    let into = op(
+        &world,
+        "lena",
+        "doc_duplicate",
+        json!({"id": page, "toSpaceId": mine}),
+    )
+    .await;
+    assert_eq!(into["outcome"], "not_found", "{into}");
+    // A viewer makes nothing in the project, but takes a copy of what they
+    // can read into their own space.
+    let viewer = op(&world, "vera", "doc_duplicate", json!({"id": page})).await;
+    assert_eq!(viewer["outcome"], "permission_denied", "{viewer}");
+    assert_eq!(pages().await, 1);
+    let own = op(
+        &world,
+        "vera",
+        "doc_duplicate",
+        json!({"id": page, "toSpaceId": "me"}),
+    )
+    .await;
+    assert_eq!(ok(&own)["audience"]["private"], true, "{own}");
+    assert_eq!(pages().await, 2);
+    // A folder of another space isn't a place in the one the copy goes to,
+    // and a folder isn't copied whole.
+    let folder = op(
+        &world,
+        "owner",
+        "doc_folder_create",
+        json!({"spaceId": work, "title": "Drafts"}),
+    )
+    .await;
+    let folder = id_of(&folder);
+    let wrong = op(
+        &world,
+        "owner",
+        "doc_duplicate",
+        json!({"id": page, "toSpaceId": side, "folderId": folder}),
+    )
+    .await;
+    assert_eq!(wrong["outcome"], "invalid_request", "{wrong}");
+    let whole = op(&world, "owner", "doc_duplicate", json!({"id": folder})).await;
+    assert_eq!(whole["outcome"], "invalid_request", "{whole}");
+    assert_eq!(pages().await, 2);
+
+    // Pages is off where it would go.
+    let off = op(
+        &world,
+        "owner",
+        "workspace_update",
+        json!({"projectId": side, "inProjectOnly": true, "modules": {"pages": false}}),
+    )
+    .await;
+    assert_eq!(off["outcome"], "ok", "{off}");
+    let closed = op(
+        &world,
+        "owner",
+        "doc_duplicate",
+        json!({"id": page, "toSpaceId": side}),
+    )
+    .await;
+    assert_eq!(closed["outcome"], "invalid_request", "{closed}");
+    assert!(closed.to_string().contains("turned off"), "{closed}");
+    assert_eq!(pages().await, 2);
+
+    // A page kept to its owner: a copy made beside it is the copier's
+    // alone, not everyone's in the project.
+    let kept = op(
+        &world,
+        "owner",
+        "doc_access_set",
+        json!({"id": page, "restricted": true, "people": []}),
+    )
+    .await;
+    assert_eq!(kept["outcome"], "ok", "{kept}");
+    let beside = op(&world, "owner", "doc_duplicate", json!({"id": page})).await;
+    assert_eq!(ok(&beside)["restricted"], true, "{beside}");
+    assert_eq!(ok(&beside)["title"], "Copy of Plan", "{beside}");
+    let copy = ok(&beside)["id"].as_str().expect("copy").to_owned();
+    let hidden = op(&world, "lena", "page_get", json!({"pageId": copy})).await;
+    assert_ne!(hidden["outcome"], "ok", "{hidden}");
+    let tree = op(&world, "lena", "doc_list", json!({"spaceId": work})).await;
+    assert!(!ok(&tree).to_string().contains(&copy), "{tree}");
+    let mine_still = op(&world, "owner", "page_get", json!({"pageId": copy})).await;
+    assert!(
+        ok(&mine_still)["body"].to_string().contains("Shared."),
+        "{mine_still}"
+    );
+    // In a restricted folder, a copy stays in the folder.
+    let closed_folder = op(
+        &world,
+        "owner",
+        "doc_access_set",
+        json!({"id": folder, "restricted": true, "people": []}),
+    )
+    .await;
+    assert_eq!(closed_folder["outcome"], "ok", "{closed_folder}");
+    let board = op(
+        &world,
+        "owner",
+        "whiteboard_create",
+        json!({"title": "Sketch", "projectId": work}),
+    )
+    .await;
+    let board = id_of(&board);
+    let placed = op(
+        &world,
+        "owner",
+        "doc_move",
+        json!({"id": board, "folderId": folder}),
+    )
+    .await;
+    assert_eq!(placed["outcome"], "ok", "{placed}");
+    let inside = op(&world, "owner", "doc_duplicate", json!({"id": board})).await;
+    assert_eq!(ok(&inside)["parentId"], json!(folder), "{inside}");
+    assert_eq!(ok(&inside)["restricted"], true, "{inside}");
+    let copy = ok(&inside)["id"].as_str().expect("copy").to_owned();
+    let hidden = op(
+        &world,
+        "lena",
+        "whiteboard_get",
+        json!({"whiteboardId": copy}),
+    )
+    .await;
+    assert_ne!(hidden["outcome"], "ok", "{hidden}");
     world.finish().await;
 }

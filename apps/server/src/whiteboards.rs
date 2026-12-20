@@ -479,6 +479,28 @@ pub async fn duplicate(
     .await
 }
 
+/// Copies a board the caller can see into the space `to`, where they must
+/// be able to make boards (`doc_duplicate`). Links, comments and history
+/// stay with the original.
+pub(crate) async fn copy_to_space(
+    transaction: &mut Transaction<'_, Postgres>,
+    caller: &Caller,
+    whiteboard_id: Uuid,
+    to: Uuid,
+    title: &str,
+) -> Result<Uuid, AppError> {
+    access(transaction, caller, whiteboard_id, false).await?;
+    let title = normalize_title(title)?;
+    copy_into(
+        transaction,
+        caller,
+        whiteboard_id,
+        Placement::Project(to),
+        &title,
+    )
+    .await
+}
+
 /// Makes a board at `placement` with a copy of another board's scene and
 /// images. The caller has checked they may see the source.
 async fn copy_into(

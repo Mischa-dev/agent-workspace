@@ -24,6 +24,7 @@ pub mod address;
 pub mod chart_ops;
 pub mod charts;
 pub mod conditional;
+pub mod copying;
 pub mod engine;
 pub mod history;
 pub mod http;

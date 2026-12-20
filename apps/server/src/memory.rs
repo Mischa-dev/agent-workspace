@@ -32,6 +32,7 @@ use crate::{
 pub mod make;
 pub mod memory_pages;
 pub mod ops;
+pub mod page_copy;
 pub mod page_files;
 pub mod page_move;
 pub mod page_ops;

@@ -1672,6 +1672,10 @@ export type DocAccessSetInput = { id: string; people?: string[]; restricted: boo
 
 export type DocAccessSetOutput = { canChange: boolean; id: string; inheritedFrom?: DocAbove | null; kind: DocKind; people: DocPerson[]; restricted: boolean; you: string }
 
+export type DocDuplicateInput = { folderId?: string | null; id: string; title?: string | null; toSpaceId?: string | null }
+
+export type DocDuplicateOutput = { audience: SpaceAudience; copiedFromId: string; id: string; kind: DocKind; parentId?: string | null; restricted: boolean; spaceId: string; title: string }
+
 export type DocFolderCreateInput = { parentFolderId?: string | null; spaceId: string; title: string }
 
 export type DocFolderCreateOutput = { id: string; kind: DocKind; parentId?: string | null; title: string }
@@ -3271,6 +3275,7 @@ export type Operations = {
   dm_standing_get: { input: DmStandingGetInput; output: DmStandingGetOutput }
   doc_access_get: { input: DocAccessGetInput; output: DocAccessGetOutput }
   doc_access_set: { input: DocAccessSetInput; output: DocAccessSetOutput }
+  doc_duplicate: { input: DocDuplicateInput; output: DocDuplicateOutput }
   doc_folder_create: { input: DocFolderCreateInput; output: DocFolderCreateOutput }
   doc_folder_update: { input: DocFolderUpdateInput; output: DocFolderUpdateOutput }
   doc_list: { input: DocListInput; output: DocListOutput }

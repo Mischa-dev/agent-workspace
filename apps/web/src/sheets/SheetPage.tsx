@@ -50,10 +50,12 @@ import { spaceHref } from '../app/href'
 import { useWatchDocument } from '../realtime/realtimeContext'
 
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
+const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
 
 type Dialogs =
   | { kind: 'details' }
   | { kind: 'move' }
+  | { kind: 'copy' }
   | { kind: 'add-tab' }
   | { kind: 'rename-tab'; tab: SheetTab }
   | { kind: 'remove-tab'; tab: SheetTab }
@@ -630,6 +632,7 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
           },
         ]
       : []),
+    ...(!body.sheet.archived ? [{ label: 'Make a copy', icon: 'copy' as const, onSelect: () => setDialog({ kind: 'copy' }) }] : []),
     ...(editable
       ? [
           body.sheet.archived
@@ -940,6 +943,17 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
           tabId={tab.id}
           view={viewDialog.view}
         />
+      ) : null}
+      {dialog?.kind === 'copy' ? (
+        <Suspense fallback={null}>
+          <CopyDocDialog
+            canCopyHere={editable}
+            doc={{ id: sheetId, kind: 'sheet', title: body.sheet.name }}
+            onClose={() => setDialog(null)}
+            onCopied={(copy) => void client.invalidateQueries({ queryKey: sheetKeys.list(copy.spaceId) })}
+            spaceId={projectId}
+          />
+        </Suspense>
       ) : null}
       {dialog?.kind === 'move' ? (
         <Suspense fallback={null}>

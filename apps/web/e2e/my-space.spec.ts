@@ -8,7 +8,8 @@ import { freshSpace, look, reviewWriter } from './support/review'
 // opens on everything in it and says nobody else can open it. What a
 // personal space doesn't hold says so, and its bare address opens it. A
 // draft moves out into a project and back, and each move says who can open
-// it before and after.
+// it before and after. A copy leaves the draft where it is and says who can
+// open the copy.
 
 test.use({ storageState: storageStatePath, deviceScaleFactor: 2 })
 
@@ -121,6 +122,55 @@ for (const width of [1440, 390] as const) {
     await expect(page.getByText('Moved to My space')).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`/s/${mine.id}/sheets/${sheet.id}`))
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
+
+    expect(errors).toEqual([])
+  })
+
+  test(`A draft is copied from My space into a project and stays at ${width}px`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.goto('/')
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    const { op, projectId, tag } = await freshSpace(page, 'Launch plan')
+    const project = `Launch plan ${tag}`
+    const mine = await op('space_personal_get', {})
+    const title = `Pitch draft ${tag}`
+    const draft = await op('page_create', { projectId: mine.id, title, body: 'Why now.' })
+
+    // From the tree: a copy beside the draft is still only mine.
+    await page.goto(spaceHref(mine.id, '/docs', 'smoke-org'))
+    await page.getByRole('button', { name: `Actions for ${title}` }).click()
+    await page.getByRole('menuitem', { name: 'Make a copy' }).click()
+    const dialog = page.getByRole('dialog', { name: `Copy “${title}”` })
+    await expect(dialog.getByText('Only you can open it.')).toBeVisible()
+    await expect(dialog.getByText(`It will be called “Copy of ${title}”.`)).toBeVisible()
+    // Into the project: the dialog says who will open the copy there.
+    await dialog.getByLabel('Copy to').selectOption({ label: project })
+    await expect(dialog.getByText(new RegExp(`of ${project} can open it\\.`))).toBeVisible()
+    await expect(dialog.getByText(`It will be called “${title}”.`)).toBeVisible()
+    await look(page, 'copy-out-of-my-space')
+    await dialog.getByRole('button', { name: 'Make a copy' }).click()
+    await expect(page.getByText(`Copied to ${project}`)).toBeVisible()
+    // The draft is still here, and the copy opens in the project.
+    await expect(page.getByRole('link', { name: title })).toBeVisible()
+    await page.getByRole('button', { name: 'Open the copy' }).click()
+    await expect(page).toHaveURL(new RegExp(`/s/${projectId}/pages/`))
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    await expect(page.getByText('Why now.')).toBeVisible()
+    expect(page.url()).not.toContain(draft.id)
+
+    // From the copy itself, one back into My space.
+    await page.getByRole('button', { name: 'More page actions' }).click()
+    await page.getByRole('menuitem', { name: 'Make a copy…' }).click()
+    const back = page.getByRole('dialog', { name: `Copy “${title}”` })
+    await back.getByLabel('Copy to').selectOption({ label: 'My space (only you)' })
+    await expect(back.getByText('Only you can open it.')).toBeVisible()
+    await expect(back.getByText(`It will be called “${title} (2)”.`)).toBeVisible()
+    await look(page, 'copy-into-my-space')
+    await back.getByRole('button', { name: 'Make a copy' }).click()
+    await expect(page.getByText('Copied to My space')).toBeVisible()
 
     expect(errors).toEqual([])
   })
