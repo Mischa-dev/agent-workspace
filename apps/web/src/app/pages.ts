@@ -18,4 +18,8 @@ export const DesignSystemPage = lazy(() => import('../design/DesignSystemPage').
 export const PieceGallery = lazy(() => import('../pieces/PieceGallery').then((module) => ({ default: module.PieceGallery })))
 // A thing's permanent address (W1.14b): rarely opened, so it loads when it is.
 export const ThingRedirect = lazy(() => import('./ThingRedirect').then((module) => ({ default: module.ThingRedirect })))
+// Docs is every space's, whatever modules are on there: a personal space
+// opens on it.
+export const DocsPage = lazy(() => import('../docs/DocsPage'))
+export const MySpacePage = lazy(() => import('../docs/MySpacePage'))
 export const SearchPage = lazy(() => import('../memory/SearchPage').then((module) => ({ default: module.SearchPage })))

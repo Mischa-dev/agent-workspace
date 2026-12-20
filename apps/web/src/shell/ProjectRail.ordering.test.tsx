@@ -19,6 +19,7 @@ vi.mock('../auth/session', () => ({
 }))
 
 vi.mock('../projects/hooks', () => ({
+  useProject: () => ({ data: undefined }),
   useProjectSearch: vi.fn(),
   useProjects: vi.fn(),
   useSetRailOrder: () => ({ mutate: vi.fn() }),

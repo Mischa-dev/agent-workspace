@@ -619,6 +619,13 @@
       "default": true
     },
     {
+      "id": "workspace.my_space",
+      "group": "workspace",
+      "label": "My space",
+      "description": "Each person's own space for drafts and notes that nobody else can open, in the rail and where things are moved or copied.",
+      "default": true
+    },
+    {
       "id": "workspace.agent_directory",
       "group": "workspace",
       "label": "Agent directory",

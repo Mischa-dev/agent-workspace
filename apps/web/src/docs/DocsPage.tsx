@@ -25,12 +25,16 @@ const BY_KIND: { module: string; label: string; path: (projectId: string) => str
   { module: 'sheets', label: 'Sheets', path: (projectId) => projectAreaHref(projectId, 'sheets') },
   { module: 'collections', label: 'Collections', path: (projectId) => projectAreaHref(projectId, 'collections') },
   { module: 'dashboards', label: 'Dashboards', path: (projectId) => projectAreaHref(projectId, 'dashboards') },
+  // Not in the tree yet: an artifact is listed in its own area.
+  { module: 'artifacts', label: 'Artifacts', path: (projectId) => spaceHref(projectId, '/artifacts') },
 ]
 
 /**
  * A project's Docs: its pages, sheets, whiteboards, collections and
  * dashboards in one tree, with folders. Anything in it can be moved into a
  * folder, and a folder or a single document can be kept to chosen people.
+ * In someone's own space it is the first page, titled My space: nobody else
+ * is there, so nothing about who can see a document is offered.
  */
 export default function DocsPage() {
   const { projectId = '' } = useParams()
@@ -75,6 +79,7 @@ function Docs({ projectId }: { projectId: string }) {
   // A layout may call pages something else (notes, drafts); every other kind keeps its name.
   const label = (kind: DocEntry['kind']) => (kind === 'page' ? experience.label('page') : kindLabel(kind))
   const live = !project.data.archivedAt
+  const personal = project.data.kind === 'personal'
   const canEdit = new Set(live ? (list.data?.canEdit ?? []) : [])
   const makes = MADE_KINDS.filter((kind) => canEdit.has(kind))
   const canFolder = canEdit.size > 0
@@ -125,7 +130,7 @@ function Docs({ projectId }: { projectId: string }) {
 
   const rowMenu = ({ entry, holds }: DocRow): MenuEntry[] => {
     if (!canEdit.has(entry.kind) && !(entry.kind === 'folder' && canFolder)) {
-      return entry.restricted ? [{ label: 'Who can see it', icon: 'lock', onSelect: () => setOpen({ dialog: 'access', entry }) }] : []
+      return entry.restricted && !personal ? [{ label: 'Who can see it', icon: 'lock', onSelect: () => setOpen({ dialog: 'access', entry }) }] : []
     }
     const insidePage = entry.kind === 'page' && byId.get(entry.parentId ?? '')?.kind === 'page'
     const items: MenuEntry[] = []
@@ -135,7 +140,7 @@ function Docs({ projectId }: { projectId: string }) {
       items.push({ label: 'Rename', icon: 'pencil', onSelect: () => setOpen({ dialog: 'rename', entry }) })
     }
     if (!insidePage) items.push({ label: 'Move', icon: 'folder', onSelect: () => setOpen({ dialog: 'move', entry }) })
-    items.push({ label: 'Who can see it', icon: 'lock', onSelect: () => setOpen({ dialog: 'access', entry }) })
+    if (!personal) items.push({ label: 'Who can see it', icon: 'lock', onSelect: () => setOpen({ dialog: 'access', entry }) })
     if (entry.kind === 'folder') {
       items.push(
         { separator: true },
@@ -176,7 +181,13 @@ function Docs({ projectId }: { projectId: string }) {
 
   return (
     <div className="aw-page aw-docs">
-      <PageHeader actions={actions} icon="folder" title="Docs" />
+      {personal ? (
+        <PageHeader actions={actions} icon="user" title="My space">
+          Only you can open what’s here. When something is ready for others, move it into a project.
+        </PageHeader>
+      ) : (
+        <PageHeader actions={actions} icon="folder" title="Docs" />
+      )}
       {entries.length || indexed ? (
         <div className="aw-docs__tools">
           <TextField aria-label="Find in Docs" type="search" placeholder="Find by title, folder or kind" prefix={<Icon name="search" />}
@@ -191,8 +202,9 @@ function Docs({ projectId }: { projectId: string }) {
         <EmptyState icon="search" title={find ? 'No matching documents' : 'No recent documents'}
           action={<Button onClick={() => browse()}>Show all docs</Button>} />
       ) : list.isSuccess && rows.length === 0 ? (
-        <EmptyState action={newButton} icon="folder" title="Nothing here yet">
-          Docs holds this project’s {experience.word('page', 'many')}, sheets, whiteboards, collections and dashboards together. Sort them into folders, and keep a folder or a single document to the people you choose.
+        <EmptyState action={newButton} icon={personal ? 'user' : 'folder'} title="Nothing here yet">
+          {personal ? `Start a ${experience.word('page')}, a sheet or a whiteboard here to work on it by yourself. Nobody else can open it until you move or copy it into a project.` : null}
+          {personal ? null : <>Docs holds this project’s {experience.word('page', 'many')}, sheets, whiteboards, collections and dashboards together. Sort them into folders, and keep a folder or a single document to the people you choose.</>}
         </EmptyState>
       ) : null}
       {rows.length ? (
