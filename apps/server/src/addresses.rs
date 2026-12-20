@@ -20,6 +20,7 @@
 //! /w/{ws}/s/{spaceId}                         a space's home
 //! /w/{ws}/s/{spaceId}/tasks[/{id}] | chat/{id} | chat/archived | threads/{id}
 //!                   | pages[/{id}] | decisions | collections/{id} | sheets/{id}
+//!                   | artifacts[/{id}]
 //!                   | milestones | timeline | runs | planning/{next,suggestions,graph,import}
 //! /w/{ws}/settings/{section}                  workspace settings
 //! /w/{ws}/settings/spaces/{spaceId}[/...]     a space's settings
@@ -130,6 +131,9 @@ pub enum Place {
         record: Uuid,
     },
     Sheet(Uuid),
+    /// The space's artifacts.
+    Artifacts,
+    Artifact(Uuid),
     Milestones,
     Timeline,
     /// The space's runs (launches).
@@ -245,6 +249,8 @@ impl Target {
                         format!("/collections/{collection}?record={record}")
                     }
                     Place::Sheet(id) => format!("/sheets/{id}"),
+                    Place::Artifacts => "/artifacts".to_owned(),
+                    Place::Artifact(id) => format!("/artifacts/{id}"),
                     Place::Milestones => "/milestones".to_owned(),
                     Place::Timeline => "/timeline".to_owned(),
                     Place::Runs => "/launches".to_owned(),
@@ -768,6 +774,16 @@ mod tests {
                 space(Place::Sheet(x)),
                 format!("/projects/{s}/sheets/{x}"),
                 format!("/w/acme/s/{s}/sheets/{x}"),
+            ),
+            (
+                space(Place::Artifacts),
+                format!("/projects/{s}/artifacts"),
+                format!("/w/acme/s/{s}/artifacts"),
+            ),
+            (
+                space(Place::Artifact(x)),
+                format!("/projects/{s}/artifacts/{x}"),
+                format!("/w/acme/s/{s}/artifacts/{x}"),
             ),
             (
                 space(Place::Milestones),

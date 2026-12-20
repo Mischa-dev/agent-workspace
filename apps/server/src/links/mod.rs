@@ -219,6 +219,53 @@ pub async fn put_checked(
     }
 }
 
+/// Makes `from`'s derived links of `kind` exactly `to`: the things its own
+/// content says it draws on (an artifact's bound sheets). Ends that aren't
+/// things in `from`'s workspace are left out.
+pub async fn set_derived(
+    connection: &mut PgConnection,
+    from: Uuid,
+    kind: &str,
+    to: &[Uuid],
+    by: Option<Uuid>,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "DELETE FROM links WHERE from_thing_id = $1 AND kind = $2 AND origin = 'derived' \
+           AND NOT (to_thing_id = ANY($3))",
+    )
+    .bind(from)
+    .bind(kind)
+    .bind(to)
+    .execute(&mut *connection)
+    .await?;
+    for target in to {
+        sqlx::query("SELECT links_put($1, $2, $3, 'derived', NULL, NULL, NULL, $4)")
+            .bind(from)
+            .bind(target)
+            .bind(kind)
+            .bind(by)
+            .execute(&mut *connection)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Whether anything that still exists (not deleted, not archived) links
+/// to `to`, whatever the kind: what a cleanup asks before it removes `to`
+/// for good. No viewer is asked about, so only a system job reads this.
+pub async fn held_by_something(connection: &mut PgConnection, to: Uuid) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS ( \
+             SELECT 1 FROM links link \
+             JOIN things holder ON holder.id = link.from_thing_id \
+             WHERE link.to_thing_id = $1 AND holder.deleted_at IS NULL \
+               AND holder.archived_at IS NULL)",
+    )
+    .bind(to)
+    .fetch_one(&mut *connection)
+    .await?)
+}
+
 /// Whether `from` links to `to` with an explicit link of `kind`.
 pub async fn has_explicit(
     connection: &mut PgConnection,

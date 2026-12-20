@@ -54,6 +54,56 @@ export type AppAgent = { accountId: string; actAs: string; agentConnectionId: st
 
 export type ArchiveParts = "archive" | "keep"
 
+export type ArtifactAudience = { members: number; openToWorkspace: boolean; private: boolean; spaceId: string; spaceKind: SpaceKind; spaceName: string }
+
+export type ArtifactBinding = { name: string; source: ArtifactBindingSource }
+
+export type ArtifactBindingSource = ({ kind: "sheet_range"; range: string; sheetId: string; tab?: string | null }) | { kind: "sheet_named_range"; name: string; sheetId: string }
+
+export type ArtifactBindingState = "ok" | "unavailable" | "module_off" | "range_missing" | "needs_review"
+
+export type ArtifactBindingValue = { name: string; rows?: unknown[][] | null; sourceRange?: string | null; sourceRevision?: number | null; sourceTitle?: string | null; state: ArtifactBindingState; truncated: boolean }
+
+export type ArtifactCan = { edit: boolean; publish: boolean; responses: boolean; use: boolean }
+
+export type ArtifactChannelView = { channel: string; count?: number | null; title?: string | null }
+
+export type ArtifactCollected = "bring" | "discard"
+
+export type ArtifactDependency = { kind: string; name: string; range?: string | null; state: ArtifactBindingState; thingId: string; title?: string | null }
+
+export type ArtifactFileInput = { base64?: string | null; path: string; text?: string | null }
+
+export type ArtifactFileView = { byteSize: number; contentType: string; path: string; sha256: string; text?: string | null }
+
+export type ArtifactHostInterface = { script: string; usage: string; version: number }
+
+export type ArtifactManifest = { bindings?: ArtifactBinding[]; entry?: string; interface?: number; polls?: ArtifactPoll[]; responses?: ArtifactResponseChannel[]; state?: boolean }
+
+export type ArtifactPoll = { changeable?: boolean; choices: string[]; id: string; results?: ArtifactPollResults; title?: string | null }
+
+export type ArtifactPollResults = "everyone" | "voters" | "managers"
+
+export type ArtifactPollView = { canVote: boolean; id: string; myChoice?: string | null; tally?: Record<string, number> | null; total?: number | null }
+
+export type ArtifactResponseChannel = { channel: string; title?: string | null }
+
+export type ArtifactResponseView = { channel: string; id: string; payload: unknown; revision: number; sentAt: string; sentBy: string; sentByName: string }
+
+export type ArtifactRetention = "scratch" | "kept" | "pinned"
+
+export type ArtifactRevisionView = { byteSize: number; createdAt: string; createdBy: string; createdByName: string; current: boolean; fileCount: number; note?: string | null; restoredFrom?: number | null; revision: number; sourceCommit?: string | null; sourceLabel?: string | null; templateKey?: string | null }
+
+export type ArtifactSourceRevision = { commit?: string | null; label?: string | null; repositoryId?: string | null }
+
+export type ArtifactTemplateInfo = { description: string; inputs: unknown; key: string; title: string; version: number }
+
+export type ArtifactTemplateInput = { inputs?: unknown; key: string }
+
+export type ArtifactTemplateUse = { inputs: unknown; key: string; version: number }
+
+export type ArtifactView = { archivedAt?: string | null; archivedReason?: string | null; byteSize: number; createdAt: string; createdBy: string; createdByName: string; expiresAt?: string | null; fileCount: number; id: string; manifest: ArtifactManifest; owner: string; ownerName: string; restorableUntil?: string | null; retention: ArtifactRetention; revision: number; revisionCount: number; source?: ArtifactSourceRevision | null; spaceId: string; summary?: string | null; template?: ArtifactTemplateUse | null; title: string; updatedAt: string; url: string; version: number }
+
 export type AssigneeProjection = { actorId: string; displayName: string; handle: string }
 
 export type AssistantAccount = { accountId: string; handle: string; name: string; spaces: AssistantSpace[] }
@@ -1137,6 +1187,70 @@ export type AppConsentSetOutput = { appAccountId: string; changed: boolean; conv
 export type AppLimitSetInput = { account?: string | null; lift?: boolean; permissions?: string[] | null }
 
 export type AppLimitSetOutput = { accountId: string; managed: boolean; permissions?: string[] | null }
+
+export type ArtifactArchiveInput = { artifactId: string }
+
+export type ArtifactArchiveOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactCreateInput = { expiresInDays?: number | null; files?: ArtifactFileInput[] | null; manifest?: ArtifactManifest | null; note?: string | null; retention?: ArtifactRetention | null; source?: ArtifactSourceRevision | null; spaceId: string; summary?: string | null; template?: ArtifactTemplateInput | null; title: string }
+
+export type ArtifactCreateOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactDataGetInput = { artifactId: string; bindings?: string[] | null; revision?: number | null }
+
+export type ArtifactDataGetOutput = { artifactId: string; bindings: ArtifactBindingValue[]; channels: ArtifactChannelView[]; collecting: boolean; notCollecting?: string | null; polls: ArtifactPollView[]; revision: number; state?: Record<string, unknown> | null }
+
+export type ArtifactDuplicateInput = { artifactId: string; retention?: ArtifactRetention | null; title?: string | null; toSpaceId?: string | null }
+
+export type ArtifactDuplicateOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactGetInput = { artifactId: string; includeFiles?: boolean; includeSource?: boolean; revision?: number | null }
+
+export type ArtifactGetOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactHistoryInput = { artifactId: string; limit?: number | null }
+
+export type ArtifactHistoryOutput = { revisions: ArtifactRevisionView[] }
+
+export type ArtifactListInput = { archived?: boolean; limit?: number | null; mine?: boolean; retention?: ArtifactRetention | null; spaceId: string }
+
+export type ArtifactListOutput = { artifacts: ArtifactView[]; canEdit: boolean; viewerAvailable: boolean }
+
+export type ArtifactMoveInput = { artifactId: string; collected?: ArtifactCollected | null; toSpaceId: string }
+
+export type ArtifactMoveOutput = { artifact: ArtifactView; audience: ArtifactAudience; audienceBefore: ArtifactAudience }
+
+export type ArtifactResponseListInput = { after?: string | null; artifactId: string; channel?: string | null; limit?: number | null }
+
+export type ArtifactResponseListOutput = { counts: Record<string, number>; responses: ArtifactResponseView[] }
+
+export type ArtifactResponseSendInput = { artifactId: string; channel: string; payload: unknown; revision?: number | null }
+
+export type ArtifactResponseSendOutput = { channel: string; responseId: string }
+
+export type ArtifactRestoreInput = { artifactId: string; keep?: boolean }
+
+export type ArtifactRestoreOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactStateSetInput = { artifactId: string; key: string; value?: unknown }
+
+export type ArtifactStateSetOutput = { kept: boolean; key: string }
+
+export type ArtifactTemplateListInput = Record<string, never>
+
+export type ArtifactTemplateListOutput = { hostInterface: ArtifactHostInterface; templates: ArtifactTemplateInfo[] }
+
+export type ArtifactUpdateInput = { artifactId: string; expectedRevision?: number | null; expiresInDays?: number | null; files?: ArtifactFileInput[] | null; manifest?: ArtifactManifest | null; note?: string | null; removeFiles?: string[] | null; replaceFiles?: boolean; restoreRevision?: number | null; retention?: ArtifactRetention | null; source?: ArtifactSourceRevision | null; summary?: string | null; template?: ArtifactTemplateInput | null; title?: string | null }
+
+export type ArtifactUpdateOutput = { artifact: ArtifactView; audience: ArtifactAudience; can: ArtifactCan; dependencies: ArtifactDependency[]; files?: ArtifactFileView[] | null }
+
+export type ArtifactViewStartInput = { artifactId: string; revision?: number | null }
+
+export type ArtifactViewStartOutput = { artifactId: string; contentUrl?: string | null; expiresAt?: string | null; revision: number; unavailable?: string | null }
+
+export type ArtifactVoteSetInput = { artifactId: string; choice: string; poll: string; revision?: number | null }
+
+export type ArtifactVoteSetOutput = { outcome: string; poll: ArtifactPollView }
 
 export type AssistantGetInput = Record<string, never>
 
@@ -3036,6 +3150,22 @@ export type Operations = {
   ai_summarize: { input: AiSummarizeInput; output: AiSummarizeOutput }
   app_consent_set: { input: AppConsentSetInput; output: AppConsentSetOutput }
   app_limit_set: { input: AppLimitSetInput; output: AppLimitSetOutput }
+  artifact_archive: { input: ArtifactArchiveInput; output: ArtifactArchiveOutput }
+  artifact_create: { input: ArtifactCreateInput; output: ArtifactCreateOutput }
+  artifact_data_get: { input: ArtifactDataGetInput; output: ArtifactDataGetOutput }
+  artifact_duplicate: { input: ArtifactDuplicateInput; output: ArtifactDuplicateOutput }
+  artifact_get: { input: ArtifactGetInput; output: ArtifactGetOutput }
+  artifact_history: { input: ArtifactHistoryInput; output: ArtifactHistoryOutput }
+  artifact_list: { input: ArtifactListInput; output: ArtifactListOutput }
+  artifact_move: { input: ArtifactMoveInput; output: ArtifactMoveOutput }
+  artifact_response_list: { input: ArtifactResponseListInput; output: ArtifactResponseListOutput }
+  artifact_response_send: { input: ArtifactResponseSendInput; output: ArtifactResponseSendOutput }
+  artifact_restore: { input: ArtifactRestoreInput; output: ArtifactRestoreOutput }
+  artifact_state_set: { input: ArtifactStateSetInput; output: ArtifactStateSetOutput }
+  artifact_template_list: { input: ArtifactTemplateListInput; output: ArtifactTemplateListOutput }
+  artifact_update: { input: ArtifactUpdateInput; output: ArtifactUpdateOutput }
+  artifact_view_start: { input: ArtifactViewStartInput; output: ArtifactViewStartOutput }
+  artifact_vote_set: { input: ArtifactVoteSetInput; output: ArtifactVoteSetOutput }
   assistant_get: { input: AssistantGetInput; output: AssistantGetOutput }
   automation_create: { input: AutomationCreateInput; output: AutomationCreateOutput }
   automation_delete: { input: AutomationDeleteInput; output: AutomationDeleteOutput }

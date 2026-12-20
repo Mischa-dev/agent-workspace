@@ -63,6 +63,7 @@ pub const KINDS: &[&str] = &[
     "record",
     "sheet",
     "collection",
+    "artifact",
 ];
 
 #[derive(Debug, FromRow)]
@@ -286,6 +287,18 @@ const COLLECTIONS_SQL: &str = r#"
       AND collection.archived_at IS NULL
 "#;
 
+/// A space's artifacts (AWD-340) that aren't archived: whoever reads the
+/// space opens them.
+const ARTIFACTS_SQL: &str = r#"
+    SELECT artifact.id, 'artifact' AS kind, artifact.title, NULL::text AS status,
+           artifact.owner_actor_id AS owner_id, owner.display_name AS owner_name,
+           artifact.space_id AS project_id, NULL::uuid AS organization_id, false AS direct
+    FROM artifacts artifact
+    LEFT JOIN project_memberships owner
+      ON owner.project_id = artifact.space_id AND owner.actor_id = artifact.owner_actor_id
+    WHERE artifact.id = ANY($1) AND artifact.space_id = ANY($2) AND artifact.archived_at IS NULL
+"#;
+
 fn resolver(kind: &str) -> Option<&'static str> {
     Some(match kind {
         "task" => TASKS_SQL,
@@ -297,6 +310,7 @@ fn resolver(kind: &str) -> Option<&'static str> {
         "record" => RECORDS_SQL,
         "sheet" => SHEETS_SQL,
         "collection" => COLLECTIONS_SQL,
+        "artifact" => ARTIFACTS_SQL,
         _ => return None,
     })
 }
