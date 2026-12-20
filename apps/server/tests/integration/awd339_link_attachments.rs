@@ -604,6 +604,23 @@ async fn links_go_with_a_page_or_task_moved_to_another_space() {
     )
     .await;
     assert_eq!(commented["outcome"], "ok", "{commented}");
+    // Found by search, a comment's link opens its task, not its comments
+    // conversation as if it were a channel.
+    let found = agent(
+        &world,
+        "rook",
+        "workspace_search",
+        json!({"query": "notes.example.com", "kinds": ["links"]}),
+    )
+    .await;
+    let hit = found["value"]["results"]
+        .as_array()
+        .and_then(|hits| hits.iter().find(|hit| hit["kind"] == "link"))
+        .unwrap_or_else(|| panic!("the comment's link in {found}"))
+        .clone();
+    let url = hit["url"].as_str().expect("url");
+    assert!(url.contains(&task), "opens the task: {hit}");
+    assert!(!url.contains("/channels/"), "{hit}");
     let previewed = agent(
         &world,
         "rook",
@@ -716,5 +733,69 @@ async fn an_agent_held_to_its_requester_finds_only_what_they_could() {
     assert_eq!(hits_of(&theirs, "link"), 0, "{theirs}");
     let theirs = found(Some(for_vic), "messages", "quillboard").await;
     assert_eq!(hits_of(&theirs, "message"), 0, "{theirs}");
+    world.finish().await;
+}
+
+#[tokio::test]
+async fn whoever_may_comment_takes_their_comments_links_off() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("cara", "member")
+        .custom_role(
+            "Commenters",
+            &["projects.view", "tasks.view", "tasks.comment"],
+        )
+        .build("awd339_comment_link_removal")
+        .await
+    else {
+        return;
+    };
+    let commenters: uuid::Uuid = world.roles["Commenters"].parse().expect("role");
+    sqlx::query(
+        "UPDATE project_memberships SET role_id = $1 WHERE project_id = $2::uuid AND actor_id = $3",
+    )
+    .bind(commenters)
+    .bind(world.project("WORK"))
+    .bind(world.people["cara"].actor)
+    .execute(world.pool())
+    .await
+    .expect("cara comments but can't post in channels");
+    let (status, made) = world
+        .owner
+        .browser
+        .op(
+            &world.app,
+            "task_create",
+            json!({"projectId": world.project("WORK"), "title": "Review"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{made}");
+    let task = made["workItemId"]
+        .as_str()
+        .unwrap_or_else(|| panic!("task in {made}"))
+        .to_owned();
+    let cara = &world.people["cara"].browser;
+    let (status, commented) = cara
+        .op(
+            &world.app,
+            "task_comment_create",
+            json!({"taskId": task, "text": "See this.", "links": [{"url": "https://docs.example.com/a"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{commented}");
+    let (status, listed) = cara
+        .op(&world.app, "link_attachment_list", json!({"taskId": task}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let link = listed["links"][0]["id"].as_str().expect("link").to_owned();
+    // Removing it asks for the task's comment permission, not channel posting.
+    let (status, removed) = cara
+        .op(
+            &world.app,
+            "link_attachment_remove",
+            json!({"linkId": link}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
     world.finish().await;
 }

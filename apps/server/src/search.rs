@@ -1180,6 +1180,7 @@ const LINKS_SQL: &str = r#"
     SELECT 'link' AS kind, link.id, COALESCE(link.title, link.url) AS title,
            NULL::text AS status,
            link.host || ' · ' || CASE
+               WHEN subject.kind IS NOT NULL THEN 'In the comments on a ' || subject.kind
                WHEN link.message_id IS NOT NULL THEN
                    'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation.name END
                WHEN link.work_item_id IS NOT NULL THEN
@@ -1191,22 +1192,40 @@ const LINKS_SQL: &str = r#"
            COALESCE(project.name, 'Messages') AS project_name,
            conversation.id AS conversation_id, conversation.name AS conversation_name,
            adder.display_name AS author, link.created_at::text AS at,
+           -- A comment's link opens the thing it discusses.
            CASE WHEN link.work_item_id IS NOT NULL THEN 'task'
                 WHEN link.page_id IS NOT NULL THEN 'page'
+                WHEN subject.kind IS NOT NULL
+                     AND (subject.kind <> 'record' OR subject_record.id IS NOT NULL) THEN subject.kind
                 WHEN space.direct THEN 'direct'
                 WHEN conversation.kind = 'thread' THEN 'thread' ELSE 'channel' END AS link_kind,
            CASE WHEN link.work_item_id IS NOT NULL THEN link.work_item_id
                 WHEN link.page_id IS NOT NULL THEN link.page_id
+                WHEN subject_record.id IS NOT NULL THEN subject_record.collection_id
+                WHEN subject.kind IS NOT NULL AND subject.kind <> 'record' THEN subject.id
                 WHEN space.direct
                 THEN COALESCE(conversation.parent_channel_id, conversation.id)
                 ELSE conversation.id END AS link_id,
-           link.message_id AS link_child,
+           CASE WHEN subject_record.id IS NOT NULL THEN subject_record.id
+                WHEN subject.kind IS NOT NULL AND subject.kind <> 'record' THEN NULL
+                ELSE link.message_id END AS link_child,
            (CASE WHEN link.search_vector @@ query.q
                  THEN ts_rank(link.search_vector, query.q) * 1.2 ELSE 0.05 END)::real AS rank
     FROM query, link_attachments link
     LEFT JOIN projects project ON project.id = link.space_id
     CROSS JOIN LATERAL (SELECT link.space_id IS NULL AS direct) space
     LEFT JOIN conversations conversation ON conversation.id = link.conversation_id
+    -- visibility: the comments conversation above a thread the row checks
+    LEFT JOIN conversations parent
+      ON parent.id = conversation.parent_channel_id AND parent.kind = 'comments'
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN conversation.kind = 'comments' THEN conversation.subject_kind
+                    ELSE parent.subject_kind END AS kind,
+               CASE WHEN conversation.kind = 'comments' THEN conversation.subject_id
+                    ELSE parent.subject_id END AS id
+    ) subject
+    LEFT JOIN collection_records subject_record
+      ON subject.kind = 'record' AND subject_record.id = subject.id
     LEFT JOIN messages message ON message.id = link.message_id
     LEFT JOIN task_rows item
       ON item.project_id = link.space_id AND item.id = link.work_item_id

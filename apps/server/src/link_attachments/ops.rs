@@ -549,16 +549,40 @@ impl Operation for LinkAttachmentRemove {
                         message: "Only whoever sent the message can take its links off.".into(),
                     });
                 }
-                let caller = &call.ctx.caller;
-                let at = call.ctx.lands();
-                crate::ops::also_needs(
-                    call.tx().await?,
-                    caller,
-                    at,
-                    Perm::ChannelsPost,
-                    "link_attachment",
-                )
-                .await?;
+                // As sending does: in a thing's discussion that is the
+                // thing's "comment on" permission, not posting in channels.
+                let subject = match placed.conversation_id {
+                    Some(conversation) => {
+                        crate::discussion::subject_kind_of(call.tx().await?, conversation).await?
+                    }
+                    None => None,
+                };
+                let permission =
+                    subject.map_or(Perm::ChannelsPost, |kind| kind.comment_permission());
+                // A page shared with them to comment (C1.27) lets them as well.
+                let shared = match (subject, placed.conversation_id) {
+                    (Some(_), Some(conversation)) => {
+                        sqlx::query_scalar::<_, bool>("SELECT page_discussion_shared($1, $2)")
+                            .bind(conversation)
+                            .bind(call.account_id())
+                            .fetch_one(&mut **call.tx().await?)
+                            .await
+                            .map_err(AppError::from)?
+                    }
+                    _ => false,
+                };
+                if !shared {
+                    let caller = &call.ctx.caller;
+                    let at = call.ctx.lands();
+                    crate::ops::also_needs(
+                        call.tx().await?,
+                        caller,
+                        at,
+                        permission,
+                        "link_attachment",
+                    )
+                    .await?;
+                }
                 None
             }
         };
