@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 import { toastError } from '../app/mutations'
 import { Banner, Button, ConfirmDialog, Section, describeError, describeLoadError, showToast } from '../ui'
@@ -15,6 +15,7 @@ import { linksKey, useAttachedLinks } from './useLinks'
  */
 export default function PageLinks({ canEdit, pageId }: { canEdit: boolean; pageId: string }) {
   const queryClient = useQueryClient()
+  const headingId = useId()
   const holder = { kind: 'page' as const, pageId }
   const links = useAttachedLinks(holder)
   const [adding, setAdding] = useState(false)
@@ -59,6 +60,7 @@ export default function PageLinks({ canEdit, pageId }: { canEdit: boolean; pageI
           </Button>
         ) : undefined
       }
+      id={headingId}
       title="Links"
     >
       {links.isError ? (

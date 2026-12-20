@@ -23,7 +23,18 @@ async function copyAddress(url: string) {
  * and the host it really goes to. Opening goes to a new tab with no referrer;
  * the app never fetches the address itself.
  */
-export function LinkAttachments({ links, onRemove, label = 'Attached links' }: { links: LinkCard[]; onRemove?: (link: LinkCard) => void; label?: string }) {
+export function LinkAttachments({
+  links,
+  onRemove,
+  label = 'Attached links',
+  waiting = false,
+}: {
+  links: LinkCard[]
+  onRemove?: (link: LinkCard) => void
+  label?: string
+  /** Waiting in a composer: no copying yet, and taking one out is an ✕, as for files. */
+  waiting?: boolean
+}) {
   if (links.length === 0) return null
   return (
     <ul aria-label={label} className="aw-links">
@@ -43,8 +54,8 @@ export function LinkAttachments({ links, onRemove, label = 'Attached links' }: {
               </span>
               <Icon name="external" />
             </a>
-            <IconButton icon="copy" label={`Copy link to ${name}`} onClick={() => void copyAddress(link.url)} size="sm" />
-            {onRemove ? <IconButton icon="trash" label={`Remove ${name}`} onClick={() => onRemove(link)} size="sm" /> : null}
+            {waiting ? null : <IconButton icon="copy" label={`Copy link to ${name}`} onClick={() => void copyAddress(link.url)} size="sm" />}
+            {onRemove ? <IconButton icon={waiting ? 'x' : 'trash'} label={`Remove ${name}`} onClick={() => onRemove(link)} size="sm" /> : null}
           </li>
         )
       })}
@@ -121,7 +132,7 @@ export function AddLinkDialog({
         autoCorrect="off"
         data-autofocus=""
         error={error ?? undefined}
-        hint="Any http or https address. It is shown as a card and never opened for you."
+        hint="Any http or https address. It’s saved as written, and the app never visits it."
         inputMode="url"
         label="Address"
         maxLength={MAX_LINK_LENGTH}

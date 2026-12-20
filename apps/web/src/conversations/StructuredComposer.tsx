@@ -1026,6 +1026,7 @@ function ComposerBox({
             <LinkAttachments
               label="Links to send"
               links={links}
+              waiting
               onRemove={(link) => setLinks((current) => current.filter((waiting) => waiting.id !== link.id))}
             />
           </div>
