@@ -224,7 +224,7 @@ for (const device of [
       await dialog.getByRole('button', { name: 'Create task' }).click()
       await expect(dialog).toBeHidden()
 
-      const filesSection = page.locator('section.aw-tsection', { has: page.getByRole('heading', { name: 'Files' }) })
+      const filesSection = page.locator('section.aw-tsection', { has: page.getByRole('heading', { name: 'Attachments' }) })
       const picture = filesSection.getByRole('button', { name: 'Open spec.png' })
       await expect(picture).toBeVisible()
       // Even a minimum-sized thumbnail has its own target beside Remove.

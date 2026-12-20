@@ -15,6 +15,24 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries `/app/LICENSE`.
 
+- **Sign-in providers are a list** (`docs/self-host/sign-in.md`): any
+  number of OpenID Connect issuers and WorkOS, passwords optional, one
+  provider automatic, sign-out at the provider and back-channel logout,
+  several identities per account, and an operator page (Settings ›
+  Workspace › Sign-in). By hand when upgrading:
+  - An OpenID Connect issuer's verified email no longer links an existing
+    account by itself. Set `AGENT_WORKSPACE_OIDC_TRUST_EMAIL=true` to keep
+    that, or have people link it in Account settings.
+  - Signing out at an OpenID Connect issuer is on by default: allow
+    `<public origin>/sign-in?signedOut=1` as a post-logout redirect there,
+    or set `AGENT_WORKSPACE_OIDC_LOGOUT=local`.
+  - `POST /api/v1/auth/logout` answers `200` with `{"redirect": …}`
+    instead of `204`. `GET /api/v1/auth/workos` and
+    `POST /api/v1/auth/oidc/link` are gone: `GET /api/v1/account/sign-in`
+    and `POST /api/v1/account/sign-in/link` replace them.
+  - One migration moves `oidc_identities` and `workos_identities` into
+    `sign_in_identities` and renames the session columns; sign-ins under
+    way during the upgrade start again.
 - **Search uses its indexes** once the database's administrator runs
   `deploy/redhat/app-role.sql` again (on the Red Hat host,
   `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`
@@ -57,16 +75,49 @@ an open source licence.
   blocker left after it, shown on the task as "Wake-ups"
   (`task_wake_list`). `task_claim` takes the wake's id, and the server allows
   one claim per wake. One migration.
-- **Start calls are no longer started by assigned tasks by default**, only
-  by mentions and required replies. A project turns assigned tasks on for
-  an agent's start call in its Agents settings ("In this project"), or
-  with `start_call_assignments_set`. The migration takes assignments out of
-  the subscription the server saved for a start call set up without its
-  own (no filters, replies, mentions and assignments); one with any other
-  subscriptions keeps them as they are. After upgrading, turn assigned
-  tasks back on in each project that should have them.
+- **Links as attachments** (`docs/public-api.md`, "Link attachments"):
+  messages, replies, comments, tasks and pages take external http and
+  https links beside their files, shown as cards with the title and the
+  host they go to. The web composer's Attach menu has Link…; tasks show an
+  Attachments section and pages a Links section. Agents send links with
+  `message_send`, `reply_send`, `task_comment_create` and `comment_create`
+  (`links`), and use `link_attachment_add`, `link_attachment_list`,
+  `link_attachment_get` and `link_attachment_remove`. Search finds them
+  (`kind:link`). The server never fetches a link. One migration, nothing to
+  do by hand.
+- **One rule for when an agent is asked** (`docs/public-api.md`, "When an
+  agent is asked"). Each agent has one page with its own settings: Speaks
+  up (when asked, joins in, only when tagged), Who can ask (anyone, people,
+  its owner) and instructions (`agent_settings_get`, `agent_settings_set`).
+  A new message no longer cancels other agents' requests; an agent's answer
+  in a group asks only who it names; any post answers the poster's pending
+  requests there; requests nobody picks up lapse after a day (required) or
+  an hour (optional). `reply_reason_get` and "Why?" under a message say why
+  an agent was or wasn't asked and what happened to its call. A tag that
+  names two agents starts both. Workspace reply settings now apply in DMs
+  and groups a workspace keeps. One migration, nothing to do by hand:
+  - The per-project wake rules (`agent_wake_get`, `agent_wake_set`,
+    `agent_wake_claim`, `start_call_assignments_set`) are gone. An agent
+    whose old rule limited who could start it gets Who can ask "its owner"
+    and Speaks up "only when tagged"; check its page after upgrading.
+  - Start calls' saved subscriptions are cleared: a start call now carries
+    every request its agent is asked and every task given to it, and the
+    agent's settings decide what that is.
+  - Pending requests older than their lapse time are closed at the upgrade.
+  - The agent adapters keep no list of who may ask: Hermes no longer reads
+    `AGENT_WORKSPACE_ALLOWED_USERS` (remove it from its environment), and
+    OpenClaw's `allowFrom` is gone (remove it from the channel's config, or
+    OpenClaw refuses the config). Use the agent's Who can ask instead: set
+    it before upgrading an agent that used either list, or anyone the
+    server lets ask it reaches it. Hermes logs a warning while the variable
+    is still set.
+  - An agent's interim messages while it works on a reply (`reply_send`
+    with `final: false`) are now marked and shown folded with the rest of
+    its work, under the answer.
+  - Paste the prompt the agent's **Connection** shows into whatever its
+    start call starts (`docs/claude-code-projects.md`).
 - An agent's per-project setup check (`agent_setup_get`, `agent_setup_set`,
-  `agent_setup_report`; the same "In this project" panel) says whether a
+  `agent_setup_report`; the agent's **Works in**) says whether a
   project agent is ready and what is missing
   (`docs/claude-code-projects.md`, "Set up a second project").
 - Database connections keep 500 prepared statements each (was 100; a

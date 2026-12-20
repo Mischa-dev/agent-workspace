@@ -4,6 +4,7 @@ import { requestJson } from '../api/client'
 import { ApiError, isApiError } from '../api/errors'
 import { callOp, type OpInput } from '../api/ops'
 import { queueOp } from '../data/outbound'
+import { linksToSend, type ComposerLink } from '../files/model'
 import type { CriterionOperationArgument, TaskUpdateInput } from '../api/generated/operations'
 import type { ConversationWorkItemReference } from '../conversations/types'
 import type { MessageContentV1 } from '../conversations/types'
@@ -842,6 +843,8 @@ export async function createWorkItemComment(input: {
   content: MessageContentV1
   idempotencyKey: string
   attachments?: { id: string }[]
+  /** External links sent with it (AWD-339). */
+  links?: ComposerLink[]
   /** The comment on this task it answers (`messageId` is the comment's id). */
   replyTo?: { messageId: string }
 }) {
@@ -852,6 +855,7 @@ export async function createWorkItemComment(input: {
       content: input.content,
       // Left out when there are none.
       attachmentIds: input.attachments?.length ? input.attachments.map((file) => file.id) : undefined,
+      links: linksToSend(input.links),
       replyToCommentId: input.replyTo?.messageId,
     },
     { requestId: input.idempotencyKey },

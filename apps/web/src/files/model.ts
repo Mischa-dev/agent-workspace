@@ -89,6 +89,91 @@ export function normalizeLinkPreviews(value: unknown): LinkPreview[] {
     : []
 }
 
+/**
+ * An external link attached to a message, comment, task or page (AWD-339).
+ * Only an address: the app never opens or fetches it, so it works whatever the
+ * destination needs to sign in.
+ */
+export type LinkAttachment = {
+  id: string
+  url: string
+  /** Where it really goes, as the server wrote it (an international name in its ASCII form). */
+  host: string
+  title: string | null
+  addedBy: string
+  createdAt: string
+  /** The message or comment it was sent with. */
+  messageId: string | null
+  taskId: string | null
+  pageId: string | null
+}
+
+export function normalizeLink(value: unknown): LinkAttachment | null {
+  const link = record(value)
+  if (!link || typeof link.id !== 'string' || !ID.test(link.id)) return null
+  if (typeof link.url !== 'string' || !/^https?:\/\//i.test(link.url)) return null
+  if (typeof link.host !== 'string' || !link.host) return null
+  const id = (key: string) => (typeof link[key] === 'string' && ID.test(link[key] as string) ? (link[key] as string) : null)
+  return {
+    id: link.id,
+    url: link.url,
+    host: link.host.slice(0, 260),
+    title: typeof link.title === 'string' && link.title.trim() ? link.title.slice(0, 300) : null,
+    addedBy: typeof link.addedBy === 'string' ? link.addedBy : '',
+    createdAt: typeof link.createdAt === 'string' ? link.createdAt : '',
+    messageId: id('messageId'),
+    taskId: id('taskId'),
+    pageId: id('pageId'),
+  }
+}
+
+export function normalizeLinks(value: unknown): LinkAttachment[] {
+  return Array.isArray(value) ? value.map(normalizeLink).filter((link): link is LinkAttachment => link !== null) : []
+}
+
+/** The longest address the server keeps. */
+export const MAX_LINK_LENGTH = 2048
+/** The most links one message carries. */
+export const MAX_MESSAGE_LINKS = 10
+
+/**
+ * Checks an address the way the server will before it is sent: http or https,
+ * with a host and no user name or password. A bare "example.com/x" gets
+ * https. The query and fragment are kept as typed.
+ */
+export function checkLinkAddress(raw: string): { url: string; host: string } | { error: string } {
+  const typed = raw.trim()
+  if (!typed) return { error: 'Enter an address.' }
+  if (typed.length > MAX_LINK_LENGTH) return { error: 'That address is too long.' }
+  if ([...typed].some((character) => /\s/.test(character) || character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127)) {
+    return { error: 'An address can’t have spaces in it.' }
+  }
+  const schemed = /^[a-z][a-z0-9+.-]*:/i.test(typed) && !/^[^:/?#]+:\d+(?:[/?#]|$)/.test(typed) ? typed : `https://${typed}`
+  let parsed: URL
+  try {
+    parsed = new URL(schemed)
+  } catch {
+    return { error: 'That isn’t a web address.' }
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { error: 'Only http and https links can be attached.' }
+  if (!parsed.hostname) return { error: 'That address has no site in it.' }
+  if (parsed.username || parsed.password) return { error: 'Leave the user name and password out of the address.' }
+  return { url: parsed.href, host: parsed.host }
+}
+
+/** An external link waiting in a composer: checked, and sent by address and title. */
+export type ComposerLink = { id: string; url: string; host: string; title: string | null }
+
+/** What a send takes for its links: none left out entirely. */
+export const linksToSend = (links: ComposerLink[] | undefined) =>
+  links?.length ? links.map((link) => ({ url: link.url, title: link.title })) : undefined
+
+/** A link's address without its scheme, for when it has no title. */
+export function linkLabel(link: { url: string; title?: string | null }) {
+  if (link.title) return link.title
+  return link.url.replace(/^https?:\/\//i, '').replace(/\/$/, '')
+}
+
 export const fileContentUrl = (id: string, download = false) =>
   apiUrl(`/api/v1/files/${encodeURIComponent(id)}/content${download ? '?download=1' : ''}`)
 export const fileThumbnailUrl = (id: string) => apiUrl(`/api/v1/files/${encodeURIComponent(id)}/thumbnail`)

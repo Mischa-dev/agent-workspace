@@ -75,6 +75,11 @@
     "title": "Resume agent"
   },
   {
+    "kind": "change",
+    "name": "agent_settings_set",
+    "title": "Set how an agent answers"
+  },
+  {
     "kind": "create",
     "name": "agent_setup_report",
     "title": "Report what you can reach from where you run"
@@ -83,16 +88,6 @@
     "kind": "change",
     "name": "agent_setup_set",
     "title": "Name the repositories an agent's setup is checked against"
-  },
-  {
-    "kind": "change",
-    "name": "agent_wake_claim",
-    "title": "Take a chat wake once"
-  },
-  {
-    "kind": "change",
-    "name": "agent_wake_set",
-    "title": "Set chat wake rules"
   },
   {
     "kind": "suggest",
@@ -303,6 +298,11 @@
     "kind": "change",
     "name": "conversation_members_update",
     "title": "Change members"
+  },
+  {
+    "kind": "change",
+    "name": "conversation_room_set",
+    "title": "Set a group's casual room"
   },
   {
     "kind": "create",
@@ -673,6 +673,16 @@
     "kind": "change",
     "name": "layout_update",
     "title": "Set layout"
+  },
+  {
+    "kind": "change",
+    "name": "link_attachment_add",
+    "title": "Attach a link"
+  },
+  {
+    "kind": "change",
+    "name": "link_attachment_remove",
+    "title": "Remove an attached link"
   },
   {
     "kind": "change",
@@ -1263,11 +1273,6 @@
     "kind": "change",
     "name": "space_update",
     "title": "Change a space"
-  },
-  {
-    "kind": "change",
-    "name": "start_call_assignments_set",
-    "title": "Start a call when a task is assigned"
   },
   {
     "kind": "change",

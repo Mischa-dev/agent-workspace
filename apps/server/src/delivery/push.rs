@@ -445,15 +445,13 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
         QUEUE_BATCH,
     )
     .await?;
-    for item in batch.delivered.iter().chain(&batch.observations) {
+    for item in &batch.delivered {
         sqlx::query(
             r#"
             INSERT INTO deliveries (
                 connection_id, event_position, event_id, workspace_id, event_type, reason,
-                chat_attention,state,next_attempt_at
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7,
-                CASE WHEN $7='observe' THEN 'skipped' ELSE 'pending' END,
-                CASE WHEN $7='followup' THEN now()+interval '8 seconds' ELSE now() END)
+                state, next_attempt_at
+            ) VALUES ($1, $2, $3, $4, $5, $6, 'pending', now())
             ON CONFLICT (connection_id, event_position) DO NOTHING
             "#,
         )
@@ -463,7 +461,6 @@ async fn queue(state: &AppState, connection_id: Uuid) -> Result<Option<Queued>, 
         .bind(item.event.workspace_id)
         .bind(&item.event.event_type)
         .bind(item.reason.key())
-        .bind(&item.attention)
         .execute(&mut *transaction)
         .await?;
     }
@@ -557,7 +554,6 @@ struct DueRow {
     attempts: i32,
     reason: String,
     deliverable: bool,
-    chat_attention: Option<String>,
 }
 
 /// Claims up to four due deliveries: what is no longer visible or true is
@@ -588,7 +584,7 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
         .join(", ");
     let due = sqlx::query_as::<_, DueRow>(&format!(
         r#"
-        SELECT {columns}, d.attempts, d.reason,d.chat_attention,
+        SELECT {columns}, d.attempts, d.reason,
                (delivery_visible($2, e) AND delivery_still_relevant($2, e)) AS deliverable
         FROM deliveries d
         JOIN events e ON e.position = d.event_position
@@ -626,19 +622,6 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
     } else {
         None
     };
-    let chat = if call_scope.is_some() {
-        super::chat::decisions(
-            &mut transaction,
-            delivery.id,
-            due.iter()
-                .filter(|row| super::chat::chat_event(&row.event))
-                .map(|row| row.event.position)
-                .collect(),
-        )
-        .await?
-    } else {
-        Default::default()
-    };
     let mut posts = Vec::new();
     let mut items = Vec::new();
     for mut row in due {
@@ -649,23 +632,13 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
                     .as_ref()
                     .is_some_and(|limits| read::within_limits(limits, &row.event));
         }
-        // Do not convert an observation to a call, or a formerly managed
-        // delivery to a broader subscription, on retry.
-        let current = chat
-            .get(&row.event.position)
-            .filter(|s| s.as_str() != "manual");
         let skip = ended
-            || row.chat_attention.as_ref() != current
             || !row.deliverable
             || call_scope
                 .as_ref()
                 .is_some_and(|(workspaces, subscriptions)| {
                     !workspaces.contains(&row.event.workspace_id)
-                        || !super::chat::wants(
-                            &chat,
-                            &row.event,
-                            read::start_call_wants(subscriptions, &row.event, reason),
-                        )
+                        || !read::start_call_wants(subscriptions, &row.event, reason)
                 });
         let next = if skip { None } else { Some(CLAIM_SECONDS) };
         sqlx::query(
@@ -688,7 +661,6 @@ async fn claim(state: &AppState, connection_id: Uuid) -> Result<Claimed, AppErro
             row.attempts,
             Delivered {
                 event: row.event,
-                attention: row.chat_attention,
                 reason,
             },
         ));
@@ -1145,6 +1117,31 @@ async fn record(state: &AppState, claimed: &Claimed, results: Vec<Sent>) -> Resu
     }
     for (index, (post, sent)) in claimed.posts.iter().zip(results).enumerate() {
         let attempts = post.attempts + 1;
+        // Ids and numbers only: what was carried, to whom, and how it went,
+        // so "why didn't it answer?" can be read from the log too.
+        if sent.error.is_some() {
+            tracing::info!(
+                connection = %claimed.connection.id,
+                account = %claimed.connection.account_id,
+                position = post.position,
+                attempts,
+                status = sent.status,
+                error = sent.error,
+                call = one_call,
+                "delivery push failed"
+            );
+        } else {
+            tracing::info!(
+                connection = %claimed.connection.id,
+                account = %claimed.connection.account_id,
+                position = post.position,
+                attempts,
+                status = sent.status,
+                elapsed_ms = sent.elapsed_ms,
+                call = one_call,
+                "delivery pushed"
+            );
+        }
         let retry_after = wait_before_retry(attempts, sent.retry_after);
         // An app's receiver that answers 410 or 413 has taken the post and
         // refused this one event: it is not sent again, and the answer says

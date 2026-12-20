@@ -137,6 +137,21 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 exclude: &["move_lease", "move_lease_until"],
             },
             KindDecl {
+                kind: "link_attachments",
+                table: "link_attachments",
+                references: &[
+                    ("space_id", "projects"),
+                    ("conversation_id", "conversations"),
+                    ("message_id", "messages"),
+                    ("work_item_id", "work_items"),
+                    ("page_id", "project_pages"),
+                    ("added_by_actor_id", "actors"),
+                    ("removed_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
                 kind: "layout_presets",
                 table: "layout_presets",
                 references: &[
@@ -744,10 +759,6 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "agent_setup_repositories",
                 "what an agent reported it could reach from where it ran; checked again after import",
             ),
-            (
-                "agent_chat_wakes",
-                "start call rules belong to a destination reconnected after import",
-            ),
             ("deliveries", "a delivery log"),
             (
                 "external_agent_connections",
@@ -923,6 +934,16 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                     ("project_id", "projects"),
                     ("message_id", "messages"),
                     ("actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "message_forward_copies",
+                table: "message_forward_copies",
+                references: &[
+                    ("message_id", "messages"),
+                    ("source_message_id", "messages"),
                 ],
                 text_references: &[],
                 exclude: &[],

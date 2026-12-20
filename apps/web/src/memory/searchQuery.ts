@@ -81,6 +81,8 @@ const KINDS: Record<string, string> = {
   sheets: 'sheets',
   file: 'files',
   files: 'files',
+  link: 'links',
+  links: 'links',
 }
 
 function daysIn(year: number, month: number): number {

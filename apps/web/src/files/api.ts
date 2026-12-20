@@ -1,7 +1,7 @@
 import { apiUrl, origins, readCsrfToken, requestJson } from '../api/client'
 import { ApiError } from '../api/errors'
 import { callOp, newRequestId } from '../api/ops'
-import { normalizeFile, normalizeFiles, type FileAttachment } from './model'
+import { normalizeFile, normalizeFiles, normalizeLinks, type FileAttachment, type LinkAttachment } from './model'
 
 export {
   fileContentUrl,
@@ -13,7 +13,9 @@ export {
   normalizeFiles,
   normalizeLinkPreview,
   normalizeLinkPreviews,
+  normalizeLinks,
   type FileAttachment,
+  type LinkAttachment,
   type LinkPreview,
 } from './model'
 
@@ -138,4 +140,31 @@ export async function listTaskFiles(projectId: string, workItemId: string): Prom
 /** Hide the preview of one link in a message, for everyone (`message_preview_hide`). */
 export async function hideLinkPreview(input: { messageId: string; url: string }) {
   await callOp('message_preview_hide', { messageId: input.messageId, url: input.url }, { requestId: newRequestId() })
+}
+
+/** What a link can be attached to after the fact. Messages and comments take links only when sent. */
+export type LinkHolder = { kind: 'task'; taskId: string } | { kind: 'page'; pageId: string }
+
+const holderInput = (holder: LinkHolder) => (holder.kind === 'task' ? { taskId: holder.taskId } : { pageId: holder.pageId })
+
+/** A task's links (its own and its comments') or a page's, oldest first. */
+export async function listLinks(holder: LinkHolder): Promise<LinkAttachment[]> {
+  const answer = await callOp('link_attachment_list', holderInput(holder))
+  return normalizeLinks(answer.links)
+}
+
+/** Attaches an address to a task or page; the same address again answers the link it has. */
+export async function addLink(holder: LinkHolder, link: { url: string; title?: string | null }) {
+  const answer = await callOp('link_attachment_add', { ...holderInput(holder), url: link.url, title: link.title || null })
+  return { link: normalizeLinks([answer.link])[0] ?? null, alreadyAttached: Boolean(answer.alreadyAttached) }
+}
+
+export async function removeLink(id: string) {
+  await callOp('link_attachment_remove', { linkId: id })
+}
+
+/** The links sent in a conversation, newest first. */
+export async function listConversationLinks(conversationId: string): Promise<LinkAttachment[]> {
+  const answer = await callOp('link_attachment_list', { conversationId })
+  return normalizeLinks(answer.links)
 }

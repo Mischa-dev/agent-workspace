@@ -45,8 +45,6 @@ export type RunTurn = (turn: Turn, handle: TurnHandle) => Promise<void>
 export type BridgeOptions = {
   tools: ToolCaller
   runTurn: RunTurn
-  /** Account ids to answer; empty answers everyone Workspace lets through. */
-  allowFrom?: string[]
   log?: { warn?: (message: string) => void; info?: (message: string) => void }
 }
 
@@ -162,18 +160,13 @@ export class WorkspaceBridge {
     const request = claim.request
     const message = (claim.recentMessages ?? []).find((m) => m.id === request.messageId)
     const conversationId = request.replyConversationId || request.conversationId
+    const senderId = message?.authorId ?? ''
     const held: Held = {
       requestId,
       generation: request.generation,
       conversationId,
       stop: new AbortController(),
       closed: false,
-    }
-    const senderId = message?.authorId ?? ''
-    const allowFrom = this.options.allowFrom ?? []
-    if (allowFrom.length > 0 && !allowFrom.includes(senderId)) {
-      await this.release(held, 'This agent only answers the people it is set up for.')
-      return
     }
     this.held.set(requestId, held)
     const turn: Turn = {

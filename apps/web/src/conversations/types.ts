@@ -50,6 +50,8 @@ export type ConversationMessage = {
   reactions?: MessageReaction[]
   /** Files sent with it, as the server sent them: read with normalizeFiles. None once removed. */
   attachments?: unknown[]
+  /** External links sent with it (AWD-339): read with normalizeLinks. None once removed. */
+  links?: unknown[]
   /** Pages it links to, once fetched and not hidden: read with normalizeLinkPreviews. */
   linkPreviews?: unknown[]
   /** A forward: the message it quotes, as you may see it now (a ForwardedMessage, read by ForwardedQuote). */
@@ -65,6 +67,8 @@ export type ConversationMessage = {
    * nothing unread and told only who it addresses. Shown folded.
    */
   note?: boolean
+  /** An agent's interim message while it works on a reply (AWD-338), shown folded with the rest of its work. */
+  interim?: boolean
 }
 
 export type MadeIntoThing = { kind: string; id: string }
@@ -80,7 +84,10 @@ export type ReplyTarget = {
 /** The original of a forwarded message. Only `available` is set when you can't see it. */
 export type ForwardedMessage = {
   messageId: string
+  /** You can see the original now: the quote is live and links to it. */
   available: boolean
+  /** Its forwarder shared the text (AWD-323): without `available`, the quote is their copy, with no link. */
+  shared: boolean
   removed: boolean
   authorName: string | null
   place: string | null

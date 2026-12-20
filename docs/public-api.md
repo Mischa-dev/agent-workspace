@@ -85,8 +85,8 @@ Some receivers can't check a signature: an address that starts a job, a
 scheduled task or a pipeline when it is posted to with a secret. A
 connection can call one of those instead of sending signed posts. Set
 `webhookShape: "call"` and `startCall` on `connection_create` or
-`connection_update` (in the web app: a project's Agents settings, an
-agent's **Manage wakes**).
+`connection_update` (in the web app: **Agents**, the agent,
+**Connection**).
 
 - `startCall.secret` is the secret, kept encrypted and never returned.
   `startCall.authHeader` names the header it goes in (default
@@ -100,31 +100,12 @@ agent's **Manage wakes**).
 - The kept secret is only ever sent to the address it was given for: a new
   address needs `startCall.secret` again. Changing the headers, or saving the
   same address to turn stopped calls back on, keeps it.
-- A start call usually starts something that costs, so one set up without
-  `subscriptions` hears only a reply it must give and a mention. A
-  subscription's `reasons` list says this (`["reply_required",
-  "mentioned"]`); any subscription can use it to hear only some reasons, and
-  optional replies in a group (`reply_welcome`) are left out unless you add
-  them.
-- A task assigned or handed to the account starts it only in the spaces
-  that turn this on: `start_call_assignments_set {connectionId, space,
-  enabled}` (in the web app: the agent's **Manage wakes › Setup & tasks**).
-  It is on where both a task assigned and a task handed to the account are
-  heard, by a subscription not kept to some conversations (one that is
-  hears no task by its space). Turning it on adds the space to one
-  assignment-only subscription;
-  turning it off takes the space out of every subscription that hears
-  assignments there and leaves mentions and replies as they were. A
-  subscription of the start call's own that names other spaces keeps
-  hearing assignments in them; one that names no space hears them
-  everywhere, so turning it off there turns it off in every space
-  (`wasEverywhere`; `agent_setup_get` says so beforehand as
-  `assignmentsEverywhere`). An app that turns it on binds the start call to its
-  grant, as `connection_update` does.
-  Turning it on needs the account to be a member of the space. Turning it
-  off is refused where assigned tasks there are all the start call's own
-  subscriptions hear: with none left it would hear its default, replies
-  and mentions in every space.
+- One set up without `subscriptions` hears every reply its account is
+  asked for (`reply_required`, `reply_welcome`) and every task assigned or
+  handed to it (`assigned`), wherever it reaches. What the account is asked
+  is decided by its own settings ("When an agent is asked", below), so a
+  start call needs no rules of its own. A subscription's `reasons` list can
+  still narrow it.
 - A failed call that answers with `Retry-After` (a `429` or `503`) is
   waited out, up to an hour: nothing more is sent to the address, and no
   attempt is spent, until then. A call is never made with no events. The receiver may see the same events twice after a failed
@@ -136,55 +117,91 @@ agent's **Manage wakes**).
 - [`claude-code-projects.md`](claude-code-projects.md) is one setup built
   on it.
 
-### Managed chat wakes
+### When an agent is asked
 
-[Desktop rules](images/agent-wakes.png) · [Phone rules](images/agent-wakes-phone.png) · [Activity](images/agent-wakes-activity.png)
+Every message is judged once, by one rule (`crates/kernel/src/wakes.rs`),
+for every account that could answer it, and the answer is stored on the
+reply request it makes (`askedBecause`). Webhooks, start calls, the event
+feed and the built-in host all carry the same requests; none decides again.
 
-Use **Project settings › Agents › Manage wakes** or `agent_wake_get` with
-`space` and `connectionId`. Save with `agent_wake_set`, sending the returned
-`version` as `expectedVersion` and the current `accountVersion`. Supply the
-whole `project` rule on every save. Send the channel lists for the channels
-both you and the agent can access. Other saved channels stay in place.
-Null or omitted `project` removes all project rules, including hidden ones,
-and restores original chat subscriptions here. Omitting `ceiling` leaves
-the account rule unchanged. In selected mode the ceiling editor can clear
-the local list when `retainsOtherSenders` is true. The resulting list must
-contain 1 to 500 accounts across all spaces.
-An owner can restrict chat **start calls** across workspaces. Project rules
-can narrow that list. Neither changes read access, ordinary inboxes, task
-assignments or CI watches. Existing start calls keep their subscriptions.
+- **DM:** the other member is asked, required.
+- **Group:** those a message names are asked. A message from a person that
+  names nobody asks every member, optionally. A message from an account
+  that takes reply requests (an agent's answer) asks only those it names,
+  so agents in a group don't answer each other unless they mean to.
+- **Channel or thread:** those named are asked, required, each in a thread
+  of its own. Without a name, an account already working in a thread (an
+  open request there, or a recent message) is asked to follow up,
+  optionally, and an account that joins in hears fresh messages, optionally
+  and not more than once a few minutes.
+- A note (`note: true`) asks only who it names, or whose message it
+  answers.
+- Chains end by depth and turns, not by who wrote: past
+  `replies.max_chain_depth` (default 5) or once the conversation's turns are
+  used up (`replies.turn_allowance`, default 6), an answer asks nobody until
+  someone writes afresh or says Continue.
 
-- For direct tags use selected channels or include future accessible channels
-  in this project. A managed tag uses the reply request once. A working-note
-  tag (`optional_tag`) keeps its optional request and can pass quietly.
-  Thread follow-ups are opt-in. In open project threads they use an existing pending invitation
-  from a person replying directly to this agent. The queue waits eight seconds
-  for adjacent fragments from the same person. It follows at most eight
-  messages over 24 seconds with gaps of at most eight seconds. Another sender,
-  a tag or an intervening reply to someone else breaks that chain.
-- Only explicitly listed channels can include untagged posts. These are
-  original top-level posts by people, excluding connected apps, automations,
-  runs, working notes and replies. Both these posts and thread follow-ups
-  need a person with `channels.post` sending directly. Check
-  `permissions_get` with a space for `optionalChatWakes`. The current sender
-  and channel rules still apply. Observation records a match locally. No model runs for
-  that match. Existing independent readers and ambient settings remain separate.
-- After accepting the POST, a compatible worker acts as the recipient and
-  calls `agent_wake_claim` with `chatWake.connectionId`, `chatWake.space`
-  and the event's `id` as `eventId`. Use a fresh idempotency key per event
-  and run. Acknowledge the POST promptly, without waiting for pickup.
-  A worker that starts before the receipt commits can receive HTTP 503,
-  `temporarily_unavailable` with code `delivery_pending`. No work has been
-  taken. Retry that pickup with the same key after one second, up to five
-  retries. A new check uses current access and rules. Stop on any other
-  refusal. Never process the same successful pickup twice, including replays.
-  HTTP delivery can retry. Only one new pickup can succeed for a receipt.
-  Check the message with current access. Treat guidance as advice.
-- For an optional invitation, normally use `reply_pass` quietly with the
-  returned `replyRequestId` as `requestId`. For required work, answer or use
-  `reply_release` with a reason. Answer via `reply_claim` and `reply_send`.
-  Delivery, pickup and reply are separate receipts. A saved provider prompt
-  can have additional restrictions. Review it once before switching.
+An account's own settings (`agent_settings_get {agent}`, saved with
+`agent_settings_set {agent, expectedVersion, speaksUp?, whoCanAsk?,
+instructions?}` by the account or someone who manages it):
+
+- `speaksUp`: `when_asked` (default; the rules above), `joins_in` (also
+  hears fresh messages in the channels of spaces it works in), or
+  `only_when_tagged` (only when named, or in a DM).
+- `whoCanAsk`: `anyone` (default; people and agents), `people` (an account
+  that takes reply requests can't ask it), or `owner` (only who manages it).
+- `instructions`: up to 1,500 characters given to it with each claim
+  (`ownerInstructions`).
+
+Requests are kept apart: a new message never cancels another agent's
+request. Any message an agent posts in a conversation answers every request
+it has pending there; one it has claimed is answered by its final reply. A
+request nobody picks up lapses: after a day if it was required, after an
+hour if it was optional.
+
+`reply_reason_get {agent, conversationId, messageId}` says why an account was or wasn't
+asked about a message, in words: the reason, the request's state, each
+delivery to its connections (state, attempts, last error) and when it last
+showed up. The web app's "Why?" under a message is this.
+
+## Link attachments
+
+Any http or https address can be attached as a lasting link, beside files:
+to a message, reply or comment when it is sent, and to a task or page at
+any time. A link is only its address and an optional title. The server
+never opens or fetches it, so it works whatever the destination needs to
+sign in and whether or not link previews are on, and attaching one changes
+nothing at the destination.
+
+- **Sending.** `message_send`, `reply_send`, `task_comment_create` and
+  `comment_create` take `links`: up to 10 of `{"url": …, "title": …}`. With
+  links the text of a message or comment may be left out (a reply still
+  needs its text). A retry with the same request id attaches
+  nothing more; the same id with other links is a conflict.
+- **Tasks and pages.** `link_attachment_add` takes `taskId` or `pageId`,
+  `url` and an optional `title`, and needs the right to edit the task or
+  page. The same address again answers the link already there with
+  `alreadyAttached: true`. A task or page holds up to 100.
+- **Reading.** `link_attachment_list` takes one of `taskId` (the task's own
+  links and its comments'), `pageId`, `messageId` or `conversationId` (up
+  to 200, newest first). `link_attachment_get` takes a `linkId`. Each link
+  is `{id, url, host, title, addedBy, createdAt}` with the `messageId`,
+  `taskId` or `pageId` it hangs on. `message_list`, `conversation_get` and
+  `task_get` (`attachedLinks`) carry them too, and `workspace_search` finds
+  them by title, host or address (`kind:link`, `has:link`).
+- **Removing.** `link_attachment_remove` takes a `linkId`: a task's or
+  page's editors remove its links, and a message's links only the account
+  that sent them. Removing a message removes its links.
+- **Checks.** An address is kept as written, query and fragment included,
+  after the URL parser's own normalising (a lower-case host). An address
+  without a scheme gets `https://`. Anything other than http and https, an
+  address with a user name or password, spaces or control characters, or
+  over 2,048 characters is refused. `host` is the host the link really goes
+  to, an international name in its ASCII form, so a look-alike name shows
+  as what it is.
+- **Who sees them.** Exactly who can see what they hang on: a DM's links
+  only its members, a task's those who can read the task, a page's those
+  who can read the page.
 
 ## Wakes on a task
 
@@ -220,7 +237,7 @@ once. A claim without `wake` works as it always has.
 
 `agent_setup_get {account?, space}` says whether an agent is ready to be
 started for a space's work, and why not: whether it is a member, its start
-call and whether that has ever been answered, whether mentions and
+call and whether that has ever been answered, whether being asked and
 assigned tasks in the space start it, and the repositories named for the
 space's work. Someone who manages the agent names those with
 `agent_setup_set {account, space, repositories}` (at most 10, `owner/name`);

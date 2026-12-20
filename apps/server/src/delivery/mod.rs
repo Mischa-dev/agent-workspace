@@ -13,7 +13,6 @@
 //! subscriptions over the MCP endpoint (`mcp_events`).
 
 pub mod catalogue;
-use crate::events::chat_wakes as chat;
 pub mod connections;
 pub mod consent;
 pub mod cursor;
