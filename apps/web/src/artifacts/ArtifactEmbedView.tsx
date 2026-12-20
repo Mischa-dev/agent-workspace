@@ -10,6 +10,10 @@ import { ArtifactFrame } from './ArtifactFrame'
 import './artifacts.css'
 import { frameState, lifeLine } from './model'
 
+// The artifacts someone asked to see in this tab. A page's editor makes its
+// embeds again when the page syncs, and one that was showing stays showing.
+const SHOWING = new Set<string>()
+
 /**
  * An artifact inside a page: a card that names it, and its frame once
  * someone asks for it. It shows for a reader only what opening the artifact
@@ -19,7 +23,12 @@ import { frameState, lifeLine } from './model'
 export default function ArtifactEmbedView({ label, params }: EmbedViewProps) {
   const artifactId = params.artifactId ?? ''
   const detail = useQuery({ ...opQuery('artifact_get', { artifactId, revision: null }), enabled: Boolean(artifactId), retry: false })
-  const [open, setOpen] = useState(false)
+  const [open, setOpenState] = useState(() => SHOWING.has(artifactId))
+  const setOpen = (next: boolean) => {
+    if (next) SHOWING.add(artifactId)
+    else SHOWING.delete(artifactId)
+    setOpenState(next)
+  }
   if (detail.isPending) return <div aria-busy="true" className="aw-artifact-card" />
   if (detail.isError) return <ErrorState error={detail.error} onRetry={() => void detail.refetch()} title={`${label || 'This artifact'} can’t be shown`} />
   const { artifact, dependencies } = detail.data

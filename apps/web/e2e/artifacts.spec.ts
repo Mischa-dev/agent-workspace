@@ -102,8 +102,12 @@ for (const width of [1440, 390] as const) {
     expect(reach).toEqual({ parent: 'blocked', cookie: 'blocked', storage: 'blocked', api: 'blocked' })
 
     // Kept, it collects. The person picks one and leaves a note.
+    // Keeping it opens the design again with a new pass, so the bundle is
+    // told it collects now: wait for that frame, not the one being replaced.
+    const scratchPass = await page.locator(`iframe[title="${title}"]`).getAttribute('src')
     await page.getByRole('button', { name: 'Keep', exact: true }).click()
     await expect(page.getByText(`${title} kept`)).toBeVisible()
+    await expect(page.locator(`iframe[title="${title}"]`)).not.toHaveAttribute('src', scratchPass ?? '')
     await expect(frame.getByRole('button', { name: 'Pick this one' }).first()).toBeEnabled()
     await frame.getByRole('button', { name: 'Pick this one' }).first().click()
     await expect(frame.getByRole('button', { name: 'Your pick' })).toBeVisible()
