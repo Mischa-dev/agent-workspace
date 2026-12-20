@@ -140,6 +140,19 @@ describe('StructuredComposer', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: /Plan/ })).not.toBeInTheDocument())
   })
 
+  it('keeps links waiting to go out with the draft, even a message that is only links', async () => {
+    const first = render(<StructuredComposer attachLinks draftKey="channel-links" onSubmit={vi.fn()} searchActors={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Add a link' }))
+    fireEvent.change(screen.getByLabelText('Address'), { target: { value: 'https://docs.example.com/plan' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
+    expect(await screen.findByRole('link', { name: /docs\.example\.com\/plan/ })).toBeInTheDocument()
+    first.unmount()
+
+    render(<StructuredComposer attachLinks draftKey="channel-links" onSubmit={vi.fn()} searchActors={vi.fn()} />)
+    expect(screen.getByRole('link', { name: /docs\.example\.com\/plan/ })).toHaveAttribute('href', 'https://docs.example.com/plan')
+    window.localStorage.clear()
+  })
+
   it('formats the selection with Slack-style shortcuts', () => {
     render(<StructuredComposer onSubmit={vi.fn()} searchActors={vi.fn()} />)
     const box = type('make this bold')

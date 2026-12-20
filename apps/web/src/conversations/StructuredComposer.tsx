@@ -260,7 +260,11 @@ function ComposerBox({
   const liveControls = useLiveControls()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const uploads = useUploads(upload)
-  const [links, setLinks] = useState<ComposerLink[]>([])
+  // Links waiting to go out are kept with the draft in this browser.
+  const [links, setLinks] = useState<ComposerLink[]>(() => {
+    const kept = draftKey && !initialDraft ? readLocal<{ links?: unknown }>(`draft:${draftKey}`)?.links : null
+    return Array.isArray(kept) ? (kept as ComposerLink[]).filter((link) => typeof link?.url === 'string' && typeof link?.id === 'string') : []
+  })
   const [addingLink, setAddingLink] = useState(false)
   const [dragging, setDragging] = useState(false)
   const [formatting, setFormatting] = useState(false)
@@ -323,8 +327,11 @@ function ComposerBox({
   // The draft is saved as it's typed and forgotten once it's sent.
   useEffect(() => {
     if (!draftKey) return
-    writeLocal<ComposerDraft>(`draft:${draftKey}`, text.trim() ? { text, mentions, workItems } : null)
-  }, [draftKey, text, mentions, workItems])
+    writeLocal<ComposerDraft & { links?: ComposerLink[] }>(
+      `draft:${draftKey}`,
+      text.trim() || links.length ? { text, mentions, workItems, ...(links.length ? { links } : {}) } : null,
+    )
+  }, [draftKey, text, mentions, workItems, links])
   // C2.28: and kept on the server, to wait on this person's other devices.
   useDraftSync(draftKey, { text, mentions, workItems }, !initialDraft && !saved?.text.trim(), (draft) => {
     if (textRef.current.trim()) return
