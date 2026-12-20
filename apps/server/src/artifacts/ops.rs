@@ -1493,7 +1493,7 @@ impl Operation for ArtifactViewStart {
                 space_id,
                 id,
                 viewer,
-                json!({ "revision": revision }),
+                json!({ "artifactId": id, "revision": revision }),
             )
             .await?;
         }
@@ -1788,7 +1788,7 @@ impl Operation for ArtifactStateSet {
             space_id,
             id,
             viewer,
-            json!({}),
+            json!({ "artifactId": id }),
         )
         .await?;
         Ok(ArtifactStateSaved {

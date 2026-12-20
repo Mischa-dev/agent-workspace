@@ -220,6 +220,27 @@ fn check_text(problems: &mut Vec<Problem>, at: &str, text: &str, most: usize) {
     }
 }
 
+/// Text as one line of at most `most` characters, as a manifest's titles and
+/// labels are kept.
+fn one_line(text: &str, most: usize) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(most)
+        .collect()
+}
+
+/// A heading as a poll's or a channel's title.
+fn headline(text: &str) -> String {
+    one_line(text, 120)
+}
+
+/// What a choice or a field is called, for whoever reads what was collected.
+fn label_of(text: &str) -> String {
+    one_line(text, super::manifest::MAX_LABEL)
+}
+
 /// Whether `id` can name a choice or a field: what the manifest allows for
 /// a poll's choices.
 fn valid_id(id: &str) -> bool {
@@ -334,8 +355,13 @@ fn poll(inputs: &serde_json::Value) -> Result<Manifest, Vec<Problem>> {
         Manifest {
             polls: vec![Poll {
                 id: "choice".into(),
-                title: Some(inputs.question.trim().chars().take(200).collect()),
+                title: Some(headline(&inputs.question)),
                 choices: ids.iter().map(|id| (*id).to_owned()).collect(),
+                labels: inputs
+                    .choices
+                    .iter()
+                    .map(|choice| (choice.id.clone(), label_of(&choice.label)))
+                    .collect(),
                 changeable: inputs.changeable,
                 results: inputs.results.into(),
             }],
@@ -451,7 +477,13 @@ fn form(inputs: &serde_json::Value) -> Result<Manifest, Vec<Problem>> {
         Manifest {
             responses: vec![ResponseChannel {
                 channel: "responses".into(),
-                title: Some(inputs.heading.trim().chars().take(200).collect()),
+                title: Some(headline(&inputs.heading)),
+                labels: inputs
+                    .fields
+                    .iter()
+                    .take(super::manifest::MAX_FIELD_LABELS)
+                    .map(|field| (field.id.clone(), label_of(&field.label)))
+                    .collect(),
             }],
             ..Manifest::default()
         },
@@ -625,8 +657,13 @@ fn compare(inputs: &serde_json::Value) -> Result<Manifest, Vec<Problem>> {
             polls: (inputs.vote != Some(false))
                 .then(|| Poll {
                     id: "pick".into(),
-                    title: Some(inputs.heading.trim().chars().take(200).collect()),
+                    title: Some(headline(&inputs.heading)),
                     choices: ids.iter().map(|id| (*id).to_owned()).collect(),
+                    labels: inputs
+                        .options
+                        .iter()
+                        .map(|option| (option.id.clone(), label_of(&option.title)))
+                        .collect(),
                     changeable: true,
                     results: PollResults::Voters,
                 })
@@ -636,6 +673,7 @@ fn compare(inputs: &serde_json::Value) -> Result<Manifest, Vec<Problem>> {
                 .then(|| ResponseChannel {
                     channel: "notes".into(),
                     title: Some("Notes".into()),
+                    labels: [("note".to_owned(), "Note".to_owned())].into(),
                 })
                 .into_iter()
                 .collect(),

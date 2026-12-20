@@ -65,7 +65,6 @@ pub struct BindingValue {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<Vec<serde_json::Value>>>,
     /// The read stopped at the most cells one read returns.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
     /// The source's title, when the viewer can see it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -427,20 +426,20 @@ pub(crate) async fn responses(
     after: Option<Uuid>,
     limit: i64,
 ) -> Result<Vec<ResponseView>, AppError> {
-    Ok(sqlx::query_as::<_, ResponseView>(
+    let sender = super::name_sql("response.workspace_id", "response.actor_id");
+    Ok(sqlx::query_as::<_, ResponseView>(&format!(
         r#"SELECT response.id, response.channel, response.revision,
                   response.actor_id AS sent_by,
-                  COALESCE(sender.display_name, 'Someone') AS sent_by_name,
+                  {sender} AS sent_by_name,
                   to_char(response.created_at AT TIME ZONE 'UTC',
                           'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS sent_at,
                   response.payload
            FROM artifact_responses response
-           LEFT JOIN actors sender ON sender.id = response.actor_id
            WHERE response.artifact_id = $1
              AND ($2::text IS NULL OR response.channel = $2)
              AND ($3::uuid IS NULL OR response.id > $3)
            ORDER BY response.id LIMIT $4"#,
-    )
+    ))
     .bind(artifact_id)
     .bind(channel)
     .bind(after)

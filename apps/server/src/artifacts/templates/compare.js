@@ -74,5 +74,7 @@ start(function (info) {
     app.insertBefore(el('div', { class: 'stack' }, [el('label', { for: 'note' }, ['A note for whoever decides (optional)', note]), el('div', { class: 'row' }, [send])]), status)
   }
   if (!info.collecting) status.appendChild(notice('Picks and notes open once this artifact is kept.'))
+  // Someone else picked: the counts follow.
+  workspace.on('data', load)
   load()
 })

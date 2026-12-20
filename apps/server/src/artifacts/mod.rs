@@ -281,14 +281,26 @@ struct ArtifactRow {
 
 const TIMESTAMP: &str = r#"'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'"#;
 
+/// SQL for an account's name as its workspace shows it.
+pub(crate) fn name_sql(workspace: &str, account: &str) -> String {
+    format!(
+        "COALESCE((SELECT profile.display_name FROM organization_actor_profiles profile \
+                   WHERE profile.organization_id = {workspace} AND profile.actor_id = {account}), \
+                  (SELECT person.display_name FROM users person \
+                   WHERE person.actor_id = {account}), 'Someone')"
+    )
+}
+
 fn select() -> String {
+    let creator = name_sql("artifact.workspace_id", "artifact.created_by_actor_id");
+    let owner = name_sql("artifact.workspace_id", "artifact.owner_actor_id");
     format!(
         "SELECT artifact.id, artifact.space_id, artifact.title, artifact.summary, \
                 artifact.revision, artifact.revision_count, artifact.retention, \
                 to_char(artifact.expires_at AT TIME ZONE 'UTC', {TIMESTAMP}) AS expires_at, \
                 artifact.created_by_actor_id, \
-                COALESCE(creator.display_name, 'Someone') AS created_by_name, \
-                artifact.owner_actor_id, COALESCE(owner.display_name, 'Someone') AS owner_name, \
+                {creator} AS created_by_name, \
+                artifact.owner_actor_id, {owner} AS owner_name, \
                 to_char(artifact.created_at AT TIME ZONE 'UTC', {TIMESTAMP}) AS created_at, \
                 to_char(artifact.updated_at AT TIME ZONE 'UTC', {TIMESTAMP}) AS updated_at, \
                 to_char(artifact.archived_at AT TIME ZONE 'UTC', {TIMESTAMP}) AS archived_at, \
@@ -299,9 +311,7 @@ fn select() -> String {
                 design.source_label, design.file_count, design.byte_size, artifact.version \
          FROM artifacts artifact \
          JOIN artifact_revisions design \
-           ON design.artifact_id = artifact.id AND design.revision = artifact.revision \
-         LEFT JOIN actors creator ON creator.id = artifact.created_by_actor_id \
-         LEFT JOIN actors owner ON owner.id = artifact.owner_actor_id"
+           ON design.artifact_id = artifact.id AND design.revision = artifact.revision"
     )
 }
 
@@ -518,16 +528,16 @@ pub async fn revisions(
     artifact_id: Uuid,
     limit: i64,
 ) -> Result<Vec<RevisionView>, AppError> {
+    let creator = name_sql("design.workspace_id", "design.created_by_actor_id");
     Ok(sqlx::query_as::<_, RevisionView>(&format!(
         "SELECT design.revision, design.created_by_actor_id AS created_by, \
-                COALESCE(creator.display_name, 'Someone') AS created_by_name, \
+                {creator} AS created_by_name, \
                 to_char(design.created_at AT TIME ZONE 'UTC', {TIMESTAMP}) AS created_at, \
                 design.note, design.restored_from, design.template_key, design.source_commit, \
                 design.source_label, design.file_count, design.byte_size, \
                 design.revision = artifact.revision AS current \
          FROM artifact_revisions design \
          JOIN artifacts artifact ON artifact.id = design.artifact_id \
-         LEFT JOIN actors creator ON creator.id = design.created_by_actor_id \
          WHERE design.artifact_id = $1 ORDER BY design.revision DESC LIMIT $2"
     ))
     .bind(artifact_id)

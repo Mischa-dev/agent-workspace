@@ -1284,6 +1284,13 @@
             "description": "Its name: lowercase letters, digits, `_` or `-`.",
             "type": "string"
           },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What each choice is called, for whoever reads the tally: a choice to\nits label. A choice with none is shown as it is written.",
+            "type": "object"
+          },
           "results": {
             "$ref": "#/components/schemas/ArtifactPollResults",
             "default": "voters",
@@ -1372,6 +1379,13 @@
           "channel": {
             "description": "Its name: lowercase letters, digits, `_` or `-`.",
             "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What each field of a response is called, for whoever reads them: a\nfield's key to its label. A field with none is shown by its key.",
+            "type": "object"
           },
           "title": {
             "description": "What it collects, for whoever reads the responses.",

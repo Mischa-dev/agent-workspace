@@ -104,7 +104,8 @@ CREATE TABLE artifact_revisions (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (artifact_id, revision),
     CONSTRAINT artifact_revisions_space
-        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id) ON UPDATE CASCADE,
+        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id)
+            ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT artifact_revisions_template
         CHECK ((template_key IS NULL) = (template_version IS NULL))
 );
@@ -120,7 +121,8 @@ CREATE TABLE artifact_blobs (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (artifact_id, sha256),
     CONSTRAINT artifact_blobs_space
-        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id) ON UPDATE CASCADE
+        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id)
+            ON UPDATE CASCADE ON DELETE CASCADE
 );
 SELECT tenancy_protect('artifact_blobs', 'workspace_id');
 
@@ -142,7 +144,8 @@ CREATE TABLE artifact_revision_files (
         REFERENCES artifact_revisions(artifact_id, revision) ON DELETE CASCADE,
     FOREIGN KEY (artifact_id, sha256) REFERENCES artifact_blobs(artifact_id, sha256),
     CONSTRAINT artifact_revision_files_space
-        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id) ON UPDATE CASCADE
+        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id)
+            ON UPDATE CASCADE ON DELETE CASCADE
 );
 CREATE INDEX artifact_revision_files_by_blob ON artifact_revision_files (artifact_id, sha256);
 SELECT tenancy_protect('artifact_revision_files', 'workspace_id');
@@ -157,7 +160,8 @@ CREATE TABLE artifact_state (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (artifact_id, actor_id, key),
     CONSTRAINT artifact_state_space
-        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id) ON UPDATE CASCADE
+        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id)
+            ON UPDATE CASCADE ON DELETE CASCADE
 );
 SELECT tenancy_protect('artifact_state', 'workspace_id');
 
@@ -174,7 +178,8 @@ CREATE TABLE artifact_responses (
                                  AND pg_column_size(payload) <= 16384),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     CONSTRAINT artifact_responses_space
-        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id) ON UPDATE CASCADE
+        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id)
+            ON UPDATE CASCADE ON DELETE CASCADE
 );
 CREATE INDEX artifact_responses_by_artifact
     ON artifact_responses (artifact_id, channel, created_at, id);
@@ -191,7 +196,8 @@ CREATE TABLE artifact_votes (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (artifact_id, poll, actor_id),
     CONSTRAINT artifact_votes_space
-        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id) ON UPDATE CASCADE
+        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id)
+            ON UPDATE CASCADE ON DELETE CASCADE
 );
 CREATE INDEX artifact_votes_tally ON artifact_votes (artifact_id, poll, choice);
 SELECT tenancy_protect('artifact_votes', 'workspace_id');
@@ -207,7 +213,8 @@ CREATE TABLE artifact_view_tickets (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     expires_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT artifact_view_tickets_space
-        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id) ON UPDATE CASCADE
+        FOREIGN KEY (space_id, artifact_id) REFERENCES artifacts(space_id, id)
+            ON UPDATE CASCADE ON DELETE CASCADE
 );
 CREATE INDEX artifact_view_tickets_expiring ON artifact_view_tickets (expires_at);
 CREATE INDEX artifact_view_tickets_by_artifact ON artifact_view_tickets (artifact_id);

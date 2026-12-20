@@ -11,7 +11,7 @@
 //! manifest field it is about, so whoever (or whatever) wrote the bundle
 //! can fix them in one pass.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,10 @@ pub const MAX_BINDINGS: usize = 20;
 pub const MAX_CHANNELS: usize = 10;
 pub const MAX_POLLS: usize = 20;
 pub const MAX_POLL_CHOICES: usize = 20;
+/// The most fields of a response channel that are given a label.
+pub const MAX_FIELD_LABELS: usize = 50;
+/// The longest label of a poll's choice or a response's field.
+pub const MAX_LABEL: usize = 200;
 
 /// A manifest as it is kept and read back.
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
@@ -145,6 +149,10 @@ pub struct ResponseChannel {
     /// What it collects, for whoever reads the responses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// What each field of a response is called, for whoever reads them: a
+    /// field's key to its label. A field with none is shown by its key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
 }
 
 /// Who sees a poll's tally.
@@ -173,6 +181,10 @@ pub struct Poll {
     /// What can be picked: 2 to 20 choices of letters, digits, `.`, `_` or
     /// `-`.
     pub choices: Vec<String>,
+    /// What each choice is called, for whoever reads the tally: a choice to
+    /// its label. A choice with none is shown as it is written.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
     /// Whether a vote can be changed afterwards.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub changeable: bool,
@@ -457,6 +469,19 @@ pub fn check(manifest: &Manifest, files: &[FileFacts<'_>]) -> Vec<Problem> {
                 "A title is one line of at most 120 characters.",
             ));
         }
+        if channel.labels.len() > MAX_FIELD_LABELS
+            || channel.labels.iter().any(|(key, label)| {
+                key.is_empty() || key.chars().count() > 60 || !one_line(label, MAX_LABEL)
+            })
+        {
+            problems.push(Problem::new(
+                format!("{at}.labels"),
+                format!(
+                    "Labels name at most {MAX_FIELD_LABELS} fields, each by a key of at most 60 \
+                     characters, with one line of at most {MAX_LABEL} characters."
+                ),
+            ));
+        }
     }
     if manifest.polls.len() > MAX_POLLS {
         problems.push(Problem::new(
@@ -487,8 +512,8 @@ pub fn check(manifest: &Manifest, files: &[FileFacts<'_>]) -> Vec<Problem> {
             if !valid_choice(choice) {
                 problems.push(Problem::new(
                     format!("{at}.choices"),
-                    "A choice holds letters, digits, '.', '_' or '-', at most 60. Show its \
-                     label in the bundle itself.",
+                    "A choice holds letters, digits, '.', '_' or '-', at most 60. Give what \
+                     it is called in the poll's labels.",
                 ));
                 break;
             }
@@ -508,6 +533,17 @@ pub fn check(manifest: &Manifest, files: &[FileFacts<'_>]) -> Vec<Problem> {
             problems.push(Problem::new(
                 format!("{at}.title"),
                 "A title is one line of at most 120 characters.",
+            ));
+        }
+        if poll.labels.iter().any(|(choice, label)| {
+            !choices.contains(choice.as_str()) || !one_line(label, MAX_LABEL)
+        }) {
+            problems.push(Problem::new(
+                format!("{at}.labels"),
+                format!(
+                    "A label is one line of at most {MAX_LABEL} characters, for a choice the \
+                     poll lists."
+                ),
             ));
         }
     }
@@ -604,8 +640,15 @@ mod tests {
                 id: "pick".to_owned(),
                 title: None,
                 choices: vec!["a".to_owned()],
+                // A label for a choice the poll doesn't list.
+                labels: [("b".to_owned(), "Second".to_owned())].into(),
                 changeable: false,
                 results: PollResults::Voters,
+            }],
+            responses: vec![ResponseChannel {
+                channel: "notes".to_owned(),
+                title: None,
+                labels: [("note".to_owned(), "two\nlines".to_owned())].into(),
             }],
             ..Manifest::default()
         };
@@ -624,6 +667,8 @@ mod tests {
         assert!(at.contains(&"manifest.bindings[0].source.range"), "{at:?}");
         assert!(at.contains(&"manifest.bindings[2].name"), "{at:?}");
         assert!(at.contains(&"manifest.polls[0].choices"), "{at:?}");
+        assert!(at.contains(&"manifest.polls[0].labels"), "{at:?}");
+        assert!(at.contains(&"manifest.responses[0].labels"), "{at:?}");
     }
 
     #[test]

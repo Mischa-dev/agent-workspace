@@ -1,5 +1,6 @@
 import {
   Activity,
+  AppWindow,
   Archive,
   ArrowDown,
   ArrowLeft,
@@ -73,6 +74,7 @@ import {
 const icons = {
   activity: Activity,
   archive: Archive,
+  artifact: AppWindow,
   'arrow-down': ArrowDown,
   'arrow-left': ArrowLeft,
   'arrow-up': ArrowUp,

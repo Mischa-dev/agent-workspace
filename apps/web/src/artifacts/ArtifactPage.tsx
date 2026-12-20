@@ -1,0 +1,240 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+
+import type { ArtifactGetOutput, ArtifactRetention } from '../api/generated/operations'
+import { callOp, invalidateOps, opQuery } from '../api/ops'
+import { spaceHref } from '../app/href'
+import { toastError } from '../app/toastError'
+import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
+import { useProject } from '../projects/hooks'
+import { useShellPage } from '../shell/shellStore'
+import { Banner, Button, IconButton, Menu, PageHeader, SegmentedControl, SelectField, formatRelative, showToast, type MenuEntry } from '../ui'
+import { MoveArtifactDialog, RenameArtifactDialog } from './ArtifactDialogs'
+import { ArtifactFrame, type Device } from './ArtifactFrame'
+import { ArtifactResponses } from './ArtifactResponses'
+import { ArtifactSource } from './ArtifactSource'
+import { audienceLine, dependencyProblem, frameState, lifeLine } from './model'
+
+type Tab = 'view' | 'source' | 'responses'
+type Asking = 'rename' | 'move' | 'copy' | null
+
+const READS = ['artifact_get', 'artifact_list', 'artifact_history'] as const
+
+/** One artifact: its design in a frame, its source and saved designs, and what it collected. */
+export function ArtifactPage() {
+  const { projectId = '', artifactId = '' } = useParams()
+  const project = useProject(projectId)
+  const [chosen, setChosen] = useState<number | null>(null)
+  const detail = useQuery({ ...opQuery('artifact_get', { artifactId, revision: chosen }), enabled: Boolean(artifactId) })
+  const history = useQuery({ ...opQuery('artifact_history', { artifactId }), enabled: Boolean(artifactId) })
+  const [tab, setTab] = useState<Tab>('view')
+  const [device, setDevice] = useState<Device>('fit')
+  const [asking, setAsking] = useState<Asking>(null)
+  const [busy, setBusy] = useState(false)
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  useShellPage({ project: project.data })
+
+  if (project.isPending || detail.isPending) return <ProjectPageLoading label="Loading the artifact" />
+  if (project.isError) return <ProjectPageError error={project.error} onRetry={() => void project.refetch()} />
+  if (detail.isError) return <ProjectPageError error={detail.error} onRetry={() => void detail.refetch()} />
+
+  const { artifact, audience, can, dependencies } = detail.data
+  const current = history.data?.revisions.find((revision) => revision.current)?.revision ?? artifact.revision
+  const shownRevision = chosen ?? artifact.revision
+  const older = shownRevision !== current
+  const archived = Boolean(artifact.archivedAt)
+  const collects = Boolean(artifact.manifest.responses?.length || artifact.manifest.polls?.length)
+  const problems = dependencies.map(dependencyProblem).filter((problem): problem is string => Boolean(problem))
+
+  const run = async (failed: string, change: () => Promise<unknown>, done?: string) => {
+    setBusy(true)
+    try {
+      await change()
+      await invalidateOps(client, [...READS])
+      if (done) showToast({ tone: 'success', title: done })
+    } catch (error) {
+      toastError(failed, error)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const retain = (retention: ArtifactRetention, done: string) =>
+    run(`${artifact.title} wasn’t changed`, () => callOp('artifact_update', { artifactId, retention }), done)
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(new URL(spaceHref(projectId, `/artifacts/${encodeURIComponent(artifactId)}`), window.location.origin).toString())
+      showToast({ tone: 'success', title: 'Link copied' })
+    } catch (error) {
+      toastError('The link wasn’t copied', error)
+    }
+  }
+  const bringBack = () =>
+    run(
+      'That design wasn’t brought back',
+      async () => {
+        await callOp('artifact_update', { artifactId, expectedRevision: current, restoreRevision: shownRevision })
+        setChosen(null)
+      },
+      `Design ${shownRevision} is current again`,
+    )
+
+  const menu: MenuEntry[] = [{ label: 'Copy link', icon: 'link', onSelect: () => void copyLink() }]
+  if (can.edit && !archived) {
+    menu.push(
+      { label: 'Rename', icon: 'pencil', onSelect: () => setAsking('rename') },
+      artifact.retention === 'pinned'
+        ? { label: 'Unpin', icon: 'star', onSelect: () => void retain('kept', `${artifact.title} unpinned`) }
+        : { label: 'Pin in this space', icon: 'star', onSelect: () => void retain('pinned', `${artifact.title} pinned`) },
+      { separator: true },
+      { label: 'Copy to another space', icon: 'copy', onSelect: () => setAsking('copy') },
+      { label: 'Move to another space', icon: 'folder', onSelect: () => setAsking('move') },
+      { separator: true },
+      {
+        label: 'Archive',
+        icon: 'archive',
+        onSelect: () => void run(`${artifact.title} wasn’t archived`, () => callOp('artifact_archive', { artifactId }), `${artifact.title} archived`),
+      },
+    )
+  } else if (can.edit) {
+    menu.push({ label: 'Copy to another space', icon: 'copy', onSelect: () => setAsking('copy') })
+  }
+
+  const facts = [
+    lifeLine(artifact),
+    history.data && history.data.revisions.length > 1 ? `Design ${shownRevision} of ${history.data.revisions.length}` : null,
+    `by ${artifact.createdByName}`,
+    audienceLine(audience),
+  ].filter(Boolean)
+
+  return (
+    <>
+      <div className="aw-page aw-page--full aw-artifact">
+        <PageHeader
+          actions={
+            <>
+              {archived && can.edit ? (
+                <Button
+                  disabled={busy}
+                  onClick={() => void run(`${artifact.title} wasn’t restored`, () => callOp('artifact_restore', { artifactId }), `${artifact.title} restored`)}
+                  variant="primary"
+                >
+                  Restore
+                </Button>
+              ) : null}
+              {!archived && can.edit && artifact.retention === 'scratch' ? (
+                <Button disabled={busy} onClick={() => void retain('kept', `${artifact.title} kept`)} variant="primary">
+                  Keep
+                </Button>
+              ) : null}
+              <Menu items={menu} label={`Actions for ${artifact.title}`} placement="bottom-end" trigger={<IconButton icon="more" label="More actions" />} />
+            </>
+          }
+          icon="artifact"
+          title={artifact.title}
+        >
+          {facts.join(' · ')}
+        </PageHeader>
+        {artifact.summary ? <p className="aw-artifact__summary">{artifact.summary}</p> : null}
+        {!archived && artifact.retention === 'scratch' && collects ? (
+          <Banner tone="info">A scratch artifact doesn’t take votes or responses, because it expires. Keep it to start collecting.</Banner>
+        ) : null}
+        {problems.map((problem) => (
+          <Banner key={problem} tone="warning">
+            {problem}
+          </Banner>
+        ))}
+        {older ? (
+          <Banner
+            action={
+              <>
+                {can.edit && !archived ? (
+                  <Button disabled={busy} onClick={() => void bringBack()} size="sm">
+                    Make it current
+                  </Button>
+                ) : null}
+                <Button onClick={() => setChosen(null)} size="sm" variant="ghost">
+                  Show the current design
+                </Button>
+              </>
+            }
+            tone="info"
+          >
+            This is design {shownRevision}, saved {formatRelative(history.data?.revisions.find((revision) => revision.revision === shownRevision)?.createdAt)}. The
+            current one is design {current}.
+          </Banner>
+        ) : null}
+        <div className="aw-artifact__bar">
+          <SegmentedControl<Tab>
+            label="What to show"
+            onChange={setTab}
+            options={[
+              { value: 'view', label: 'Preview' },
+              { value: 'source', label: 'Source' },
+              ...(can.responses && collects ? [{ value: 'responses' as const, label: 'Responses' }] : []),
+            ]}
+            value={tab}
+          />
+          {tab === 'view' && !archived ? (
+            <div className="aw-artifact__sizes">
+              <SegmentedControl<Device>
+                label="Preview size"
+                onChange={setDevice}
+                options={[
+                  { value: 'fit', label: 'Fit' },
+                  { value: 'tablet', label: 'Tablet' },
+                  { value: 'phone', label: 'Phone' },
+                ]}
+                value={device}
+              />
+            </div>
+          ) : null}
+          {history.data && history.data.revisions.length > 1 ? (
+            <SelectField
+              aria-label="Design"
+              className="aw-artifact__designs"
+              compact
+              onChange={(event) => {
+                const picked = Number(event.target.value)
+                setChosen(picked === current ? null : picked)
+              }}
+              value={shownRevision}
+            >
+              {history.data.revisions.map((revision) => (
+                <option key={revision.revision} value={revision.revision}>
+                  {`Design ${revision.revision}${revision.current ? ' (current)' : ''} · ${revision.createdByName} · ${formatRelative(revision.createdAt)}${
+                    revision.note ? ` · ${revision.note}` : ''
+                  }`}
+                </option>
+              ))}
+            </SelectField>
+          ) : null}
+        </div>
+        {tab === 'view' ? (
+          <ArtifactFrame
+            artifactId={artifactId}
+            dependencies={dependencies}
+            device={device}
+            key={`${shownRevision}:${frameState(artifact)}`}
+            revision={shownRevision}
+            state={frameState(artifact)}
+            title={artifact.title}
+          />
+        ) : null}
+        {tab === 'source' ? <ArtifactSource artifactId={artifactId} current={current} revision={shownRevision} revisions={history.data?.revisions ?? []} /> : null}
+        {tab === 'responses' ? <ArtifactResponses artifact={artifact} /> : null}
+      </div>
+      {asking === 'rename' ? <RenameArtifactDialog artifact={artifact} onClose={() => setAsking(null)} /> : null}
+      {asking === 'move' || asking === 'copy' ? (
+        <MoveArtifactDialog
+          artifact={artifact}
+          audience={audience}
+          copy={asking === 'copy'}
+          onClose={() => setAsking(null)}
+          onDone={(moved: ArtifactGetOutput['artifact']) => void navigate(spaceHref(moved.spaceId, `/artifacts/${encodeURIComponent(moved.id)}`))}
+        />
+      ) : null}
+    </>
+  )
+}

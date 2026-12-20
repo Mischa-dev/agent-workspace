@@ -58,5 +58,7 @@ start(function (info) {
     })
   }
 
+  // Someone else voted: the counts follow.
+  workspace.on('data', load)
   load()
 })

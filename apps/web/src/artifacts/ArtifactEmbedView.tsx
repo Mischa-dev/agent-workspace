@@ -1,0 +1,55 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+
+import { opQuery } from '../api/ops'
+import { spaceHref } from '../app/href'
+import type { EmbedViewProps } from '../modules/define'
+import { Button, ErrorState, Icon } from '../ui'
+import { ArtifactFrame } from './ArtifactFrame'
+import './artifacts.css'
+import { frameState, lifeLine } from './model'
+
+/**
+ * An artifact inside a page: a card that names it, and its frame once
+ * someone asks for it. It shows for a reader only what opening the artifact
+ * itself would: whoever can't read its space sees that it isn't shared with
+ * them, and a page full of artifacts loads none until one is opened.
+ */
+export default function ArtifactEmbedView({ label, params }: EmbedViewProps) {
+  const artifactId = params.artifactId ?? ''
+  const detail = useQuery({ ...opQuery('artifact_get', { artifactId, revision: null }), enabled: Boolean(artifactId), retry: false })
+  const [open, setOpen] = useState(false)
+  if (detail.isPending) return <div aria-busy="true" className="aw-artifact-card" />
+  if (detail.isError) return <ErrorState error={detail.error} onRetry={() => void detail.refetch()} title={`${label || 'This artifact'} can’t be shown`} />
+  const { artifact, dependencies } = detail.data
+  const href = spaceHref(artifact.spaceId, `/artifacts/${encodeURIComponent(artifact.id)}`)
+  return (
+    <div className="aw-artifact-card">
+      <div className="aw-artifact-card__head">
+        <Icon name="artifact" size={18} />
+        <div className="aw-artifact-card__text">
+          <Link className="aw-artifact-card__title" to={href}>
+            {artifact.title}
+          </Link>
+          <span className="aw-artifact-card__meta">{[lifeLine(artifact), `by ${artifact.createdByName}`].filter(Boolean).join(' · ')}</span>
+        </div>
+        {artifact.archivedAt ? null : (
+          <Button aria-expanded={open} onClick={() => setOpen(!open)} size="sm" variant="ghost">
+            {open ? 'Hide' : 'Show here'}
+          </Button>
+        )}
+      </div>
+      {open ? (
+        <ArtifactFrame
+          artifactId={artifact.id}
+          dependencies={dependencies}
+          key={`${artifact.revision}:${frameState(artifact)}`}
+          revision={artifact.revision}
+          state={frameState(artifact)}
+          title={artifact.title}
+        />
+      ) : null}
+    </div>
+  )
+}

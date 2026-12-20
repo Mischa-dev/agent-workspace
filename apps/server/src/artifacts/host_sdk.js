@@ -6,7 +6,7 @@
 // that person may read.
 //
 //   const info = await workspace.ready()
-//     { interface, title, revision, theme, bindings, channels, polls, state, collecting }
+//     { interface, title, revision, theme, tokens, bindings, channels, polls, state, collecting }
 //   await workspace.read('budget')          a declared binding's values
 //   await workspace.state.get('key')        this viewer's own value
 //   await workspace.state.set('key', value) (null forgets it)
@@ -43,7 +43,10 @@
     var data = event.data
     if (!data || typeof data !== 'object') return
     if (data.event) {
-      if (data.event === 'theme' && info) info.theme = data.value
+      if (data.event === 'theme' && info) {
+        info.theme = data.value
+        if (data.tokens) info.tokens = data.tokens
+      }
       ;(listeners[data.event] || []).forEach(function (listener) {
         try {
           listener(data.value)

@@ -80,13 +80,13 @@ export type ArtifactHostInterface = { script: string; usage: string; version: nu
 
 export type ArtifactManifest = { bindings?: ArtifactBinding[]; entry?: string; interface?: number; polls?: ArtifactPoll[]; responses?: ArtifactResponseChannel[]; state?: boolean }
 
-export type ArtifactPoll = { changeable?: boolean; choices: string[]; id: string; results?: ArtifactPollResults; title?: string | null }
+export type ArtifactPoll = { changeable?: boolean; choices: string[]; id: string; labels?: Record<string, string>; results?: ArtifactPollResults; title?: string | null }
 
 export type ArtifactPollResults = "everyone" | "voters" | "managers"
 
 export type ArtifactPollView = { canVote: boolean; id: string; myChoice?: string | null; tally?: Record<string, number> | null; total?: number | null }
 
-export type ArtifactResponseChannel = { channel: string; title?: string | null }
+export type ArtifactResponseChannel = { channel: string; labels?: Record<string, string>; title?: string | null }
 
 export type ArtifactResponseView = { channel: string; id: string; payload: unknown; revision: number; sentAt: string; sentBy: string; sentByName: string }
 
