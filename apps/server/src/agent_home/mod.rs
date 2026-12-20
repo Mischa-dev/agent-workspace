@@ -656,6 +656,8 @@ pub struct ActivityRead<'a> {
     pub agent: Uuid,
     pub viewer: Uuid,
     pub reach: &'a Reach,
+    /// Only facts at or after this position (a cold read's lower edge).
+    pub floor: Option<i64>,
 }
 
 /// What `agent` did in `workspace` (and in DMs and groups) that `viewer`
@@ -675,6 +677,7 @@ pub async fn activity(
         agent,
         viewer,
         reach,
+        floor,
     } = *read;
     let limit = limit.clamp(1, 200);
     let condition = Reach::condition("fact.space_id", "fact.conversation_id", 6);
@@ -686,6 +689,7 @@ pub async fn activity(
             actor: agent,
             viewer,
             before,
+            floor,
             scan: SCAN,
             condition: &condition,
             spaces: &reach.spaces,

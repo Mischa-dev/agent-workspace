@@ -59,6 +59,12 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
         )
         .await;
     }
+    // And something rook said in a DM, whose facts live in the direct scope.
+    call(
+        "conversation_start",
+        json!({"people": ["@owner"], "text": "The gate is painted."}),
+    )
+    .await;
     events::catch_up(pool).await.expect("catch up");
     let activity = async |before: Option<i64>| {
         let mut arguments = json!({"thing": task, "limit": 2});
@@ -146,6 +152,11 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
             .await
             .expect("archive again"),
         "a second run has nothing new"
+    );
+    assert!(
+        archive::archive_once(state, agent_workspace_server::spaces::DIRECT, 0)
+            .await
+            .expect("archive the direct scope")
     );
     // A fact after the file: retention keeps it.
     call(

@@ -227,6 +227,9 @@ pub struct ActedBy<'a> {
     pub actor: Uuid,
     pub viewer: Uuid,
     pub before: Option<i64>,
+    /// Only facts at or after this position, when given: the oldest file a
+    /// cold read loaded, so nothing older than what it holds is skipped.
+    pub floor: Option<i64>,
     pub scan: i64,
     pub condition: &'a str,
     pub spaces: &'a Option<Vec<Uuid>>,
@@ -263,6 +266,7 @@ pub async fn acted_by(
           AND fact.class = 'fact'
           AND fact.audience <> 'account'
           AND ($4::bigint IS NULL OR fact.position < $4)
+          AND ($9::bigint IS NULL OR fact.position >= $9)
         ORDER BY fact.position DESC
         LIMIT $5
         "#,
@@ -277,6 +281,7 @@ pub async fn acted_by(
     .bind(read.spaces)
     .bind(read.direct)
     .bind(read.connection)
+    .bind(read.floor)
     .fetch_all(connection)
     .await?)
 }
