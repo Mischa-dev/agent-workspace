@@ -310,6 +310,11 @@
     "title": "Change members"
   },
   {
+    "kind": "change",
+    "name": "conversation_room_set",
+    "title": "Set a group's casual room"
+  },
+  {
     "kind": "create",
     "name": "conversation_start",
     "title": "Start conversation"
@@ -678,6 +683,16 @@
     "kind": "change",
     "name": "layout_update",
     "title": "Set layout"
+  },
+  {
+    "kind": "change",
+    "name": "link_attachment_add",
+    "title": "Attach a link"
+  },
+  {
+    "kind": "change",
+    "name": "link_attachment_remove",
+    "title": "Remove an attached link"
   },
   {
     "kind": "change",

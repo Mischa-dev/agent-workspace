@@ -145,7 +145,7 @@ pub(crate) async fn search_tool(
             None => {
                 return ToolResult::invalid(
                     "kinds",
-                    "Use messages, threads, tasks, pages, decisions, records, files, whiteboards, or sheets.",
+                    "Use messages, threads, tasks, pages, decisions, records, files, links, whiteboards, or sheets.",
                 );
             }
         }

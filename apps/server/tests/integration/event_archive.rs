@@ -59,6 +59,12 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
         )
         .await;
     }
+    // And something rook said in a DM, whose facts live in the direct scope.
+    call(
+        "conversation_start",
+        json!({"people": ["@owner"], "text": "The gate is painted."}),
+    )
+    .await;
     events::catch_up(pool).await.expect("catch up");
     let activity = async |before: Option<i64>| {
         let mut arguments = json!({"thing": task, "limit": 2});
@@ -101,8 +107,33 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
             .map(|event| event["id"].as_str().expect("id").to_owned())
             .collect::<Vec<_>>()
     };
+    // What rook did, as its agent home shows it, two at a time.
+    let all_acted = async || {
+        let mut all = Vec::new();
+        let mut before: Option<i64> = None;
+        loop {
+            let mut arguments = json!({"limit": 2});
+            if let Some(before) = before {
+                arguments["before"] = json!(before);
+            }
+            let page = call("agent_activity_list", arguments).await;
+            all.extend(
+                page["value"]["entries"]
+                    .as_array()
+                    .expect("entries")
+                    .iter()
+                    .map(|entry| entry["position"].as_i64().expect("position")),
+            );
+            match page["value"]["nextBefore"].as_i64() {
+                Some(next) => before = Some(next),
+                None => return all,
+            }
+        }
+    };
     let activity_before = all_activity().await;
     assert!(activity_before.len() >= 3, "{activity_before:?}");
+    let acted_before = all_acted().await;
+    assert!(acted_before.len() >= 3, "{acted_before:?}");
     let audit_before = audit().await;
 
     // Nothing is deleted before a file holds it.
@@ -121,6 +152,11 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
             .await
             .expect("archive again"),
         "a second run has nothing new"
+    );
+    assert!(
+        archive::archive_once(state, agent_workspace_server::spaces::DIRECT, 0)
+            .await
+            .expect("archive the direct scope")
     );
     // A fact after the file: retention keeps it.
     call(
@@ -146,6 +182,26 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
     let activity_after = all_activity().await;
     assert_eq!(activity_after.len(), activity_before.len() + 1);
     assert_eq!(&activity_after[1..], &activity_before[..], "same rows");
+    // An agent's Activity reads on into the files too.
+    let acted_after = all_acted().await;
+    assert_eq!(acted_after.len(), acted_before.len() + 1, "{acted_after:?}");
+    assert_eq!(&acted_after[1..], &acted_before[..], "same rows");
+    // A first page that holds exactly what is still live goes on into the files.
+    let live = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM events WHERE actor_account_id = $1 AND class = 'fact' \
+           AND audience <> 'account'",
+    )
+    .bind(rook.actor)
+    .fetch_one(pool)
+    .await
+    .expect("live");
+    let first = call("agent_activity_list", json!({"limit": live})).await;
+    assert_eq!(
+        first["value"]["entries"].as_array().map(Vec::len),
+        Some(usize::try_from(live).expect("count")),
+        "{first}"
+    );
+    assert!(first["value"]["nextBefore"].is_i64(), "{first}");
     let audit_after = audit().await;
     let after = audit_after.iter().collect::<HashSet<_>>();
     assert!(
@@ -221,4 +277,73 @@ async fn archived_facts_and_cold_page_versions_still_answer() {
         .await
         .expect("clean up");
     world.finish().await;
+}
+
+#[tokio::test]
+async fn activity_reads_live_facts_below_another_scopes_file() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .agent("rook", "member")
+        .build("agent_home_cold_scopes")
+        .await
+    else {
+        return;
+    };
+    let (app, pool, state) = (&world.app, world.pool(), &world.state);
+    let rook = &world.agents["rook"];
+    let call = |name: &'static str, arguments: Value| async move {
+        let result = tool(app, &rook.token, &rook.session, name, arguments).await;
+        assert_eq!(result["outcome"], "ok", "{name}: {result}");
+        result
+    };
+    // A workspace fact first, then a DM: only the direct scope gets a file.
+    call(
+        "task_create",
+        json!({"spaceId": world.project("WORK"), "title": "Paint", "clientRequestId": "cold-scopes"}),
+    )
+    .await;
+    call(
+        "conversation_start",
+        json!({"people": ["@owner"], "text": "The gate is painted."}),
+    )
+    .await;
+    events::catch_up(pool).await.expect("catch up");
+    let all = async |limit: i64| {
+        let mut all = Vec::new();
+        let mut before: Option<i64> = None;
+        loop {
+            let mut arguments = json!({"limit": limit});
+            if let Some(before) = before {
+                arguments["before"] = json!(before);
+            }
+            let page = call("agent_activity_list", arguments).await;
+            all.extend(
+                page["value"]["entries"]
+                    .as_array()
+                    .expect("entries")
+                    .iter()
+                    .map(|entry| entry["position"].as_i64().expect("position")),
+            );
+            match page["value"]["nextBefore"].as_i64() {
+                Some(next) => before = Some(next),
+                None => return all,
+            }
+        }
+    };
+    let before = all(50).await;
+    assert!(
+        archive::archive_once(state, agent_workspace_server::spaces::DIRECT, 0)
+            .await
+            .expect("archive the direct scope")
+    );
+    upkeep::retain(pool, 36_500, 0).await.expect("retain");
+    // Small pages too: a full live page of older workspace facts must not
+    // hide the newer facts in the direct scope's file.
+    for limit in [50, 2, 1] {
+        assert_eq!(
+            all(limit).await,
+            before,
+            "every fact stays reachable in order, {limit} to a page"
+        );
+    }
 }

@@ -130,6 +130,10 @@ pub struct CommentCreateInput {
     /// Files uploaded to this discussion to post with it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachment_ids: Vec<IdRef>,
+    /// External links to post with it (up to 10): an http or https url and
+    /// an optional title each. Never fetched.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::link_attachments::LinkAttachmentInput>,
 }
 
 impl Targeted for CommentCreateInput {
@@ -179,10 +183,14 @@ impl Operation for CommentCreate {
         let body = match (input.text, input.content) {
             (Some(text), None) if !text.trim().is_empty() => CommentBody::Text(text),
             (None, Some(content)) => CommentBody::Content(content),
+            // Links alone are a comment too.
+            (_, None) if !input.links.is_empty() => CommentBody::Content(
+                json!({ "version": 1, "nodes": [{ "type": "text", "text": "" }] }),
+            ),
             _ => {
                 return Err(OpError::invalid(
                     "text",
-                    "Say something: pass text, or content as the composer writes it.",
+                    "Say something: pass text, content as the composer writes it, or links.",
                 ));
             }
         };
@@ -210,6 +218,8 @@ impl Operation for CommentCreate {
             .iter()
             .map(|id| id.id())
             .collect::<Vec<_>>();
+        let links = crate::link_attachments::clean_all(&input.links)
+            .map_err(|message| OpError::invalid("links", message))?;
         let posted = super::post_in_register(
             call.state,
             call.ctx.into(),
@@ -220,6 +230,7 @@ impl Operation for CommentCreate {
             key,
             body,
             &attachments,
+            links,
             input.reply_to_message_id.map(|id| id.id()),
             input.note,
         )

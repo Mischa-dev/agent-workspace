@@ -554,8 +554,96 @@ impl Operation for AgentActivityList {
         };
         // What you can answer comes first; the newest first within each.
         waiting.sort_by_key(|request| !request.may_answer);
-        let (entries, next_before) =
-            super::activity(tx, workspace, agent_id, viewer, &reach, input.before, limit).await?;
+        let mut read = super::ActivityRead {
+            source: "events",
+            workspace,
+            agent: agent_id,
+            viewer,
+            reach: &reach,
+            floor: None,
+        };
+        let (mut entries, mut next_before) =
+            super::activity(tx, &read, input.before, limit).await?;
+        // Older facts may be in the cold log's files (K3.25), this
+        // workspace's and the direct scope's, as the live read reads both.
+        // The two scopes archive on their own, so a file can hold facts
+        // newer than live ones. Files aren't indexed by who acted, so a page
+        // that a file reaches into is read again with the newest such file
+        // and every file overlapping its range, shows nothing older than
+        // that file's start and points the next page there while anything
+        // older remains.
+        let limit = limit.clamp(1, 200);
+        let full = entries.len() as i64 >= limit;
+        // How far down the live read is known: to where its next page
+        // starts (its last entry when the page filled first, where the scan
+        // stopped when it ran out, even past a full page), to its last entry
+        // when it ended exactly full, and all the way when it reached the end.
+        let known_to = next_before.or_else(|| {
+            full.then(|| entries.last().map(|entry| entry.position))
+                .flatten()
+        });
+        let mut archives = Vec::new();
+        for scope in [workspace, crate::spaces::DIRECT] {
+            archives.extend(
+                crate::events::archive::reaching_back(tx, scope, None, input.before, None).await?,
+            );
+        }
+        archives.sort_by_key(|file| std::cmp::Reverse(file.last_position));
+        let reaches_in = |file: &crate::events::archive::Archive| {
+            known_to.is_none_or(|known| file.last_position > known)
+        };
+        if let Some(floor) = archives
+            .iter()
+            .find(|file| reaches_in(file))
+            .map(|file| file.first_position)
+        {
+            let live_next = next_before;
+            let live_below = entries.iter().any(|entry| entry.position < floor);
+            let (load, older): (Vec<_>, Vec<_>) = archives
+                .into_iter()
+                .partition(|file| file.last_position >= floor);
+            // Fetching is a network call: no transaction is held across it.
+            call.release_tx().await?;
+            let actor = agent_id.to_string();
+            let mut rows = Vec::new();
+            for file in &load {
+                rows.extend(
+                    crate::events::archive::fetch(call.state, file)
+                        .await?
+                        .into_iter()
+                        .filter(|row| {
+                            row.get("actor_account_id").and_then(|v| v.as_str()) == Some(&actor)
+                        }),
+                );
+            }
+            let tx = call.tx().await?;
+            crate::events::archive::load(tx, rows).await?;
+            read.source = crate::events::archive::WITH_ARCHIVED;
+            read.floor = Some(floor);
+            (entries, next_before) = super::activity(tx, &read, input.before, limit).await?;
+            if next_before.is_none() {
+                // The read reached the floor. Older facts remain if a file
+                // or the live log holds any below it; the live log does
+                // when its own read was cut short or showed some.
+                let more = !older.is_empty()
+                    || load.iter().any(|file| file.first_position < floor)
+                    || live_next.is_some()
+                    || live_below;
+                if more {
+                    next_before = Some(floor);
+                }
+            }
+        } else if next_before.is_none() && full {
+            // The live log ended exactly at a full page: read on only if a
+            // file holds older facts.
+            let edge = entries.last().map(|entry| entry.position);
+            if archives
+                .iter()
+                .any(|file| edge.is_some_and(|edge| file.first_position < edge))
+            {
+                next_before = edge;
+            }
+        }
         Ok(AgentActivityOutput {
             agent,
             waiting,

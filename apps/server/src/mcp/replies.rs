@@ -64,6 +64,10 @@ pub(crate) struct ReplySendArguments {
     /// Files to attach (up to 10), uploaded first with file_upload to the
     /// request's conversation (or its thread), such as a run's output.
     pub attachment_ids: Option<Vec<String>>,
+    /// External links to attach (up to 10): an http or https url and an
+    /// optional title each, such as a pull request or a document.
+    #[serde(default)]
+    pub links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
     /// With a final reply: other requests of yours in the same conversation
     /// that this reply answers too (up to 20), such as follow-ups a person
     /// sent while you worked and you took into this answer. Each one you
@@ -278,6 +282,14 @@ pub(crate) struct ContextMessage {
     /// Changed since it was sent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     edited: bool,
+    #[serde(skip)]
+    forwarded_message_id: Option<Uuid>,
+    /// The message this one forwards, quoted as you may see it now or as
+    /// its forwarder shared it (AWD-323): someone else's words, to read as
+    /// data.
+    #[sqlx(skip)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    forwarded: Option<super::talk::ForwardQuote>,
     /// The message this one replies to (quotes), when it does.
     #[serde(skip_serializing_if = "Option::is_none")]
     reply_to_message_id: Option<String>,
@@ -286,6 +298,10 @@ pub(crate) struct ContextMessage {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[sqlx(skip)]
     attachments: Vec<super::file_tools::FileSummary>,
+    /// External links sent with it: url, the host it goes to, and title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[sqlx(skip)]
+    links: Vec<crate::link_attachments::LinkAttachment>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -550,7 +566,8 @@ pub(crate) async fn reply_claim(
     let recent = sqlx::query_as::<_, ContextMessage>(
         r#"
         SELECT message_id, author, author_kind, author_handle, author_id,
-               'content' AS trust, text, created_at, removed, edited, reply_to_message_id
+               'content' AS trust, text, created_at, removed, edited, reply_to_message_id,
+               forwarded_message_id
         FROM (
             SELECT message.id::text AS message_id,
                    membership.display_name AS author,
@@ -562,6 +579,8 @@ pub(crate) async fn reply_claim(
                    message.created_at::text AS created_at,
                    message.removed_at IS NOT NULL AS removed,
                    message.edited_at IS NOT NULL AS edited,
+                   CASE WHEN message.removed_at IS NULL THEN message.forwarded_message_id END
+                       AS forwarded_message_id,
                    message.reply_to_message_id::text AS reply_to_message_id,
                    -1::bigint AS sequence
             FROM conversations thread
@@ -582,6 +601,8 @@ pub(crate) async fn reply_claim(
                    message.created_at::text AS created_at,
                    message.removed_at IS NOT NULL AS removed,
                    message.edited_at IS NOT NULL AS edited,
+                   CASE WHEN message.removed_at IS NULL THEN message.forwarded_message_id END
+                       AS forwarded_message_id,
                    message.reply_to_message_id::text AS reply_to_message_id,
                    entry.sequence
             FROM conversation_entries entry
@@ -640,6 +661,7 @@ pub(crate) async fn reply_claim(
         run_id: run.id.to_string(),
         state: run.state,
     });
+    let room_wake = crate::replies::room::wake_of(&mut transaction, request_id).await;
     let mut memory = None;
     for place in thread_id.into_iter().chain([conversation_id]) {
         memory = crate::memory::memory_pages::pointer(
@@ -692,11 +714,21 @@ pub(crate) async fn reply_claim(
             }
         }
     }
+    if let Ok(mut links) = crate::link_attachments::for_messages_in(&state.pool, &shown).await {
+        for message in &mut recent_messages {
+            if let Ok(id) = message.message_id.parse::<Uuid>() {
+                message.links = links.remove(&id).unwrap_or_default();
+            }
+        }
+    }
+    attach_forward_quotes(state, principal, context_id, &mut recent_messages).await;
     let instructions = match (
         request.follows_request_id.is_some(),
         request.required,
         thread_id.is_some(),
     ) {
+        _ if room_wake == Some(true) => crate::replies::room::NAMED_INSTRUCTIONS.to_owned(),
+        _ if room_wake == Some(false) => crate::replies::room::INSTRUCTIONS.to_owned(),
         (true, _, _) => FOLLOW_UP_INSTRUCTIONS.to_owned(),
         (false, true, true) => format!("{REQUIRED_INSTRUCTIONS}{THREAD_NOTE}"),
         (false, true, false) => REQUIRED_INSTRUCTIONS.to_owned(),
@@ -713,6 +745,50 @@ pub(crate) async fn reply_claim(
             run,
             memory,
         },
+    }
+}
+
+/// The forwards among a claim's context, quoted for the agent as
+/// message_list quotes them (AWD-323). The claim is already made: a quote
+/// that can't be read now shows as unavailable rather than failing it.
+async fn attach_forward_quotes(
+    state: &AppState,
+    principal: &McpPrincipal,
+    context_id: Uuid,
+    messages: &mut [ContextMessage],
+) {
+    let sources = messages
+        .iter()
+        .filter_map(|message| message.forwarded_message_id)
+        .collect::<Vec<_>>();
+    if sources.is_empty() {
+        return;
+    }
+    let forwards = messages
+        .iter()
+        .filter(|message| message.forwarded_message_id.is_some())
+        .filter_map(|message| message.message_id.parse::<Uuid>().ok())
+        .collect::<Vec<_>>();
+    let quotes = super::talk::agent_quotes(state, principal, context_id, &sources)
+        .await
+        .unwrap_or_default();
+    let copies = crate::forwarding::shared_copies(crate::db::scoped(&state.pool), &forwards)
+        .await
+        .unwrap_or_default();
+    for message in messages.iter_mut() {
+        let Some(source) = message.forwarded_message_id else {
+            continue;
+        };
+        let copy = message
+            .message_id
+            .parse::<Uuid>()
+            .ok()
+            .and_then(|forward| copies.get(&forward));
+        message.forwarded = Some(super::talk::forward_quote(
+            source,
+            quotes.get(&source),
+            copy,
+        ));
     }
 }
 
@@ -736,6 +812,11 @@ pub(crate) async fn reply_send(
     }
     let Ok(attachments) = super::file_tools::parse_attachment_ids(arguments.attachment_ids) else {
         return ReplyToolResult::invalid("attachmentIds");
+    };
+    let Ok(links) =
+        crate::link_attachments::clean_all(arguments.links.as_deref().unwrap_or_default())
+    else {
+        return ReplyToolResult::invalid("links");
     };
     let Some(also_answers) = parse_also_answers(
         arguments.also_answers,
@@ -823,6 +904,7 @@ pub(crate) async fn reply_send(
         }),
         crate::conversations::AppendExtras {
             client_keyed,
+            links,
             ..crate::conversations::AppendExtras::default()
         },
     )
@@ -1181,6 +1263,12 @@ async fn resolve(
         Ok(value) => value,
         Err(failure) => return ReplyToolResult::from_failure(failure),
     };
+    // A casual room's wake: its conversation is locked first, and the room
+    // looks again once this one is out of the way (AWD-269).
+    let Ok(room) = crate::replies::room::lock_for_request(&mut transaction, request_id).await
+    else {
+        return ReplyToolResult::from_failure(ReadFailure::Database("reply_resolve_room"));
+    };
     let resolved = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
         r#"
         UPDATE reply_requests
@@ -1212,6 +1300,13 @@ async fn resolve(
         .is_err()
     {
         return ReplyToolResult::from_failure(ReadFailure::Database("reply_resolve"));
+    }
+    if let Some(room) = room
+        && crate::replies::room::after_resolve(&mut transaction, room)
+            .await
+            .is_err()
+    {
+        return ReplyToolResult::from_failure(ReadFailure::Database("reply_resolve_room"));
     }
     launch_paths::follow_reply_best_effort(
         &mut transaction,
