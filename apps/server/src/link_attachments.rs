@@ -510,6 +510,27 @@ pub(crate) async fn for_messages(
     Ok(found)
 }
 
+/// A moved task's links go to the task made in its new space, as its
+/// discussion does. Removed ones stay on the original.
+pub(crate) async fn hand_over_task(
+    connection: &mut PgConnection,
+    from: Uuid,
+    to: Uuid,
+    space_id: Uuid,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "-- visibility: the moved task's own links, moved by its mover\n\
+         UPDATE link_attachments SET work_item_id = $2, space_id = $3 \
+         WHERE work_item_id = $1 AND removed_at IS NULL",
+    )
+    .bind(from)
+    .bind(to)
+    .bind(space_id)
+    .execute(&mut *connection)
+    .await?;
+    Ok(())
+}
+
 /// [`for_messages`] in a read of its own.
 pub(crate) async fn for_messages_in(
     pool: &sqlx::PgPool,

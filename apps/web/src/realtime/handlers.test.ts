@@ -7,6 +7,7 @@ import { aiKeys } from '../ai/keys'
 import { agentKeys } from '../agents/keys'
 import { queryKeys } from '../api/queryKeys'
 import { collectionKeys } from '../collections/keys'
+import { fileKeys } from '../files/keys'
 import { threadsQueryKey } from '../conversations/threadModel'
 import { laterKeys } from '../later/keys'
 import { memoryKeys } from '../memory/keys'
@@ -61,6 +62,8 @@ const SEEDED: Array<[string, QueryKey, unknown?]> = [
   ['task list', queryKeys.workItems(P, {})],
   ['task detail', queryKeys.workItem(P, TASK)],
   ['task history', queryKeys.workItemTimeline(P, TASK)],
+  ['task links', fileKeys.links('task', TASK)],
+  ['page links', fileKeys.links('page', SHEET)],
   ['planning', aiKeys.suggestions(P, {})],
   ['command menu', queryKeys.commandMenuTasks(P, 'lau')],
   ['channel card', queryKeys.thing('channel', CHANNEL)],
@@ -119,6 +122,16 @@ describe('per-event handlers', () => {
     expect(await replay(event('message.created', { conversationId: DM }, DM))).toEqual(
       sorted(['dm timeline', 'sidebar', 'rail', 'direct', 'referenced in']),
     )
+  })
+
+  it("a link added to or taken off a task or page refetches that holder's links, and one taken off a message its conversation", async () => {
+    for (const type of ['link_attachment.added', 'link_attachment.removed']) {
+      expect(await replay(event(type, { linkId: RUN, taskId: TASK })), type).toEqual(sorted(['task links', 'search']))
+      expect(await replay(event(type, { linkId: RUN, pageId: SHEET })), type).toEqual(sorted(['page links', 'search']))
+    }
+    expect(
+      await replay(event('link_attachment.removed', { linkId: RUN, messageId: RUN, conversationId: CHANNEL }, CHANNEL)),
+    ).toEqual(sorted(['channel timeline', 'search']))
   })
 
   it('an edited message refetches everything that quotes it', async () => {

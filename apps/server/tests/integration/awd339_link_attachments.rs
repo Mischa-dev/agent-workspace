@@ -504,3 +504,142 @@ async fn page_links_are_added_listed_and_removed() {
     assert_eq!(listed["value"]["links"], json!([]), "{listed}");
     world.finish().await;
 }
+
+async fn link_spaces(world: &Workspace, url: &str) -> Vec<String> {
+    sqlx::query_scalar::<_, Option<uuid::Uuid>>(
+        "SELECT space_id FROM link_attachments WHERE url = $1 AND removed_at IS NULL",
+    )
+    .bind(url)
+    .fetch_all(world.pool())
+    .await
+    .expect("link spaces")
+    .into_iter()
+    .map(|space| space.map(|space| space.to_string()).unwrap_or_default())
+    .collect()
+}
+
+#[tokio::test]
+async fn links_go_with_a_page_or_task_moved_to_another_space() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("TEAM")
+        .agent("rook", "admin")
+        .build("awd339_links_move")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let team = world.project("TEAM").to_owned();
+
+    // A page with a link, moved: the link stays on it, in its new space.
+    let page = agent(
+        &world,
+        "rook",
+        "page_create",
+        json!({"spaceId": work, "title": "Runbook", "body": "Steps"}),
+    )
+    .await;
+    assert_eq!(page["outcome"], "ok", "{page}");
+    let page_id = page["value"]["id"].as_str().expect("page").to_owned();
+    let page_url = "https://dashboard.example.com/runbook";
+    let added = agent(
+        &world,
+        "rook",
+        "link_attachment_add",
+        json!({"pageId": page_id, "url": page_url}),
+    )
+    .await;
+    assert_eq!(added["outcome"], "ok", "{added}");
+    let version = agent(&world, "rook", "page_get", json!({"pageId": page_id})).await;
+    let version = version["value"]["page"]["version"]
+        .as_i64()
+        .or_else(|| version["value"]["version"].as_i64())
+        .unwrap_or_else(|| panic!("page version in {version}"));
+    let moved = agent(
+        &world,
+        "rook",
+        "page_move",
+        json!({"pageId": page_id, "toSpaceId": team, "expectedVersion": version}),
+    )
+    .await;
+    assert_eq!(moved["outcome"], "ok", "{moved}");
+    assert_eq!(link_spaces(&world, page_url).await, vec![team.clone()]);
+    let listed = agent(
+        &world,
+        "rook",
+        "link_attachment_list",
+        json!({"pageId": page_id}),
+    )
+    .await;
+    assert_eq!(urls(&listed["value"]["links"]), vec![page_url], "{listed}");
+
+    // A task with a link and a comment carrying one, moved: both follow
+    // it to the task made in the new space.
+    let made = agent(
+        &world,
+        "rook",
+        "task_create",
+        json!({"spaceId": work, "title": "Ship the plan", "clientRequestId": "move-task"}),
+    )
+    .await;
+    assert_eq!(made["outcome"], "ok", "{made}");
+    let task = made["value"]["taskId"].as_str().expect("task").to_owned();
+    let task_url = "https://tracker.example.com/board?id=7";
+    let comment_url = "https://notes.example.com/plan#risks";
+    let added = agent(
+        &world,
+        "rook",
+        "link_attachment_add",
+        json!({"taskId": task, "url": task_url}),
+    )
+    .await;
+    assert_eq!(added["outcome"], "ok", "{added}");
+    let commented = agent(
+        &world,
+        "rook",
+        "task_comment_create",
+        json!({"taskId": task, "text": "Risks are here.", "links": [{"url": comment_url}],
+               "clientRequestId": "move-comment"}),
+    )
+    .await;
+    assert_eq!(commented["outcome"], "ok", "{commented}");
+    let previewed = agent(
+        &world,
+        "rook",
+        "task_move",
+        json!({"taskId": task, "toSpaceId": team, "preview": true}),
+    )
+    .await;
+    assert_eq!(previewed["outcome"], "ok", "{previewed}");
+    let snapshot = previewed["value"]["preview"]["snapshot"].clone();
+    let moved = agent(
+        &world,
+        "rook",
+        "task_move",
+        json!({"taskId": task, "toSpaceId": team, "snapshot": snapshot,
+               "leaveUnresolved": true, "clientRequestId": "move-it"}),
+    )
+    .await;
+    assert_eq!(moved["outcome"], "ok", "{moved}");
+    let new_task = moved["value"]["moved"][0]["id"]
+        .as_str()
+        .expect("new task")
+        .to_owned();
+    assert_eq!(link_spaces(&world, task_url).await, vec![team.clone()]);
+    assert_eq!(link_spaces(&world, comment_url).await, vec![team.clone()]);
+    let listed = agent(
+        &world,
+        "rook",
+        "link_attachment_list",
+        json!({"taskId": new_task}),
+    )
+    .await;
+    assert_eq!(listed["outcome"], "ok", "{listed}");
+    assert_eq!(
+        urls(&listed["value"]["links"]),
+        vec![task_url, comment_url],
+        "the task's own link, then its comments': {listed}"
+    );
+    world.finish().await;
+}

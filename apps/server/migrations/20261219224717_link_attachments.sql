@@ -15,6 +15,8 @@
 --    link really goes, whatever its title says.
 -- 3. A removed link keeps its row (`removed_at`), as a removed file does;
 --    a removed message takes its links with it.
+-- 4. `space_id` follows a moved message or page through the composite keys
+--    below; a moved task hands its links to the task made in its new space.
 
 CREATE TABLE link_attachments (
     id UUID PRIMARY KEY,
@@ -53,7 +55,14 @@ CREATE TABLE link_attachments (
     CONSTRAINT link_attachments_space
         CHECK (message_id IS NOT NULL OR space_id IS NOT NULL),
     CONSTRAINT link_attachments_removed
-        CHECK ((removed_at IS NULL) = (removed_by_actor_id IS NULL))
+        CHECK ((removed_at IS NULL) = (removed_by_actor_id IS NULL)),
+    -- A link follows its message or page to another space, as files and
+    -- discussions do: a moved discussion moves its messages, and a moved
+    -- page its row. (A DM's message is in no space, so nothing is checked.)
+    CONSTRAINT link_attachments_message_space
+        FOREIGN KEY (space_id, message_id) REFERENCES messages(project_id, id) ON UPDATE CASCADE,
+    CONSTRAINT link_attachments_page_space
+        FOREIGN KEY (space_id, page_id) REFERENCES project_pages(project_id, id) ON UPDATE CASCADE
 );
 
 CREATE INDEX link_attachments_message ON link_attachments (message_id, position)

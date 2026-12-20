@@ -110,7 +110,7 @@ describe('authenticated realtime provider', () => {
     socket.message(event)
 
     // One event, once: the message's own handler (realtime/handlers), nothing project-wide.
-    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(8))
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(9))
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: ['projects', 'rail'],
     })

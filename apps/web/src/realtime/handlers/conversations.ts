@@ -7,6 +7,7 @@ import {
   direct,
   inbox,
   opAnswers,
+  openTaskLinks,
   payloadId,
   rail,
   references,
@@ -110,6 +111,8 @@ const messageCreated: Handler = (event, context) => {
     rail,
     conversationThing(id),
     references,
+    // A task comment may have brought links to its task's Attachments.
+    openTaskLinks,
     ...when(mayBeThread(event, context), threads(event.projectId)),
     ...when(mayBeDirect(event, context), direct),
   ]
@@ -135,6 +138,8 @@ const messageUpdated: Handler = (event, context) => {
     inbox,
     references,
     conversationThing(id),
+    // A removed comment takes its links off its task's Attachments.
+    openTaskLinks,
     ...when(mayBeDirect(event, context), direct),
   ]
 }

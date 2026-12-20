@@ -2,6 +2,7 @@ import type { InvalidateQueryFilters } from '@tanstack/react-query'
 
 import { isThingKey, isThingReferencesKey, queryKeys } from '../../api/queryKeys'
 import { threadsRootKey } from '../../conversations/threadModel'
+import { fileKeys } from '../../files/keys'
 import { field, uuid, type RealtimeEnvelope } from '../realtimeModel'
 
 /**
@@ -66,6 +67,17 @@ export const thing = (kind: string, id: string): Touch => ({
   id: `thing:${kind}:${id}`,
   filters: { predicate: (query) => isThingKey(query.queryKey, kind, id) },
 })
+
+/** The open tasks' link lists, which hold their comments' links too: a comment sent or removed may change them. */
+export const openTaskLinks: Touch = {
+  id: 'links:open-tasks',
+  filters: {
+    predicate: (query) => {
+      const [scope, part, kind] = query.queryKey
+      return scope === fileKeys.all[0] && part === 'links' && kind === 'task' && query.getObserversCount() > 0
+    },
+  },
+}
 
 /** "Referenced in" lists: a message, comment or description may have added or dropped a link. */
 export const references: Touch = { id: 'references', filters: { predicate: (query) => isThingReferencesKey(query.queryKey) } }
