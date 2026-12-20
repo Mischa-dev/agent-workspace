@@ -113,6 +113,24 @@ fn part(kind: LinkPartKind, key: String, found: Option<String>) -> LinkPart {
     }
 }
 
+/// The longest label a block is given: enough to tell it from its
+/// neighbours in a list of links.
+const BLOCK_LABEL: usize = 60;
+
+/// How a page's block starts: its first line of text, cut short. Empty for
+/// a block with no words (a rule, an empty paragraph).
+fn block_label(block: &crate::page_docs::tree::Block) -> String {
+    let text = crate::page_docs::comments::block_text(block);
+    let line = crate::page_docs::comments::squash(text.lines().next().unwrap_or_default());
+    if line.chars().count() <= BLOCK_LABEL {
+        return line;
+    }
+    let mut cut = line.chars().take(BLOCK_LABEL - 1).collect::<String>();
+    cut.truncate(cut.trim_end().len());
+    cut.push('…');
+    cut
+}
+
 /// What each stored entry names in the target as it is now, by entry.
 /// Entries that are no part of a thing of this kind are left out.
 pub async fn describe(
@@ -247,6 +265,28 @@ pub async fn describe(
                 names.insert(id, name.unwrap_or_default());
             }
         }
+        "page" => {
+            // A block is named by how it starts, as the page has it now.
+            // The reader of this list can open the page (the caller keeps
+            // only targets the viewer sees), so its words are theirs to read.
+            let wanted = stored
+                .iter()
+                .filter_map(|(_, part)| match part {
+                    Stored::Block(id) => Some(id.as_str()),
+                    _ => None,
+                })
+                .collect::<BTreeSet<_>>();
+            if !wanted.is_empty() {
+                let blocks = crate::page_docs::store::blocks_on(&mut *connection, target)
+                    .await?
+                    .unwrap_or_default();
+                for block in &blocks {
+                    if let Some(id) = block.id.as_deref().filter(|id| wanted.contains(id)) {
+                        names.insert(id.to_owned(), block_label(block));
+                    }
+                }
+            }
+        }
         _ => {}
     }
     let tab_named = |wanted: &str| -> Option<String> {
@@ -300,8 +340,10 @@ pub async fn describe(
                     let found = names.get(&id).cloned();
                     part(LinkPartKind::Frame, id, found)
                 }
-                // A page's blocks aren't looked up: the page says where it is.
-                Stored::Block(id) => part(LinkPartKind::Block, id, Some(String::new())),
+                Stored::Block(id) => {
+                    let found = names.get(&id).cloned();
+                    part(LinkPartKind::Block, id, found)
+                }
             };
             (entry, described)
         })

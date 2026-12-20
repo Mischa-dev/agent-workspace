@@ -152,6 +152,25 @@ an open source licence.
     `kind`. The address people were sent (`/p/<token>`) is unchanged.
   - Opening a sheet or a whiteboard to everyone in its space again no
     longer turns its links off.
+- **Writing a page: "/", block actions, an outline, parts shown elsewhere.**
+  Typing "/" in a page lists what can go there (headings, lists, a table,
+  an embed, a file, each module's picker) and narrows as you type. Every
+  block has the same actions, from a handle beside it or the toolbar's
+  first button: turn it into another kind of block, move it up or down
+  (Alt+Shift+arrows), duplicate it, drag it, copy a link to it, delete it.
+  "On this page" lists the headings and follows the one being read. A link
+  to one part of a page (`?block=<id>`) opens the page there, and embedded
+  in another page it shows that part as its page has it now; the page says
+  where each of its parts is shown, and the excerpt says so when its part
+  was removed. In the toolbar, Divider, Embed and files moved into one
+  Insert menu and "Make a page from the selection" into the block menu, so
+  every tool fits: Undo and Redo used to sit past the toolbar's edge.
+  An old version of a page can be read as "Changes since": what the page
+  gained, lost and rewrote from that version to now. A Word or PDF
+  download writes out each part of another page the page shows, as it
+  reads at that moment and only for someone who can open its source
+  (`docs/frontend/page-import-export.md`). A sheet moved to another space
+  now tells the tabs that have it open. Nothing to do by hand.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,

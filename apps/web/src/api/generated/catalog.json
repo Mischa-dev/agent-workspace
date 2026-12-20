@@ -2482,7 +2482,8 @@
     "destructive": false,
     "emits": [
       "doc.tree_changed",
-      "page.updated"
+      "page.updated",
+      "sheet.updated"
     ],
     "idempotent": true,
     "kind": "change",
