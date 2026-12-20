@@ -6,7 +6,7 @@ import type { SpaceAudience, ArtifactCollected, ArtifactView } from '../api/gene
 import { callOp, invalidateOps } from '../api/ops'
 import { AudienceChange } from '../projects/AudienceChange'
 import { audienceLine, useMoveDestinations } from '../projects/moveBetween'
-import { Banner, Button, Dialog, SegmentedControl, SelectField, TextArea, TextField, describeError, showToast } from '../ui'
+import { Banner, Button, Dialog, SegmentedControl, SelectField, TextArea, TextField, countLabel, describeError, showToast } from '../ui'
 import { artifactKeys } from './keys'
 
 const READS = ['artifact_get', 'artifact_list', 'artifact_history'] as const
@@ -149,6 +149,9 @@ export function MoveArtifactDialog({
         <AudienceChange after={preview.isSuccess ? `${audienceLine(preview.data.moved.audience)}.` : undefined} now={`${audienceLine(audience)}.`}>
           {preview.isPending ? <p>Checking who will be able to open it…</p> : null}
           {preview.isError ? <Banner tone="danger">{describeError(preview.error).message}</Banner> : null}
+          {preview.data?.moved.linksEnded ? (
+            <p>{`${countLabel(preview.data.moved.linksEnded, 'share link')} to it ${preview.data.moved.linksEnded === 1 ? 'stops' : 'stop'} working: a link was made for the people who can open it now.`}</p>
+          ) : null}
         </AudienceChange>
       ) : null}
       {!copy && preview.data?.asks ? (

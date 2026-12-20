@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import type { ArtifactGetOutput, ArtifactRetention } from '../api/generated/operations'
@@ -18,8 +18,10 @@ import { ArtifactResponses } from './ArtifactResponses'
 import { ArtifactSource } from './ArtifactSource'
 import { dependencyProblem, frameState, lifeLine } from './model'
 
+const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
+
 type Tab = 'view' | 'source' | 'responses'
-type Asking = 'rename' | 'move' | 'copy' | null
+type Asking = 'rename' | 'move' | 'copy' | 'share' | null
 
 const READS = ['artifact_get', 'artifact_list', 'artifact_history'] as const
 
@@ -112,7 +114,12 @@ export function ArtifactPage() {
           ? { label: 'Unpin', icon: 'star' as const, onSelect: () => void retain('kept', `${artifact.title} unpinned`) }
           : { label: 'Pin in this space', icon: 'star' as const, onSelect: () => void retain('pinned', `${artifact.title} pinned`) }),
     ],
-    place: [can.edit && resourceItem.copy(() => setAsking('copy')), can.edit && !archived && resourceItem.moveSpace(() => setAsking('move'))],
+    place: [
+      // A scratch artifact expires, so it is kept before it is shared.
+      can.publish && !archived && artifact.retention !== 'scratch' && resourceItem.share(() => setAsking('share')),
+      can.edit && resourceItem.copy(() => setAsking('copy')),
+      can.edit && !archived && resourceItem.moveSpace(() => setAsking('move')),
+    ],
     end: [
       can.edit &&
         !archived &&
@@ -245,6 +252,11 @@ export function ArtifactPage() {
         {tab === 'responses' ? <ArtifactResponses artifact={artifact} /> : null}
       </div>
       {asking === 'rename' ? <RenameArtifactDialog artifact={artifact} onClose={() => setAsking(null)} /> : null}
+      {asking === 'share' ? (
+        <Suspense fallback={null}>
+          <ShareDialog onClose={() => setAsking(null)} thing={{ kind: 'artifact', id: artifact.id, title: artifact.title }} />
+        </Suspense>
+      ) : null}
       {asking === 'move' || asking === 'copy' ? (
         <MoveArtifactDialog
           artifact={artifact}

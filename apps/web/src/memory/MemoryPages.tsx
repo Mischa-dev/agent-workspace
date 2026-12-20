@@ -84,7 +84,7 @@ import { here, spaceHref } from '../app/href'
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
 const SharedPageDetail = lazy(() => import('./SharedPageDetail'))
-const SharePageDialog = lazy(() => import('./SharePageDialog').then((module) => ({ default: module.SharePageDialog })))
+const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
 
 /** A collection's view, or whatever else a page embeds, live where the page is read. */
 const renderEmbed = (embed: Embed) => <PageEmbed href={embed.href} label={embed.label} />
@@ -557,7 +557,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
       ) : null}
       {sharing && showsSharing ? (
         <Suspense fallback={null}>
-          <SharePageDialog onClose={() => setSharing(false)} page={current} />
+          <ShareDialog onClose={() => setSharing(false)} thing={{ kind: 'page', id: current.id, title: current.title, projectId: current.projectId }} />
         </Suspense>
       ) : null}
       <div className={hasTitleHeading ? 'aw-memory__context' : undefined}>

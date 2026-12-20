@@ -948,7 +948,7 @@ export type ThingDecl = { fields?: FieldDecl[]; href: string; kind: string; many
 
 export type ThingInput = { id: string; kind: SubjectKind }
 
-export type ThingKind = "page"
+export type ThingKind = "page" | "sheet" | "whiteboard" | "artifact"
 
 export type ThingLink = { direction: LinkDirection; kind: LinkKind; label: string; other: Thing; parts: LinkPart[] }
 
@@ -1222,7 +1222,7 @@ export type ArtifactListOutput = { artifacts: ArtifactView[]; canEdit: boolean; 
 
 export type ArtifactMoveInput = { artifactId: string; collected?: ArtifactCollected | null; toSpaceId: string }
 
-export type ArtifactMoveOutput = { artifact: ArtifactView; audience: SpaceAudience; audienceBefore: SpaceAudience }
+export type ArtifactMoveOutput = { artifact: ArtifactView; audience: SpaceAudience; audienceBefore: SpaceAudience; linksEnded: number }
 
 export type ArtifactResponseListInput = { after?: string | null; artifactId: string; channel?: string | null; limit?: number | null }
 
@@ -1694,7 +1694,7 @@ export type DocListOutput = { canEdit: DocKind[]; entries: DocEntry[] }
 
 export type DocMoveInput = { folderId?: string | null; id: string; toSpaceId?: string | null }
 
-export type DocMoveOutput = { audience?: SpaceAudience | null; audienceBefore?: SpaceAudience | null; id: string; kind: DocKind; parentId?: string | null; restricted: boolean; spaceId: string; title: string; wasRestricted: boolean }
+export type DocMoveOutput = { audience?: SpaceAudience | null; audienceBefore?: SpaceAudience | null; id: string; kind: DocKind; linksEnded: number; parentId?: string | null; restricted: boolean; sharesEnded: number; spaceId: string; title: string; wasRestricted: boolean }
 
 export type EnvironmentArchiveInput = { environment: string; projectId: string }
 
@@ -2579,6 +2579,10 @@ export type SettingListOutput = { capabilities: SettingCapabilities; organizatio
 export type SettingUpdateInput = { expectedVersion?: number | null; key: string; reset?: boolean; scope?: Scope | null; spaceId?: string | null; value?: unknown }
 
 export type SettingUpdateOutput = { done: string; setting: Resolved; version?: number | null }
+
+export type SharedThingDuplicateInput = { toSpaceId: string; token: string }
+
+export type SharedThingDuplicateOutput = { audience: SpaceAudience; id: string; kind: ThingKind; spaceId: string; title: string }
 
 export type SheetChartGetInput = { chartId: string; sheetId: string; withoutPicture?: boolean }
 
@@ -3505,6 +3509,7 @@ export type Operations = {
   session_bind: { input: SessionBindInput; output: SessionBindOutput }
   setting_list: { input: SettingListInput; output: SettingListOutput }
   setting_update: { input: SettingUpdateInput; output: SettingUpdateOutput }
+  shared_thing_duplicate: { input: SharedThingDuplicateInput; output: SharedThingDuplicateOutput }
   sheet_chart_get: { input: SheetChartGetInput; output: SheetChartGetOutput }
   sheet_chart_set: { input: SheetChartSetInput; output: SheetChartSetOutput }
   sheet_create: { input: SheetCreateInput; output: SheetCreateOutput }

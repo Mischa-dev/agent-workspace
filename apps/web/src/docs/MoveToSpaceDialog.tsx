@@ -9,7 +9,7 @@ import type { DocKind, DocMoveOutput } from '../api/generated/operations'
 import { callOp, invalidateOps, newRequestId } from '../api/ops'
 import { AudienceChange } from '../projects/AudienceChange'
 import { audienceLine, useMoveDestinations } from '../projects/moveBetween'
-import { Banner, Button, Dialog, SelectField, describeError, showToast } from '../ui'
+import { Banner, Button, Dialog, SelectField, countLabel, describeError, showToast } from '../ui'
 import { docKeys } from './docsModel'
 
 const READS = ['doc_list', 'doc_access_get', 'sheet_list', 'whiteboard_list', 'page_list', 'thing_get'] as const
@@ -66,7 +66,7 @@ export function MoveToSpaceDialog({
   const after = preview.data?.audience
   return (
     <Dialog
-      description={`The ${noun} keeps its versions and comments, and links to it keep working.`}
+      description={`The ${noun} keeps its versions and comments, and its address keeps working.`}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -112,6 +112,12 @@ export function MoveToSpaceDialog({
         >
           {preview.isError ? <Banner tone="danger">{describeError(preview.error).message}</Banner> : null}
           {before && after && !before.private && after.private ? <p>Other people’s comments on it go with it, and they won’t be able to open it or them.</p> : null}
+          {preview.data?.linksEnded ? (
+            <p>{`${countLabel(preview.data.linksEnded, 'share link')} to it ${preview.data.linksEnded === 1 ? 'stops' : 'stop'} working: a link was made for the people who can open it now.`}</p>
+          ) : null}
+          {preview.data?.sharesEnded ? (
+            <p>{`${countLabel(preview.data.sharesEnded, 'person', 'people')} it is shared with on their own can no longer open it.`}</p>
+          ) : null}
         </AudienceChange>
       ) : null}
     </Dialog>

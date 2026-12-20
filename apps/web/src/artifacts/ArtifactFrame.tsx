@@ -6,7 +6,7 @@ import type { ArtifactDependency } from '../api/generated/operations'
 import { callOp } from '../api/ops'
 import { thingHref } from '../app/thingHref'
 import { DocumentSkeleton, EmptyState, ErrorState } from '../ui'
-import { answer, HOST_INTERFACE, isHello, MARK, MIN_FRAME_HEIGHT, parseRequest, readTokens, requestBudget, type BridgeHost } from './bridge'
+import { answer, frameLook as look, HOST_INTERFACE, isHello, MARK, MIN_FRAME_HEIGHT, parseRequest, requestBudget, type BridgeHost } from './bridge'
 import { artifactKeys } from './keys'
 import { onArtifactSignal } from './signals'
 
@@ -14,11 +14,6 @@ export type Device = 'fit' | 'tablet' | 'phone'
 
 const DEVICE_WIDTH: Record<Device, number | null> = { fit: null, tablet: 820, phone: 390 }
 const START_HEIGHT = 480
-
-function look() {
-  const style = getComputedStyle(document.documentElement)
-  return { theme: style.colorScheme.includes('dark') ? 'dark' : 'light', tokens: readTokens(style) }
-}
 
 /**
  * One design of an artifact, shown in a frame that can do nothing but run its

@@ -5889,6 +5889,27 @@
     "title": "Update setting"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached",
+      "artifact.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "shared_thing_duplicate",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Save what a link opens"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],
@@ -7162,9 +7183,9 @@
     "idempotent": true,
     "kind": "create",
     "long": false,
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_link_create",
-    "permission": "pages.edit",
+    "permission": null,
     "preview": false,
     "proposable": false,
     "title": "Make a link to one thing"
@@ -7192,9 +7213,9 @@
     "idempotent": false,
     "kind": "query",
     "long": false,
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_share_list",
-    "permission": "pages.edit",
+    "permission": null,
     "preview": false,
     "proposable": false,
     "title": "List one thing's shares"
@@ -7208,9 +7229,9 @@
     "idempotent": true,
     "kind": "change",
     "long": false,
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_share_remove",
-    "permission": "pages.edit",
+    "permission": null,
     "preview": false,
     "proposable": false,
     "title": "Stop sharing one thing"

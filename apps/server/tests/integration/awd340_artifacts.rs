@@ -20,8 +20,8 @@ use super::support::{
     world::{Workspace, WorldBuilder},
 };
 
-const CONTENT_HOST: &str = "content.example.test";
-const CONTENT_ORIGIN: &str = "https://content.example.test";
+pub(super) const CONTENT_HOST: &str = "content.example.test";
+pub(super) const CONTENT_ORIGIN: &str = "https://content.example.test";
 
 /// Calls `name` as `who`: a person through the v2 route, an agent through
 /// its MCP tool. Both answer `{outcome, value}`.
@@ -72,7 +72,7 @@ fn artifact_id(answer: &Value) -> String {
         .to_owned()
 }
 
-fn page(marker: &str) -> Value {
+pub(super) fn page(marker: &str) -> Value {
     json!([
         {"path": "index.html", "text": format!(
             "<!doctype html><title>t</title><script src=\"_aw/host.js\"></script>\
@@ -115,7 +115,7 @@ async fn budget_sheet(world: &Workspace, space: &str) -> String {
 }
 
 /// A request to the content site, as a browser's frame sends it.
-async fn content_get(
+pub(super) async fn content_get(
     world: &Workspace,
     host: &str,
     path: &str,
@@ -156,7 +156,7 @@ async fn content_get(
     )
 }
 
-fn path_of(content_url: &str) -> String {
+pub(super) fn path_of(content_url: &str) -> String {
     content_url
         .strip_prefix(CONTENT_ORIGIN)
         .unwrap_or_else(|| panic!("{content_url} is on the content site"))

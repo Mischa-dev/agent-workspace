@@ -33,6 +33,7 @@ pub mod ops;
 pub mod proposals;
 pub mod ranges;
 pub mod row_ops;
+pub mod shared;
 pub mod tool_ops;
 pub mod transfer;
 pub mod validation;

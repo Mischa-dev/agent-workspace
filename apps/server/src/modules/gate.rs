@@ -138,13 +138,13 @@ pub(crate) const ID_EXEMPT: &[(&str, &str)] = &[
     ),
     (
         "/api/v1/shared/",
-        "a link's secret token opens one page; the token names no space to look the module up \
-         in, and it was made by someone who could edit the page",
+        "a link's secret token opens one thing; the token names no space to look the module up \
+         in, and the thing's own module switch is checked when it is read",
     ),
     (
-        "/api/v1/public/pages/",
-        "a public link's secret token opens one page to anyone who has it, signed in or not; \
-         the page's own module switch is checked when it is read",
+        "/api/v1/public/things/",
+        "a public link's secret token opens one thing to anyone who has it, signed in or not; \
+         the thing's own module switch is checked when it is read",
     ),
     (
         "/api/v1/bug-reports/",

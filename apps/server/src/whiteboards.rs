@@ -501,6 +501,73 @@ pub(crate) async fn copy_to_space(
     .await
 }
 
+/// Copies a board a link opens into the space `to` (`shared_thing_duplicate`). The
+/// caller has checked the link opens it and that the copier may make
+/// boards there.
+pub(crate) async fn copy_shared(
+    transaction: &mut Transaction<'_, Postgres>,
+    caller: &Caller,
+    whiteboard_id: Uuid,
+    to: Uuid,
+    title: &str,
+) -> Result<Uuid, AppError> {
+    let title = normalize_title(title)?;
+    copy_into(
+        transaction,
+        caller,
+        whiteboard_id,
+        Placement::Project(to),
+        &title,
+    )
+    .await
+}
+
+/// A board as a link opens it (AWD-340): its title and a picture of the
+/// drawing, and nothing from around it. No comments, history or who drew
+/// what.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedBoard {
+    pub id: Uuid,
+    pub title: String,
+    pub updated_at: String,
+    /// The drawing as an SVG image, to show as a picture (never as markup
+    /// of the page).
+    pub picture: String,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// The board's picture. The caller has checked a link may open it
+/// (`crate::shared::source`).
+pub(crate) async fn shared_view(
+    state: &crate::AppState,
+    whiteboard_id: Uuid,
+    title: String,
+    updated_at: String,
+    dark: bool,
+) -> Result<SharedBoard, AppError> {
+    let elements = store::live_elements(&state.pool, whiteboard_id).await?;
+    let files = store::files_for(state, whiteboard_id, &elements).await?;
+    let rendered = render::svg(
+        &elements,
+        &files,
+        &render::Options {
+            only: None,
+            background: true,
+            dark,
+        },
+    );
+    Ok(SharedBoard {
+        id: whiteboard_id,
+        title,
+        updated_at,
+        picture: rendered.svg,
+        width: rendered.width,
+        height: rendered.height,
+    })
+}
+
 /// Makes a board at `placement` with a copy of another board's scene and
 /// images. The caller has checked they may see the source.
 async fn copy_into(

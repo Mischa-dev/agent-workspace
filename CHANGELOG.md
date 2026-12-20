@@ -131,6 +131,23 @@ an open source licence.
   sheets and whiteboards and copies the permanent address
   (`/w/<workspace>/t/<kind>/<id>`), which still opens the thing after it
   is renamed or moved to another space.
+- **Share a sheet, a whiteboard or an artifact by link**, as a page already
+  could be (`docs/public-api.md`, "Sharing one thing by link"). "Share" in
+  each one's menu makes a link, for signed-in people or for anyone; the
+  link opens a read-only view with no app around it: a sheet's values, a
+  picture of a board, an artifact's current design without the workspace's
+  data behind it. Someone signed in to the workspace can "Save to my space"
+  from that view (`shared_thing_duplicate`). One migration. To know when
+  upgrading:
+  - A share link now ends when its document moves to another space, and a
+    move into someone's own space also ends its shares with named people.
+    Before, a page's links and shares survived a move, even into a private
+    space. Links made before the upgrade keep working until then.
+  - `GET /api/v1/public/pages/{token}` is now
+    `GET /api/v1/public/things/{token}`, and both link routes answer with a
+    `kind`. The address people were sent (`/p/<token>`) is unchanged.
+  - Opening a sheet or a whiteboard to everyone in its space again no
+    longer turns its links off.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,

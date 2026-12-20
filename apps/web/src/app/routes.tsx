@@ -28,6 +28,7 @@ import {
   SearchPage,
   SettingsArea,
   SetupPage,
+  SharedView,
   SignInPage,
   VerifyEmailPage,
 } from './pages'
@@ -93,6 +94,8 @@ const publicRoutes: AppRoute[] = [
   publicPage('/reset-password', ResetPasswordPage),
   publicPage('/verify-email', VerifyEmailPage),
   publicPage('/join', JoinPage),
+  // What a share link opens, whatever kind of thing it is.
+  publicPage('/p/:token', SharedView),
   ...moduleRoutes('publicRoutes'),
 ]
 

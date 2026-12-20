@@ -11,6 +11,7 @@ export const ForgotPasswordPage = lazy(() => import('../auth/PasswordResetPages'
 export const ResetPasswordPage = lazy(() => import('../auth/PasswordResetPages').then((module) => ({ default: module.ResetPasswordPage })))
 export const VerifyEmailPage = lazy(() => import('../auth/PasswordResetPages').then((module) => ({ default: module.VerifyEmailPage })))
 export const JoinPage = lazy(() => import('../invitations/JoinPage').then((module) => ({ default: module.JoinPage })))
+export const SharedView = lazy(() => import('../sharing/SharedView'))
 export const HomePage = lazy(() => import('../projects/HomePage').then((module) => ({ default: module.HomePage })))
 export const OnboardingPage = lazy(() => import('../onboarding/OnboardingPage').then((module) => ({ default: module.OnboardingPage })))
 export const NotFoundPage = lazy(() => import('./NotFoundPage').then((module) => ({ default: module.NotFoundPage })))

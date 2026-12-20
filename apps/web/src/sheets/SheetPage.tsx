@@ -52,11 +52,13 @@ import { useWatchDocument } from '../realtime/realtimeContext'
 
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
+const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
 
 type Dialogs =
   | { kind: 'details' }
   | { kind: 'move' }
   | { kind: 'copy' }
+  | { kind: 'share' }
   | { kind: 'add-tab' }
   | { kind: 'rename-tab'; tab: SheetTab }
   | { kind: 'remove-tab'; tab: SheetTab }
@@ -618,6 +620,7 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
       experience.shows('sheet.charts') && { label: body.charts.length ? `Charts (${body.charts.length})` : 'Charts', icon: 'chart' as const, onSelect: () => setCharting(true) },
     ],
     place: [
+      editable && !body.sheet.archived && resourceItem.share(() => setDialog({ kind: 'share' })),
       !body.sheet.archived && resourceItem.copy(() => setDialog({ kind: 'copy' })),
       editable && !body.sheet.archived && resourceItem.moveSpace(() => setDialog({ kind: 'move' })),
     ],
@@ -931,6 +934,11 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
             onCopied={(copy) => void client.invalidateQueries({ queryKey: sheetKeys.list(copy.spaceId) })}
             spaceId={projectId}
           />
+        </Suspense>
+      ) : null}
+      {dialog?.kind === 'share' ? (
+        <Suspense fallback={null}>
+          <ShareDialog onClose={() => setDialog(null)} thing={{ kind: 'sheet', id: sheetId, title: body.sheet.name }} />
         </Suspense>
       ) : null}
       {dialog?.kind === 'move' ? (

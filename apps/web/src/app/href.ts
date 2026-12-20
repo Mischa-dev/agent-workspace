@@ -154,8 +154,8 @@ export function workspaceHref(ws: string, path = '/home'): string {
   return `/w/${encodeURIComponent(ws)}${workspaceRoutePath(pathname)}${rest}`
 }
 
-/** The full address of a page opened by a link (C1.27), to copy and send: `/p/<token>` on this server. */
-export function publicPageUrl(token: string): string {
+/** The full address of what a share link opens (C1.27), to copy and send: `/p/<token>` on this server. */
+export function sharedUrl(token: string): string {
   return `${window.location.origin}/p/${encodeURIComponent(token)}`
 }
 

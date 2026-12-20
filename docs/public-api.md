@@ -292,7 +292,7 @@ credential held to one space never reaches it.
 
 `doc_move` with `toSpaceId` moves a page, sheet or whiteboard to another
 space: out of your own space into a project when a draft is ready, or
-back. It keeps its id, versions and comments, and links to it keep
+back. It keeps its id, versions and comments, and its address keeps
 working. Who can open it becomes whoever reads the new space, so the
 answer carries `audienceBefore` and `audience` (the space, whether it is
 private, how many members, whether it is open to the workspace), and
@@ -300,7 +300,10 @@ private, how many members, whether it is open to the workspace), and
 edit that kind of document at both ends, and its module has to be on where
 it goes. A folder, a collection and a dashboard stay in their space.
 Moving something into a private space takes other people's comments on it
-along, out of their reach.
+along, out of their reach. A move to another space also ends every share
+link to the document (`linksEnded`), and a move into someone's own space
+ends its shares with named people too (`sharesEnded`), so "only you" is
+true afterwards; `preview: true` gives both counts first.
 
 A sheet is addressed by its space and its id. A call that names the space
 a moved sheet left answers `not_found` with where it is now, when the
@@ -321,6 +324,50 @@ space it is in; `preview: true` returns those without making anything. A
 copy made beside an original that is kept to chosen people stays in its
 folder, and where the original itself was restricted the copy starts as the
 copier's alone (`restricted: true`).
+
+## Sharing one thing by link
+
+Someone who can change a page, a sheet or a whiteboard, or publish an
+artifact (`artifacts.publish`), can make a link to it: `thing_link_create`
+with `kind` (`page`, `sheet`, `whiteboard`, `artifact`) and `id`. The
+answer carries the link's secret once (`token`); the address to send is
+`<public origin>/p/<token>`. A link works for 7 days unless `expiresInHours`
+says otherwise (at most 90 days). With `public: true` anyone who has it
+opens the thing without signing in; without it, any signed-in account
+does. `thing_share_list` lists a thing's links (never their secrets) and
+`thing_share_remove` with `link` turns one off at once. A page can also be
+shared with a named person of the workspace (`thing_share_add`); the other
+kinds are shared by link only.
+
+A link shows that one thing as it is now, read-only, and nothing from
+around it:
+
+| Kind | What a link shows |
+|---|---|
+| Page | Its text. |
+| Sheet | Each tab's values as they show. No formulas, comments, history, charts or views; a very large sheet shows its first 20,000 filled cells. |
+| Whiteboard | A picture of the drawing. |
+| Artifact | Its current design, in the same sandboxed frame from the content site. The design runs with nothing behind it: it is told it has no data, polls or response channels, and reads of the workspace answer `unavailable`. |
+
+`GET /api/v1/shared/{token}` answers for a signed-in account and
+`GET /api/v1/public/things/{token}` for anyone holding a public link, both
+with `{kind, id, title, updatedAt, …}`. Holding a link makes nobody a
+reader of the space, and the answer names no space. A signed-in member of
+the thing's workspace is also told `workspaceId` and `workspaceSlug`.
+
+A link stops opening its thing when it is turned off or runs out; while
+the thing's module is switched off where it is; when the thing is
+archived, kept to chosen people (`doc_access_set`), or moved to another
+space; and, for an artifact, when it is no longer kept. No link can be
+made to a restricted thing or a scratch artifact.
+
+`shared_thing_duplicate` with `token` and `toSpaceId` (`"me"` for your own
+space) is "Save to my space": a member of the thing's workspace who holds
+a working link takes a copy into a space where they can make that kind of
+thing. The copy is the page's text and files, the sheet's tabs and cells,
+the board's drawing or the artifact's current design; comments, history,
+responses, votes and other people's access stay with the original, which
+isn't changed. A link of another workspace is not found.
 
 ## Wakes on a task
 

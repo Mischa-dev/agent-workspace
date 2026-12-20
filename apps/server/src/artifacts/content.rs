@@ -199,16 +199,18 @@ pub(crate) struct Ticket {
     pub(crate) expires_at: String,
 }
 
-/// Makes a ticket for `viewer` to load one design of an artifact. The
-/// caller has checked the viewer may open the artifact. `None` when this
-/// server has no content site.
+/// Makes a ticket to load one design of an artifact, for `viewer` or, with
+/// a link, for whoever holds it (`shared_by` is the link's row: the ticket
+/// stops when the link does). The caller has checked the viewer or the
+/// link may open the artifact. `None` when this server has no content site.
 pub(crate) async fn mint(
     state: &AppState,
     connection: &mut PgConnection,
     artifact_id: Uuid,
     revision: i32,
     entry: &str,
-    viewer: Uuid,
+    viewer: Option<Uuid>,
+    shared_by: Option<Uuid>,
 ) -> Result<Option<Ticket>, AppError> {
     let Some(site) = Site::of(&state.config) else {
         return Ok(None);
@@ -218,8 +220,9 @@ pub(crate) async fn mint(
     let ticket = URL_SAFE_NO_PAD.encode(bytes);
     let expires_at = sqlx::query_scalar::<_, String>(
         r#"INSERT INTO artifact_view_tickets
-             (digest, workspace_id, space_id, artifact_id, revision, actor_id, expires_at)
-           SELECT $1, artifact.workspace_id, artifact.space_id, artifact.id, $3, $4,
+             (digest, workspace_id, space_id, artifact_id, revision, actor_id, shared_by,
+              expires_at)
+           SELECT $1, artifact.workspace_id, artifact.space_id, artifact.id, $3, $4, $6,
                   now() + make_interval(mins => $5)
            FROM artifacts artifact WHERE artifact.id = $2
            RETURNING to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')"#,
@@ -229,6 +232,7 @@ pub(crate) async fn mint(
     .bind(revision)
     .bind(viewer)
     .bind(TICKET_MINUTES)
+    .bind(shared_by)
     .fetch_one(&mut *connection)
     .await?;
     Ok(Some(Ticket {
@@ -251,7 +255,11 @@ async fn file_of(
              FROM artifact_view_tickets ticket \
              JOIN artifacts artifact ON artifact.id = ticket.artifact_id \
              WHERE ticket.digest = $1 AND ticket.expires_at > now() \
-               AND artifact.archived_at IS NULL",
+               AND artifact.archived_at IS NULL \
+               AND (ticket.shared_by IS NULL OR EXISTS ( \
+                    SELECT 1 FROM thing_grants link \
+                    WHERE link.id = ticket.shared_by AND link.revoked_at IS NULL \
+                      AND (link.expires_at IS NULL OR link.expires_at > now())))",
         )
         .bind(digest(ticket))
         .fetch_optional(&mut *tx)

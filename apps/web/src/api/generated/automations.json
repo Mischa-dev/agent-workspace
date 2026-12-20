@@ -1483,7 +1483,7 @@
   },
   {
     "kind": "change",
-    "module": "pages",
+    "module": "workspace",
     "name": "thing_share_remove",
     "title": "Stop sharing one thing"
   },

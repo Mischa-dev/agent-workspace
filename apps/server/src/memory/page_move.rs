@@ -61,8 +61,9 @@ impl Operation for PageMove {
     const TITLE: &'static str = "Move a page to another space";
     const DESCRIPTION: &'static str = "Move a page to another space in the workspace, such as a \
         draft from your own space to a team's. It keeps its versions, comments and files, and \
-        links to it keep working; who can see it is the new space's. The pages inside it go with \
-        it. Needs edit on the page and on pages where it goes.";
+        links to it keep working; who can see it is the new space's, so the links that opened \
+        it to their holders stop. The pages inside it go with it. Needs edit on the page and on \
+        pages where it goes.";
     /// Staged by the page's trigger as its row changes.
     const EMITS: &'static [&'static str] = &["page.updated"];
 
@@ -300,9 +301,16 @@ pub(crate) async fn move_page(
         None,
     )
     .await?;
+    // Into another space, the links to each page end, and into someone's
+    // own space its shares with people too: who may open it is the new
+    // space's to say.
+    let to_personal = from != to && crate::spaces::moving::audience_of(tx, to).await?.private;
     for moved in &moving {
         crate::discussion::follow(tx, crate::discussion::SubjectKind::Page, *moved, to).await?;
         follow_space(tx, "page", *moved, to).await?;
+        if from != to {
+            access::sharing::end_on_move(tx, *moved, to, to_personal).await?;
+        }
     }
     call.audit_target("page", page_id, json!({"from": from, "to": to}));
     Ok(version)

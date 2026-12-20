@@ -1099,6 +1099,48 @@ async fn may_put_in(call: &mut OpCall<'_>, space_id: Uuid, doing: &str) -> Resul
     .await
 }
 
+/// Copies the artifact a link opens into `space_id` (`shared_thing_duplicate`): its
+/// current design, kept, and nothing it collected. The caller has checked
+/// the link opens it and that the copier may make artifacts there.
+pub(crate) async fn copy_shared(
+    call: &mut OpCall<'_>,
+    source: Uuid,
+    space_id: Uuid,
+) -> Result<(Uuid, String), OpError> {
+    let actor = call.account_id();
+    let workspace_id = call.ctx.workspace_id;
+    let tx = call.tx().await?;
+    let title = sqlx::query_scalar::<_, String>("SELECT title FROM artifacts WHERE id = $1")
+        .bind(source)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(AppError::from)?
+        .ok_or(OpError::not_found("That link"))?;
+    let id = super::duplicate(
+        tx,
+        source,
+        workspace_id,
+        space_id,
+        actor,
+        Some(title.clone()),
+        Retention::Kept,
+    )
+    .await
+    .map_err(refused)?;
+    if let Some((manifest, _)) = host::design_manifest(tx, id, 1).await? {
+        super::link_sources(tx, id, &manifest, actor).await?;
+    }
+    emit(
+        call,
+        &catalog::ARTIFACT_CREATED,
+        space_id,
+        id,
+        json!({ "artifactId": id, "revision": 1, "copiedFrom": source }),
+    )
+    .await?;
+    Ok((id, title))
+}
+
 pub struct ArtifactDuplicate;
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -1241,6 +1283,9 @@ pub struct ArtifactMoved {
     pub audience_before: Audience,
     /// Who can open it now.
     pub audience: Audience,
+    /// How many links to it stop working with the move: a link was made
+    /// for the space it leaves.
+    pub links_ended: i64,
 }
 
 impl Operation for ArtifactMove {
@@ -1253,7 +1298,8 @@ impl Operation for ArtifactMove {
     const TITLE: &'static str = "Move an artifact";
     const DESCRIPTION: &'static str = "Move an artifact to another space of the workspace, \
         which changes who can open it: the answer says who could before and who can now, \
-        and preview: true shows that without moving it. Its designs, history and links go \
+        and preview: true shows that without moving it. Links made to share it stop working \
+        (linksEnded). Its designs, history and what refers to it go \
         with it, and each viewer keeps their own state. If it holds responses or votes, say \
         what becomes of them with collected (bring or discard); to leave the original where \
         it is, use artifact_duplicate instead.";
@@ -1294,6 +1340,8 @@ impl Operation for ArtifactMove {
         };
         let audience_before = audience_of(call.tx().await?, locked.space_id).await?;
         super::move_to(call.tx().await?, id, &locked, to_space, actor, bring).await?;
+        let (links_ended, _) =
+            crate::access::sharing::end_on_move(call.tx().await?, id, to_space, false).await?;
         // Both spaces hear of it: one loses it from its list, one gains it.
         for space in [locked.space_id, to_space] {
             emit(
@@ -1319,6 +1367,7 @@ impl Operation for ArtifactMove {
             artifact,
             audience_before,
             audience,
+            links_ended,
         })
     }
 }
@@ -1414,7 +1463,9 @@ impl Operation for ArtifactViewStart {
                 unavailable: Some("archived"),
             });
         }
-        let ticket = super::content::mint(state, tx, id, revision, &manifest.entry, viewer).await?;
+        let ticket =
+            super::content::mint(state, tx, id, revision, &manifest.entry, Some(viewer), None)
+                .await?;
         if ticket.is_some() {
             emit_to(
                 tx,

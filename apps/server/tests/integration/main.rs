@@ -52,6 +52,7 @@ mod awd339_link_attachments;
 mod awd340_artifacts;
 mod awd340_doc_move;
 mod awd340_link_parts;
+mod awd340_sharing;
 mod awd53_attribution;
 mod awd53_discussion;
 mod awd53_live_pages;

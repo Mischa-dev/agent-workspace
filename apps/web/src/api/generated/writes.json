@@ -1205,6 +1205,11 @@
     "title": "Update setting"
   },
   {
+    "kind": "create",
+    "name": "shared_thing_duplicate",
+    "title": "Save what a link opens"
+  },
+  {
     "kind": "change",
     "name": "sheet_chart_set",
     "title": "Chart a sheet range"

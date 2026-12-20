@@ -42,6 +42,12 @@ different hosts to a browser.
   opens it. It names one saved design, lasts two hours, is stored as a
   digest, and stops working when the artifact is archived or moved. No
   cookie or token is read on the content site.
+- An artifact someone shared by link (`docs/public-api.md`, "Sharing one
+  thing by link") is shown the same way, to whoever holds the link, signed
+  in or not: the pass belongs to the link and stops when the link is turned
+  off or runs out, one link holds at most 400 passes at a time, and the
+  page around the frame answers none of the bundle's requests for data,
+  votes or responses.
 - Every response carries a content security policy that sandboxes the page
   (scripts only; no forms, pop-ups, top-level navigation or same-origin
   access), lets it load files from the content site only, and lets only the

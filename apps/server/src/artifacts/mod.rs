@@ -29,6 +29,7 @@ pub mod content;
 pub mod host;
 pub mod manifest;
 pub mod ops;
+pub mod shared;
 pub mod templates;
 
 use rmcp::schemars::{self, JsonSchema};

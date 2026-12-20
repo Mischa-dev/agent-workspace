@@ -145,3 +145,9 @@ export function readTokens(style: Pick<CSSStyleDeclaration, 'getPropertyValue'>)
   }
   return tokens
 }
+
+/** The page's theme and colours as a frame is told them. */
+export function frameLook() {
+  const style = getComputedStyle(document.documentElement)
+  return { theme: style.colorScheme.includes('dark') ? 'dark' : 'light', tokens: readTokens(style) }
+}

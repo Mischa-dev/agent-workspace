@@ -60,6 +60,7 @@ import './whiteboards.css'
 const BoardCanvas = lazy(() => import('./BoardCanvas'))
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
+const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
 
 /** Someone counts as drawing now while their last change is this recent. */
 const DRAWING_MS = 2 * 60_000
@@ -98,7 +99,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
   })
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [editors, setEditors] = useState<Editor[]>([])
-  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'move' | 'copy' | 'purge' | 'comments' | 'proposals' | null>(null)
+  const [panel, setPanel] = useState<'links' | 'history' | 'rename' | 'move' | 'copy' | 'share' | 'purge' | 'comments' | 'proposals' | null>(null)
   // Suggest mode (C1.11): what's drawn here waits until it's sent as a proposal.
   const phone = usePhoneWidth()
   const fitRef = useRef<(() => void) | null>(null)
@@ -309,6 +310,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
               },
             ],
             place: [
+              Boolean(whiteboard.projectId) && editable && !whiteboard.deleted && !whiteboard.isTemplate && resourceItem.share(() => setPanel('share')),
               // A board in a space is copied there or into another; one that isn't in the tree copies in place.
               resourceItem.copy(whiteboard.projectId && !whiteboard.deleted ? () => setPanel('copy') : () => void duplicate()),
               Boolean(whiteboard.projectId) && editable && !whiteboard.deleted && resourceItem.moveSpace(() => setPanel('move')),
@@ -433,6 +435,11 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
       {panel === 'copy' && whiteboard.projectId ? (
         <Suspense fallback={null}>
           <CopyDocDialog canCopyHere={canEdit} doc={{ id: whiteboard.id, kind: 'whiteboard', title: whiteboard.title }} onClose={() => setPanel(null)} onCopied={() => void refresh()} spaceId={whiteboard.projectId} />
+        </Suspense>
+      ) : null}
+      {panel === 'share' ? (
+        <Suspense fallback={null}>
+          <ShareDialog onClose={() => setPanel(null)} thing={{ kind: 'whiteboard', id: whiteboard.id, title: whiteboard.title }} />
         </Suspense>
       ) : null}
       {panel === 'move' && whiteboard.projectId ? (

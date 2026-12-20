@@ -204,7 +204,7 @@ pub const SYSTEM_REASONS: &[(&str, &[&str])] = &[
             "accounts/claims.rs",
             "password_reset.rs",
             "bug_reports.rs",
-            "memory.rs",
+            "shared.rs",
             "agent_setup_links.rs",
             "spaces/invite_links.rs",
             "github/connect.rs",

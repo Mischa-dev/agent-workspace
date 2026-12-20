@@ -633,6 +633,12 @@ pub struct DocMoved {
     pub was_restricted: bool,
     /// It is kept to chosen people now (itself or the folder it went into).
     pub restricted: bool,
+    /// After a move to another space: how many links to it stopped
+    /// working. Who may hold a link is decided again where it is now.
+    pub links_ended: i64,
+    /// After a move into someone's own space: how many people it was
+    /// shared with or kept to, who can no longer open it.
+    pub shares_ended: i64,
 }
 
 impl Targeted for DocMoveInput {
@@ -761,6 +767,8 @@ impl Operation for DocMove {
             audience: None,
             was_restricted: false,
             restricted,
+            links_ended: 0,
+            shares_ended: 0,
         })
     }
 }
@@ -842,7 +850,13 @@ async fn move_between(
     }
     let was_restricted = restricted_now(tx, id).await?;
     let audience_before = crate::spaces::moving::audience_of(tx, from).await?;
+    // What opened it on its own stops with the move: its links, and into
+    // someone's own space the people it was shared with or kept to.
+    let to_personal = crate::spaces::moving::audience_of(tx, to).await?.private;
+    let (links_ended, shares_ended) =
+        crate::access::sharing::ending_on_move(tx, id, to_personal).await?;
     match moving.kind {
+        // A page ends them itself, for the pages inside it too.
         DocKind::Page => {
             crate::memory::page_move::move_page(call, id, to, None, None).await?;
         }
@@ -850,6 +864,9 @@ async fn move_between(
         _ => crate::whiteboards::moving::to_space(tx, id, to, by).await?,
     }
     let tx = call.tx().await?;
+    if moving.kind != DocKind::Page {
+        crate::access::sharing::end_on_move(tx, id, to, to_personal).await?;
+    }
     // Where it sits: the folder asked for, or the top of the new tree. A
     // page's place follows its row; it keeps whether it is restricted.
     sqlx::query(
@@ -897,6 +914,8 @@ async fn move_between(
         audience: Some(audience),
         was_restricted,
         restricted,
+        links_ended,
+        shares_ended,
     })
 }
 
@@ -1464,10 +1483,12 @@ impl Operation for DocAccessSet {
             .map_err(AppError::from)?;
         } else if thing.kind != DocKind::Page {
             // A page's named people are its shares, which stand on their
-            // own; nothing else is shared one by one.
+            // own; nothing else is shared with a person one by one. Its
+            // links stay: they open it again now it is open to its space.
             sqlx::query(
                 "UPDATE thing_grants SET revoked_at = now() \
-                 WHERE thing_id = $1 AND revoked_at IS NULL",
+                 WHERE thing_id = $1 AND revoked_at IS NULL \
+                   AND grantee_account_id IS NOT NULL",
             )
             .bind(thing.id)
             .execute(&mut **tx)

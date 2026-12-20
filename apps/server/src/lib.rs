@@ -138,6 +138,7 @@ pub mod server;
 pub mod server_status;
 pub mod settings;
 pub mod setup;
+pub mod shared;
 pub mod sheets;
 pub mod sign_ins;
 pub mod signing;
