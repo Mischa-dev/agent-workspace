@@ -14,6 +14,8 @@
     "conversation_get": "describe",
     "conversation_start": "create",
     "conversation_continue": "change",
+    "conversation_room_get": "describe",
+    "conversation_room_set": "change",
     "conversation_members_update": "change",
     "conversation_member_list": "query",
     "conversation_file_list": "query",
@@ -91,7 +93,7 @@
   "web": { "folder": "direct" },
   "slots": {
     "pages": ["/messages", "/messages/:conversationId", "/dm/:conversationId"],
-    "parts": ["talk.slash_commands", "talk.scheduling", "talk.replies", "talk.agent_work", "talk.typing", "thing.comments", "talk.sidebar_sections", "channel.details"],
+    "parts": ["talk.slash_commands", "talk.scheduling", "talk.replies", "talk.agent_work", "talk.casual_groups", "talk.typing", "thing.comments", "talk.sidebar_sections", "channel.details"],
     "sidebar": ["rail.messages"],
     "home": [],
     "settings": [],

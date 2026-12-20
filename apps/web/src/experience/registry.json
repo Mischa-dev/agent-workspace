@@ -330,6 +330,13 @@
       "default": true
     },
     {
+      "id": "talk.casual_groups",
+      "group": "talk",
+      "label": "Casual groups",
+      "description": "Choosing how agents join in for a group, in its members panel: every agent is asked, or a few join in and the rest stay quiet.",
+      "default": true
+    },
+    {
       "id": "talk.threads",
       "group": "talk",
       "label": "Threads",
@@ -708,6 +715,7 @@
         "talk.agent_mentions",
         "talk.task_preview",
         "talk.agent_work",
+        "talk.casual_groups",
         "talk.threads",
         "channel.browse",
         "talk.sidebar_sections",
