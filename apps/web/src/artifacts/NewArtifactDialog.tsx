@@ -11,9 +11,20 @@ import { EMPTY_FORM, FORM_WORDS, TEMPLATE_KEYS, formProblem, templateInputs, typ
  * working preview only this space can open, archived after a while unless
  * someone keeps it.
  */
-export function NewArtifactDialog({ onClose, onCreated, spaceId }: { onClose: () => void; onCreated: (artifact: ArtifactView) => void; spaceId: string }) {
+export function NewArtifactDialog({
+  initialKey = 'compare',
+  onClose,
+  onCreated,
+  spaceId,
+}: {
+  /** The template the dialog opens on, as when it is started from the template library. */
+  initialKey?: TemplateKey
+  onClose: () => void
+  onCreated: (artifact: ArtifactView) => void
+  spaceId: string
+}) {
   const templates = useQuery(opQuery('artifact_template_list', {}))
-  const [key, setKey] = useState<TemplateKey>('compare')
+  const [key, setKey] = useState<TemplateKey>(initialKey)
   const [form, setForm] = useState<TemplateForm>(EMPTY_FORM)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
@@ -24,6 +35,7 @@ export function NewArtifactDialog({ onClose, onCreated, spaceId }: { onClose: ()
     return template ? [{ key: offeredKey, title: template.title, description: template.description }] : []
   })
   const picked = offered.find((template) => template.key === key)
+  const packs = templates.data?.brandPacks ?? []
   const words = FORM_WORDS[key]
   const problem = formProblem(key, form)
   const set = (change: Partial<TemplateForm>) => setForm((before) => ({ ...before, ...change }))
@@ -106,6 +118,19 @@ export function NewArtifactDialog({ onClose, onCreated, spaceId }: { onClose: ()
           <TextField label="Cells" mono onChange={(event) => set({ range: event.target.value })} placeholder="A1:B12" required value={form.range} />
         </>
       ) : null}
+      <div className="aw-artifact__look">
+        <SelectField hint={packs.find((pack) => pack.key === form.look)?.description} label="Look" onChange={(event) => set({ look: event.target.value })} value={form.look}>
+          {packs.map((pack) => (
+            <option key={pack.key} value={pack.key}>
+              {pack.title}
+            </option>
+          ))}
+        </SelectField>
+        <div className="aw-artifact__look-row">
+          <TextField label="Name above it (optional)" maxLength={60} onChange={(event) => set({ brandName: event.target.value })} value={form.brandName} />
+          <TextField label="Accent colour (optional)" maxLength={7} mono onChange={(event) => set({ accent: event.target.value })} placeholder="#1d4ed8" value={form.accent} />
+        </div>
+      </div>
     </Dialog>
   )
 }

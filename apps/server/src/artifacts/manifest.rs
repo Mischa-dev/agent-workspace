@@ -275,7 +275,7 @@ pub fn valid_path(path: &str) -> bool {
         })
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     let mut bytes = name.bytes();
     bytes.next().is_some_and(|first| first.is_ascii_lowercase())
         && name.len() <= 40

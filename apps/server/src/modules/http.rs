@@ -201,13 +201,37 @@ pub(crate) async fn change_modules_in(
         return Ok(None);
     }
     let after = state::switches(transaction, organization_id).await?;
+    let links_ended = end_links(transaction, organization_id, None, &changed).await?;
     Ok(Some(json!({
         "organizationId": organization_id,
         "preset": preset,
+        "linksEnded": links_ended,
         "changed": changed,
         "before": { "off": switched_off(&before) },
         "after": { "off": switched_off(&after) },
     })))
+}
+
+/// Ends the links to the things of each module switched off just now, so
+/// that switching one on again publishes nothing by itself. Answers how
+/// many ended.
+async fn end_links(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    organization_id: Uuid,
+    space: Option<Uuid>,
+    changed: &BTreeMap<String, bool>,
+) -> Result<i64, AppError> {
+    let mut ended = 0;
+    for (module, _) in changed.iter().filter(|(_, on)| !**on) {
+        ended += crate::access::sharing::end_links_of_module(
+            transaction,
+            organization_id,
+            space,
+            module,
+        )
+        .await?;
+    }
+    Ok(ended)
 }
 
 /// Narrow one space's modules. The space must be one of the workspace's
@@ -265,9 +289,11 @@ async fn change_space_switches(
     )
     .await?;
     let after = state::space_switches(transaction, organization_id, space_id).await?;
+    let links_ended = end_links(transaction, organization_id, Some(space_id), &changed).await?;
     Ok(Some(json!({
         "organizationId": organization_id,
         "spaceId": space_id,
+        "linksEnded": links_ended,
         "changed": changed,
         "before": { "off": switched_off(&before) },
         "after": { "off": switched_off(&after) },
@@ -361,9 +387,9 @@ async fn open(
         workspaces: &workspaces,
         addresses: crate::addresses::Addresses::of(state),
     };
-    let thing = things::get(&mut connection, &viewer, kind, id)
-        .await?
-        .ok_or(AppError::NotFound("thing"))?;
+    let Some(thing) = things::get(&mut connection, &viewer, kind, id).await? else {
+        return Err(hidden_or_off(&mut connection, &viewer, kind, id).await?);
+    };
     // The thing and its links follow its own project's modules (the person's
     // role there narrowing them), not every workspace's at once.
     let viewer = match thing.project_id {
@@ -375,9 +401,37 @@ async fn open(
         },
         None => viewer,
     };
-    let thing = things::get(&mut connection, &viewer, kind, id)
-        .await?
-        .ok_or(AppError::NotFound("thing"))?;
+    let Some(thing) = things::get(&mut connection, &viewer, kind, id).await? else {
+        return Err(hidden_or_off(&mut connection, &viewer, kind, id).await?);
+    };
     let links = things::links(&mut connection, &viewer, &thing).await?;
     Ok(Json(ThingResponse { thing, links }))
+}
+
+/// Why a thing didn't open: its module is switched off where it is, said
+/// only to a reader who could open it with the module on, so that a card or
+/// an embed can say it comes back; to anyone else it is not found, as ever.
+async fn hidden_or_off(
+    connection: &mut sqlx::PgConnection,
+    viewer: &things::Viewer<'_>,
+    kind: &str,
+    id: Uuid,
+) -> Result<AppError, AppError> {
+    let Some(module) = manifest::of_thing(kind) else {
+        return Ok(AppError::NotFound("thing"));
+    };
+    let with_all = things::Viewer {
+        actor_id: viewer.actor_id,
+        projects: viewer.projects,
+        task_projects: viewer.task_projects,
+        modules: ModuleSet::all(),
+        workspaces: viewer.workspaces,
+        addresses: viewer.addresses,
+    };
+    Ok(match things::get(connection, &with_all, kind, id).await? {
+        Some(_) => AppError::ModuleOff {
+            module: module.id.as_str(),
+        },
+        None => AppError::NotFound("thing"),
+    })
 }

@@ -7,11 +7,31 @@ import { pageDownloadItems } from './pageDownloads'
  * page itself, where it lives, and what leaves the app. Each action is
  * given only when it works for this page and this reader.
  */
-export function pageMenu({ pageId, details, copy, move, downloads }: { pageId: string; details: (() => void) | null; copy: (() => void) | null; move: (() => void) | null; downloads: boolean }): MenuEntry[] {
+export function pageMenu({
+  pageId,
+  details,
+  copy,
+  template,
+  move,
+  code,
+  send,
+  downloads,
+}: {
+  pageId: string
+  details: (() => void) | null
+  copy: (() => void) | null
+  template: (() => void) | null
+  move: (() => void) | null
+  /** The repositories and pull requests the page is about. */
+  code: (() => void) | null
+  /** A copy to an outside store connected to the workspace. */
+  send: (() => void) | null
+  downloads: boolean
+}): MenuEntry[] {
   return resourceMenu({
     link: [resourceItem.copyLink('page', pageId)],
-    about: [details && resourceItem.rename(details, 'Edit details')],
-    place: [copy && resourceItem.copy(copy), move && resourceItem.moveSpace(move)],
-    out: downloads ? pageDownloadItems(pageId) : [],
+    about: [details && resourceItem.rename(details, 'Edit details'), code && resourceItem.code(code)],
+    place: [copy && resourceItem.copy(copy), template && resourceItem.template(template), move && resourceItem.moveSpace(move)],
+    out: [...(downloads ? pageDownloadItems(pageId) : []), send && resourceItem.sendCopy(send)],
   })
 }

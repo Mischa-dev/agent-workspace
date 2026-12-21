@@ -1,0 +1,14 @@
+{
+  "pack": "generic",
+  "name": "Home",
+  "accent": "#9a3412",
+  "accentText": "#ffffff",
+  "background": "#fbf6ee",
+  "surface": "#f3eadc",
+  "text": "#3b2f2a",
+  "muted": "#6b5a50",
+  "border": "#dccfbd",
+  "scheme": "light",
+  "font": "serif",
+  "radius": 14
+}

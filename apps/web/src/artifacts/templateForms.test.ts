@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { EMPTY_FORM, formProblem, templateInputs } from './templateForms'
+import { EMPTY_FORM, brandOf, formProblem, templateInputs } from './templateForms'
 
 describe('what a template still needs', () => {
   it('asks for the heading first, then what each template can’t do without', () => {
@@ -57,5 +57,13 @@ describe('a template’s inputs', () => {
       sheetId: 's1',
       range: 'A1:B12',
     })
+  })
+
+  it('carry a look only when one was asked for', () => {
+    expect(brandOf(EMPTY_FORM)).toBeNull()
+    expect(templateInputs('blank', { ...EMPTY_FORM, heading: 'Notes' })).not.toHaveProperty('brand')
+    expect(brandOf({ ...EMPTY_FORM, brandName: ' Quokka Works ', accent: '#0F766E' })).toEqual({ name: 'Quokka Works', accent: '#0f766e' })
+    expect(templateInputs('blank', { ...EMPTY_FORM, heading: 'Notes', look: 'generic' })).toEqual({ heading: 'Notes', body: undefined, brand: { pack: 'generic' } })
+    expect(formProblem('blank', { ...EMPTY_FORM, heading: 'Notes', accent: 'teal' })).toBe('Give the accent colour as a hex colour, such as #1d4ed8.')
   })
 })

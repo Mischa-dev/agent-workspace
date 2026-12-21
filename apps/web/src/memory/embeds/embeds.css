@@ -52,3 +52,47 @@
   color: var(--content-fg-muted);
   font: var(--t-small);
 }
+
+/* The writer's controls on something shown in the page: what it follows,
+   and a menu. They sit on the box's top edge, clear of what the box itself
+   offers in its corner, while it is pointed at, picked or focused, and
+   always where there is no pointer to hover with. */
+.aw-embed:has(> .aw-embedbar) {
+  position: relative;
+}
+
+.aw-embedbar {
+  position: absolute;
+  top: 0;
+  right: var(--space-3);
+  z-index: 1;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 0 0 var(--space-2);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  opacity: 0;
+  transition: opacity var(--duration-fast) ease;
+}
+
+.aw-embed:hover > .aw-embedbar,
+.aw-embed.is-selected > .aw-embedbar,
+.aw-embedbar:focus-within,
+.aw-embedbar:has([aria-expanded='true']) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .aw-embedbar {
+    opacity: 1;
+  }
+}
+
+.aw-embedbar__state {
+  color: var(--content-fg-muted);
+  font: var(--t-caption);
+  white-space: nowrap;
+}

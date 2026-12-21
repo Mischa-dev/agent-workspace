@@ -94,13 +94,21 @@ function WorkspaceModules({
     // Through `workspace_update`, in the workspace's own space.
     mutationFn: async (body: { preset?: string; switches?: Record<string, boolean> }) =>
       await callOp('workspace_update', { projectId: 'workspace', preset: body.preset, modules: body.switches }, { workspaceId: organizationId }),
-    onSuccess: () => {
+    onSuccess: (answer) => {
       void queryClient.invalidateQueries({ queryKey: modulesKey(organizationId) })
       // What everyone sees follows from the layouts, which carry the modules,
       // and the rail and the command menu from each project's modulesOff.
       void refreshLayouts(queryClient)
       void queryClient.invalidateQueries({ queryKey: queryKeys.projectLists })
-      showToast({ tone: 'success', title: 'Modules saved', description: 'Everyone in the workspace sees the change.' })
+      const ended = answer.linksEnded
+      showToast({
+        tone: 'success',
+        title: 'Modules saved',
+        description:
+          ended > 0
+            ? `Everyone in the workspace sees the change. ${ended === 1 ? '1 share link' : `${ended} share links`} ended and will stay ended.`
+            : 'Everyone in the workspace sees the change.',
+      })
     },
     onError: (error) => {
       if (toastError('The modules weren’t saved', error)) void modules.refetch()
@@ -124,7 +132,8 @@ function WorkspaceModules({
         title="Modules"
       >
         Which features {name} uses. A module that’s off is hidden everywhere, for people and agents, and nothing in it is
-        deleted: turn it back on and everything comes back.
+        deleted: turn it back on and everything comes back. Share links to its things are the exception: they end when it is
+        turned off and stay ended, so turning it on again publishes nothing by itself.
       </PageHeader>
       <SegmentedControl<Tab>
         label="Modules to show"

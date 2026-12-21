@@ -52,7 +52,7 @@ use super::{
     registry::Registry,
     state::{self, ModuleSet},
 };
-use crate::{AppState, auth, error::AppError};
+use crate::{AppState, auth, error::AppError, spaces::SpaceKind};
 
 /// The longest a workspace's switches are kept without being written.
 const SWITCHES_TTL: Duration = Duration::from_secs(10);
@@ -61,7 +61,8 @@ const MAX_PROJECTS: usize = 50_000;
 /// Workspaces whose switches are kept at once.
 const MAX_WORKSPACES: usize = 10_000;
 
-/// A project's workspace, and its kind (`standard`, `direct` or `workspace`).
+/// A space's workspace, and its kind as the gate tells them apart
+/// (`standard`, `personal` or `workspace`).
 static PROJECTS: LazyLock<Mutex<HashMap<Uuid, (Uuid, &'static str)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 /// A workspace's modules on, whether any role there turns modules off, and
@@ -222,9 +223,10 @@ async fn id_scope_here(
     }))
 }
 
-/// Routes of the Projects module that pages in the workspace space still
-/// use, though only Pages is on there (AWD-96): what the person sees there,
-/// where they were, and who they can mention.
+/// Routes of the Projects module that pages in the workspace space and in
+/// a personal space still use, though Projects isn't on there (AWD-96,
+/// AWD-340): what the person sees there, where they were, and who they
+/// can mention.
 const SPACE_PLUMBING: [(&str, Option<Method>); 3] = [
     ("/api/v1/projects/{project_id}/layout", Some(Method::GET)),
     ("/api/v1/projects/{id}/navigation", None),
@@ -300,8 +302,9 @@ async fn off_module_here(
                         // No such project: the handler answers that.
                         return Ok(Off::No);
                     };
-                    let kind = match kind.as_str() {
-                        "workspace" => "workspace",
+                    let kind = match SpaceKind::from_stored(&kind) {
+                        Some(SpaceKind::Workspace) => "workspace",
+                        Some(SpaceKind::Personal) => "personal",
                         _ => "standard",
                     };
                     if let Ok(mut projects) = PROJECTS.lock() {
@@ -313,9 +316,17 @@ async fn off_module_here(
                     (organization_id, kind)
                 }
             };
-            if kind == "workspace" && plumbing {
+            // Neither the workspace's own space nor someone's personal
+            // space holds Projects, and the pages of both use its plumbing.
+            if kind != "standard" && plumbing {
                 return Ok(Off::No);
             }
+            // For everything else a personal space is judged as before.
+            let kind = if kind == "workspace" {
+                "workspace"
+            } else {
+                "standard"
+            };
             (organization_id, Some(kind))
         }
     };

@@ -19,6 +19,8 @@ export type SheetSummary = {
   cells: number
   revision: number
   archived: boolean
+  /** A template in a library: used to start sheets, not listed with them. */
+  isTemplate?: boolean
   updatedAt: string
 }
 
@@ -268,6 +270,7 @@ export function normalizeSheet(value: unknown): SheetSummary {
     cells: asNumber(raw.cells),
     revision: asNumber(raw.revision, 1),
     archived: raw.archived === true,
+    ...(raw.isTemplate === true ? { isTemplate: true } : {}),
     updatedAt: asString(raw.updatedAt),
   }
 }
