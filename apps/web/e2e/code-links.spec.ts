@@ -131,7 +131,8 @@ for (const width of [1440, 390] as const) {
     const find = dialog.getByRole('combobox', { name: 'Link a repository or pull request' })
     await expect(dialog.getByRole('option', { name: new RegExp(`${repository}#7 Offline mode`) })).toBeVisible()
     await look(page, 'code-links-pick')
-    await find.fill('offline')
+    // Typing narrows the list. The space's own name for it is typed: another space the reader is in may have code of the same title.
+    await find.fill(`${repository}#7`)
     await expect(dialog.getByRole('option')).toHaveCount(1)
     await dialog.getByRole('option', { name: new RegExp(`${repository}#7`) }).click()
     const linked = dialog.getByRole('list', { name: 'Repositories and pull requests' })

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::support::{
-    app::{send, tool},
+    app::{connect_app, initialize, send, tool},
     callers::assert_absent,
     world::{Workspace, WorldBuilder},
 };
@@ -395,4 +395,120 @@ async fn a_reviewed_response_fires_a_rule_once_and_only_for_a_maker_who_reads_re
     assert!(!runs.is_empty());
     assert_absent(&json!(runs), &["wombatword", "numbatword"]);
     world.finish().await;
+}
+
+/// A rule a person makes through an app of theirs keeps to that app's
+/// limit as it is when the rule fires: without "read responses" there, an
+/// approval reaches none of what was sent through the rule.
+#[tokio::test]
+async fn a_rule_made_through_an_app_follows_that_apps_limit_on_responses() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("mara", "admin")
+        .build("awd340_response_limits")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let made = op(
+        &world,
+        "owner",
+        "artifact_create",
+        json!({
+            "spaceId": work, "title": "Desk requests", "retention": "kept",
+            "template": {"key": "form", "inputs": {
+                "heading": "Desk requests",
+                "fields": [{"id": "what", "label": "What do you need?"}],
+            }},
+        }),
+    )
+    .await;
+    let id = ok(&made)["artifact"]["id"]
+        .as_str()
+        .expect("artifact")
+        .to_owned();
+
+    // Mara makes the rule through her app, while it may read responses.
+    let token = connect_app(
+        &world.app,
+        &world.people["mara"].browser,
+        "Mara's app",
+        "full",
+    )
+    .await;
+    let session = initialize(&world.app, &token).await.expect("mara's app");
+    let rule = tool(
+        &world.app,
+        &token,
+        &session,
+        "automation_create",
+        json!({
+            "projectId": work, "name": "Through an app",
+            "trigger": {"kind": "response_reviewed", "artifactId": id, "decisions": ["approved"]},
+            "actions": [{"kind": "notify", "recipients": "owner", "message": "Via app: {{response.text}}"}],
+            "clientRequestId": Uuid::now_v7().to_string(),
+        }),
+    )
+    .await;
+    ok(&rule);
+
+    let approve = |text: &'static str| {
+        let world = &world;
+        let id = id.clone();
+        async move {
+            let sent = op(
+                world,
+                "owner",
+                "artifact_response_send",
+                json!({"artifactId": id, "channel": "responses", "payload": {"what": text}}),
+            )
+            .await;
+            let response = ok(&sent)["responseId"]
+                .as_str()
+                .expect("response")
+                .to_owned();
+            pump(&world.state).await;
+            ok(&op(
+                world,
+                "owner",
+                "artifact_response_review",
+                json!({"artifactId": id, "responseId": response, "decision": "approved"}),
+            )
+            .await);
+            pump(&world.state).await;
+        }
+    };
+
+    // Her apps are then kept from reading responses: an approval fires
+    // nothing through the rule, and nothing of what was sent is told.
+    let capped = op(
+        &world,
+        "owner",
+        "app_limit_set",
+        json!({"account": "@mara", "permissions": ["tasks.view", "artifacts.use"]}),
+    )
+    .await;
+    ok(&capped);
+    approve("wombatword chair").await;
+    let quiet = told(&world).await;
+    assert_eq!(quiet, Vec::<String>::new(), "{quiet:#?}");
+
+    // With the limit lifted the same rule fires for the next approval, so
+    // the silence above was the limit and not a rule that never works.
+    ok(&op(
+        &world,
+        "owner",
+        "app_limit_set",
+        json!({"account": "@mara", "lift": true}),
+    )
+    .await);
+    approve("quokkaword lamp").await;
+    let heard = told(&world).await;
+    assert_eq!(heard.len(), 1, "{heard:#?}");
+    assert!(
+        heard[0].contains("Via app") && heard[0].contains("quokkaword lamp"),
+        "{heard:#?}"
+    );
+    assert!(!heard[0].contains("wombatword"), "{heard:#?}");
 }

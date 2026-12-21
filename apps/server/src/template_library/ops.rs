@@ -903,6 +903,11 @@ fn id_in(reference: &str) -> Option<Uuid> {
 
 /// A saved template the caller can use: its space, title and version. One
 /// they can't see, of another kind, or no template at all isn't found.
+///
+/// Its row is held shared until the call ends, so the version read here is
+/// the version of the structure the copy then reads: someone saving the
+/// template at the same moment waits, and whichever of the two went first,
+/// what is made records the version it holds.
 async fn template_of(
     call: &mut OpCall<'_>,
     kind: ThingKind,
@@ -914,19 +919,19 @@ async fn template_of(
         ThingKind::Page => {
             "SELECT project_id, title, version FROM project_pages \
              WHERE id = $1 AND is_template AND archived_at IS NULL AND memory_for_kind IS NULL \
-               AND doc_open_to(id, $2)"
+               AND doc_open_to(id, $2) FOR SHARE"
         }
         ThingKind::Sheet => {
             "SELECT project_id, name, revision FROM sheets \
-             WHERE id = $1 AND is_template AND archived_at IS NULL AND doc_open_to(id, $2)"
+             WHERE id = $1 AND is_template AND archived_at IS NULL AND doc_open_to(id, $2) FOR SHARE"
         }
         ThingKind::Whiteboard => {
             "SELECT project_id, title, version FROM whiteboards \
-             WHERE id = $1 AND is_template AND deleted_at IS NULL AND doc_open_to(id, $2)"
+             WHERE id = $1 AND is_template AND deleted_at IS NULL AND doc_open_to(id, $2) FOR SHARE"
         }
         ThingKind::Artifact => {
             "SELECT space_id, title, revision::bigint FROM artifacts \
-             WHERE id = $1 AND is_template AND archived_at IS NULL AND doc_open_to(id, $2)"
+             WHERE id = $1 AND is_template AND archived_at IS NULL AND doc_open_to(id, $2) FOR SHARE"
         }
     };
     let tx = call.tx().await?;

@@ -206,7 +206,8 @@ an open source licence.
   archive no longer stops when something in it links to a pull request: a
   pull request stays behind with its code host install, as before, and a
   link to it now stays behind with it and is counted among the rows left
-  out. And once any space had a module switched off (or a role turned
+  out. The same holds for a task tied to a pull request: the tie stays
+  behind and is counted, and the task arrives. And once any space had a module switched off (or a role turned
   modules off), someone's own space opened by its bare address showed a
   project's overview with tasks that didn't load instead of its Docs: the
   routes every space's pages use now answer for a personal space as they
@@ -241,7 +242,11 @@ an open source licence.
     didn't answer was reported as the server's problem; pressing "Send a
     copy" or bringing a file in again after a lost answer could make a
     second file or page; starting a built-in page template under a title
-    the space already has was refused instead of numbered.
+    the space already has was refused instead of numbered; a rule that
+    runs on a response, made through an app, told about responses after
+    that app was limited to less than reading them; a template changed
+    while a copy was being made from it could be recorded at the wrong
+    version.
   No migration. Nothing to do by hand.
 - **Share a sheet, a whiteboard or an artifact by link**, as a page already
   could be (`docs/public-api.md`, "Sharing one thing by link"). "Share" in

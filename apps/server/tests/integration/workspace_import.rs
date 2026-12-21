@@ -584,6 +584,20 @@ async fn a_link_to_what_stays_behind_stays_behind_and_the_rest_arrives() {
         assert!(status.is_success(), "{linked}");
         assert_eq!(linked["value"]["changed"], true, "{linked}");
     }
+    // A task linked to the pull request: the archive carries that link's
+    // row and the pull request's, and only the second is left out for its
+    // install, so the first has nothing to point at.
+    let (status, linked) = send(
+        &fixture.app,
+        a.browser.request(
+            "POST",
+            &format!("/api/v2/w/{}/ops/task_link", a.organization),
+            Some("awd340-import-task-link"),
+            json!({ "taskId": a.task, "pullRequestId": a.pull_request }),
+        ),
+    )
+    .await;
+    assert!(status.is_success(), "{linked}");
     let (status, started) = send(
         &fixture.app,
         a.browser.request(
@@ -661,7 +675,29 @@ async fn a_link_to_what_stays_behind_stays_behind_and_the_rest_arrives() {
     .fetch_one(pool)
     .await
     .expect("counts");
-    assert_eq!(left_out, Some(1), "the link left out is counted");
+    assert_eq!(
+        left_out,
+        Some(2),
+        "the links left out are counted: the page's, and the one the task's tie is mirrored as"
+    );
+    let (task_links, tasks) = sqlx::query_as::<_, (Option<i64>, i64)>(
+        "SELECT (transfer.counts -> 'skipped' ->> 'github_pull_request_work_item_links')::bigint, \
+                (SELECT count(*) FROM work_items task \
+                 JOIN projects space ON space.id = task.project_id \
+                 WHERE space.organization_id = $2) \
+         FROM workspace_transfers transfer WHERE transfer.id = $1",
+    )
+    .bind(copy.transfer.id)
+    .bind(copy.workspace_id)
+    .fetch_one(pool)
+    .await
+    .expect("task links");
+    assert_eq!(
+        task_links,
+        Some(1),
+        "the task's link to the pull request is left out and counted"
+    );
+    assert!(tasks > 0, "the task itself arrives");
 }
 
 #[tokio::test]

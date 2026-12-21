@@ -2395,6 +2395,7 @@ pub async fn on_event(state: &AppState, event: &Event) -> Result<usize, AppError
                 rule.project_id,
                 subject.work_item_id.is_some(),
                 subject.pull_request_id.is_some(),
+                subject.response_id.is_some(),
             )
         {
             continue;
@@ -3084,15 +3085,16 @@ async fn fire(state: &AppState, run_id: Uuid) -> Result<(), AppError> {
         .await;
     };
     // A rule made through an app skips what that app's current limit hides:
-    // the task or pull request the context loaded (a run's task, say) would
-    // otherwise reach its messages through placeholders. Nothing is sent
-    // before this.
+    // the task or pull request the context loaded (a run's task, say), or
+    // what someone sent an artifact, would otherwise reach its messages
+    // through placeholders. Nothing is sent before this.
     if let Some(limits) = app_limits(pool, &rule, due.made_through_app).await?
         && limit_hides(
             &limits,
             rule.project_id,
             context.work_item_id.is_some(),
             context.pull_request_id.is_some() || context.pull_request.is_some(),
+            subject.response_id.is_some(),
         )
     {
         return finish(
@@ -4027,9 +4029,15 @@ async fn app_limits(
 }
 
 /// Whether an app's limits keep it from what a rule is about in
-/// `project_id`: a task without "see tasks", or a pull request without "see
-/// code".
-fn limit_hides(limits: &AgentLimits, project_id: Uuid, task: bool, pull_request: bool) -> bool {
+/// `project_id`: a task without "see tasks", a pull request without "see
+/// code", or a response to an artifact without "read responses".
+fn limit_hides(
+    limits: &AgentLimits,
+    project_id: Uuid,
+    task: bool,
+    pull_request: bool,
+    response: bool,
+) -> bool {
     use crate::policy::{Permission, PermissionSet};
     let allowed = limits
         .projects
@@ -4038,6 +4046,7 @@ fn limit_hides(limits: &AgentLimits, project_id: Uuid, task: bool, pull_request:
         .unwrap_or(PermissionSet::EMPTY);
     (task && !allowed.contains(Permission::TasksView))
         || (pull_request && !allowed.contains(Permission::CodeView))
+        || (response && !allowed.contains(Permission::ArtifactsResponses))
 }
 
 /// Runs `call` within `limits`, if there are any.

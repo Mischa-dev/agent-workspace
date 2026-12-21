@@ -1490,12 +1490,16 @@ async fn keep_authors(
 /// registered is one whose own row was left out (a pull request without
 /// its code host install), and a link to it stays behind with it rather
 /// than stopping the import.
+/// A table the archive carries needs no look while all of its rows went
+/// in. Once some were left out (`thinned`), what points at them is left
+/// out or emptied the same way: a task's link to a pull request that
+/// stayed behind stays behind with it.
 /// Returns the rows to write and how many were left out.
 async fn drop_dangling(
     connection: &mut PgConnection,
     table: &'static str,
     info: &TableInfo,
-    carried: &BTreeSet<&str>,
+    context: &Batch<'_>,
     rows: Vec<Value>,
     lines: Vec<Line>,
 ) -> Result<(Vec<Value>, Vec<Line>, u64), ImportError> {
@@ -1503,7 +1507,9 @@ async fn drop_dangling(
     let mut rows = rows;
     let mut leave = BTreeSet::new();
     for fk in &info.fks {
-        if carried.contains(fk.target.as_str()) || fk.target == table {
+        let whole = context.carried.contains(fk.target.as_str())
+            && !context.thinned.contains(fk.target.as_str());
+        if whole || fk.target == table {
             continue;
         }
         let target = plain(&fk.target)?;
@@ -1717,12 +1723,13 @@ async fn fill(
         sqlx::query("SELECT set_config('aw.importing', 'on', true)")
             .execute(&mut *connection)
             .await?;
-        let context = Batch {
+        let mut context = Batch {
             transfer,
             workspace,
             store_id: store.id(),
             info: &info,
             carried: &carried,
+            thinned: cursor.skipped.keys().cloned().collect(),
             copy: claimed.copy,
         };
         if cursor.phase == "rows" {
@@ -1758,6 +1765,9 @@ async fn fill(
                     )
                     .await?;
                     count(&mut cursor, partner.table, written, skipped);
+                    if skipped > 0 {
+                        context.thinned.insert(partner.table.to_owned());
+                    }
                 }
             }
             let (written, skipped) =
@@ -1829,6 +1839,8 @@ struct Batch<'a> {
     store_id: &'a str,
     info: &'a HashMap<&'static str, TableInfo>,
     carried: &'a BTreeSet<&'static str>,
+    /// The tables some rows of which were left out so far.
+    thinned: BTreeSet<String>,
     copy: bool,
 }
 
@@ -1904,7 +1916,7 @@ async fn write_batch(
     keep_authors(connection, info, &rows).await?;
     let own_versions = task_versions(step, &lines);
     let (rows, kept, dangling) =
-        drop_dangling(connection, step.table, info, context.carried, rows, lines).await?;
+        drop_dangling(connection, step.table, info, context, rows, lines).await?;
     let (written, skipped) = insert_rows(
         connection,
         context.transfer,
