@@ -8,7 +8,7 @@ import { phoneTabs } from './phoneTabsModel'
 import { useProjects } from '../projects/hooks'
 import type { Project } from '../projects/types'
 import { Badge, Icon } from '../ui'
-import { useNeedsYouBadge } from './homeSpace'
+import { needYou, useNeedsYouBadge } from './homeSpace'
 import './phoneTabs.css'
 
 /** The space a space's tab opens: the one you're in, else the one you opened last. */
@@ -57,7 +57,7 @@ export default function PhoneTabs({ spaceId }: { spaceId: string | null }) {
           <NavLink className="aw-phonetabs__tab" end={tab.end} key={`${tab.module}:${tab.id}`} to={tab.to}>
             <Icon name={tab.icon} size={20} />
             <span>{tab.name}</span>
-            <Badge className="aw-phonetabs__badge" count={count} label={`${count} ${count === 1 ? 'needs' : 'need'} you`} />
+            <Badge className="aw-phonetabs__badge" count={count} label={needYou(count)} />
           </NavLink>
         )
       })}

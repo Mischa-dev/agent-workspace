@@ -179,7 +179,7 @@ export function takeLiveStart() {
 
 export function normalizeSessionResponse(value: unknown): SessionResponse {
   const record = asRecord(value)
-  readAt = record.authenticated === true && typeof record.position === 'string' && /^\d{1,19}$/.test(record.position) ? record.position : null
+  readAt = /^\d{1,19}$/.exec(String(record.position))?.[0] ?? null
   if (record.authenticated !== true) return signedOutSession
   const user = normalizeUser(record.user)
   if (!user) return signedOutSession

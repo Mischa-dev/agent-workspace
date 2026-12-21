@@ -7,18 +7,8 @@ export const inboxSummaryKey = ['inbox', 'summary'] as const
 
 type InboxSummary = { needsYouConversations?: unknown }
 
-function useInboxSummary() {
-  return useQuery({
-    queryKey: inboxSummaryKey,
-    queryFn: () => requestJson<InboxSummary>('/api/v1/inbox/summary'),
-    staleTime: 30_000,
-  })
-}
-
-function countOf(summary: ReturnType<typeof useInboxSummary>, field: keyof InboxSummary) {
-  const count = summary.data?.[field]
-  return typeof count === 'number' && count > 0 ? count : summary.isSuccess ? 0 : null
-}
+/** "1 needs you", "3 need you". */
+export const needYou = (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`
 
 /**
  * What needs you: the one number every badge shows, so the tab title, the
@@ -27,5 +17,10 @@ function countOf(summary: ReturnType<typeof useInboxSummary>, field: keyof Inbox
  * as the server counts them. Null until it loads.
  */
 export function useNeedsYouBadge(): number | null {
-  return countOf(useInboxSummary(), 'needsYouConversations')
+  const { data } = useQuery({
+    queryKey: inboxSummaryKey,
+    queryFn: () => requestJson<InboxSummary>('/api/v1/inbox/summary'),
+    staleTime: 30_000,
+  })
+  return data ? Number(data.needsYouConversations) || 0 : null
 }
