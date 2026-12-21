@@ -230,7 +230,7 @@ const CONVERSATIONS_SQL: &str = r#"
              ELSE 'conversation'
            END AS kind,
            CASE WHEN conversation.kind = 'channel' THEN '#' || conversation.name
-                ELSE conversation.name END AS title,
+                ELSE conversation_title(conversation) END AS title,
            CASE WHEN conversation.kind = 'thread' THEN conversation.thread_status END AS status,
            NULL::uuid AS owner_id, NULL::text AS owner_name,
            conversation.project_id, NULL::uuid AS organization_id,

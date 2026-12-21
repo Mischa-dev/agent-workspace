@@ -161,8 +161,25 @@ function normalizeUser(value: unknown): SessionUser | null {
   }
 }
 
+/** Where the event log stood when the session was last read. */
+let readAt: string | null = null
+
+/**
+ * The place in the event log to start listening from, handed out once: the
+ * one the session answer carried. Everything a page reads is read after its
+ * session, so listening from there misses nothing and the page needn't read
+ * it all again once connected. Null when nothing said (the session shown is
+ * one kept on this device, or this was asked before).
+ */
+export function takeLiveStart() {
+  const start = readAt
+  readAt = null
+  return start
+}
+
 export function normalizeSessionResponse(value: unknown): SessionResponse {
   const record = asRecord(value)
+  readAt = /^\d{1,19}$/.exec(String(record.position))?.[0] ?? null
   if (record.authenticated !== true) return signedOutSession
   const user = normalizeUser(record.user)
   if (!user) return signedOutSession

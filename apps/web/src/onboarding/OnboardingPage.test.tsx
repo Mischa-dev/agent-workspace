@@ -7,18 +7,12 @@ import { AuthenticatedSessionProvider, type AuthenticatedSession } from '../auth
 import { useProjects } from '../projects/hooks'
 import type { Project } from '../projects/types'
 import { createWorkItem } from '../work-items/api'
-import { getWorkspace, renameWorkspace, type Workspace } from '../settings/workspace/api'
-import { getOnboarding, updateOnboarding, type Onboarding, type OnboardingStepId } from './api'
+import { getOnboarding, type Onboarding, type OnboardingStepId } from './api'
 import { OnboardingPage } from './OnboardingPage'
 
 vi.mock('../projects/hooks', () => ({ useProjects: vi.fn(), useCreateProject: vi.fn(() => ({ isPending: false })) }))
 vi.mock('../work-items/api', () => ({ createWorkItem: vi.fn() }))
 vi.mock('./api', async (actual) => ({ ...(await actual<typeof import('./api')>()), getOnboarding: vi.fn(), updateOnboarding: vi.fn() }))
-vi.mock('../settings/workspace/api', async (actual) => ({
-  ...(await actual<typeof import('../settings/workspace/api')>()),
-  getWorkspace: vi.fn(),
-  renameWorkspace: vi.fn(),
-}))
 
 const organizationId = '019fb600-0000-7000-8000-000000000004'
 const project = {
@@ -37,7 +31,7 @@ const session = {
   organizations: [{ id: organizationId, name: 'Acme', slug: 'acme', role: 'owner' }],
 } as unknown as AuthenticatedSession
 
-const ORDER: OnboardingStepId[] = ['workspace', 'project', 'github', 'repository', 'account', 'environment', 'tasks', 'agent', 'launch']
+const ORDER: OnboardingStepId[] = ['project', 'github', 'repository', 'account', 'environment', 'tasks', 'agent', 'launch']
 
 function onboarding(done: OnboardingStepId[]): Onboarding {
   const steps = ORDER.map((id) => ({ id, done: done.includes(id), skipped: false, optional: id === 'agent' }))
@@ -74,14 +68,14 @@ describe('OnboardingPage', () => {
   })
 
   it('opens on the next step and adds a task with its criteria from there', async () => {
-    vi.mocked(getOnboarding).mockResolvedValue(onboarding(['workspace', 'project', 'github', 'repository', 'account', 'environment']))
+    vi.mocked(getOnboarding).mockResolvedValue(onboarding(['project', 'github', 'repository', 'account', 'environment']))
     vi.mocked(createWorkItem).mockResolvedValue({ id: 'w1', key: 'TRI-1', title: 'Add a dark theme' } as Awaited<ReturnType<typeof createWorkItem>>)
     renderPage()
 
     expect(await screen.findByRole('heading', { name: 'Add your first tasks' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Add your first tasks/ })).toHaveAttribute('aria-current', 'step')
     // The count names the project it's for, which follows the project opened last.
-    expect(screen.getByText(new RegExp(`6 of 9 done in ${project.name}`))).toBeInTheDocument()
+    expect(screen.getByText(new RegExp(`5 of 8 done in ${project.name}`))).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Add a dark theme' } })
     fireEvent.change(screen.getByLabelText('Acceptance criteria'), { target: { value: '- Follows the system\n\nRemembers the choice' } })
@@ -97,26 +91,10 @@ describe('OnboardingPage', () => {
   })
 
   it('lets a done step be reopened from the stepper', async () => {
-    vi.mocked(getOnboarding).mockResolvedValue(onboarding(['workspace', 'project', 'github', 'repository', 'account', 'environment']))
+    vi.mocked(getOnboarding).mockResolvedValue(onboarding(['project', 'github', 'repository', 'account', 'environment']))
     renderPage()
     fireEvent.click(await screen.findByRole('button', { name: /Create a project/ }))
     expect(screen.getByRole('heading', { name: 'Create a project' })).toBeInTheDocument()
     expect(screen.getByText(/^Done\./)).toBeInTheDocument()
-  })
-
-  it('ticks the workspace step when its name is confirmed, renaming it first if it changed', async () => {
-    vi.mocked(getOnboarding).mockResolvedValue(onboarding([]))
-    vi.mocked(getWorkspace).mockResolvedValue({ id: organizationId, name: 'Acme', version: 4 } as Workspace)
-    vi.mocked(renameWorkspace).mockResolvedValue({ id: organizationId, name: 'Acme Labs', version: 5 } as Workspace)
-    vi.mocked(updateOnboarding).mockResolvedValue(onboarding(['workspace']))
-    renderPage()
-
-    const field = await screen.findByLabelText('Workspace name')
-    await waitFor(() => expect(field).toHaveValue('Acme'))
-    fireEvent.change(field, { target: { value: 'Acme Labs' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }))
-
-    await waitFor(() => expect(updateOnboarding).toHaveBeenCalledWith(organizationId, { confirm: 'workspace' }))
-    expect(renameWorkspace).toHaveBeenCalledWith(organizationId, 'Acme Labs', 4)
   })
 })
