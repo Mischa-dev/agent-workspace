@@ -116,7 +116,7 @@ export function ProjectOverviewPage() {
           <div className="aw-overview__column">
             {experience.shows('area.tasks') && experience.shows('workspace.project_updates') ? (
               <Suspense fallback={null}>
-                <ProjectStatus projectId={project.data.id} />
+                <ProjectStatus projectId={project.data.id} projectName={project.data.name} />
               </Suspense>
             ) : null}
             <NeedsYouHere base={base} project={project.data} />

@@ -146,8 +146,8 @@ async fn a_reported_release_closes_what_nothing_holds() {
         &world,
         "task_criteria_update",
         json!({ "taskId": partly, "operations": [
-            { "action": "add", "text": "It works", "completed": true },
-            { "action": "add", "text": "Someone looked" },
+            { "op": "add", "text": "It works", "completed": true },
+            { "op": "add", "text": "Someone looked" },
         ] }),
     )
     .await;

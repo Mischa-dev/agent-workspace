@@ -183,7 +183,7 @@ pub struct DocEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub out_of_date: Option<upkeep::OutOfDate>,
     /// It is a report: written once, and put away when nobody touches it.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub report: bool,
 }
 

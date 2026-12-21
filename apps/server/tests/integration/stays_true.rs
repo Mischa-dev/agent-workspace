@@ -12,6 +12,7 @@ use uuid::Uuid;
 use super::{
     awd340_doc_move::{id_of, ok, op, personal_space},
     support::{
+        app::send,
         as_server_job, run_due_jobs,
         world::{Workspace, WorldBuilder},
     },
@@ -282,13 +283,7 @@ async fn a_document_says_when_it_is_out_of_date() {
         json!({ "id": better, "restricted": true }),
     )
     .await);
-    let read = op(
-        &world,
-        "lena",
-        "page_get",
-        json!({ "projectId": work, "pageId": old }),
-    )
-    .await;
+    let read = op(&world, "lena", "page_get", json!({ "pageId": old })).await;
     assert!(read.to_string().contains("replaced"), "{read}");
     assert!(!read.to_string().contains("New plan"), "{read}");
     // One can't be pointed at a document the caller can't see.
@@ -338,6 +333,13 @@ async fn an_old_status_says_so_and_an_offer_waits_for_a_person() {
     let status = async |who: &str| {
         ok(&op(&world, who, "space_status_get", json!({ "spaceId": work })).await).clone()
     };
+    ok(&op(
+        &world,
+        "owner",
+        "channel_create",
+        json!({ "projectId": work, "name": "updates" }),
+    )
+    .await);
     ok(&op(
         &world,
         "owner",
@@ -433,13 +435,14 @@ async fn a_standing_job_asks_in_a_dm_only_from_your_own_space() {
     let work = world.project("WORK").to_owned();
     let mine = personal_space(&world, "owner").await;
     let rook = world.agents["rook"].actor;
-    let (status, dm) = super::support::tasks::send(
+    let (status, dm) = send(
         &world.app,
-        &world.owner.browser,
-        "POST",
-        "/api/v1/direct/dms",
-        Some("rook-dm"),
-        json!({ "actorId": rook }),
+        world.owner.browser.request(
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({ "actorId": rook }),
+        ),
     )
     .await;
     assert!(status.is_success(), "{dm}");

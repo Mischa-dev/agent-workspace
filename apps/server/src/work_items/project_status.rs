@@ -100,7 +100,7 @@ pub struct SpaceStatus {
     pub health_at: Option<String>,
     /// The health was said two weeks ago or longer: say how old it is when
     /// you repeat it, and offer a fresh update (space_status_update_propose).
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub old: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
