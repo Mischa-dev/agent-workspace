@@ -957,9 +957,10 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         _, *lines = self.adapter.handled[0].channel_context.split("\n")
         self.assertEqual(lines[0], "[Bo (@bo)] anyone there?")
 
-    async def test_a_command_hermes_reports_a_start_for_brings_nothing_either(self):
+    async def test_a_command_hermes_answers_itself_leaves_the_session_as_it_was(self):
         # With the session idle, Hermes calls on_processing_start for a command
-        # too, then answers it without the model.
+        # too, then answers most without the model. The background is offered
+        # beside the command, and nothing takes it.
         self.ask("r1", "m1", "morning")
         await self.hear(reply_event("reply.requested", "r1", "e1"))
         answer = await self.answer(self.adapter.handled[0], "Morning!")
@@ -968,7 +969,7 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         self.ask("r2", "m2", "/status", before=[asked, answer, aside])
         await self.hear(reply_event("reply.requested", "r2", "e2"))
         command = self.adapter.handled[1]  # the stand-in started it like a turn
-        self.assertEqual((command.text, command.channel_context), ("/status", None))
+        self.assertEqual(command.text, "/status")
         status = await self.answer(command, "Idle.")
 
         sent = {"id": "m2", "author": "Ada (@ada)", "authorId": ASKER, "text": "/status"}
@@ -976,6 +977,37 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         await self.hear(reply_event("reply.requested", "r3", "e3"))
         _, *lines = self.adapter.handled[2].channel_context.split("\n")
         self.assertEqual(lines, ["[Bo (@bo)] the build is red"])
+
+    async def test_a_command_hermes_runs_the_model_for_gets_what_was_missed(self):
+        # A skill's command, or /queue and /steer <prompt> with nothing
+        # running: Hermes puts the prompt where the command was and runs a
+        # turn of the model on it, with the background beside it.
+        self.ask("r1", "m1", "morning")
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        answer = await self.answer(self.adapter.handled[0], "Morning!")
+        asked = {"id": "m1", "author": "Ada (@ada)", "authorId": ASKER, "text": "morning"}
+        aside = {"id": "m-aside", "author": "Bo (@bo)", "authorId": "account-bo", "text": "the build is red"}
+        self.ask("r2", "m2", "/queue deploy that", before=[asked, answer, aside])
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        turn = self.adapter.handled[1]
+        self.assertEqual(turn.text, "/queue deploy that")
+        _, *lines = turn.channel_context.split("\n")
+        self.assertEqual(lines, ["[Bo (@bo)] the build is red"])
+        turn.text = "deploy that"  # as Hermes's dispatch leaves it
+        deployed = await self.answer(turn, "Not while the build is red.")
+
+        # The session has it now: the next turn doesn't bring it again.
+        sent = {"id": "m2", "author": "Ada (@ada)", "authorId": ASKER, "text": "/queue deploy that"}
+        self.ask("r3", "m3", "ok", before=[asked, answer, aside, sent, deployed])
+        await self.hear(reply_event("reply.requested", "r3", "e3"))
+        self.assertIsNone(self.adapter.handled[2].channel_context)
+
+    async def test_a_command_on_a_hermes_without_channel_context_stays_a_command(self):
+        with mock.patch.object(adapter_module, "_takes_channel_context", lambda: False):
+            before = [{"id": "m0", "author": "Bo (@bo)", "authorId": "account-bo", "text": "anyone there?"}]
+            self.ask("r1", "m1", "/status", before=before)
+            await self.hear(reply_event("reply.requested", "r1", "e1"))
+            self.assertEqual(self.adapter.handled[0].text, "/status")
 
     async def test_a_hermes_without_channel_context_gets_it_above_the_message(self):
         with mock.patch.object(adapter_module, "_takes_channel_context", lambda: False):

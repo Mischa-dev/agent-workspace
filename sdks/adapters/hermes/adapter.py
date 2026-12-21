@@ -232,11 +232,16 @@ class Held:
     # its turn starts.
     asked: Dict[str, Any] = field(default_factory=dict)
     recent: list = field(default_factory=list)
-    # A slash command Hermes answers without a turn of the model (not
-    # /queue <prompt>, which gets one).
+    # A slash command handed over as one (not /queue <prompt> beside a running
+    # turn, which gets a turn of its own later). Hermes answers most without
+    # the model, and turns some into a turn of it (a skill's command, /queue
+    # or /steer <prompt> when nothing is running).
     command: bool = False
     # Its turn was given what the session missed.
     caught_up: bool = False
+    # A command was handed what the session missed, in case Hermes makes a
+    # turn of the model out of it: known when Hermes is done with it.
+    offered: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -461,7 +466,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             self._answering[held.session_key] = request_id
         # What the session missed comes with a turn, when it starts
         # (on_processing_start): only then is it certain Hermes takes it. A
-        # command isn't a turn (but /queue <prompt> gets one later), and a
+        # command is a turn only if Hermes makes one of it (_catch_up), and a
         # follow-up steered into a running turn goes in as its text alone:
         # the session has those from here, and the rest waits for its next
         # turn.
@@ -519,14 +524,23 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
     async def _catch_up(self, held: Held, event: MessageEvent) -> None:
         """Puts what the session missed above the message of a turn that is
         starting. Hermes reads the event after this, and keeps the result in
-        the session, so it is given once. Not for a command: Hermes reports a
-        start for one too (when the session is idle), then answers it without
-        the model, so nothing given with it would reach the session."""
-        if held.caught_up or held.command or not held.session_key:
+        the session, so it is given once.
+
+        Hermes reports a start for a command too (when the session is idle).
+        Most it then answers without the model, and nothing given with one of
+        those reaches the session; some it turns into a turn of the model (a
+        skill's command, /queue or /steer <prompt> with nothing running),
+        putting the prompt in place of the command. Which, only Hermes knows,
+        so a command is offered the background beside its text, and the
+        session counts as caught up only if a prompt stands there when Hermes
+        is done (on_processing_complete)."""
+        if held.caught_up or not held.session_key:
             return
+        if held.command and not _takes_channel_context():
+            return  # above its text, the command would no longer be one
         held.caught_up = True
         try:
-            context = await self._since_last_turn(held)
+            context = await self._since_last_turn(held, caught_up=not held.command)
         except Exception as error:  # noqa: BLE001  (the turn runs without it)
             logger.warning("Agent Workspace: couldn't read what was said before %s: %r", held.request_id, error)
             return
@@ -535,10 +549,22 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if _takes_channel_context():
             # Hermes puts it above the message, under "[New message]".
             event.channel_context = context
+            held.offered = held.command
         else:
             event.text = f"{context}\n\n[New message]\n{event.text}"
 
-    async def _since_last_turn(self, held: Held) -> Optional[str]:
+    def _took_the_offer(self, held: Held, event: MessageEvent) -> None:
+        """Hermes is done with a command that was offered what the session
+        missed. If a prompt stands where the command was, Hermes ran the
+        model on it and the session has the background: it is caught up.
+        Otherwise the next turn brings it."""
+        if not held.offered:
+            return
+        held.offered = False
+        if not _is_command(event.text or ""):
+            self._known.saw(held.session_key, held.asked.get("id"), caught_up=True)
+
+    async def _since_last_turn(self, held: Held, caught_up: bool = True) -> Optional[str]:
         """What was said in the conversation before the message asked about
         that this session doesn't have: everything after the message it was
         last caught up to that didn't pass through it. That is the agent's
@@ -546,7 +572,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         people and agents wrote that it wasn't asked about (a request that
         was withdrawn before its turn among them). For a session nothing is
         known of, the latest few messages. The session is caught up to the
-        asked message from here on."""
+        asked message from here on, unless ``caught_up`` says it isn't known
+        yet whether the session takes this."""
         session_key, recent, asked = held.session_key, held.recent, held.asked
         asked_id = asked.get("id")
         at = next((i for i, message in enumerate(recent) if message.get("id") == asked_id), None)
@@ -570,7 +597,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             if message.get("id") not in seen and not message.get("removed") and _said(message)
         ]
         if not missed:
-            self._known.saw(session_key, asked_id, caught_up=True)
+            if caught_up:
+                self._known.saw(session_key, asked_id, caught_up=True)
             return None
         more = len(missed) > CONTEXT_MESSAGES or (not first and after_mark is None)
         missed = missed[-CONTEXT_MESSAGES:]
@@ -597,7 +625,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             label = f"{who}, {when}" if when else who
             # Indented, so nothing a message says can pass for a line of this block.
             lines.append(f"[{label}] " + _cut(_said(message), CONTEXT_MESSAGE_CHARS).replace("\n", "\n    "))
-        self._known.saw(session_key, asked_id, caught_up=True)
+        if caught_up:
+            self._known.saw(session_key, asked_id, caught_up=True)
         return "\n".join(lines)
 
     async def _fetch_files(self, attachments: list) -> list:
@@ -915,6 +944,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         held = self._held.get(event.message_id or "")
         if held is None:
             return
+        self._took_the_offer(held, event)
         outcome_name = getattr(outcome, "value", str(outcome))
         if held.parent and held.parent in self._held:
             # Ran inside another turn: Hermes delivers its answer as that turn

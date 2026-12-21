@@ -61,8 +61,10 @@ Optional settings:
   keeps a session per person there. At most the latest 20 messages, each up
   to 2,000 characters, and each only once. A session the plugin knows
   nothing of (its first request in a conversation) gets the latest 10. A
-  follow-up steered into a running turn and a command bring nothing; the
-  next turn does. It is worked out when Hermes starts the turn
+  follow-up steered into a running turn and a command Hermes answers by
+  itself bring nothing; the next turn does. A command Hermes runs the model
+  for (a skill's command, `/queue <prompt>`, `/steer <prompt>` with nothing
+  running) brings it like any turn. It is worked out when Hermes starts the turn
   (`on_processing_start`), so a request withdrawn while it waited in
   Hermes's queue takes nothing with it. What each session has is kept in
   `<Hermes home>/agent_workspace/sessions.json`, so a restart repeats
