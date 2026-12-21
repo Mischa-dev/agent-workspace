@@ -11,6 +11,7 @@ import { callOp, type OpInput, type OpOutput } from '../api/ops'
 export const automationKeys = {
   rules: (projectId: string) => ['project', projectId, 'automations'] as const,
   channels: (projectId: string) => ['project', projectId, 'automations', 'channels'] as const,
+  people: (projectId: string) => ['project', projectId, 'automations', 'people'] as const,
   runs: (projectId: string, ruleId: string) => ['project', projectId, 'automations', ruleId, 'runs'] as const,
   openapi: ['public-api', 'openapi'] as const,
   operations: ['api', 'v2', 'openapi'] as const,

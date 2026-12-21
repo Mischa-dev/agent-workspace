@@ -181,8 +181,9 @@ tool_op!(PageCreate {
     title: "Create page",
     description: "Make a page: what's true now for a space (or, with projectId \"workspace\", \
         the whole workspace), in Markdown. With skillDescription it is a skill, loaded with \
-        skill_get when that line says it applies. folderId makes it in a folder of the space's Docs \
-        tree. A line `[label](/path \"embed\")` shows the \
+        skill_get when that line says it applies. topic files it in the Docs folder of that name \
+        (folderId names one exactly); report: true is for something written once, such as \
+        findings or a summary. A line `[label](/path \"embed\")` shows the \
         thing at that address live. fromTemplateId starts it from a template.",
     emits: ["page.updated"],
     input: memory_tools::PageWriteArguments,
@@ -204,7 +205,7 @@ tool_op!(PageUpdate {
     permission: Some(crate::ops::Perm::PagesSuggest),
     idempotency: Dispatcher,
     audited: true,
-    left_out: ["folderId"],
+    left_out: ["folderId", "topic", "report"],
     requires: ["pageId"],
     title: "Update page",
     description: "Change a page: new Markdown (replacing the text; every earlier version is \

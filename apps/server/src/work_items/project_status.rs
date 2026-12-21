@@ -6,6 +6,8 @@
 //! home, in its members' My work and in the initiatives its milestones are
 //! part of, each read with the reader's own access to the thread.
 
+pub mod offers;
+
 use std::collections::HashMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
@@ -15,6 +17,10 @@ use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 use crate::error::AppError;
+
+/// After how many days a status is old: nobody should read it as how the
+/// space is going now. My work shows updates for as long.
+pub const OLD_AFTER_DAYS: i64 = 14;
 
 /// The healths a space can have: its stored key and how it reads.
 pub const HEALTHS: [(&str, &str); 3] = [
@@ -44,6 +50,11 @@ pub fn health_label(key: &str) -> &'static str {
         .iter()
         .find(|(stored, _)| *stored == key)
         .map_or("", |(_, label)| *label)
+}
+
+/// Whether a health said at `at` is too old to stand for now.
+fn is_old(at: DateTime<Utc>) -> bool {
+    Utc::now() - at >= chrono::Duration::days(OLD_AFTER_DAYS)
 }
 
 /// The healths, for refusals and descriptions.
@@ -84,6 +95,13 @@ pub struct SpaceStatus {
     /// How the health reads ("At risk").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub health_label: Option<String>,
+    /// When the health was last said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub health_at: Option<String>,
+    /// The health was said two weeks ago or longer: say how old it is when
+    /// you repeat it, and offer a fresh update (space_status_update_propose).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub old: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     pub target_date: Option<NaiveDate>,
@@ -100,6 +118,10 @@ pub struct SpaceStatus {
     /// space_status_get).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub can_update: Option<bool>,
+    /// An update someone wrote for you to post or turn down (said by
+    /// space_status_get to those who may post one).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer: Option<offers::UpdateOffer>,
 }
 
 impl SpaceStatus {
@@ -108,11 +130,14 @@ impl SpaceStatus {
             space_id: space_id.to_string(),
             health: None,
             health_label: None,
+            health_at: None,
+            old: false,
             target_date: None,
             lead: None,
             latest_update: None,
             version: 0,
             can_update: None,
+            offer: None,
         }
     }
 }
@@ -121,6 +146,7 @@ impl SpaceStatus {
 struct StatusRow {
     space_id: Uuid,
     health: Option<String>,
+    health_at: Option<DateTime<Utc>>,
     target_date: Option<NaiveDate>,
     lead_id: Option<Uuid>,
     lead_name: Option<String>,
@@ -147,7 +173,7 @@ pub async fn statuses_of(
     }
     let rows = sqlx::query_as::<_, StatusRow>(
         r#"
-        SELECT status.space_id, status.health, status.target_date,
+        SELECT status.space_id, status.health, status.health_at, status.target_date,
                status.lead_actor_id AS lead_id, lead.display_name AS lead_name,
                status.version,
                thread.id AS thread_id, thread.parent_channel_id AS channel_id,
@@ -198,6 +224,12 @@ pub async fn statuses_of(
                     .health
                     .as_deref()
                     .map(|key| health_label(key).to_owned()),
+                old: row.health.is_some() && row.health_at.is_some_and(is_old),
+                health_at: row
+                    .health
+                    .as_ref()
+                    .and(row.health_at)
+                    .map(|at| at.to_rfc3339()),
                 health: row.health,
                 target_date: row.target_date,
                 lead: row.lead_id.zip(row.lead_name).map(|(id, name)| Person {
@@ -207,6 +239,7 @@ pub async fn statuses_of(
                 latest_update,
                 version: row.version,
                 can_update: None,
+                offer: None,
             },
         );
     }
@@ -270,10 +303,11 @@ pub async fn set(
     let version = sqlx::query_scalar::<_, i64>(
         r#"
         INSERT INTO space_statuses (space_id, workspace_id, health, target_date, lead_actor_id,
-                                    updated_by_actor_id)
-        VALUES ($1, $2, $4, $6, $8, $9)
+                                    updated_by_actor_id, health_at)
+        VALUES ($1, $2, $4, $6, $8, $9, CASE WHEN $4 IS NOT NULL THEN now() END)
         ON CONFLICT (space_id) DO UPDATE SET
             health = CASE WHEN $3 THEN $4 ELSE space_statuses.health END,
+            health_at = CASE WHEN $3 THEN now() ELSE space_statuses.health_at END,
             target_date = CASE WHEN $5 THEN $6 ELSE space_statuses.target_date END,
             lead_actor_id = CASE WHEN $7 THEN $8 ELSE space_statuses.lead_actor_id END,
             updated_by_actor_id = $9,
@@ -296,7 +330,8 @@ pub async fn set(
     Ok(Ok(version))
 }
 
-/// Records `thread` as the space's latest update, setting its health.
+/// Records `thread` as the space's latest update, setting its health and
+/// settling the update someone offered, if one was open.
 pub async fn record_update(
     transaction: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
@@ -305,14 +340,16 @@ pub async fn record_update(
     thread: Uuid,
     health: &'static str,
 ) -> Result<i64, AppError> {
+    offers::settle(transaction, space, actor, "posted").await?;
     Ok(sqlx::query_scalar::<_, i64>(
         r#"
         INSERT INTO space_statuses (space_id, workspace_id, health, latest_update_id,
                                     latest_update_at, latest_update_by_actor_id,
-                                    updated_by_actor_id)
-        VALUES ($1, $2, $3, $4, now(), $5, $5)
+                                    updated_by_actor_id, health_at)
+        VALUES ($1, $2, $3, $4, now(), $5, $5, now())
         ON CONFLICT (space_id) DO UPDATE SET
             health = $3,
+            health_at = now(),
             latest_update_id = $4,
             latest_update_at = now(),
             latest_update_by_actor_id = $5,
@@ -399,5 +436,14 @@ mod tests {
         assert_eq!(parse_health("ON TRACK"), Some("on_track"));
         assert_eq!(parse_health("fine"), None);
         assert_eq!(health_label("off_track"), "Off track");
+    }
+
+    #[test]
+    fn a_health_is_old_after_two_weeks() {
+        let ago = |days| Utc::now() - chrono::Duration::days(days);
+        assert!(!is_old(ago(0)));
+        assert!(!is_old(ago(13)));
+        assert!(is_old(ago(14)));
+        assert!(is_old(ago(20)));
     }
 }

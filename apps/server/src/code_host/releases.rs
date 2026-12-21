@@ -40,6 +40,7 @@ use crate::{
     jobs::{JobRegistry, NewJob},
 };
 
+pub use check::check_live;
 pub use settle::{Finishing, Hold, finishing, settle_due, settle_merged};
 
 /// The most commits of one release that are looked through.
@@ -54,7 +55,7 @@ const SETTLE_KIND: &str = "code.release_settle";
 pub fn register_jobs(registry: &mut JobRegistry) {
     let minute = std::time::Duration::from_secs(60);
     registry.register(CHECK_KIND, |context| async move {
-        check::check_due(&context.state).await?;
+        check::check_live(&context.state).await?;
         Ok(())
     });
     registry.every(CHECK_KIND, minute);

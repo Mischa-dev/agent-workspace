@@ -11,6 +11,8 @@ import { PriorityIcon, StatusIcon } from './WorkItemIcons'
 import { WorkItemLabels } from './WorkItemLabels'
 import { isOverdue } from './taskDisplay'
 import { ALL_FIELDS, type CardFields } from './cardFields'
+import { WaitingMark } from './WaitingOn'
+import { isWaitingCategory } from './waitingModel'
 import '../styles/work.css'
 
 /** Use the same selection gesture and key label on a card and in a row. */
@@ -71,6 +73,7 @@ export function TaskBadges({ card, compact = false, fields = ALL_FIELDS }: { car
   const blocked = Boolean(card.blockedReason) || card.openBlockerCount > 0
   return (
     <span className="aw-taskmeta">
+      {fields.waiting && isWaitingCategory(card.status.semanticCategory) ? <WaitingMark card={card} /> : null}
       {blocked && !compact ? (
         <span className="aw-taskmeta__item is-blocked" title={card.blockedReason ?? `Waiting on ${countLabel(card.openBlockerCount, 'open task')}`}>
           <TaskGlyph name="blocked" />

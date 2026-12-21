@@ -143,6 +143,7 @@ async fn around(
     connection: &mut PgConnection,
     tasks: &[Finishing],
     viewer: Uuid,
+    (workspace_id, space_id): (Uuid, Uuid),
 ) -> Result<Vec<Around>, AppError> {
     let ids = tasks.iter().map(|task| task.id).collect::<Vec<_>>();
     let people = tasks.iter().map(|task| task.assignee).collect::<Vec<_>>();
@@ -152,7 +153,7 @@ async fn around(
         .collect::<Vec<_>>();
     Ok(sqlx::query_as::<_, Around>(
         r#"
-        SELECT asked.task_id, person.display_name AS assignee_name,
+        SELECT asked.task_id, COALESCE(member.display_name, person.display_name) AS assignee_name,
                pull_request.pull_request_number,
                pull_request.html_url AS pull_request_url,
                pull_request.checks_state AS pull_request_checks,
@@ -160,7 +161,10 @@ async fn around(
                live.live_at, live.commit_sha AS live_commit, live.name AS live_name
         FROM unnest($1::uuid[], $2::uuid[], $3::uuid[])
              AS asked(task_id, assignee, pull_request)
-        LEFT JOIN actor_profiles person ON person.actor_id = asked.assignee
+        LEFT JOIN project_memberships member
+          ON member.project_id = $5 AND member.actor_id = asked.assignee
+        LEFT JOIN organization_actor_profiles person
+          ON person.organization_id = $6 AND person.actor_id = asked.assignee
         LEFT JOIN github_pull_requests pull_request
           ON pull_request.id = asked.pull_request
          AND pull_request_visible_to(pull_request.id, $4)
@@ -188,6 +192,8 @@ async fn around(
     .bind(people)
     .bind(open)
     .bind(viewer)
+    .bind(space_id)
+    .bind(workspace_id)
     .fetch_all(connection)
     .await?)
 }
@@ -239,6 +245,7 @@ impl Operation for TaskWaitingList {
             .ctx
             .space_id
             .ok_or(OpError::invalid("space", "Pass a space, or one task."))?;
+        let workspace_id = call.ctx.workspace_id;
         let viewer = call.account_id();
         let tx = call.tx().await?;
         let ids = match input.task {
@@ -265,7 +272,7 @@ impl Operation for TaskWaitingList {
         let mut tasks = releases::finishing(tx, &ids).await?;
         tasks.retain(|task| task.space_id == space_id);
         tasks.sort_by_key(|task| (task.since, task.id));
-        let mut around = around(tx, &tasks, viewer)
+        let mut around = around(tx, &tasks, viewer, (workspace_id, space_id))
             .await?
             .into_iter()
             .map(|row| (row.task_id, row))

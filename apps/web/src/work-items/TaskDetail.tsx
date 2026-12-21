@@ -48,6 +48,7 @@ import { TaskStart, type StartFix } from './TaskStart'
 import type { WorkItem, WorkItemPriority, WorkItemWorkflow } from './types'
 import { BlockerPriorityNotice } from './BlockerPriorityNotice'
 import { useTaskSave } from './useTaskSave'
+import { isWaitingCategory } from './waitingModel'
 import '../styles/work.css'
 
 export type TaskLayout = 'panel' | 'page'
@@ -62,6 +63,7 @@ const LinkedWhiteboards = lazy(() =>
 const LabelManager = lazy(() => import('./LabelManager').then((module) => ({ default: module.LabelManager })))
 // Links load the first time a task has one.
 const ReferencedIn = lazy(() => import('../modules/references/ReferencedIn'))
+const TaskWaitingLine = lazy(() => import('./WaitingOn').then((module) => ({ default: module.TaskWaitingLine })))
 const TaskWakes = lazy(() => import('./TaskWakes').then((module) => ({ default: module.TaskWakes })))
 const TaskLinks = lazy(() => import('./TaskLinks').then((module) => ({ default: module.TaskLinks })))
 // What to do about a save that stopped loads only when one does.
@@ -268,6 +270,7 @@ function TaskDetailBody({
     whiteboards: experience.shows('area.whiteboards'),
     runs: experience.shows('task.runs'),
     wakes: experience.shows('task.wakes'),
+    waiting: experience.shows('task.waiting') && (isWaitingCategory(item.status.semanticCategory) || item.status.semanticCategory === 'completed'),
     suggestions: experience.shows('task.suggestions'),
     references: experience.shows('page.references'),
   }
@@ -572,6 +575,11 @@ function TaskDetailBody({
             </h1>
             {item.parent ? <ParentLine keys={keys} onOpenTask={onOpenTask} parent={item.parent} /> : null}
             <TitleField disabled={fieldsLocked} item={item} save={save} />
+            {shown.waiting ? (
+              <Suspense fallback={null}>
+                <TaskWaitingLine taskId={item.id} />
+              </Suspense>
+            ) : null}
             {wide ? null : properties}
             {layout === 'panel' ? notices : null}
           </div>

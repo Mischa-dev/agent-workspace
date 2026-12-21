@@ -38,6 +38,7 @@ const STATIC_TITLES: [RegExp, string][] = [
   [/^\/my-work\/?$/, 'My work'],
   [/^\/initiatives\/?$/, 'Initiatives'],
   [/^\/later\/?$/, 'Later'],
+  [/^\/jobs\/?$/, 'Standing jobs'],
   [/^\/runs\/?$/, 'Runs'],
   [/^\/runs\/.+$/, 'Run'],
   [/^\/whiteboards\/?$/, 'Whiteboards'],

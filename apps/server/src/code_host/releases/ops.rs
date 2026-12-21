@@ -40,7 +40,7 @@ const MAX_RELEASES: i64 = 50;
 /// What became of a task a release holds.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Outcome {
+pub enum Became {
     /// Not settled yet, or held (`heldBy`) and looked at again.
     Waiting,
     /// It was closed because its work is live.
@@ -57,7 +57,7 @@ pub struct ReleasedTask {
     pub id: Uuid,
     pub key: String,
     pub title: String,
-    pub outcome: Outcome,
+    pub became: Became,
     /// What keeps it open.
     pub held_by: Option<Hold>,
 }
@@ -166,10 +166,10 @@ async fn releases(
                 id: task.id,
                 key: task.key,
                 title: task.title,
-                outcome: match task.outcome.as_str() {
-                    "closed" => Outcome::Closed,
-                    "left" => Outcome::Left,
-                    _ => Outcome::Waiting,
+                became: match task.outcome.as_str() {
+                    "closed" => Became::Closed,
+                    "left" => Became::Left,
+                    _ => Became::Waiting,
                 },
                 held_by: task.held_by.as_deref().and_then(Hold::parse),
             });

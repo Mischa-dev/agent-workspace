@@ -43,6 +43,18 @@ an open source licence.
   convert). By hand: update the Python runner and the Hermes plugin where
   they run, which now name themselves to the server, so a proxy that refuses
   Python's own client name lets them through.
+- **The workspace keeps itself accurate** (`docs/public-api.md`, "Tasks
+  that close when their work is live" and the sections after it). A task in
+  review closes once its work is live, and its card says what it waits on;
+  a document says when it may be out of date, and a report nobody touched
+  for 30 days is archived (restore it and it stays); a project's health
+  says "was" once it is two weeks old, and an agent can offer the next
+  update; Standing jobs lists everything that runs on a schedule. Three
+  migrations, nothing to convert by hand. To let tasks close by
+  themselves, give each repository the address that answers with its
+  running commit: Settings › the project › Automation, "Closing finished
+  tasks" (this app's own is `<public origin>/health/version`), or have the
+  deploy call `release_report`. Until then nothing closes by itself.
 - **Search uses its indexes** once the database's administrator runs
   `deploy/redhat/app-role.sql` again (on the Red Hat host,
   `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`

@@ -15,6 +15,7 @@
 //! any list, search or lookup elsewhere) filters by hand.
 
 pub mod ops;
+pub mod upkeep;
 
 use chrono::{DateTime, Utc};
 use rmcp::schemars::{self, JsonSchema};
@@ -178,6 +179,12 @@ pub struct DocEntry {
     pub restricted_here: bool,
     #[schemars(with = "String")]
     pub updated_at: DateTime<Utc>,
+    /// Set when it may be out of date, and why.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub out_of_date: Option<upkeep::OutOfDate>,
+    /// It is a report: written once, and put away when nobody touches it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub report: bool,
 }
 
 #[derive(FromRow)]
@@ -189,6 +196,8 @@ struct EntryRow {
     parent_id: Option<Uuid>,
     restricted_here: bool,
     restricted: bool,
+    out_of_date: Option<String>,
+    report: bool,
 }
 
 impl EntryRow {
@@ -201,6 +210,11 @@ impl EntryRow {
             restricted: self.restricted,
             restricted_here: self.restricted_here,
             updated_at: self.updated_at,
+            out_of_date: self
+                .out_of_date
+                .as_deref()
+                .and_then(upkeep::OutOfDate::parse),
+            report: self.report,
         })
     }
 }
@@ -218,9 +232,13 @@ pub async fn entries(
     let rows = sqlx::query_as::<_, EntryRow>(&format!(
         "SELECT doc.id, doc.kind, doc.title, doc.updated_at, place.parent_id, \
                 COALESCE(place.restricted, false) AS restricted_here, \
-                NOT doc_open_to(doc.id, NULL) AS restricted \
+                NOT doc_open_to(doc.id, NULL) AS restricted, \
+                CASE WHEN doc.kind NOT IN ('folder', 'dashboard') \
+                     THEN doc_out_of_date(doc.id, doc.updated_at) END AS out_of_date, \
+                upkeep.report_by_account_id IS NOT NULL AS report \
          FROM ({SOURCES}) doc \
          LEFT JOIN doc_places place ON place.thing_id = doc.id \
+         LEFT JOIN doc_upkeep upkeep ON upkeep.thing_id = doc.id \
          WHERE doc.space_id = $1 AND doc.kind = ANY($3) AND doc_open_to(doc.id, $2) \
          ORDER BY doc.kind <> 'folder', lower(doc.title), doc.id \
          LIMIT {MAX_ENTRIES}"
@@ -291,6 +309,22 @@ pub async fn find(
             })
         },
     ))
+}
+
+/// When a document of the tree last changed.
+pub async fn changed_at(
+    connection: &mut PgConnection,
+    id: Uuid,
+) -> Result<DateTime<Utc>, AppError> {
+    // $2 is the viewer `SOURCES` asks for; the caller found the document.
+    sqlx::query_scalar(&format!(
+        "SELECT doc.updated_at FROM ({SOURCES}) doc WHERE doc.id = $1 AND $2::uuid IS NULL"
+    ))
+    .bind(id)
+    .bind(None::<Uuid>)
+    .fetch_optional(connection)
+    .await?
+    .ok_or(AppError::NotFound("document"))
 }
 
 /// Whether the Docs rule leaves `thing` open to `viewer`: for code that reads

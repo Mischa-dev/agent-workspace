@@ -1,0 +1,25 @@
+/* Standing jobs: the shared rows, with what went wrong under a job that failed. */
+.aw-job__problem {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.aw-job__problem > p {
+  margin: 0;
+  font: var(--t-small);
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.aw-job__fixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* A job that is off steps back; its menu still turns it on. */
+.aw-job.is-off .aw-row__title,
+.aw-job.is-off .aw-avatar {
+  opacity: 0.7;
+}

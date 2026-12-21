@@ -27,6 +27,7 @@
 //! almost certainly triggering itself.
 
 pub mod ops;
+pub mod standing;
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -1162,6 +1163,7 @@ async fn check_references(
     trigger: &mut Trigger,
     actions: &[Action],
     fresh_collections: &[Uuid],
+    confined_space: Option<Uuid>,
 ) -> Result<(), AppError> {
     let pool = &state.pool;
     {
@@ -1261,17 +1263,27 @@ async fn check_references(
     {
         conversations.push(*id);
     }
+    // Someone's own space also posts and asks in their DMs and groups: only
+    // they read its rules, so what is said there stays with who is in it.
+    let direct = direct_from(state, project_id, maker, confined_space).await?;
     for action in actions {
         match action {
             Action::PostMessage {
                 conversation_id, ..
-            } => conversations.push(*conversation_id),
+            } => {
+                if !(direct && direct_holds(pool, *conversation_id, maker, None).await?) {
+                    conversations.push(*conversation_id);
+                }
+            }
             Action::AskAgent {
                 account_id,
                 conversation_id,
                 ..
             } => {
                 if let Some(id) = conversation_id {
+                    if direct && direct_holds(pool, *id, maker, Some(*account_id)).await? {
+                        continue;
+                    }
                     conversations.push(*id);
                 }
                 // Who is asked must be in the space now; at each run the
@@ -1334,6 +1346,46 @@ async fn check_references(
         }
     }
     Ok(())
+}
+
+/// Whether rules in this space may talk in the maker's DMs and groups: it is
+/// the maker's own space, and the credential making the rule reaches DMs.
+async fn direct_from(
+    state: &AppState,
+    space: Uuid,
+    maker: Uuid,
+    confined_space: Option<Uuid>,
+) -> Result<bool, AppError> {
+    let own = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND kind = $2 \
+         AND owner_actor_id = $3)",
+    )
+    .bind(space)
+    .bind(crate::spaces::SpaceKind::Personal.stored())
+    .bind(maker)
+    .fetch_one(crate::db::scoped(&state.pool))
+    .await?;
+    Ok(own && crate::access::Bounds::current(maker, confined_space).reaches_any_direct())
+}
+
+/// Whether the conversation is a DM or group `maker` is in, and `asked` too.
+async fn direct_holds(
+    pool: &PgPool,
+    conversation: Uuid,
+    maker: Uuid,
+    asked: Option<Uuid>,
+) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM conversations conversation \
+         WHERE conversation.id = $1 AND conversation.kind IN ('dm', 'group') \
+           AND conversation_visible_to(conversation.id, $2) \
+           AND ($3::uuid IS NULL OR conversation_visible_to(conversation.id, $3)))",
+    )
+    .bind(conversation)
+    .bind(maker)
+    .bind(asked)
+    .fetch_one(crate::db::scoped(pool))
+    .await?)
 }
 
 async fn fetch(
@@ -1467,6 +1519,7 @@ pub(crate) async fn prepare(
         &mut request.trigger,
         &request.actions,
         fresh_collections,
+        caller.token_project_id,
     )
     .await?;
     let enabled = request.enabled.unwrap_or(true);
@@ -1783,6 +1836,7 @@ pub(crate) async fn update(
             &mut trigger,
             &actions,
             &[],
+            caller.token_project_id,
         )
         .await?;
     }
@@ -3123,6 +3177,7 @@ async fn fire(state: &AppState, run_id: Uuid) -> Result<(), AppError> {
                 return finish(pool, run_id, state_name, Some(&reason), &results).await;
             }
         };
+        let mut asked = None;
         let outcome = Box::pin(with_limits(
             limits,
             run_action(
@@ -3135,11 +3190,22 @@ async fn fire(state: &AppState, run_id: Uuid) -> Result<(), AppError> {
                 run_id,
                 index,
                 action,
+                &mut asked,
             ),
         ))
         .await;
         results.push(match outcome {
-            Ok(detail) => json!({ "kind": action.kind(), "ok": true, "detail": detail }),
+            Ok(detail) => match asked {
+                None => json!({ "kind": action.kind(), "ok": true, "detail": detail }),
+                Some(Asked {
+                    account,
+                    conversation,
+                    message,
+                }) => json!({
+                    "kind": action.kind(), "ok": true, "detail": detail,
+                    "accountId": account, "conversationId": conversation, "messageId": message,
+                }),
+            },
             Err(error) => json!({ "kind": action.kind(), "ok": false, "detail": error }),
         });
     }
@@ -3160,7 +3226,11 @@ async fn fire(state: &AppState, run_id: Uuid) -> Result<(), AppError> {
     .bind(rule.id)
     .execute(crate::db::scoped(pool))
     .await?;
-    finish(pool, run_id, state_name, None, &results).await
+    finish(pool, run_id, state_name, None, &results).await?;
+    if succeeded < results.len() && matches!(trigger, Trigger::Schedule { .. }) {
+        standing::tell_the_maker(state, &rule, run_id).await?;
+    }
+    Ok(())
 }
 
 /// What an action's text can mention, and what it acts on.
@@ -3521,7 +3591,23 @@ async fn run_operation(
     {
         object.insert("projectId".to_owned(), json!(rule.project_id.to_string()));
     }
-    let principal = principal_for(rule, acting);
+    let mut principal = principal_for(rule, acting);
+    // A rule in someone's own space may talk in their DMs, which are in no
+    // space (`check_references` decided which). The conversation itself, and
+    // the limits of the app it was made through, are checked as for any send.
+    if operation == "message_send" {
+        let own = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND kind = $2 \
+             AND owner_actor_id = $3)",
+        )
+        .bind(rule.project_id)
+        .bind(crate::spaces::SpaceKind::Personal.stored())
+        .bind(rule.owner_actor_id)
+        .fetch_one(crate::db::scoped(&state.pool))
+        .await
+        .map_err(|_| "couldn't read the rule's space".to_owned())?;
+        principal.account_wide = own;
+    }
     let caller = crate::ops::mcp::caller_of(state, &principal)
         .await
         .map_err(|error| error.message().into_owned())?;
@@ -3583,6 +3669,7 @@ async fn run_action(
     run_id: Uuid,
     index: usize,
     action: &Action,
+    asked: &mut Option<Asked>,
 ) -> Result<String, String> {
     let database = |error: AppError| error.to_string();
     match action {
@@ -3816,10 +3903,18 @@ async fn run_action(
                 *account_id,
                 prompt,
                 *conversation_id,
+                asked,
             )
             .await
         }
     }
+}
+
+/// The message an ask-an-agent action sent, and who it asked.
+struct Asked {
+    account: Uuid,
+    conversation: Uuid,
+    message: Uuid,
 }
 
 /// An ask-an-agent action: the prompt, mentioning who is asked, posted as
@@ -3835,11 +3930,12 @@ async fn ask(
     account_id: Uuid,
     prompt: &str,
     conversation_id: Option<Uuid>,
+    asked: &mut Option<Asked>,
 ) -> Result<String, String> {
     let request_id = format!("automation-{run_id}-{index}");
     let text = context.render(prompt);
     if let Some(conversation_id) = conversation_id {
-        call_tool(
+        let sent = call_tool(
             state,
             rule,
             acting,
@@ -3855,6 +3951,15 @@ async fn ask(
             }),
         )
         .await?;
+        // Kept so the job's page can say whether they answered.
+        *asked = sent["messageId"]
+            .as_str()
+            .and_then(|id| id.parse().ok())
+            .map(|message| Asked {
+                account: account_id,
+                conversation: conversation_id,
+                message,
+            });
         return Ok("Asked in the conversation.".to_owned());
     }
     let Some(task_id) = context.work_item_id else {

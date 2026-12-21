@@ -4,26 +4,34 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import type { DocEntry } from '../api/generated/operations'
 import { opQuery, useOp } from '../api/ops'
+import { toastError } from '../app/mutations'
 import { spaceHref } from '../app/href'
 import { useProjectExperience } from '../experience/layout'
-import { readyStores, resourceItem, resourceMenu, useFileStores } from '../pieces/resourceActions'
+import { readyStores, resourceItem, resourceMenu, thingUrl, useFileStores } from '../pieces/resourceActions'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
 import { projectAreaHref } from '../projects/locations'
 import { useShellPage } from '../shell/shellStore'
-import { Button, ButtonLink, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, TextField, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
+import { Button, ButtonLink, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, StatusChip, TextField, countLabel, describeError, formatRelative, showToast, type MenuEntry } from '../ui'
 import { CopyDocDialog } from './CopyDocDialog'
 import { DocAccessDialog, MoveDocDialog, NewDocDialog, RenameFolderDialog } from './DocDialogs'
 import { MoveToSpaceDialog } from './MoveToSpaceDialog'
+import { OUT_OF_DATE, outOfDateChip, sortText, updateText } from './freshnessModel'
 import { MADE_KINDS, MOVES_BETWEEN_SPACES, docHref, docRows, indexedDocs, kindIcon, kindLabel, readOpened, writeOpened, type DocRow, type MadeKind } from './docsModel'
 import './docs.css'
 
+const AskAgentDialog = lazy(() => import('../pieces/AskAgentDialog').then((module) => ({ default: module.AskAgentDialog })))
+const ReportsDialog = lazy(() => import('./DocFreshness').then((module) => ({ default: module.ReportsDialog })))
 const BringInDialog = lazy(() => import('../file-sources/FileSourceDialogs').then((module) => ({ default: module.BringInDialog })))
 
 type Open =
   | { dialog: 'new'; kind: MadeKind | 'folder'; folderId: string | null }
-  | { dialog: 'bring' }
+  | { dialog: 'bring' | 'reports' }
+  | { dialog: 'ask'; title: string; text: string }
   | { dialog: 'rename' | 'move' | 'space' | 'copy' | 'access' | 'remove'; entry: DocEntry }
+
+/** So many documents outside any folder that sorting them is worth offering. */
+const LOOSE_MANY = 12
 
 /** The lists each kind keeps of its own: templates, archived ones and the rest live there. */
 const BY_KIND: { module: string; label: string; path: (projectId: string) => string }[] = [
@@ -58,6 +66,8 @@ function Docs({ projectId }: { projectId: string }) {
   const [open, setOpen] = useState<Open | null>(null)
   const [removeError, setRemoveError] = useState<string | null>(null)
   const remove = useOp('doc_folder_update', { invalidates: ['doc_list'] })
+
+  const mark = useOp('doc_upkeep_set', { invalidates: ['doc_list', 'doc_upkeep_get'], onSuccess: () => showToast({ tone: 'success', title: 'Noted' }) })
 
   useShellPage({ project: project.data })
 
@@ -149,6 +159,23 @@ function Docs({ projectId }: { projectId: string }) {
     </>
   )
 
+  const say = (entry: DocEntry, what: 'still_right' | 'out_of_date' | 'report' | 'not_report') => mark.mutate({ id: entry.id, mark: what }, { onError: (error) => toastError('It wasn’t marked', error) })
+  // Whether a document is still right, and whether it goes away by itself (AWD-353).
+  const upkeepMenu = (entry: DocEntry): MenuEntry[] =>
+    entry.kind === 'folder' || !experience.shows('page.freshness')
+      ? []
+      : [
+          ...(entry.outOfDate
+            ? [
+                resourceItem.stillRight(() => say(entry, 'still_right')),
+                { label: 'Ask for an update', icon: 'bot' as const, onSelect: () => setOpen({ dialog: 'ask', title: 'Ask for an update', text: updateText(entry.title, thingUrl(entry.kind, entry.id), entry.outOfDate) }) },
+              ]
+            : [resourceItem.outdated(() => say(entry, 'out_of_date'))]),
+          ...(entry.kind === 'page'
+            ? [entry.report ? { label: 'Not a report', icon: 'archive' as const, onSelect: () => say(entry, 'not_report') } : { label: 'Mark as a report', icon: 'archive' as const, onSelect: () => say(entry, 'report') }]
+            : []),
+        ]
+
   // The shared set (AWD-340), as far as each row has it.
   const rowMenu = ({ entry, holds }: DocRow): MenuEntry[] => {
     const between = MOVES_BETWEEN_SPACES.includes(entry.kind)
@@ -163,7 +190,7 @@ function Docs({ projectId }: { projectId: string }) {
     const inside = entry.kind === 'folder' ? newItems(entry.id) : []
     return resourceMenu({
       link,
-      about: [...(inside.length ? [{ heading: 'New in this folder' }, ...inside, { separator: true as const }] : []), entry.kind === 'folder' && resourceItem.rename(() => setOpen({ dialog: 'rename', entry }))],
+      about: [...upkeepMenu(entry), ...(inside.length ? [{ heading: 'New in this folder' }, ...inside, { separator: true as const }] : []), entry.kind === 'folder' && resourceItem.rename(() => setOpen({ dialog: 'rename', entry }))],
       place: [
         copy,
         !insidePage && resourceItem.move(() => setOpen({ dialog: 'move', entry })),
@@ -185,6 +212,10 @@ function Docs({ projectId }: { projectId: string }) {
     })
   }
 
+  const showsFreshness = experience.shows('page.freshness')
+  const reports = entries.some((entry) => entry.report) || Boolean(list.data?.putAway.length)
+  const loose = entries.filter((entry) => !entry.parentId && entry.kind !== 'folder').length
+
   const reveal = ({ entry, parents }: DocRow) => {
     if (!indexed) return toggle(entry.id)
     const next = new Set([...opened, ...(parents ?? []), entry.id])
@@ -201,7 +232,9 @@ function Docs({ projectId }: { projectId: string }) {
     else if (holds) parts.push(`${countLabel(holds, experience.word('page'))} inside`)
     if (entry.restrictedHere) parts.push('Only chosen people')
     else if (entry.restricted) parts.push('Limited by its folder')
+    if (entry.report) parts.push('Report')
     if (entry.kind !== 'folder') parts.push(`changed ${formatRelative(entry.updatedAt)}`)
+    if (showsFreshness && entry.outOfDate && !outOfDateChip(entry.outOfDate)) parts.push(OUT_OF_DATE[entry.outOfDate].row)
     return parts.join(' · ')
   }
 
@@ -239,6 +272,7 @@ function Docs({ projectId }: { projectId: string }) {
             const { entry, depth, holds } = row
             const href = docHref(projectId, entry)
             const menu = rowMenu(row)
+            const chip = showsFreshness ? outOfDateChip(entry.outOfDate) : null
             return (
               <li className="aw-row aw-docs__row" key={entry.id} style={{ '--doc-depth': depth } as CSSProperties}>
                 <span className="aw-docs__twist">
@@ -266,6 +300,7 @@ function Docs({ projectId }: { projectId: string }) {
                           {entry.title}
                         </Button>
                       )}
+                      {chip ? <StatusChip tone={chip.tone}>{chip.label}</StatusChip> : null}
                       {entry.restricted ? (
                         <span className="aw-docs__lock" title={entry.restrictedHere ? 'Only chosen people can see it' : 'Only the people its folder names can see it'}>
                           <Icon name="lock" size={14} />
@@ -285,6 +320,30 @@ function Docs({ projectId }: { projectId: string }) {
             )
           })}
         </ul>
+      ) : null}
+      {showsFreshness && !indexed && (reports || (loose >= LOOSE_MANY && canFolder)) ? (
+        <div className="aw-docs__upkeep">
+          {loose >= LOOSE_MANY && canFolder ? (
+            <Button icon="folder" onClick={() => setOpen({ dialog: 'ask', title: 'Sort these docs', text: sortText(project.data.name, loose) })} size="sm" variant="ghost">
+              {loose} documents aren’t in a folder. Ask an agent to sort them
+            </Button>
+          ) : null}
+          {reports ? (
+            <Button icon="archive" onClick={() => setOpen({ dialog: 'reports' })} size="sm" variant="ghost">
+              {list.data?.putAway.length ? `${countLabel(list.data.putAway.length, 'report')} archived lately` : 'Archiving reports'}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {open?.dialog === 'ask' ? (
+        <Suspense fallback={null}>
+          <AskAgentDialog onClose={() => setOpen(null)} text={open.text} title={open.title} />
+        </Suspense>
+      ) : null}
+      {open?.dialog === 'reports' && list.data ? (
+        <Suspense fallback={null}>
+          <ReportsDialog canManage={live && project.data.capabilities.manage} list={list.data} onClose={() => setOpen(null)} projectId={projectId} />
+        </Suspense>
       ) : null}
       {open?.dialog === 'new' ? (
         <NewDocDialog

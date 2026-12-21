@@ -31,7 +31,7 @@ struct DueSource {
 /// Asks each address whose time has come, and records a release where the
 /// commit it answers with changed. An address that fails is asked less and
 /// less often, down to once an hour.
-pub(super) async fn check_due(state: &AppState) -> Result<usize, AppError> {
+pub async fn check_live(state: &AppState) -> Result<usize, AppError> {
     let due = sqlx::query_as::<_, DueSource>(
         r#"
         UPDATE code_live_sources source

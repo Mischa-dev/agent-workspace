@@ -423,6 +423,14 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 "where each document sits in the Docs tree and whether it is restricted (AWD-223); the people a restriction names aren't exported either, so an import starts open to the space",
             ),
             (
+                "doc_settings",
+                "how long a space keeps untouched reports (AWD-353); an import starts with the default",
+            ),
+            (
+                "doc_upkeep",
+                "what people said about a document's being right (AWD-353), and when the app put a report away; an import starts with its documents unjudged",
+            ),
+            (
                 "workspace_slugs",
                 "the addresses a workspace had on this server; an import takes its own slug",
             ),
@@ -1049,6 +1057,17 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                     ("latest_update_id", "conversations"),
                     ("latest_update_by_actor_id", "actors"),
                     ("updated_by_actor_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "space_update_offers",
+                table: "space_update_offers",
+                references: &[
+                    ("space_id", "projects"),
+                    ("offered_by_account_id", "actors"),
+                    ("settled_by_account_id", "actors"),
                 ],
                 text_references: &[],
                 exclude: &[],

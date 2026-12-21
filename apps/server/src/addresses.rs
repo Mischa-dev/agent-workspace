@@ -88,6 +88,8 @@ pub enum Target {
     /// Every run in the workspace.
     Runs,
     Run(Uuid),
+    /// The standing jobs: what happens on a schedule.
+    Jobs,
     /// The list of spaces (projects).
     Spaces,
     /// Workspace pages.
@@ -220,6 +222,7 @@ impl Target {
             Self::MessageAgents => "/messages/agents".to_owned(),
             Self::Runs => "/runs".to_owned(),
             Self::Run(id) => format!("/runs/{id}"),
+            Self::Jobs => "/jobs".to_owned(),
             Self::Spaces => "/projects".to_owned(),
             Self::Pages => "/pages".to_owned(),
             Self::Whiteboard(id) => format!("/whiteboards/{id}"),
