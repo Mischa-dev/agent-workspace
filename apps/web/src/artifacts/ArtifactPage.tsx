@@ -6,7 +6,9 @@ import type { ArtifactGetOutput, ArtifactRetention } from '../api/generated/oper
 import { callOp, invalidateOps, opQuery } from '../api/ops'
 import { spaceHref } from '../app/href'
 import { toastError } from '../app/toastError'
+import { useProjectExperience } from '../experience/layout'
 import { resourceItem, resourceMenu } from '../pieces/resourceActions'
+import { TemplateBanner } from '../templates/TemplateBanner'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
 import { audienceLine } from '../projects/moveBetween'
@@ -16,12 +18,15 @@ import { MoveArtifactDialog, RenameArtifactDialog } from './ArtifactDialogs'
 import { ArtifactFrame, type Device } from './ArtifactFrame'
 import { ArtifactResponses } from './ArtifactResponses'
 import { ArtifactSource } from './ArtifactSource'
-import { dependencyProblem, frameState, lifeLine } from './model'
+import { dependencyProblem, frameState, lifeLine, madeLine, sourceLine } from './model'
+import { SourceMoved } from './SourceMoved'
 
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
+const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
+const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 
 type Tab = 'view' | 'source' | 'responses'
-type Asking = 'rename' | 'move' | 'copy' | 'share' | null
+type Asking = 'rename' | 'move' | 'copy' | 'share' | 'template' | 'code' | null
 
 const READS = ['artifact_get', 'artifact_list', 'artifact_history'] as const
 
@@ -57,6 +62,7 @@ export function ArtifactPage() {
   const [tab, setTab] = useState<Tab>('view')
   const [device, setDevice] = useState<Device>('fit')
   const [asking, setAsking] = useState<Asking>(null)
+  const experience = useProjectExperience(projectId)
   const [busy, setBusy] = useState(false)
   const client = useQueryClient()
   const navigate = useNavigate()
@@ -115,6 +121,7 @@ export function ArtifactPage() {
       `Design ${shownRevision} is current again`,
     )
 
+  const isTemplate = Boolean(artifact.isTemplate)
   // The shared set (AWD-340). An artifact's link follows the newest design; the second one stays on the design on screen.
   const menu: MenuEntry[] = resourceMenu({
     link: [
@@ -128,11 +135,13 @@ export function ArtifactPage() {
         (artifact.retention === 'pinned'
           ? { label: 'Unpin', icon: 'star' as const, onSelect: () => void retain('kept', `${artifact.title} unpinned`) }
           : { label: 'Pin in this space', icon: 'star' as const, onSelect: () => void retain('pinned', `${artifact.title} pinned`) }),
+      !isTemplate && experience.shows('area.code') && resourceItem.code(() => setAsking('code')),
     ],
     place: [
       // A scratch artifact expires, so it is kept before it is shared.
-      can.publish && !archived && artifact.retention !== 'scratch' && resourceItem.share(() => setAsking('share')),
+      can.publish && !archived && !isTemplate && artifact.retention !== 'scratch' && resourceItem.share(() => setAsking('share')),
       can.edit && resourceItem.copy(() => setAsking('copy')),
+      !archived && !isTemplate && experience.shows('workspace.templates') && resourceItem.template(() => setAsking('template')),
       can.edit && !archived && resourceItem.moveSpace(() => setAsking('move')),
     ],
     end: [
@@ -142,10 +151,12 @@ export function ArtifactPage() {
     ],
   })
 
+  const shownDesign = history.data?.revisions.find((revision) => revision.revision === shownRevision)
   const facts = [
     lifeLine(artifact),
     history.data && history.data.revisions.length > 1 ? `Design ${shownRevision} of ${history.data.revisions.length}` : null,
-    `by ${artifact.createdByName}`,
+    madeLine(artifact),
+    sourceLine(shownDesign),
     audienceLine(audience),
   ].filter(Boolean)
 
@@ -178,6 +189,7 @@ export function ArtifactPage() {
           {facts.join(' · ')}
         </PageHeader>
         {artifact.summary ? <p className="aw-artifact__summary">{artifact.summary}</p> : null}
+        {isTemplate && !archived ? <TemplateBanner noun="artifact" spaceId={projectId} /> : null}
         {!archived && artifact.retention === 'scratch' && collects ? (
           <Banner tone="info">A scratch artifact doesn’t take votes or responses, because it expires. Keep it to start collecting.</Banner>
         ) : null}
@@ -186,6 +198,7 @@ export function ArtifactPage() {
             {problem}
           </Banner>
         ))}
+        {shownDesign?.sourceCommit && !isTemplate && experience.shows('area.code') ? <SourceMoved artifactId={artifact.id} commit={shownDesign.sourceCommit} /> : null}
         {older ? (
           <Banner
             action={
@@ -267,6 +280,16 @@ export function ArtifactPage() {
         {tab === 'responses' ? <ArtifactResponses artifact={artifact} /> : null}
       </div>
       {asking === 'rename' ? <RenameArtifactDialog artifact={artifact} onClose={() => setAsking(null)} /> : null}
+      {asking === 'code' ? (
+        <Suspense fallback={null}>
+          <CodeLinksDialog canEdit={can.edit && !archived} onClose={() => setAsking(null)} thing={{ kind: 'artifact', id: artifact.id, title: artifact.title }} />
+        </Suspense>
+      ) : null}
+      {asking === 'template' ? (
+        <Suspense fallback={null}>
+          <SaveAsTemplateDialog onClose={() => setAsking(null)} spaceId={projectId} thing={{ kind: 'artifact', id: artifact.id, title: artifact.title }} />
+        </Suspense>
+      ) : null}
       {asking === 'share' ? (
         <Suspense fallback={null}>
           <ShareDialog onClose={() => setAsking(null)} thing={{ kind: 'artifact', id: artifact.id, title: artifact.title }} />

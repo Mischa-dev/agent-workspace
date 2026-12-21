@@ -30,6 +30,7 @@ import {
   SetupPage,
   SharedView,
   SignInPage,
+  TemplatesPage,
   VerifyEmailPage,
 } from './pages'
 
@@ -115,6 +116,7 @@ const sessionRoutes: AppRoute[] = [
   page('/home', HomePage, 'home'),
   page('/my-space', MySpacePage, 'workspace'),
   page('/projects/:projectId/docs', DocsPage, 'project'),
+  page('/projects/:projectId/templates', TemplatesPage, 'project'),
   page('/welcome', OnboardingPage, 'workspace'),
   page('/search', SearchPage, 'workspace'),
   page('/design-system', DesignSystemPage, 'workspace'),

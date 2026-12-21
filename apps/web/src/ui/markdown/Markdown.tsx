@@ -23,7 +23,7 @@ export type MarkdownProps = {
    */
   renderText?: (value: string) => ReactNode
   codeText?: (value: string) => string
-  /** Draws an embed, such as a collection's view in a page; without it, an embed is a link. */
+  /** Draws an embed, such as a collection's view in a page; without it, or where it answers undefined, an embed is a link. */
   renderEmbed?: (embed: Embed) => ReactNode
   /**
    * Draws a link in place of the plain one, such as a chip for a task or a
@@ -73,12 +73,10 @@ function renderBlock(block: Block, key: number, context: RenderContext): ReactNo
       return <blockquote key={key}>{renderBlocks(block.children, context)}</blockquote>
     case 'hr':
       return <hr key={key} />
-    case 'embed':
-      return context.renderEmbed ? (
-        <Fragment key={key}>{context.renderEmbed(block)}</Fragment>
-      ) : (
-        <p key={key}>{renderLink(block.href, false, block.label || block.href, key, context)}</p>
-      )
+    case 'embed': {
+      const drawn = context.renderEmbed?.(block)
+      return drawn !== undefined ? <Fragment key={key}>{drawn}</Fragment> : <p key={key}>{renderLink(block.href, false, block.label || block.href, key, context)}</p>
+    }
     case 'overflow':
       return (
         <p className="aw-md__overflow" key={key}>

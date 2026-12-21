@@ -36,6 +36,7 @@ export default {
       },
       view: () => import('./BoardFrameEmbedView'),
       loading: 'the frame',
+      copy: () => import('./frameCopy'),
     },
     {
       // One whiteboard: /whiteboards/{id}.

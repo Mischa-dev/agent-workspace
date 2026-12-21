@@ -58,6 +58,7 @@ pub(crate) const SIGNALS: &[(&str, &[&str])] = &[
     ("artifact.revised", &["artifactId"]),
     ("artifact.updated", &["artifactId"]),
     ("artifact.response_received", &["artifactId"]),
+    ("artifact.response_reviewed", &["artifactId"]),
     ("artifact.votes_changed", &["artifactId"]),
     // A board's own notices already name it to its space; these say only
     // that its voting or timer is to be read again.

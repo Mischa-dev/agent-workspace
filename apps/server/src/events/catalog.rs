@@ -523,7 +523,15 @@ pub static ARTIFACT_RESPONSE_RECEIVED: EventType = fact(
     "artifacts",
     Some("artifact"),
     "Someone sent a response to an artifact",
-);
+)
+.automatable();
+pub static ARTIFACT_RESPONSE_REVIEWED: EventType = fact(
+    "artifact.response_reviewed",
+    "artifacts",
+    Some("artifact"),
+    "Someone approved or declined a response to an artifact, or took the decision back",
+)
+.automatable();
 pub static ARTIFACT_VOTES_CHANGED: EventType = fact(
     "artifact.votes_changed",
     "artifacts",
@@ -1207,6 +1215,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &ARTIFACT_REVISED,
         &ARTIFACT_UPDATED,
         &ARTIFACT_RESPONSE_RECEIVED,
+        &ARTIFACT_RESPONSE_REVIEWED,
         &ARTIFACT_VOTES_CHANGED,
         &ARTIFACT_VIEWED,
         &ARTIFACT_STATE_CHANGED,

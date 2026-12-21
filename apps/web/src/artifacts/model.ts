@@ -11,6 +11,25 @@ export function lifeLine(artifact: Pick<ArtifactView, 'archivedAt' | 'archivedRe
   return artifact.retention === 'pinned' ? 'Pinned' : null
 }
 
+/** A commit as people say it: its first seven characters. */
+export function shortCommit(commit: string) {
+  return commit.slice(0, 7)
+}
+
+/** Where in code a design was made from, in words; null when it names neither a label nor a commit. */
+export function sourceLine(design: { sourceCommit?: string | null; sourceLabel?: string | null } | undefined): string | null {
+  const label = design?.sourceLabel?.trim()
+  const commit = design?.sourceCommit?.trim()
+  if (label && commit) return `From ${label} at ${shortCommit(commit)}`
+  if (label) return `From ${label}`
+  return commit ? `From commit ${shortCommit(commit)}` : null
+}
+
+/** Who made it, and who keeps it when that is someone else (a person who kept what an agent made). */
+export function madeLine(artifact: Pick<ArtifactView, 'createdBy' | 'createdByName' | 'owner' | 'ownerName'>) {
+  return artifact.owner === artifact.createdBy ? `by ${artifact.createdByName}` : `by ${artifact.createdByName}, kept by ${artifact.ownerName}`
+}
+
 /** Why a design's data isn't shown to this viewer, or null when it is. */
 export function dependencyProblem(dependency: ArtifactDependency): string | null {
   const what = dependency.title ? `${dependency.title}${dependency.range ? ` (${dependency.range})` : ''}` : 'A sheet it reads'
@@ -71,4 +90,20 @@ function plain(value: unknown): string {
  */
 export function frameState(artifact: Pick<ArtifactView, 'archivedAt' | 'retention'>): string {
   return `${artifact.retention === 'scratch' ? 'scratch' : 'kept'}:${artifact.archivedAt ? 'archived' : 'open'}`
+}
+
+/** The ways the responses list is narrowed by what was decided about each. */
+export type ReviewFilter = 'all' | 'waiting' | 'approved' | 'declined'
+
+export const REVIEW_FILTERS: readonly { value: ReviewFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'waiting', label: 'Waiting' },
+  { value: 'approved', label: 'Approved' },
+  { value: 'declined', label: 'Declined' },
+]
+
+/** What was decided about a response and by whom: "Approved by Mara". */
+export function reviewLine(response: { review?: string | null; reviewedByName?: string | null }): string {
+  const word = response.review === 'approved' ? 'Approved' : response.review === 'declined' ? 'Declined' : 'Waiting'
+  return response.review && response.reviewedByName ? `${word} by ${response.reviewedByName}` : word
 }

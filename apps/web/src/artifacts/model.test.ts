@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ArtifactDependency } from '../api/generated/operations'
-import { dependencyProblem, fileChanges, frameState, kindOf, lifeLine, payloadLines } from './model'
+import { dependencyProblem, fileChanges, frameState, kindOf, lifeLine, madeLine, payloadLines, reviewLine, sourceLine } from './model'
 
 const now = new Date('2026-12-20T12:00:00Z')
 
@@ -85,5 +85,28 @@ describe('small things the screens say', () => {
     ]
     expect(new Set(states).size).toBe(3)
     expect(frameState({ retention: 'pinned', archivedAt: null })).toBe(states[1])
+  })
+})
+
+describe('what was decided about a response', () => {
+  it('names the decision and who made it', () => {
+    expect(reviewLine({})).toBe('Waiting')
+    expect(reviewLine({ review: 'approved', reviewedByName: 'Mara' })).toBe('Approved by Mara')
+    expect(reviewLine({ review: 'declined' })).toBe('Declined')
+  })
+})
+
+describe('where a design came from and who keeps it', () => {
+  it('names the label and the commit a design was made from', () => {
+    expect(sourceLine({ sourceLabel: 'offline-mode', sourceCommit: 'a1b2c3d4e5f6' })).toBe('From offline-mode at a1b2c3d')
+    expect(sourceLine({ sourceLabel: 'offline-mode' })).toBe('From offline-mode')
+    expect(sourceLine({ sourceCommit: 'a1b2c3d4e5f6' })).toBe('From commit a1b2c3d')
+    expect(sourceLine({})).toBeNull()
+    expect(sourceLine(undefined)).toBeNull()
+  })
+
+  it('says who keeps it only when that is not who made it', () => {
+    expect(madeLine({ createdBy: 'a', createdByName: 'Finch', owner: 'a', ownerName: 'Finch' })).toBe('by Finch')
+    expect(madeLine({ createdBy: 'a', createdByName: 'Finch', owner: 'b', ownerName: 'Lena' })).toBe('by Finch, kept by Lena')
   })
 })

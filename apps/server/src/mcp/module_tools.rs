@@ -235,6 +235,10 @@ pub(crate) struct WorkspaceUpdateValue {
     pub switched: std::collections::BTreeMap<String, bool>,
     /// The modules now off in the workspace, by id.
     pub modules_off: Vec<String>,
+    /// How many share links ended because their module was switched off.
+    /// They stay ended when it is switched on again: whoever may share a
+    /// thing makes a new link.
+    pub links_ended: i64,
 }
 
 const MANAGERS_ONLY: &str =
@@ -314,6 +318,7 @@ pub(crate) async fn workspace_update(
             }
         }
         let mut switched = std::collections::BTreeMap::new();
+        let mut links_ended = 0;
         if arguments.preset.is_some() || !switches.is_empty() {
             let metadata = modules::http::change_modules_in(
                 &mut transaction,
@@ -325,6 +330,7 @@ pub(crate) async fn workspace_update(
             )
             .await?;
             if let Some(metadata) = metadata {
+                links_ended = metadata["linksEnded"].as_i64().unwrap_or(0);
                 if let Some(changed) = metadata["changed"].as_object() {
                     for (module, on) in changed {
                         switched.insert(module.clone(), on.as_bool().unwrap_or(false));
@@ -358,6 +364,7 @@ pub(crate) async fn workspace_update(
             renamed,
             switched,
             modules_off,
+            links_ended,
         }))
     }
     .await;

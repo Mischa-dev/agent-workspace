@@ -3,13 +3,15 @@
 //! page, the shared style and a script) and a manifest that declares what
 //! it reads and collects; a design made from one remembers the template,
 //! its version and the inputs, so it can be made again with other inputs.
+//! Any template's inputs may carry a `brand` (`brand.rs`): a name, a logo,
+//! colours, corners and type, written to a stylesheet of its own.
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
-    BundleFile, TemplateUse,
+    BundleFile, TemplateUse, brand,
     manifest::{Binding, BindingSource, Manifest, Poll, PollResults, Problem, ResponseChannel},
 };
 
@@ -25,8 +27,13 @@ pub struct TemplateInfo {
     pub version: i32,
     pub title: &'static str,
     pub description: &'static str,
-    /// The JSON Schema of its inputs.
+    /// How to fill it well, in a few lines.
+    pub guidance: &'static str,
+    /// The JSON Schema of its inputs, `brand` among them.
     pub inputs: serde_json::Value,
+    /// Inputs that make a working design, to start from. An id in it
+    /// stands for one of yours.
+    pub example: serde_json::Value,
 }
 
 struct Template {
@@ -34,6 +41,8 @@ struct Template {
     version: i32,
     title: &'static str,
     description: &'static str,
+    guidance: &'static str,
+    example: fn() -> serde_json::Value,
     script: &'static str,
     schema: fn() -> serde_json::Value,
     /// Reads the inputs: the manifest they make, or what is wrong.
@@ -52,6 +61,10 @@ const TEMPLATES: &[Template] = &[
         description: "One question with a few choices. Each person votes once; the tally \
                       shows to everyone, to those who voted, or only to those who read \
                       responses.",
+        guidance: "Ask one thing, with a few choices that don't overlap, each a few words. Use \
+                   results: managers when the tally shouldn't sway or expose anyone. A \
+                   scratch artifact takes no votes: make it with retention kept.",
+        example: poll_example,
         script: include_str!("templates/poll.js"),
         schema: schema_of::<PollInputs>,
         manifest: poll,
@@ -62,6 +75,10 @@ const TEMPLATES: &[Template] = &[
         title: "Form",
         description: "A short form. Each submission is kept as a response that those who \
                       read responses can list, and that an automation can act on.",
+        guidance: "Ask only for what will be used, and mark few fields required. A field's id is \
+                   the key of its value in every response, so name it for whoever reads the \
+                   data. A scratch artifact takes no responses: make it with retention kept.",
+        example: form_example,
         script: include_str!("templates/form.js"),
         schema: schema_of::<FormInputs>,
         manifest: form,
@@ -72,6 +89,10 @@ const TEMPLATES: &[Template] = &[
         title: "What-if",
         description: "Sliders over a column of numbers from a sheet: nudge each line and \
                       watch the total. The sheet is only read, with each viewer's own access.",
+        guidance: "Point it at a block of two columns: labels, then numbers. A named range \
+                   keeps working when rows are added. Each viewer sees the numbers only if \
+                   they can read the sheet, so put it where the sheet's readers are.",
+        example: what_if_example,
         script: include_str!("templates/what_if.js"),
         schema: schema_of::<WhatIfInputs>,
         manifest: what_if,
@@ -82,6 +103,10 @@ const TEMPLATES: &[Template] = &[
         title: "Compare options",
         description: "Alternatives side by side, each with a title, a description and an \
                       optional picture, with one pick for each person and room for a note.",
+        guidance: "Give 2 to 8 options, each with a title that stands alone and a line saying \
+                   what differs. Send pictures in files and name each in its option's image, \
+                   with imageAlt for someone who can't see it.",
+        example: compare_example,
         script: include_str!("templates/compare.js"),
         schema: schema_of::<CompareInputs>,
         manifest: compare,
@@ -91,6 +116,10 @@ const TEMPLATES: &[Template] = &[
         version: 1,
         title: "Blank",
         description: "A starting page wired to the host interface, to change into anything.",
+        guidance: "A starting page for a design of your own. Keep the host script in the page, \
+                   and when you replace the files, declare what the design reads and collects \
+                   in manifest.",
+        example: blank_example,
         script: include_str!("templates/blank.js"),
         schema: schema_of::<BlankInputs>,
         manifest: blank,
@@ -106,9 +135,74 @@ pub fn list() -> Vec<TemplateInfo> {
             version: template.version,
             title: template.title,
             description: template.description,
-            inputs: (template.schema)(),
+            guidance: template.guidance,
+            inputs: with_brand((template.schema)()),
+            example: (template.example)(),
         })
         .collect()
+}
+
+/// A template's schema with the `brand` every template takes.
+fn with_brand(mut schema: serde_json::Value) -> serde_json::Value {
+    let mut brand = brand::schema();
+    if let Some(object) = brand.as_object_mut() {
+        object.remove("$schema");
+        object.remove("title");
+    }
+    if let Some(properties) = schema
+        .get_mut("properties")
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        properties.insert("brand".to_owned(), brand);
+    }
+    schema
+}
+
+fn poll_example() -> serde_json::Value {
+    serde_json::json!({
+        "question": "Which day works for the review?",
+        "choices": [{"id": "tue", "label": "Tuesday"}, {"id": "thu", "label": "Thursday"}],
+        "results": "voters",
+    })
+}
+
+fn form_example() -> serde_json::Value {
+    serde_json::json!({
+        "heading": "Request a laptop",
+        "intro": "Orders go out on Fridays.",
+        "fields": [
+            {"id": "name", "label": "Your name", "required": true},
+            {"id": "model", "label": "Model", "type": "choice",
+             "options": ["13 inch", "15 inch"], "required": true},
+            {"id": "notes", "label": "Anything else", "type": "long_text"},
+        ],
+        "submitLabel": "Send request",
+        "thanks": "Thanks. You'll hear back by Friday.",
+    })
+}
+
+fn what_if_example() -> serde_json::Value {
+    serde_json::json!({
+        "heading": "What if costs change?",
+        "sheetId": Uuid::nil(),
+        "namedRange": "Costs",
+        "unit": "$",
+    })
+}
+
+fn compare_example() -> serde_json::Value {
+    serde_json::json!({
+        "heading": "Which landing page?",
+        "options": [
+            {"id": "bold", "title": "Bold", "description": "A large headline and one button."},
+            {"id": "quiet", "title": "Quiet", "description": "Smaller type and more detail."},
+        ],
+        "brand": {"pack": "generic", "name": "Your name here", "accent": "#b4532a"},
+    })
+}
+
+fn blank_example() -> serde_json::Value {
+    serde_json::json!({"heading": "Hello", "body": "Replace this page with your own files."})
 }
 
 /// A design made from a template.
@@ -140,12 +234,27 @@ pub(crate) fn render(
             ),
         }]);
     };
-    let manifest = (template.manifest)(&inputs)?;
+    // The brand is read out of the inputs first: the template takes the
+    // rest, and the design remembers both.
+    let mut asked = inputs.clone();
+    let brand = brand::take(&mut asked, &extra);
+    let manifest = (template.manifest)(&asked);
+    let (brand, manifest) = match (brand, manifest) {
+        (Ok(brand), Ok(manifest)) => (brand, manifest),
+        (brand, manifest) => {
+            let mut problems = brand.err().unwrap_or_default();
+            problems.extend(manifest.err().unwrap_or_default());
+            return Err(problems);
+        }
+    };
     let mut files = vec![
-        BundleFile::text("index.html", page(title, &inputs)),
+        BundleFile::text("index.html", page(title, &asked, &brand)),
         BundleFile::text("base.css", BASE_CSS),
         BundleFile::text("app.js", format!("{COMMON_JS}\n{}", template.script)),
     ];
+    if !brand.is_plain() {
+        files.push(BundleFile::text(brand::STYLE_PATH, brand.style()));
+    }
     let mut problems = Vec::new();
     for file in extra {
         if files
@@ -183,18 +292,24 @@ fn escaped(text: &str) -> String {
 
 /// The entry page every template shares: the inputs as data (never as
 /// markup), the host interface, then the template's script.
-fn page(title: &str, inputs: &serde_json::Value) -> String {
+fn page(title: &str, inputs: &serde_json::Value, brand: &brand::Checked) -> String {
     // Inside a script element only `<` could end it early.
     let data = inputs.to_string().replace('<', "\\u003c");
+    let style = if brand.is_plain() {
+        String::new()
+    } else {
+        format!("<link rel=\"stylesheet\" href=\"{}\">\n", brand::STYLE_PATH)
+    };
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{}</title>\n<link rel=\"stylesheet\" href=\"base.css\">\n</head>\n<body>\n\
-         <main id=\"app\"></main>\n\
+         <title>{}</title>\n<link rel=\"stylesheet\" href=\"base.css\">\n{style}</head>\n<body>\n\
+         {}<main id=\"app\"></main>\n\
          <script type=\"application/json\" id=\"inputs\">{data}</script>\n\
          <script src=\"_aw/host.js\"></script>\n<script src=\"app.js\"></script>\n\
          </body>\n</html>\n",
-        escaped(title)
+        escaped(title),
+        brand.header(),
     )
 }
 
@@ -758,6 +873,72 @@ mod tests {
             );
             assert_eq!(rendered.template.key, key);
         }
+    }
+
+    #[test]
+    fn every_example_works_as_sent() {
+        for info in list() {
+            let rendered = render(info.key, info.example.clone(), "A title", Vec::new())
+                .unwrap_or_else(|problems| panic!("{}: {problems:?}", info.key));
+            assert_eq!(
+                manifest::check(&rendered.manifest, &facts(&rendered.files)),
+                vec![],
+                "{}",
+                info.key
+            );
+            assert!(!info.guidance.is_empty(), "{}", info.key);
+            // The schema an agent reads names the brand it can send.
+            assert!(
+                info.inputs["properties"]["brand"].is_object(),
+                "{}",
+                info.key
+            );
+        }
+    }
+
+    #[test]
+    fn a_brand_adds_a_stylesheet_and_a_header_and_stays_out_of_the_page_data() {
+        let plain = render("blank", json!({ "heading": "Hello" }), "t", Vec::new()).expect("plain");
+        assert!(
+            plain
+                .files
+                .iter()
+                .all(|file| file.path != brand::STYLE_PATH)
+        );
+
+        let inputs = json!({
+            "heading": "Hello",
+            "brand": { "pack": "generic", "name": "Quokka <Works>", "accent": "#0f766e" },
+        });
+        let branded = render("blank", inputs.clone(), "t", Vec::new()).expect("branded");
+        assert_eq!(
+            manifest::check(&branded.manifest, &facts(&branded.files)),
+            vec![]
+        );
+        let style = branded
+            .files
+            .iter()
+            .find(|file| file.path == brand::STYLE_PATH)
+            .expect("the brand's stylesheet");
+        let style = String::from_utf8(style.bytes.clone()).expect("text");
+        assert!(style.contains("#0f766e"), "{style}");
+        let page = String::from_utf8(branded.files[0].bytes.clone()).expect("text");
+        assert!(page.contains("href=\"brand.css\""));
+        assert!(page.contains("Quokka &lt;Works&gt;"), "{page}");
+        // The template's script reads its own inputs, not the brand.
+        assert!(!page.contains("\"brand\":"), "{page}");
+        // The design remembers what was asked, brand included.
+        assert_eq!(branded.template.inputs, inputs);
+
+        let problems = render(
+            "blank",
+            json!({ "heading": "Hello", "brand": { "accent": "red; } body { display: none" } }),
+            "t",
+            Vec::new(),
+        )
+        .err()
+        .expect("problems");
+        assert_eq!(problems[0].at, "template.inputs.brand.accent");
     }
 
     #[test]

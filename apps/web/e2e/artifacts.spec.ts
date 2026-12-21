@@ -60,6 +60,12 @@ for (const width of [1440, 390] as const) {
     await expect(dialog.getByText('Give 2 to 6 options to compare.')).toBeVisible()
     await dialog.getByLabel('Options').fill('Checklist: every step on one page\nGuided tour: one step at a time')
     await dialog.getByLabel('Let people leave a note').check()
+    // Its look: a name above it and an accent of its own.
+    await dialog.getByLabel('Name above it (optional)').fill('Quokka Works')
+    await dialog.getByLabel('Accent colour (optional)').fill('teal')
+    await dialog.getByRole('button', { name: 'Create artifact' }).click()
+    await expect(dialog.getByText('Give the accent colour as a hex colour, such as #1d4ed8.')).toBeVisible()
+    await dialog.getByLabel('Accent colour (optional)').fill('#0f766e')
     await look(page, 'artifacts-new')
     await dialog.getByRole('button', { name: 'Create artifact' }).click()
     await expect(page).toHaveURL(/\/artifacts\/[0-9a-f-]{36}$/)
@@ -68,6 +74,7 @@ for (const width of [1440, 390] as const) {
     // It opens as a scratch: a working preview that doesn't collect yet.
     const frame = page.frameLocator(`iframe[title="${title}"]`)
     await expect(frame.getByRole('heading', { name: title })).toBeVisible()
+    await expect(frame.getByText('Quokka Works')).toBeVisible()
     await expect(frame.getByText('Picks and notes open once this artifact is kept.')).toBeVisible()
     await expect(frame.getByRole('button', { name: 'Pick this one' }).first()).toBeDisabled()
     await expect(page.getByText(/^Scratch, archived/)).toBeVisible()
@@ -152,6 +159,14 @@ for (const width of [1440, 390] as const) {
     await expect(page.getByText('The tour hides step four until the end.')).toBeVisible()
     await expect(page.getByText('Guided tour', { exact: true })).toBeVisible()
     await expect(page.getByText('1 vote')).toHaveCount(2)
+    // It waits for a decision; approving it says who decided and empties the waiting list.
+    await expect(page.getByRole('radio', { name: 'Waiting (1)' })).toBeVisible()
+    await page.getByRole('button', { name: /^Approve .+ response$/ }).click()
+    await expect(page.getByText(/^Approved by /)).toBeVisible()
+    await page.getByRole('radio', { name: 'Waiting', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Nothing waits for a decision' })).toBeVisible()
+    await page.getByRole('radio', { name: 'All', exact: true }).click()
+    await expect(page.getByRole('button', { name: /^Take back the decision/ })).toBeVisible()
     await look(page, 'artifact-responses')
 
     // Its source: each file of the design, readable in place.

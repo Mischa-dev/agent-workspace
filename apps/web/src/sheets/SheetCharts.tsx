@@ -5,9 +5,10 @@
 // as a table or drawn like any chart. The sheet shows its charts in a
 // dialog where editors add, change and remove them; a page embeds one
 // (SheetChartEmbed).
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 
+import { isApiError } from '../api/errors'
 import { callOp, opQuery } from '../api/ops'
 import { ChartFigure } from '../collections/CollectionChartView'
 import { chartNumber } from '../collections/collectionModel'
@@ -16,6 +17,9 @@ import { usePartUses } from '../modules/references/usePartUses'
 import { Banner, Button, Checkbox, Dialog, EmptyState, IconButton, ListSkeleton, SelectField, TextField, describeError } from '../ui'
 import { SUMMARY_MEASURES, type ChartSummary, type SheetChart } from './api'
 import './sheetChart.css'
+
+// The line for a chart of a sheet whose module is switched off where it is, loaded when it is shown.
+const OffOr = lazy(() => import('../pieces/embeds/EmbedOffLine').then((module) => ({ default: module.OffOr })))
 
 const STYLES: [SheetChart['style'], string][] = [
   ['bar', 'Bars'],
@@ -84,9 +88,21 @@ function SummaryTable({ columns, rows, title }: { columns: string[]; rows: unkno
 
 /** One chart, drawn from its figures now. */
 export function SheetChartFigure({ chart, sheetId }: { chart: Pick<SheetChart, 'id' | 'title' | 'style'>; sheetId: string }) {
-  const figures = useQuery(opQuery('sheet_chart_get', { sheetId, chartId: chart.id, withoutPicture: true }))
+  // A refusal is an answer: only a failing server is asked again.
+  const figures = useQuery({
+    ...opQuery('sheet_chart_get', { sheetId, chartId: chart.id, withoutPicture: true }),
+    retry: (count, error) => !(isApiError(error) && error.status < 500) && count < 2,
+  })
   if (figures.isPending) return <ListSkeleton label={`Loading ${chart.title}`} rows={3} />
-  if (figures.isError) return <p className="aw-sheet-chart__note">{describeError(figures.error).message}</p>
+  if (figures.isError) {
+    return (
+      <Suspense fallback={null}>
+        <OffOr error={figures.error} icon="chart" label="This chart">
+          <p className="aw-sheet-chart__note">{describeError(figures.error).message}</p>
+        </OffOr>
+      </Suspense>
+    )
+  }
   const data = figures.data
   if (!data.found) return <p className="aw-sheet-chart__note">What this chart draws isn’t in the sheet any more. Choose its cells again.</p>
   if (data.problem) return <p className="aw-sheet-chart__note">{data.problem}</p>

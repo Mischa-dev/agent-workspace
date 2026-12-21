@@ -43,6 +43,9 @@ export type Trigger =
   | { kind: 'page_changed'; pageId?: string | null }
   | { kind: 'sheet_changed'; sheetId?: string | null }
   | { kind: 'whiteboard_changed'; whiteboardId?: string | null }
+  /** A response to an artifact: as it comes in, or once someone approves or declines it. One artifact, or any in the project. */
+  | { kind: 'response_received'; artifactId?: string | null; channel?: string | null }
+  | { kind: 'response_reviewed'; artifactId?: string | null; channel?: string | null; decisions?: ('approved' | 'declined')[] }
   /** A comment on a thing, or a proposed change to one: on any thing, things of one kind, or one thing. */
   | { kind: 'comment_posted'; thingKind?: CommentedKind | null; thingId?: string | null }
   | { kind: 'proposal_made'; thingKind?: 'page' | 'sheet' | 'whiteboard' | null; thingId?: string | null }

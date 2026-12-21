@@ -11,9 +11,15 @@ export type TemplateForm = {
   vote: boolean
   notes: boolean
   changeable: boolean
+  /** The brand pack the design starts from. */
+  look: string
+  /** A name shown above the design. */
+  brandName: string
+  /** The accent colour, as #rgb or #rrggbb. */
+  accent: string
 }
 
-export const EMPTY_FORM: TemplateForm = { heading: '', detail: '', lines: '', sheetId: '', range: '', vote: true, notes: false, changeable: true }
+export const EMPTY_FORM: TemplateForm = { heading: '', detail: '', lines: '', sheetId: '', range: '', vote: true, notes: false, changeable: true, look: 'workspace', brandName: '', accent: '' }
 
 export type TemplateKey = 'poll' | 'form' | 'compare' | 'what_if' | 'blank'
 
@@ -43,11 +49,27 @@ export function formProblem(key: TemplateKey, form: TemplateForm): string | null
   if (key === 'form' && (lines.length < 1 || lines.length > 20)) return 'A form needs 1 to 20 questions.'
   if (key === 'what_if' && !form.sheetId) return 'Choose the sheet whose numbers it reads.'
   if (key === 'what_if' && !/^[A-Za-z]{1,3}[0-9]{1,5}:[A-Za-z]{1,3}[0-9]{1,5}$/.test(form.range.trim())) return 'Give the cells as a block, such as A1:B12.'
+  if (form.accent.trim() && !COLOUR.test(form.accent.trim())) return 'Give the accent colour as a hex colour, such as #1d4ed8.'
   return null
+}
+
+const COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
+
+/** How the design looks, when the form asks for anything but the workspace's own look. */
+export function brandOf(form: TemplateForm): Record<string, string> | null {
+  const name = form.brandName.trim()
+  const accent = form.accent.trim().toLowerCase()
+  if (form.look === 'workspace' && !name && !accent) return null
+  return { ...(form.look === 'workspace' ? {} : { pack: form.look }), ...(name ? { name } : {}), ...(accent ? { accent } : {}) }
 }
 
 /** The template's inputs, as the server's template reads them. */
 export function templateInputs(key: TemplateKey, form: TemplateForm): Record<string, unknown> {
+  const brand = brandOf(form)
+  return brand ? { ...ownInputs(key, form), brand } : ownInputs(key, form)
+}
+
+function ownInputs(key: TemplateKey, form: TemplateForm): Record<string, unknown> {
   const detail = form.detail.trim() || undefined
   const lines = listed(form.lines)
   switch (key) {

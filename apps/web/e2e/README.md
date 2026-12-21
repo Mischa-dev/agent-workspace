@@ -49,6 +49,20 @@ be a test matrix. Unit and component tests stay in `src/` with Vitest.
   of CI. `tools/ui-tour/run.sh` makes 15 key screens at 1440 and 390 px in
   light and dark against a busy seeded workspace; see
   `docs/plans/ui-hill-climb/round-0.md`.
+- `acceptance/`: seven long walks of the integrated workspace (AWD-340),
+  one per scenario, each through several features at once with a second
+  person, agents with full and read-only connections, and a signed-out
+  visitor: design alternatives tied to a pull request; a budget chart shown
+  in a page, on a board and in a what-if, with a teammate removed and
+  Sheets switched off and on; a draft from My space to a project to a
+  template; a suggestion, a large paste and a board edited from two
+  browsers with one of them offline; one of each kind published and
+  revoked; a listening page with one vote each; and a rule that makes one
+  task from an approved response despite retries, with a file store that
+  goes away, modules off and a read-only agent. Helpers in
+  `support/acceptance.ts` (`agentIn`, `teammate`, `sql`). What a scenario
+  asks for and the app doesn't do is recorded with `notBuilt(...)`, an
+  annotation in the run's report, never skipped silently.
 - `done/`: the test for "done" (END-STATE section 1), one spec per item,
   run by the `desktop` (1440×900) and `phone` (Pixel 7) projects. Items whose
   parts don't exist yet are `test.fixme` with an `owner` annotation naming
