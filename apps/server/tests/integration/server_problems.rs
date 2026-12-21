@@ -138,7 +138,7 @@ async fn an_operator_is_told_once_and_the_problem_clears_by_itself() {
     assert!(
         shown["href"]
             .as_str()
-            .is_some_and(|href| href.ends_with("/settings/workspace/server")),
+            .is_some_and(|href| href.starts_with("/w/") && href.ends_with("/settings/server")),
         "{inbox}"
     );
     let listed = problems(&world).await;
