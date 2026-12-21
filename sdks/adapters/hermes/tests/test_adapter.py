@@ -929,6 +929,21 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         await self.hear(reply_event("reply.requested", "r3", "e3"))
         self.assertIsNone(self.adapter.handled[1].channel_context)
 
+    async def test_a_queue_prompt_gets_what_was_missed_when_its_turn_starts(self):
+        # /queue <prompt> is a command, but Hermes runs the model for it later.
+        self.ask("r1", "m1", "start the release")
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        asked = {"id": "m1", "author": "Ada (@ada)", "authorId": ASKER, "text": "start the release"}
+        aside = {"id": "m-aside", "author": "Helper (@helper, agent)", "authorId": ME, "text": "The build is red."}
+        self.ask("r2", "m2", "/queue then tag it", before=[asked, aside])
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        [queued] = self.adapter.queued
+        self.assertIsNone(queued.channel_context)
+        await self.answer(self.adapter.handled[0], "Released.")
+        await self.adapter.on_processing_start(queued)
+        _, *lines = queued.channel_context.split("\n")
+        self.assertEqual(lines, ["[You] The build is red."])
+
     async def test_a_command_brings_nothing_with_it(self):
         self.adapter.inline_commands = {"/status": "Idle."}
         before = [{"id": "m0", "author": "Bo (@bo)", "authorId": "account-bo", "text": "anyone there?"}]

@@ -232,7 +232,8 @@ class Held:
     # its turn starts.
     asked: Dict[str, Any] = field(default_factory=dict)
     recent: list = field(default_factory=list)
-    # A slash command: Hermes answers it without a turn of the model.
+    # A slash command Hermes answers without a turn of the model (not
+    # /queue <prompt>, which gets one).
     command: bool = False
     # Its turn was given what the session missed.
     caught_up: bool = False
@@ -460,13 +461,14 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             self._answering[held.session_key] = request_id
         # What the session missed comes with a turn, when it starts
         # (on_processing_start): only then is it certain Hermes takes it. A
-        # command isn't a turn, and a follow-up steered into a running turn
-        # goes in as its text alone: the session has those from here, and
-        # the rest waits for its next turn.
+        # command isn't a turn (but /queue <prompt> gets one later), and a
+        # follow-up steered into a running turn goes in as its text alone:
+        # the session has those from here, and the rest waits for its next
+        # turn.
         held.asked = asked
         held.recent = list(claim.get("recentMessages") or [])
-        held.command = command
-        if command or (beside_turn and not held.queued):
+        held.command = command and not held.queued
+        if not held.queued and (command or beside_turn):
             self._known.saw(held.session_key, asked.get("id"))
         media = await self._fetch_files(asked.get("attachments") or [])
         event = MessageEvent(
