@@ -79,6 +79,7 @@ pub(crate) mod project_templates;
 pub(crate) mod templates;
 pub mod triage;
 pub(crate) mod views;
+pub mod waiting;
 
 pub fn router() -> Router<AppState> {
     Router::new()

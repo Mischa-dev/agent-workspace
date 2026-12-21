@@ -1812,6 +1812,28 @@ pub const DECLARATIONS: &[ExportDecl] = &[
         after: &["projects", "channels", "tasks"],
         kinds: &[
             KindDecl {
+                kind: "code_releases",
+                table: "code_releases",
+                references: &[
+                    ("space_id", "projects"),
+                    ("repository_id", "repositories"),
+                    ("account_id", "actors"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
+                kind: "code_release_tasks",
+                table: "code_release_tasks",
+                references: &[
+                    ("space_id", "projects"),
+                    ("release_id", "code_releases"),
+                    ("task_id", "work_items"),
+                ],
+                text_references: &[],
+                exclude: &[],
+            },
+            KindDecl {
                 kind: "code_watches",
                 table: "code_watches",
                 references: &[
@@ -1945,6 +1967,10 @@ pub const DECLARATIONS: &[ExportDecl] = &[
             },
         ],
         not_exported: &[
+            (
+                "code_live_sources",
+                "an address outside the workspace that is asked regularly, set again after import",
+            ),
             (
                 "code_workflow_runs",
                 "what a code host reported about its own runs, read from it again",
