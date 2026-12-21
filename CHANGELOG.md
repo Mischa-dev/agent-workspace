@@ -43,6 +43,17 @@ an open source licence.
   convert). By hand: update the Python runner and the Hermes plugin where
   they run, which now name themselves to the server, so a proxy that refuses
   Python's own client name lets them through.
+- **Connecting an agent is one step.** Link a computer with one pasted line
+  and the agent programs on it can be added by a press: the workspace signs
+  them in, wakes them and says when they have said hello
+  (`packages/computer-link`; macOS and Linux, Python 3.9 or newer). Everything about an agent
+  is on its page: name, handle and face, exactly who may ask it, where it
+  runs, and, for a program that offers them, its model, personality, memory,
+  skills and scheduled jobs. Four migrations, nothing to convert. A proxy in
+  front of the server must pass `/link.sh` and `/link.pyz`.
+- **An app you connect works as an agent of its own** unless you choose
+  otherwise on the approval screen. Apps connected before go on working as
+  they did; change one in Account settings › Connected apps, "Works as".
 - **Search uses its indexes** once the database's administrator runs
   `deploy/redhat/app-role.sql` again (on the Red Hat host,
   `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`

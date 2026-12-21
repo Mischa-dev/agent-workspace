@@ -59,7 +59,6 @@ export const queryKeys = {
     ['project', projectId, 'invitations'] as const,
   externalAgents: (projectId: string) =>
     ['project', projectId, 'external-agents'] as const,
-  agentRecipes: (workspaceId?: string) => ['agent-recipes', workspaceId ?? null] as const,
   sponsoredExecutions: (projectId: string) =>
     ['project', projectId, 'sponsored-executions'] as const,
   githubIntegration: (projectId: string) =>

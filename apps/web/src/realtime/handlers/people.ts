@@ -68,8 +68,26 @@ const dmRulesChanged: Handler = () => [
   direct,
 ]
 
-/** An account's profile or its agent settings changed: the profile and the settings read it again. */
-const profileChanged: Handler = () => [opAnswers('profile_get'), opAnswers('profile_avatar_list'), opAnswers('agent_settings_get')]
+/**
+ * An account's profile or its agent settings changed: the profile and the
+ * settings read it again. After a rename, so does everything on hand that
+ * names the account, and nothing else.
+ */
+const profileChanged: Handler = (event) => {
+  const accountId = payloadId(event, 'accountId', 'account_id')
+  const read = [opAnswers('profile_get'), opAnswers('profile_avatar_list'), opAnswers('agent_settings_get'), opAnswers('agent_history_list')]
+  const { renamed } = (event.payload ?? {}) as { renamed?: unknown }
+  if (!accountId || renamed !== true) return read
+  return [
+    ...read,
+    direct,
+    opAnswers('sidebar_list'),
+    {
+      id: `names:${accountId}`,
+      filters: { predicate: ({ state }) => state.data !== undefined && JSON.stringify(state.data).includes(accountId) },
+    },
+  ]
+}
 
 /** A theme you made, or one the workspace offers, changed: the theme lists and that theme. */
 const themesChanged: Handler = (event) => {

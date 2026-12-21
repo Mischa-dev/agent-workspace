@@ -216,6 +216,9 @@ pub struct AccountStatusChangedPayload {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AccountProfileChangedPayload {
     pub account_id: Uuid,
+    /// Its name or handle changed: whatever shows the account reads again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub renamed: bool,
 }
 
 /// Someone's notifications changed (one was added or came back unread). The
@@ -1846,7 +1849,10 @@ mod tests {
                 vec!["account.status_changed"],
             ),
             (
-                Notice::AccountProfileChanged(AccountProfileChangedPayload { account_id: id(4) }),
+                Notice::AccountProfileChanged(AccountProfileChangedPayload {
+                    account_id: id(4),
+                    renamed: true,
+                }),
                 vec!["account.profile_changed"],
             ),
             (

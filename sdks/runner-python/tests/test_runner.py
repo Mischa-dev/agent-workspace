@@ -7,9 +7,12 @@ import os
 import threading
 import time
 import unittest
+import urllib.error
+import urllib.request
+from unittest import mock
 
 import agent_workspace_runner as aw
-from agent_workspace_runner import HttpResponse
+from agent_workspace_runner import HttpResponse, channel
 
 SECRET = "whsec_" + base64.b64encode(b"test-webhook-secret").decode()
 OTHER = "whsec_" + base64.b64encode(b"other").decode()
@@ -169,6 +172,39 @@ class McpTests(unittest.TestCase):
             tools.send("r1", 0, "hi")
         self.assertEqual(caught.exception.outcome, "conflict")
         self.assertFalse(caught.exception.retryable)
+
+
+class ClientNameTests(unittest.TestCase):
+    """Some proxies refuse Python's own name for itself, so both transports say who they are."""
+
+    def sent(self, call):
+        requests = []
+
+        def urlopen(request, timeout=None):
+            requests.append(request)
+            raise urllib.error.HTTPError(request.full_url, 403, "no", {}, io.BytesIO(b""))
+
+        with mock.patch.object(urllib.request, "urlopen", urlopen):
+            call()
+        [request] = requests
+        return request
+
+    def test_both_transports_say_who_they_are(self):
+        post = self.sent(lambda: aw._urllib_transport("https://example.test/mcp", {"accept": "a"}, b"{}"))
+        get = self.sent(lambda: channel._urllib_open("https://example.test/events", {"accept": "a"}, 1))
+        self.assertEqual((post.get_method(), get.get_method()), ("POST", "GET"))
+        for request in (post, get):
+            self.assertEqual(request.get_header("User-agent"), f"agent-workspace-runner/{aw.VERSION}")
+
+    def test_a_name_the_caller_gives_is_kept_however_it_is_spelled(self):
+        for name in ("User-Agent", "user-agent", "USER-AGENT"):
+            post = self.sent(lambda: aw._urllib_transport("https://example.test/mcp", {name: "mine/1"}, b"{}"))
+            get = self.sent(lambda: channel._urllib_open("https://example.test/events", {name: "mine/1"}, 1))
+            self.assertEqual([post.get_header("User-agent"), get.get_header("User-agent")], ["mine/1", "mine/1"])
+
+    def test_the_version_is_the_packages(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "pyproject.toml"), encoding="utf-8") as file:
+            self.assertIn(f'version = "{aw.VERSION}"', file.read())
 
 
 class RunnerTests(unittest.TestCase):

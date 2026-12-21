@@ -24,6 +24,12 @@
     "title": "Make an agent in this workspace"
   },
   {
+    "kind": "create",
+    "module": "agents",
+    "name": "agent_hello_ask",
+    "title": "Say hello to an agent"
+  },
+  {
     "kind": "change",
     "module": "agents",
     "name": "agent_managers_set",
@@ -82,6 +88,12 @@
     "module": "agents",
     "name": "agent_resume",
     "title": "Resume agent"
+  },
+  {
+    "kind": "change",
+    "module": "agents",
+    "name": "agent_set_up",
+    "title": "Set up where an agent runs"
   },
   {
     "kind": "create",

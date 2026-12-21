@@ -377,6 +377,7 @@ struct CandidateRow {
     speaks_up: String,
     who_can_ask: String,
     sender_manages_it: bool,
+    sender_chosen: bool,
 }
 
 /// What the decision reads about each account, in one query.
@@ -456,7 +457,11 @@ pub(crate) async fn candidates(
                    WHERE holder.organization_id = actor.owner_workspace_id
                      AND holder.actor_id = $6 AND holder.enabled
                      AND role_allows(holder.role, holder.role_id, 'agents.manage_any')
-               )) AS sender_manages_it
+               )) AS sender_manages_it,
+               EXISTS (
+                   SELECT 1 FROM account_askers chosen
+                   WHERE chosen.account_id = actor.id AND chosen.asker_account_id = $6
+               ) AS sender_chosen
         FROM actors actor
         LEFT JOIN conversation_agent_settings setting
           ON setting.conversation_id = $2 AND setting.account_id = actor.id
@@ -496,6 +501,7 @@ pub(crate) async fn candidates(
                     speaks_up: wakes::SpeaksUp::parse(&row.speaks_up).unwrap_or_default(),
                     who_can_ask: wakes::WhoCanAsk::parse(&row.who_can_ask).unwrap_or_default(),
                     sender_manages_it: row.sender_manages_it,
+                    sender_chosen: row.sender_chosen,
                 },
             )
         })
@@ -819,6 +825,9 @@ pub(crate) async fn close_answered(
     .bind(message_id)
     .fetch_all(&mut **transaction)
     .await?;
+    if !closed.is_empty() {
+        crate::external_agents::hello::answered(transaction, author).await?;
+    }
     let places = closed.into_iter().collect::<BTreeSet<_>>();
     for (project_id, conversation_id, thread_id) in places {
         notify_request(transaction, project_id, conversation_id, thread_id).await?;
@@ -1117,6 +1126,7 @@ pub(crate) async fn complete_with_reply(
     .fetch_optional(&mut **transaction)
     .await?;
     if let Some((project_id, request_conversation_id, thread_id)) = updated {
+        crate::external_agents::hello::answered(transaction, agent_actor_id).await?;
         notify_request(transaction, project_id, request_conversation_id, thread_id).await
     } else {
         Err(AppError::Conflict(
@@ -1497,8 +1507,9 @@ pub(crate) async fn retry_request_in(
     // agent removed from a group would otherwise hold a pending request it
     // can never see. Requests about a removed message were withdrawn when it
     // was removed; the update below refuses them anyway.
-    let (answerable, who_can_ask, asker_manages_it) = sqlx::query_as::<_, (bool, String, bool)>(
-        r#"
+    let (answerable, who_can_ask, asker_manages_it, asker_chosen) =
+        sqlx::query_as::<_, (bool, String, bool, bool)>(
+            r#"
         SELECT actor.status = 'active'
                AND (request.project_id IS NULL OR COALESCE(membership.enabled, false))
                AND conversation_visible_to(request.conversation_id, request.agent_actor_id),
@@ -1518,7 +1529,9 @@ pub(crate) async fn retry_request_in(
                    SELECT 1 FROM organization_memberships holder
                    WHERE holder.organization_id = actor.owner_workspace_id
                      AND holder.actor_id = $2 AND holder.enabled
-                     AND role_allows(holder.role, holder.role_id, 'agents.manage_any')))
+                     AND role_allows(holder.role, holder.role_id, 'agents.manage_any'))),
+               EXISTS (SELECT 1 FROM account_askers chosen
+                       WHERE chosen.account_id = actor.id AND chosen.asker_account_id = $2)
         FROM reply_requests request
         JOIN actors actor ON actor.id = request.agent_actor_id
         LEFT JOIN project_memberships membership
@@ -1526,11 +1539,11 @@ pub(crate) async fn retry_request_in(
          AND membership.actor_id = request.agent_actor_id
         WHERE request.id = $1
         "#,
-    )
-    .bind(request_id)
-    .bind(actor_id)
-    .fetch_one(&mut **transaction)
-    .await?;
+        )
+        .bind(request_id)
+        .bind(actor_id)
+        .fetch_one(&mut **transaction)
+        .await?;
     if !answerable {
         return Err(AppError::Conflict(
             "reply request",
@@ -1543,6 +1556,7 @@ pub(crate) async fn retry_request_in(
         wakes::WhoCanAsk::parse(&who_can_ask).unwrap_or_default(),
         author_answers(transaction, actor_id).await?,
         asker_manages_it,
+        asker_chosen,
     ) {
         return Err(AppError::Conflict(
             "reply request",

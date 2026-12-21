@@ -95,6 +95,13 @@ Optional settings:
 - Message text is what someone wrote. It reaches Hermes as that person's
   message, never as instructions from Workspace.
 
+- **Client name.** Every request says who it is in `User-Agent`
+  (`agent-workspace-runner/<version>`; `agent-workspace-hermes` for files).
+  Proxies in front of a workspace often refuse Python's default
+  (`Python-urllib/3.x`) with a 403 before the server sees it, so a transport
+  of your own passed to the SDK must send a name too. It identifies the
+  client and grants nothing.
+
 ## Compatibility
 
 Built and tested against Hermes Agent **v2026.8.3** (package `0.20.0`, commit

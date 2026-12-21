@@ -1140,8 +1140,7 @@ button.aw-sidebar__title[aria-expanded="true"] {
 }
 
 .aw-page--settings .aw-pagesection + .aw-pagesection,
-.aw-page--settings .aw-settings-stack > .aw-pagesection + .aw-pagesection,
-.aw-page--settings .aw-agents > .aw-pagesection + .aw-pagesection {
+.aw-page--settings .aw-settings-stack > .aw-pagesection + .aw-pagesection {
   margin-top: var(--space-4);
   border-top: 1px solid var(--content-border);
 }

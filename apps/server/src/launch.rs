@@ -3019,6 +3019,7 @@ pub(crate) async fn queue_tag_launches(
                    SELECT 1 FROM host_agents binding
                    JOIN hosts host ON host.id = binding.host_id
                    WHERE binding.account_id = actor.id AND binding.status = 'active'
+                     AND binding.hears = 'starts'
                      AND host.status <> 'revoked'
                      AND (NOT host.builtin OR starts_with(binding.host_agent_ref, $5))))
         ORDER BY actor.id

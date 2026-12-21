@@ -25,6 +25,11 @@
     "title": "Make an agent in this workspace"
   },
   {
+    "kind": "create",
+    "name": "agent_hello_ask",
+    "title": "Say hello to an agent"
+  },
+  {
     "kind": "change",
     "name": "agent_managers_set",
     "title": "Set agent managers"
@@ -73,6 +78,11 @@
     "kind": "change",
     "name": "agent_resume",
     "title": "Resume agent"
+  },
+  {
+    "kind": "change",
+    "name": "agent_set_up",
+    "title": "Set up where an agent runs"
   },
   {
     "kind": "change",
@@ -263,6 +273,11 @@
     "kind": "change",
     "name": "comment_thread_update",
     "title": "Resolve comment thread"
+  },
+  {
+    "kind": "change",
+    "name": "connected_app_act_as",
+    "title": "Change who an app works as"
   },
   {
     "kind": "change",

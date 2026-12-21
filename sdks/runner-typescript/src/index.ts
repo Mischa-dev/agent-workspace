@@ -9,6 +9,7 @@ import { createServer, type Server } from 'node:http'
 
 import {
   ToolError,
+  USER_AGENT,
   WorkspaceChannel,
   fileCursor,
   replyRequestId,
@@ -56,6 +57,7 @@ export class McpClient {
       authorization: `Bearer ${this.token}`,
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
+      'user-agent': USER_AGENT,
     }
     if (this.session) {
       headers['mcp-session-id'] = this.session

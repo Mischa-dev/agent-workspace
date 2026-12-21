@@ -24,6 +24,7 @@ use super::reach::{Reach, reach};
 use crate::{
     access,
     error::AppError,
+    external_agents::setup::{self, AgentRunsOn},
     ops::{
         Idempotency, OpCall, OpError, OpKind, Operation, Perm, Registry, Target, Targeted,
         refs::IdRef,
@@ -37,6 +38,8 @@ pub fn register_ops(registry: &mut Registry) {
 
 /// The most instructions an account keeps for itself, in characters.
 const MAX_INSTRUCTIONS: usize = 1500;
+/// The most accounts chosen to ask one agent.
+const MAX_ASKERS: usize = 200;
 /// How many recent requests the settings show.
 const RECENT: i64 = 20;
 
@@ -74,10 +77,16 @@ pub struct AgentSettingsSetInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speaks_up: Option<String>,
     /// anyone (people and agents), people (only accounts that don't answer
-    /// requests themselves) or owner (only its owner and managers). Left
+    /// requests themselves), chosen (only the accounts in `askers`, with its
+    /// owner and managers) or owner (only its owner and managers). Left
     /// out: unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub who_can_ask: Option<String>,
+    /// The people and agents here who may ask it while whoCanAsk is chosen,
+    /// at most 200: the whole list, replacing the one before. Left out:
+    /// unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub askers: Option<Vec<IdRef>>,
     /// What it should keep in mind whenever it is asked, up to 1500
     /// characters; empty clears it. Left out: unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -123,6 +132,18 @@ pub struct RecentAsk {
     pub updated_at: String,
 }
 
+/// A person or agent chosen to ask an agent.
+#[derive(Debug, Serialize, JsonSchema, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Asker {
+    #[schemars(with = "String")]
+    pub account_id: Uuid,
+    pub name: String,
+    pub handle: String,
+    /// person or agent.
+    pub kind: String,
+}
+
 /// An agent's answering settings.
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -143,9 +164,17 @@ pub struct AgentSettingsView {
     pub takes_requests: bool,
     pub speaks_up: String,
     pub who_can_ask: String,
+    /// The accounts in this workspace chosen to ask it, which counts while
+    /// whoCanAsk is chosen. Shown to its owner, its managers and itself only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub askers: Option<Vec<Asker>>,
     /// Shown to its owner, its managers and itself only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instructions: Option<String>,
+    /// Where it runs and whether it said hello. Shown to its owner, its
+    /// managers and itself only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runs_on: Option<AgentRunsOn>,
     pub version: i64,
     /// Whether the caller may change these.
     pub can_edit: bool,
@@ -213,6 +242,80 @@ async fn may_edit(
         .is_ok())
 }
 
+/// The accounts in this workspace chosen to ask the agent. Ones chosen in
+/// another workspace it works in aren't said here.
+async fn askers(
+    connection: &mut PgConnection,
+    workspace_id: Uuid,
+    agent: Uuid,
+) -> Result<Vec<Asker>, AppError> {
+    Ok(sqlx::query_as::<_, Asker>(
+        r#"
+        SELECT chosen.asker_account_id AS account_id, profile.display_name AS name, profile.handle,
+               CASE WHEN actor.kind = 'human' THEN 'person' ELSE 'agent' END AS kind -- // kind-check: mechanical (a display label)
+        FROM account_askers chosen
+        JOIN organization_memberships member
+          ON member.organization_id = $2 AND member.actor_id = chosen.asker_account_id
+         AND member.enabled
+        JOIN actors actor ON actor.id = chosen.asker_account_id
+        CROSS JOIN LATERAL account_profile(chosen.asker_account_id, $2) profile
+        WHERE chosen.account_id = $1 ORDER BY chosen.created_at, chosen.asker_account_id
+        "#,
+    )
+    .bind(agent)
+    .bind(workspace_id)
+    .fetch_all(connection)
+    .await?)
+}
+
+/// Replace the accounts of this workspace chosen to ask the agent.
+async fn choose_askers(
+    connection: &mut PgConnection,
+    workspace_id: Uuid,
+    agent: Uuid,
+    chosen: &[Uuid],
+    by: Uuid,
+) -> Result<(), OpError> {
+    let here = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM organization_memberships \
+         WHERE organization_id = $1 AND actor_id = ANY($2) AND enabled",
+    )
+    .bind(workspace_id)
+    .bind(chosen)
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(AppError::from)?;
+    if usize::try_from(here).unwrap_or(0) != chosen.len() {
+        return Err(OpError::invalid(
+            "askers",
+            "Choose people and agents who are in this workspace.",
+        ));
+    }
+    sqlx::query(
+        "DELETE FROM account_askers chosen USING organization_memberships member \
+         WHERE chosen.account_id = $1 AND NOT chosen.asker_account_id = ANY($3) \
+           AND member.organization_id = $2 AND member.actor_id = chosen.asker_account_id",
+    )
+    .bind(agent)
+    .bind(workspace_id)
+    .bind(chosen)
+    .execute(&mut *connection)
+    .await
+    .map_err(AppError::from)?;
+    sqlx::query(
+        "INSERT INTO account_askers (account_id, asker_account_id, added_by) \
+         SELECT $1, chosen, $3 FROM unnest($2::uuid[]) chosen \
+         ON CONFLICT (account_id, asker_account_id) DO NOTHING",
+    )
+    .bind(agent)
+    .bind(chosen)
+    .bind(by)
+    .execute(connection)
+    .await
+    .map_err(AppError::from)?;
+    Ok(())
+}
+
 async fn view(
     connection: &mut PgConnection,
     workspace_id: Uuid,
@@ -226,6 +329,16 @@ async fn view(
     let reached = reach(connection, workspace_id, agent)
         .await?
         .ok_or_else(|| OpError::not_found("That agent"))?;
+    let askers = if can_edit {
+        Some(askers(connection, workspace_id, agent).await?)
+    } else {
+        None
+    };
+    let runs_on = if can_edit {
+        Some(setup::runs_on(connection, agent).await?)
+    } else {
+        None
+    };
     let viewer = caller.account_id;
     let recent = sqlx::query_as::<_, RecentAsk>(
         r#"
@@ -284,6 +397,8 @@ async fn view(
         takes_requests: row.accepts_reply_requests,
         speaks_up: row.speaks_up,
         who_can_ask: row.who_can_ask,
+        askers,
+        runs_on,
         instructions: can_edit.then_some(row.wake_guidance),
         version: row.settings_version,
         can_edit,
@@ -300,8 +415,8 @@ impl Operation for AgentSettingsGet {
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "See how an agent answers";
     const DESCRIPTION: &'static str = "An agent's answering settings: when it speaks up \
-        (when_asked, joins_in or only_when_tagged) and who can ask it (anyone, people or \
-        owner), with what it was asked lately and how many requests wait for it. Its \
+        (when_asked, joins_in or only_when_tagged) and who can ask it (anyone, people, \
+        chosen or owner), with what it was asked lately and how many requests wait for it. Its \
         instructions show only to its owner, its managers and itself.";
 
     type Input = AgentSettingsGetInput;
@@ -326,8 +441,8 @@ impl Operation for AgentSettingsSet {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Set how an agent answers";
     const DESCRIPTION: &'static str = "Change when an agent speaks up (when_asked, joins_in or \
-        only_when_tagged), whose messages may ask it (anyone, people or owner) and the \
-        instructions it reads whenever it is asked. Its owner, its managers and the agent \
+        only_when_tagged), whose messages may ask it (anyone, people, chosen with askers, \
+        or owner) and the instructions it reads whenever it is asked. Its owner, its managers and the agent \
         itself can change them. Pass the version you read.";
     const EMITS: &'static [&'static str] = &["account.profile_changed"];
 
@@ -346,10 +461,9 @@ impl Operation for AgentSettingsSet {
         };
         let who_can_ask = match input.who_can_ask.as_deref() {
             None => None,
-            Some(value) => Some(
-                WhoCanAsk::parse(value)
-                    .ok_or_else(|| OpError::invalid("whoCanAsk", "Use anyone, people or owner."))?,
-            ),
+            Some(value) => Some(WhoCanAsk::parse(value).ok_or_else(|| {
+                OpError::invalid("whoCanAsk", "Use anyone, people, chosen or owner.")
+            })?),
         };
         let instructions = input.instructions.as_deref().map(str::trim);
         if instructions.is_some_and(|text| text.chars().count() > MAX_INSTRUCTIONS) {
@@ -358,10 +472,26 @@ impl Operation for AgentSettingsSet {
                 "Keep instructions to 1500 characters.",
             ));
         }
-        if speaks_up.is_none() && who_can_ask.is_none() && instructions.is_none() {
+        let askers = input.askers.map(|askers| {
+            let mut askers: Vec<Uuid> = askers.into_iter().map(IdRef::id).collect();
+            askers.sort_unstable();
+            askers.dedup();
+            askers
+        });
+        if askers
+            .as_ref()
+            .is_some_and(|askers| askers.len() > MAX_ASKERS)
+        {
+            return Err(OpError::invalid("askers", "Choose at most 200."));
+        }
+        if speaks_up.is_none()
+            && who_can_ask.is_none()
+            && instructions.is_none()
+            && askers.is_none()
+        {
             return Err(OpError::invalid(
                 "speaksUp",
-                "Pass speaksUp, whoCanAsk or instructions to change.",
+                "Pass speaksUp, whoCanAsk, askers or instructions to change.",
             ));
         }
         let agent = input.agent.id();
@@ -403,6 +533,9 @@ impl Operation for AgentSettingsSet {
             )
             .into());
         }
+        if let Some(askers) = &askers {
+            choose_askers(tx, workspace_id, agent, askers, caller.account_id).await?;
+        }
         // Open copies of the agent's page and the people choosing whom to
         // ask read it again.
         let space = crate::spaces::workspace::ensure(tx, workspace_id).await?;
@@ -410,7 +543,10 @@ impl Operation for AgentSettingsSet {
             tx,
             space,
             crate::events::notice::Notice::AccountProfileChanged(
-                crate::events::notice::AccountProfileChangedPayload { account_id: agent },
+                crate::events::notice::AccountProfileChangedPayload {
+                    account_id: agent,
+                    renamed: false,
+                },
             ),
         )
         .await?;
@@ -420,6 +556,7 @@ impl Operation for AgentSettingsSet {
             json!({
                 "speaksUp": speaks_up.map(SpeaksUp::key),
                 "whoCanAsk": who_can_ask.map(WhoCanAsk::key),
+                "askers": askers.as_ref().map(Vec::len),
                 "instructions": instructions.is_some(),
             }),
         );

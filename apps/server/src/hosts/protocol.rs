@@ -186,6 +186,11 @@ pub struct EnrolRequest {
     pub push: Option<Value>,
     #[serde(default)]
     pub host_token: Option<String>,
+    /// The token this computer was linked with before, when it is linked
+    /// again: while its host is active and the code is its owner's, the host
+    /// and the agents on it stay, and the token is replaced.
+    #[serde(default)]
+    pub relink: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -205,6 +210,72 @@ pub struct Enrolled {
     pub protocol: &'static str,
     pub credential: Credential,
     pub push_signing_secret: Option<String>,
+}
+
+/// The active host `token` belongs to, if whoever owns the code owns it.
+async fn held_by(
+    transaction: &mut Transaction<'_, Postgres>,
+    token: &str,
+    owner_account: Option<Uuid>,
+    owner_workspace: Option<Uuid>,
+) -> Result<Option<HostRow>, HostError> {
+    let Some(prefix) = token.get(..TOKEN_PREFIX_LENGTH) else {
+        return Ok(None);
+    };
+    let host = sqlx::query_as::<_, HostRow>(&format!(
+        "SELECT {HOST_COLUMNS} FROM hosts host \
+         WHERE host.interim_token_prefix = $1 AND host.interim_token_digest = $2 \
+           AND host.status <> 'revoked' AND NOT host.builtin AND host.connection = 'dial_out' \
+           AND host.owner_account_id IS NOT DISTINCT FROM $3 \
+           AND host.owner_workspace_id IS NOT DISTINCT FROM $4 \
+         FOR UPDATE"
+    ))
+    .bind(prefix)
+    .bind(digest(token).as_slice())
+    .bind(owner_account)
+    .bind(owner_workspace)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    Ok(host)
+}
+
+/// Link the same computer again: a new token for the host it already is.
+async fn relink(
+    transaction: &mut Transaction<'_, Postgres>,
+    host: &HostRow,
+    enrolment_id: Uuid,
+    name: &str,
+    version: Option<String>,
+) -> Result<Enrolled, HostError> {
+    let (token, prefix, token_digest) = new_token();
+    sqlx::query(
+        "UPDATE hosts SET interim_token_prefix = $2, interim_token_digest = $3, name = $4, \
+                software_version = COALESCE($5, software_version), last_seen_at = now(), \
+                status = 'active', version = version + 1, updated_at = now() \
+         WHERE id = $1",
+    )
+    .bind(host.id)
+    .bind(&prefix)
+    .bind(token_digest.as_slice())
+    .bind(name)
+    .bind(version)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query("UPDATE host_enrolments SET used_at = now(), host_id = $2 WHERE id = $1")
+        .bind(enrolment_id)
+        .bind(host.id)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(Enrolled {
+        host_id: host.id,
+        owner: owner_view(transaction, host.owner()).await?,
+        protocol: PROTOCOL,
+        credential: Credential {
+            kind: "bearer",
+            token,
+        },
+        push_signing_secret: None,
+    })
 }
 
 /// How a host is reached, as enrolment asked.
@@ -317,6 +388,14 @@ pub async fn enrol(state: &crate::AppState, request: EnrolRequest) -> Result<Enr
         (None, Some(workspace)) => crate::accounts::Owner::Workspace(workspace),
         (None, None) => crate::accounts::Owner::Account(created_by),
     };
+    if let Some(token) = request.relink.as_deref()
+        && push.is_none()
+        && let Some(host) = held_by(&mut transaction, token, owner_account, owner_workspace).await?
+    {
+        let enrolled = relink(&mut transaction, &host, enrolment_id, &name, version).await?;
+        transaction.commit().await?;
+        return Ok(enrolled);
+    }
     let account_id = crate::accounts::create_app(&mut transaction, owner, Some(created_by)).await?;
     let host_id = Uuid::now_v7();
     let (token, prefix, token_digest) = new_token();
@@ -581,10 +660,27 @@ fn described_agent(agent: &Value) -> Result<Value, HostError> {
     } else {
         Value::Null
     };
+    let program = match &agent["program"] {
+        Value::Null => Value::Null,
+        program => json!({
+            "id": one_line(program["id"].as_str().unwrap_or_default(), 64, "agents.program.id")?,
+            "title": one_line(
+                program["title"].as_str().unwrap_or_default(),
+                80,
+                "agents.program.title",
+            )?,
+            "version": optional_line(program["version"].as_str(), 40, "agents.program.version")?,
+        }),
+    };
+    let problem = optional_line(agent["problem"].as_str(), 200, "agents.problem")?;
     // Names and references are the host's text: secrets in them go.
     Ok(json!({
         "hostAgentRef": reference,
         "name": name,
+        // The program it runs in, and what keeps it from working there.
+        "program": program,
+        "problem": problem,
+        "hears": super::linked::Hears::of(agent).key(),
         "ref": redact_value(outside_ref),
         "backends": redact_value(Value::Array(backends)),
         "actions": actions,
@@ -691,7 +787,7 @@ pub async fn describe(
             sqlx::query(
                 r#"
                 UPDATE host_agents
-                   SET backends = $3, actions = $4,
+                   SET backends = $3, actions = $4, hears = $6,
                        lineage = COALESCE(lineage, $5), updated_at = now()
                  WHERE host_id = $1 AND host_agent_ref = $2
                 "#,
@@ -701,6 +797,7 @@ pub async fn describe(
             .bind(&agent["backends"])
             .bind(&agent["actions"])
             .bind(agent["ref"]["lineage"].as_str())
+            .bind(super::linked::Hears::of(agent).key())
             .execute(&mut *transaction)
             .await?;
         } else {
@@ -755,6 +852,9 @@ pub struct HeartbeatReply {
     pub describe_wanted: bool,
     /// How many of the listed runs are this host's.
     pub runs_renewed: u64,
+    /// The version of the program for linked computers this server serves:
+    /// one that runs another version fetches it (`computer_link`).
+    pub link_version: &'static str,
 }
 
 /// The host is alive: it is back online, its agents' statuses are noted,
@@ -839,6 +939,7 @@ pub async fn heartbeat(
         deprecated: false,
         describe_wanted: host.software.is_none() && host.capabilities == json!({}),
         runs_renewed,
+        link_version: crate::computer_link::version(),
     })
 }
 

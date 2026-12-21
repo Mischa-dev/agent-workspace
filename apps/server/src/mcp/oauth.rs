@@ -25,6 +25,8 @@ use crate::{
 
 use super::{MCP_PATH, McpPrincipal};
 
+mod consent;
+
 const TOKEN_BYTES: usize = 32;
 const MAX_CLIENT_NAME: usize = 80;
 const MAX_REDIRECT_URI: usize = 512;
@@ -367,36 +369,25 @@ async fn authorize_page(
         .ok_or_else(|| OAuthError::access_denied("the browser session is missing CSRF state"))?;
     let scope = scopes.join(" ");
     let agents = agent_choices(&state, principal.actor_id).await?;
-    let client_name = escape_html(&client.client_name);
-    let person = escape_html(&principal.display_name);
-    let wants_write = scopes.iter().any(|scope| scope == "write");
-    let agent_section = if agents.is_empty() {
-        "<input type=hidden name=connect_as value=self>".to_owned()
-    } else {
-        let options = agents
-            .iter()
-            .map(|agent| {
-                format!(
-                    "<label class=choice><input type=radio name=connect_as value=\"agent:{}\"><span><strong>{}</strong><small>The app signs in as this agent and uses the agent's own permissions.</small></span></label>",
-                    agent.connection_id,
-                    escape_html(&agent.display_name),
-                )
-            })
-            .collect::<String>();
-        format!(
-            "<details><summary>Connect as one of your agents instead</summary><div class=choices><label class=choice><input type=radio name=connect_as value=self checked><span><strong>You ({person})</strong><small>The usual choice for Claude Code, Codex and ChatGPT.</small></span></label>{options}</div></details>"
-        )
-    };
+    let own = own_agent_offer(&state, &principal).await?.map(|offer| {
+        offer
+            .projects
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect::<Vec<_>>()
+    });
     // The site-wide `no-referrer` policy makes browsers send `Origin: null` on
     // form posts, which the consent endpoint's origin check rejects. The
     // consent page alone uses `same-origin`, so the post carries its origin.
-    let html = format!(
-        r#"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><meta name=referrer content=same-origin><title>Connect {client_name}</title><link rel=stylesheet href=/oauth/consent.css></head><body><main class=card><p class=brand>Agent Workspace</p><h1>Connect {client_name}</h1><p class=lede>{client_name} will act as you, {person}, everywhere your account can reach: your messages, projects, tasks and pages. It sees exactly what you see, nothing more.</p><form method=post action=/connect/confirm><fieldset><legend>Access</legend><div class=choices><label class=choice><input type=radio name=access value=full{full_checked}><span><strong>Full access</strong><small>Read, and make changes as you: send messages, update tasks, edit pages.</small></span></label><label class=choice><input type=radio name=access value=read{read_checked}><span><strong>Read only</strong><small>Look at everything you can see, but change nothing.</small></span></label></div></fieldset><label class=check><input type=checkbox name=show_via value=on checked><span>Label what it writes “via {client_name}”</span></label><input type=hidden name=via_choice value=1>{agent_section}{hidden}<div class=actions><button class=primary name=decision value=approve type=submit>Connect</button><button name=decision value=deny type=submit>Cancel</button></div><p class=note>Requested: {scope}. You can change the label or revoke access any time in Account settings, under Connected apps.</p></form></main></body></html>"#,
-        full_checked = if wants_write { " checked" } else { "" },
-        read_checked = if wants_write { "" } else { " checked" },
-        scope = escape_html(&scope),
-        hidden = hidden_authorize_fields(&request, &scope, &csrf),
-    );
+    let html = consent::page(&consent::Consent {
+        client_name: &client.client_name,
+        person: &principal.display_name,
+        own: own.as_deref(),
+        agents: &agents,
+        wants_write: scopes.iter().any(|scope| scope == "write"),
+        scope: &scope,
+        hidden: &hidden_authorize_fields(&request, &scope, &csrf),
+    });
     let mut response = Html(html).into_response();
     if sign_in_return(&state.config, &headers).is_some() {
         let forget = sign_in_return_cookie(&state.config, None);
@@ -438,26 +429,10 @@ async fn consent_stylesheet() -> Response {
             (header::CONTENT_TYPE, "text/css; charset=utf-8"),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        CONSENT_CSS,
+        consent::CSS,
     )
         .into_response()
 }
-
-const CONSENT_CSS: &str = r#":root{color-scheme:light dark;--bg:#f6f5f2;--card:#fff;--text:#1d1c1a;--muted:#6b6862;--line:#e3e0d9;--accent:#3b5bdb;--accent-text:#fff;--choice:#faf9f7}
-@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1f1e1c;--text:#ecebe7;--muted:#a19d95;--line:#34322e;--accent:#7c95f5;--accent-text:#10131f;--choice:#262522}}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-.card{width:100%;max-width:520px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:28px}
-.brand{margin:0 0 8px;color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.02em}
-h1{margin:0 0 8px;font-size:22px;line-height:1.25}.lede{margin:0 0 20px;color:var(--muted)}
-fieldset{border:0;margin:0 0 16px;padding:0}legend{font-weight:600;margin-bottom:8px}
-.choices{display:grid;gap:8px}.choice{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--choice);cursor:pointer}
-.choice:has(input:checked){border-color:var(--accent)}.choice input{margin-top:4px}.choice span{display:grid;gap:2px}.choice small{color:var(--muted);font-size:13px}
-.check{display:flex;gap:10px;align-items:center;margin:4px 0 16px}
-details{margin:0 0 16px}summary{cursor:pointer;color:var(--accent);margin-bottom:8px}
-.actions{display:flex;gap:8px;margin-top:8px}button{font:inherit;padding:9px 16px;border-radius:9px;border:1px solid var(--line);background:transparent;color:var(--text);cursor:pointer}
-button.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text);font-weight:600}
-.note{margin:16px 0 0;color:var(--muted);font-size:13px}
-"#;
 
 #[derive(Deserialize)]
 struct ConsentRequest {
@@ -471,8 +446,13 @@ struct ConsentRequest {
     resource: Option<String>,
     /// Older forms named one Project; it now connects the whole account.
     project_id: Option<String>,
-    /// "self" or "agent:<connection id>". Older forms sent "self:<project>".
+    /// "own" (a new agent for the app), "self" or "agent:<connection id>".
+    /// Older forms sent "self:<project>".
     connect_as: Option<String>,
+    /// What to call the app's own agent.
+    agent_name: Option<String>,
+    /// Whether it joins the projects whose members this person manages.
+    join_projects: Option<String>,
     /// "full" or "read". Older forms used the requested scope instead.
     access: Option<String>,
     show_via: Option<String>,
@@ -524,13 +504,26 @@ async fn consent(
         Some(_) => return Err(OAuthError::access_denied("choose full or read-only access")),
         None => requested_scopes,
     };
-    let show_via = form.via_choice.is_none() || form.show_via.as_deref() == Some("on");
-    let selection = form
+    let mut show_via = form.via_choice.is_none() || form.show_via.as_deref() == Some("on");
+    let mut selection = form
         .connect_as
         .as_deref()
         .map(str::to_owned)
         .or_else(|| form.project_id.as_ref().map(|_| "self".to_owned()))
         .unwrap_or_else(|| "self".to_owned());
+    if selection == "own" {
+        let connection_id = make_own_agent(
+            &state,
+            &principal,
+            form.agent_name.as_deref().unwrap_or(&client.client_name),
+            form.join_projects.as_deref() == Some("on"),
+            &request.code_challenge,
+        )
+        .await?;
+        // Its own name says which app it is.
+        show_via = false;
+        selection = format!("agent:{connection_id}");
+    }
     let (project_id, actor_id, connection_id) = if let Some(connection) =
         selection.strip_prefix("agent:")
     {
@@ -548,13 +541,8 @@ async fn consent(
         let mut transaction = crate::db::scoped_tx(&state.pool)
             .await
             .map_err(AppError::from)?;
-        let (workspace, _) =
-            crate::workspace::default_workspace(&mut *transaction, principal.actor_id)
-                .await?
-                .ok_or(AppError::NotFound("organization"))?;
-        let home = crate::spaces::workspace::join(&mut transaction, workspace, principal.actor_id)
-            .await?
-            .ok_or(AppError::NotFound("organization"))?;
+        let (home, _) =
+            crate::connected_apps::acts_as::home(&mut transaction, principal.actor_id).await?;
         transaction.commit().await.map_err(AppError::from)?;
         (home, principal.actor_id, None)
     } else {
@@ -565,8 +553,9 @@ async fn consent(
     sqlx::query(
         r#"INSERT INTO mcp_oauth_authorization_codes (
             id, client_id, project_id, actor_id, redirect_uri, scopes,
-            code_prefix, code_digest, code_challenge, external_agent_connection_id, show_via
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)"#,
+            code_prefix, code_digest, code_challenge, external_agent_connection_id, show_via,
+            approved_by_account_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)"#,
     )
     .bind(Uuid::now_v7())
     .bind(client.id)
@@ -579,6 +568,7 @@ async fn consent(
     .bind(&request.code_challenge)
     .bind(connection_id)
     .bind(show_via)
+    .bind(principal.actor_id)
     .execute(crate::db::scoped(&state.pool))
     .await
     .map_err(AppError::from)?;
@@ -590,6 +580,77 @@ async fn consent(
         .append_pair("code", &code)
         .append_pair("state", &request.state);
     Ok(redirect_to_client(&redirect))
+}
+
+/// What a new agent for the app could be let into, if this person can make
+/// one.
+async fn own_agent_offer(
+    state: &AppState,
+    principal: &AuthenticatedActor,
+) -> Result<Option<crate::connected_apps::acts_as::Offer>, OAuthError> {
+    let mut connection = crate::db::scoped_tx(&state.pool)
+        .await
+        .map_err(AppError::from)?;
+    let offer =
+        crate::connected_apps::acts_as::offer(&mut connection, &principal.caller()?).await?;
+    Ok(offer)
+}
+
+/// Makes the agent an app works as from now on, through `agent_create`, as
+/// the person who approved it. Sending the same form twice makes one agent:
+/// the app's own challenge, new for every sign-in, is the request's id.
+async fn make_own_agent(
+    state: &AppState,
+    principal: &AuthenticatedActor,
+    name: &str,
+    join_projects: bool,
+    challenge: &str,
+) -> Result<Uuid, OAuthError> {
+    let offer = own_agent_offer(state, principal)
+        .await?
+        .ok_or_else(|| OAuthError::access_denied("you can't make agents here"))?;
+    let joins = if join_projects {
+        offer.projects.into_iter().map(|(space, _)| space).collect()
+    } else {
+        Vec::new()
+    };
+    let request = crate::ops::DispatchRequest {
+        caller: principal.caller()?,
+        edge: crate::ops::Edge::Web {
+            session_id: principal.session_id,
+        },
+        trace_id: None,
+        workspace: Some(offer.workspace_id),
+        on_screen: None,
+        request_id: Some(format!("connect:{challenge}")),
+        unkeyed: crate::ops::Unkeyed::Refuse("clientRequestId"),
+        preview: false,
+        defer_long: false,
+    };
+    let made = crate::ops::dispatch(
+        state,
+        request,
+        "agent_create",
+        serde_json::json!({
+            "displayName": name,
+            "ownerAccountId": principal.actor_id,
+            "joins": joins,
+        }),
+    )
+    .await;
+    if !made.is_ok() {
+        tracing::info!(
+            outcome = made.outcome(),
+            "an app's own agent wasn't made as it was connected"
+        );
+        return Err(OAuthError::access_denied(
+            "its agent couldn't be made: go back, check its name and try again",
+        ));
+    }
+    made.body["value"]["connectionId"]
+        .as_str()
+        .and_then(|id| id.parse().ok())
+        .ok_or_else(|| AppError::Internal("the new agent's connection").into())
 }
 
 /// Whether `resource` names this server's MCP endpoint. A connection's
@@ -787,6 +848,7 @@ struct CodeRow {
     code_digest: Vec<u8>,
     code_challenge: String,
     show_via: bool,
+    approved_by_account_id: Option<Uuid>,
 }
 
 async fn exchange_code(
@@ -816,7 +878,7 @@ async fn exchange_code(
         SELECT code.id, code.client_id, code.project_id, code.actor_id,
                code.external_agent_connection_id,
                code.redirect_uri, code.scopes, code.code_digest, code.code_challenge,
-               code.show_via
+               code.show_via, code.approved_by_account_id
         FROM mcp_oauth_authorization_codes code
         JOIN mcp_oauth_clients client ON client.id = code.client_id
         JOIN projects project ON project.id = code.project_id
@@ -876,8 +938,9 @@ async fn exchange_code(
     sqlx::query(
         r#"INSERT INTO mcp_oauth_grants (
             id, client_id, project_id, actor_id, scopes,
-            external_agent_connection_id, backing_credential_id, show_via, account_wide
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)"#,
+            external_agent_connection_id, backing_credential_id, show_via, account_wide,
+            approved_by_account_id
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"#,
     )
     .bind(grant_id)
     .bind(client_id)
@@ -890,6 +953,7 @@ async fn exchange_code(
     // People connect apps for their whole account; agents keep their
     // connection's own reach.
     .bind(row.external_agent_connection_id.is_none())
+    .bind(row.approved_by_account_id)
     .execute(&mut *transaction)
     .await
     .map_err(AppError::from)?;

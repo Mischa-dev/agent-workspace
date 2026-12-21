@@ -34,6 +34,7 @@ pub mod adopt;
 pub mod builtin;
 pub mod commands;
 pub mod dispatch;
+pub mod linked;
 pub mod ops;
 pub mod protocol;
 pub mod register;
@@ -120,13 +121,15 @@ pub struct HostAgentRow {
     pub backends: Value,
     pub actions: Value,
     pub status: String,
+    pub hears: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
 const HOST_AGENT_COLUMNS: &str = r#"
     binding.host_id, binding.account_id, binding.host_agent_ref, binding.lineage,
-    binding.backends, binding.actions, binding.status, binding.created_at, binding.updated_at
+    binding.backends, binding.actions, binding.status, binding.hears, binding.created_at,
+    binding.updated_at
 "#;
 
 // ---------------------------------------------------------------------------
@@ -151,6 +154,9 @@ pub struct HostAgentView {
     pub host_agent_ref: String,
     /// active, paused or gone.
     pub status: String,
+    /// starts (it is handed runs) or requests (on a linked computer, the
+    /// agent hears the messages that ask it).
+    pub hears: String,
     #[schemars(with = "Vec<serde_json::Value>")]
     pub backends: Value,
     #[schemars(with = "Vec<serde_json::Value>")]
@@ -199,6 +205,9 @@ pub struct EnrolmentCode {
     pub enrolment_id: Uuid,
     /// Shown once: give it to the host's own enrol step.
     pub code: String,
+    /// The one line that links the computer it is pasted on (macOS, Linux):
+    /// it installs the program that runs the agents there.
+    pub command: String,
     pub expires_at: DateTime<Utc>,
     pub owner: OwnerView,
 }
@@ -479,6 +488,7 @@ pub async fn view(
             name,
             host_agent_ref: binding.host_agent_ref,
             status: binding.status,
+            hears: binding.hears,
             backends: binding.backends,
             actions: binding.actions,
         });
@@ -597,6 +607,7 @@ pub async fn create_enrolment(
     caller_kind: ActorKind,
     owner: Owner,
     label_text: Option<&str>,
+    origin: &str,
 ) -> Result<EnrolmentCode, AppError> {
     let label_text = label(label_text)?;
     may_link(transaction, caller, caller_kind, owner).await?;
@@ -642,6 +653,7 @@ pub async fn create_enrolment(
     .await?;
     Ok(EnrolmentCode {
         enrolment_id,
+        command: crate::computer_link::command(origin, &code),
         code,
         expires_at,
         owner: owner_view(transaction, owner).await?,
@@ -708,6 +720,14 @@ pub async fn bind(
             message: "Binding that agent needs the agents.manage permission where it is a member.",
         });
     }
+    let signs_in = described_agent(&host.described_agents, &reference)
+        .is_some_and(|agent| linked::Hears::of(&agent) == linked::Hears::Requests);
+    if signs_in && !linked::may_sign_in_as(transaction, caller, account_id).await? {
+        return Err(AppError::Refused {
+            field: "accountId",
+            message: "The computer would act as that agent, and it may do more than you can.",
+        });
+    }
     write_binding(transaction, &host, account_id, &reference, caller).await?;
     let host = bump(transaction, host.id).await?;
     view(transaction, caller, &host).await
@@ -747,15 +767,16 @@ pub(crate) async fn write_binding(
         r#"
         INSERT INTO host_agents (
             host_id, account_id, host_agent_ref, lineage, backends, actions, status,
-            bound_by_account_id
+            bound_by_account_id, hears
         )
-        VALUES ($1, $2, $3, $4, $5, $6, 'active', $7)
+        VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8)
         ON CONFLICT (host_id, account_id) DO UPDATE SET
             host_agent_ref = EXCLUDED.host_agent_ref,
             lineage = EXCLUDED.lineage,
             backends = EXCLUDED.backends,
             actions = EXCLUDED.actions,
             status = 'active',
+            hears = EXCLUDED.hears,
             bound_by_account_id = EXCLUDED.bound_by_account_id,
             updated_at = now()
         "#,
@@ -775,6 +796,12 @@ pub(crate) async fn write_binding(
             .map_or_else(|| json!([]), |agent| agent["actions"].clone()),
     )
     .bind(caller)
+    .bind(
+        described
+            .as_ref()
+            .map_or(linked::Hears::Starts, linked::Hears::of)
+            .key(),
+    )
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -789,6 +816,7 @@ pub async fn unbind(
     account_id: Uuid,
 ) -> Result<HostView, AppError> {
     let host = managed_host(transaction, caller, host_id).await?;
+    linked::end_sign_ins(transaction, host.id, Some(account_id)).await?;
     let removed = sqlx::query("DELETE FROM host_agents WHERE host_id = $1 AND account_id = $2")
         .bind(host.id)
         .bind(account_id)
@@ -818,6 +846,16 @@ pub async fn unlink(
     host_id: Uuid,
 ) -> Result<HostView, AppError> {
     let host = managed_host(transaction, caller, host_id).await?;
+    let host = revoke(transaction, host.id, caller).await?;
+    view(transaction, caller, &host).await
+}
+
+/// The unlinking itself, once whoever asked may do it.
+async fn revoke(
+    transaction: &mut Transaction<'_, Postgres>,
+    host_id: Uuid,
+    by: Uuid,
+) -> Result<HostRow, AppError> {
     let host = sqlx::query_as::<_, HostRow>(&format!(
         r#"
         UPDATE hosts host
@@ -827,10 +865,11 @@ pub async fn unlink(
         RETURNING {HOST_COLUMNS}
         "#
     ))
-    .bind(host.id)
-    .bind(caller)
+    .bind(host_id)
+    .bind(by)
     .fetch_one(&mut **transaction)
     .await?;
+    linked::end_sign_ins(transaction, host.id, None).await?;
     crate::runs::ops::host_lost(transaction, host.id, None, "The host was unlinked").await?;
     crate::requests::cancel_raised_via_host(transaction, host.id).await?;
     // The accounts it reported are hidden with it (their windows stay).
@@ -841,7 +880,7 @@ pub async fn unlink(
     .bind(host.id)
     .execute(&mut **transaction)
     .await?;
-    view(transaction, caller, &host).await
+    Ok(host)
 }
 
 async fn bump(

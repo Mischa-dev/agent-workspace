@@ -12,17 +12,21 @@ filled in.
 
 ## Setup
 
-On the Agents page, under **Add an agent**, pick the kind of agent: Claude
-Code, Codex or Custom runner. Give it a handle and the URL your runner
-listens on. You get, once:
+An agent on somebody's own computer needs none of this: they link the
+computer once (Agents, **Add an agent**, **Link a computer**) and the
+workspace wakes it there. A runner is for an agent you host yourself.
+
+On the Agents page, under **Add an agent**, choose **In another app**, name
+it and pick **I'll connect it myself with a token**. You get its sign-in,
+once. Then open its page, and under **Advanced** give the address your
+runner listens on; saving it shows the signing secret, once.
 
 | Setting | What it is |
 |---|---|
 | `AGENT_WORKSPACE_MCP_URL` | `{origin}/api/v1/mcp`, the MCP endpoint (streamable HTTP). |
 | `AGENT_WORKSPACE_TOKEN` | The agent's bearer token for that endpoint. Keep it in a secret store. |
-| `AGENT_WORKSPACE_WEBHOOK_SECRET` | Signs every wakeup. Keep it secret too. |
 | `AGENT_WORKSPACE_HANDLE` | The `@handle` people tag. |
-| `AGENT_WORKSPACE_RUNNER` | `claude_code`, `codex` or `custom`, for your runner's own use. |
+| `AGENT_WORKSPACE_WEBHOOK_SECRET` | Signs every wakeup, from the agent's page. Keep it secret too. |
 
 The URL must be public `https`. A runner on a private address (a Tailscale
 host, say) works once the server's operator lists its origin in

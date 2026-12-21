@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest'
+
+import { computersOf, freeHandle, handleFrom, helloStage, PATIENCE_MS, whatHoldsItUp, type HostRow } from './model'
+
+const host = (change: Partial<Record<keyof HostRow, unknown>> = {}) =>
+  ({
+    id: 'h1',
+    name: 'Laptop',
+    status: 'active',
+    canManage: true,
+    capabilities: { linkedComputer: true },
+    owner: { kind: 'person', name: 'Ana' },
+    describedAgents: [
+      { hostAgentRef: 'coder', name: 'Coder', program: { title: 'Coder', version: '1.2' } },
+      { hostAgentRef: 'helper:work', name: 'work', program: { title: 'Helper' }, problem: 'Helper isn’t signed in.' },
+      { name: 'no reference' },
+    ],
+    agents: [],
+    ...change,
+  }) as unknown as HostRow
+
+const settings = (runsOn: Record<string, unknown>, reach = 'unknown') =>
+  ({ displayName: 'Rook', reach, runsOn }) as unknown as Parameters<typeof whatHoldsItUp>[0]
+
+describe('handles', () => {
+  it('come from names people type', () => {
+    expect(handleFrom('Ada’s Helper!')).toBe('ada-s-helper')
+    expect(handleFrom('Zoë')).toBe('zoe')
+    expect(handleFrom('--x--')).toBe('x-agent')
+    expect(handleFrom('你好')).toBe('')
+    expect(handleFrom('a'.repeat(60))).toHaveLength(32)
+  })
+
+  it('step past the ones in use and stay short enough', () => {
+    expect(freeHandle('coder', new Set())).toBe('coder')
+    expect(freeHandle('coder', new Set(['coder', 'coder-2']))).toBe('coder-3')
+    expect(freeHandle('a'.repeat(32), new Set(['a'.repeat(32)]))).toHaveLength(32)
+  })
+})
+
+describe('linked computers', () => {
+  it('offer what nobody was given yet, with what is wrong', () => {
+    const given = { hostAgentRef: 'coder', status: 'active' }
+    const [computer] = computersOf([
+      host({ agents: [given] }),
+      host({ capabilities: {} }),
+      host({ status: 'revoked' }),
+    ])
+    expect(computer.free.map((place) => [place.name, place.program, place.problem])).toEqual([
+      ['work', 'Helper', 'Helper isn’t signed in.'],
+    ])
+    expect(computersOf([host({ agents: [{ ...given, status: 'gone' }] })])[0].free).toHaveLength(2)
+  })
+})
+
+describe('a new agent’s hello', () => {
+  it('is done only when it answered', () => {
+    expect(helloStage(undefined)).toBe('signing_in')
+    expect(helloStage(settings({}))).toBe('signing_in')
+    expect(helloStage(settings({}, 'online'))).toBe('answering')
+    expect(helloStage(settings({ helloAnsweredAt: '2026-12-21T00:00:00Z' }))).toBe('done')
+  })
+
+  const at = { linkEndsAt: null, now: 1_000_000, waitedMs: 0 }
+  it('says nothing while most would still be starting', () => {
+    expect(whatHoldsItUp(settings({ kind: 'app' }), at)).toBeNull()
+    expect(whatHoldsItUp(settings({ kind: 'app' }), { ...at, waitedMs: PATIENCE_MS })).not.toBeNull()
+  })
+
+  it('says at once what the computer knows', () => {
+    const words = (runsOn: Record<string, unknown>) => whatHoldsItUp(settings(runsOn), at)?.words
+    expect(words({ kind: 'computer', name: 'Laptop', inTouch: true, problem: 'it isn’t signed in.' })).toBe('Laptop says: it isn’t signed in.')
+    expect(words({ kind: 'computer', name: 'Laptop', inTouch: false })).toContain('Laptop isn’t in touch')
+  })
+
+  it('offers a new message once the old one ran out, and to ask again when it only signed in', () => {
+    const over = { ...at, linkEndsAt: new Date(at.now - 1).toISOString() }
+    expect(whatHoldsItUp(settings({ kind: 'app' }), over)?.fix).toBe('new_message')
+    expect(whatHoldsItUp(settings({ kind: 'app' }, 'online'), { ...over, waitedMs: PATIENCE_MS })?.fix).toBe('ask_again')
+    expect(whatHoldsItUp(settings({ helloAnsweredAt: 'then' }), { ...over, waitedMs: PATIENCE_MS })).toBeNull()
+  })
+})
