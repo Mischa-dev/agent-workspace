@@ -1,14 +1,16 @@
-import { useState, type FormEvent } from 'react'
+import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { opQuery } from '../api/ops'
 import { useReferenceShown } from '../modules/references/referenceModules'
 import { thingIcon, thingQuery } from '../modules/references/thingQuery'
-import { declOf } from '../pieces/embeds/embedParts'
+import { declOf, switchedOff } from '../pieces/embeds/embedParts'
 import { Banner, Button, Dialog, EmptyState, Icon, ListSkeleton, Row, RowList, TextField, describeError } from '../ui'
 import type { BoardCard } from './cards'
 import { toScreen, type BoardViewport } from './pins'
+
+const ModuleWord = lazy(() => import('../pieces/embeds/ModuleWord'))
 
 /** The kinds a card can stand for, as the workspace search names them. */
 const CARD_KINDS = ['pages', 'tasks', 'sheets', 'whiteboards', 'artifacts'] as const
@@ -59,14 +61,28 @@ function CardFace({ kind, thingId }: { kind: string; thingId: string }) {
   const query = useQuery({ ...thingQuery(kind, thingId), enabled: shown })
   const thing = shown ? query.data?.thing : undefined
   if (!thing) {
+    const one = kindName(kind).toLowerCase()
+    const waiting = query.isPending && shown
+    // Its module switched off where it lives isn't a refusal of this reader: the card comes back with the module.
+    const off = switchedOff(query.error)
     return (
       <>
         <span className="aw-wb-card__icon">
-          <Icon name={query.isPending && shown ? thingIcon(kind) : 'lock'} size={16} />
+          <Icon name={waiting || off ? thingIcon(kind) : 'lock'} size={16} />
         </span>
         <span className="aw-wb-card__words">
-          <strong>{query.isPending && shown ? `Loading the ${kindName(kind).toLowerCase()}…` : `A ${kindName(kind).toLowerCase()} you can’t open`}</strong>
-          {query.isPending && shown ? null : <span>It isn’t here any more, or it isn’t shared with you.</span>}
+          <strong>{waiting ? `Loading the ${one}…` : off ? `A ${one}` : `A ${one} you can’t open`}</strong>
+          {waiting ? null : off ? (
+            <span>
+              Not shown while{' '}
+              <Suspense fallback={null}>
+                <ModuleWord module={off} />
+              </Suspense>{' '}
+              is switched off here.
+            </span>
+          ) : (
+            <span>It isn’t here any more, or it isn’t shared with you.</span>
+          )}
         </span>
       </>
     )

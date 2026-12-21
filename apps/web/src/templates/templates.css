@@ -1,0 +1,177 @@
+/* The template library: cards grouped by the library they are kept in. */
+.aw-templates {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.aw-templates__tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.aw-templates__tools > :first-child {
+  flex: 1 1 20rem;
+  min-width: 0;
+  max-width: 30rem;
+}
+
+.aw-templates__library {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.aw-templates__heading {
+  margin: 0;
+  font: var(--t-heading);
+  color: var(--content-fg);
+}
+
+.aw-templates__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-template {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+}
+
+.aw-template__top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--content-fg-muted);
+}
+
+.aw-template__kind {
+  font: var(--t-caption);
+}
+
+.aw-template__title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--t-ui-strong);
+  color: var(--content-fg);
+}
+
+.aw-template__summary {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-template__meta,
+.aw-template__why {
+  margin: 0;
+  font: var(--t-caption);
+  color: var(--content-fg-muted);
+}
+
+.aw-template__why {
+  color: var(--content-fg);
+}
+
+.aw-template__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-2);
+}
+
+/* The preview: one kind of look per kind of template, in a box that scrolls. */
+.aw-template-save__note,
+.aw-template-preview__summary,
+.aw-template-preview__sheet td.aw-template-preview__number {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.aw-template-preview__note {
+  margin: 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-template-preview__page,
+.aw-template-preview__board,
+.aw-template-preview__sheet,
+.aw-template-preview__frame {
+  max-height: min(56vh, 520px);
+  overflow: auto;
+  border: var(--border-width) solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--content-bg);
+}
+
+.aw-template-preview__page {
+  padding: var(--space-4);
+}
+
+.aw-template-preview__board img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.aw-template-preview__sheet {
+  padding: var(--space-3);
+}
+
+.aw-template-preview__sheet table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--t-small);
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-template-preview__sheet th,
+.aw-template-preview__sheet td {
+  min-width: 3rem;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--content-border);
+  text-align: start;
+  white-space: nowrap;
+}
+
+.aw-template-preview__sheet th {
+  background: var(--surface-sunken);
+  color: var(--content-fg-muted);
+  font: var(--t-caption);
+  text-align: center;
+}
+
+.aw-template-preview__formula {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.aw-template-preview__note {
+  padding-top: var(--space-2);
+}
+
+@media (max-width: 640px) {
+  .aw-templates__grid {
+    grid-template-columns: 1fr;
+  }
+}

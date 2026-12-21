@@ -23,4 +23,5 @@ export const ThingRedirect = lazy(() => import('./ThingRedirect').then((module) 
 // opens on it.
 export const DocsPage = lazy(() => import('../docs/DocsPage'))
 export const MySpacePage = lazy(() => import('../docs/MySpacePage'))
+export const TemplatesPage = lazy(() => import('../templates/TemplatesPage'))
 export const SearchPage = lazy(() => import('../memory/SearchPage').then((module) => ({ default: module.SearchPage })))

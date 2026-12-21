@@ -211,6 +211,21 @@ pub(crate) struct Source {
     pub failed: Option<String>,
 }
 
+/// What an install's last check found first, when it found a problem.
+fn failed_check(install: &AppRow) -> Option<String> {
+    install
+        .file_check
+        .as_ref()
+        .and_then(|check| check.pointer("/problems/0"))
+        .map(|problem| {
+            format!(
+                "{}: {}",
+                problem["path"].as_str().unwrap_or("source"),
+                problem["message"].as_str().unwrap_or("it failed its check")
+            )
+        })
+}
+
 /// The file source `module_id` in a workspace, if it is one and is live.
 pub(crate) async fn source(
     state: &AppState,
@@ -241,17 +256,7 @@ pub(crate) async fn source(
         let Some(outbound) = install.outbound_secret_id else {
             return Ok(None);
         };
-        let failed = install
-            .file_check
-            .as_ref()
-            .and_then(|check| check.pointer("/problems/0"))
-            .map(|problem| {
-                format!(
-                    "{}: {}",
-                    problem["path"].as_str().unwrap_or("source"),
-                    problem["message"].as_str().unwrap_or("it failed its check")
-                )
-            });
+        let failed = failed_check(&install);
         let keys = crate::secrets::keyring(&state.config)?;
         let secret =
             crate::secrets::reveal(&mut *connection, keys.as_ref(), outbound, "file source")
@@ -283,6 +288,8 @@ pub enum CallError {
     },
     Unreachable,
     Malformed(String),
+    /// The answer is larger than the call takes (the most bytes it takes).
+    TooLarge(usize),
 }
 
 impl From<CallError> for OpError {
@@ -302,6 +309,14 @@ impl From<CallError> for OpError {
             CallError::Malformed(message) => OpError::Invalid {
                 field: "answer".into(),
                 message: format!("The file source answered outside the contract: {message}").into(),
+            },
+            CallError::TooLarge(most) => OpError::Invalid {
+                field: "answer".into(),
+                message: format!(
+                    "The file source's answer is larger than the {} KB this takes.",
+                    most / 1024
+                )
+                .into(),
             },
         }
     }
@@ -343,7 +358,8 @@ impl Source {
         )
         .await
         .map_err(|error| match error {
-            OpError::Invalid { message, .. } => CallError::Malformed(message.into_owned()),
+            // The one thing `post_signed` finds wrong with an answer.
+            OpError::Invalid { .. } => CallError::TooLarge(max),
             _ => CallError::Unreachable,
         })?;
         if !(200..300).contains(&posted.status) {
@@ -406,13 +422,72 @@ impl Source {
         reference: &str,
         range: Option<(u64, u64)>,
     ) -> Result<Content, CallError> {
+        self.content_within(state, asker, reference, range, MAX_CONTENT_BYTES)
+            .await
+    }
+
+    /// A whole file's bytes, `most` at most, wherever `content` says they
+    /// are: in its answer, or at the short-lived address it names, which is
+    /// fetched as any outbound call is (resolved, checked and pinned) and
+    /// with nothing of this server's sent along.
+    pub async fn bytes(
+        &self,
+        state: &AppState,
+        asker: Asker,
+        reference: &str,
+        most: usize,
+    ) -> Result<Vec<u8>, CallError> {
+        let most = most.min(MAX_CONTENT_BYTES);
+        match self
+            .content_within(state, asker, reference, None, most)
+            .await?
+        {
+            Content::Bytes { bytes, .. } => Ok(bytes),
+            Content::Url(url) => {
+                let url = url::Url::parse(&url).map_err(|_| {
+                    CallError::Malformed("a content URL is an https address".into())
+                })?;
+                let client = super::client(state, &url, CALL_TIMEOUT * 3)
+                    .await
+                    .map_err(|_| CallError::Unreachable)?;
+                let mut response = client
+                    .get(url)
+                    .send()
+                    .await
+                    .map_err(|_| CallError::Unreachable)?;
+                if !response.status().is_success() {
+                    return Err(CallError::Refused {
+                        status: response.status().as_u16(),
+                        message: None,
+                    });
+                }
+                let mut bytes = Vec::new();
+                while let Some(chunk) =
+                    response.chunk().await.map_err(|_| CallError::Unreachable)?
+                {
+                    if bytes.len() + chunk.len() > most {
+                        return Err(CallError::TooLarge(most));
+                    }
+                    bytes.extend_from_slice(&chunk);
+                }
+                Ok(bytes)
+            }
+        }
+    }
+
+    async fn content_within(
+        &self,
+        state: &AppState,
+        asker: Asker,
+        reference: &str,
+        range: Option<(u64, u64)>,
+        most: usize,
+    ) -> Result<Content, CallError> {
         let input = json!({
             "ref": reference,
             "range": range.map(|(start, end)| json!({ "start": start, "end": end })),
         });
-        let posted = self
-            .post(state, asker, "content", input, MAX_CONTENT_BYTES)
-            .await?;
+        let posted = self.post(state, asker, "content", input, most).await?;
         // A short JSON answer naming a URL; anything else is the bytes.
         if posted.body.len() <= 4096
             && let Ok(value) = serde_json::from_slice::<Value>(&posted.body)
@@ -462,8 +537,7 @@ impl Source {
         read_changes(value).map_err(CallError::Malformed)
     }
 
-    // C1.36 saves new files into a source through this.
-    #[allow(dead_code)]
+    /// Saves a new file into the source (`file_source_send`).
     pub async fn put(
         &self,
         state: &AppState,
@@ -499,13 +573,15 @@ impl Source {
 
 pub fn register_ops(registry: &mut Registry) {
     registry
+        .add::<FileStoreList>()
         .add::<FileSourceList>()
         .add::<FileSourceGet>()
         .add::<ConnectedModuleTest>();
+    super::transfer::register_ops(registry);
 }
 
 /// The source a call names, refused while its check found problems.
-async fn usable(call: &OpCall<'_>, module_id: Uuid) -> Result<(Source, Asker), OpError> {
+pub(super) async fn usable(call: &OpCall<'_>, module_id: Uuid) -> Result<(Source, Asker), OpError> {
     let found = source(call.state, call.ctx.workspace_id, module_id)
         .await
         .map_err(|error| OpError::logged("file_source", &error))?
@@ -524,6 +600,96 @@ async fn usable(call: &OpCall<'_>, module_id: Uuid) -> Result<(Source, Asker), O
         requested_by: call.ctx.caller.requested_by,
     };
     Ok((found, asker))
+}
+
+/// The file sources of a workspace, for someone choosing where a file
+/// comes from or goes to.
+pub struct FileStoreList;
+
+#[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FileStoreListInput {}
+
+impl Targeted for FileStoreListInput {
+    fn target(&self) -> Target {
+        Target::Workspace(None)
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FileStore {
+    /// Pass it as `moduleId` to file_source_list and the calls beside it.
+    #[schemars(with = "String")]
+    pub module_id: Uuid,
+    /// The name the store's module gave itself.
+    pub name: String,
+    pub description: String,
+    /// It takes new files: file_source_send can put a copy there.
+    pub takes_files: bool,
+    /// Why it can't be used now (it failed its check), when it can't.
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FileStoreListView {
+    pub sources: Vec<FileStore>,
+}
+
+impl Operation for FileStoreList {
+    const NAME: &'static str = "file_store_list";
+    const KIND: OpKind = OpKind::Query;
+    const MODULE: &'static str = "workspace";
+    const PERMISSION: Option<Perm> = None;
+    const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const TITLE: &'static str = "List file sources";
+    const DESCRIPTION: &'static str = "List the outside stores connected to this workspace as \
+        file sources: each one's moduleId (for file_source_list, file_source_get, \
+        file_source_import and file_source_send), its name, and whether it takes new files. \
+        Empty when none is connected; a workspace admin connects one as a connected module.";
+
+    type Input = FileStoreListInput;
+    type Output = FileStoreListView;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        _input: FileStoreListInput,
+    ) -> Result<FileStoreListView, OpError> {
+        let workspace = call.ctx.workspace_id;
+        let tx = call.tx().await?;
+        let rows = sqlx::query_as::<_, AppRow>(&format!(
+            "SELECT {APP_COLUMNS} FROM module_apps app \
+             JOIN modules module ON module.id = app.module_id \
+             WHERE app.workspace_id = $1 AND app.state = 'active' \
+               AND module.archived_at IS NULL AND app.outbound_secret_id IS NOT NULL \
+               AND app.manifest ? 'fileSource' \
+               AND EXISTS (SELECT 1 FROM module_installs switch \
+                           WHERE switch.workspace_id = app.workspace_id \
+                             AND switch.space_id IS NULL \
+                             AND switch.module_key = module.module_key AND switch.state = 'on') \
+             ORDER BY app.created_at LIMIT 50"
+        ))
+        .bind(workspace)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(AppError::from)?;
+        let mut sources = Vec::with_capacity(rows.len());
+        for row in rows {
+            let manifest = row.manifest()?;
+            let Some(spec) = manifest.file_source else {
+                continue;
+            };
+            sources.push(FileStore {
+                module_id: row.module_id,
+                name: manifest.name,
+                description: manifest.description,
+                takes_files: spec.put && spec.calls.put.is_some(),
+                problem: failed_check(&row),
+            });
+        }
+        Ok(FileStoreListView { sources })
+    }
 }
 
 pub struct FileSourceList;
@@ -695,6 +861,13 @@ pub(crate) async fn conformance(state: &AppState, source: &Source, asker: Asker)
         }
         CallError::Malformed(message) => {
             problems.push(problem(call, message));
+            false
+        }
+        CallError::TooLarge(most) => {
+            problems.push(problem(
+                call,
+                format!("Its answer is larger than {} KB.", most / 1024),
+            ));
             false
         }
     };

@@ -36,6 +36,8 @@ const ICONS = {
   conversation: 'message',
   project: 'board',
   record: 'table',
+  pull_request: 'branch',
+  repository: 'branch',
 } as const
 
 export function thingIcon(kind: string) {

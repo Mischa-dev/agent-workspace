@@ -7,7 +7,8 @@ import { isApiError } from '../api/errors'
 import { opPrefix, opQuery } from '../api/ops'
 import { AnchoredThreadPanel } from '../discussion/AnchoredThreadPanel'
 import { HistoryPanel } from '../pieces/HistoryPanel'
-import { resourceItem, resourceMenu } from '../pieces/resourceActions'
+import { resourceItem, resourceMenu, storesTakingFiles, useFileStores } from '../pieces/resourceActions'
+import { TemplateBanner } from '../templates/TemplateBanner'
 import { RecentEditsBar, RecentEditsToggle } from '../changes/RecentEdits'
 import { outlineTitle, useRecentEdits } from '../changes/useRecentEdits'
 import { useProjectExperience } from '../experience/layout'
@@ -58,12 +59,18 @@ const SheetValidationDialog = lazy(() => import('./SheetValidationDialog').then(
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
+const SendCopyDialog = lazy(() => import('../file-sources/FileSourceDialogs').then((module) => ({ default: module.SendCopyDialog })))
+const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
+const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 
 type Dialogs =
   | { kind: 'details' }
   | { kind: 'move' }
   | { kind: 'copy' }
   | { kind: 'share' }
+  | { kind: 'template' }
+  | { kind: 'code' }
+  | { kind: 'send' }
   | { kind: 'add-tab' }
   | { kind: 'rename-tab'; tab: SheetTab }
   | { kind: 'remove-tab'; tab: SheetTab }
@@ -152,6 +159,8 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
   // Comments on cells (C1.19): marks in the grid, and a panel for the
   // thread about the selected cell or range.
   const experience = useProjectExperience(projectId)
+  // A copy can go out to an outside store only where one that takes files is connected.
+  const fileStores = useFileStores(experience.shows('workspace.file_sources'))
   const showComments = experience.shows('thing.comments')
   const comments = useQuery({ ...opQuery('comment_list', { thing: { kind: 'sheet', id: sheetId } }), enabled: showComments })
   // The open discussion: by its thread's id once it has one, since rows and
@@ -646,6 +655,7 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
     link.click()
     link.remove()
   }
+  const isTemplate = Boolean(body.sheet.isTemplate)
   // The shared set (AWD-340): the link, the sheet itself, where it lives, downloads, and putting it away.
   const sheetItems: MenuEntry[] = resourceMenu({
     link: [resourceItem.copyLink('sheet', sheetId)],
@@ -654,15 +664,19 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
       resourceItem.history(() => setHistoryOpen(true)),
       { label: body.ranges.length ? `Named ranges and links (${body.ranges.length})` : 'Named ranges and links', icon: 'table' as const, onSelect: () => setNaming(true) },
       experience.shows('sheet.charts') && { label: body.charts.length ? `Charts (${body.charts.length})` : 'Charts', icon: 'chart' as const, onSelect: () => setCharting(true) },
+      experience.shows('area.code') && !isTemplate && resourceItem.code(() => setDialog({ kind: 'code' })),
     ],
+    // A template isn't a document of the Docs tree: it is shared, copied and moved by starting from it.
     place: [
-      editable && !body.sheet.archived && resourceItem.share(() => setDialog({ kind: 'share' })),
-      !body.sheet.archived && resourceItem.copy(() => setDialog({ kind: 'copy' })),
-      editable && !body.sheet.archived && resourceItem.moveSpace(() => setDialog({ kind: 'move' })),
+      editable && !body.sheet.archived && !isTemplate && resourceItem.share(() => setDialog({ kind: 'share' })),
+      !body.sheet.archived && !isTemplate && resourceItem.copy(() => setDialog({ kind: 'copy' })),
+      !body.sheet.archived && !isTemplate && experience.shows('workspace.templates') && resourceItem.template(() => setDialog({ kind: 'template' })),
+      editable && !body.sheet.archived && !isTemplate && resourceItem.moveSpace(() => setDialog({ kind: 'move' })),
     ],
     out: [
       { label: 'Download as Excel (.xlsx)', icon: Download, onSelect: () => download('xlsx') },
       { label: 'Download this tab as CSV', icon: Download, onSelect: () => download('csv') },
+      storesTakingFiles(fileStores.data?.sources).length > 0 && !isTemplate && resourceItem.sendCopy(() => setDialog({ kind: 'send' })),
     ],
     end: [editable && (body.sheet.archived ? resourceItem.restore(() => void archive(false)) : resourceItem.archive(() => void archive(true)))],
   })
@@ -729,6 +743,7 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
         >
           {body.sheet.description ? <p className="aw-sheet__description">{body.sheet.description}</p> : null}
         </PageHeader>
+        {isTemplate && !body.sheet.archived ? <TemplateBanner noun="sheet" spaceId={projectId} /> : null}
         {body.sheet.archived ? (
           <Banner tone="warning">
             This sheet is archived, so it can’t be changed.{' '}
@@ -996,6 +1011,21 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
       {dialog?.kind === 'share' ? (
         <Suspense fallback={null}>
           <ShareDialog onClose={() => setDialog(null)} thing={{ kind: 'sheet', id: sheetId, title: body.sheet.name }} />
+        </Suspense>
+      ) : null}
+      {dialog?.kind === 'send' ? (
+        <Suspense fallback={null}>
+          <SendCopyDialog id={sheetId} kind="sheet" onClose={() => setDialog(null)} title={body.sheet.name} />
+        </Suspense>
+      ) : null}
+      {dialog?.kind === 'code' ? (
+        <Suspense fallback={null}>
+          <CodeLinksDialog canEdit={editable && !body.sheet.archived} onClose={() => setDialog(null)} thing={{ kind: 'sheet', id: sheetId, title: body.sheet.name }} />
+        </Suspense>
+      ) : null}
+      {dialog?.kind === 'template' ? (
+        <Suspense fallback={null}>
+          <SaveAsTemplateDialog onClose={() => setDialog(null)} spaceId={projectId} thing={{ kind: 'sheet', id: sheetId, title: body.sheet.name }} />
         </Suspense>
       ) : null}
       {dialog?.kind === 'move' ? (

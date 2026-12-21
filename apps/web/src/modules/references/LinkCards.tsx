@@ -1,4 +1,8 @@
+import { createElement, Suspense } from 'react'
+
 import type { Piece, ThingDecl } from '../contract'
+import { embedView, registeredEmbed, type FoundEmbed } from '../embeds'
+import { useReferenceShown } from './referenceModules'
 import { DECLARED_EMBEDS, DECLARED_THINGS } from '../../pieces/declared'
 import { PieceView } from '../../pieces/Pieces'
 import type { ThingAddress } from './thingLinks'
@@ -15,7 +19,28 @@ function cardFor(kind: string): { decl: ThingDecl; piece: Piece } | null {
   return { decl, piece }
 }
 
+/**
+ * A kind whose module draws its own light card (an artifact: how long it
+ * lasts and a way to keep it or bring it back, and its design only when
+ * asked for). The view reads the thing itself, with the reader's access,
+ * and draws nothing for what they can't open.
+ */
+function OwnCard({ address, own }: { address: ThingAddress; own: FoundEmbed }) {
+  const shown = useReferenceShown(address.kind)
+  if (!shown) return null
+  return (
+    <li className="aw-linkcards__item">
+      <Suspense fallback={null}>{createElement(embedView(own.module, own.registration), { href: address.path, label: '', params: own.params, quiet: true })}</Suspense>
+    </li>
+  )
+}
+
 function LinkCard({ address }: { address: ThingAddress }) {
+  const own = registeredEmbed(address.path)
+  return own?.registration.card ? <OwnCard address={address} own={own} /> : <PlainCard address={address} />
+}
+
+function PlainCard({ address }: { address: ThingAddress }) {
   const thing = useReferencedThing(address.kind, address.id)
   const card = cardFor(address.kind)
   // Only what the reader can see now: a thing they can't read draws nothing.

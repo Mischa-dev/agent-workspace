@@ -140,7 +140,7 @@ const SOURCES: &str = r#"
     UNION ALL
     SELECT sheet.id, 'sheet', sheet.workspace_id, sheet.project_id, sheet.name, sheet.updated_at
     FROM sheets sheet
-    WHERE sheet.archived_at IS NULL
+    WHERE sheet.archived_at IS NULL AND NOT sheet.is_template
     UNION ALL
     SELECT board.id, 'whiteboard', board.organization_id, board.project_id, board.title,
            board.updated_at
