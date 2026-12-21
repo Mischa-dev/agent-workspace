@@ -368,6 +368,17 @@ an open source licence.
     its work, under the answer.
   - Paste the prompt the agent's **Connection** shows into whatever its
     start call starts (`docs/claude-code-projects.md`).
+- **A Hermes agent keeps track of the whole conversation**
+  (`sdks/adapters/hermes`). The plugin handed Hermes only the message a
+  request was for, so a session never saw what else was said: a message the
+  agent itself sent from another session or a scheduled job, or what others
+  wrote in a group. Someone answering such a message got a reply about
+  something else. What was said since the session's last turn now comes with
+  the request as background, once; a forward arrives with the words it
+  forwards, and attached links are listed. By hand: copy the new
+  `sdks/adapters/hermes` folder over the plugin in each Hermes agent's
+  plugins folder and restart its gateway. It keeps what each session has in
+  `<Hermes home>/agent_workspace/sessions.json`. The server needs no change.
 - An agent's per-project setup check (`agent_setup_get`, `agent_setup_set`,
   `agent_setup_report`; the agent's **Works in**) says whether a
   project agent is ready and what is missing
