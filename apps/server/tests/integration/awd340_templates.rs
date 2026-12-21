@@ -456,6 +456,18 @@ async fn a_template_keeps_the_structure_and_leaves_what_belongs_elsewhere() {
     .await
     .expect("the link to its template");
     assert_eq!(parts, vec![format!("version:{version}")]);
+    // Two people starting from the same template at the same moment both
+    // get their sheet: neither waits on the other for the template's row
+    // while holding it.
+    for _ in 0..4 {
+        let (first, second) = tokio::join!(
+            start(&world, "lena", "sheet", &sheet_template, &other),
+            start(&world, "lena", "sheet", &sheet_template, &other),
+        );
+        assert_ne!(id_of(&first), id_of(&second), "{first} {second}");
+        assert_eq!(ok(&first)["templateVersion"].as_i64(), Some(version));
+        assert_eq!(ok(&second)["templateVersion"].as_i64(), Some(version));
+    }
     let changed = op(
         &world,
         "owner",

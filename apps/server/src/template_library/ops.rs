@@ -901,13 +901,32 @@ fn id_in(reference: &str) -> Option<Uuid> {
         .and_then(|segment| segment.parse().ok())
 }
 
+/// The locks a copy into `to` takes on that space's tree, taken before the
+/// template's row is held: a copy takes them in that order, and so does
+/// whoever renames or moves a template.
+async fn hold_destination(call: &mut OpCall<'_>, kind: ThingKind, to: Uuid) -> Result<(), OpError> {
+    let tx = call.tx().await?;
+    match kind {
+        ThingKind::Page => {
+            crate::memory::lock_page_trees(tx, &[to]).await?;
+            crate::docs::lock_tree(tx, to).await?;
+        }
+        ThingKind::Sheet | ThingKind::Whiteboard => crate::docs::lock_tree(tx, to).await?,
+        _ => {}
+    }
+    Ok(())
+}
+
 /// A saved template the caller can use: its space, title and version. One
 /// they can't see, of another kind, or no template at all isn't found.
 ///
-/// Its row is held shared until the call ends, so the version read here is
-/// the version of the structure the copy then reads: someone saving the
+/// Its row is held until the call ends, so the version read here is the
+/// version of the structure the copy then reads: someone saving the
 /// template at the same moment waits, and whichever of the two went first,
-/// what is made records the version it holds.
+/// what is made records the version it holds. It is held as the copy will
+/// hold it (a sheet's copy takes its source for update, the others read
+/// it), so two calls starting from one template never each wait for the
+/// other to let go; `hold_destination` goes first for the same reason.
 async fn template_of(
     call: &mut OpCall<'_>,
     kind: ThingKind,
@@ -923,7 +942,7 @@ async fn template_of(
         }
         ThingKind::Sheet => {
             "SELECT project_id, name, revision FROM sheets \
-             WHERE id = $1 AND is_template AND archived_at IS NULL AND doc_open_to(id, $2) FOR SHARE"
+             WHERE id = $1 AND is_template AND archived_at IS NULL AND doc_open_to(id, $2) FOR UPDATE"
         }
         ThingKind::Whiteboard => {
             "SELECT project_id, title, version FROM whiteboards \
@@ -1061,6 +1080,7 @@ impl Operation for ThingFromTemplate {
 
         let gone = || OpError::not_found("That template");
         let template = id_in(&reference).ok_or_else(gone)?;
+        hold_destination(call, kind, to).await?;
         let (_, original, version) = template_of(call, kind, template).await?;
         let title = wanted.unwrap_or(original);
         let (made, title, left_out) = copy(call, kind, template, to, &title, false).await?;
