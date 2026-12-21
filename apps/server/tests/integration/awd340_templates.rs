@@ -391,6 +391,28 @@ async fn a_template_keeps_the_structure_and_leaves_what_belongs_elsewhere() {
         .await,
         1
     );
+    // A template's own title has its blanks filled in as its text has; a
+    // title someone typed is taken as typed.
+    let dated = op(
+        &world,
+        "owner",
+        "thing_template_save",
+        json!({"kind": "page", "id": things.plan, "title": "Notes {{date}} for {{project}}"}),
+    )
+    .await;
+    let dated = id_of(&dated);
+    let begun = start(&world, "lena", "page", &dated, &other).await;
+    let title = ok(&begun)["title"].as_str().expect("title").to_owned();
+    assert!(title.starts_with("Notes 20"), "{begun}");
+    assert!(!title.contains("{{"), "{begun}");
+    let typed = op(
+        &world,
+        "lena",
+        "thing_from_template",
+        json!({"kind": "page", "templateId": dated, "toSpaceId": other, "title": "Kept {{date}}"}),
+    )
+    .await;
+    assert_eq!(ok(&typed)["title"], "Kept {{date}}", "{typed}");
 
     // The owner starts a board from their own library in the other
     // project: the card of their private page doesn't come.

@@ -1082,7 +1082,17 @@ impl Operation for ThingFromTemplate {
         let template = id_in(&reference).ok_or_else(gone)?;
         hold_destination(call, kind, to).await?;
         let (_, original, version) = template_of(call, kind, template).await?;
-        let title = wanted.unwrap_or(original);
+        let title = match wanted {
+            Some(title) => title,
+            // A page template's own title has its blanks filled in, as its
+            // text has: "Notes {{date}}" starts a page named for today.
+            None if kind == ThingKind::Page => {
+                let tx = call.tx().await?;
+                let filled = crate::memory::templates::filled_in(tx, by, to, &original, "").await?;
+                cut(&filled.title, longest_title(kind))
+            }
+            None => original,
+        };
         let (made, title, left_out) = copy(call, kind, template, to, &title, false).await?;
         // What was closed to the caller while this waited isn't used.
         template_of(call, kind, template).await?;

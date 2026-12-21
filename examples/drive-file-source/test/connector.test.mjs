@@ -193,6 +193,26 @@ test('a ref outside the served folder isn’t found, whatever the grant can read
   assert.ok(!standIn.files.some((file) => file.name === 'leak.md'))
 })
 
+test('a folder moved out of the served folder stops being served, and one moved in starts', async () => {
+  const plans = standIn.files.find((file) => file.id === 'plans')
+  const payroll = standIn.files.find((file) => file.id === 'elsewhere')
+  // Both were asked about before the move: what was learned then decides nothing now.
+  assert.equal((await call('get', { ref: 'doc1' })).status, 200)
+  assert.equal((await call('get', { ref: 'secret1' })).status, 404)
+  try {
+    plans.parents = ['my-drive']
+    payroll.parents = ['served']
+    for (const name of ['get', 'content']) assert.equal((await call(name, { ref: 'doc1' })).status, 404, `${name} doc1`)
+    assert.equal((await call('list', { folder: 'plans', cursor: null })).status, 404)
+    assert.equal((await call('get', { ref: 'secret1' })).status, 200)
+  } finally {
+    plans.parents = ['served']
+    payroll.parents = ['my-drive']
+  }
+  assert.equal((await call('get', { ref: 'doc1' })).status, 200)
+  assert.equal((await call('get', { ref: 'secret1' })).status, 404)
+})
+
 test('get answers the item asked for', async () => {
   const item = await (await call('get', { ref: 'doc1' })).json()
   assertItem(item)

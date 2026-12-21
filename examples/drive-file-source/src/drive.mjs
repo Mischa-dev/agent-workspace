@@ -69,8 +69,6 @@ export class Drive {
     this.fetch = fetcher
     this.token = null
     this.tokenExpires = 0
-    /** Folder id to whether it is inside the served folder. */
-    this.inside = new Map([[rootFolder, true]])
   }
 
   async accessToken(fresh = false) {
@@ -113,16 +111,22 @@ export class Drive {
     return response.json()
   }
 
-  /** Whether a folder is the served one or inside it, walking up its parents. */
-  async folderInside(id, depth = 0) {
-    if (this.inside.has(id)) return this.inside.get(id)
+  /**
+   * Whether a folder is the served one or inside it, walking up its parents
+   * as Drive has them now. `seen` holds what one call already asked, and
+   * nothing is kept past the call: a folder moved out of the served one
+   * stops being served with the next call, and one moved in starts.
+   */
+  async folderInside(id, seen = new Map(), depth = 0) {
+    if (id === this.root) return true
+    if (seen.has(id)) return seen.get(id)
     if (depth > MAX_DEPTH) return false
     let inside = false
     try {
       const folder = await this.file(id)
       if (folder.mimeType === FOLDER && !folder.trashed) {
         for (const parent of folder.parents ?? []) {
-          if (await this.folderInside(parent, depth + 1)) {
+          if (await this.folderInside(parent, seen, depth + 1)) {
             inside = true
             break
           }
@@ -131,7 +135,7 @@ export class Drive {
     } catch (error) {
       if (!(error instanceof DriveError) || error.status === 503) throw error
     }
-    this.inside.set(id, inside)
+    seen.set(id, inside)
     return inside
   }
 
@@ -141,8 +145,9 @@ export class Drive {
     if (ref === this.root) throw new DriveError(404, 'No such file.')
     const file = await this.file(ref)
     if (file.trashed) throw new DriveError(404, 'No such file.')
+    const seen = new Map()
     for (const parent of file.parents ?? []) {
-      if (await this.folderInside(parent)) return file
+      if (await this.folderInside(parent, seen)) return file
     }
     throw new DriveError(404, 'No such file.')
   }
@@ -218,6 +223,8 @@ export class Drive {
     })
     const answer = await (await this.call(`/drive/v3/changes?${query}`)).json()
     const changes = []
+    // One page of changes asks about each folder once.
+    const seen = new Map()
     for (const change of answer.changes ?? []) {
       if (typeof change.fileId !== 'string') continue
       const gone = change.removed || change.file?.trashed
@@ -226,7 +233,7 @@ export class Drive {
       if (!gone) {
         let inside = false
         for (const parent of change.file?.parents ?? []) {
-          if (await this.folderInside(parent)) inside = true
+          if (await this.folderInside(parent, seen)) inside = true
         }
         if (!inside) continue
       }

@@ -19,7 +19,7 @@ nothing in the app names Drive.
   calls, the install exchange, listing with paging, export of Google
   documents, ranges, changes, uploads, a refreshed token, and that nothing
   outside the served folder can be read or written (`node --test
-  'test/*.test.mjs'`, 15 tests). The workspace's own conformance suite and
+  'test/*.test.mjs'`, 16 tests). The workspace's own conformance suite and
   a browser walk (`apps/web/e2e/file-sources.spec.ts`) run against the same
   stand-in.
 - **Not checked:** anything against Google itself. No Google account was
