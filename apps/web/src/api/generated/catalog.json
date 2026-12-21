@@ -785,6 +785,22 @@
     "title": "List an artifact's responses"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "artifact.response_reviewed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_response_review",
+    "permission": "artifacts.responses",
+    "preview": false,
+    "proposable": false,
+    "title": "Approve or decline a response to an artifact"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -2810,6 +2826,24 @@
   {
     "automation": false,
     "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "file_source_import",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Bring in a file from a file source"
+  },
+  {
+    "automation": false,
+    "destructive": false,
     "emits": [],
     "idempotent": false,
     "kind": "query",
@@ -2820,6 +2854,36 @@
     "preview": false,
     "proposable": false,
     "title": "List a file source's files"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "module.operation_ran"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "file_source_send",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Send a copy to a file source"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "file_store_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List file sources"
   },
   {
     "automation": true,
@@ -7234,6 +7298,28 @@
     "title": "Change theme"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached",
+      "artifact.created",
+      "link.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "thing_from_template",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Start from a template"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],
@@ -7324,6 +7410,42 @@
     "preview": false,
     "proposable": false,
     "title": "Stop sharing one thing"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "thing_template_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List templates"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached",
+      "artifact.created",
+      "link.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "thing_template_save",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Save as a template"
   },
   {
     "automation": true,

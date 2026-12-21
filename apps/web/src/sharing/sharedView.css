@@ -181,3 +181,16 @@
     text-align: start;
   }
 }
+
+/* A picture of a shared page, read through the link. */
+.aw-ppage__picture {
+  margin: var(--space-4) 0;
+}
+
+.aw-ppage__picture img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin-inline: auto;
+  border-radius: var(--radius-sm);
+}

@@ -66,6 +66,14 @@ pub const EVENT_TYPES: &[(&str, &str)] = &[
         "A whiteboard was saved as a new version",
     ),
     (
+        "artifact.response_received",
+        "Someone sent a response to an artifact",
+    ),
+    (
+        "artifact.response_reviewed",
+        "Someone approved or declined a response to an artifact",
+    ),
+    (
         "module.event",
         "A connected module sent an event it declares",
     ),
@@ -120,6 +128,14 @@ pub struct Subject {
     pub sheet_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub whiteboard_id: Option<Uuid>,
+    /// An artifact, one response to it and the channel it came on
+    /// (AWD-340). A review's decision is the state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
     /// An incoming hook and one of its deliveries (K3.26).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hook_id: Option<Uuid>,
@@ -175,6 +191,7 @@ fn thing_of(event_type: &str, subject: &Subject) -> Option<ThingRef> {
         Some("page") => thing("page", subject.page_id),
         Some("sheet") => thing("sheet", subject.sheet_id),
         Some("whiteboard") => thing("whiteboard", subject.whiteboard_id),
+        Some("artifact") => thing("artifact", subject.artifact_id),
         // A comment or a proposal is about the thing it's on (C1.28).
         Some("comment" | "proposal") => [
             ("task", subject.work_item_id),
@@ -298,6 +315,35 @@ async fn heard(
                 format!("{event_type}:{thing}:{version}"),
                 logged.actor_account_id,
                 subject,
+            )]
+        }
+        // A response to an artifact, and a decision about one (AWD-340).
+        // One per response, and one per response and decision: approving
+        // the same response twice fires nothing new, and taking a decision
+        // back is heard by no rule.
+        "artifact.response_received" | "artifact.response_reviewed" => {
+            let Some(response) = id_in("responseId") else {
+                return Ok(Vec::new());
+            };
+            let decision = text_in("decision");
+            let key = match (event_type, decision.as_deref()) {
+                ("artifact.response_received", _) => format!("artifact.response:{response}"),
+                (_, Some(decision @ ("approved" | "declined"))) => {
+                    format!("artifact.response_reviewed:{response}:{decision}")
+                }
+                _ => return Ok(Vec::new()),
+            };
+            vec![event(
+                event_type,
+                key,
+                logged.actor_account_id,
+                Subject {
+                    artifact_id: Some(thing),
+                    response_id: Some(response),
+                    channel: text_in("channel"),
+                    state: decision.filter(|_| event_type == "artifact.response_reviewed"),
+                    ..Subject::default()
+                },
             )]
         }
         // A connected module's event (M1.13): rules match its declared

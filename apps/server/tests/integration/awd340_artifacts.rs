@@ -691,15 +691,41 @@ async fn votes_are_one_per_account_and_only_a_kept_artifact_collects() {
     )
     .await;
     assert_eq!(ok(&data)["collecting"], false, "{data}");
+    // The agent made it; the person who keeps it owns it from then on, and
+    // who made it stays on record.
+    assert_eq!(
+        ok(&made)["artifact"]["owner"],
+        world.agents["rook"].actor.to_string()
+    );
     let kept = op(
         &world,
-        "rook",
+        "lena",
         "artifact_update",
         json!({"artifactId": id, "retention": "kept"}),
     )
     .await;
     assert_eq!(ok(&kept)["artifact"]["retention"], "kept", "{kept}");
     assert!(ok(&kept)["artifact"]["expiresAt"].is_null(), "{kept}");
+    assert_eq!(
+        ok(&kept)["artifact"]["owner"],
+        world.people["lena"].actor.to_string()
+    );
+    assert_eq!(
+        ok(&kept)["artifact"]["createdBy"],
+        world.agents["rook"].actor.to_string()
+    );
+    // A later change by someone else leaves the owner alone.
+    let renamed = op(
+        &world,
+        "rook",
+        "artifact_update",
+        json!({"artifactId": id, "title": "Which mix?"}),
+    )
+    .await;
+    assert_eq!(
+        ok(&renamed)["artifact"]["owner"],
+        world.people["lena"].actor.to_string()
+    );
 
     // One vote per account, however many times and ways it is sent.
     let first = op_with(&world, "lena", "artifact_vote_set", vote("a"), "vote-1").await;

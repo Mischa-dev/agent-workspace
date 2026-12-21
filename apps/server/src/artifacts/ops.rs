@@ -50,6 +50,7 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<ArtifactStateSet>()
         .add::<ArtifactResponseSend>()
         .add::<ArtifactResponseList>()
+        .add::<ArtifactResponseReview>()
         .add::<ArtifactVoteSet>()
         .add::<ArtifactTemplateList>();
 }
@@ -743,7 +744,8 @@ pub struct ArtifactUpdateInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
     /// Keep it (kept), show it first (pinned), or make it temporary again
-    /// (scratch).
+    /// (scratch). Keeping a scratch one makes you its owner; who made it
+    /// stays on record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention: Option<Retention>,
     /// For a scratch artifact: how many days from now it lasts.
@@ -1032,8 +1034,8 @@ pub struct ArtifactRestore;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtifactRestoreInput {
     pub artifact_id: IdRef,
-    /// Keep it from now on, instead of bringing a scratch one back as
-    /// scratch with a fresh time.
+    /// Keep it from now on, as its owner, instead of bringing a scratch
+    /// one back as scratch with a fresh time.
     #[serde(default)]
     pub keep: bool,
 }
@@ -1126,6 +1128,46 @@ pub(crate) async fn copy_shared(
     )
     .await?;
     Ok((id, title))
+}
+
+/// Copies an artifact into `space_id` as a template takes it
+/// (`crate::template_library`): to save it as a template, or to start an
+/// artifact from one. Answers the copy and the names of the bindings left
+/// unbound (`super::duplicate_structure`). The caller has checked the copier
+/// may open the artifact and make artifacts in `space_id`.
+pub(crate) async fn copy_structure(
+    call: &mut OpCall<'_>,
+    source: Uuid,
+    space_id: Uuid,
+    title: String,
+    as_template: bool,
+) -> Result<(Uuid, Vec<String>), OpError> {
+    let actor = call.account_id();
+    let workspace_id = call.ctx.workspace_id;
+    let tx = call.tx().await?;
+    let (id, unbound) = super::duplicate_structure(
+        tx,
+        source,
+        workspace_id,
+        space_id,
+        actor,
+        title,
+        as_template,
+    )
+    .await
+    .map_err(refused)?;
+    if let Some((manifest, _)) = host::design_manifest(tx, id, 1).await? {
+        super::link_sources(tx, id, &manifest, actor).await?;
+    }
+    emit(
+        call,
+        &catalog::ARTIFACT_CREATED,
+        space_id,
+        id,
+        json!({ "artifactId": id, "revision": 1, "copiedFrom": source }),
+    )
+    .await?;
+    Ok((id, unbound))
 }
 
 pub struct ArtifactDuplicate;
@@ -1938,6 +1980,10 @@ pub struct ArtifactResponseListInput {
     /// Only this channel's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channel: Option<String>,
+    /// Only those in this state: waiting (no decision yet), approved or
+    /// declined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
     /// Only responses after this one (a responseId), to read on from where
     /// a list ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1959,6 +2005,8 @@ pub struct ArtifactResponses {
     pub responses: Vec<ResponseView>,
     /// How many responses each channel holds in all.
     pub counts: std::collections::BTreeMap<String, i64>,
+    /// How many still wait for a decision (artifact_response_review).
+    pub waiting: i64,
 }
 
 impl Operation for ArtifactResponseList {
@@ -1969,8 +2017,9 @@ impl Operation for ArtifactResponseList {
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List an artifact's responses";
     const DESCRIPTION: &'static str = "List what people sent to an artifact, oldest first: \
-        who sent it, when, on which channel and from which design. Pass the last \
-        responseId as after to read on.";
+        who sent it, when, on which channel and from which design, and whether someone \
+        approved or declined it (artifact_response_review). review narrows the list to \
+        waiting, approved or declined. Pass the last responseId as after to read on.";
 
     type Input = ArtifactResponseListInput;
     type Output = ArtifactResponses;
@@ -1980,17 +2029,140 @@ impl Operation for ArtifactResponseList {
         input: ArtifactResponseListInput,
     ) -> Result<ArtifactResponses, OpError> {
         let id = input.artifact_id.id();
+        if let Some(review) = input.review.as_deref()
+            && !host::REVIEWS.contains(&review)
+        {
+            return Err(OpError::invalid(
+                "review",
+                "review is waiting, approved or declined.",
+            ));
+        }
         let tx = call.tx().await?;
         Ok(ArtifactResponses {
             responses: host::responses(
                 tx,
                 id,
                 input.channel.as_deref(),
+                input.review.as_deref(),
                 input.after.map(IdRef::id),
                 input.limit.unwrap_or(100),
             )
             .await?,
             counts: host::response_counts(tx, id).await?,
+            waiting: host::responses_waiting(tx, id).await?,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// artifact_response_review
+
+pub struct ArtifactResponseReview;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactResponseReviewInput {
+    pub artifact_id: IdRef,
+    /// The response (artifact_response_list).
+    pub response_id: IdRef,
+    /// approved, declined, or waiting to take a decision back.
+    pub decision: String,
+}
+
+impl Targeted for ArtifactResponseReviewInput {
+    fn target(&self) -> Target {
+        Target::thing("artifact", self.artifact_id.id())
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactResponseReviewed {
+    /// The response as it now reads.
+    pub response: ResponseView,
+    /// False when it was in that state already.
+    pub changed: bool,
+    /// How many of the artifact's responses still wait for a decision.
+    pub waiting: i64,
+}
+
+impl Operation for ArtifactResponseReview {
+    const NAME: &'static str = "artifact_response_review";
+    const KIND: OpKind = OpKind::Change;
+    const MODULE: &'static str = "artifacts";
+    const PERMISSION: Option<Perm> = Some(Perm::ArtifactsResponses);
+    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    // A review is one account's own decision; a rule doesn't make one. A
+    // rule waits for it instead (the response_reviewed trigger).
+    const AUTOMATION: bool = false;
+    const TITLE: &'static str = "Approve or decline a response to an artifact";
+    const DESCRIPTION: &'static str = "Record your decision about one response an artifact \
+        collected: approved, declined, or waiting to take a decision back. What was sent \
+        is never changed; the response says who decided and when. Anything that should \
+        happen only for a reviewed response (an automation that writes somewhere else) \
+        waits for approved. Needs the role that reads the artifact's responses.";
+    const EMITS: &'static [&'static str] = &["artifact.response_reviewed"];
+
+    type Input = ArtifactResponseReviewInput;
+    type Output = ArtifactResponseReviewed;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: ArtifactResponseReviewInput,
+    ) -> Result<ArtifactResponseReviewed, OpError> {
+        let id = input.artifact_id.id();
+        let response_id = input.response_id.id();
+        let actor = call.account_id();
+        let decision = match input.decision.as_str() {
+            "approved" | "declined" => Some(input.decision.as_str()),
+            "waiting" => None,
+            _ => {
+                return Err(OpError::invalid(
+                    "decision",
+                    "decision is approved, declined or waiting.",
+                ));
+            }
+        };
+        let tx = call.tx().await?;
+        // Shared with a move, which takes the row for update: the event
+        // names the space the artifact is in when the decision lands.
+        let space_id =
+            sqlx::query_scalar::<_, Uuid>("SELECT space_id FROM artifacts WHERE id = $1 FOR SHARE")
+                .bind(id)
+                .fetch_optional(&mut **tx)
+                .await
+                .map_err(AppError::from)?
+                .ok_or(OpError::not_found("That artifact"))?;
+        let (response, changed) = host::review(tx, id, response_id, decision, actor)
+            .await?
+            .ok_or(OpError::not_found("That response"))?;
+        let waiting = host::responses_waiting(tx, id).await?;
+        if changed {
+            // Which response, on which channel and what was decided; what
+            // the response says stays in its row.
+            emit(
+                call,
+                &catalog::ARTIFACT_RESPONSE_REVIEWED,
+                space_id,
+                id,
+                json!({
+                    "artifactId": id,
+                    "responseId": response_id,
+                    "channel": response.channel,
+                    "decision": input.decision,
+                }),
+            )
+            .await?;
+        }
+        call.audit_target(
+            "artifact",
+            id,
+            json!({ "responseId": response_id, "decision": input.decision }),
+        );
+        Ok(ArtifactResponseReviewed {
+            response,
+            changed,
+            waiting,
         })
     }
 }
@@ -2113,6 +2285,9 @@ impl Targeted for ArtifactTemplateListInput {
 #[serde(rename_all = "camelCase")]
 pub struct ArtifactTemplates {
     pub templates: Vec<TemplateInfo>,
+    /// The looks a template's `brand` input can start from. Every template
+    /// takes `brand`; its schema is in each template's inputs.
+    pub brand_packs: Vec<super::brand::PackInfo>,
     /// The host interface a bundle can use, for anyone writing their own.
     pub host_interface: HostInterface,
 }
@@ -2138,8 +2313,10 @@ impl Operation for ArtifactTemplateList {
     const TITLE: &'static str = "List artifact templates";
     const DESCRIPTION: &'static str = "List the built-in artifact templates (a poll, a form, \
         a what-if over a sheet's numbers, options to compare, a blank page), each with the \
-        schema of its inputs, and how a bundle of your own uses the host interface. Make \
-        one with artifact_create and template.";
+        schema of its inputs, a note on filling it and an example that works as sent; the \
+        looks its brand input can start from (a name, a logo, colours, a font); and how a \
+        bundle of your own uses the host interface. Make one with artifact_create and \
+        template.";
 
     type Input = ArtifactTemplateListInput;
     type Output = ArtifactTemplates;
@@ -2150,6 +2327,7 @@ impl Operation for ArtifactTemplateList {
     ) -> Result<ArtifactTemplates, OpError> {
         Ok(ArtifactTemplates {
             templates: templates::list(),
+            brand_packs: super::brand::packs(),
             host_interface: HostInterface {
                 version: super::manifest::INTERFACE,
                 script: super::content::SDK_PATH,

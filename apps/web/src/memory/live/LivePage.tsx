@@ -57,6 +57,7 @@ import { formatShortcut } from '../../ui/shortcut'
 import { toastError } from '../../app/mutations'
 import { isConnectionError } from '../../app/localDrafts'
 import { uploadFile } from '../../files/api'
+import { EmbedControls } from '../embeds/EmbedControls'
 import { PageEmbed } from '../embeds/PageEmbed'
 import { fileEmbed } from '../embeds/embedModel'
 import { LazyMakePageDialog } from '../LazyMakePageDialog'
@@ -602,7 +603,16 @@ function LiveEditor({
         {editor && snapshot.canEdit ? <BlockHandle canvas={canvas} editor={editor} options={blockOptions} /> : null}
       </div>
       {editor && snapshot.canEdit ? <SlashMenu controller={slash} editor={editor} items={slashItems} /> : null}
-      {embeds.map((slot) => createPortal(<PageEmbed framed={false} href={slot.href} label={slot.label} />, slot.element, slot.key))}
+      {embeds.map((slot) =>
+        createPortal(
+          <>
+            {editor && snapshot.canEdit ? <EmbedControls editor={editor} element={slot.element} href={slot.href} label={slot.label} pageId={snapshot.pageId} /> : null}
+            <PageEmbed framed={false} href={slot.href} label={slot.label} />
+          </>,
+          slot.element,
+          slot.key,
+        ),
+      )}
     </div>
   )
 }

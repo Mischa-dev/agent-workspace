@@ -24,6 +24,8 @@
   runs agents for a workspace.
 - [`public-api.md`](public-api.md) and [`api/`](api/): the REST API,
   webhooks and automation rules, and the OpenAPI document.
+- [`file-sources.md`](file-sources.md): attaching an outside store of
+  files, and the contract its connector answers.
 - [`contracts/live.md`](contracts/live.md): the live (realtime) contract.
 - [`compatibility/`](compatibility/): notes on MCP clients, GitHub, git
   worktrees and the harnesses tested against.

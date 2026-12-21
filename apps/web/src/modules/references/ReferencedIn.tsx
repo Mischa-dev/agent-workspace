@@ -32,7 +32,10 @@ export default function ReferencedIn({ kind, id }: { kind: string; id: string })
   // when any message, page or task changes, as any of them may link here.
   const query = useQuery({ ...thingQuery(kind, id), queryKey: queryKeys.thingReferences(kind, id) })
   // Embeds count too: a page showing a sheet inside it references it.
-  const references = (query.data?.links ?? []).filter((link) => (link.kind === 'about' || link.kind === 'embeds') && link.direction === 'incoming')
+  // A pull request that delivers a task is on the task's own list of them.
+  const references = (query.data?.links ?? []).filter(
+    (link) => (link.kind === 'about' || link.kind === 'embeds') && link.direction === 'incoming' && link.other.kind !== 'pull_request' && link.other.kind !== 'repository',
+  )
   if (references.length === 0) return null
   return (
     <Section id={`referenced-in-${id}`} title="Referenced in">

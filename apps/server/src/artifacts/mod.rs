@@ -24,6 +24,7 @@
 //! Nothing in this module runs a bundle, fetches anything a bundle names,
 //! or starts work because an artifact exists.
 
+pub mod brand;
 pub mod cleanup;
 pub mod content;
 pub mod host;
@@ -211,7 +212,8 @@ pub struct ArtifactView {
     #[schemars(with = "String")]
     pub created_by: Uuid,
     pub created_by_name: String,
-    /// Who it is for.
+    /// Who answers for it: whoever made it, until someone else keeps it
+    /// while it is scratch, who owns it from then on.
     #[schemars(with = "String")]
     pub owner: Uuid,
     pub owner_name: String,
@@ -237,6 +239,10 @@ pub struct ArtifactView {
     pub byte_size: i64,
     /// The row's version, which counts every change.
     pub version: i64,
+    /// A template (thing_template_list): new artifacts start from a copy of it,
+    /// and it is in no list of artifacts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_template: bool,
 }
 
 /// Which template a design came from, and what filled it.
@@ -278,6 +284,7 @@ struct ArtifactRow {
     file_count: i32,
     byte_size: i64,
     version: i64,
+    is_template: bool,
 }
 
 const TIMESTAMP: &str = r#"'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'"#;
@@ -309,7 +316,8 @@ fn select() -> String {
                 to_char(artifact.purge_after AT TIME ZONE 'UTC', {TIMESTAMP}) AS purge_after, \
                 design.manifest, design.template_key, design.template_version, \
                 design.template_inputs, design.source_repository_id, design.source_commit, \
-                design.source_label, design.file_count, design.byte_size, artifact.version \
+                design.source_label, design.file_count, design.byte_size, artifact.version, \
+                artifact.is_template \
          FROM artifacts artifact \
          JOIN artifact_revisions design \
            ON design.artifact_id = artifact.id AND design.revision = artifact.revision"
@@ -355,6 +363,7 @@ impl ArtifactRow {
             file_count: self.file_count,
             byte_size: self.byte_size,
             version: self.version,
+            is_template: self.is_template,
         }
     }
 }
@@ -411,7 +420,7 @@ pub async fn list(
     filter: ListFilter,
 ) -> Result<Vec<ArtifactView>, AppError> {
     let rows = sqlx::query_as::<_, ArtifactRow>(&format!(
-        "{} WHERE artifact.space_id = $1 \
+        "{} WHERE artifact.space_id = $1 AND NOT artifact.is_template \
            AND (artifact.archived_at IS NOT NULL) = $2 \
            AND ($3::text IS NULL OR artifact.retention = $3) \
            AND ($4::uuid IS NULL OR artifact.created_by_actor_id = $4 \
@@ -1105,6 +1114,11 @@ pub(crate) async fn set_details(
         }
         _ => None,
     };
+    // Whoever keeps a scratch artifact answers for it from then on; who
+    // made it stays on record beside them.
+    let owner = details.owner.or_else(|| {
+        (locked.retention == "scratch" && retention != Retention::Scratch).then_some(actor)
+    });
     sqlx::query(
         "UPDATE artifacts SET \
            title = COALESCE($2, title), \
@@ -1123,7 +1137,7 @@ pub(crate) async fn set_details(
     .bind(summary.flatten())
     .bind(retention.stored())
     .bind(days.map(|days| i32::try_from(days).unwrap_or(7)))
-    .bind(details.owner)
+    .bind(owner)
     .bind(actor)
     .execute(&mut *connection)
     .await?;
@@ -1165,7 +1179,8 @@ pub(crate) async fn archive(
 }
 
 /// Brings an archived artifact back. One that had expired comes back as
-/// scratch with a fresh time, unless `keep` says to keep it.
+/// scratch with a fresh time, unless `keep` says to keep it, which makes
+/// whoever restores it its owner.
 pub(crate) async fn restore(
     connection: &mut PgConnection,
     artifact_id: Uuid,
@@ -1181,6 +1196,8 @@ pub(crate) async fn restore(
         "UPDATE artifacts SET archived_at = NULL, archived_by_actor_id = NULL, \
                 archived_reason = NULL, purge_after = NULL, \
                 retention = CASE WHEN $3 AND retention = 'scratch' THEN 'kept' ELSE retention END, \
+                owner_actor_id = CASE WHEN $3 AND retention = 'scratch' THEN $2 \
+                                      ELSE owner_actor_id END, \
                 expires_at = CASE WHEN retention = 'scratch' AND NOT $3 \
                                   THEN now() + make_interval(days => $4::int) END, \
                 version = version + 1, updated_at = now(), updated_by_actor_id = $2 \
@@ -1286,6 +1303,73 @@ pub(crate) async fn duplicate_shown(
     )
     .await?;
     Ok((id, title))
+}
+
+/// Copies an artifact as a template takes it (`crate::template_library`):
+/// to save one as a template (`as_template`), or to start one from a
+/// template. The copy is kept and holds the current design: its files and
+/// what it asks of its viewers (polls and response channels as declared).
+/// A binding stays only where its source is in the space the copy goes to;
+/// the names of the others are answered, for whoever uses the copy to bind
+/// sources of their own. The repository and commit the design shows stay
+/// with the original, and so do responses, votes, viewers' state and
+/// history, as with any copy. The caller has checked the copier may open
+/// the artifact and make artifacts in `space_id`.
+pub(crate) async fn duplicate_structure(
+    connection: &mut PgConnection,
+    source_id: Uuid,
+    workspace_id: Uuid,
+    space_id: Uuid,
+    actor: Uuid,
+    title: String,
+    as_template: bool,
+) -> Result<(Uuid, Vec<String>), WriteError> {
+    let (_, summary, mut design) = to_copy(connection, source_id).await?;
+    let mut kept = Vec::new();
+    let mut unbound = Vec::new();
+    for binding in std::mem::take(&mut design.manifest.bindings) {
+        let (_, sheet_id) = binding.source.thing();
+        let here = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM sheets WHERE id = $1 AND project_id = $2)",
+        )
+        .bind(sheet_id)
+        .bind(space_id)
+        .fetch_one(&mut *connection)
+        .await?;
+        if here {
+            kept.push(binding);
+        } else {
+            unbound.push(binding.name);
+        }
+    }
+    design.manifest.bindings = kept;
+    design.source = SourceRevision::default();
+    // The inputs a built-in template was filled with name the sources too.
+    if !unbound.is_empty() {
+        design.template = None;
+    }
+    let id = insert(
+        connection,
+        &NewArtifact {
+            workspace_id,
+            space_id,
+            title,
+            summary,
+            created_by: actor,
+            owner: actor,
+            retention: Retention::Kept,
+            scratch_days: None,
+            design,
+        },
+    )
+    .await?;
+    if as_template {
+        sqlx::query("UPDATE artifacts SET is_template = true WHERE id = $1")
+            .bind(id)
+            .execute(&mut *connection)
+            .await?;
+    }
+    Ok((id, unbound))
 }
 
 fn truncate(text: &str, most: usize) -> String {

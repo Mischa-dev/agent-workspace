@@ -2060,6 +2060,7 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                     ("artifact_id", "artifacts"),
                     ("space_id", "projects"),
                     ("actor_id", "actors"),
+                    ("reviewed_by", "actors"),
                 ],
                 text_references: &[],
                 exclude: &[],

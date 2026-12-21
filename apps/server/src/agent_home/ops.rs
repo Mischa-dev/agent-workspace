@@ -604,7 +604,7 @@ impl Operation for AgentActivityList {
                 .into_iter()
                 .partition(|file| file.last_position >= floor);
             // Fetching is a network call: no transaction is held across it.
-            call.release_tx().await?;
+            call.let_go().await?;
             let actor = agent_id.to_string();
             let mut rows = Vec::new();
             for file in &load {

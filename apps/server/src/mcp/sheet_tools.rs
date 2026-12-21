@@ -538,6 +538,7 @@ pub(crate) async fn sheet_read(
             cells: cells_total,
             revision: sheet.revision,
             archived: sheet.archived,
+            is_template: sheet.is_template,
             created_at: sheet.created_at.clone(),
             updated_at: sheet.updated_at.clone(),
         };

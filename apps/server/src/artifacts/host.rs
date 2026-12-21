@@ -439,36 +439,166 @@ pub struct ResponseView {
     pub sent_by_name: String,
     pub sent_at: String,
     pub payload: serde_json::Value,
+    /// approved or declined. Left out while it waits for a decision.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review: Option<String>,
+    /// Who decided, and when.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub reviewed_by: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewed_by_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reviewed_at: Option<String>,
 }
 
-/// An artifact's responses, oldest first, after `after` (a response id).
-pub(crate) async fn responses(
-    connection: &mut PgConnection,
-    artifact_id: Uuid,
-    channel: Option<&str>,
-    after: Option<Uuid>,
-    limit: i64,
-) -> Result<Vec<ResponseView>, AppError> {
+/// The decisions a response can be in, as a filter names them.
+pub(crate) const REVIEWS: [&str; 3] = ["waiting", "approved", "declined"];
+
+fn response_select() -> String {
     let sender = super::name_sql("response.workspace_id", "response.actor_id");
-    Ok(sqlx::query_as::<_, ResponseView>(&format!(
+    let reviewer = super::name_sql("response.workspace_id", "response.reviewed_by");
+    format!(
         r#"SELECT response.id, response.channel, response.revision,
                   response.actor_id AS sent_by,
                   {sender} AS sent_by_name,
                   to_char(response.created_at AT TIME ZONE 'UTC',
                           'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS sent_at,
-                  response.payload
-           FROM artifact_responses response
+                  response.payload, response.review, response.reviewed_by,
+                  CASE WHEN response.reviewed_by IS NULL THEN NULL ELSE {reviewer} END
+                      AS reviewed_by_name,
+                  to_char(response.reviewed_at AT TIME ZONE 'UTC',
+                          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS reviewed_at
+           FROM artifact_responses response"#
+    )
+}
+
+/// An artifact's responses, oldest first, after `after` (a response id).
+/// `review` narrows them to one of [`REVIEWS`].
+pub(crate) async fn responses(
+    connection: &mut PgConnection,
+    artifact_id: Uuid,
+    channel: Option<&str>,
+    review: Option<&str>,
+    after: Option<Uuid>,
+    limit: i64,
+) -> Result<Vec<ResponseView>, AppError> {
+    Ok(sqlx::query_as::<_, ResponseView>(&format!(
+        r#"{}
            WHERE response.artifact_id = $1
              AND ($2::text IS NULL OR response.channel = $2)
              AND ($3::uuid IS NULL OR response.id > $3)
+             AND ($5::text IS NULL OR COALESCE(response.review, 'waiting') = $5)
            ORDER BY response.id LIMIT $4"#,
+        response_select()
     ))
     .bind(artifact_id)
     .bind(channel)
     .bind(after)
     .bind(limit.clamp(1, 500))
+    .bind(review)
     .fetch_all(&mut *connection)
     .await?)
+}
+
+/// How many of an artifact's responses still wait for a decision.
+pub(crate) async fn responses_waiting(
+    connection: &mut PgConnection,
+    artifact_id: Uuid,
+) -> Result<i64, AppError> {
+    Ok(sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM artifact_responses WHERE artifact_id = $1 AND review IS NULL",
+    )
+    .bind(artifact_id)
+    .fetch_one(&mut *connection)
+    .await?)
+}
+
+/// Records `by`'s decision about one response: approved, declined, or
+/// none (it waits again). What was sent is not touched. Answers the
+/// response as it now reads and whether the decision changed; `None` when
+/// the artifact holds no such response.
+pub(crate) async fn review(
+    connection: &mut PgConnection,
+    artifact_id: Uuid,
+    response_id: Uuid,
+    decision: Option<&str>,
+    by: Uuid,
+) -> Result<Option<(ResponseView, bool)>, AppError> {
+    // The row is held while it is read and written, so two reviewers
+    // deciding at once each see what the other left.
+    let Some(before) = sqlx::query_scalar::<_, Option<String>>(
+        "SELECT review FROM artifact_responses WHERE id = $1 AND artifact_id = $2 FOR UPDATE",
+    )
+    .bind(response_id)
+    .bind(artifact_id)
+    .fetch_optional(&mut *connection)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let changed = before.as_deref() != decision;
+    if changed {
+        sqlx::query(
+            "UPDATE artifact_responses \
+             SET review = $2, \
+                 reviewed_by = CASE WHEN $2::text IS NULL THEN NULL ELSE $3 END, \
+                 reviewed_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END \
+             WHERE id = $1",
+        )
+        .bind(response_id)
+        .bind(decision)
+        .bind(by)
+        .execute(&mut *connection)
+        .await?;
+    }
+    let view =
+        sqlx::query_as::<_, ResponseView>(&format!("{} WHERE response.id = $1", response_select()))
+            .bind(response_id)
+            .fetch_one(&mut *connection)
+            .await?;
+    Ok(Some((view, changed)))
+}
+
+/// One response as an automation's action text may mention it.
+pub(crate) struct RuleResponse {
+    pub channel: String,
+    pub sent_by_name: String,
+    /// approved, declined or waiting.
+    pub review: String,
+    /// What was sent, as compact JSON.
+    pub text: String,
+}
+
+/// A response for a rule of the space it is in, read when the rule acts.
+/// The caller has already held the rule's maker to the role that reads
+/// responses (`webhooks::visible_to`).
+pub(crate) async fn response_for_rule(
+    pool: &sqlx::PgPool,
+    space_id: Uuid,
+    artifact_id: Uuid,
+    response_id: Uuid,
+) -> Result<Option<RuleResponse>, AppError> {
+    let sender = super::name_sql("response.workspace_id", "response.actor_id");
+    Ok(
+        sqlx::query_as::<_, (String, String, String, serde_json::Value)>(&format!(
+            "SELECT response.channel, {sender}, COALESCE(response.review, 'waiting'), \
+                    response.payload \
+             FROM artifact_responses response \
+             WHERE response.id = $1 AND response.artifact_id = $2 AND response.space_id = $3"
+        ))
+        .bind(response_id)
+        .bind(artifact_id)
+        .bind(space_id)
+        .fetch_optional(crate::db::scoped(pool))
+        .await?
+        .map(|(channel, sent_by_name, review, payload)| RuleResponse {
+            channel,
+            sent_by_name,
+            review,
+            text: payload.to_string(),
+        }),
+    )
 }
 
 /// How many responses each channel holds.
