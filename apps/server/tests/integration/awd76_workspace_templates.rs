@@ -140,7 +140,7 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
 
     // Setup starts with picking a template, then who gets what.
     let before = onboarding(&setup).await;
-    assert_eq!(&step_ids(&before)[..3], ["template", "workspace", "roles"]);
+    assert_eq!(&step_ids(&before)[..3], ["template", "roles", "project"]);
     assert_eq!(before["nextStep"], "template");
 
     let (status, applied) = apply(&setup, "software_team").await;

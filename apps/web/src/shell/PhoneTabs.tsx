@@ -8,7 +8,7 @@ import { phoneTabs } from './phoneTabsModel'
 import { useProjects } from '../projects/hooks'
 import type { Project } from '../projects/types'
 import { Badge, Icon } from '../ui'
-import { useInboxUnread } from './homeSpace'
+import { useNeedsYouBadge } from './homeSpace'
 import './phoneTabs.css'
 
 /** The space a space's tab opens: the one you're in, else the one you opened last. */
@@ -30,7 +30,7 @@ export default function PhoneTabs({ spaceId }: { spaceId: string | null }) {
   const experience = useHomeExperience()
   const href = useWorkspaceHref()
   const projects = useProjects()
-  const inboxUnread = useInboxUnread() ?? 0
+  const needsYou = useNeedsYouBadge() ?? 0
   const workspaceId = useWorkspaceId()
   const space = spaceId ?? lastSpace(projects.data?.projects ?? [], workspaceId)?.id ?? null
   // A space's destinations follow that space's layout; Home's, the workspace's.
@@ -52,12 +52,12 @@ export default function PhoneTabs({ spaceId }: { spaceId: string | null }) {
         <span>Home</span>
       </NavLink>
       {tabs.map((tab) => {
-        const count = tab.badge === 'inbox' ? inboxUnread : 0
+        const count = tab.badge === 'inbox' ? needsYou : 0
         return (
           <NavLink className="aw-phonetabs__tab" end={tab.end} key={`${tab.module}:${tab.id}`} to={tab.to}>
             <Icon name={tab.icon} size={20} />
             <span>{tab.name}</span>
-            <Badge className="aw-phonetabs__badge" count={count} label={`${count} unread`} />
+            <Badge className="aw-phonetabs__badge" count={count} label={`${count} ${count === 1 ? 'needs' : 'need'} you`} />
           </NavLink>
         )
       })}
