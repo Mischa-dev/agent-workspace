@@ -1,6 +1,7 @@
 // "Keep a copy here" for a sheet shown in a page (AWD-340): the values of
 // the range as they read now, or the chart as a picture. Read with the
 // access of whoever makes the copy; the page then holds it by itself.
+import { isApiError } from '../api/errors'
 import { callOp } from '../api/ops'
 import type { EmbedCopy, EmbedParams } from '../modules/define'
 import { countLabel } from '../ui'
@@ -11,15 +12,29 @@ import { cellKey, cellMap, columnName, display, parseRange, type Range } from '.
 const ROWS = 200
 const COLUMNS = 20
 
+/** The sheet where its address says, or where it is now when it moved to another space since (as the embed shows it). */
+async function sheetNow(projectId: string, sheetId: string, tabId: string) {
+  try {
+    return { body: await getSheet(projectId, sheetId, tabId), projectId }
+  } catch (error) {
+    if (!isApiError(error) || error.status !== 404) throw error
+    const home = await callOp('thing_get', { kind: 'sheet', id: sheetId }, { retries: 0 }).catch(() => null)
+    const movedTo = home?.thing.spaceId
+    if (!movedTo || movedTo === projectId) throw error
+    return { body: await getSheet(movedTo, sheetId, tabId), projectId: movedTo }
+  }
+}
+
 export default async function sheetEmbedCopy(params: EmbedParams): Promise<EmbedCopy> {
-  const projectId = params.projectId ?? ''
   const sheetId = params.sheetId ?? ''
   if (params.chart) {
     const chart = await callOp('sheet_chart_get', { sheetId, chartId: params.chart }, { retries: 0 })
     if (!chart.found || !chart.svg) throw new Error(chart.problem ?? 'The sheet no longer has that chart.')
     return { kind: 'picture', from: chart.title || 'a chart', svg: chart.svg, name: `${chart.title || 'Chart'}.png` }
   }
-  let body = await getSheet(projectId, sheetId, params.tabId ?? '')
+  const found = await sheetNow(params.projectId ?? '', sheetId, params.tabId ?? '')
+  const projectId = found.projectId
+  let body = found.body
   const named = params.name ? body.ranges.find((entry) => entry.name.toLowerCase() === params.name?.toLowerCase()) : null
   if (params.name && !named) throw new Error(`${body.sheet.name} has no range called “${params.name}” any more.`)
   if (named && named.tabId !== body.tab) body = await getSheet(projectId, sheetId, named.tabId)

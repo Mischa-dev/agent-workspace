@@ -21,7 +21,8 @@ export function UseTemplateDialog({ entry, onClose, spaceId }: { entry: Template
   const [title, setTitle] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
-  const [requestId] = useState(() => newRequestId())
+  // One request per thing asked for: pressing again asks for the same one, a changed name for another.
+  const [requestIds] = useState(() => new Map<string, string>())
   const own = templateTitle(entry.title)
 
   const submit = async (event: FormEvent) => {
@@ -29,12 +30,11 @@ export function UseTemplateDialog({ entry, onClose, spaceId }: { entry: Template
     if (busy) return
     setBusy(true)
     setFailed(null)
+    const asked = title.trim()
+    const requestId = requestIds.get(asked) ?? newRequestId()
+    requestIds.set(asked, requestId)
     try {
-      const made = await callOp(
-        'thing_from_template',
-        { kind: entry.kind, templateId: entry.id, toSpaceId: spaceId, ...(title.trim() ? { title: title.trim() } : {}) },
-        { requestId },
-      )
+      const made = await callOp('thing_from_template', { kind: entry.kind, templateId: entry.id, toSpaceId: spaceId, ...(asked ? { title: asked } : {}) }, { requestId })
       await invalidateOps(client, [...READS])
       const left = leftOutLine(made.kind, made.leftOut)
       showToast({ tone: 'success', title: `“${made.title}” made from ${own}`, description: left ?? undefined, duration: left ? 12000 : undefined })

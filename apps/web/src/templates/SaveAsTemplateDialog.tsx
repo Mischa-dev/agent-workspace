@@ -39,13 +39,17 @@ export function SaveAsTemplateDialog({
   const [title, setTitle] = useState(`${thing.title} template`.slice(0, thing.kind === 'sheet' ? 80 : 200))
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
-  const [requestId] = useState(() => newRequestId())
+  // One request per template asked for: pressing again asks for the same one, a changed name or library for another.
+  const [requestIds] = useState(() => new Map<string, string>())
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (busy || !to || !title.trim()) return
     setBusy(true)
     setFailed(null)
+    const asked = JSON.stringify([to, title.trim()])
+    const requestId = requestIds.get(asked) ?? newRequestId()
+    requestIds.set(asked, requestId)
     try {
       const saved = await callOp('thing_template_save', { kind: thing.kind, id: thing.id, toSpaceId: to, title: title.trim() }, { requestId })
       await invalidateOps(client, ['thing_template_list', 'page_template_list', 'whiteboard_template_list'])
