@@ -109,29 +109,23 @@ pub async fn export_page(
         .ok_or(AppError::NotFound("page"))?;
     let (bytes, content_type, extension) = match format {
         Format::Markdown => (
-            markdown_file(&page.title, &page.body).into_bytes(),
+            page_file(&state, principal.actor_id, &page, PageFile::Markdown).await?,
             "text/markdown; charset=utf-8",
             "md",
         ),
-        Format::Docx => {
-            let blocks = with_excerpts(&state, &principal, tree::from_markdown(&page.body)).await?;
-            (
-                docx::export(
-                    &page.title,
-                    &blocks,
-                    Some(&crate::invitations::public_origin(&state)),
-                ),
-                docx::CONTENT_TYPE,
-                "docx",
-            )
-        }
+        Format::Docx => (
+            page_file(&state, principal.actor_id, &page, PageFile::Docx).await?,
+            docx::CONTENT_TYPE,
+            "docx",
+        ),
         Format::Pdf => {
             // Drawing boards is the costly part: counted as an expensive read.
             state
                 .rate_limits
                 .check_expensive_read(principal.session_id)
                 .await?;
-            let blocks = with_excerpts(&state, &principal, tree::from_markdown(&page.body)).await?;
+            let blocks =
+                with_excerpts(&state, principal.actor_id, tree::from_markdown(&page.body)).await?;
             let embeds = pdf_embeds(&state, &principal, &blocks).await?;
             (
                 pdf::export(
@@ -160,6 +154,158 @@ pub async fn export_page(
     Ok(response)
 }
 
+/// A file read as a page: its own title when it has one, its text, and
+/// what it held that a page can't.
+pub struct ReadFile {
+    pub title: Option<String>,
+    pub body: String,
+    pub set_aside: Vec<&'static str>,
+}
+
+/// The format a page can be read from, by the file's name or what the
+/// source says it is: Markdown (or plain text) and Word.
+pub fn readable(name: Option<&str>, mime: Option<&str>) -> Option<PageFile> {
+    let by_mime = match mime.map(|mime| mime.split(';').next().unwrap_or(mime).trim()) {
+        Some(docx::CONTENT_TYPE) => Some(Format::Docx),
+        Some("text/markdown" | "text/x-markdown" | "text/plain") => Some(Format::Markdown),
+        _ => None,
+    };
+    match format_of(None, name)
+        .filter(|format| *format != Format::Pdf)
+        .or(by_mime)?
+    {
+        Format::Markdown => Some(PageFile::Markdown),
+        Format::Docx => Some(PageFile::Docx),
+        Format::Pdf => None,
+    }
+}
+
+/// A page as a file, or a file as a page: the two formats that go both ways.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageFile {
+    Markdown,
+    Docx,
+}
+
+impl PageFile {
+    const fn format(self) -> Format {
+        match self {
+            Self::Markdown => Format::Markdown,
+            Self::Docx => Format::Docx,
+        }
+    }
+
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Markdown => "md",
+            Self::Docx => "docx",
+        }
+    }
+}
+
+/// Reads a file's bytes as a page (`import_page`, and a file brought in
+/// from a file source).
+pub fn read_page_file(
+    state: &AppState,
+    file: PageFile,
+    bytes: Vec<u8>,
+) -> Result<ReadFile, AppError> {
+    read_file(state, file.format(), bytes)
+}
+
+fn read_file(state: &AppState, format: Format, bytes: Vec<u8>) -> Result<ReadFile, AppError> {
+    let (title, body, set_aside) = match format {
+        Format::Markdown => {
+            let text = String::from_utf8(bytes).map_err(|_| AppError::Refused {
+                field: "file",
+                message: "This file isn't text. Import a Markdown file saved as UTF-8.",
+            })?;
+            let (title, body) = split_title(text.trim_start_matches('\u{feff}'));
+            (title, body, Vec::new())
+        }
+        Format::Pdf => return Err(AppError::Validation("format")),
+        Format::Docx => {
+            let origin = crate::invitations::public_origin(state);
+            let imported = docx::import(&bytes, Some(&origin)).map_err(|error| match error {
+                docx::ImportError::NotDocx => AppError::Refused {
+                    field: "file",
+                    message: "This file can't be read as a Word document. Save it as .docx and try again.",
+                },
+                docx::ImportError::TooBig => AppError::PayloadTooLarge,
+            })?;
+            (
+                imported.title,
+                write::write_document(&imported.blocks).markdown,
+                imported.set_aside,
+            )
+        }
+    };
+    if body.chars().count() > MAX_PAGE_BODY {
+        return Err(AppError::Refused {
+            field: "body",
+            message: "This document is too long for one page. Split it, and import each part.",
+        });
+    }
+    Ok(ReadFile {
+        title,
+        body,
+        set_aside,
+    })
+}
+
+/// The new page's title: the one asked for, else the document's own, else
+/// the file's name without its extension. One too long for a page keeps
+/// its start.
+pub fn title_for(asked: Option<String>, own: Option<String>, name: Option<&str>) -> String {
+    let title = asked
+        .filter(|title| !title.trim().is_empty())
+        .or(own.filter(|title| !title.trim().is_empty()))
+        .or_else(|| {
+            name.map(|name| name.rsplit_once('.').map_or(name, |(stem, _)| stem))
+                .map(str::to_owned)
+                .filter(|stem| !stem.trim().is_empty())
+        })
+        .unwrap_or_else(|| "Imported page".to_owned());
+    title
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .take(memory::MAX_PAGE_TITLE)
+        .collect()
+}
+
+/// A page as a file's bytes, as `reader` reads it: Markdown is its own
+/// text under its title; Word holds each part of another page it shows as
+/// that part reads now, where the reader can open it.
+pub async fn page_file(
+    state: &AppState,
+    reader: Uuid,
+    page: &PageView,
+    file: PageFile,
+) -> Result<Vec<u8>, AppError> {
+    match file {
+        PageFile::Markdown => Ok(markdown_file(&page.title, &page.body).into_bytes()),
+        PageFile::Docx => {
+            let blocks = with_excerpts(state, reader, tree::from_markdown(&page.body)).await?;
+            Ok(docx::export(
+                &page.title,
+                &blocks,
+                Some(&crate::invitations::public_origin(state)),
+            ))
+        }
+    }
+}
+
+/// A file's name from a page's title.
+pub fn page_file_name(title: &str, file: PageFile) -> String {
+    format!("{}.{}", file_stem(title), file.extension())
+}
+
 pub async fn import_page(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -182,63 +328,12 @@ pub async fn import_page(
         return Err(AppError::Validation("project"));
     }
     let bytes = read_body(body, MAX_IMPORT_BYTES).await?;
-    let (title, body, set_aside) = match format {
-        Format::Markdown => {
-            let text = String::from_utf8(bytes).map_err(|_| AppError::Refused {
-                field: "file",
-                message: "This file isn't text. Import a Markdown file saved as UTF-8.",
-            })?;
-            let (title, body) = split_title(text.trim_start_matches('\u{feff}'));
-            (title, body, Vec::new())
-        }
-        Format::Pdf => return Err(AppError::Validation("format")),
-        Format::Docx => {
-            let origin = crate::invitations::public_origin(&state);
-            let imported = docx::import(&bytes, Some(&origin)).map_err(|error| match error {
-                docx::ImportError::NotDocx => AppError::Refused {
-                    field: "file",
-                    message: "This file can't be read as a Word document. Save it as .docx and try again.",
-                },
-                docx::ImportError::TooBig => AppError::PayloadTooLarge,
-            })?;
-            (
-                imported.title,
-                write::write_document(&imported.blocks).markdown,
-                imported.set_aside,
-            )
-        }
-    };
-    if body.chars().count() > MAX_PAGE_BODY {
-        return Err(AppError::Refused {
-            field: "body",
-            message: "This document is too long for one page. Split it, and import each part.",
-        });
-    }
-    let title = query
-        .title
-        .filter(|title| !title.trim().is_empty())
-        .or(title.filter(|title| !title.trim().is_empty()))
-        .or_else(|| {
-            query
-                .name
-                .as_deref()
-                .map(|name| name.rsplit_once('.').map_or(name, |(stem, _)| stem))
-                .map(str::to_owned)
-                .filter(|stem| !stem.trim().is_empty())
-        })
-        .unwrap_or_else(|| "Imported page".to_owned());
-    // A title too long for a page keeps its start.
-    let title: String = title
-        .chars()
-        .map(|character| {
-            if character.is_control() {
-                ' '
-            } else {
-                character
-            }
-        })
-        .take(memory::MAX_PAGE_TITLE)
-        .collect();
+    let ReadFile {
+        title,
+        body,
+        set_aside,
+    } = read_file(&state, format, bytes)?;
+    let title = title_for(query.title, title, query.name.as_deref());
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     let title = memory::free_page_title(&mut transaction, project_id, &title).await?;
     let page_id = create_page(
@@ -328,7 +423,7 @@ fn excerpt_of(blocks: &[tree::Block], block_id: &str) -> Option<Vec<tree::Block>
 /// opens inside itself.
 async fn with_excerpts(
     state: &AppState,
-    principal: &AuthenticatedActor,
+    reader: Uuid,
     blocks: Vec<tree::Block>,
 ) -> Result<Vec<tree::Block>, AppError> {
     let mut out = Vec::with_capacity(blocks.len());
@@ -344,7 +439,7 @@ async fn with_excerpts(
             out.push(block);
             continue;
         };
-        match excerpt_for(state, principal, page_id, &part).await? {
+        match excerpt_for(state, reader, page_id, &part).await? {
             Some((title, excerpt)) => {
                 shown += 1;
                 out.extend(
@@ -380,26 +475,21 @@ async fn with_excerpts(
 /// can open that page and it still has the part.
 async fn excerpt_for(
     state: &AppState,
-    principal: &AuthenticatedActor,
+    reader: Uuid,
     page_id: Uuid,
     block_id: &str,
 ) -> Result<Option<(String, Vec<tree::Block>)>, AppError> {
     // The same checks the download of that page itself makes.
-    let Ok(project_id) = page_project(&state.pool, page_id, principal.actor_id).await else {
+    let Ok(project_id) = page_project(&state.pool, page_id, reader).await else {
         return Ok(None);
     };
-    if project_access(
-        &state.pool,
-        principal.actor_id,
-        project_id,
-        Action::ProjectView,
-    )
-    .await
-    .is_err()
+    if project_access(&state.pool, reader, project_id, Action::ProjectView)
+        .await
+        .is_err()
     {
         return Ok(None);
     }
-    let Some(page) = get_page(&state.pool, page_id, principal.actor_id).await? else {
+    let Some(page) = get_page(&state.pool, page_id, reader).await? else {
         return Ok(None);
     };
     let Some(snapshot) = super::store::snapshot(&state.pool, page_id).await? else {

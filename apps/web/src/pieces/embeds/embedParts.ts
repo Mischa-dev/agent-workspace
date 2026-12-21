@@ -24,3 +24,12 @@ export function filled(piece: Piece, things: Thing[]): Piece {
 
 /** Retry server errors twice; a refusal or a missing thing stays as it is. */
 export const retryServerErrors = (count: number, error: unknown) => !(isApiError(error) && error.status < 500) && count < 2
+
+/** The module the server says is switched off where the thing is, when that is why a read was refused; else null. */
+export function switchedOff(error: unknown): string | null {
+  if (!isApiError(error) || !error.details || typeof error.details !== 'object') return null
+  const details = error.details as { reason?: unknown; module?: unknown }
+  // An operation names the reason in its details, a plain route in its code.
+  const off = details.reason === 'module_off' || error.code === 'module_off'
+  return off && typeof details.module === 'string' ? details.module : null
+}

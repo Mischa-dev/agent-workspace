@@ -97,19 +97,7 @@ pub async fn list(
     reach: crate::drafts::Reach,
     project_id: Uuid,
 ) -> Result<Vec<TemplateSummary>, AppError> {
-    let mut templates = BUILT_IN
-        .iter()
-        .map(|built_in| {
-            let source = split(built_in.markdown);
-            TemplateSummary {
-                id: built_in.id.to_owned(),
-                title: source.title,
-                excerpt: excerpt(&source.body),
-                built_in: true,
-                project_name: None,
-            }
-        })
-        .collect::<Vec<_>>();
+    let mut templates = built_ins();
     let rows = sqlx::query_as::<_, (Uuid, String, String, String)>(
         r#"
         SELECT page.id, page.title, left(regexp_replace(page.body, '\s+', ' ', 'g'), 240),
@@ -147,6 +135,30 @@ pub async fn list(
     Ok(templates)
 }
 
+/// The built-in templates, as a gallery lists them.
+pub(crate) fn built_ins() -> Vec<TemplateSummary> {
+    BUILT_IN
+        .iter()
+        .map(|built_in| {
+            let source = split(built_in.markdown);
+            TemplateSummary {
+                id: built_in.id.to_owned(),
+                title: source.title,
+                excerpt: excerpt(&source.body),
+                built_in: true,
+                project_name: None,
+            }
+        })
+        .collect()
+}
+
+/// Whether `reference` names a built-in template.
+pub(crate) fn is_built_in(reference: &str) -> bool {
+    BUILT_IN
+        .iter()
+        .any(|built_in| built_in.id.eq_ignore_ascii_case(reference.trim()))
+}
+
 fn excerpt(body: &str) -> String {
     body.split_whitespace()
         .collect::<Vec<_>>()
@@ -175,6 +187,25 @@ pub async fn fill(
             template_page(transaction, writer, project_id, id).await?
         }
     };
+    filled_in(
+        transaction,
+        writer.actor_id,
+        project_id,
+        &source.title,
+        &source.body,
+    )
+    .await
+}
+
+/// `title` and `body` with `{{date}}`, `{{author}}` and `{{project}}` filled
+/// in for `author` making a page in `project_id`.
+pub(crate) async fn filled_in(
+    transaction: &mut Transaction<'_, Postgres>,
+    author: Uuid,
+    project_id: Uuid,
+    title: &str,
+    body: &str,
+) -> Result<Filled, AppError> {
     let (author, project) = sqlx::query_as::<_, (String, String)>(
         r#"
         SELECT COALESCE(membership.display_name, 'Someone'), project.name
@@ -184,7 +215,7 @@ pub async fn fill(
         WHERE project.id = $2
         "#,
     )
-    .bind(writer.actor_id)
+    .bind(author)
     .bind(project_id)
     .fetch_one(&mut **transaction)
     .await?;
@@ -195,8 +226,8 @@ pub async fn fill(
         project: &project,
     };
     Ok(Filled {
-        title: variables.apply(&source.title),
-        body: variables.apply(&source.body),
+        title: variables.apply(title),
+        body: variables.apply(body),
     })
 }
 

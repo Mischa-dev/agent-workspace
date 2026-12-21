@@ -34,6 +34,7 @@ pub mod ops;
 pub mod panels;
 pub mod remote;
 pub mod things;
+pub mod transfer;
 
 use std::{collections::BTreeSet, time::Duration};
 

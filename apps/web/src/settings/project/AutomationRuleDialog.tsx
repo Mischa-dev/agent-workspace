@@ -60,6 +60,8 @@ const TRIGGERS: { kind: TriggerKind; label: string }[] = [
   { kind: 'page_changed', label: 'A page changes' },
   { kind: 'sheet_changed', label: 'A sheet changes' },
   { kind: 'whiteboard_changed', label: 'A whiteboard changes' },
+  { kind: 'response_reviewed', label: 'A response to an artifact is approved or declined' },
+  { kind: 'response_received', label: 'Someone sends a response to an artifact' },
   { kind: 'comment_posted', label: 'Someone comments' },
   { kind: 'proposal_made', label: 'Someone proposes a change' },
   { kind: 'incoming_hook', label: 'A delivery comes in on an incoming hook' },
@@ -88,6 +90,8 @@ const isRecordTrigger = (trigger: Trigger) =>
   trigger.kind === 'page_changed' ||
   trigger.kind === 'sheet_changed' ||
   trigger.kind === 'whiteboard_changed' ||
+  trigger.kind === 'response_received' ||
+  trigger.kind === 'response_reviewed' ||
   trigger.kind === 'comment_posted' ||
   trigger.kind === 'proposal_made' ||
   trigger.kind === 'incoming_hook'
@@ -108,6 +112,10 @@ function defaultTrigger(kind: TriggerKind): Trigger {
       return { kind, sheetId: null }
     case 'whiteboard_changed':
       return { kind, whiteboardId: null }
+    case 'response_received':
+      return { kind, artifactId: null }
+    case 'response_reviewed':
+      return { kind, artifactId: null, decisions: ['approved'] }
     case 'comment_posted':
     case 'proposal_made':
       return { kind, thingKind: null, thingId: null }
@@ -134,8 +142,10 @@ function defaultTrigger(kind: TriggerKind): Trigger {
   }
 }
 
-function defaultAction(kind: RuleActionKind, records = false, hook = false): RuleAction {
-  if (hook && kind === 'notify') return { kind, recipients: 'owner', message: '{{rule.name}}: {{hook.name}} {{delivery.id}}' }
+function defaultAction(kind: RuleActionKind, records = false, about: TriggerKind | null = null): RuleAction {
+  if (about === 'incoming_hook' && kind === 'notify') return { kind, recipients: 'owner', message: '{{rule.name}}: {{hook.name}} {{delivery.id}}' }
+  if ((about === 'response_received' || about === 'response_reviewed') && kind === 'notify')
+    return { kind, recipients: 'owner', message: '{{rule.name}}: {{response.sender}} on {{artifact.title}}' }
   if (records && kind === 'notify') return { kind, recipients: 'owner', message: '{{rule.name}}: {{record.title}} in {{collection.name}}' }
   switch (kind) {
     case 'launch':
@@ -221,12 +231,16 @@ export function RuleDialog({
     ...opQuery('incoming_hook_list', { spaceId: projectId }),
     enabled: trigger.kind === 'incoming_hook',
   })
+  const aboutResponses = trigger.kind === 'response_received' || trigger.kind === 'response_reviewed'
+  const artifacts = useQuery({ ...opQuery('artifact_list', { spaceId: projectId }), enabled: aboutResponses })
   const documents: DocumentChoice[] =
     trigger.kind === 'page_changed'
       ? (pages.data?.pages ?? []).map((page) => ({ id: page.id, name: page.title }))
       : trigger.kind === 'sheet_changed'
         ? (sheets.data?.sheets ?? []).filter((sheet) => !sheet.archived).map((sheet) => ({ id: sheet.id, name: sheet.name }))
-        : (boards.data?.whiteboards ?? []).map((board) => ({ id: board.id, name: board.title }))
+        : aboutResponses
+          ? (artifacts.data?.artifacts ?? []).map((artifact) => ({ id: artifact.id, name: artifact.title }))
+          : (boards.data?.whiteboards ?? []).map((board) => ({ id: board.id, name: board.title }))
 
   const save = useMutation({
     mutationFn: async () => {
@@ -296,7 +310,7 @@ export function RuleDialog({
                 setFilters({})
                 setActions((current) => {
                   const kept = current.filter((action) => RECORD_ACTIONS.includes(action.kind) && !(action.kind === 'notify' && action.recipients === 'assignee'))
-                  return kept.length ? kept : [defaultAction('notify', true, next.kind === 'incoming_hook')]
+                  return kept.length ? kept : [defaultAction('notify', true, next.kind)]
                 })
               }
             }}
@@ -345,7 +359,7 @@ export function RuleDialog({
                   id={`rule-action-${index}`}
                   onChange={(event) => {
                     setProblem(index, null)
-                    setAction(index, defaultAction(event.target.value as RuleActionKind, records, trigger.kind === 'incoming_hook'))
+                    setAction(index, defaultAction(event.target.value as RuleActionKind, records, trigger.kind))
                   }}
                   value={action.kind}
                 >
@@ -382,7 +396,7 @@ export function RuleDialog({
             </div>
           ))}
           {actions.length < MAX_ACTIONS && (
-            <Button icon="plus" onClick={() => setActions((current) => [...current, defaultAction('notify', records, trigger.kind === 'incoming_hook')])} size="sm" variant="ghost">
+            <Button icon="plus" onClick={() => setActions((current) => [...current, defaultAction('notify', records, trigger.kind)])} size="sm" variant="ghost">
               Add an action
             </Button>
           )}
@@ -550,6 +564,35 @@ function TriggerFields({
         </SelectField>
       )
     }
+    case 'response_received':
+    case 'response_reviewed':
+      return (
+        <>
+          <SelectField id="rule-trigger-artifact" label="Which" onChange={(event) => onChange({ ...trigger, artifactId: event.target.value || null })} value={trigger.artifactId ?? ''}>
+            <option value="">Any artifact</option>
+            {documents.map((document) => (
+              <option key={document.id} value={document.id}>
+                {document.name}
+              </option>
+            ))}
+          </SelectField>
+          {trigger.kind === 'response_reviewed' ? (
+            <SelectField
+              hint="It fires once for a response and a decision, and reads the response as you when it does."
+              id="rule-trigger-decision"
+              label="When it is"
+              onChange={(event) => onChange({ ...trigger, decisions: event.target.value ? [event.target.value as 'approved' | 'declined'] : [] })}
+              value={trigger.decisions?.length === 1 ? trigger.decisions[0] : ''}
+            >
+              <option value="approved">Approved</option>
+              <option value="declined">Declined</option>
+              <option value="">Approved or declined</option>
+            </SelectField>
+          ) : (
+            <p className="aw-quiet">It fires for every response as it comes in, before anyone has looked at it. To act only on what was checked, wait for an approval instead.</p>
+          )}
+        </>
+      )
     case 'incoming_hook':
       return (
         <SelectField

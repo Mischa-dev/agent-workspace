@@ -458,6 +458,7 @@ async fn sheet_body(
             cells: cell_count,
             revision: sheet.revision,
             archived: sheet.archived,
+            is_template: sheet.is_template,
             created_at: sheet.created_at.clone(),
             updated_at: sheet.updated_at.clone(),
         },
@@ -1368,23 +1369,15 @@ fn file_name(name: &str, extension: &str) -> String {
     )
 }
 
-/// The sheet as an Excel file, or one tab's values as CSV, to download.
-async fn export_sheet(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    principal: AuthenticatedActor,
-    ApiPath((project_id, sheet_id)): ApiPath<(Uuid, Uuid)>,
-    ApiQuery(query): ApiQuery<ExportQuery>,
-) -> Result<Response, AppError> {
-    let Some(format) = Format::parse(&query.format) else {
-        return Ok(invalid("format", "Export as xlsx or csv."));
-    };
-    let mut connection = crate::db::scoped_tx(&state.pool).await?;
-    reader(&mut connection, &headers, &principal, project_id).await?;
-    let sheet = super::find(&mut *connection, project_id, &sheet_id.to_string())
-        .await?
-        .filter(|sheet| sheet.id == sheet_id)
-        .ok_or(AppError::NotFound("sheet"))?;
+/// A sheet as a file's bytes with the name it takes (without extension):
+/// every tab as an Excel file, or one tab's values as CSV (the first tab,
+/// or `tab` by ID or name; `None` when the sheet has no such tab).
+pub async fn sheet_file(
+    connection: &mut sqlx::PgConnection,
+    sheet: &Sheet,
+    format: Format,
+    tab: Option<&str>,
+) -> Result<Option<(Vec<u8>, String)>, AppError> {
     let tabs = super::tabs(&mut *connection, sheet.id).await?;
     let cells = super::cells(&mut *connection, sheet.id).await?;
     let of = |tab: &Tab| {
@@ -1395,7 +1388,9 @@ async fn export_sheet(
     };
     let (bytes, name) = match format {
         Format::Csv => {
-            let tab = pick_tab(&tabs, query.tab.as_deref()).ok_or(AppError::NotFound("tab"))?;
+            let Some(tab) = pick_tab(&tabs, tab) else {
+                return Ok(None);
+            };
             let bytes = transfer::csv_of(&of(tab)).map_err(|error| {
                 tracing::error!(%error, "sheet CSV export failed");
                 AppError::Internal("sheet CSV export failed")
@@ -1428,6 +1423,34 @@ async fn export_sheet(
             (bytes, sheet.name.clone())
         }
     };
+    Ok(Some((bytes, name)))
+}
+
+/// A sheet file's name, safe in a header and in a store.
+pub fn sheet_file_name(name: &str, format: Format) -> String {
+    file_name(name, format.extension())
+}
+
+/// The sheet as an Excel file, or one tab's values as CSV, to download.
+async fn export_sheet(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    principal: AuthenticatedActor,
+    ApiPath((project_id, sheet_id)): ApiPath<(Uuid, Uuid)>,
+    ApiQuery(query): ApiQuery<ExportQuery>,
+) -> Result<Response, AppError> {
+    let Some(format) = Format::parse(&query.format) else {
+        return Ok(invalid("format", "Export as xlsx or csv."));
+    };
+    let mut connection = crate::db::scoped_tx(&state.pool).await?;
+    reader(&mut connection, &headers, &principal, project_id).await?;
+    let sheet = super::find(&mut *connection, project_id, &sheet_id.to_string())
+        .await?
+        .filter(|sheet| sheet.id == sheet_id)
+        .ok_or(AppError::NotFound("sheet"))?;
+    let (bytes, name) = sheet_file(&mut connection, &sheet, format, query.tab.as_deref())
+        .await?
+        .ok_or(AppError::NotFound("tab"))?;
     let disposition = format!(
         "attachment; filename=\"{}\"",
         file_name(&name, format.extension())

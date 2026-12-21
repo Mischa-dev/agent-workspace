@@ -1,6 +1,7 @@
 //! The workspace's own space (AWD-96, K4.10): one per workspace, of kind
 //! `SpaceKind::Workspace`, holding what belongs to the whole workspace
-//! instead of to one project: its pages, its boards and its channels.
+//! instead of to one project: its pages, its boards and its channels, and
+//! the templates of every kind that the whole workspace starts from.
 //!
 //! It is a plain space. What sets it apart is data, not code paths:
 //!

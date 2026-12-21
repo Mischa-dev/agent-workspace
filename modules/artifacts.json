@@ -25,16 +25,17 @@
     "artifact_restore": "change",
     "artifact_move": "change",
     "artifact_state_set": "change",
+    "artifact_response_review": "change",
     "artifact_vote_set": "change"
   },
   "routes": ["/a/{ticket}/{*path}"],
   "events": {
-    "emits": ["artifact.created", "artifact.revised", "artifact.updated", "artifact.response_received", "artifact.votes_changed", "artifact.viewed", "artifact.state_changed"],
+    "emits": ["artifact.created", "artifact.revised", "artifact.updated", "artifact.response_received", "artifact.response_reviewed", "artifact.votes_changed", "artifact.viewed", "artifact.state_changed"],
     "listens": []
   },
   "notifications": [],
   "search": ["artifacts"],
-  "automations": { "triggers": [], "actions": [] },
+  "automations": { "triggers": ["response_received", "response_reviewed"], "actions": [] },
   "things": [
     {
       "kind": "artifact",

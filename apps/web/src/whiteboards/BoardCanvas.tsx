@@ -547,7 +547,8 @@ export default function BoardCanvas({
       }
       if (!editable) return
       if (unsaved(asStored(elements), known).length === 0 && !hasNewFiles(api.current, uploadedFiles.current)) return
-      callbacks.current.onSaveState('unsaved')
+      // Without a connection the wait is for that, however much is drawn meanwhile.
+      callbacks.current.onSaveState(navigator.onLine === false ? 'offline' : 'unsaved')
       window.clearTimeout(saveTimer.current)
       saveTimer.current = window.setTimeout(() => void save(), SAVE_DELAY_MS)
     },

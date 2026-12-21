@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
@@ -9,6 +10,9 @@ import { cellKey, cellMap, columnName, display, parseRange, rangeName, type Rang
 import '../collections/collectionEmbed.css'
 import './sheetEmbed.css'
 import { spaceHref } from '../app/href'
+
+// The line for a sheet whose module is switched off where it is, loaded when it is shown.
+const OffOr = lazy(() => import('../pieces/embeds/EmbedOffLine').then((module) => ({ default: module.OffOr })))
 
 /** The most rows and columns an embed shows. */
 const ROWS = 20
@@ -36,15 +40,19 @@ export default function SheetEmbed({ label, name: wanted, projectId, range: give
   if (!body) {
     const hidden = isApiError(sheet.error) && (sheet.error.status === 404 || sheet.error.status === 403)
     return (
-      <p className="aw-cembed__problem">
-        <Icon name="table" size={16} />
-        <span>{hidden ? `${name} isn’t here, or you can’t see it.` : `${name} didn’t load.`}</span>
-        {hidden ? null : (
-          <Button onClick={() => void sheet.refetch()} size="sm">
-            Try again
-          </Button>
-        )}
-      </p>
+      <Suspense fallback={null}>
+        <OffOr error={sheet.error} icon="table" label={name}>
+          <p className="aw-cembed__problem">
+            <Icon name="table" size={16} />
+            <span>{hidden ? `${name} isn’t here, or you can’t see it.` : `${name} didn’t load.`}</span>
+            {hidden ? null : (
+              <Button onClick={() => void sheet.refetch()} size="sm">
+                Try again
+              </Button>
+            )}
+          </p>
+        </OffOr>
+      </Suspense>
     )
   }
 

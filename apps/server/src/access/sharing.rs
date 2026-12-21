@@ -202,6 +202,46 @@ pub async fn end_on_move(
     Ok((links, ended.len() as i64 - links))
 }
 
+/// Ends every link to the things of a module that was switched off, in
+/// one space or in the whole workspace, and answers how many ended. A link
+/// stops opening the moment its module is off; ending it means switching
+/// the module on again publishes nothing by itself: whoever may share the
+/// thing makes a new link when they want one. Shares with named people
+/// stay, because those people read it as members of the app do.
+pub async fn end_links_of_module(
+    connection: &mut PgConnection,
+    workspace: Uuid,
+    space: Option<Uuid>,
+    module: &str,
+) -> Result<i64, AppError> {
+    let kinds = [
+        ThingKind::Page,
+        ThingKind::Sheet,
+        ThingKind::Whiteboard,
+        ThingKind::Artifact,
+    ]
+    .into_iter()
+    .filter(|kind| kind.module() == module)
+    .map(ThingKind::key)
+    .collect::<Vec<_>>();
+    if kinds.is_empty() {
+        return Ok(0);
+    }
+    let ended = sqlx::query(
+        "UPDATE thing_grants SET revoked_at = now() \
+         WHERE workspace_id = $1 AND ($2::uuid IS NULL OR space_id = $2) \
+           AND thing_kind = ANY($3) AND link_digest IS NOT NULL AND revoked_at IS NULL \
+           AND (expires_at IS NULL OR expires_at > now())",
+    )
+    .bind(workspace)
+    .bind(space)
+    .bind(&kinds)
+    .execute(&mut *connection)
+    .await?
+    .rows_affected();
+    Ok(i64::try_from(ended).unwrap_or(i64::MAX))
+}
+
 /// How many links and shares with people a move between spaces would end
 /// (see [`end_on_move`]), without ending them.
 pub async fn ending_on_move(

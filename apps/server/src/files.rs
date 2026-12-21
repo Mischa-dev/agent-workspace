@@ -252,6 +252,23 @@ fn bind_reader<'q, O>(
     }
 }
 
+/// A stored picture by its id, for a caller that has already decided it
+/// may be shown (a link's page shows it): no reader is asked here.
+pub(crate) async fn stored_picture(
+    connection: &mut sqlx::PgConnection,
+    file_id: Uuid,
+) -> Result<Option<FileRow>, AppError> {
+    let sql = format!(
+        "SELECT {FILE_COLUMNS} FROM files file WHERE file.id = $1 \
+         AND file.removed_at IS NULL AND file.blob_deleted_at IS NULL \
+         AND file.image_width IS NOT NULL"
+    );
+    Ok(sqlx::query_as::<_, FileRow>(&sql)
+        .bind(file_id)
+        .fetch_optional(&mut *connection)
+        .await?)
+}
+
 /// One file the reader may see right now, or NotFound.
 pub(crate) async fn readable_file(
     pool: &PgPool,

@@ -122,4 +122,30 @@ describe('comment anchors', () => {
     expect(marked[0].classList.contains('is-active')).toBe(true)
     expect(instance.view.dom.querySelector('.aw-live__suggested')).not.toBeNull()
   })
+
+  it('puts the caret where commented words were clicked, and opens their thread', () => {
+    const opened: string[] = []
+    editor = new Editor({
+      extensions: [...pageExtensions(), DiscussionMarks.configure({ onOpenThread: (id) => opened.push(id) })],
+      content: {
+        type: 'doc',
+        content: [
+          { type: 'heading', attrs: { level: 1, id: 'head0001' }, content: [{ type: 'text', text: 'Plan' }] },
+          { type: 'paragraph', attrs: { id: 'para0001' }, content: [{ type: 'text', text: 'Ship the first slice.' }] },
+        ],
+      },
+    })
+    const instance = editor
+    instance.view.dispatch(instance.state.tr.setMeta(discussionKey, { threads: [{ id: 't1', blockId: 'para0001', quote: 'first slice' }], active: null, suggested: [] }))
+    // The caret starts in the heading; the click lands inside the paragraph's marked words.
+    instance.view.dispatch(instance.state.tr.setSelection(TextSelection.create(instance.state.doc, 2)))
+    const marked = instance.view.dom.querySelector('[data-thread="t1"]')
+    const { offset } = block(instance, 1)
+    const at = offset + 1 + 'Ship the fir'.length
+    const handled = instance.view.someProp('handleClick', (handle) => handle(instance.view, at, { target: marked } as unknown as MouseEvent))
+    expect(handled).toBe(true)
+    expect(opened).toEqual(['t1'])
+    expect(instance.state.selection.from).toBe(at)
+    expect(instance.state.selection.$from.parent.textContent).toBe('Ship the first slice.')
+  })
 })

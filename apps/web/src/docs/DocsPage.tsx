@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { Suspense, lazy, useMemo, useState, type CSSProperties } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
@@ -6,20 +6,23 @@ import type { DocEntry } from '../api/generated/operations'
 import { opQuery, useOp } from '../api/ops'
 import { spaceHref } from '../app/href'
 import { useProjectExperience } from '../experience/layout'
-import { resourceItem, resourceMenu } from '../pieces/resourceActions'
+import { readyStores, resourceItem, resourceMenu, useFileStores } from '../pieces/resourceActions'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
 import { projectAreaHref } from '../projects/locations'
 import { useShellPage } from '../shell/shellStore'
-import { Button, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, TextField, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
+import { Button, ButtonLink, ConfirmDialog, EmptyState, ErrorState, Icon, IconButton, ListSkeleton, Menu, PageHeader, SegmentedControl, TextField, countLabel, describeError, formatRelative, type MenuEntry } from '../ui'
 import { CopyDocDialog } from './CopyDocDialog'
 import { DocAccessDialog, MoveDocDialog, NewDocDialog, RenameFolderDialog } from './DocDialogs'
 import { MoveToSpaceDialog } from './MoveToSpaceDialog'
 import { MADE_KINDS, MOVES_BETWEEN_SPACES, docHref, docRows, indexedDocs, kindIcon, kindLabel, readOpened, writeOpened, type DocRow, type MadeKind } from './docsModel'
 import './docs.css'
 
+const BringInDialog = lazy(() => import('../file-sources/FileSourceDialogs').then((module) => ({ default: module.BringInDialog })))
+
 type Open =
   | { dialog: 'new'; kind: MadeKind | 'folder'; folderId: string | null }
+  | { dialog: 'bring' }
   | { dialog: 'rename' | 'move' | 'space' | 'copy' | 'access' | 'remove'; entry: DocEntry }
 
 /** The lists each kind keeps of its own: templates, archived ones and the rest live there. */
@@ -48,6 +51,7 @@ export default function DocsPage() {
 function Docs({ projectId }: { projectId: string }) {
   const project = useProject(projectId)
   const experience = useProjectExperience(projectId)
+  const fileStores = useFileStores(experience.shows('workspace.file_sources'))
   const list = useQuery({ ...opQuery('doc_list', { spaceId: projectId, deep: true }), enabled: Boolean(projectId) })
   const navigate = useNavigate()
   const [opened, setOpened] = useState(() => readOpened(projectId))
@@ -99,7 +103,16 @@ function Docs({ projectId }: { projectId: string }) {
     ...(makes.length && canFolder ? [{ separator: true as const }] : []),
     ...(canFolder ? [{ label: 'Folder', icon: 'folder' as const, onSelect: () => setOpen({ dialog: 'new', kind: 'folder' as const, folderId }) }] : []),
   ]
-  const topNew = newItems(null)
+  const showsTemplates = experience.shows('workspace.templates')
+  // A file from an outside store, where one is connected and this space makes what a file becomes.
+  const bringsIn = new Set(makes.filter((kind): kind is 'page' | 'sheet' => kind === 'page' || kind === 'sheet'))
+  const showsBringIn = bringsIn.size > 0 && readyStores(fileStores.data?.sources).length > 0
+  const topNew: MenuEntry[] = [
+    ...newItems(null),
+    ...((makes.length && showsTemplates) || showsBringIn ? [{ separator: true as const }] : []),
+    ...(makes.length && showsTemplates ? [{ label: 'From a template…', icon: 'layers' as const, onSelect: () => void navigate(spaceHref(projectId, '/templates')) }] : []),
+    ...(showsBringIn ? [{ label: 'From a file source…', icon: 'folder' as const, onSelect: () => setOpen({ dialog: 'bring' }) }] : []),
+  ]
   const newButton = topNew.length ? (
     <Menu
       items={topNew}
@@ -126,6 +139,11 @@ function Docs({ projectId }: { projectId: string }) {
             </Button>
           }
         />
+      ) : null}
+      {showsTemplates ? (
+        <ButtonLink icon="layers" to={spaceHref(projectId, '/templates')} variant="ghost">
+          Templates
+        </ButtonLink>
       ) : null}
       {newButton}
     </>
@@ -283,6 +301,11 @@ function Docs({ projectId }: { projectId: string }) {
           }}
           projectId={projectId}
         />
+      ) : null}
+      {open?.dialog === 'bring' ? (
+        <Suspense fallback={null}>
+          <BringInDialog makes={bringsIn} onClose={() => setOpen(null)} spaceId={projectId} />
+        </Suspense>
       ) : null}
       {open?.dialog === 'rename' ? <RenameFolderDialog folder={open.entry} onClose={() => setOpen(null)} /> : null}
       {open?.dialog === 'move' ? <MoveDocDialog entries={entries} entry={open.entry} onClose={() => setOpen(null)} /> : null}

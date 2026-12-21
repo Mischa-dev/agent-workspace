@@ -8,6 +8,8 @@
 //!   link.
 //! - `GET /api/v1/public/things/{token}` for anyone, signed in or not, with
 //!   a link made public.
+//! - `…/{token}/files/{file_id}` under either, for a picture the opened
+//!   page shows. No other file is served by a link.
 //!
 //! A link stops opening its thing when it is revoked or runs out, while the
 //! thing's module is off where it is, when the thing is archived, kept to
@@ -47,6 +49,14 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/shared/{token}", get(open_shared_http))
         .route("/api/v1/public/things/{token}", get(open_public_http))
+        .route(
+            "/api/v1/shared/{token}/files/{file_id}",
+            get(shared_picture_http),
+        )
+        .route(
+            "/api/v1/public/things/{token}/files/{file_id}",
+            get(public_picture_http),
+        )
 }
 
 pub fn register_ops(registry: &mut Registry) {
@@ -63,7 +73,7 @@ enum SharedThing {
     Artifact(crate::artifacts::shared::SharedArtifact),
 }
 
-/// A page as a link opens it: its words.
+/// A page as a link opens it: its words, and the pictures they show.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SharedPage {
@@ -71,6 +81,9 @@ struct SharedPage {
     title: String,
     /// Markdown.
     body: String,
+    /// The files the link serves: the page's own pictures that its text
+    /// shows. Each is read at this link's `/files/{id}`.
+    pictures: Vec<Uuid>,
     updated_at: String,
 }
 
@@ -116,7 +129,7 @@ pub(crate) async fn source(
         }
         ThingKind::Sheet => {
             "SELECT workspace_id, project_id, name, updated_at::text FROM sheets \
-             WHERE id = $1 AND archived_at IS NULL"
+             WHERE id = $1 AND archived_at IS NULL AND NOT is_template"
         }
         ThingKind::Whiteboard => {
             "SELECT organization_id, project_id, title, updated_at::text FROM whiteboards \
@@ -124,7 +137,8 @@ pub(crate) async fn source(
         }
         ThingKind::Artifact => {
             "SELECT workspace_id, space_id, title, updated_at::text FROM artifacts \
-             WHERE id = $1 AND archived_at IS NULL AND retention <> 'scratch'"
+             WHERE id = $1 AND archived_at IS NULL AND retention <> 'scratch' \
+               AND NOT is_template"
         }
     };
     let Some((workspace, space, title, updated_at)) =
@@ -193,10 +207,13 @@ async fn open(
             .fetch_optional(&mut *connection)
             .await?
             .ok_or(gone)?;
+            let pictures =
+                crate::memory::page_copy::shown_pictures(&mut connection, id, &body).await?;
             SharedThing::Page(SharedPage {
                 id,
                 title,
                 body,
+                pictures,
                 updated_at,
             })
         }
@@ -288,6 +305,84 @@ async fn open_public_http(
             .ok_or(AppError::NotFound("link"))?;
         let dark = query.dark.unwrap_or(false);
         Ok(answer(open(&state, &opened, None, dark).await?))
+    })
+    .await
+}
+
+/// A picture of the page a link opens. A link serves the pictures its page
+/// shows and no other file: the same gate as the page ([`source`]), then
+/// the file must be one of [`crate::memory::page_copy::shown_pictures`].
+/// The address alone opens nothing: without a working link to that page
+/// there is no picture.
+async fn picture(state: &AppState, opened: &Opened, file_id: Uuid) -> Result<Response, AppError> {
+    let gone = AppError::NotFound("file");
+    if ThingKind::from_key(&opened.kind) != Some(ThingKind::Page) {
+        return Err(gone);
+    }
+    let mut connection = crate::db::scoped_tx(&state.pool).await?;
+    if source(&mut connection, ThingKind::Page, opened.thing)
+        .await?
+        .is_none()
+    {
+        return Err(gone);
+    }
+    let Some(body) = sqlx::query_scalar::<_, String>(
+        "SELECT body FROM project_pages WHERE id = $1 AND archived_at IS NULL",
+    )
+    .bind(opened.thing)
+    .fetch_optional(&mut *connection)
+    .await?
+    else {
+        return Err(gone);
+    };
+    let shown =
+        crate::memory::page_copy::shown_pictures(&mut connection, opened.thing, &body).await?;
+    if !shown.contains(&file_id) {
+        return Err(gone);
+    }
+    let row = crate::files::stored_picture(&mut connection, file_id)
+        .await?
+        .ok_or(gone)?;
+    connection.commit().await?;
+    // The bytes are read outside the transaction. A picture is shown, never
+    // downloaded or run: its stored type is an image's, served inline.
+    crate::files::http::serve(
+        state,
+        &row.store_id,
+        &row.storage_key,
+        crate::files::served_content_type(&row),
+        &row.name,
+        false,
+    )
+    .await
+}
+
+async fn shared_picture_http(
+    State(state): State<AppState>,
+    _principal: AuthenticatedActor,
+    ApiPath((token, file_id)): ApiPath<(String, Uuid)>,
+) -> Result<Response, AppError> {
+    // A link's token names the one row it opens, before any scope is known.
+    crate::tenancy::system("auth.link", async {
+        let opened = sharing::by_link(&state.pool, &token)
+            .await?
+            .ok_or(AppError::NotFound("file"))?;
+        picture(&state, &opened, file_id).await
+    })
+    .await
+}
+
+async fn public_picture_http(
+    State(state): State<AppState>,
+    ApiPath((token, file_id)): ApiPath<(String, Uuid)>,
+) -> Result<Response, AppError> {
+    // A link's token names the one row it opens, before any scope is known.
+    crate::tenancy::system("auth.link", async {
+        let opened = sharing::by_link(&state.pool, &token)
+            .await?
+            .filter(|opened| opened.public)
+            .ok_or(AppError::NotFound("file"))?;
+        picture(&state, &opened, file_id).await
     })
     .await
 }
@@ -384,7 +479,7 @@ impl Operation for SharedCopy {
                 crate::memory::lock_page_trees(tx, &[to]).await?;
                 crate::docs::lock_tree(tx, to).await?;
                 // The text, as the link shows the page: none of its files.
-                let take = crate::memory::page_copy::Take::Text;
+                let take = crate::memory::page_copy::Take::Shown;
                 crate::memory::page_copy::copy_page(tx, writer, id, to, &found.title, take)
                     .await
                     .map_err(OpError::from)?

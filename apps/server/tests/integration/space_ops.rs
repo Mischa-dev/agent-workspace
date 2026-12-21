@@ -423,6 +423,36 @@ async fn personal_space_is_private() {
     assert!(status.is_success(), "{page}");
     let owner_page = page["id"].as_str().expect("page").to_owned();
 
+    // The owner's own space answers what its pages ask of any space (what
+    // they see there, where they were). Also once another space keeps a
+    // switch of its own: each caller's modules are asked then, and a
+    // personal space never holds Projects, which those routes belong to.
+    let work = world.project("WORK").to_owned();
+    for switched in [false, true] {
+        if switched {
+            let off = op(
+                &world,
+                "owner",
+                "workspace_update",
+                json!({"projectId": work, "modules": {"whiteboards": false}, "inProjectOnly": true}),
+            )
+            .await;
+            assert_eq!(off["outcome"], "ok", "{off}");
+        }
+        for route in ["layout", "navigation"] {
+            let (status, body) = get(
+                &world,
+                "owner",
+                &format!("/api/v1/projects/{owner_space}/{route}"),
+            )
+            .await;
+            assert!(
+                status.is_success(),
+                "{route} with a switch elsewhere ({switched}): {status} {body}"
+            );
+        }
+    }
+
     // The owners read their own.
     let read = tool(
         &world.app,
