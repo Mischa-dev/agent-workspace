@@ -20,6 +20,7 @@ import {
 } from '../../ui'
 import { workspaceSettingsHref } from '../paths'
 import type { SettingsPageProps } from '../types'
+import { ServerProblems } from './ServerProblems'
 import { type BackupState, type CheckLevel, type ServerStatus, getServerStatus, mailKeys } from './mailApi'
 
 const CHECK_TONE: Record<CheckLevel, ChipTone> = { ok: 'success', warn: 'warning', fail: 'danger' }
@@ -38,7 +39,7 @@ const BACKUP: Record<BackupState, { tone: ChipTone; label: string; text: string;
     tone: 'danger',
     label: 'Failed',
     text: 'The last nightly backup failed.',
-    detail: { summary: 'Where to find its log', code: 'journalctl -u agent-workspace-daily-backup', text: 'On the server, run:' },
+    detail: { summary: 'Where to find its log', code: 'journalctl -u agent-workspace-daily-backup', text: 'It is in the log of the job that makes it. For the built-in one, run this on the server:' },
   },
   overdue: { tone: 'warning', label: 'Overdue', text: 'The last backup worked, but it ran more than a day and a half ago. Check the backup timer.' },
   unreadable: { tone: 'warning', label: 'Unknown', text: 'The backup’s status file is there but couldn’t be read.' },
@@ -76,8 +77,9 @@ export default function ServerPage({ workspace }: SettingsPageProps) {
         icon="info"
         title="Server"
       >
-        What’s running, whether it’s healthy and when it was last backed up.
+        What’s wrong now, what’s running and when it was last backed up.
       </PageHeader>
+      <ServerProblems workspaceId={organizationId} />
       {status.isPending ? (
         <SettingsSkeleton label="Checking the server" sections={3} />
       ) : status.isError ? (
@@ -247,6 +249,10 @@ function stepLabel(step: string) {
       return 'Database and files'
     case 'keyAgain':
       return 'Secrets key, again'
+    case 'offHost':
+      return 'Copy on another machine'
+    case 'secondCopy':
+      return 'Second copy'
     default:
       return step
   }

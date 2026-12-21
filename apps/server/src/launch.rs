@@ -2580,7 +2580,9 @@ async fn drain_here(state: &AppState) -> Result<usize, AppError> {
         let id = queued.id;
         match drain_one(state, &catalog, queued).await {
             Ok(now) => started += usize::from(now),
-            Err(error) => crate::jobs::row_failed(DRAIN_KIND, id, error)?,
+            Err(error) => {
+                crate::jobs::row_failed(&state.pool, DRAIN_KIND, id, error).await?;
+            }
         }
     }
     guard.rollback().await?;

@@ -11,6 +11,7 @@ export const KIND_ICON: Record<string, IconName> = {
   keyword: 'search',
   connection_problem: 'circle-alert',
   agent_unresponsive: 'bot',
+  server_problem: 'triangle-alert',
   account_retired: 'bot',
   budget_warning: 'activity',
   thing_update: 'activity',
@@ -39,6 +40,7 @@ export const FAILURE_KINDS = new Set([
   'checks_failed',
   'capacity_limit_reached',
   'connection_problem',
+  'server_problem',
 ])
 
 /** Keep group names and other context, only shortening the stock DM title. */
