@@ -326,6 +326,12 @@ export type FileItem = { kind: FileKind; mime?: string | null; modifiedAt: strin
 
 export type FileKind = "file" | "folder"
 
+export type FileSourceSendFormat = "docx" | "markdown" | "xlsx" | "csv"
+
+export type FileSourceThing = "page" | "sheet"
+
+export type FileStore = { description: string; moduleId: string; name: string; problem?: string | null; takesFiles: boolean }
+
 export type FileSummary = { commentId?: string | null; contentType: string; fileId: string; height?: number | null; idempotentReplay?: boolean; name: string; size: number; width?: number | null }
 
 export type FilterOp = ("equals" | "notEquals" | "contains" | "notContains" | "greaterThan" | "lessThan" | "atLeast" | "atMost" | "empty" | "notEmpty") | "oneOf"
@@ -1788,9 +1794,21 @@ export type FileSourceGetInput = { moduleId: string; ref: string }
 
 export type FileSourceGetOutput = { kind: FileKind; mime?: string | null; modifiedAt: string; name: string; ref: string; size?: number | null; webUrl?: string | null }
 
+export type FileSourceImportInput = { kind?: FileSourceThing | null; moduleId: string; ref: string; title?: string | null; toSpaceId: string }
+
+export type FileSourceImportOutput = { audience: SpaceAudience; file: FileItem; id: string; kind: FileSourceThing; setAside: string[]; spaceId: string; title: string }
+
 export type FileSourceListInput = { cursor?: string | null; folder?: string | null; moduleId: string }
 
 export type FileSourceListOutput = { items: FileItem[]; nextCursor?: string | null }
+
+export type FileSourceSendInput = { folder?: string | null; format?: FileSourceSendFormat | null; id: string; kind: FileSourceThing; moduleId: string; name?: string | null; tab?: string | null }
+
+export type FileSourceSendOutput = { bytes: number; file: FileItem; format: FileSourceSendFormat }
+
+export type FileStoreListInput = Record<string, never>
+
+export type FileStoreListOutput = { sources: FileStore[] }
 
 export type FileUploadInput = { clientRequestId?: string | null; contentType?: string | null; conversationId?: string | null; dataBase64?: string | null; forComment?: boolean | null; name: string; taskId?: string | null; text?: string | null; thing?: ThingArgument | null }
 
@@ -3368,7 +3386,10 @@ export type Operations = {
   file_link_get: { input: FileLinkGetInput; output: FileLinkGetOutput }
   file_list: { input: FileListInput; output: FileListOutput }
   file_source_get: { input: FileSourceGetInput; output: FileSourceGetOutput }
+  file_source_import: { input: FileSourceImportInput; output: FileSourceImportOutput }
   file_source_list: { input: FileSourceListInput; output: FileSourceListOutput }
+  file_source_send: { input: FileSourceSendInput; output: FileSourceSendOutput }
+  file_store_list: { input: FileStoreListInput; output: FileStoreListOutput }
   file_upload: { input: FileUploadInput; output: FileUploadOutput }
   file_upload_finish: { input: FileUploadFinishInput; output: FileUploadFinishOutput }
   file_upload_start: { input: FileUploadStartInput; output: FileUploadStartOutput }

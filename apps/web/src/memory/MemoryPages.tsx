@@ -51,6 +51,7 @@ import type { Embed } from '../ui/markdown/parse'
 import { thingLink } from '../modules/references/thingLinks'
 import type { Piece, Thing, ThingDecl } from '../modules/contract'
 import { PieceView } from '../pieces/Pieces'
+import { storesTakingFiles, useFileStores } from '../pieces/resourceActions'
 import { useListKeys } from '../ui/listKeys'
 import pagesManifest from '../../../../modules/pages.json'
 import {
@@ -86,6 +87,7 @@ import { TemplateBanner } from '../templates/TemplateBanner'
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
 const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
+const SendCopyDialog = lazy(() => import('../file-sources/FileSourceDialogs').then((module) => ({ default: module.SendCopyDialog })))
 const CodeLinksSection = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksSection })))
 const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 const SharedPageDetail = lazy(() => import('./SharedPageDetail'))
@@ -429,6 +431,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   const [copying, setCopying] = useState(false)
   const [templating, setTemplating] = useState(false)
   const [coding, setCoding] = useState(false)
+  const [sending, setSending] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [makingChild, setMakingChild] = useState(false)
   const viewer = useRef<HTMLDivElement>(null)
@@ -436,6 +439,8 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   // A role that only suggests writes in the same editor; the save waits as a suggestion.
   const suggestOnly = !canEdit && Boolean(pages.data?.canSuggest)
   const experience = useProjectExperience(projectId)
+  // A copy can go out to an outside store only where one that takes files is connected.
+  const fileStores = useFileStores(experience.shows('workspace.file_sources'))
   const showsDiscussion = experience.shows('page.comments')
   const discussion = useQuery({
     queryKey: discussionKey(projectId, pageId),
@@ -542,6 +547,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
     template: experience.shows('workspace.templates') && !current.archived && !current.isTemplate ? () => setTemplating(true) : null,
     move: showsMove && canEdit && !current.archived && !current.isGuide && !current.isTemplate ? () => setMoving(true) : null,
     code: experience.shows('area.code') && !current.isTemplate ? () => setCoding(true) : null,
+    send: storesTakingFiles(fileStores.data?.sources).length > 0 && !current.isTemplate ? () => setSending(true) : null,
     downloads: experience.shows('page.import_export'),
   })
   return (
@@ -576,6 +582,11 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
       {coding ? (
         <Suspense fallback={null}>
           <CodeLinksDialog canEdit={canEdit && !current.archived} onClose={() => setCoding(false)} thing={{ kind: 'page', id: current.id, title: current.title }} />
+        </Suspense>
+      ) : null}
+      {sending ? (
+        <Suspense fallback={null}>
+          <SendCopyDialog id={current.id} kind="page" onClose={() => setSending(false)} title={current.title} />
         </Suspense>
       ) : null}
       {templating ? (

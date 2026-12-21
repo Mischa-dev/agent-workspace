@@ -2094,6 +2094,7 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "connected_module_list",
     "file_source_get",
     "file_source_list",
+    "file_store_list",
     "module_panel_list",
     "module_panel_get",
     "my_work_get",
@@ -2509,6 +2510,12 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
                 json!({"workspace": b.organization, "moduleId": b.module.to_string(), "panel": "main"}),
                 json!({"moduleId": b.module.to_string(), "panel": "main", "spaceId": b.project}),
             ],
+            vec![],
+        ),
+        case(
+            "file_store_list",
+            vec![json!({})],
+            vec![json!({"workspace": b.organization})],
             vec![],
         ),
         case(

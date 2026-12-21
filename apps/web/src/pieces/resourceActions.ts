@@ -1,3 +1,7 @@
+import { useQuery } from '@tanstack/react-query'
+
+import type { FileStore } from '../api/generated/operations'
+import { opQuery } from '../api/ops'
 import { thingHref } from '../app/thingHref'
 import { toastError } from '../app/toastError'
 import { showToast, type MenuEntry } from '../ui'
@@ -31,6 +35,8 @@ export const resourceItem = {
   moveSpace: (onSelect: () => void): Item => ({ label: 'Move to another space', icon: 'arrow-right', onSelect }),
   template: (onSelect: () => void): Item => ({ label: 'Save as template', icon: 'layers', onSelect }),
   share: (onSelect: () => void): Item => ({ label: 'Share', icon: 'users', onSelect }),
+  /** A copy put into an outside store connected to the workspace. */
+  sendCopy: (onSelect: () => void): Item => ({ label: 'Send a copy to a file source', icon: 'send', onSelect }),
   access: (onSelect: () => void): Item => ({ label: 'Who can see it', icon: 'lock', onSelect }),
   archive: (onSelect: () => void): Item => ({ label: 'Archive', icon: 'archive', onSelect }),
   restore: (onSelect: () => void): Item => ({ label: 'Restore', icon: 'undo', onSelect }),
@@ -51,4 +57,23 @@ export function resourceMenu(groups: { link?: (MenuEntry | null | false)[]; abou
     menu.push(...items)
   }
   return menu
+}
+
+/**
+ * The outside stores connected to the workspace as file sources, asked
+ * only where an action would use one. They are here, with the actions
+ * every kind of thing shares, so that a page showing those actions loads
+ * nothing more to know whether a store exists.
+ */
+export function useFileStores(enabled = true) {
+  return useQuery({ ...opQuery('file_store_list', {}), enabled, retry: false, staleTime: 5 * 60_000 })
+}
+
+/** The stores that answer now, and of those the ones that take new files. */
+export function readyStores(stores: FileStore[] | undefined): FileStore[] {
+  return (stores ?? []).filter((store) => !store.problem)
+}
+
+export function storesTakingFiles(stores: FileStore[] | undefined): FileStore[] {
+  return readyStores(stores).filter((store) => store.takesFiles)
 }

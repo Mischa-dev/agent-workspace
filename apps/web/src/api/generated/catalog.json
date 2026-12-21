@@ -2738,6 +2738,24 @@
   {
     "automation": false,
     "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "file_source_import",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Bring in a file from a file source"
+  },
+  {
+    "automation": false,
+    "destructive": false,
     "emits": [],
     "idempotent": false,
     "kind": "query",
@@ -2748,6 +2766,36 @@
     "preview": false,
     "proposable": false,
     "title": "List a file source's files"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "module.operation_ran"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "file_source_send",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Send a copy to a file source"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "file_store_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List file sources"
   },
   {
     "automation": true,

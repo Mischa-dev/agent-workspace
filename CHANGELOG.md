@@ -189,6 +189,28 @@ an open source licence.
   it, which the question says before it is made. Fixes an artifact embed
   that named a design and showed the newest one. No migration. Nothing to
   do by hand.
+- **Files in an outside store come in and go out.** Where a file source
+  is connected (an outside program installed under Settings › Connected
+  modules; `docs/file-sources.md`), Docs › New has "From a file source…":
+  browse the store's folders and bring a Word, Markdown or text file in as
+  a page, or an Excel or CSV file as a sheet. A page's and a sheet's menu
+  has "Send a copy to a file source", which writes it there as a new file
+  (Word or Markdown; Excel or CSV). Both are copies as things read at that
+  moment, said so where they are made: nothing is kept in step. For
+  agents: `file_store_list`, `file_source_import`, `file_source_send`. A
+  layout can leave it out (the part "File sources"). The app names no
+  store; `examples/drive-file-source` is a connector for one folder of a
+  Google Drive, tested against a stand-in for the Drive API and not yet
+  against Google itself. No migration. Nothing to do by hand.
+- **Two fixes around spaces and archives.** Importing a workspace's
+  archive no longer stops when something in it links to a pull request: a
+  pull request stays behind with its code host install, as before, and a
+  link to it now stays behind with it and is counted among the rows left
+  out. And once any space had a module switched off (or a role turned
+  modules off), someone's own space opened by its bare address showed a
+  project's overview with tasks that didn't load instead of its Docs: the
+  routes every space's pages use now answer for a personal space as they
+  do for the workspace's own. No migration. Nothing to do by hand.
 - **Share a sheet, a whiteboard or an artifact by link**, as a page already
   could be (`docs/public-api.md`, "Sharing one thing by link"). "Share" in
   each one's menu makes a link, for signed-in people or for anyone; the

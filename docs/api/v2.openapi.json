@@ -6717,6 +6717,57 @@
         ],
         "type": "string"
       },
+      "FileSourceSendFormat": {
+        "description": "The file a copy is sent as.",
+        "enum": [
+          "docx",
+          "markdown",
+          "xlsx",
+          "csv"
+        ],
+        "type": "string"
+      },
+      "FileSourceThing": {
+        "description": "What a file becomes here, and what a copy is sent of.",
+        "enum": [
+          "page",
+          "sheet"
+        ],
+        "type": "string"
+      },
+      "FileStore": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "moduleId": {
+            "description": "Pass it as `moduleId` to file_source_list and the calls beside it.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The name the store's module gave itself.",
+            "type": "string"
+          },
+          "problem": {
+            "description": "Why it can't be used now (it failed its check), when it can't.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "takesFiles": {
+            "description": "It takes new files: file_source_send can put a copy there.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "moduleId",
+          "name",
+          "description",
+          "takesFiles"
+        ],
+        "type": "object"
+      },
       "FileSummary": {
         "description": "A file on a message or task.",
         "properties": {
@@ -93419,6 +93470,441 @@
         "x-operation-kind": "describe"
       }
     },
+    "/api/v2/w/{workspace}/ops/file_source_import": {
+      "post": {
+        "description": "Make a page or a sheet here from a file in an outside store connected as a file source (file_store_list has the stores, file_source_list their files). A Word (.docx), Markdown or text file becomes a page; an Excel (.xlsx) or CSV file becomes a sheet. It goes in a space (toSpaceId; \"me\" is your own space) and needs a role that makes pages or sheets there. This is a copy of the file as it is now, not a sync: later changes to the file or to the page don't reach the other; bring it in again, or file_source_send a copy back. setAside says what the file held that a page can't. A page takes a file up to 20 MB, a sheet up to 5 MB.",
+        "operationId": "file_source_import",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/FileSourceThing"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "What to make of it: `page` or `sheet`. Left out, what the file is: a\nWord, Markdown or text file is a page, an Excel or CSV file a sheet."
+                  },
+                  "moduleId": {
+                    "description": "The file source (its module id, from file_store_list).",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "ref": {
+                    "description": "The file's ref in the source (from file_source_list).",
+                    "type": "string"
+                  },
+                  "title": {
+                    "description": "The new page's or sheet's title. Left out, the document's own title,\nor the file's name. One already taken there is numbered.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "toSpaceId": {
+                    "description": "The space the new page or sheet goes in: its id, link or key, or\n\"me\" for your own space.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "moduleId",
+                  "ref",
+                  "toSpaceId"
+                ],
+                "title": "FileSourceImportInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "What was made of the file, and who can open it.",
+                          "properties": {
+                            "audience": {
+                              "$ref": "#/components/schemas/SpaceAudience",
+                              "description": "Who can open what is in that space."
+                            },
+                            "file": {
+                              "$ref": "#/components/schemas/FileItem",
+                              "description": "The file as the source described it when it was read. The page or\nsheet is a copy of it then: later changes to either don't reach\nthe other."
+                            },
+                            "id": {
+                              "description": "The new page's or sheet's id.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "$ref": "#/components/schemas/FileSourceThing"
+                            },
+                            "setAside": {
+                              "description": "What the file held that a page can't, left out (\"images and\ndrawings\", \"footnotes\"). Empty for a sheet.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "spaceId": {
+                              "description": "The space it is in.",
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "spaceId",
+                            "audience",
+                            "setAside",
+                            "file"
+                          ],
+                          "title": "FileBroughtIn",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "What was made of the file, and who can open it.",
+                          "properties": {
+                            "audience": {
+                              "$ref": "#/components/schemas/SpaceAudience",
+                              "description": "Who can open what is in that space."
+                            },
+                            "file": {
+                              "$ref": "#/components/schemas/FileItem",
+                              "description": "The file as the source described it when it was read. The page or\nsheet is a copy of it then: later changes to either don't reach\nthe other."
+                            },
+                            "id": {
+                              "description": "The new page's or sheet's id.",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "$ref": "#/components/schemas/FileSourceThing"
+                            },
+                            "setAside": {
+                              "description": "What the file held that a page can't, left out (\"images and\ndrawings\", \"footnotes\"). Empty for a sheet.",
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            },
+                            "spaceId": {
+                              "description": "The space it is in.",
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "title",
+                            "spaceId",
+                            "audience",
+                            "setAside",
+                            "file"
+                          ],
+                          "title": "FileBroughtIn",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Bring in a file from a file source",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "create"
+      }
+    },
     "/api/v2/w/{workspace}/ops/file_source_list": {
       "post": {
         "description": "List the files and folders in an outside store connected here as a file source, a folder at a time. Files stay in the source.",
@@ -93775,6 +94261,743 @@
           }
         },
         "summary": "List a file source's files",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "query"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/file_source_send": {
+      "post": {
+        "description": "Put a copy of a page or a sheet into an outside store connected as a file source that takes new files (file_store_list: takesFiles). A page goes as a Word file (docx, the default) or Markdown; a sheet as an Excel file (xlsx, the default, every tab) or one tab's values as CSV. It is written as you read it, into a folder there (its ref from file_source_list; the root when left out), as a new file: nothing there is replaced. This is a copy as it reads now, not a sync: later changes here don't reach the file. Up to 10 MB. Needs only that you can read the page or sheet, as a download does; the store decides whether your account may write there.",
+        "operationId": "file_source_send",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Your id for this change, kept the same when you retry it: a retry with the same id and input is answered once, with replayed: true; the same id with other input is a conflict. A change without one is refused.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "folder": {
+                    "description": "The folder it goes in, by its ref in the source (file_source_list).\nLeft out, the source's root.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "format": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/FileSourceSendFormat"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The file to send it as. A page: `docx` (the default) or `markdown`.\nA sheet: `xlsx` (the default, every tab) or `csv` (one tab's values)."
+                  },
+                  "id": {
+                    "description": "The page or sheet: its id or a link to it.",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "$ref": "#/components/schemas/FileSourceThing",
+                    "description": "What to send a copy of: `page` or `sheet`."
+                  },
+                  "moduleId": {
+                    "description": "The file source (its module id, from file_store_list). It must take\nnew files (`takesFiles`).",
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The file's name there, without its extension. Left out, the page's\nor sheet's title.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tab": {
+                    "description": "For `csv`, the tab by its id or name. Left out, the first.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "moduleId",
+                  "kind",
+                  "id"
+                ],
+                "title": "FileSourceSendInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "The file the source made of the copy.",
+                          "properties": {
+                            "bytes": {
+                              "description": "The copy's size.",
+                              "format": "uint64",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "file": {
+                              "$ref": "#/components/schemas/FileItem",
+                              "description": "The new file, as the source describes it. It is a copy of the page\nor sheet as it read when it was sent: later changes here don't\nreach it."
+                            },
+                            "format": {
+                              "$ref": "#/components/schemas/FileSourceSendFormat",
+                              "description": "The format it was sent as."
+                            }
+                          },
+                          "required": [
+                            "file",
+                            "format",
+                            "bytes"
+                          ],
+                          "title": "FileSent",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "The file the source made of the copy.",
+                          "properties": {
+                            "bytes": {
+                              "description": "The copy's size.",
+                              "format": "uint64",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "file": {
+                              "$ref": "#/components/schemas/FileItem",
+                              "description": "The new file, as the source describes it. It is a copy of the page\nor sheet as it read when it was sent: later changes here don't\nreach it."
+                            },
+                            "format": {
+                              "$ref": "#/components/schemas/FileSourceSendFormat",
+                              "description": "The format it was sent as."
+                            }
+                          },
+                          "required": [
+                            "file",
+                            "format",
+                            "bytes"
+                          ],
+                          "title": "FileSent",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "Send a copy to a file source",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "create"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/file_store_list": {
+      "post": {
+        "description": "List the outside stores connected to this workspace as file sources: each one's moduleId (for file_source_list, file_source_get, file_source_import and file_source_send), its name, and whether it takes new files. Empty when none is connected; a workspace admin connects one as a connected module.",
+        "operationId": "file_store_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "title": "FileStoreListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "sources": {
+                              "items": {
+                                "$ref": "#/components/schemas/FileStore"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "sources"
+                          ],
+                          "title": "FileStoreListView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "sources": {
+                              "items": {
+                                "$ref": "#/components/schemas/FileStore"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "sources"
+                          ],
+                          "title": "FileStoreListView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "List file sources",
         "tags": [
           "workspace"
         ],

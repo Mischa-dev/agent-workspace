@@ -657,6 +657,13 @@
       "default": true
     },
     {
+      "id": "workspace.file_sources",
+      "group": "workspace",
+      "label": "File sources",
+      "description": "Bringing a file in from an outside store connected to the workspace as a page or a sheet, and sending a copy of a page or sheet to one. Shown only where a store is connected.",
+      "default": true
+    },
+    {
       "id": "workspace.agent_directory",
       "group": "workspace",
       "label": "Agent directory",

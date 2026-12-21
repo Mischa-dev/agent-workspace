@@ -46,7 +46,7 @@ pub(crate) async fn set_template(
 
 /// The name the copy takes in `to`: `wanted`, numbered when a sheet there
 /// already has it.
-async fn free_name(
+pub(crate) async fn free_name(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     to: Uuid,
     wanted: &str,

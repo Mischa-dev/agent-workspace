@@ -482,6 +482,12 @@
   {
     "kind": "create",
     "module": "workspace",
+    "name": "file_source_send",
+    "title": "Send a copy to a file source"
+  },
+  {
+    "kind": "create",
+    "module": "workspace",
     "name": "file_upload",
     "title": "Upload file"
   },

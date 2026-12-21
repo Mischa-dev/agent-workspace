@@ -39,7 +39,7 @@ pub fn register_ops(registry: &mut Registry) {
 const MAX_LISTED: i64 = 500;
 
 /// What making a thing of this kind takes where it goes.
-const fn makes(kind: ThingKind) -> Perm {
+pub(crate) const fn makes(kind: ThingKind) -> Perm {
     match kind {
         ThingKind::Page => Perm::PagesEdit,
         ThingKind::Sheet => Perm::SheetsEdit,
@@ -109,7 +109,11 @@ impl Library {
 /// Whether the caller sees things of `kind` in `space`: its module is on
 /// there for them and their role there may see that kind. The caller reads
 /// the space, or the answer is no.
-async fn sees_in(call: &mut OpCall<'_>, space: Uuid, kind: ThingKind) -> Result<bool, OpError> {
+pub(crate) async fn sees_in(
+    call: &mut OpCall<'_>,
+    space: Uuid,
+    kind: ThingKind,
+) -> Result<bool, OpError> {
     let caller = call.ctx.caller.clone();
     let account = call.account_id();
     let tx = call.tx().await?;
@@ -650,7 +654,7 @@ async fn copy(
 }
 
 /// Tells the tree of `space` that a document joined it.
-async fn joined(
+pub(crate) async fn joined(
     call: &mut OpCall<'_>,
     kind: ThingKind,
     copy: Uuid,
@@ -733,7 +737,7 @@ pub struct TemplateSaved {
 
 /// The thing a template is saved from, as the caller sees it: its space
 /// and title. A template is not saved from a template.
-async fn source_of(
+pub(crate) async fn source_of(
     call: &mut OpCall<'_>,
     kind: ThingKind,
     id: Uuid,

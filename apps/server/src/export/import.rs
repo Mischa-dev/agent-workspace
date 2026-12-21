@@ -1485,6 +1485,11 @@ async fn keep_authors(
 /// References to things the archive doesn't carry and this server doesn't
 /// have (a code host install, a connection to set up again): a nullable
 /// reference is emptied; a row that can't be without it is left out.
+/// The registry of things is checked the same way: a table that points
+/// into it goes in after every other, so by then a thing that isn't
+/// registered is one whose own row was left out (a pull request without
+/// its code host install), and a link to it stays behind with it rather
+/// than stopping the import.
 /// Returns the rows to write and how many were left out.
 async fn drop_dangling(
     connection: &mut PgConnection,
@@ -1498,7 +1503,7 @@ async fn drop_dangling(
     let mut rows = rows;
     let mut leave = BTreeSet::new();
     for fk in &info.fks {
-        if carried.contains(fk.target.as_str()) || fk.target == DERIVED || fk.target == table {
+        if carried.contains(fk.target.as_str()) || fk.target == table {
             continue;
         }
         let target = plain(&fk.target)?;

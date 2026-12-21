@@ -119,6 +119,11 @@ async fn files(
                       "mime": "text/markdown", "modifiedAt": "2026-11-19T08:00:00Z",
                       "webUrl": "https://files.example.com/f1", "accessToken": "store-token-1"});
     let folder = json!({"ref": "d1", "name": "Plans", "kind": "folder", "modifiedAt": "2026-11-18T08:00:00Z"});
+    // AWD-340: more files to bring in, and a folder that takes new ones.
+    let other = |reference: &str, name: &str, mime: &str, size: u64| {
+        json!({"ref": reference, "name": name, "kind": "file", "size": size, "mime": mime,
+               "modifiedAt": "2026-12-01T08:00:00Z"})
+    };
     let answer = match call.as_str() {
         "list" if broken => json!({"files": [file]}),
         "list" if sent["input"]["folder"].is_null() => {
@@ -127,6 +132,11 @@ async fn files(
         "list" => json!({"items": []}),
         "get" if sent["input"]["ref"] == "f1" => file,
         "get" if sent["input"]["ref"] == "d1" => folder,
+        "get" if sent["input"]["ref"] == "c1" => other("c1", "budget.csv", "text/csv", 30),
+        "get" if sent["input"]["ref"] == "p1" => other("p1", "photo.png", "image/png", 900),
+        "get" if sent["input"]["ref"] == "big" => {
+            other("big", "everything.md", "text/markdown", 64 * 1024 * 1024)
+        }
         "get" => {
             return (
                 StatusCode::NOT_FOUND,
@@ -134,7 +144,29 @@ async fn files(
             )
                 .into_response();
         }
+        "content" if sent["input"]["ref"] == "c1" => {
+            return "Item,Cost\nRent,1200\nFood,300\n".into_response();
+        }
+        "content" if sent["input"]["range"].is_null() => {
+            return "# Plan\n\nShip it on quokkaword day.\n".into_response();
+        }
         "content" => return "# Plan".into_response(),
+        "put" if sent["input"]["folder"] == "locked" => {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({"error": "This folder is read-only."})),
+            )
+                .into_response();
+        }
+        "put" => {
+            use base64::Engine as _;
+            let size = base64::engine::general_purpose::STANDARD
+                .decode(sent["input"]["contentBase64"].as_str().unwrap_or_default())
+                .map_or(0, |bytes| bytes.len());
+            json!({"ref": "n1", "name": sent["input"]["name"], "kind": "file", "size": size,
+                   "modifiedAt": "2026-12-20T08:00:00Z",
+                   "webUrl": "https://files.example.com/n1", "accessToken": "store-token-1"})
+        }
         "thumbnail" => json!({"url": null}),
         "changes" => json!({"changes": [{"ref": "f1", "change": "updated"}], "cursor": "c1"}),
         _ => return StatusCode::NOT_FOUND.into_response(),
@@ -1484,6 +1516,318 @@ async fn a_file_source_passes_its_check_and_lists_files_by_reference() {
     .await
     .expect("events");
     assert_eq!(logged, 0);
+    world.finish().await;
+}
+
+/// AWD-340: a file source's file brought in as a page or a sheet, and a
+/// copy of one sent out. The silent failures: a file fetched for someone
+/// who may not make a page where it would go, a page or sheet sent out by
+/// someone who can't read it, a retry that makes a second page or puts a
+/// second file, and a page's words left in the event log.
+#[tokio::test]
+async fn a_file_comes_in_as_a_copy_and_a_copy_goes_out_for_those_who_may() {
+    use base64::Engine as _;
+
+    let app = test_app().await;
+    let origin = app.lock().expect("app").origin.clone();
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("QUIET")
+        .connected_app("desk")
+        .agent("helper", "member")
+        .agent("reader", "viewer")
+        .config("AGENT_WORKSPACE_WEBHOOK_TRUSTED_ORIGINS", origin.clone())
+        .build("awd340_file_transfer")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let quiet = world.project("QUIET").to_owned();
+    // The helper isn't in the quiet project; the reader reads both.
+    sqlx::query("DELETE FROM project_memberships WHERE project_id = $1::uuid AND actor_id = $2")
+        .bind(&quiet)
+        .bind(world.agents["helper"].actor)
+        .execute(world.pool())
+        .await
+        .expect("leave");
+    app.lock().expect("app").manifest["fileSource"] = json!({"put": true, "calls": {
+        "list": "files/list", "get": "files/get", "content": "files/content",
+        "thumbnail": "files/thumbnail", "changes": "files/changes", "put": "files/put"}});
+    let connected = connect(&world, &app, &format!("{origin}/manifest.json")).await;
+    pump(&world).await;
+    let module = connected.module.clone();
+    // The calls of one kind the store has had, as it got them.
+    let got = |call: &str| -> Vec<Value> {
+        app.lock()
+            .expect("app")
+            .calls
+            .iter()
+            .filter_map(|(_, body)| serde_json::from_str::<Value>(body).ok())
+            .filter(|body| body["call"] == call)
+            .collect()
+    };
+    let whole = || {
+        got("content")
+            .iter()
+            .filter(|body| body["input"]["range"].is_null())
+            .count()
+    };
+
+    // Anyone here sees which stores are connected and whether one takes
+    // new files, without managing modules.
+    let stores = tool(&world, "reader", "file_store_list", json!({})).await;
+    assert_eq!(stores["outcome"], "ok", "{stores}");
+    assert_eq!(stores["value"]["sources"][0]["moduleId"], module.as_str());
+    assert_eq!(stores["value"]["sources"][0]["name"], "Builds");
+    assert_eq!(stores["value"]["sources"][0]["takesFiles"], true);
+    assert!(stores["value"]["sources"][0]["problem"].is_null());
+
+    // A viewer makes no pages: refused, whether or not the kind was said,
+    // and the file's bytes are never asked for. Nor does a file go into a
+    // space its caller isn't in.
+    let bring = |who: &'static str, reference: &'static str, space: &str, key: &'static str| {
+        tool(
+            &world,
+            who,
+            "file_source_import",
+            json!({"moduleId": module, "ref": reference, "toSpaceId": space,
+                   "clientRequestId": key}),
+        )
+    };
+    let said = tool(
+        &world,
+        "reader",
+        "file_source_import",
+        json!({"moduleId": module, "ref": "f1", "toSpaceId": work, "kind": "page",
+               "clientRequestId": "in-viewer-1"}),
+    )
+    .await;
+    assert_eq!(said["outcome"], "permission_denied", "{said}");
+    let unsaid = bring("reader", "f1", &work, "in-viewer-2").await;
+    assert_eq!(unsaid["outcome"], "permission_denied", "{unsaid}");
+    let elsewhere = bring("helper", "f1", &quiet, "in-elsewhere").await;
+    assert_eq!(elsewhere["outcome"], "not_found", "{elsewhere}");
+    assert_eq!(whole(), 0, "nothing was fetched for them");
+
+    // A member brings a Markdown file in: a page with its title and text,
+    // and nothing the store leaked.
+    let made = bring("helper", "f1", &work, "in-1").await;
+    assert_eq!(made["outcome"], "ok", "{made}");
+    assert_eq!(made["value"]["kind"], "page");
+    assert_eq!(made["value"]["title"], "Plan");
+    assert_eq!(made["value"]["spaceId"], work.as_str());
+    assert_eq!(made["value"]["file"]["name"], "plan.md");
+    assert!(!made.to_string().contains("store-token-1"), "{made}");
+    let page = made["value"]["id"].as_str().expect("page").to_owned();
+    let read = tool(&world, "helper", "page_get", json!({"pageId": page})).await;
+    assert!(
+        read["value"]["body"]
+            .as_str()
+            .is_some_and(|body| body.contains("quokkaword")),
+        "{read}"
+    );
+    let asked = got("content");
+    let last = asked.last().expect("content call");
+    assert_eq!(
+        last["caller"]["account"],
+        world.agents["helper"].actor.to_string(),
+        "the store hears who asks"
+    );
+
+    // A retry makes no second page; a second bringing-in is another page,
+    // its title numbered.
+    let fetched = whole();
+    let again = bring("helper", "f1", &work, "in-1").await;
+    assert_eq!(again["value"]["id"], page.as_str(), "{again}");
+    assert_eq!(whole(), fetched, "a retry doesn't fetch again");
+    let second = bring("helper", "f1", &work, "in-2").await;
+    assert_eq!(second["outcome"], "ok", "{second}");
+    assert_ne!(second["value"]["id"], page.as_str());
+    assert_ne!(second["value"]["title"], "Plan", "{second}");
+    let pages: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM project_pages WHERE project_id = $1::uuid AND title LIKE 'Plan%'",
+    )
+    .bind(&work)
+    .fetch_one(world.pool())
+    .await
+    .expect("pages");
+    assert_eq!(pages, 2);
+
+    // A CSV file comes in as a sheet, numbers as numbers.
+    let sheet = bring("helper", "c1", &work, "in-3").await;
+    assert_eq!(sheet["outcome"], "ok", "{sheet}");
+    assert_eq!(sheet["value"]["kind"], "sheet");
+    assert_eq!(sheet["value"]["title"], "budget");
+    let sheet = sheet["value"]["id"].as_str().expect("sheet").to_owned();
+    let cells = tool(
+        &world,
+        "helper",
+        "sheet_get",
+        json!({"projectId": work, "sheet": sheet}),
+    )
+    .await;
+    let rent = cells["value"]["cells"]
+        .as_array()
+        .and_then(|cells| cells.iter().find(|cell| cell["cell"] == "B2"))
+        .unwrap_or_else(|| panic!("B2 in {cells}"));
+    assert_eq!(rent["value"].as_f64(), Some(1200.0), "{cells}");
+
+    // What can't be a page or a sheet is refused in words, and a file too
+    // large is refused before its bytes are asked for.
+    let fetched = whole();
+    let wrong = tool(
+        &world,
+        "helper",
+        "file_source_import",
+        json!({"moduleId": module, "ref": "c1", "toSpaceId": work, "kind": "page",
+               "clientRequestId": "in-4"}),
+    )
+    .await;
+    assert_eq!(wrong["outcome"], "invalid_request", "{wrong}");
+    assert!(wrong.to_string().contains("reads as a sheet"), "{wrong}");
+    for (reference, key, says) in [
+        ("p1", "in-5", "can't be read as a page or a sheet"),
+        ("d1", "in-6", "is a folder"),
+        ("big", "in-7", "larger than"),
+    ] {
+        let refused = bring("helper", reference, &work, key).await;
+        assert_eq!(refused["outcome"], "invalid_request", "{refused}");
+        assert!(refused.to_string().contains(says), "{refused}");
+    }
+    assert_eq!(whole(), fetched);
+
+    // A copy of the page goes out as its sender reads it, into the folder
+    // asked for, once: a retry puts no second file.
+    let send = |who: &'static str, input: Value| tool(&world, who, "file_source_send", input);
+    let out = json!({"moduleId": module, "kind": "page", "id": page, "format": "markdown",
+                     "folder": "d1", "clientRequestId": "out-1"});
+    let sent = send("helper", out.clone()).await;
+    assert_eq!(sent["outcome"], "ok", "{sent}");
+    assert_eq!(sent["value"]["file"]["name"], "Plan.md");
+    assert_eq!(sent["value"]["format"], "markdown");
+    assert!(!sent.to_string().contains("store-token-1"), "{sent}");
+    let puts = got("put");
+    assert_eq!(puts.len(), 1);
+    let put = &puts[0];
+    assert_eq!(put["input"]["folder"], "d1");
+    assert_eq!(put["input"]["name"], "Plan.md");
+    assert_eq!(
+        put["caller"]["account"],
+        world.agents["helper"].actor.to_string()
+    );
+    let text = |put: &Value| {
+        base64::engine::general_purpose::STANDARD
+            .decode(put["input"]["contentBase64"].as_str().expect("content"))
+            .expect("base64")
+    };
+    let written = String::from_utf8(text(put)).expect("markdown");
+    assert!(written.starts_with("# Plan\n"), "{written}");
+    assert!(written.contains("quokkaword"), "{written}");
+    let again = send("helper", out).await;
+    assert_eq!(again["value"]["file"]["ref"], "n1", "{again}");
+    assert_eq!(got("put").len(), 1, "a retry puts nothing more");
+
+    // A page goes as a Word file by default; a sheet's tab as CSV.
+    let word = send(
+        "helper",
+        json!({"moduleId": module, "kind": "page", "id": page, "name": "Plan for the board",
+               "clientRequestId": "out-2"}),
+    )
+    .await;
+    assert_eq!(word["value"]["file"]["name"], "Plan for the board.docx");
+    let puts = got("put");
+    assert!(text(&puts[1]).starts_with(b"PK"), "a .docx is a zip");
+    assert!(puts[1]["input"]["folder"].is_null());
+    let csv = send(
+        "helper",
+        json!({"moduleId": module, "kind": "sheet", "id": sheet, "format": "csv",
+               "clientRequestId": "out-3"}),
+    )
+    .await;
+    assert_eq!(csv["value"]["file"]["name"], "budget.csv", "{csv}");
+    let puts = got("put");
+    let written = String::from_utf8(text(&puts[2])).expect("csv");
+    assert!(written.contains("Rent,1200"), "{written}");
+    let mixed = send(
+        "helper",
+        json!({"moduleId": module, "kind": "sheet", "id": sheet, "format": "docx",
+               "clientRequestId": "out-4"}),
+    )
+    .await;
+    assert_eq!(mixed["outcome"], "invalid_request", "{mixed}");
+
+    // A page its caller can't read isn't sent, and isn't said to exist;
+    // someone who only reads it may send it, as they may download it.
+    let hidden = tool(
+        &world,
+        "desk",
+        "page_create",
+        json!({"projectId": quiet, "title": "Salaries", "body": "numbatword\n",
+               "clientRequestId": "quiet-page"}),
+    )
+    .await;
+    assert_eq!(hidden["outcome"], "ok", "{hidden}");
+    let hidden = hidden["value"]["id"]
+        .as_str()
+        .or_else(|| hidden["value"]["page"]["id"].as_str())
+        .expect("page")
+        .to_owned();
+    let sent_before = got("put").len();
+    let refused = send(
+        "helper",
+        json!({"moduleId": module, "kind": "page", "id": hidden, "format": "markdown",
+               "clientRequestId": "out-5"}),
+    )
+    .await;
+    assert_eq!(refused["outcome"], "not_found", "{refused}");
+    assert_eq!(got("put").len(), sent_before);
+    let reader = send(
+        "reader",
+        json!({"moduleId": module, "kind": "page", "id": hidden, "format": "markdown",
+               "clientRequestId": "out-6"}),
+    )
+    .await;
+    assert_eq!(reader["outcome"], "ok", "{reader}");
+
+    // The store's own refusal is passed on as a refusal, in its words.
+    let locked = send(
+        "helper",
+        json!({"moduleId": module, "kind": "page", "id": page, "format": "markdown",
+               "folder": "locked", "clientRequestId": "out-7"}),
+    )
+    .await;
+    assert_eq!(locked["outcome"], "permission_denied", "{locked}");
+    assert!(locked.to_string().contains("read-only"), "{locked}");
+
+    // Neither the page's words nor the store's grant reached the log.
+    pump(&world).await;
+    let logged: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM events \
+                 WHERE payload::text ~ 'quokkaword|numbatword|store-token-1') \
+              + (SELECT count(*) FROM audit_events \
+                 WHERE metadata::text ~ 'quokkaword|numbatword|store-token-1')",
+    )
+    .fetch_one(world.pool())
+    .await
+    .expect("log");
+    assert_eq!(logged, 0);
+    // Each copy sent is on record as a call to the store: which module and
+    // which call, and nothing of what went.
+    let told: Vec<Value> = sqlx::query_scalar(
+        "SELECT payload FROM events WHERE type = 'module.operation_ran' \
+         AND payload->>'operation' = 'fileSource.put'",
+    )
+    .fetch_all(world.pool())
+    .await
+    .expect("sends on record");
+    assert!(!told.is_empty());
+    for payload in &told {
+        assert_eq!(
+            payload,
+            &json!({"moduleId": module, "operation": "fileSource.put"})
+        );
+    }
     world.finish().await;
 }
 

@@ -551,6 +551,16 @@
   },
   {
     "kind": "create",
+    "name": "file_source_import",
+    "title": "Bring in a file from a file source"
+  },
+  {
+    "kind": "create",
+    "name": "file_source_send",
+    "title": "Send a copy to a file source"
+  },
+  {
+    "kind": "create",
     "name": "file_upload",
     "title": "Upload file"
   },

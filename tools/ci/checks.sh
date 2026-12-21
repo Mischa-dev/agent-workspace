@@ -359,6 +359,7 @@ if has web && runs web; then
   step "web typecheck" pnpm typecheck
   step "runner SDK tests (TypeScript)" node --test 'sdks/runner-typescript/test/*.test.ts'
   step "OpenClaw plugin tests" node --import ./sdks/adapters/openclaw/test/resolve.mjs --test 'sdks/adapters/openclaw/test/*.test.ts'
+  step "example file source tests" node --test 'examples/drive-file-source/test/*.test.mjs'
 fi
 
 # 2. Web tests and build: in the background next to the Rust checks on a big

@@ -7,7 +7,7 @@ import { isApiError } from '../api/errors'
 import { opPrefix, opQuery } from '../api/ops'
 import { AnchoredThreadPanel } from '../discussion/AnchoredThreadPanel'
 import { HistoryPanel } from '../pieces/HistoryPanel'
-import { resourceItem, resourceMenu } from '../pieces/resourceActions'
+import { resourceItem, resourceMenu, storesTakingFiles, useFileStores } from '../pieces/resourceActions'
 import { TemplateBanner } from '../templates/TemplateBanner'
 import { RecentEditsBar, RecentEditsToggle } from '../changes/RecentEdits'
 import { outlineTitle, useRecentEdits } from '../changes/useRecentEdits'
@@ -59,6 +59,7 @@ const SheetValidationDialog = lazy(() => import('./SheetValidationDialog').then(
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
+const SendCopyDialog = lazy(() => import('../file-sources/FileSourceDialogs').then((module) => ({ default: module.SendCopyDialog })))
 const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
 const SaveAsTemplateDialog = lazy(() => import('../templates/SaveAsTemplateDialog').then((module) => ({ default: module.SaveAsTemplateDialog })))
 
@@ -69,6 +70,7 @@ type Dialogs =
   | { kind: 'share' }
   | { kind: 'template' }
   | { kind: 'code' }
+  | { kind: 'send' }
   | { kind: 'add-tab' }
   | { kind: 'rename-tab'; tab: SheetTab }
   | { kind: 'remove-tab'; tab: SheetTab }
@@ -157,6 +159,8 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
   // Comments on cells (C1.19): marks in the grid, and a panel for the
   // thread about the selected cell or range.
   const experience = useProjectExperience(projectId)
+  // A copy can go out to an outside store only where one that takes files is connected.
+  const fileStores = useFileStores(experience.shows('workspace.file_sources'))
   const showComments = experience.shows('thing.comments')
   const comments = useQuery({ ...opQuery('comment_list', { thing: { kind: 'sheet', id: sheetId } }), enabled: showComments })
   // The open discussion: by its thread's id once it has one, since rows and
@@ -672,6 +676,7 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
     out: [
       { label: 'Download as Excel (.xlsx)', icon: Download, onSelect: () => download('xlsx') },
       { label: 'Download this tab as CSV', icon: Download, onSelect: () => download('csv') },
+      storesTakingFiles(fileStores.data?.sources).length > 0 && !isTemplate && resourceItem.sendCopy(() => setDialog({ kind: 'send' })),
     ],
     end: [editable && (body.sheet.archived ? resourceItem.restore(() => void archive(false)) : resourceItem.archive(() => void archive(true)))],
   })
@@ -1006,6 +1011,11 @@ function SheetWorkspace({ project, sheetId }: { project: Project; sheetId: strin
       {dialog?.kind === 'share' ? (
         <Suspense fallback={null}>
           <ShareDialog onClose={() => setDialog(null)} thing={{ kind: 'sheet', id: sheetId, title: body.sheet.name }} />
+        </Suspense>
+      ) : null}
+      {dialog?.kind === 'send' ? (
+        <Suspense fallback={null}>
+          <SendCopyDialog id={sheetId} kind="sheet" onClose={() => setDialog(null)} title={body.sheet.name} />
         </Suspense>
       ) : null}
       {dialog?.kind === 'code' ? (
