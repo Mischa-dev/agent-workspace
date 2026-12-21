@@ -259,7 +259,7 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
     assert_eq!(status, StatusCode::OK, "{chat}");
     assert!(chat["changes"].to_string().contains("Turned off"), "{chat}");
     let steps = step_ids(&onboarding(&setup).await);
-    assert_eq!(steps, ["template", "workspace", "roles", "agent"]);
+    assert_eq!(steps, ["template", "roles", "agent"]);
     assert_eq!(
         count(
             &setup,
