@@ -662,7 +662,7 @@ async fn ask(
     .await?;
     transaction.commit().await?;
     let (content, _, _) =
-        crate::message_content::MessageContent::from_plain_text(&question(problems))
+        crate::message_content::MessageContent::from_plain_text(question(problems))
             .map_err(|_| AppError::Internal("server problem message"))?
             .into_parts();
     let sent = crate::conversations::append_message_command(
