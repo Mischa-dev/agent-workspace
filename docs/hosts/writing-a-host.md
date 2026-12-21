@@ -41,7 +41,7 @@ Long-poll `client.commands(after, wait)`, fetch each command
 
 | Command | What to do | Acknowledge with |
 |---|---|---|
-| `start` | Start the run for `agent.hostAgentRef` with `input.prompt` | `accepted` and your `hostRunRef`, or `refused` with a reason |
+| `start` | Start the run for `agent.hostAgentRef` with `input.prompt`, keeping to `agent.instructions` (its job here, when its people gave it one) | `accepted` and your `hostRunRef`, or `refused` with a reason |
 | `cancel` | Stop the run | `done` once stopped |
 | `steer` | Pass the message (`messageId`) to the running agent | `accepted` |
 | `answer` | Hand the agent the answer to its request (`answer`) | `accepted` |

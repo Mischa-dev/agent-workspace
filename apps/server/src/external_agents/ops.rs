@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+use super::teammates;
 use crate::{
     access::Scope,
     accounts::{NewAgent, Owner, create_agent},
@@ -21,6 +22,7 @@ use crate::{
 pub fn register_ops(registry: &mut crate::ops::Registry) {
     registry
         .add::<AgentCreate>()
+        .add::<super::teammates::TeammateList>()
         .add::<super::scope::AgentScopeGet>();
 }
 
@@ -46,6 +48,15 @@ pub struct AgentCreateInput {
     /// Its owner's account. Default: the workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner_account_id: Option<IdRef>,
+    /// Make it one of the ready-made teammates (teammate_list), by id: it
+    /// starts with that one's job and the line on its profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teammate: Option<String>,
+    /// What it should keep in mind whenever it is asked, up to 1500
+    /// characters. With `teammate`, used instead of that one's own. Change
+    /// it later with agent_settings_set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
 }
 
 impl Targeted for AgentCreateInput {
@@ -142,6 +153,7 @@ impl Operation for AgentCreate {
                 "Include read, and only read, write, events or worker_request.",
             )
         })?;
+        let start = teammates::start(input.teammate.as_deref(), input.instructions.as_deref())?;
         let workspace_id = call.ctx.workspace_id;
         let caller = call.ctx.caller.clone();
         let request_id = call.ctx.request_id.clone();
@@ -251,6 +263,7 @@ impl Operation for AgentCreate {
         .execute(&mut **tx)
         .await
         .map_err(super::map_database_error)?;
+        teammates::give(tx, account_id, &start).await?;
         let space_id = engine::join_workspace_space(tx, workspace_id, account_id).await?;
         let (connection_id, credential) = super::connect(
             tx,
@@ -278,6 +291,7 @@ impl Operation for AgentCreate {
                 "roleId": role_id,
                 "connectionId": connection_id,
                 "scopes": scopes,
+                "teammate": input.teammate,
             }),
         );
         Ok(AgentCreateView {

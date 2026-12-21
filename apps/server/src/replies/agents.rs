@@ -35,7 +35,7 @@ pub fn register_ops(registry: &mut Registry) {
 }
 
 /// The most instructions an account keeps for itself, in characters.
-const MAX_INSTRUCTIONS: usize = 1500;
+pub(crate) const MAX_INSTRUCTIONS: usize = 1500;
 /// How many recent requests the settings show.
 const RECENT: i64 = 20;
 

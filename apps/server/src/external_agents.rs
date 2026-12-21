@@ -1,5 +1,6 @@
 pub mod ops;
 pub mod scope;
+pub mod teammates;
 
 use axum::{
     Json, Router,
