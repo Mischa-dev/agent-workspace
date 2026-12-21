@@ -883,6 +883,52 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         _, *lines = self.adapter.handled[1].channel_context.split("\n")
         self.assertEqual(lines, ["[You] Nightly report is in."])
 
+    async def test_a_queued_request_withdrawn_before_its_turn_takes_nothing_with_it(self):
+        # Hermes queues follow-ups. One waits behind a turn, with something
+        # said in between; the turn is stopped and the queue dropped. What the
+        # dropped request would have brought must come with the next turn.
+        busy_mode = adapter_module._hermes_busy_mode
+        adapter_module._hermes_busy_mode = lambda: "queue"
+        self.addCleanup(setattr, adapter_module, "_hermes_busy_mode", busy_mode)
+        self.ask("r1", "m1", "start the release", kind="group")
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        asked = {"id": "m1", "author": "Ada (@ada)", "authorId": ASKER, "text": "start the release"}
+        aside = {"id": "m-aside", "author": "Bo (@bo)", "authorId": "account-bo", "text": "hold on, the build is red"}
+        self.ask("r2", "m2", "and tag it", before=[asked, aside], kind="group")
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        [queued] = self.adapter.steered  # the stand-in doesn't tell them apart
+        self.assertIsNone(queued.channel_context)  # its turn hasn't started
+        await self.hear(reply_event("reply.cancelled", "r1", "e3"))
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.CANCELLED)
+
+        follow_up = {"id": "m2", "author": "Ada (@ada)", "authorId": ASKER, "text": "and tag it"}
+        self.ask("r3", "m3", "what happened?", before=[asked, aside, follow_up], kind="group")
+        await self.hear(reply_event("reply.requested", "r3", "e4"))
+        _, *lines = self.adapter.handled[1].channel_context.split("\n")
+        self.assertEqual(lines, ["[Bo (@bo)] hold on, the build is red", "[Ada (@ada)] and tag it"])
+
+    async def test_a_queued_request_gets_what_was_missed_when_its_turn_starts(self):
+        busy_mode = adapter_module._hermes_busy_mode
+        adapter_module._hermes_busy_mode = lambda: "queue"
+        self.addCleanup(setattr, adapter_module, "_hermes_busy_mode", busy_mode)
+        self.ask("r1", "m1", "start the release", kind="group")
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        asked = {"id": "m1", "author": "Ada (@ada)", "authorId": ASKER, "text": "start the release"}
+        aside = {"id": "m-aside", "author": "Bo (@bo)", "authorId": "account-bo", "text": "hold on, the build is red"}
+        self.ask("r2", "m2", "and tag it", before=[asked, aside], kind="group")
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        [queued] = self.adapter.steered
+        answer = await self.answer(self.adapter.handled[0], "Released.")
+        await self.adapter.on_processing_start(queued)
+        _, *lines = queued.channel_context.split("\n")
+        self.assertEqual(lines, ["[Bo (@bo)] hold on, the build is red"])
+        tagged = await self.answer(queued, "Tagged.")
+
+        follow_up = {"id": "m2", "author": "Ada (@ada)", "authorId": ASKER, "text": "and tag it"}
+        self.ask("r3", "m3", "thanks", before=[asked, aside, follow_up, answer, tagged], kind="group")
+        await self.hear(reply_event("reply.requested", "r3", "e3"))
+        self.assertIsNone(self.adapter.handled[1].channel_context)
+
     async def test_a_command_brings_nothing_with_it(self):
         self.adapter.inline_commands = {"/status": "Idle."}
         before = [{"id": "m0", "author": "Bo (@bo)", "authorId": "account-bo", "text": "anyone there?"}]

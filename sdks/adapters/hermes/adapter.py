@@ -227,6 +227,13 @@ class Held:
     parent: Optional[str] = None
     # How its turn ended, kept until the turn it ran inside ends too.
     outcome: Optional[str] = None
+    # The message asked about and the conversation's latest messages, as the
+    # claim gave them: what the session missed is worked out from these when
+    # its turn starts.
+    asked: Dict[str, Any] = field(default_factory=dict)
+    recent: list = field(default_factory=list)
+    # Its turn was given what the session missed.
+    caught_up: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -449,13 +456,14 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             held.queued = _queues_a_turn(text) or (not command and _hermes_busy_mode() == "queue")
         else:
             self._answering[held.session_key] = request_id
-        # A turn of its own starts from the whole conversation: what was said
-        # since this session's last turn comes with it. A command isn't a
-        # turn, and a follow-up steered into a running turn goes in as its
-        # text alone, so for those the rest waits for the next turn.
-        own_turn = not command and (not beside_turn or held.queued or _hermes_busy_mode() == "interrupt")
-        context = await self._since_last_turn(held.session_key, claim, asked) if own_turn else None
-        if not own_turn:
+        # What the session missed comes with a turn, when it starts
+        # (on_processing_start): only then is it certain Hermes takes it. A
+        # command isn't a turn, and a follow-up steered into a running turn
+        # goes in as its text alone: the session has those from here, and
+        # the rest waits for its next turn.
+        held.asked = asked
+        held.recent = list(claim.get("recentMessages") or [])
+        if command or (beside_turn and not held.queued):
             self._known.saw(held.session_key, asked.get("id"))
         media = await self._fetch_files(asked.get("attachments") or [])
         event = MessageEvent(
@@ -470,12 +478,6 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             event.media_urls = [path for path, _, _ in media]
             event.media_types = [mime for _, mime, _ in media]
             event.media_filenames = [name for _, _, name in media]
-        if context:
-            if _takes_channel_context():
-                # Hermes puts it above the message, under "[New message]".
-                event.channel_context = context
-            else:
-                event.text = f"{context}\n\n[New message]\n{text}"
         quoted = _quoted(claim, asked)
         if quoted is not None:
             # What the person replied to, so "this" in their message means something.
@@ -509,15 +511,36 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 if not (held.stopped or held.finished):
                     await self._flush_retrying(held, final=False)
 
-    async def _since_last_turn(self, session_key: str, claim: Dict[str, Any], asked: Dict[str, Any]) -> Optional[str]:
+    async def _catch_up(self, held: Held, event: MessageEvent) -> None:
+        """Puts what the session missed above the message of a turn that is
+        starting. Hermes reads the event after this, and keeps the result in
+        the session, so it is given once."""
+        if held.caught_up or not held.session_key:
+            return
+        held.caught_up = True
+        try:
+            context = await self._since_last_turn(held)
+        except Exception as error:  # noqa: BLE001  (the turn runs without it)
+            logger.warning("Agent Workspace: couldn't read what was said before %s: %r", held.request_id, error)
+            return
+        if not context:
+            return
+        if _takes_channel_context():
+            # Hermes puts it above the message, under "[New message]".
+            event.channel_context = context
+        else:
+            event.text = f"{context}\n\n[New message]\n{event.text}"
+
+    async def _since_last_turn(self, held: Held) -> Optional[str]:
         """What was said in the conversation before the message asked about
         that this session doesn't have: everything after the message it was
         last caught up to that didn't pass through it. That is the agent's
         own messages from another session or a scheduled job, and what other
-        people and agents wrote that it wasn't asked about. For a session
-        nothing is known of, the latest few messages. The session is caught
-        up to the asked message from here on."""
-        recent = claim.get("recentMessages") or []
+        people and agents wrote that it wasn't asked about (a request that
+        was withdrawn before its turn among them). For a session nothing is
+        known of, the latest few messages. The session is caught up to the
+        asked message from here on."""
+        session_key, recent, asked = held.session_key, held.recent, held.asked
         asked_id = asked.get("id")
         at = next((i for i, message in enumerate(recent) if message.get("id") == asked_id), None)
         if not asked_id or at is None:
@@ -875,6 +898,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         held.started = True
         held.joined = False
         self._answering[held.session_key or ""] = held.request_id
+        await self._catch_up(held, event)
 
     async def on_processing_complete(self, event: MessageEvent, outcome) -> None:
         held = self._held.get(event.message_id or "")

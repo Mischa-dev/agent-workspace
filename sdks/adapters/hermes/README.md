@@ -62,7 +62,9 @@ Optional settings:
   to 2,000 characters, and each only once. A session the plugin knows
   nothing of (its first request in a conversation) gets the latest 10. A
   follow-up steered into a running turn and a command bring nothing; the
-  next turn does. What each session has is kept in
+  next turn does. It is worked out when Hermes starts the turn
+  (`on_processing_start`), so a request withdrawn while it waited in
+  Hermes's queue takes nothing with it. What each session has is kept in
   `<Hermes home>/agent_workspace/sessions.json`, so a restart repeats
   nothing; deleting the file only means each session's next request brings
   the latest 10 messages again.
