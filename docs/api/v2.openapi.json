@@ -6134,28 +6134,13 @@
       },
       "FeedbackPermission": {
         "description": "What the holder may do with ones like it next time.",
-        "oneOf": [
-          {
-            "const": "just_do",
-            "description": "Do it without asking.",
-            "type": "string"
-          },
-          {
-            "const": "tell_me",
-            "description": "Do it, and say so.",
-            "type": "string"
-          },
-          {
-            "const": "ask_first",
-            "description": "Ask before doing it.",
-            "type": "string"
-          },
-          {
-            "const": "never",
-            "description": "Don't.",
-            "type": "string"
-          }
-        ]
+        "enum": [
+          "just_do",
+          "tell_me",
+          "ask_first",
+          "never"
+        ],
+        "type": "string"
       },
       "FeedbackTiming": {
         "description": "Did it come at the right time?",
@@ -11742,7 +11727,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "The kind of thing: message, task, page, event, conversation, run, or\nany other kind the workspace names.",
+            "description": "The kind of thing, such as message, task or page.",
             "type": "string"
           }
         },
@@ -11816,19 +11801,12 @@
         "type": "object"
       },
       "OpportunityOrigin": {
-        "description": "Where it came from.",
-        "oneOf": [
-          {
-            "const": "noticed",
-            "description": "Its holder (or anyone) noticed it.",
-            "type": "string"
-          },
-          {
-            "const": "taught",
-            "description": "A person wrote it down for its holder: \"I wish you'd suggested this\".",
-            "type": "string"
-          }
-        ]
+        "description": "noticed, or taught (a person wrote it down for its holder).",
+        "enum": [
+          "noticed",
+          "taught"
+        ],
+        "type": "string"
       },
       "OpportunityOutcome": {
         "description": "How it went.",
@@ -11841,57 +11819,21 @@
         "type": "string"
       },
       "OpportunityStage": {
-        "description": "The stages, in the order they are usually reached.",
-        "oneOf": [
-          {
-            "const": "noticed",
-            "description": "Seen, not yet looked at.",
-            "type": "string"
-          },
-          {
-            "const": "checked",
-            "description": "A cheap check was made.",
-            "type": "string"
-          },
-          {
-            "const": "dismissed",
-            "description": "Not worth it.",
-            "type": "string"
-          },
-          {
-            "const": "revisit",
-            "description": "Not now: look again later (often with a wait).",
-            "type": "string"
-          },
-          {
-            "const": "investigating",
-            "description": "Being looked into properly.",
-            "type": "string"
-          },
-          {
-            "const": "suggested",
-            "description": "Put to someone to decide.",
-            "type": "string"
-          },
-          {
-            "const": "done",
-            "description": "Done without asking.",
-            "type": "string"
-          },
-          {
-            "const": "promoted",
-            "description": "Became a task (opportunity_promote).",
-            "type": "string"
-          },
-          {
-            "const": "expired",
-            "description": "Its time ran out before anything came of it.",
-            "type": "string"
-          }
-        ]
+        "description": "noticed, checked, then dismissed, revisit or investigating, then\nsuggested or done; promoted and expired are set by the server.",
+        "enum": [
+          "noticed",
+          "checked",
+          "dismissed",
+          "revisit",
+          "investigating",
+          "suggested",
+          "done",
+          "promoted",
+          "expired"
+        ],
+        "type": "string"
       },
       "OpportunityView": {
-        "description": "One opportunity, as answered.",
         "properties": {
           "about": {
             "anyOf": [
@@ -11904,7 +11846,6 @@
             ]
           },
           "closed": {
-            "description": "Closed: dismissed, done, promoted or expired.",
             "type": "boolean"
           },
           "confidence": {
@@ -11934,7 +11875,6 @@
             ]
           },
           "feedback": {
-            "description": "Feedback, newest first (opportunity_get only).",
             "items": {
               "$ref": "#/components/schemas/OpportunityFeedback"
             },
@@ -11944,14 +11884,12 @@
             ]
           },
           "forAccountId": {
-            "description": "Who it is for.",
             "type": [
               "string",
               "null"
             ]
           },
           "holderId": {
-            "description": "Whose agenda it is on.",
             "type": [
               "string",
               "null"
@@ -11989,7 +11927,6 @@
             "$ref": "#/components/schemas/OpportunityStage"
           },
           "taskId": {
-            "description": "The task it became.",
             "type": [
               "string",
               "null"
@@ -12013,8 +11950,7 @@
               {
                 "type": "null"
               }
-            ],
-            "description": "What it waits for; missing when nothing."
+            ]
           },
           "why": {
             "type": "string"
@@ -134444,7 +134380,7 @@
     },
     "/api/v2/w/{workspace}/ops/opportunity_get": {
       "post": {
-        "description": "Read one opportunity with its feedback, newest first: interest, timing, execution and permission, from each person who gave it. Needs \"See tasks\" where it acts.",
+        "description": "Read one opportunity with its feedback, newest first. Needs \"See tasks\" where it acts.",
         "operationId": "opportunity_get",
         "parameters": [
           {
@@ -134509,7 +134445,6 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "One opportunity, as answered.",
                           "properties": {
                             "about": {
                               "anyOf": [
@@ -134522,7 +134457,6 @@
                               ]
                             },
                             "closed": {
-                              "description": "Closed: dismissed, done, promoted or expired.",
                               "type": "boolean"
                             },
                             "confidence": {
@@ -134552,7 +134486,6 @@
                               ]
                             },
                             "feedback": {
-                              "description": "Feedback, newest first (opportunity_get only).",
                               "items": {
                                 "$ref": "#/components/schemas/OpportunityFeedback"
                               },
@@ -134562,14 +134495,12 @@
                               ]
                             },
                             "forAccountId": {
-                              "description": "Who it is for.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "holderId": {
-                              "description": "Whose agenda it is on.",
                               "type": [
                                 "string",
                                 "null"
@@ -134607,7 +134538,6 @@
                               "$ref": "#/components/schemas/OpportunityStage"
                             },
                             "taskId": {
-                              "description": "The task it became.",
                               "type": [
                                 "string",
                                 "null"
@@ -134631,8 +134561,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "What it waits for; missing when nothing."
+                              ]
                             },
                             "why": {
                               "type": "string"
@@ -134790,7 +134719,6 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "One opportunity, as answered.",
                           "properties": {
                             "about": {
                               "anyOf": [
@@ -134803,7 +134731,6 @@
                               ]
                             },
                             "closed": {
-                              "description": "Closed: dismissed, done, promoted or expired.",
                               "type": "boolean"
                             },
                             "confidence": {
@@ -134833,7 +134760,6 @@
                               ]
                             },
                             "feedback": {
-                              "description": "Feedback, newest first (opportunity_get only).",
                               "items": {
                                 "$ref": "#/components/schemas/OpportunityFeedback"
                               },
@@ -134843,14 +134769,12 @@
                               ]
                             },
                             "forAccountId": {
-                              "description": "Who it is for.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "holderId": {
-                              "description": "Whose agenda it is on.",
                               "type": [
                                 "string",
                                 "null"
@@ -134888,7 +134812,6 @@
                               "$ref": "#/components/schemas/OpportunityStage"
                             },
                             "taskId": {
-                              "description": "The task it became.",
                               "type": [
                                 "string",
                                 "null"
@@ -134912,8 +134835,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "What it waits for; missing when nothing."
+                              ]
                             },
                             "why": {
                               "type": "string"
@@ -135052,7 +134974,7 @@
     },
     "/api/v2/w/{workspace}/ops/opportunity_list": {
       "post": {
-        "description": "List a space's open opportunities, most recently changed first: filter by stages, holder (me for your own agenda), forAccount, origin (taught ones are examples people gave), or ready (no wait time still to come). includeClosed adds dismissed, done, promoted and expired ones. Needs \"See tasks\" where it acts.",
+        "description": "List a space's open opportunities, most recently changed first. Needs \"See tasks\" where it acts.",
         "operationId": "opportunity_list",
         "parameters": [
           {
@@ -135459,7 +135381,7 @@
     },
     "/api/v2/w/{workspace}/ops/opportunity_promote": {
       "post": {
-        "description": "Make a task in the opportunity's space from it (its title, and its detail and why as the description, unless given), link the two, and close the opportunity as promoted. Its feedback and outcome stay on the opportunity. Needs \"Create tasks\" where it acts.",
+        "description": "Make a task from the opportunity, link the two, and close it as promoted. Needs \"Create tasks\" where it acts.",
         "operationId": "opportunity_promote",
         "parameters": [
           {
@@ -135831,7 +135753,7 @@
     },
     "/api/v2/w/{workspace}/ops/opportunity_record": {
       "post": {
-        "description": "Write down something that might be worth doing, lighter than a task: what was seen, why it matters, whose agenda it is on (holder), what it waits for (waitUntil, waitEvent, waitThingId, waitNote) and when it expires. Move it on with opportunity_update, take feedback with opportunity_respond, and make it a task with opportunity_promote. Needs \"Suggest task changes\" where it acts.",
+        "description": "Write down something that might be worth doing, lighter than a task: what was seen, why it matters, whose agenda it is on, what it waits for and when it expires. Needs \"Suggest task changes\" where it acts.",
         "operationId": "opportunity_record",
         "parameters": [
           {
@@ -135943,14 +135865,14 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Where it starts: noticed (the default), checked, revisit,\ninvestigating, suggested or done (one done before it was written\ndown), or dismissed (to remember not to do it)."
+                    "description": "Where it starts (default noticed)."
                   },
                   "title": {
                     "description": "What might be worth doing, in one line.",
                     "type": "string"
                   },
                   "waitEvent": {
-                    "description": "An event type it waits for, such as task.updated, for its holder to\nwatch.",
+                    "description": "An event type its holder watches for.",
                     "type": [
                       "string",
                       "null"
@@ -135964,7 +135886,7 @@
                     ]
                   },
                   "waitThingId": {
-                    "description": "A thing it waits on, for its holder to watch.",
+                    "description": "A thing its holder watches.",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -136027,7 +135949,6 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "One opportunity, as answered.",
                           "properties": {
                             "about": {
                               "anyOf": [
@@ -136040,7 +135961,6 @@
                               ]
                             },
                             "closed": {
-                              "description": "Closed: dismissed, done, promoted or expired.",
                               "type": "boolean"
                             },
                             "confidence": {
@@ -136070,7 +135990,6 @@
                               ]
                             },
                             "feedback": {
-                              "description": "Feedback, newest first (opportunity_get only).",
                               "items": {
                                 "$ref": "#/components/schemas/OpportunityFeedback"
                               },
@@ -136080,14 +135999,12 @@
                               ]
                             },
                             "forAccountId": {
-                              "description": "Who it is for.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "holderId": {
-                              "description": "Whose agenda it is on.",
                               "type": [
                                 "string",
                                 "null"
@@ -136125,7 +136042,6 @@
                               "$ref": "#/components/schemas/OpportunityStage"
                             },
                             "taskId": {
-                              "description": "The task it became.",
                               "type": [
                                 "string",
                                 "null"
@@ -136149,8 +136065,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "What it waits for; missing when nothing."
+                              ]
                             },
                             "why": {
                               "type": "string"
@@ -136308,7 +136223,6 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "One opportunity, as answered.",
                           "properties": {
                             "about": {
                               "anyOf": [
@@ -136321,7 +136235,6 @@
                               ]
                             },
                             "closed": {
-                              "description": "Closed: dismissed, done, promoted or expired.",
                               "type": "boolean"
                             },
                             "confidence": {
@@ -136351,7 +136264,6 @@
                               ]
                             },
                             "feedback": {
-                              "description": "Feedback, newest first (opportunity_get only).",
                               "items": {
                                 "$ref": "#/components/schemas/OpportunityFeedback"
                               },
@@ -136361,14 +136273,12 @@
                               ]
                             },
                             "forAccountId": {
-                              "description": "Who it is for.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "holderId": {
-                              "description": "Whose agenda it is on.",
                               "type": [
                                 "string",
                                 "null"
@@ -136406,7 +136316,6 @@
                               "$ref": "#/components/schemas/OpportunityStage"
                             },
                             "taskId": {
-                              "description": "The task it became.",
                               "type": [
                                 "string",
                                 "null"
@@ -136430,8 +136339,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "What it waits for; missing when nothing."
+                              ]
                             },
                             "why": {
                               "type": "string"
@@ -136570,7 +136478,7 @@
     },
     "/api/v2/w/{workspace}/ops/opportunity_respond": {
       "post": {
-        "description": "Say how an opportunity landed, in four parts, any of them: interest (worth noticing?), timing (right time?), execution (done well?) and permission (what its holder may do with ones like it next time), plus a note. Kept as history; its holder hears opportunity.responded. Needs \"Suggest task changes\" where it acts.",
+        "description": "Say how an opportunity landed: interest, timing, execution and permission, any of them, plus a note. Its holder hears opportunity.responded. Needs \"Suggest task changes\" where it acts.",
         "operationId": "opportunity_respond",
         "parameters": [
           {
@@ -136696,7 +136604,6 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "One opportunity, as answered.",
                           "properties": {
                             "about": {
                               "anyOf": [
@@ -136709,7 +136616,6 @@
                               ]
                             },
                             "closed": {
-                              "description": "Closed: dismissed, done, promoted or expired.",
                               "type": "boolean"
                             },
                             "confidence": {
@@ -136739,7 +136645,6 @@
                               ]
                             },
                             "feedback": {
-                              "description": "Feedback, newest first (opportunity_get only).",
                               "items": {
                                 "$ref": "#/components/schemas/OpportunityFeedback"
                               },
@@ -136749,14 +136654,12 @@
                               ]
                             },
                             "forAccountId": {
-                              "description": "Who it is for.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "holderId": {
-                              "description": "Whose agenda it is on.",
                               "type": [
                                 "string",
                                 "null"
@@ -136794,7 +136697,6 @@
                               "$ref": "#/components/schemas/OpportunityStage"
                             },
                             "taskId": {
-                              "description": "The task it became.",
                               "type": [
                                 "string",
                                 "null"
@@ -136818,8 +136720,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "What it waits for; missing when nothing."
+                              ]
                             },
                             "why": {
                               "type": "string"
@@ -136977,7 +136878,6 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "One opportunity, as answered.",
                           "properties": {
                             "about": {
                               "anyOf": [
@@ -136990,7 +136890,6 @@
                               ]
                             },
                             "closed": {
-                              "description": "Closed: dismissed, done, promoted or expired.",
                               "type": "boolean"
                             },
                             "confidence": {
@@ -137020,7 +136919,6 @@
                               ]
                             },
                             "feedback": {
-                              "description": "Feedback, newest first (opportunity_get only).",
                               "items": {
                                 "$ref": "#/components/schemas/OpportunityFeedback"
                               },
@@ -137030,14 +136928,12 @@
                               ]
                             },
                             "forAccountId": {
-                              "description": "Who it is for.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "holderId": {
-                              "description": "Whose agenda it is on.",
                               "type": [
                                 "string",
                                 "null"
@@ -137075,7 +136971,6 @@
                               "$ref": "#/components/schemas/OpportunityStage"
                             },
                             "taskId": {
-                              "description": "The task it became.",
                               "type": [
                                 "string",
                                 "null"
@@ -137099,8 +136994,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "What it waits for; missing when nothing."
+                              ]
                             },
                             "why": {
                               "type": "string"
@@ -137239,7 +137133,7 @@
     },
     "/api/v2/w/{workspace}/ops/opportunity_teach": {
       "post": {
-        "description": "Write down, for someone (usually an agent), something you wish they had noticed or suggested: it goes on their agenda as a taught opportunity, kept as an example to learn from, and they hear opportunity.taught. Private to you and them unless private is false. permission says what they may do with ones like it. Needs \"Suggest task changes\" where it acts.",
+        "description": "Write down something you wish someone had noticed or suggested: it goes on their agenda as an example to learn from, and they hear opportunity.taught. Needs \"Suggest task changes\" where it acts.",
         "operationId": "opportunity_teach",
         "parameters": [
           {
@@ -137287,7 +137181,7 @@
                     ]
                   },
                   "holder": {
-                    "description": "Who you are teaching: an @handle or id in the space (whose agenda\nit goes on).",
+                    "description": "Who you are teaching: an @handle or id in the space.",
                     "type": "string"
                   },
                   "kind": {
@@ -137306,10 +137200,10 @@
                         "type": "null"
                       }
                     ],
-                    "description": "What they may do with ones like it next time, kept as your first\nfeedback: just_do, tell_me, ask_first or never."
+                    "description": "What they may do with ones like it next time."
                   },
                   "private": {
-                    "description": "false lets everyone who sees the space's tasks see it; by default\nonly you and who you teach do.",
+                    "description": "false shares it with the space; by default only you and them.",
                     "type": [
                       "boolean",
                       "null"
@@ -137374,7 +137268,6 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "One opportunity, as answered.",
                           "properties": {
                             "about": {
                               "anyOf": [
@@ -137387,7 +137280,6 @@
                               ]
                             },
                             "closed": {
-                              "description": "Closed: dismissed, done, promoted or expired.",
                               "type": "boolean"
                             },
                             "confidence": {
@@ -137417,7 +137309,6 @@
                               ]
                             },
                             "feedback": {
-                              "description": "Feedback, newest first (opportunity_get only).",
                               "items": {
                                 "$ref": "#/components/schemas/OpportunityFeedback"
                               },
@@ -137427,14 +137318,12 @@
                               ]
                             },
                             "forAccountId": {
-                              "description": "Who it is for.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "holderId": {
-                              "description": "Whose agenda it is on.",
                               "type": [
                                 "string",
                                 "null"
@@ -137472,7 +137361,6 @@
                               "$ref": "#/components/schemas/OpportunityStage"
                             },
                             "taskId": {
-                              "description": "The task it became.",
                               "type": [
                                 "string",
                                 "null"
@@ -137496,8 +137384,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "What it waits for; missing when nothing."
+                              ]
                             },
                             "why": {
                               "type": "string"
@@ -137655,7 +137542,6 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "One opportunity, as answered.",
                           "properties": {
                             "about": {
                               "anyOf": [
@@ -137668,7 +137554,6 @@
                               ]
                             },
                             "closed": {
-                              "description": "Closed: dismissed, done, promoted or expired.",
                               "type": "boolean"
                             },
                             "confidence": {
@@ -137698,7 +137583,6 @@
                               ]
                             },
                             "feedback": {
-                              "description": "Feedback, newest first (opportunity_get only).",
                               "items": {
                                 "$ref": "#/components/schemas/OpportunityFeedback"
                               },
@@ -137708,14 +137592,12 @@
                               ]
                             },
                             "forAccountId": {
-                              "description": "Who it is for.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "holderId": {
-                              "description": "Whose agenda it is on.",
                               "type": [
                                 "string",
                                 "null"
@@ -137753,7 +137635,6 @@
                               "$ref": "#/components/schemas/OpportunityStage"
                             },
                             "taskId": {
-                              "description": "The task it became.",
                               "type": [
                                 "string",
                                 "null"
@@ -137777,8 +137658,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "What it waits for; missing when nothing."
+                              ]
                             },
                             "why": {
                               "type": "string"
@@ -137917,7 +137797,7 @@
     },
     "/api/v2/w/{workspace}/ops/opportunity_update": {
       "post": {
-        "description": "Move an opportunity on (noticed, checked, then dismissed, revisit or investigating, then suggested or done), change what it waits for or when it expires, hand it to another agenda (holder), or say how it went (outcome, outcomeNote). Pass expectedVersion from your last read. Needs \"Suggest task changes\" where it acts.",
+        "description": "Move an opportunity on, change what it waits for or when it expires, hand it to another agenda, or say how it went. Needs \"Suggest task changes\" where it acts.",
         "operationId": "opportunity_update",
         "parameters": [
           {
@@ -138012,7 +137892,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "How it went: worked, partly, did_not_work or unknown."
+                    "description": "How it went."
                   },
                   "outcomeNote": {
                     "description": "How it went, in words.",
@@ -138037,7 +137917,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Move it: noticed, checked, dismissed, revisit, investigating,\nsuggested or done. A closed one can be opened again."
+                    "description": "Move it; a closed one can be opened again."
                   },
                   "title": {
                     "type": [
@@ -138121,7 +138001,6 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "One opportunity, as answered.",
                           "properties": {
                             "about": {
                               "anyOf": [
@@ -138134,7 +138013,6 @@
                               ]
                             },
                             "closed": {
-                              "description": "Closed: dismissed, done, promoted or expired.",
                               "type": "boolean"
                             },
                             "confidence": {
@@ -138164,7 +138042,6 @@
                               ]
                             },
                             "feedback": {
-                              "description": "Feedback, newest first (opportunity_get only).",
                               "items": {
                                 "$ref": "#/components/schemas/OpportunityFeedback"
                               },
@@ -138174,14 +138051,12 @@
                               ]
                             },
                             "forAccountId": {
-                              "description": "Who it is for.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "holderId": {
-                              "description": "Whose agenda it is on.",
                               "type": [
                                 "string",
                                 "null"
@@ -138219,7 +138094,6 @@
                               "$ref": "#/components/schemas/OpportunityStage"
                             },
                             "taskId": {
-                              "description": "The task it became.",
                               "type": [
                                 "string",
                                 "null"
@@ -138243,8 +138117,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "What it waits for; missing when nothing."
+                              ]
                             },
                             "why": {
                               "type": "string"
@@ -138402,7 +138275,6 @@
                           "type": "string"
                         },
                         "value": {
-                          "description": "One opportunity, as answered.",
                           "properties": {
                             "about": {
                               "anyOf": [
@@ -138415,7 +138287,6 @@
                               ]
                             },
                             "closed": {
-                              "description": "Closed: dismissed, done, promoted or expired.",
                               "type": "boolean"
                             },
                             "confidence": {
@@ -138445,7 +138316,6 @@
                               ]
                             },
                             "feedback": {
-                              "description": "Feedback, newest first (opportunity_get only).",
                               "items": {
                                 "$ref": "#/components/schemas/OpportunityFeedback"
                               },
@@ -138455,14 +138325,12 @@
                               ]
                             },
                             "forAccountId": {
-                              "description": "Who it is for.",
                               "type": [
                                 "string",
                                 "null"
                               ]
                             },
                             "holderId": {
-                              "description": "Whose agenda it is on.",
                               "type": [
                                 "string",
                                 "null"
@@ -138500,7 +138368,6 @@
                               "$ref": "#/components/schemas/OpportunityStage"
                             },
                             "taskId": {
-                              "description": "The task it became.",
                               "type": [
                                 "string",
                                 "null"
@@ -138524,8 +138391,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "What it waits for; missing when nothing."
+                              ]
                             },
                             "why": {
                               "type": "string"

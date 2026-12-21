@@ -27,28 +27,29 @@ use crate::{
     jobs::JobRegistry,
 };
 
-/// The stages, in the order they are usually reached.
+/// noticed, checked, then dismissed, revisit or investigating, then
+/// suggested or done; promoted and expired are set by the server.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "OpportunityStage")]
 pub enum Stage {
-    /// Seen, not yet looked at.
+    // Seen, not yet looked at.
     Noticed,
-    /// A cheap check was made.
+    // A cheap check was made.
     Checked,
-    /// Not worth it.
+    // Not worth it.
     Dismissed,
-    /// Not now: look again later (often with a wait).
+    // Not now: look again later (often with a wait).
     Revisit,
-    /// Being looked into properly.
+    // Being looked into properly.
     Investigating,
-    /// Put to someone to decide.
+    // Put to someone to decide.
     Suggested,
-    /// Done without asking.
+    // Done without asking.
     Done,
-    /// Became a task (opportunity_promote).
+    // Became a task (opportunity_promote).
     Promoted,
-    /// Its time ran out before anything came of it.
+    // Its time ran out before anything came of it.
     Expired,
 }
 
@@ -98,14 +99,14 @@ impl Stage {
     }
 }
 
-/// Where it came from.
+/// noticed, or taught (a person wrote it down for its holder).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "OpportunityOrigin")]
 pub enum Origin {
-    /// Its holder (or anyone) noticed it.
+    // Its holder (or anyone) noticed it.
     Noticed,
-    /// A person wrote it down for its holder: "I wish you'd suggested this".
+    // A person wrote it down for its holder: "I wish you'd suggested this".
     Taught,
 }
 
@@ -175,13 +176,13 @@ pub enum Execution {
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "FeedbackPermission")]
 pub enum Permission {
-    /// Do it without asking.
+    // Do it without asking.
     JustDo,
-    /// Do it, and say so.
+    // Do it, and say so.
     TellMe,
-    /// Ask before doing it.
+    // Ask before doing it.
     AskFirst,
-    /// Don't.
+    // Don't.
     Never,
 }
 

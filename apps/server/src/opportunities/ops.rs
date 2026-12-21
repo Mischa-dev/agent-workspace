@@ -148,8 +148,7 @@ fn data_of(value: serde_json::Value) -> Result<serde_json::Value, OpError> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schemars(rename = "OpportunityAboutInput")]
 pub struct AboutInput {
-    /// The kind of thing: message, task, page, event, conversation, run, or
-    /// any other kind the workspace names.
+    /// The kind of thing, such as message, task or page.
     pub kind: String,
     /// Its id, or a link to it.
     pub id: IdRef,
@@ -208,7 +207,8 @@ async fn account_in(
     })
 }
 
-/// One opportunity, as answered.
+// One opportunity, as answered (field notes are plain comments: the
+// public API document has a size budget).
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct OpportunityView {
@@ -222,22 +222,22 @@ pub struct OpportunityView {
     pub kind: String,
     pub origin: Origin,
     pub stage: Stage,
-    /// Closed: dismissed, done, promoted or expired.
+    // Closed: dismissed, done, promoted or expired.
     pub closed: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f32>,
-    /// Whose agenda it is on.
+    // Whose agenda it is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     pub holder_id: Option<Uuid>,
-    /// Who it is for.
+    // Who it is for.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     pub for_account_id: Option<Uuid>,
     pub private: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub about: Option<AboutView>,
-    /// What it waits for; missing when nothing.
+    // What it waits for; missing when nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wait: Option<WaitView>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -245,7 +245,7 @@ pub struct OpportunityView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
     pub outcome_note: String,
-    /// The task it became.
+    // The task it became.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     pub task_id: Option<Uuid>,
@@ -256,7 +256,7 @@ pub struct OpportunityView {
     pub created_by: Uuid,
     pub created_at: String,
     pub updated_at: String,
-    /// Feedback, newest first (opportunity_get only).
+    // Feedback, newest first (opportunity_get only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feedback: Option<Vec<FeedbackView>>,
 }
@@ -422,9 +422,7 @@ pub struct OpportunityRecordInput {
     /// A category of your own, such as fix, follow_up or idea.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    /// Where it starts: noticed (the default), checked, revisit,
-    /// investigating, suggested or done (one done before it was written
-    /// down), or dismissed (to remember not to do it).
+    /// Where it starts (default noticed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<Stage>,
     /// How sure you are it is worth doing, 0 to 1.
@@ -445,11 +443,10 @@ pub struct OpportunityRecordInput {
     /// Wait until then (RFC 3339): its holder hears opportunity.due.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_until: Option<String>,
-    /// An event type it waits for, such as task.updated, for its holder to
-    /// watch.
+    /// An event type its holder watches for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_event: Option<String>,
-    /// A thing it waits on, for its holder to watch.
+    /// A thing its holder watches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_thing_id: Option<IdRef>,
     /// What it waits for, in words.
@@ -478,10 +475,8 @@ impl Operation for OpportunityRecord {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Record an opportunity";
     const DESCRIPTION: &'static str = "Write down something that might be worth doing, lighter \
-        than a task: what was seen, why it matters, whose agenda it is on (holder), what it \
-        waits for (waitUntil, waitEvent, waitThingId, waitNote) and when it expires. Move it on \
-        with opportunity_update, take feedback with opportunity_respond, and make it a task \
-        with opportunity_promote.";
+        than a task: what was seen, why it matters, whose agenda it is on, what it waits for \
+        and when it expires.";
     const EMITS: &'static [&'static str] = &["opportunity.recorded"];
 
     type Input = OpportunityRecordInput;
@@ -613,8 +608,7 @@ pub struct OpportunityTeachInput {
     /// The space it belongs to: its id, link or key.
     #[serde(alias = "projectId")]
     pub space_id: IdRef,
-    /// Who you are teaching: an @handle or id in the space (whose agenda
-    /// it goes on).
+    /// Who you are teaching: an @handle or id in the space.
     pub holder: String,
     /// What you wish they had noticed or suggested, in one line.
     pub title: String,
@@ -630,12 +624,10 @@ pub struct OpportunityTeachInput {
     /// What it is about (a message, task, page, event...).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<AboutInput>,
-    /// What they may do with ones like it next time, kept as your first
-    /// feedback: just_do, tell_me, ask_first or never.
+    /// What they may do with ones like it next time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission: Option<Permission>,
-    /// false lets everyone who sees the space's tasks see it; by default
-    /// only you and who you teach do.
+    /// false shares it with the space; by default only you and them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private: Option<bool>,
 }
@@ -653,10 +645,9 @@ impl Operation for OpportunityTeach {
     const PERMISSION: Option<Perm> = Some(Perm::TasksSuggest);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Teach with an opportunity";
-    const DESCRIPTION: &'static str = "Write down, for someone (usually an agent), something you \
-        wish they had noticed or suggested: it goes on their agenda as a taught opportunity, \
-        kept as an example to learn from, and they hear opportunity.taught. Private to you and \
-        them unless private is false. permission says what they may do with ones like it.";
+    const DESCRIPTION: &'static str = "Write down something you wish someone had noticed or \
+        suggested: it goes on their agenda as an example to learn from, and they hear \
+        opportunity.taught.";
     const EMITS: &'static [&'static str] = &[
         "opportunity.recorded",
         "opportunity.taught",
@@ -772,9 +763,7 @@ impl Operation for OpportunityList {
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "List opportunities";
     const DESCRIPTION: &'static str = "List a space's open opportunities, most recently changed \
-        first: filter by stages, holder (me for your own agenda), forAccount, origin (taught \
-        ones are examples people gave), or ready (no wait time still to come). includeClosed \
-        adds dismissed, done, promoted and expired ones.";
+        first.";
 
     type Input = OpportunityListInput;
     type Output = OpportunityListOutput;
@@ -846,8 +835,7 @@ impl Operation for OpportunityGet {
     const PERMISSION: Option<Perm> = Some(Perm::TasksView);
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "Get an opportunity";
-    const DESCRIPTION: &'static str = "Read one opportunity with its feedback, newest first: \
-        interest, timing, execution and permission, from each person who gave it.";
+    const DESCRIPTION: &'static str = "Read one opportunity with its feedback, newest first.";
 
     type Input = OpportunityRefInput;
     type Output = OpportunityView;
@@ -881,8 +869,7 @@ pub struct OpportunityUpdateInput {
     /// The version you last read; a change made since is refused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_version: Option<i64>,
-    /// Move it: noticed, checked, dismissed, revisit, investigating,
-    /// suggested or done. A closed one can be opened again.
+    /// Move it; a closed one can be opened again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<Stage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -921,7 +908,7 @@ pub struct OpportunityUpdateInput {
     /// RFC 3339; "" keeps it from expiring.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<String>,
-    /// How it went: worked, partly, did_not_work or unknown.
+    /// How it went.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
     /// How it went, in words.
@@ -946,10 +933,8 @@ impl Operation for OpportunityUpdate {
     const PERMISSION: Option<Perm> = Some(Perm::TasksSuggest);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Change an opportunity";
-    const DESCRIPTION: &'static str = "Move an opportunity on (noticed, checked, then dismissed, \
-        revisit or investigating, then suggested or done), change what it waits for or when it \
-        expires, hand it to another agenda (holder), or say how it went (outcome, outcomeNote). \
-        Pass expectedVersion from your last read.";
+    const DESCRIPTION: &'static str = "Move an opportunity on, change what it waits for or when \
+        it expires, hand it to another agenda, or say how it went.";
     const EMITS: &'static [&'static str] = &["opportunity.updated"];
 
     type Input = OpportunityUpdateInput;
@@ -1166,10 +1151,9 @@ impl Operation for OpportunityRespond {
     const PERMISSION: Option<Perm> = Some(Perm::TasksSuggest);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Give feedback on an opportunity";
-    const DESCRIPTION: &'static str = "Say how an opportunity landed, in four parts, any of them: \
-        interest (worth noticing?), timing (right time?), execution (done well?) and \
-        permission (what its holder may do with ones like it next time), plus a note. Kept as \
-        history; its holder hears opportunity.responded.";
+    const DESCRIPTION: &'static str = "Say how an opportunity landed: interest, timing, \
+        execution and permission, any of them, plus a note. Its holder hears \
+        opportunity.responded.";
     const EMITS: &'static [&'static str] = &["opportunity.responded"];
 
     type Input = OpportunityRespondInput;
@@ -1264,9 +1248,8 @@ impl Operation for OpportunityPromote {
     const PERMISSION: Option<Perm> = Some(Perm::TasksCreate);
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Make a task of an opportunity";
-    const DESCRIPTION: &'static str = "Make a task in the opportunity's space from it (its title, \
-        and its detail and why as the description, unless given), link the two, and close the \
-        opportunity as promoted. Its feedback and outcome stay on the opportunity.";
+    const DESCRIPTION: &'static str = "Make a task from the opportunity, link the two, and close \
+        it as promoted.";
     const EMITS: &'static [&'static str] = &["task.created", "opportunity.updated"];
 
     type Input = OpportunityPromoteInput;
