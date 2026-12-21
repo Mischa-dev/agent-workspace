@@ -274,7 +274,12 @@ function NeedsYouHere({ base, project }: { base: string; project: Project }) {
           ))}
         </RowList>
       ) : null}
-      {hidden > 0 ? <p className="aw-overview__more">And {hidden} more in the inbox.</p> : null}
+      {/* Only the first page of the inbox is read here, so past it there is no number to give. */}
+      {unread.data?.nextCursor ? (
+        <p className="aw-overview__more">And more in the inbox.</p>
+      ) : hidden > 0 ? (
+        <p className="aw-overview__more">And {hidden} more in the inbox.</p>
+      ) : null}
     </Section>
   )
 }
