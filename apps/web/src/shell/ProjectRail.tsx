@@ -18,7 +18,7 @@ import { useOptionalRealtime } from '../realtime/realtimeContext'
 import { shownStatus, useStatuses } from '../status/api'
 import { statusLine } from '../status/statusWords'
 import { openCommandMenu, useCommandState } from './commandStore'
-import { useNeedsYouBadge } from './homeSpace'
+import { needYou, useNeedsYouBadge } from './homeSpace'
 import { loadShellLazy } from './loadShellLazy'
 import { isMobileWidth } from './mobileNavigation'
 import { usePausedUntil } from './pauseStatus'
@@ -54,8 +54,6 @@ function TileFace({ children, swatch }: { children: ReactNode; swatch?: string }
     </>
   )
 }
-
-const needYou = (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`
 
 function UtilityTile({
   active = false,
