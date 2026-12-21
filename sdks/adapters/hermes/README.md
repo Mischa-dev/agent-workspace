@@ -51,6 +51,25 @@ Optional settings:
   running.
 - **Threads.** A tag in a channel and the follow-ups in its thread are one
   Hermes chat (the thread), so they share a session.
+- **What the session missed.** A Hermes session only holds what passed
+  through it: the messages it was asked about and its own answers. Anything
+  else said in the conversation since its last turn comes with the next
+  request, above the message, as background (Hermes's `channel_context`):
+  what the agent itself sent from another session, a tool call or a scheduled
+  job (marked "You"), and what other people and agents wrote that it wasn't
+  asked about, which in a group is most of the conversation, since Hermes
+  keeps a session per person there. At most the latest 20 messages, each up
+  to 2,000 characters, and each only once. A session the plugin knows
+  nothing of (its first request in a conversation) gets the latest 10. A
+  follow-up steered into a running turn and a command Hermes answers by
+  itself bring nothing; the next turn does. A command Hermes runs the model
+  for (a skill's command, `/queue <prompt>`, `/steer <prompt>` with nothing
+  running) brings it like any turn. It is worked out when Hermes starts the turn
+  (`on_processing_start`), so a request withdrawn while it waited in
+  Hermes's queue takes nothing with it. What each session has is kept in
+  `<Hermes home>/agent_workspace/sessions.json`, so a restart repeats
+  nothing; deleting the file only means each session's next request brings
+  the latest 10 messages again.
 - **Typing** shows as the agent's status line on the request, saying what
   Hermes says it's doing ("Searching the web") when it says.
 - **Files.** Files Hermes sends (documents, images, video, voice, `MEDIA:`
@@ -60,9 +79,11 @@ Optional settings:
   documents, video) are fetched into Hermes's media cache, so Hermes sees the
   picture, transcribes the voice note or reads the document; a message can be
   files alone. When the message replies to (quotes) another, Hermes gets the
-  quoted text too. Needs a server whose claims list `attachments` and
-  `replyToMessageId`, and whose `file_get` takes `link`; older ones give text
-  only.
+  quoted text too. A forwarded message arrives with the words it forwards,
+  marked as a quote (or a line saying the agent can't read them), and links
+  attached to a message are listed under it. Needs a server whose claims
+  list `attachments`, `replyToMessageId`, `forwarded` and `links`, and whose
+  `file_get` takes `link`; older ones give text only.
 - **Long answers** are split at 20,000 characters, Workspace's limit.
 - **Edits and deletes.** Hermes can change or take back what it sent: still
   buffered (the turn's latest message), it's replaced or dropped in place;
@@ -83,8 +104,10 @@ Built and tested against Hermes Agent **v2026.8.3** (package `0.20.0`, commit
 `send_document`, `send_image_file`, `send_video`, `send_voice`,
 `edit_message`, `delete_message`, `supports_status_text`,
 `on_processing_complete`, `build_source`, `handle_message`,
-`cancel_session_processing`), `MessageEvent`, `SendResult`,
-`gateway.session.build_session_key` and `ctx.register_platform`. Newer Hermes
+`cancel_session_processing`), `MessageEvent` (with `channel_context`; on a
+Hermes without that field the background goes above the message's text),
+`SendResult`, `gateway.session.build_session_key`,
+`hermes_constants.get_hermes_home` and `ctx.register_platform`. Newer Hermes
 (seen on v2026.9.24, upstream `f62d4c15`) also calls
 `reauthorize_native_roles`, marks mid-turn sends with the `_interim_send`
 metadata key, and leaves `MessageEvent._gateway_accepted` false for a message
