@@ -32,7 +32,7 @@ async fn agents_suggest_on_other_peoples_pages_and_comments_follow_the_words() {
             "POST",
             &format!("/api/v1/projects/{work}/pages"),
             None,
-            json!({"title": "Plan", "body": BODY}),
+            json!({"title": "Release plan", "body": BODY}),
         ),
     )
     .await;
