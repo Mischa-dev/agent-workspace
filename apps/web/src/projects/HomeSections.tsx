@@ -54,7 +54,7 @@ export function SetupCard({ organizationId }: { organizationId: string }) {
         <Icon name="checklist" size={18} />
         <span>
           <strong>{data.canManageWorkspace ? 'Continue setup' : 'Get started'}</strong>
-          <span className="aw-home__progress">{progressText({ steps: data.steps, projectName: null })}</span>
+          <span className="aw-home__progress">{progressText(data)}</span>
           <span className="aw-home__next">{STEP_TITLES[data.nextStep]}</span>
         </span>
         <Icon name="chevron-right" />

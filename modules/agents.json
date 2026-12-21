@@ -15,6 +15,7 @@
     "agent_template_list": "query",
     "agent_create": "create",
     "teammate_list": "query",
+    "agent_connection_get": "describe",
     "agent_managers_set": "change",
     "account_owner_take": "change",
     "agent_ref_set": "change",
@@ -93,7 +94,7 @@
     "palette": ["g:agents", "g:assistant", "ask:assistant"],
     "shortcuts": [],
     "slash": ["tag"],
-    "setup": ["agent"]
+    "setup": ["agent", "hello"]
   },
   "settings": ["replies.*"],
   "nouns": []

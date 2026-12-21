@@ -1,3 +1,4 @@
+pub mod check;
 pub mod ops;
 pub mod scope;
 pub mod teammates;

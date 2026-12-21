@@ -67,7 +67,7 @@
     "palette": ["p:overview", "p:docs", "p:settings", "s:project", "a:pin", "a:create-project", "g:projects", "pr:*"],
     "shortcuts": [],
     "slash": [],
-    "setup": ["project"]
+    "setup": []
   },
   "settings": [],
   "nouns": []

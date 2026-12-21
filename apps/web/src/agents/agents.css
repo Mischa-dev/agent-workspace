@@ -280,3 +280,45 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The connection check: the steps between an agent and its first answer. */
+.aw-connection {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-connection__step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  color: var(--content-fg-muted);
+}
+
+.aw-connection__step > .aw-icon {
+  flex: none;
+  margin-top: var(--space-half);
+}
+
+.aw-connection__step[data-state='ok'] > .aw-icon {
+  color: var(--success);
+}
+
+.aw-connection__step[data-state='problem'] > .aw-icon {
+  color: var(--danger);
+}
+
+.aw-connection__words {
+  display: grid;
+  flex: 1;
+  gap: var(--space-half);
+  min-width: 0;
+  font: var(--t-small);
+}
+
+.aw-connection__step:not([data-state='ok']) .aw-connection__says {
+  color: var(--content-fg);
+  font-weight: var(--weight-semibold);
+}

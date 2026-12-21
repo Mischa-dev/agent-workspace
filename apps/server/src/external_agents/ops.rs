@@ -23,6 +23,7 @@ pub fn register_ops(registry: &mut crate::ops::Registry) {
     registry
         .add::<AgentCreate>()
         .add::<super::teammates::TeammateList>()
+        .add::<super::check::AgentConnectionGet>()
         .add::<super::scope::AgentScopeGet>();
 }
 

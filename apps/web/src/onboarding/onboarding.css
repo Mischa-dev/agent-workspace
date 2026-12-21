@@ -1,53 +1,65 @@
-/* The first-run path (P5). Loads with /welcome only. */
+/* The first run: your name, your first agent, say hi. Loads with /welcome only. */
 
-.aw-onboarding__layout {
-  display: grid;
-  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
-  gap: var(--space-8);
-  align-items: start;
+.aw-onboarding {
+  max-width: var(--size-page-reading);
+}
+
+.aw-onboarding__steps {
+  margin-bottom: var(--space-6);
 }
 
 .aw-onboarding__steps ol {
-  display: grid;
-  gap: var(--space-1);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.aw-onboarding__steps li {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The line between two steps takes what room is left. */
+.aw-onboarding__steps li + li {
+  flex: 1 1 auto;
+}
+
+.aw-onboarding__steps li + li::before {
+  content: '';
+  flex: 1;
+  min-width: var(--space-2);
+  border-top: 1px solid var(--content-border);
+}
+
 .aw-onboarding__step {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  width: 100%;
+  gap: var(--space-2);
   min-height: 40px;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-2);
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--content-fg);
-  font: var(--t-small);
-  text-align: left;
+  color: var(--content-fg-muted);
+  font: var(--t-ui);
+}
+
+button.aw-onboarding__step {
   cursor: pointer;
 }
 
-.aw-onboarding__step:hover {
+button.aw-onboarding__step:hover {
   background: var(--content-hover);
-}
-
-.aw-onboarding__step:focus-visible {
-  outline: var(--focus-width) solid var(--r-focus);
-  outline-offset: var(--focus-offset);
 }
 
 .aw-onboarding__step[aria-current='step'] {
-  background: var(--content-hover);
+  color: var(--content-fg);
   font-weight: var(--weight-semibold);
-}
-
-.aw-onboarding__step.is-skipped .aw-onboarding__steptitle {
-  color: var(--content-fg-muted);
-  text-decoration: line-through;
 }
 
 .aw-onboarding__mark {
@@ -56,41 +68,38 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  border: 1px solid var(--content-border);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-full);
-  font: var(--t-small);
-  color: var(--content-fg-muted);
+  font: var(--t-caption-strong);
 }
 
-.aw-onboarding__step.is-done .aw-onboarding__mark {
+.aw-onboarding__step[data-state='done'] .aw-onboarding__mark {
   border-color: transparent;
   background: var(--success-soft);
   color: var(--success);
 }
 
-.aw-onboarding__step.is-next .aw-onboarding__mark {
-  border-color: currentColor;
-  color: var(--content-fg);
+.aw-onboarding__step[data-state='todo'][aria-current='step'] .aw-onboarding__mark {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
-.aw-onboarding__steptitle {
-  flex: 1;
-  min-width: 0;
-}
-
-.aw-onboarding__optional {
-  font: var(--t-small);
-  color: var(--content-fg-muted);
-}
-
-.aw-onboarding__panel {
-  min-width: 0;
-}
-
-.aw-onboarding__panelhead {
+.aw-onboarding__panel,
+.aw-onboarding__form,
+.aw-onboarding__next {
   display: grid;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.aw-onboarding__next {
   gap: var(--space-3);
-  margin-bottom: var(--space-6);
+  margin-top: var(--space-10);
+}
+
+.aw-onboarding__panel > .aw-onboarding__next {
+  margin-top: 0;
 }
 
 .aw-onboarding__title {
@@ -98,33 +107,11 @@
   font: var(--t-title);
 }
 
-.aw-onboarding__intro {
+.aw-onboarding__says {
   margin: 0;
   max-width: 64ch;
+  font: var(--t-small);
   color: var(--content-fg-muted);
-}
-
-.aw-onboarding__stack,
-.aw-onboarding__embed {
-  display: grid;
-  gap: var(--space-6);
-  min-width: 0;
-}
-
-/* A settings page shown in a step: the step's own title and intro stand in
-   for the page's header, so it doesn't repeat it bigger underneath. */
-.aw-onboarding__embed .aw-pagehead {
-  display: none;
-}
-
-.aw-onboarding__embed .aw-pagehead + .aw-pagesection,
-.aw-onboarding__embed .aw-pagehead + .aw-page__banner + .aw-pagesection {
-  padding-top: 0;
-  border-top: 0;
-}
-
-.aw-onboarding__form {
-  max-width: 560px;
 }
 
 .aw-onboarding__actions {
@@ -134,29 +121,204 @@
   gap: var(--space-3);
 }
 
-@media (max-width: 760px) {
-  /* minmax(0, …) so the scrolling strip of steps can't widen the page. */
-  .aw-onboarding__layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
-  }
+.aw-onboarding__aside {
+  font: var(--t-small);
+}
 
-  .aw-onboarding__steps {
-    min-width: 0;
-  }
+.aw-onboarding__me {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
 
-  /* Positioned so the steps' screen-reader text (absolutely positioned) is
-     clipped by the strip too; otherwise it sits far to the right and the whole
-     page scrolls sideways on a phone. */
+.aw-onboarding__me .aw-field {
+  flex: 1;
+  max-width: 360px;
+}
+
+.aw-onboarding__who {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.aw-onboarding__handle {
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-onboarding__pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.aw-onboarding__again {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}
+
+.aw-onboarding__again .aw-field {
+  width: 100%;
+}
+
+/* A row whose title is a button reads like the rows that are links. */
+.aw-onboarding__rowbutton.aw-btn {
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  background: none;
+}
+
+/* Which agent: one list, the picked row outlined. */
+.aw-pick {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+}
+
+.aw-pick__one {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  cursor: pointer;
+}
+
+.aw-pick__one + .aw-pick__one {
+  border-top: 1px solid var(--content-border);
+}
+
+.aw-pick__one:hover {
+  background: var(--content-hover);
+}
+
+.aw-pick__one:has(input:checked) {
+  background: var(--accent-soft);
+}
+
+.aw-pick__one:has(input:focus-visible) {
+  outline: var(--focus-width) solid var(--r-focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.aw-pick__one input {
+  flex: none;
+  order: 3;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.aw-pick__one input:focus-visible {
+  outline: none;
+}
+
+.aw-pick__words {
+  display: grid;
+  flex: 1;
+  gap: var(--space-half);
+  min-width: 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-pick__words strong {
+  font: var(--t-ui-strong);
+  color: var(--content-fg);
+}
+
+.aw-pick__blank {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px dashed var(--control-border);
+  border-radius: var(--radius-md);
+  color: var(--content-fg-muted);
+}
+
+/* The first words with an agent. */
+.aw-hello {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-hello__message {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.aw-hello__body {
+  flex: 1;
+  min-width: 0;
+  font: var(--t-body);
+  overflow-wrap: anywhere;
+}
+
+.aw-hello__name {
+  display: block;
+  font: var(--t-ui-strong);
+}
+
+.aw-hello__waiting {
+  padding-left: calc(32px + var(--space-3));
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-hello__starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 640px) {
   .aw-onboarding__steps ol {
-    position: relative;
-    display: flex;
-    overflow-x: auto;
-    padding-bottom: var(--space-2);
+    gap: var(--space-1);
+  }
+
+  .aw-onboarding__steps li,
+  .aw-onboarding__step {
+    gap: var(--space-1-5);
   }
 
   .aw-onboarding__step {
-    width: auto;
-    white-space: nowrap;
+    min-height: 44px;
+    padding: var(--space-1);
+    font: var(--t-small);
+  }
+
+  /* On a phone only the step you're on is named; the others keep their name for screen readers. */
+  .aw-onboarding__step:not([aria-current='step']) > .aw-onboarding__stepname {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .aw-onboarding__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .aw-hello__starters .aw-btn {
+    width: 100%;
+    justify-content: flex-start;
+    height: auto;
+    white-space: normal;
+    text-align: left;
   }
 }

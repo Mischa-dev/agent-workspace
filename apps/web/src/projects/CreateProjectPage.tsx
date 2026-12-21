@@ -7,8 +7,9 @@ import { useWorkspace } from '../app/workspace'
 import { useAuthenticatedSession } from '../auth/session'
 import { useWorkspaceExperience } from '../experience/layout'
 import { useShellPage } from '../shell/shellStore'
-import { Banner, Button, ButtonLink, ErrorState, PageHeader, SelectField, TextField, describeError, showToast } from '../ui'
+import { Banner, Button, ButtonLink, ErrorState, PageHeader, SelectField, TextArea, TextField, describeError, showToast } from '../ui'
 import { listProjectTemplates, viewKeys } from '../views/api'
+import { askToPlan, usePlanners } from './planWith'
 import { useCreateProject, useProject, useProjects, useSwitchProject } from './hooks'
 import { ProjectIconPicker } from './ProjectIconPicker'
 import { projectKeyPattern, suggestKey } from './projectKey'
@@ -52,18 +53,25 @@ export function CreateProjectPage() {
   const [parentId, setParentId] = useState(asked)
   // The list holds a person's first hundred projects; the one asked for is read on its own.
   const askedParent = useProject(asked)
+  const [about, setAbout] = useState('')
+  const [chosenPlanner, setPlanner] = useState<string | null>(null)
   const [people, setPeople] = useState<'parent' | 'own'>('parent')
   if (followed !== addressed) {
     setFollowed(addressed)
     setOrganizationId(preferredId)
     setTemplateId('')
     setPreset(null)
+    setPlanner(null)
     setParentId('')
   }
   // A layout that hides projects inside projects hides these two fields too.
   // Coming from a project's "New project inside" shows them whatever the workspace's layout says.
   const hidden = !useWorkspaceExperience(organizationId).shows('area.subprojects')
   const nests = !hidden || Boolean(asked)
+  // Who plans it with you: the suggested agent until you choose, or nobody.
+  const [planId] = useState(newIdempotencyKey)
+  const { planners, suggestedId } = usePlanners(organizationId)
+  const planner = planners.find((candidate) => candidate.id === (chosenPlanner ?? suggestedId))
   // A project can go inside any project of this workspace you manage.
   const projects = useProjects()
   const listed = projects.data?.projects ?? []
@@ -136,6 +144,7 @@ export function CreateProjectPage() {
         key: normalizedKey,
         name: name.trim(),
         ...(icon ? { icon } : {}),
+        ...(about.trim() ? { description: about.trim() } : {}),
         ...(template ? { templateId: template.id } : {}),
         ...(parent ? { parentId: parent.id, people } : {}),
         idempotencyKey,
@@ -148,15 +157,27 @@ export function CreateProjectPage() {
           showToast({ tone: 'danger', title: 'The project’s layout wasn’t set', description: 'Pick it in the project’s settings, under Layout.' })
         }
       }
+      let chat: string | null = null
+      if (planner) {
+        try {
+          chat = await askToPlan({ workspaceId: organizationId, projectId: project.id, account: planner.id, about, requestId: planId })
+        } catch (reason) {
+          showToast({
+            tone: 'danger',
+            title: `${planner.name} wasn’t asked to plan it`,
+            description: `The project is made. ${describeError(reason).message}`,
+          })
+        }
+      }
       try {
         const switched = await switchProject.mutateAsync({
           projectId: project.id,
           expectedVersion: project.navigation.version,
           navigation: project.navigation,
         })
-        navigate(switched.href, { replace: true })
+        navigate(chat ? spaceHref(project.id, `/channels/${encodeURIComponent(chat)}`) : switched.href, { replace: true })
       } catch {
-        navigate(spaceHref(project.id), { replace: true })
+        navigate(spaceHref(project.id, chat ? `/channels/${encodeURIComponent(chat)}` : ''), { replace: true })
       }
     } catch (reason) {
       setError(isApiError(reason) ? reason.message : `The project wasn’t created. ${describeError(reason).message}`)
@@ -183,6 +204,7 @@ export function CreateProjectPage() {
                 setOrganizationId(event.target.value)
                 setTemplateId('')
                 setPreset(null)
+                setPlanner(null)
                 // A parent belongs to one workspace.
                 setParentId('')
               }}
@@ -225,6 +247,35 @@ export function CreateProjectPage() {
             spellCheck={false}
             value={key}
           />
+          <TextArea
+            hint="A few sentences. It becomes the project’s description."
+            id="project-about"
+            label="What it’s about (optional)"
+            maxLength={2000}
+            onChange={(event) => setAbout(event.target.value)}
+            rows={3}
+            value={about}
+          />
+          {planners.length ? (
+            <SelectField
+              hint={
+                planner
+                  ? `${planner.name} joins the project, asks what it needs to know in its chat, and suggests the first tasks.`
+                  : 'The project starts with an empty chat. You can ask an agent there later.'
+              }
+              id="project-planner"
+              label="Plan it with"
+              onChange={(event) => setPlanner(event.target.value)}
+              value={planner?.id ?? ''}
+            >
+              {planners.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.name}
+                </option>
+              ))}
+              <option value="">Nobody yet</option>
+            </SelectField>
+          ) : null}
           {nests && parents.some((project) => project.organizationId === organizationId) ? (
             <SelectField
               hint={

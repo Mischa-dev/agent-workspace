@@ -60,18 +60,29 @@ an open source licence.
   (what `./init.sh --build` writes), or name your image with `AW_IMAGE` and
   `AW_VERSION`.
 - **First run.** `agent-workspace-server setup-link` prints a one-time
-  link to the setup page with the code filled in. A new workspace starts
-  with a project, a channel and a guide page, and setup's third step is
-  connecting an agent with one pasted message. Setup shows the steps about
-  a code host and accounts for runs only on a server that can start runs.
+  link to the setup page with the code filled in. Setup is three steps
+  instead of eleven: your name, your first agent, say hi. Its other steps
+  (what the workspace is for, roles, a repository, accounts and defaults
+  for runs) are where they always were in Settings. One migration drops
+  what the old steps remembered; nothing to do by hand.
+- **Ready-made teammates.** A project manager, a researcher and a reviewer
+  can be added with their job already written (`teammate_list`; `teammate`
+  on `agent_create` and `agent_offer_start`). `agent_create` also takes
+  `instructions`. An agent on the workspace's own model now reads its
+  instructions too.
+- **A new project starts with a chat**, #general, and with an agent who
+  plans it with you if you pick one (`space_plan_ask`). Projects made from
+  a template keep the template's channels. Pass `"shape": {}` to
+  `space_create` for one with nothing in it.
+- **Why an agent isn't answering.** `agent_connection_get` lists the
+  steps between an agent and an answer and what to do about the one that
+  stopped it. It shows during setup and on the agent's page, and the agent
+  runs it as `aw doctor`.
 - **From a terminal.** `agent-workspace-server help` lists every command,
   `--version` prints the version, a mistyped command changes nothing, and
   `doctor` is another name for `preflight`.
 - **Backups under Compose.** The backup service can now record that it
   ran, so `doctor` and the Server page stop saying no backup was made.
-- **Ready tasks.** In a project with no repository, a task no longer
-  counts as unready for agents because it has none. Where a project has
-  several and none is picked, it still does.
 - The connector reports the server's real version to the clients that
   connect to it (it said `0.7.0` whatever was installed).
 

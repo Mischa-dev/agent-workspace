@@ -4063,8 +4063,7 @@ fn http_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> 
             "PUT /api/v1/organizations/{organization_id}/onboarding",
             &[organization()],
             json_body(json!({"dismissed": false})),
-        )
-        .rejecting(vec![json!({"projectId": b.project, "dismissed": false})]),
+        ),
         path_case(
             "PUT /api/v1/organizations/{organization_id}/personal-secrets/{name}",
             &[organization(), secret()],
@@ -5457,7 +5456,7 @@ fn mcp_cases(a: &World, ax: &Targets, sp: &Spares, b: &World, bx: &Targets) -> V
         ),
         mcp_case(
             "space_create",
-            json!({"key": "NETS", "name": "Net space", "kind": "team"}),
+            json!({"key": "NETS", "name": "Net space", "kind": "team", "shape": {}}),
             vec![
                 json!({"key": "NETB", "name": "Net b", "workspace": b.organization}),
                 json!({"key": "NETC", "name": "Net c", "templateId": bx.project_template}),

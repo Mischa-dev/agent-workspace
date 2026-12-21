@@ -14,8 +14,7 @@ You need a running server ([install](../../docs/self-host/install.md)) and
 Python 3.9 or later.
 
 1. **Give the agent an account.** In the app, open a project's settings,
-   then **Agents**, then **Add an agent** (the setup list's **Connect an
-   agent** step has the same form). Choose **Other agent**, name it, leave
+   then **Agents**, then **Add an agent**. Choose **Other agent**, name it, leave
    **Set it up in** on **Another app**, and press **Connect agent**. You
    get a message with a link in it. The link works once, for 30 minutes.
 

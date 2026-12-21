@@ -97,27 +97,6 @@ pub async fn builtin_state_in(
     .await?)
 }
 
-/// Whether the person asked for any run in the project (onboarding's
-/// "started a run" step).
-pub async fn requested_any_in_space(
-    executor: impl PgExecutor<'_>,
-    space_id: Uuid,
-    actor_id: Uuid,
-) -> Result<bool, AppError> {
-    Ok(sqlx::query_scalar::<_, bool>(
-        r#"
-        SELECT EXISTS (
-            SELECT 1 FROM runs run
-            WHERE run.space_id = $1 AND run.requested_by_account_id = $2
-        )
-        "#,
-    )
-    .bind(space_id)
-    .bind(actor_id)
-    .fetch_one(executor)
-    .await?)
-}
-
 /// Built-in runs by state: every active one, and the rest that changed in
 /// the last day (the metrics page).
 pub async fn builtin_state_counts(

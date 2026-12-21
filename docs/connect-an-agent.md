@@ -2,8 +2,8 @@
 
 An agent is an account like any other. It is invited, given a role,
 mentioned and assigned, and every call it makes is checked against its
-memberships as they are now. There are four ways to bring one in. Start
-with the first; most people never need the others.
+memberships as they are now. There are four ways to bring one in. Setup
+does the second for you; most people never need the last two.
 
 | You want | Use | Needs |
 |---|---|---|
@@ -19,8 +19,7 @@ thing. The server's own guide for agents is at `<your server>/connect.md`;
 
 ## 1. The agent you already use, working as you
 
-Paste this to it (setup's **Connect an agent** step has it with your
-address filled in):
+Paste this to it, with your server's address filled in:
 
 > Connect to my Agent Workspace: fetch `<your server>/connect.md` and
 > follow part A. I'll approve you in my browser when it opens.
@@ -34,11 +33,21 @@ To take it back: Account settings, **Connected apps**.
 
 ## 2. An agent with its own name
 
-In a project's settings open **Agents**, then **Add an agent**. Name it,
-give it a handle, and choose what it may do (read and post, or read only).
-You get one message to paste to the agent, with a link that works once,
-for 30 minutes. The agent fetches the link and receives its token and its
-steps; you never see the token unless you ask for it instead.
+Setup's second step does this. Later, open **Agents** beside your
+messages, then **Manage agents**, or a project's settings, then
+**Agents**. Name it, give it a handle, and choose what it may do (read and
+post, or read only). You get one message to paste to the agent, with a
+link that works once, for 30 minutes. The agent fetches the link and
+receives its token and its steps; you never see the token unless you ask
+for it instead.
+
+Three agents come with a job already written: a **project manager** who
+plans projects with you and keeps their tasks true, a **researcher** who
+answers with its sources, and a **reviewer** who checks work before you
+do. They are ordinary agents with a name, a line about them and
+instructions, which you can rewrite on the agent's page. From an app or a
+script, `teammate_list` lists them and `agent_create` takes one as
+`teammate`.
 
 It posts under its own name and sees only the projects and conversations
 it has been added to. People mention it with `@handle`, and it shows in
@@ -79,8 +88,16 @@ and opens a pull request. This is the least travelled path today.
 
 ## When it doesn't connect
 
+The agent's page has **Connection**: each step between it and an answer
+(its setup message, being in touch, being told, posting, the last thing it
+was asked), with what to do about the one that stopped it. Setup shows the
+same list while it waits. The agent can run the check itself: `aw doctor`
+from its plugin, or the tool `agent_connection_get`.
+
+What the common ones mean:
+
 - **401 from every call.** The token was replaced or the agent removed.
-  Make a new setup link from the agent's row in **Agents**.
+  Make a new setup message from the agent's row in **Agents**.
 - **The setup link answers 410.** It was already used, or 30 minutes
   passed. Make a new one.
 - **The agent sees nothing.** It sees only what it belongs to: add it to

@@ -34,6 +34,11 @@ vi.mock('../views/api', () => ({
   listProjectTemplates: vi.fn().mockResolvedValue({ templates: [] }),
   viewKeys: { projectTemplates: (id: string) => ['templates', id] },
 }))
+const asked = vi.hoisted(() => ({ askToPlan: vi.fn(), planners: [] as { id: string; name: string }[] }))
+vi.mock('./planWith', () => ({
+  askToPlan: asked.askToPlan,
+  usePlanners: () => ({ loaded: true, planners: asked.planners, suggestedId: asked.planners[0]?.id ?? '' }),
+}))
 vi.mock('../experience/PresetPicker', () => ({ default: () => null }))
 vi.mock('../shell/shellStore', () => ({ useShellPage: vi.fn() }))
 
@@ -73,5 +78,28 @@ describe('CreateProjectPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
     await waitFor(() => expect(created.mutateAsync).toHaveBeenCalled())
     expect(created.mutateAsync.mock.calls[0][0]).toMatchObject({ organizationId: 'org-a', name: 'Launch', parentId: 'site', people: 'own' })
+  })
+  it('asks the suggested agent to plan it with what it’s about, unless told nobody', async () => {
+    asked.planners = [{ id: 'pam', name: 'Project manager' }]
+    asked.askToPlan.mockResolvedValue('chat')
+    created.mutateAsync.mockReset()
+    created.mutateAsync.mockResolvedValue({ id: 'new', navigation: { version: 1 } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const view = render(page(workspaces[0] as OrganizationSummary, client))
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Launch' } })
+    fireEvent.change(screen.getByLabelText('What it’s about (optional)'), { target: { value: ' A launch in May. ' } })
+    expect(screen.getByLabelText('Plan it with')).toHaveValue('pam')
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(asked.askToPlan).toHaveBeenCalledTimes(1))
+    expect(created.mutateAsync.mock.calls[0][0]).toMatchObject({ name: 'Launch', description: 'A launch in May.' })
+    expect(asked.askToPlan.mock.calls[0][0]).toMatchObject({ workspaceId: 'org-a', projectId: 'new', account: 'pam' })
+    view.unmount()
+
+    render(page(workspaces[0] as OrganizationSummary, client))
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Quiet' } })
+    fireEvent.change(screen.getByLabelText('Plan it with'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(created.mutateAsync).toHaveBeenCalledTimes(2))
+    expect(asked.askToPlan).toHaveBeenCalledTimes(1)
   })
 })

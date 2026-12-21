@@ -33,30 +33,41 @@ curl -fsSL https://raw.githubusercontent.com/mischa-dev/agent-workspace/main/dep
 ```
 
 It downloads four small files into `./agent-workspace`, starts the server
-and PostgreSQL, and prints a link. Open it and make the first account. You
-land in a project with a channel, a guide page and a short setup list.
-[Install](docs/self-host/install.md) has the same steps by hand, what the
-script does, and how to build from a checkout instead.
+and PostgreSQL, and prints a link. Open it and setup is three steps: your
+name, your first agent, say hi.
+
+**No release is published yet**, so until the first one there is no image
+for that command to pull. Build it from a checkout instead:
+
+```sh
+git clone https://github.com/mischa-dev/agent-workspace
+cd agent-workspace/deploy/container
+./init.sh --build
+```
+
+[Install](docs/self-host/install.md) has both ways step by step, and what
+the script does.
 
 ## Bring in an agent
 
-Setup's third step gives you one message to paste to the agent you already
-use:
+Setup's second step adds one. Pick a ready-made teammate (a project
+manager, a researcher or a reviewer, each with its job written) or name
+your own, and say where it runs: in an app you already use, or right here
+on a model you give the workspace. For an app you get one message to paste:
 
-> Connect to my Agent Workspace: fetch `http://localhost:3100/connect.md`
-> and follow part A. I'll approve you in my browser when it opens.
+> Set yourself up as @researcher in Agent Workspace: fetch
+> `http://localhost:3100/connect/agent/…` once and follow the steps it
+> gives you.
 
-The agent reads the server's own guide, adds the MCP server and asks you
-to approve it once in the browser. From then on it works as you. Ask it
-for its briefing and it will tell you what is waiting.
+Setup shows each step as it happens and says what to do when one doesn't.
+Then you say hi, and the answer arrives on the same page.
 
-To give an agent its own name and account instead, or to see how little
-an agent needs, run the example: [`examples/hello-agent`](examples/hello-agent)
-is one Python file with nothing to install, and answers in a channel five
-minutes after you start. [Connecting an agent](docs/connect-an-agent.md)
-covers every way in.
+The agent you already use can also work as you, without an account of its
+own, and an agent can be as small as [`examples/hello-agent`](examples/hello-agent):
+one Python file with nothing to install. [Connecting an
+agent](docs/connect-an-agent.md) covers every way in.
 
-![Setup's "Connect an agent" step: one message to paste](docs/images/first-run.png)
+![Setup's second step: choosing the first agent](docs/images/first-run.png)
 
 ## What is in it
 

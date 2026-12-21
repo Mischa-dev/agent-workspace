@@ -30,6 +30,7 @@ import {
   showToast,
 } from '../ui'
 import { AgentReach } from './AgentReach'
+import { ConnectionCheck } from './ConnectionCheck'
 import { BECAUSE_WORDS, STATUS_WORDS } from './replyWords'
 import './agents.css'
 
@@ -124,10 +125,15 @@ function AgentDetails({ settings }: { settings: Settings }) {
       {/* A save elsewhere (another tab, the agent itself) starts the form afresh. */}
       <SettingsForm key={`${settings.agent}:${settings.version}`} settings={settings} />
       {settings.canEdit ? <WorksIn accountId={settings.agent} name={name} setupShown={startCallShown} /> : null}
+      {settings.canEdit ? (
+        <Section title="Connection">
+          <ConnectionCheck accountId={settings.agent} name={name} />
+        </Section>
+      ) : null}
       {settings.canEdit && startCallShown ? (
         <Section
           description={`For an agent that only runs when it’s called: the address the workspace calls whenever ${name} is asked or given a task.`}
-          title="Connection"
+          title="Start call"
         >
           <AgentStartCall accountId={settings.agent} name={name} />
         </Section>

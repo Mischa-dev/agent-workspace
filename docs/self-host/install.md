@@ -14,7 +14,10 @@
 curl -fsSL https://raw.githubusercontent.com/mischa-dev/agent-workspace/main/deploy/install.sh | sh
 ```
 
-That makes a folder `agent-workspace/` here with four small files (the
+No release is published yet. Until the first one, there is no image for
+this command to pull: build it from a checkout, below.
+
+It makes a folder `agent-workspace/` here with four small files (the
 Compose file, a first-start script and the database's first-run setup),
 pins the newest release in its `.env`, starts the server and PostgreSQL,
 waits until the server is ready and prints a link:
@@ -58,15 +61,20 @@ is ready.
 ## First run in the browser
 
 Open the link `init.sh` printed. It carries a one-time setup code, so the
-page only asks who you are: make the first account, then either make a
-workspace (choosing what it's for: a small team, a personal space and the
-like) or upload an archive exported from another server
-([moving a workspace](moving-a-workspace.md)).
+page only asks who you are, and setup is three steps:
 
-You land in a first project with a channel and a guide page, and a short
-setup list whose third step is **Connect an agent**: one message to paste
-to the agent you already use
-([connect an agent](../connect-an-agent.md)).
+1. **Your name**, with the sign-in name and password you'll use and a name
+   for the workspace. **More choices** has what the workspace is for (a
+   small team, a personal space and the like), and uploading an archive
+   exported from another server instead
+   ([moving a workspace](moving-a-workspace.md)).
+2. **Your first agent.** Pick a ready-made one or name your own, and paste
+   the one message you get into the app it runs in
+   ([connect an agent](../connect-an-agent.md)). Later is fine too.
+3. **Say hi**, and read its answer.
+
+Everything else (projects, people, a code host, what's turned on) waits in
+the app until you want it.
 
 About the link:
 

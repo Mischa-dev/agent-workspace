@@ -5,15 +5,20 @@ import { Navigate } from 'react-router-dom'
 import { isApiError } from '../api/errors'
 import { AuthLayout } from '../auth/AuthLayout'
 import { installAuthenticatedSession, isAuthenticatedSession } from '../auth/session'
+import { here } from '../app/href'
 import { formatBytes } from '../files/model'
+import { StepPath } from '../onboarding/StepPath'
 import { Banner, Button, SelectField, TextField } from '../ui'
 import { setUp, setupKeys, setupStatus, uploadArchive, type SetupShape } from './api'
 import { takeCodeFromLink } from './link'
 import '../auth/auth.css'
 
 // First run in the browser (H1.14): the setup code from the server's data
-// folder, the first account, then a new workspace or an archive from
-// another server. The server checks everything; this page only asks.
+// folder and the first account, which is step one of three: your name, your
+// first agent, say hi (onboarding/). What most people never change waits
+// behind "More choices": what the workspace is for, or an archive from
+// another server instead of a new one. The server checks everything; this
+// page only asks.
 
 type Way = 'new' | 'import'
 
@@ -22,8 +27,18 @@ const describe = (reason: unknown, fallback: string) => {
   return isApiError(reason) ? reason.message : fallback
 }
 
+const FIRST_STEPS = [
+  { id: 'name', done: false, skipped: false },
+  { id: 'agent', done: false, skipped: false },
+  { id: 'hello', done: false, skipped: false },
+] as const
+
+/** A sign-in name to start from: "Sam Okafor" becomes "sam". */
+const loginFor = (name: string) =>
+  (name.trim().toLowerCase().split(/\s+/)[0] ?? '').normalize('NFKD').replace(/[^a-z0-9._-]/g, '').slice(0, 64)
+
 /** Opens the app afresh, so the new session and workspace load whole. */
-const openApp = () => window.location.assign('/')
+const openApp = (path = '/') => window.location.assign(path)
 
 export function SetupPage() {
   const status = useQuery({ queryKey: setupKeys.status, queryFn: setupStatus })
@@ -46,13 +61,17 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
   const [linkCode] = useState(takeCodeFromLink)
   const [code, setCode] = useState(linkCode)
   const [displayName, setDisplayName] = useState('')
-  const [loginName, setLoginName] = useState('')
+  const [typedLogin, setLoginName] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const [way, setWay] = useState<Way>('new')
-  const [workspaceName, setWorkspaceName] = useState('')
+  const [typedWorkspace, setWorkspaceName] = useState<string | null>(null)
   const [shape, setShape] = useState(shapes[0]?.id ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  // Both start from your name, until you type your own.
+  const loginName = typedLogin ?? loginFor(displayName)
+  const workspaceName = typedWorkspace ?? (displayName.trim() ? `${displayName.trim()}’s workspace` : '')
 
   useEffect(() => {
     if (error) errorRef.current?.focus()
@@ -75,7 +94,7 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
       })
       setPassword('')
       if (isAuthenticatedSession(session)) installAuthenticatedSession(queryClient, session)
-      if (way === 'new') openApp()
+      if (way === 'new') openApp(here('/welcome'))
       else await queryClient.invalidateQueries({ queryKey: setupKeys.status })
     } catch (reason) {
       setError(describe(reason, 'Setup didn’t go through. Try again.'))
@@ -99,6 +118,7 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
           <Banner tone="danger">{error}</Banner>
         </div>
       )}
+      {way === 'new' ? <StepPath active="name" steps={[...FIRST_STEPS]} /> : null}
       <form className="aw-auth__form" onSubmit={submit}>
         <TextField
           autoComplete="off"
@@ -148,52 +168,51 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
           type="password"
           value={password}
         />
-        <fieldset className="aw-auth__mode">
-          <legend className="sr-only">What to start with</legend>
-          <label>
-            <input checked={way === 'new'} disabled={busy} name="setup-way" onChange={() => setWay('new')} type="radio" />
-            A new workspace
-          </label>
-          <label>
-            <input checked={way === 'import'} disabled={busy} name="setup-way" onChange={() => setWay('import')} type="radio" />
-            Bring one from another server
-          </label>
-        </fieldset>
         {way === 'new' ? (
-          <>
-            <TextField
-              disabled={busy}
-              id="setup-workspace-name"
-              label="Workspace name"
-              maxLength={120}
-              onChange={(event) => setWorkspaceName(event.target.value)}
-              required
-              value={workspaceName}
-            />
-            {shapes.length > 0 && (
-              <SelectField
-                disabled={busy}
-                hint={chosen?.description}
-                id="setup-shape"
-                label="What it’s for"
-                onChange={(event) => setShape(event.target.value)}
-                value={shape}
-              >
-                {shapes.map((candidate) => (
-                  <option key={candidate.id} value={candidate.id}>
-                    {candidate.name}
-                  </option>
-                ))}
-              </SelectField>
-            )}
-          </>
+          <TextField
+            disabled={busy}
+            id="setup-workspace-name"
+            label="Workspace name"
+            maxLength={120}
+            onChange={(event) => setWorkspaceName(event.target.value)}
+            required
+            value={workspaceName}
+          />
         ) : (
-          <p className="aw-auth__intro">
-            Make your account first; next you send the archive exported from the other server.
-          </p>
+          <p className="aw-auth__intro">Make your account first. Next you send the archive exported from the other server.</p>
         )}
+        <details className="aw-auth__more">
+          <summary>More choices</summary>
+          <fieldset className="aw-auth__mode">
+            <legend className="sr-only">What to start with</legend>
+            <label>
+              <input checked={way === 'new'} disabled={busy} name="setup-way" onChange={() => setWay('new')} type="radio" />
+              A new workspace
+            </label>
+            <label>
+              <input checked={way === 'import'} disabled={busy} name="setup-way" onChange={() => setWay('import')} type="radio" />
+              Bring one from another server
+            </label>
+          </fieldset>
+          {way === 'new' && shapes.length > 0 ? (
+            <SelectField
+              disabled={busy}
+              hint={chosen?.description}
+              id="setup-shape"
+              label="What it’s for"
+              onChange={(event) => setShape(event.target.value)}
+              value={shape}
+            >
+              {shapes.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.name}
+                </option>
+              ))}
+            </SelectField>
+          ) : null}
+        </details>
         <Button busy={busy} className="aw-auth__submit" disabled={!ready} size="lg" type="submit" variant="primary">
-          {way === 'new' ? 'Make the account and workspace' : 'Make the account'}
+          {way === 'new' ? 'Next' : 'Make the account'}
         </Button>
       </form>
     </AuthLayout>
@@ -237,7 +256,7 @@ function ImportStep({ maxBytes }: { maxBytes: number }) {
         title="Import started"
         titleId="setup-heading"
       >
-        <Button className="aw-auth__submit" onClick={openApp} size="lg" variant="primary">
+        <Button className="aw-auth__submit" onClick={() => openApp()} size="lg" variant="primary">
           Open the workspace
         </Button>
       </AuthLayout>
