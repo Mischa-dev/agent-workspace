@@ -130,7 +130,13 @@ export type CaptureRegistration = {
 export type EmbedParams = Readonly<Record<string, string | null>>
 
 /** What an embed's view is given: what its path says, the address and the label the page keeps. */
-export type EmbedViewProps = { params: EmbedParams; label: string; href: string }
+export type EmbedViewProps = {
+  params: EmbedParams
+  label: string
+  href: string
+  /** Drawn under a message that links to it, not in a page: what the reader can't open draws nothing there. */
+  quiet?: boolean
+}
 
 /** What a picker that makes an embed is given (the page editor's toolbar). */
 export type EmbedPickerProps = {
@@ -156,6 +162,12 @@ export type EmbedRegistration = {
   loading: string
   /** What a pasted address of one is called when the path names no single thing, such as "Tasks". */
   label?: string
+  /**
+   * Its view is also the card a message shows under a link to one: a light
+   * card that loads and runs nothing more until someone asks. Left out, a
+   * message shows the kind's plain card.
+   */
+  card?: boolean
   /** The toolbar's way to make one, where the layout shows `part`. */
   picker?: {
     label: string

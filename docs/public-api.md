@@ -439,11 +439,14 @@ another page, and a file's own address (`/files/{id}`) still asks for a
 reader of the page. Take a picture out of the text and the link stops
 serving it.
 
-A link stops opening its thing when it is turned off or runs out; while
+A link stops opening its thing when it is turned off or runs out; when
 the thing's module is switched off where it is; when the thing is
 archived, kept to chosen people (`doc_access_set`), or moved to another
-space; and, for an artifact, when it is no longer kept. No link can be
-made to a restricted thing or a scratch artifact.
+space; and, for an artifact, when it is no longer kept. Switching a module
+off in a space turns the links of its things there off for good
+(`workspace_update` answers how many as `linksEnded`): switching the module
+on again publishes nothing, and whoever wants a thing public again makes a
+new link. No link can be made to a restricted thing or a scratch artifact.
 
 `shared_thing_duplicate` with `token` and `toSpaceId` (`"me"` for your own
 space) is "Save to my space": a member of the thing's workspace who holds

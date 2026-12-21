@@ -62,25 +62,28 @@ export function Outline({ editor }: { editor: Editor }) {
   const top = Math.min(...headings.map((heading) => heading.level))
   return (
     <nav aria-label="On this page" className="aw-live__outline">
-      <button aria-controls={id} aria-expanded={open} className="aw-live__outline-toggle" onClick={() => setOpen((now) => !now)} type="button">
-        <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
-        On this page
-      </button>
-      <ol className="aw-live__outline-list" hidden={!open} id={id}>
-        {headings.map((heading, index) => (
-          <li key={`${heading.position}:${heading.text}`}>
-            <button
-              aria-current={index === reading ? 'location' : undefined}
-              className="aw-live__outline-item"
-              onClick={() => showBlock(editor, heading.position)}
-              style={{ paddingInlineStart: `calc(var(--space-2) + ${heading.level - top} * var(--space-3))` }}
-              type="button"
-            >
-              {heading.text}
-            </button>
-          </li>
-        ))}
-      </ol>
+      {/* One piece that stays in view beside the page: its title and its list never slide over each other. */}
+      <div className="aw-live__outline-stick">
+        <button aria-controls={id} aria-expanded={open} className="aw-live__outline-toggle" onClick={() => setOpen((now) => !now)} type="button">
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
+          On this page
+        </button>
+        <ol className="aw-live__outline-list" hidden={!open} id={id}>
+          {headings.map((heading, index) => (
+            <li key={`${heading.position}:${heading.text}`}>
+              <button
+                aria-current={index === reading ? 'location' : undefined}
+                className="aw-live__outline-item"
+                onClick={() => showBlock(editor, heading.position)}
+                style={{ paddingInlineStart: `calc(var(--space-2) + ${heading.level - top} * var(--space-3))` }}
+                type="button"
+              >
+                {heading.text}
+              </button>
+            </li>
+          ))}
+        </ol>
+      </div>
     </nav>
   )
 }

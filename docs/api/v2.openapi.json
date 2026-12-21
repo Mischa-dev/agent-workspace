@@ -1798,7 +1798,7 @@
             "description": "The current design's manifest."
           },
           "owner": {
-            "description": "Who it is for.",
+            "description": "Who answers for it: whoever made it, until someone else keeps it\nwhile it is scratch, who owns it from then on.",
             "type": "string"
           },
           "ownerName": {
@@ -40829,7 +40829,7 @@
                   },
                   "keep": {
                     "default": false,
-                    "description": "Keep it from now on, instead of bringing a scratch one back as\nscratch with a fresh time.",
+                    "description": "Keep it from now on, as its owner, instead of bringing a scratch\none back as scratch with a fresh time.",
                     "type": "boolean"
                   }
                 },
@@ -42022,7 +42022,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Keep it (kept), show it first (pinned), or make it temporary again\n(scratch)."
+                    "description": "Keep it (kept), show it first (pinned), or make it temporary again\n(scratch). Keeping a scratch one makes you its owner; who made it\nstays on record."
                   },
                   "source": {
                     "anyOf": [
@@ -240130,7 +240130,7 @@
     },
     "/api/v2/w/{workspace}/ops/workspace_update": {
       "post": {
-        "description": "Rename the workspace or change its address, or switch its modules on or off (by id from module_list, or from a preset); inProjectOnly switches them in one space. Off hides a module without deleting anything. Takes managing the workspace's settings.",
+        "description": "Rename the workspace or change its address, or switch its modules on or off (by id from module_list, or from a preset); inProjectOnly switches them in one space. Off hides a module without deleting anything, and ends the share links to its things for good (linksEnded): switching it on again publishes nothing by itself. Takes managing the workspace's settings.",
         "operationId": "workspace_update",
         "parameters": [
           {
@@ -240254,6 +240254,11 @@
                         },
                         "value": {
                           "properties": {
+                            "linksEnded": {
+                              "description": "How many share links ended because their module was switched off.\nThey stay ended when it is switched on again: whoever may share a\nthing makes a new link.",
+                              "format": "int64",
+                              "type": "integer"
+                            },
                             "modulesOff": {
                               "description": "The modules now off in the workspace, by id.",
                               "items": {
@@ -240289,7 +240294,8 @@
                             "version",
                             "renamed",
                             "switched",
-                            "modulesOff"
+                            "modulesOff",
+                            "linksEnded"
                           ],
                           "title": "WorkspaceUpdateValue",
                           "type": "object"
@@ -240426,6 +240432,11 @@
                         },
                         "value": {
                           "properties": {
+                            "linksEnded": {
+                              "description": "How many share links ended because their module was switched off.\nThey stay ended when it is switched on again: whoever may share a\nthing makes a new link.",
+                              "format": "int64",
+                              "type": "integer"
+                            },
                             "modulesOff": {
                               "description": "The modules now off in the workspace, by id.",
                               "items": {
@@ -240461,7 +240472,8 @@
                             "version",
                             "renamed",
                             "switched",
-                            "modulesOff"
+                            "modulesOff",
+                            "linksEnded"
                           ],
                           "title": "WorkspaceUpdateValue",
                           "type": "object"

@@ -18,7 +18,8 @@ import { MoveArtifactDialog, RenameArtifactDialog } from './ArtifactDialogs'
 import { ArtifactFrame, type Device } from './ArtifactFrame'
 import { ArtifactResponses } from './ArtifactResponses'
 import { ArtifactSource } from './ArtifactSource'
-import { dependencyProblem, frameState, lifeLine } from './model'
+import { dependencyProblem, frameState, lifeLine, madeLine, sourceLine } from './model'
+import { SourceMoved } from './SourceMoved'
 
 const ShareDialog = lazy(() => import('../sharing/ShareDialog').then((module) => ({ default: module.ShareDialog })))
 const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
@@ -150,10 +151,12 @@ export function ArtifactPage() {
     ],
   })
 
+  const shownDesign = history.data?.revisions.find((revision) => revision.revision === shownRevision)
   const facts = [
     lifeLine(artifact),
     history.data && history.data.revisions.length > 1 ? `Design ${shownRevision} of ${history.data.revisions.length}` : null,
-    `by ${artifact.createdByName}`,
+    madeLine(artifact),
+    sourceLine(shownDesign),
     audienceLine(audience),
   ].filter(Boolean)
 
@@ -195,6 +198,7 @@ export function ArtifactPage() {
             {problem}
           </Banner>
         ))}
+        {shownDesign?.sourceCommit && !isTemplate && experience.shows('area.code') ? <SourceMoved artifactId={artifact.id} commit={shownDesign.sourceCommit} /> : null}
         {older ? (
           <Banner
             action={

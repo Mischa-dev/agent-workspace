@@ -453,16 +453,12 @@
     width: 220px;
   }
 
-  .aw-live__outline > * {
+  .aw-live__outline-stick {
     position: sticky;
-  }
-
-  .aw-live__outline-toggle {
     top: calc(var(--aw-sticky-top, 0px) + var(--space-2));
   }
 
   .aw-live__outline-list {
-    top: calc(var(--aw-sticky-top, 0px) + var(--space-2) + var(--size-control-sm) + var(--space-1));
     max-height: calc(var(--app-height, 100dvh) - var(--space-12) * 2);
     overflow-y: auto;
   }

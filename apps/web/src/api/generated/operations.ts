@@ -3200,7 +3200,7 @@ export type WorkspaceTransferListOutput = { transfers: TransferOutput[] }
 
 export type WorkspaceUpdateInput = { expectedVersion?: number | null; inProjectOnly?: boolean; modules?: Record<string, boolean> | null; name?: string | null; preset?: string | null; projectId: string; slug?: string | null }
 
-export type WorkspaceUpdateOutput = { modulesOff: string[]; name: string; renamed: boolean; slug: string; switched: Record<string, boolean>; version: number }
+export type WorkspaceUpdateOutput = { linksEnded: number; modulesOff: string[]; name: string; renamed: boolean; slug: string; switched: Record<string, boolean>; version: number }
 
 export type WorkspaceUsageGetInput = Record<string, never>
 

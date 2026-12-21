@@ -3793,7 +3793,11 @@ async fn run_action(
                 Some(format!("automation-{run_id}-{index}")),
             )
             .await?;
-            Ok(format!("Ran {operation}."))
+            // Named as people know it ("Create task"), not by its tool name.
+            let title = crate::ops::registry()
+                .get(operation)
+                .map_or(operation.as_str(), |entry| entry.meta.title);
+            Ok(format!("Ran “{title}”."))
         }
         Action::AskAgent {
             account_id,

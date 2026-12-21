@@ -245,3 +245,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Under a message the card has no page block around it: it carries its own quiet box. */
+.aw-linkcards__item .aw-artifact-card {
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-sunken);
+  border-inline-start: 2px solid var(--control-border);
+  border-radius: var(--radius-sm);
+}

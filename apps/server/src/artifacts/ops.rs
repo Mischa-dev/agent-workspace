@@ -744,7 +744,8 @@ pub struct ArtifactUpdateInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<String>,
     /// Keep it (kept), show it first (pinned), or make it temporary again
-    /// (scratch).
+    /// (scratch). Keeping a scratch one makes you its owner; who made it
+    /// stays on record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention: Option<Retention>,
     /// For a scratch artifact: how many days from now it lasts.
@@ -1033,8 +1034,8 @@ pub struct ArtifactRestore;
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ArtifactRestoreInput {
     pub artifact_id: IdRef,
-    /// Keep it from now on, instead of bringing a scratch one back as
-    /// scratch with a fresh time.
+    /// Keep it from now on, as its owner, instead of bringing a scratch
+    /// one back as scratch with a fresh time.
     #[serde(default)]
     pub keep: bool,
 }

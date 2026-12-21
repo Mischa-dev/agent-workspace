@@ -29,6 +29,8 @@ export default {
       },
       view: () => import('./ArtifactEmbedView'),
       loading: 'the artifact',
+      // Under a message too: how long it lasts and a way to keep it, and its design only when asked for.
+      card: true,
       pin: {
         held: (params) => (params.design ? `design ${params.design}` : null),
         follows: 'the newest design',

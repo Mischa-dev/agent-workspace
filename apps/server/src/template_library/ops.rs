@@ -990,8 +990,15 @@ impl Operation for ThingFromTemplate {
                 let tx = call.tx().await?;
                 crate::memory::lock_page_trees(tx, &[to]).await?;
                 crate::docs::lock_tree(tx, to).await?;
+                // A title someone chose is numbered when the space has it
+                // already, as a saved template's is: starting from a
+                // template never fails over a name.
+                let title = match wanted.as_deref() {
+                    Some(title) => Some(crate::memory::free_page_title(tx, to, title).await?),
+                    None => None,
+                };
                 let page = crate::memory::PageInput {
-                    title: wanted.clone(),
+                    title,
                     from_template_id: Some(reference.clone()),
                     ..crate::memory::PageInput::default()
                 };

@@ -3,6 +3,7 @@ import { useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import type { FileItem, FileSourceSendFormat, FileStore } from '../api/generated/operations'
+import { isApiError } from '../api/errors'
 import { callOp, invalidateOps, newRequestId } from '../api/ops'
 import { thingHref } from '../app/thingHref'
 import { formatBytes } from '../files/model'
@@ -78,7 +79,7 @@ function Folder({
   if (list.isError) {
     return (
       <Banner tone="danger">
-        {storeName} didn’t answer. {describeError(list.error).message}{' '}
+        {storeName} didn’t answer. {isApiError(list.error) && list.error.status >= 500 ? 'Try again in a moment.' : describeError(list.error).message}{' '}
         <button className="aw-filesource__back" onClick={() => void list.refetch()} type="button">
           Try again
         </button>
@@ -183,7 +184,8 @@ export function BringInDialog({ makes, onClose, spaceId }: { makes: ReadonlySet<
       onClose()
       void navigate(thingHref(made.kind, made.id))
     } catch (error) {
-      requestIds.delete(key)
+      // The id stays with the file: if the page was made and only the answer
+      // was lost, the next press gets that page instead of a second one.
       setFailed(`“${item.name}” wasn’t brought in. ${describeError(error).message}`)
     } finally {
       setBusy(null)
@@ -256,7 +258,10 @@ export function SendCopyDialog({ id, kind, onClose, title }: { id: string; kind:
   const [trail, setTrail] = useState<Crumb[]>([])
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
-  const [requestId, setRequestId] = useState(() => newRequestId())
+  // One id per thing asked for (store, folder, format, name): pressing again
+  // after a lost answer or an approval finishes that request, and asking for
+  // something else is a new one.
+  const [requestIds] = useState(() => new Map<string, string>())
   const path: Crumb[] = store ? [{ ref: null, name: store.name }, ...trail] : []
   const into = path[path.length - 1]
 
@@ -265,12 +270,12 @@ export function SendCopyDialog({ id, kind, onClose, title }: { id: string; kind:
     if (busy || !store) return
     setBusy(true)
     setFailed(null)
+    const input = { moduleId: store.moduleId, kind, id, format, ...(into.ref ? { folder: into.ref } : {}), ...(name.trim() ? { name: name.trim() } : {}) }
+    const asked = JSON.stringify(input)
+    const requestId = requestIds.get(asked) ?? newRequestId()
+    requestIds.set(asked, requestId)
     try {
-      const sent = await callOp(
-        'file_source_send',
-        { moduleId: store.moduleId, kind, id, format, ...(into.ref ? { folder: into.ref } : {}), ...(name.trim() ? { name: name.trim() } : {}) },
-        { requestId },
-      )
+      const sent = await callOp('file_source_send', input, { requestId })
       showToast({
         tone: 'success',
         title: `A copy is in ${store.name}`,
@@ -279,8 +284,6 @@ export function SendCopyDialog({ id, kind, onClose, title }: { id: string; kind:
       })
       onClose()
     } catch (error) {
-      // What was asked may change before the next try: it is a new request then.
-      setRequestId(newRequestId())
       setFailed(`The copy wasn’t sent. ${describeError(error).message}`)
     } finally {
       setBusy(false)

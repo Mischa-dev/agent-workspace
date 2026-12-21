@@ -212,7 +212,8 @@ pub struct ArtifactView {
     #[schemars(with = "String")]
     pub created_by: Uuid,
     pub created_by_name: String,
-    /// Who it is for.
+    /// Who answers for it: whoever made it, until someone else keeps it
+    /// while it is scratch, who owns it from then on.
     #[schemars(with = "String")]
     pub owner: Uuid,
     pub owner_name: String,
@@ -1113,6 +1114,11 @@ pub(crate) async fn set_details(
         }
         _ => None,
     };
+    // Whoever keeps a scratch artifact answers for it from then on; who
+    // made it stays on record beside them.
+    let owner = details.owner.or_else(|| {
+        (locked.retention == "scratch" && retention != Retention::Scratch).then_some(actor)
+    });
     sqlx::query(
         "UPDATE artifacts SET \
            title = COALESCE($2, title), \
@@ -1131,7 +1137,7 @@ pub(crate) async fn set_details(
     .bind(summary.flatten())
     .bind(retention.stored())
     .bind(days.map(|days| i32::try_from(days).unwrap_or(7)))
-    .bind(details.owner)
+    .bind(owner)
     .bind(actor)
     .execute(&mut *connection)
     .await?;
@@ -1173,7 +1179,8 @@ pub(crate) async fn archive(
 }
 
 /// Brings an archived artifact back. One that had expired comes back as
-/// scratch with a fresh time, unless `keep` says to keep it.
+/// scratch with a fresh time, unless `keep` says to keep it, which makes
+/// whoever restores it its owner.
 pub(crate) async fn restore(
     connection: &mut PgConnection,
     artifact_id: Uuid,
@@ -1189,6 +1196,8 @@ pub(crate) async fn restore(
         "UPDATE artifacts SET archived_at = NULL, archived_by_actor_id = NULL, \
                 archived_reason = NULL, purge_after = NULL, \
                 retention = CASE WHEN $3 AND retention = 'scratch' THEN 'kept' ELSE retention END, \
+                owner_actor_id = CASE WHEN $3 AND retention = 'scratch' THEN $2 \
+                                      ELSE owner_actor_id END, \
                 expires_at = CASE WHEN retention = 'scratch' AND NOT $3 \
                                   THEN now() + make_interval(days => $4::int) END, \
                 version = version + 1, updated_at = now(), updated_by_actor_id = $2 \

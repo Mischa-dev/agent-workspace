@@ -335,8 +335,29 @@ async fn a_link_stops_when_its_thing_is_closed_switched_off_archived_or_moved() 
     assert_eq!(opened["outcome"], "ok", "{opened}");
     assert!(opens(&token).await, "open to its space again");
 
-    // Sheets switched off where it is: nothing, until it is back on.
-    for (on, expected) in [(false, false), (true, true)] {
+    // Sheets switched off where it is ends the link, and says so. Back on,
+    // nothing is published again by itself: the old link stays ended and
+    // is no longer listed, and a new one is made by whoever may share.
+    // While it is off, a card or an embed of the sheet is told why it
+    // doesn't open, if its reader could open it with Sheets on; someone the
+    // sheet is kept from learns nothing more than before.
+    let private = op(
+        &world,
+        "owner",
+        "sheet_create",
+        json!({"projectId": work, "name": "Salaries"}),
+    )
+    .await;
+    let private = id_of(&private);
+    let kept = op(
+        &world,
+        "owner",
+        "doc_access_set",
+        json!({"id": private, "restricted": true, "people": []}),
+    )
+    .await;
+    assert_eq!(kept["outcome"], "ok", "{kept}");
+    for (on, ended) in [(false, 1), (true, 0)] {
         let switched = op(
             &world,
             "owner",
@@ -344,9 +365,47 @@ async fn a_link_stops_when_its_thing_is_closed_switched_off_archived_or_moved() 
             json!({"projectId": work, "inProjectOnly": true, "modules": {"sheets": on}}),
         )
         .await;
-        assert_eq!(switched["outcome"], "ok", "{switched}");
-        assert_eq!(opens(&token).await, expected, "Sheets on: {on}");
+        assert_eq!(ok(&switched)["linksEnded"], ended, "{switched}");
+        assert!(!opens(&token).await, "Sheets on: {on}");
+        for (who, id, expected) in [
+            (
+                "lena",
+                &sheet,
+                if on {
+                    StatusCode::OK
+                } else {
+                    StatusCode::FORBIDDEN
+                },
+            ),
+            ("lena", &private, StatusCode::NOT_FOUND),
+        ] {
+            let (status, answer) = send(
+                &world.app,
+                world.people[who].browser.request(
+                    "GET",
+                    &format!("/api/v1/things/sheet/{id}"),
+                    None,
+                    Value::Null,
+                ),
+            )
+            .await;
+            assert_eq!(status, expected, "Sheets on: {on}: {answer}");
+            if status == StatusCode::FORBIDDEN {
+                assert_eq!(answer["error"]["code"], "module_off", "{answer}");
+                assert_eq!(answer["error"]["details"]["module"], "sheets", "{answer}");
+            }
+        }
     }
+    let listed = op(
+        &world,
+        "owner",
+        "thing_share_list",
+        json!({"kind": "sheet", "id": sheet}),
+    )
+    .await;
+    assert_eq!(ok(&listed)["links"], json!([]), "{listed}");
+    let (_, token) = link(&world, "owner", "sheet", &sheet, true).await;
+    assert!(opens(&token).await, "a new link, made on purpose");
 
     // Moving it to another space ends the link: the check says so first,
     // and bringing it back doesn't revive it.

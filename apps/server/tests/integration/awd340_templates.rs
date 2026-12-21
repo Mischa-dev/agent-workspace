@@ -589,6 +589,19 @@ async fn a_template_is_for_readers_of_its_library_and_grants_nothing() {
     let begun = start(&world, "lena", "page", &built_in, &work).await;
     assert_eq!(begun["outcome"], "ok", "{begun}");
     assert_eq!(ok(&begun)["templateId"], built_in.as_str(), "{begun}");
+    // A title of the starter's own that the space already has is numbered,
+    // not refused.
+    for expected in ["Launch notes", "Launch notes (2)"] {
+        let named = op(
+            &world,
+            "lena",
+            "thing_from_template",
+            json!({"kind": "page", "templateId": built_in, "toSpaceId": work, "title": "Launch notes"}),
+        )
+        .await;
+        assert_eq!(named["outcome"], "ok", "{named}");
+        assert_eq!(ok(&named)["title"], expected, "{named}");
+    }
     let artifact = list["templates"]
         .as_array()
         .and_then(|all| {

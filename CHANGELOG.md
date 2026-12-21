@@ -211,6 +211,38 @@ an open source licence.
   project's overview with tasks that didn't load instead of its Docs: the
   routes every space's pages use now answer for a personal space as they
   do for the workspace's own. No migration. Nothing to do by hand.
+- **What walking the whole thing end to end changed.** Seven long browser
+  walks (`apps/web/e2e/acceptance/`) now run with the others, and these
+  came out of them. To know when upgrading:
+  - Switching a module off in a space turns the share links of its things
+    there off for good. The Modules page says so, and how many ended once
+    saved (`workspace_update` answers `linksEnded`). Switching it on again
+    publishes nothing: a thing that should be public again gets a new link.
+    Before, a link stopped while the module was off and came back with it.
+  - `GET /api/v1/things/{kind}/{id}` answers `403` with the code
+    `module_off` and the module's id, instead of `404`, to someone who could
+    open the thing if its module were on where it is. Anyone else gets
+    `404` as before, and `thing_get` is unchanged.
+  - A page's embed of a sheet's range or chart, and a whiteboard's card,
+    say that the thing isn't shown while its module is switched off and
+    comes back with it, where they used to say it couldn't be opened.
+  - A link to an artifact in a message shows a small card: how long a
+    scratch artifact lasts, Keep, and Restore within its grace period; its
+    design loads only when asked for. Whoever keeps a scratch artifact (or
+    restores it with keep) becomes its owner, and its maker stays its
+    maker. An artifact's page names the commit a design was made from and
+    says when a pull request it is about has moved on since.
+  - An automation rule's history names what ran as people know it ("Create
+    task"), not by its tool name.
+  - Fixed: a click on commented words in a page left the caret where it
+    was before the click; the outline of a long page slid over its own
+    title at the end; a whiteboard drawn on without a connection said
+    "Unsaved changes" where it now says it is offline; a file store that
+    didn't answer was reported as the server's problem; pressing "Send a
+    copy" or bringing a file in again after a lost answer could make a
+    second file or page; starting a built-in page template under a title
+    the space already has was refused instead of numbered.
+  No migration. Nothing to do by hand.
 - **Share a sheet, a whiteboard or an artifact by link**, as a page already
   could be (`docs/public-api.md`, "Sharing one thing by link"). "Share" in
   each one's menu makes a link, for signed-in people or for anyone; the
