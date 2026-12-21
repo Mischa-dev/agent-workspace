@@ -232,6 +232,8 @@ class Held:
     # its turn starts.
     asked: Dict[str, Any] = field(default_factory=dict)
     recent: list = field(default_factory=list)
+    # A slash command: Hermes answers it without a turn of the model.
+    command: bool = False
     # Its turn was given what the session missed.
     caught_up: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -463,6 +465,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         # the rest waits for its next turn.
         held.asked = asked
         held.recent = list(claim.get("recentMessages") or [])
+        held.command = command
         if command or (beside_turn and not held.queued):
             self._known.saw(held.session_key, asked.get("id"))
         media = await self._fetch_files(asked.get("attachments") or [])
@@ -514,8 +517,10 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
     async def _catch_up(self, held: Held, event: MessageEvent) -> None:
         """Puts what the session missed above the message of a turn that is
         starting. Hermes reads the event after this, and keeps the result in
-        the session, so it is given once."""
-        if held.caught_up or not held.session_key:
+        the session, so it is given once. Not for a command: Hermes reports a
+        start for one too (when the session is idle), then answers it without
+        the model, so nothing given with it would reach the session."""
+        if held.caught_up or held.command or not held.session_key:
             return
         held.caught_up = True
         try:
@@ -547,7 +552,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             return None
         before = recent[:at]
         mark, seen = self._known.of(session_key)
-        self._known.saw(session_key, asked_id, caught_up=True)
+        # The session has the asked message either way; it is caught up to it
+        # once the background below is made.
+        self._known.saw(session_key, asked_id)
         after_mark = next((i + 1 for i, message in enumerate(before) if message.get("id") == mark), None)
         first = mark is None
         if first:
@@ -561,6 +568,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             if message.get("id") not in seen and not message.get("removed") and _said(message)
         ]
         if not missed:
+            self._known.saw(session_key, asked_id, caught_up=True)
             return None
         more = len(missed) > CONTEXT_MESSAGES or (not first and after_mark is None)
         missed = missed[-CONTEXT_MESSAGES:]
@@ -587,6 +595,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             label = f"{who}, {when}" if when else who
             # Indented, so nothing a message says can pass for a line of this block.
             lines.append(f"[{label}] " + _cut(_said(message), CONTEXT_MESSAGE_CHARS).replace("\n", "\n    "))
+        self._known.saw(session_key, asked_id, caught_up=True)
         return "\n".join(lines)
 
     async def _fetch_files(self, attachments: list) -> list:

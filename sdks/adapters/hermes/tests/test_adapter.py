@@ -942,6 +942,26 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         _, *lines = self.adapter.handled[0].channel_context.split("\n")
         self.assertEqual(lines[0], "[Bo (@bo)] anyone there?")
 
+    async def test_a_command_hermes_reports_a_start_for_brings_nothing_either(self):
+        # With the session idle, Hermes calls on_processing_start for a command
+        # too, then answers it without the model.
+        self.ask("r1", "m1", "morning")
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        answer = await self.answer(self.adapter.handled[0], "Morning!")
+        asked = {"id": "m1", "author": "Ada (@ada)", "authorId": ASKER, "text": "morning"}
+        aside = {"id": "m-aside", "author": "Bo (@bo)", "authorId": "account-bo", "text": "the build is red"}
+        self.ask("r2", "m2", "/status", before=[asked, answer, aside])
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        command = self.adapter.handled[1]  # the stand-in started it like a turn
+        self.assertEqual((command.text, command.channel_context), ("/status", None))
+        status = await self.answer(command, "Idle.")
+
+        sent = {"id": "m2", "author": "Ada (@ada)", "authorId": ASKER, "text": "/status"}
+        self.ask("r3", "m3", "anything I should know?", before=[asked, answer, aside, sent, status])
+        await self.hear(reply_event("reply.requested", "r3", "e3"))
+        _, *lines = self.adapter.handled[2].channel_context.split("\n")
+        self.assertEqual(lines, ["[Bo (@bo)] the build is red"])
+
     async def test_a_hermes_without_channel_context_gets_it_above_the_message(self):
         with mock.patch.object(adapter_module, "_takes_channel_context", lambda: False):
             before = [{"id": "m0", "author": "Bo (@bo)", "authorId": "account-bo", "text": "anyone there?"}]
