@@ -367,7 +367,7 @@ pub async fn read_commits(
         .map(|commit| commit.sha.clone())
         .collect::<Vec<_>>();
     let numbered = numbers.keys().copied().collect::<Vec<_>>();
-    let linked = sqlx::query_as::<_, (Uuid, i64, DateTime<Utc>)>(
+    let linked = sqlx::query_as::<_, (Uuid, i64, Option<DateTime<Utc>>)>(
         r#"
         SELECT link.work_item_id, pull_request.pull_request_number, pull_request.merged_at
         FROM github_pull_requests pull_request
@@ -388,7 +388,9 @@ pub async fn read_commits(
     .fetch_all(&mut *connection)
     .await?;
     for (task, number, merged_at) in linked {
-        let landed = numbers.get(&number).copied().unwrap_or(merged_at);
+        let Some(landed) = numbers.get(&number).copied().or(merged_at) else {
+            continue;
+        };
         if undone_numbers.get(&number).is_none_or(|at| *at < landed) {
             hold(task, landed);
         }
