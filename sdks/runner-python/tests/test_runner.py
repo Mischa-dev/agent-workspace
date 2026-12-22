@@ -429,6 +429,31 @@ class LiveAnswerTests(unittest.TestCase):
         self.assertLess(len(calls), 10)  # not one call a word
         self.assertEqual(calls[-1][0], "reply_send")
 
+    def test_a_message_on_the_way_takes_the_place_of_what_was_streamed(self):
+        calls = []
+
+        def tools(name, args):
+            if name == "reply_claim":
+                return request("r1", "go")
+            calls.append((name, args.get("text")))
+            return {"outcome": "ok", "value": {}}
+
+        def on_request(context):
+            context.interim("No words shown yet.")
+            context.stream("The plan is")
+            deadline = time.time() + 5
+            while time.time() < deadline and ("reply_stream", "The plan is") not in calls:
+                time.sleep(0.01)
+            context.interim("The plan is ready.")
+            context.reply("Done.")
+
+        self.runner(tools, on_request).dispatch({"requestId": "r1"})
+        self.assertEqual(
+            calls,
+            [("reply_send", "No words shown yet."), ("reply_stream", "The plan is"), ("reply_send", "The plan is ready."),
+             ("reply_stream", ""), ("reply_send", "Done.")],
+        )
+
     def test_an_answer_can_hand_work_in_with_what_changed(self):
         calls = []
 

@@ -610,6 +610,7 @@ export class Runner {
         async interim(text) {
           await live.settle()
           await tools.send(request.requestId, request.generation, text, { final: false })
+          await live.clear()
         },
         async reply(text, options = {}) {
           await live.end()

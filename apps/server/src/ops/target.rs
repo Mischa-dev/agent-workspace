@@ -521,6 +521,8 @@ const PRIVATE_KINDS: &[&str] = &[
     "file",
     "link_attachment",
     "run",
+    // What an agent says and does while it answers in a conversation.
+    "reply_request_seen",
 ];
 
 async fn thing(

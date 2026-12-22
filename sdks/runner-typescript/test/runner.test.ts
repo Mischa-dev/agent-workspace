@@ -588,6 +588,21 @@ test('an answer is streamed whole, a few times a second, and nothing follows the
   assert.equal(work().at(-1)?.name, 'reply_send')
 })
 
+test('a message on the way takes the place of what was streamed', async () => {
+  const { runner, work } = liveRunner({}, async (context) => {
+    await context.interim('No words shown yet.')
+    context.stream('The plan is')
+    await until(() => work().some((call) => call.name === 'reply_stream'))
+    await context.interim('The plan is ready.')
+    await context.reply('Done.')
+  })
+  await runner.dispatch({ requestId: 'r1' })
+  assert.deepEqual(
+    work().map((call) => [call.name, call.arguments.text]),
+    [['reply_send', 'No words shown yet.'], ['reply_stream', 'The plan is'], ['reply_send', 'The plan is ready.'], ['reply_stream', ''], ['reply_send', 'Done.']],
+  )
+})
+
 test('an answer can hand work in, with what changed', async () => {
   const review = { title: 'The cover', changes: ['A larger title'] }
   const { runner, work } = liveRunner({}, (context) => context.reply('Here it is', { review }))

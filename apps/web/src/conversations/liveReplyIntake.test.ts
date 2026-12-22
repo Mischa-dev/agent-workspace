@@ -45,6 +45,17 @@ describe('taking in answers as they are written', () => {
     expect(live.get().replies[id(2)].text).toBe('Everything so far')
   })
 
+  it('still reads the whole answer when a step or a line comes right after the missing words', async () => {
+    vi.mocked(callOp).mockResolvedValue(work('Everything so far') as never)
+    const live = createLiveStore()
+    const intake = liveReplyIntake(live)
+    intake.hear(wire(40, 'the end'))
+    intake.hear({ ...wire(0, ''), text: undefined, progress: 'Reading the plan' })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(callOp).toHaveBeenCalledTimes(1)
+    expect(live.get().replies[id(2)].text).toBe('Everything so far')
+  })
+
   it('forgets what it heard when the connection is lost, and a read that was on its way', async () => {
     let answer: (value: unknown) => void = () => undefined
     vi.mocked(callOp).mockReturnValue(new Promise((resolve) => (answer = resolve)) as never)

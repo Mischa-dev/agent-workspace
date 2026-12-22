@@ -95,6 +95,7 @@ export function stepIdOf(title: string): string {
 export class LiveAnswer {
   private readonly on: LiveAnswerOptions
   private words: string | null = null
+  private shown = false
   private writing: Promise<void> | null = null
   private ended = false
   private readonly waiting = new Set<() => void>()
@@ -121,6 +122,7 @@ export class LiveAnswer {
       const text = this.words.slice(0, MAX_ANSWER_CHARS)
       this.words = null
       try {
+        this.shown = true
         await this.call('reply_stream', { ...this.claim(), text })
       } catch (error) {
         // A server without it, or a claim that is gone: the answer itself still comes.
@@ -135,6 +137,15 @@ export class LiveAnswer {
   async settle(): Promise<void> {
     this.words = null
     await this.writing
+  }
+
+  /** A message has taken the place of what was streamed: it isn't shown as an answer still being written. */
+  async clear(): Promise<void> {
+    await this.settle()
+    if (!this.shown || this.ended) return
+    this.shown = false
+    // The next words, or the answer, replace it if this doesn't get through.
+    await this.call('reply_stream', { ...this.claim(), text: '' }).catch(() => undefined)
   }
 
   /** The answer is in, or won't come. */

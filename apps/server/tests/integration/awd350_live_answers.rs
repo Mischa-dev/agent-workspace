@@ -209,6 +209,47 @@ async fn an_answer_is_seen_as_it_is_written_and_keeps_its_steps() {
     .await;
     assert_eq!(work["steps"][1]["state"], "done", "nothing runs any more");
     assert!(work.get("draft").is_none());
+
+    // An agent held to its requester (the workspace's assistant is) tells
+    // Lena nothing of what it did in someone else's DM.
+    sqlx::query(
+        "UPDATE workspace_roles SET act_within_requester = true WHERE id = \
+         (SELECT role_id FROM project_memberships WHERE project_id = $1::uuid AND actor_id = $2)",
+    )
+    .bind(world.project("WORK"))
+    .bind(rook.actor)
+    .execute(world.pool())
+    .await
+    .expect("rook's role is held to its requester");
+    let run = done(
+        &world,
+        rook,
+        "run_create",
+        json!({"spaceId": world.project("WORK"), "title": "For Lena", "cause": {"kind": "manual"}}),
+    )
+    .await;
+    let run = run["run"]["runId"].as_str().expect("run").to_owned();
+    sqlx::query("UPDATE runs SET requested_by_account_id = $2 WHERE id = $1::uuid")
+        .bind(&run)
+        .bind(lena.actor)
+        .execute(world.pool())
+        .await
+        .expect("Lena asked for it");
+    done(
+        &world,
+        rook,
+        "reply_work_get",
+        json!({"requestId": request}),
+    )
+    .await;
+    let for_lena = tool(
+        &world,
+        rook,
+        "reply_work_get",
+        json!({"requestId": request, "context": {"runId": run}}),
+    )
+    .await;
+    assert_eq!(for_lena["outcome"], "not_found", "{for_lena}");
     world.finish().await;
 }
 

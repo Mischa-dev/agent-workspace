@@ -102,6 +102,9 @@ MAX_STEP_TITLE = 200
 HERMES_CUTS_AT = 46
 # Steps one report takes, and files one message takes.
 STEPS_PER_REPORT = 50
+# Steps that didn't get through go again this often, waiting a little longer each time.
+STEP_RETRIES = 3
+STEP_RETRY_SECONDS = 0.5
 MAX_FILES_PER_MESSAGE = 10
 # A card's title, its detail, and one of its options.
 MAX_CARD_TITLE = 300
@@ -1012,12 +1015,26 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 await self._draft(held, "")
             except Exception as error:  # noqa: BLE001
                 logger.debug("Agent Workspace: reply_stream failed: %r", error)
+        failures = 0
         while held.changed_steps and self._steps and not (held.stopped or held.finished):
             named = list(held.changed_steps)[:STEPS_PER_REPORT]
-            await self._tell(held, [held.changed_steps.pop(step_id) for step_id in named])
+            steps = [held.changed_steps.pop(step_id) for step_id in named]
+            if await self._tell(held, steps):
+                failures = 0
+                continue
+            # Not told: they go again, with what changed since on top.
+            later, held.changed_steps = held.changed_steps, {}
+            for step in steps:
+                held.changed_steps[step["id"]] = {**step, **later.pop(step["id"], {})}
+            held.changed_steps.update(later)
+            failures += 1
+            if failures > STEP_RETRIES:
+                return  # `send_typing` tries again, and so does the next step to change
+            await asyncio.sleep(STEP_RETRY_SECONDS * failures)
 
-    async def _tell(self, held: Held, steps: list) -> None:
-        """The status line, with the steps that changed. Renews the claim."""
+    async def _tell(self, held: Held, steps: list) -> bool:
+        """The status line, with the steps that changed. Renews the claim.
+        Whether the steps are dealt with: False asks for them to go again."""
         status = self._status_for(held)
         arguments: Dict[str, Any] = {"requestId": held.request_id, "generation": held.generation, "status": status}
         if self._steps:
@@ -1033,6 +1050,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 held.shown_at = float("-inf")
             else:
                 logger.debug("Agent Workspace: reply_progress_report failed: %r", error)
+                # Refused for good is dealt with; a server that is busy or away isn't.
+                return getattr(error, "retryable", True) is False
+        return True
 
     # -- Cards: what Hermes needs a person to decide -----------------------
 
@@ -1490,6 +1510,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         held = self._answering_for(chat_id)
         if held is None or held.stopped or held.finished:
             return
+        if held.changed_steps:
+            self._report_steps(held)
         now = asyncio.get_running_loop().time()
         if self._status_for(held) == held.shown and now - held.shown_at < STATUS_EVERY_SECONDS:
             return

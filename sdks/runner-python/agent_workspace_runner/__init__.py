@@ -409,6 +409,7 @@ class _Words:
         self._send = send
         self._condition = threading.Condition()
         self._text: str | None = None
+        self._shown = False
         self._sending = False
         self._ended = False
         self._running = False
@@ -429,6 +430,16 @@ class _Words:
             self._text = None
             self._condition.wait_for(lambda: not self._sending, timeout=10)
 
+    def clear(self) -> None:
+        """Takes back what is shown: a message has taken its place."""
+        self.drop()
+        if self._shown and not self._ended:
+            self._shown = False
+            try:
+                self._send("")
+            except Exception:  # noqa: BLE001  (the next words, or the answer, replace it)
+                pass
+
     def end(self) -> None:
         with self._condition:
             self._ended = True
@@ -447,6 +458,7 @@ class _Words:
                 text, self._text = self._text, None
                 self._sending = True
             try:
+                self._shown = True
                 self._send(text)
             except Exception as error:  # noqa: BLE001  (the answer itself still comes)
                 if isinstance(error, (ToolError, McpError)) and not getattr(error, "retryable", False):
@@ -677,9 +689,11 @@ class RequestContext:
         self._tools.progress(self.request_id, self.generation, status)
 
     def interim(self, text: str) -> None:
-        """A message that keeps the claim."""
+        """A message that keeps the claim. It takes the place of what was streamed."""
         self._said()
         self._tools.send(self.request_id, self.generation, text, final=False)
+        if self._words is not None:
+            self._words.clear()
 
     def reply(
         self,

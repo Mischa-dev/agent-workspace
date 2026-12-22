@@ -58,7 +58,8 @@ export function liveReplyIntake(live: LiveStore): LiveReplyIntake {
         const heard = hear(replies, frame, Date.now())
         replies = heard.replies
         if (heard.gap) gaps.add(frame.requestId)
-        else gaps.delete(frame.requestId)
+        // Only words can close a gap in the words; a step or a line leaves it open.
+        else if (frame.text) gaps.delete(frame.requestId)
       }
       return replies === state.replies ? state : { ...state, replies }
     })

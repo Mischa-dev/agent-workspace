@@ -86,21 +86,25 @@ pub(super) async fn holds_the_work(
     .await?)
 }
 
-/// Whether `viewer` can still read the message a result names.
+/// The words of the message a result names, while `viewer` can read it, and
+/// whoever they are held to when they act for someone.
 pub(super) async fn message_readable(
     transaction: &mut Transaction<'_, Postgres>,
     message_id: Uuid,
     viewer: Uuid,
 ) -> Result<Option<String>, AppError> {
+    let bound = crate::replies::asker::read_bound(transaction, viewer).await?;
     Ok(sqlx::query_scalar::<_, String>(
         r#"
         SELECT message.plain_text FROM messages message
         WHERE message.id = $1 AND message.removed_at IS NULL
           AND conversation_visible_to(message.conversation_id, $2)
+          AND ($3::uuid IS NULL OR conversation_visible_to(message.conversation_id, $3))
         "#,
     )
     .bind(message_id)
     .bind(viewer)
+    .bind(bound)
     .fetch_optional(&mut **transaction)
     .await?)
 }

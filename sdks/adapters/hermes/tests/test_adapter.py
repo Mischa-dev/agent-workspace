@@ -1451,6 +1451,20 @@ class LiveTest(PluginCase):
         names = [name for name, _ in self.workspace.calls]
         self.assertLess(max(i for i, name in enumerate(names) if name == "reply_progress_report"), names.index("reply_send"))
 
+    async def test_steps_that_did_not_get_through_go_again(self):
+        event = await self.working()
+        self.workspace.failing["reply_progress_report"] = 1
+        self.adapter.set_status_text(CONVERSATION, "is reading docs/notes.md…")
+        await self.settle_down(lambda: self.workspace.named("reply_progress_report"))
+        # It ends before the report that names it got through.
+        self.adapter.set_status_text(CONVERSATION, None)
+        await self.adapter.send(CONVERSATION, "All clear.")
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        lost, *told = [r["steps"] for r in self.workspace.named("reply_progress_report") if r.get("steps")]
+        self.assertEqual(lost[0]["title"], "Reading docs/notes.md")
+        self.assertEqual([(step["title"], step.get("state")) for step in told[0]], [("Reading docs/notes.md", "done")])
+        self.assertTrue(self.adapter._steps)
+
     async def test_hermess_own_progress_messages_are_left_out(self):
         await self.working()
         self.adapter.set_status_text(CONVERSATION, "is reading docs/notes.md…")
