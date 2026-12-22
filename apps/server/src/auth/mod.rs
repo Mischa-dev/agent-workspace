@@ -629,10 +629,30 @@ pub(crate) fn has_session_cookie(config: &AppConfig, headers: &HeaderMap) -> boo
     cookie_value(headers, session_cookie_name(config)).is_some()
 }
 
+tokio::task_local! {
+    /// Who the request in hand was found to be signed in as.
+    static SIGNED_IN: AuthenticatedActor;
+}
+
+/// Runs `reads`, several of the app's own reads made for one request
+/// (`crate::start`), as the person that request's cookies were just checked
+/// to be, so each doesn't check the same cookies again. The reads must carry
+/// that request's cookies and no others.
+pub(crate) async fn signed_in_as<F: std::future::Future>(
+    principal: AuthenticatedActor,
+    reads: F,
+) -> F::Output {
+    SIGNED_IN.scope(principal, reads).await
+}
+
 pub async fn load_authenticated_actor(
     state: &AppState,
     headers: &HeaderMap,
 ) -> Result<Option<AuthenticatedActor>, AppError> {
+    if let Ok(principal) = SIGNED_IN.try_with(Clone::clone) {
+        crate::tenancy::signed_in(principal.actor_id);
+        return Ok(Some(principal));
+    }
     let Some(token) = cookie_value(headers, session_cookie_name(&state.config)) else {
         return Ok(None);
     };

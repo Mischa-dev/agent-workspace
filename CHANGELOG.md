@@ -40,6 +40,13 @@ an open source licence.
   first. If your backup is made by a tool of your own, have it call
   `agent-workspace-backup-report` (`docs/operations/backups.md`), or the app
   says no backup has run.
+- **Pages open faster.** A page's first reads come back in one streamed
+  answer (`GET /api/v1/start`), and the app reads ahead: the page behind a
+  link you point at, your latest direct messages and Home. The server now
+  tells browsers to keep the app's own files (`/assets/`, which are named by
+  their content) for a year. Nothing to do by hand. A reverse proxy that
+  gathers answers before passing them on should leave
+  `application/x-ndjson` alone, or pages open no faster than before.
 - **The app says only what is so.** An agent's page says whether it can
   answer (online, asleep, offline since, never connected) and where it
   works; an alert about an agent that didn't answer says why; every badge

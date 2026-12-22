@@ -1,18 +1,15 @@
-import { useQuery } from '@tanstack/react-query'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 
-import { useInbox } from '../inbox/api'
-import { listUsage, usageKeys } from '../settings/account/usageApi'
-import { getMyWork, viewKeys } from '../views/api'
-import { getHome, homeKeys } from './homeApi'
+import { homeQueries } from './homeQueries'
 
 /** Which Home sections loaded with nothing to show, so Home can say so in one line instead of four empty cards. */
 export type QuietSections = { needsYou: boolean; working: boolean; capacity: boolean; tasks: boolean }
 
 export function useQuietSections(): QuietSections {
-  const inbox = useInbox('unread', 'all')
-  const home = useQuery({ queryKey: homeKeys.summary, queryFn: getHome, refetchInterval: 30_000 })
-  const usage = useQuery({ queryKey: usageKeys.list, queryFn: listUsage, refetchInterval: 60_000 })
-  const work = useQuery({ queryKey: viewKeys.myWork, queryFn: getMyWork })
+  const inbox = useInfiniteQuery(homeQueries.needsYou)
+  const home = useQuery(homeQueries.working)
+  const usage = useQuery(homeQueries.capacity)
+  const work = useQuery(homeQueries.tasks)
   return {
     needsYou: inbox.isSuccess && (inbox.data.pages[0]?.notifications.length ?? 0) === 0,
     working: home.isSuccess && home.data.working.length === 0 && home.data.queuedLaunches === 0,
