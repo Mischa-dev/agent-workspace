@@ -1390,6 +1390,14 @@ pub(crate) async fn reply_progress(
         }
         None => running.and_then(crate::replies::live::step_line),
     };
+    // A first report can be of steps already over: until something else is
+    // said, the last of them is the line.
+    let last = steps
+        .iter()
+        .flatten()
+        .rev()
+        .find_map(|step| step.title.as_deref())
+        .and_then(crate::replies::live::step_line);
     let mut transaction = match begin_authorized_read(state, principal, "write").await {
         Ok((transaction, _)) => transaction,
         Err(failure) => return ReplyToolResult::from_failure(failure),
@@ -1430,8 +1438,9 @@ pub(crate) async fn reply_progress(
     let Ok((status, lease_expires_at)) = sqlx::query_as::<_, (Option<String>, String)>(
         r#"
         UPDATE reply_requests
-        SET progress_text = COALESCE($2, progress_text),
-            progress_at = CASE WHEN $4 THEN now() ELSE progress_at END,
+        SET progress_text = COALESCE($2, progress_text, $5),
+            progress_at = CASE WHEN $4 AND COALESCE($2, progress_text, $5) IS NOT NULL
+                               THEN now() ELSE progress_at END,
             lease_expires_at = now() + make_interval(mins => $3), updated_at = now()
         WHERE id = $1
         RETURNING progress_text, lease_expires_at::text
@@ -1441,6 +1450,7 @@ pub(crate) async fn reply_progress(
     .bind(line.as_deref())
     .bind(LEASE_MINUTES)
     .bind(due)
+    .bind(last)
     .fetch_one(&mut *transaction)
     .await
     else {

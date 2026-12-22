@@ -116,8 +116,9 @@ async fn an_answer_is_seen_as_it_is_written_and_keeps_its_steps() {
         rook,
         "reply_progress_report",
         json!({"requestId": request, "steps": [
+            // Already over when the agent first says anything.
             {"id": "t1", "title": "Read the release notes", "kind": "read",
-             "detail": "docs/release.md"}]}),
+             "state": "done", "detail": "docs/release.md"}]}),
     )
     .await;
     done(
