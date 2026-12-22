@@ -2,6 +2,8 @@ import { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 
+import { AlertsOffer } from '../alerts/AlertsOffer'
+import { waitingOn } from '../alerts/whenToOffer'
 import { isApiError } from '../api/errors'
 import { callOp } from '../api/ops'
 import { toastError } from '../app/mutations'
@@ -564,6 +566,7 @@ export function ChannelPage() {
         {typingShown ? <TypingNow conversationId={channelId} entries={entries} viewerId={viewer.actorId} /> : null}
         <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(channelId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} />
       </ConversationTimeline>
+      <AlertsOffer key={`alerts:${channelId}`} waitingFor={waitingOn(page?.replyRequests ?? [], entries, viewer.actorId)} />
 
       {canPost ? (
         <StructuredComposer

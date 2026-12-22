@@ -673,6 +673,7 @@ export function useRealtimeConnection(): RealtimeContextValue {
      */
     const durable = (envelope: RealtimeEnvelope) => {
       if (!remember(envelope.eventId)) return
+      window.awStart?.drop()
       const reactions = reactionChange(envelope)
       if (reactions) {
         setReactionUpdates((current) => rememberReactionUpdate(current, reactions))

@@ -132,25 +132,6 @@ fn footer(origin: &str) -> String {
     )
 }
 
-/// The workspace a notification's mail is sent from: its space's, or for a
-/// DM or group (the direct scope) the recipient's default workspace, as
-/// `notifications` chose when it queued the mail.
-async fn organization_of(state: &AppState, place: Uuid, recipient: Uuid) -> Result<Uuid, AppError> {
-    if crate::spaces::kind::holds_messages(place) {
-        let mut connection = crate::db::scoped_tx(&state.pool).await?;
-        return crate::workspace::default_workspace(&mut *connection, recipient)
-            .await?
-            .map(|(organization_id, _)| organization_id)
-            .ok_or(AppError::NotFound("organization"));
-    }
-    Ok(
-        sqlx::query_scalar::<_, Uuid>("SELECT organization_id FROM projects WHERE id = $1")
-            .bind(place)
-            .fetch_one(crate::db::scoped(&state.pool))
-            .await?,
-    )
-}
-
 async fn send_one(state: &AppState, job: &SendJob) -> Result<(), JobError> {
     // Read as the recipient: anything they can no longer see sends nothing.
     let Some(notification) = notifications::get_many(
@@ -167,11 +148,17 @@ async fn send_one(state: &AppState, job: &SendJob) -> Result<(), JobError> {
     if notification.read {
         return Ok(());
     }
-    let organization_id = organization_of(state, notification.project_id, job.recipient).await?;
+    let organization_id;
     {
         let mut connection = crate::db::scoped_tx(&state.pool)
             .await
             .map_err(AppError::from)?;
+        organization_id = notifications::notice_workspace(
+            &mut connection,
+            notification.project_id,
+            job.recipient,
+        )
+        .await?;
         let decision = notification_settings::decide(
             &mut connection,
             job.recipient,

@@ -51,7 +51,7 @@ function TileDoing({ answer }: { answer: WorkingAnswer }) {
 export default function HomeDeck({ greeting, handover, queue, today, work }: { greeting: string; handover: ReactNode; queue: HomeQueue; today: ReactNode; work: { items: AtWork[] } | null }) {
   // Put behind the others with "Later in the stack"; nothing is changed in the inbox.
   const [behind, setBehind] = useState<string[]>([])
-  const { inbox, needs, news } = queue
+  const { inbox, inboxOn, needs, news } = queue
   const ordered = [...needs.filter((item) => !behind.includes(item.id)), ...behind.flatMap((id) => needs.filter((item) => item.id === id))]
   // Something new, opened from below, takes the top of the stack until it is closed.
   const top = queue.open ?? ordered[0]
@@ -66,10 +66,10 @@ export default function HomeDeck({ greeting, handover, queue, today, work }: { g
   return (
     <div className="aw-page aw-deckhome">
       <PageHeader title={greeting}>
-        {inbox.isPending || inbox.isError ? null : needs.length ? `${countLabel(waiting, 'thing')} ${waiting === 1 ? 'needs' : 'need'} you.` : 'Nothing needs you.'}
+        {!inboxOn || inbox.isPending || inbox.isError ? null : needs.length ? `${countLabel(waiting, 'thing')} ${waiting === 1 ? 'needs' : 'need'} you.` : 'Nothing needs you.'}
       </PageHeader>
-      {inbox.isPending ? <ListSkeleton label="Loading what needs you" rows={3} /> : null}
-      {inbox.isError ? <ErrorState error={inbox.error} onRetry={() => void inbox.refetch()} title="The inbox didn’t load" /> : null}
+      {inboxOn && inbox.isPending ? <ListSkeleton label="Loading what needs you" rows={3} /> : null}
+      {inboxOn && inbox.isError ? <ErrorState error={inbox.error} onRetry={() => void inbox.refetch()} title="The inbox didn’t load" /> : null}
       {watching ? (
         <section aria-label="Working now" className="aw-deck" data-part="home-deck" ref={card}>
           <div className="aw-deck__card" key={watching.requestId} style={{ '--who': faceColor(watching.agent.id) } as CSSProperties}>

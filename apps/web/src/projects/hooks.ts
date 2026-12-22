@@ -1,4 +1,5 @@
 import {
+  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
@@ -35,6 +36,14 @@ export function useProjects() {
   })
 }
 
+/** One workspace's spaces; with none known, everything the person is in. */
+export const workspaceProjectsQuery = (workspaceId: string | null) =>
+  queryOptions({
+    queryKey: workspaceId ? queryKeys.projectsIn(workspaceId) : queryKeys.projects,
+    queryFn: () => listProjects(undefined, workspaceId ? { workspaceId } : {}),
+    staleTime: 30_000,
+  })
+
 /**
  * The same list for a part of the sidebar: what the sidebar has already read.
  * Visiting a project marks the list stale, so a menu or a folded row that
@@ -52,11 +61,7 @@ export function useListedProjects() {
  */
 export function useWorkspaceProjects() {
   const workspaceId = useWorkspaceId()
-  const query = useQuery({
-    queryKey: workspaceId ? queryKeys.projectsIn(workspaceId) : queryKeys.projects,
-    queryFn: () => listProjects(undefined, workspaceId ? { workspaceId } : {}),
-    staleTime: 30_000,
-  })
+  const query = useQuery(workspaceProjectsQuery(workspaceId))
   const projects = useMemo(
     () =>
       (query.data?.projects ?? []).filter(

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { TimelineEntries } from './Timeline'
 import type { ConversationActor, ConversationTimelineEntry } from './types'
@@ -104,10 +104,6 @@ describe('working notes in a timeline', () => {
   })
 })
 
-// Noon, so that "20 minutes ago" is never yesterday and a day line never splits a box.
-vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 12) })
-afterAll(() => vi.useRealTimers())
-
 /** The same entry written a few minutes ago, or `minutes` ago. */
 function recent(item: ConversationTimelineEntry, minutes = 3 - item.sequence * 0.5): ConversationTimelineEntry {
   const at = new Date(Date.now() - minutes * 60_000).toISOString()
@@ -126,6 +122,13 @@ function step(sequence: number, agentRunId: string, kind: string): ConversationT
 }
 
 describe('an agent’s work in a timeline', () => {
+  // Midday: in the first half hour of a day, "30 minutes ago" is yesterday,
+  // and a new day splits the work in two.
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 10, 28, 12), toFake: ['Date'] })
+    return () => void vi.useRealTimers()
+  })
+
   const working = [
     recent(entry(1, dana, 'Can you fix the build?')),
     recent(entry(2, rook, 'Reading the failing job.', { interim: true })),

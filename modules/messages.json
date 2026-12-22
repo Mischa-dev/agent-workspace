@@ -96,7 +96,7 @@
   "web": { "folder": "direct" },
   "slots": {
     "pages": ["/messages", "/messages/new", "/messages/:conversationId", "/dm/:conversationId"],
-    "parts": ["talk.slash_commands", "talk.scheduling", "talk.replies", "talk.agent_work", "talk.live_answers", "talk.while_working", "talk.casual_groups", "talk.typing", "thing.comments", "talk.sidebar_sections", "channel.details"],
+    "parts": ["talk.slash_commands", "talk.scheduling", "talk.replies", "talk.agent_work", "talk.live_answers", "talk.while_working", "talk.casual_groups", "talk.typing", "talk.alerts_offer", "thing.comments", "talk.sidebar_sections", "channel.details"],
     "sidebar": ["rail.messages"],
     "home": [],
     "settings": [],

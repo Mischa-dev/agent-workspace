@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import homeClaims from 'virtual:modules/slots/home'
 
 import { toastError } from '../app/mutations'
 import { answersWhere, useWorking, type WorkingAnswer } from '../conversations/working'
@@ -7,9 +8,10 @@ import { useHomeExperience } from '../experience/layout'
 import { needsYou, useInbox, useUpdateInbox, type InboxNotification, type InboxUpdate, type SnoozeTarget } from '../inbox/api'
 import { FAILURE_KINDS, notificationTitle, saysNothingNew } from '../inbox/kinds'
 import { atPhrase } from '../later/when'
+import { ownerOf } from '../modules/ownership'
 import { plainPreview, showToast, type ActorKind } from '../ui'
 import { actorKind } from '../ui/identityModel'
-import { getHome, homeKeys } from './homeApi'
+import { homeQueries } from './homeQueries'
 
 /** Somebody at work right now: answering, on a task, or on a run. */
 export type AtWork = {
@@ -34,7 +36,7 @@ const RUN_STATES: Record<string, string> = {
 
 /** Everyone at work now, where you can see it: agents answering, then tasks they took up, then runs. */
 export function useAtWork() {
-  const home = useQuery({ queryKey: homeKeys.summary, queryFn: getHome, refetchInterval: 30_000 })
+  const home = useQuery(homeQueries.working)
   const working = useWorking().data
   const answers = working?.answers ?? []
   const answering: AtWork[] = answers.map((answer) => ({
@@ -81,6 +83,9 @@ export function useAtWork() {
   }
 }
 
+/** The module Home's own claims say its "Needs you" belongs to. */
+const INBOX = ownerOf(homeClaims, 'needsYou') ?? ''
+
 /** Somebody is stuck until you answer, then what broke, then who wrote to you, then the rest. */
 function urgency(item: InboxNotification) {
   if (item.request || item.kind === 'run_waiting') return 0
@@ -94,14 +99,17 @@ function urgency(item: InboxNotification) {
  * after it is read, until you open another.
  */
 export function useHomeQueue() {
-  const inbox = useInbox('unread', 'all')
+  const experience = useHomeExperience()
+  // With Inbox off (AWD-75) nothing here needs you; who is working still shows.
+  const inboxOn = experience.moduleOn(INBOX)
+  const inbox = useInbox('unread', 'all', [], inboxOn)
   const update = useUpdateInbox('unread', 'all')
-  const triage = useHomeExperience().shows('workspace.inbox_triage')
+  const triage = experience.shows('workspace.inbox_triage')
   // undefined: nothing picked yet, so the first that needs you is open; null: Today was picked.
   const [picked, setPicked] = useState<InboxNotification | null | undefined>(undefined)
   // An agent's work, open instead of an item.
   const [watching, setWatching] = useState<WorkingAnswer | null>(null)
-  const loaded = inbox.data?.pages[0]?.notifications ?? []
+  const loaded = (inboxOn && inbox.data?.pages[0]?.notifications) || []
   const items = picked && !loaded.some((item) => item.id === picked.id) ? [picked, ...loaded] : loaded
   const needs = (triage ? items.filter(needsYou) : [...items]).sort((left, right) => urgency(left) - urgency(right))
   const news = triage ? items.filter((item) => !needsYou(item)) : []
@@ -130,11 +138,12 @@ export function useHomeQueue() {
 
   return {
     inbox,
+    inboxOn,
     needs,
     news,
     open,
     untouched: picked === undefined && !watching,
-    unread: inbox.data?.pages[0]?.unreadCount ?? 0,
+    unread: (inboxOn && inbox.data?.pages[0]?.unreadCount) || 0,
     watching,
     watch: setWatching,
     pick: (item: InboxNotification | null) => {

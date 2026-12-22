@@ -22,7 +22,9 @@ const SHARE_CACHE = 'aw-share-v1'
 const MAX_SHARED_FILES = 10
 const SHELL_URL = '/index.html'
 const CONFIG_URL = '/client-config'
-const MAX_ASSETS = 120
+// A page and the shell around it load about 200; this holds every page of a
+// build or two.
+const MAX_ASSETS = 800
 // Client-side routes that the server answers with index.html: a workspace's
 // pages under /w/<slug>/, a DM's own address (/dm/<id>), the old addresses
 // that redirect there, and a task's short link (/AW-12). Keep in step with

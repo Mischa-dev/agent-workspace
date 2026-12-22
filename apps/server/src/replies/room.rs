@@ -723,7 +723,7 @@ pub(super) async fn sweep_here(pool: &PgPool) -> Result<(), AppError> {
     .await?;
     for conversation_id in due {
         if let Err(error) = sweep_one(pool, conversation_id).await {
-            crate::jobs::row_failed(super::SWEEP, conversation_id, error)?;
+            crate::jobs::row_failed(pool, super::SWEEP, conversation_id, error).await?;
         }
     }
     Ok(())

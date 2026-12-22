@@ -1,6 +1,7 @@
 import { here, legacyPathOf } from '../app/href'
 import { useState, type FormEvent } from 'react'
 
+import { AlertsOffer } from '../alerts/AlertsOffer'
 import { localDraftOwner, readLocal, writeLocal } from '../app/localDrafts'
 import { callOp } from '../api/ops'
 import { toastError } from '../app/mutations'
@@ -155,6 +156,7 @@ export function NotificationDetail({
       ) : preview && !saysNothingNew(preview, item) ? (
         <blockquote className="aw-inbox__quote">{preview}</blockquote>
       ) : null}
+      {item.request?.status === 'open' ? <AlertsOffer approving key={`alerts:${item.request.id}`} /> : null}
       {item.replyConversationId && !item.request && view !== 'archived' ? (
         <ReplyInPlace conversationId={item.replyConversationId} key={item.id} onSent={onReplied} to={item.actor?.name ?? null} />
       ) : null}

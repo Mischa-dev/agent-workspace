@@ -1,0 +1,64 @@
+#!/usr/bin/bash
+# Tells the app how a backup went, whatever tool made it. The app reads the
+# record for Settings > Workspace > Server and `preflight`, and tells whoever
+# runs the server when a backup failed or stopped running.
+#
+# usage: agent-workspace-backup-report --started TIME [--finished TIME]
+#          --step NAME=ok|failed [--step NAME=ok|failed ...] [--file FILE]
+#
+#   --started, --finished  UTC, as `date -u +%Y-%m-%dT%H:%M:%SZ` prints it;
+#                          finished is now when it is left out
+#   --step                 one part of the backup and how it went; the whole
+#                          backup counts as failed when any part did
+#   --file                 the record (default
+#                          /var/lib/agent-workspace/backup-status.json)
+#
+# It writes times and ok/failed only, so never put a machine, an address or a
+# path in a step's name. See docs/operations/backups.md.
+set -uo pipefail
+
+die() {
+  printf 'agent-workspace-backup-report: %s\n' "$*" >&2
+  exit 2
+}
+
+time_pattern='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+file=/var/lib/agent-workspace/backup-status.json
+started=""
+finished="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+steps=""
+ok=true
+
+while [[ $# -gt 0 ]]; do
+  [[ $# -ge 2 ]] || die "$1 needs a value"
+  case "$1" in
+    --started) started="$2" ;;
+    --finished) finished="$2" ;;
+    --file) file="$2" ;;
+    --step)
+      [[ "$2" =~ ^([a-zA-Z][a-zA-Z0-9]{0,39})=(ok|failed)$ ]] ||
+        die "a step is NAME=ok or NAME=failed, with only letters and digits in the name"
+      steps+="${steps:+,}\"${BASH_REMATCH[1]}\":\"${BASH_REMATCH[2]}\""
+      [[ "${BASH_REMATCH[2]}" == ok ]] || ok=false
+      ;;
+    *) die "unknown option $1" ;;
+  esac
+  shift 2
+done
+[[ "${started}" =~ ${time_pattern} ]] || die "--started needs a UTC time such as 2026-10-16T03:30:00Z"
+[[ "${finished}" =~ ${time_pattern} ]] || die "--finished needs a UTC time such as 2026-10-16T03:30:00Z"
+[[ -n "${steps}" ]] || die "name at least one --step"
+
+directory="$(dirname -- "${file}")"
+[[ -d "${directory}" ]] || die "the record's folder doesn't exist"
+# The folder belongs to the app's user: write a new file and rename it into
+# place, so a link planted at the record's path is replaced, never followed.
+temporary="$(mktemp "${directory}/.backup-status.XXXXXX")" || exit 1
+if printf '{"startedAt":"%s","finishedAt":"%s","ok":%s,"steps":{%s}}\n' \
+  "${started}" "${finished}" "${ok}" "${steps}" >"${temporary}" &&
+  chmod 0644 "${temporary}" &&
+  mv -f -T -- "${temporary}" "${file}"; then
+  exit 0
+fi
+rm -f -- "${temporary}"
+exit 1

@@ -454,6 +454,14 @@ pub const GLOBAL_TABLES: &[(&str, &str)] = &[
         "an operator's offer to link an account's next sign-in by its verified email: accounts are server-wide (AWD-336)",
     ),
     (
+        "server_first_look",
+        "who looks at a problem with the server before its operators are told: the server's, above every workspace (AWD-301)",
+    ),
+    (
+        "server_problems",
+        "what is wrong with the server itself, for its operators: above every workspace, and never anyone's content (AWD-301)",
+    ),
+    (
         "server_roles",
         "who runs the server itself (its operators): above every workspace (K1.30)",
     ),
@@ -514,6 +522,8 @@ pub const MUST_BE_GLOBAL: &[&str] = &[
     "account_managers",
     "agent_outside_refs",
     "server_roles",
+    "server_first_look",
+    "server_problems",
     "agent_connections",
     "connection_signing_secrets",
     "hosts",
