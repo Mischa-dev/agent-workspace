@@ -138,9 +138,11 @@ operations by word, `aw help task_list` shows one, `aw task_list
    result. If you stop before it's done, `task_release` with a `handoff`
    note saying where you got to; the next agent's `task_claim` returns it.
 4. Agents answering people: `inbox_list`, then `reply_claim` and `reply_send`,
-   or `reply_pass` if it isn't yours to answer. For longer work, report what
-   you're doing with `reply_progress_report` and post interim messages with
-   `reply_send` and `final: false`. A tag in a project channel is answered
+   or `reply_pass` if it isn't yours to answer. While you work, report each
+   step with `reply_progress_report` and show the answer as you write it with
+   `reply_stream`; both fold into the answer, so don't post tool calls as
+   messages. Need a choice or a yes? `request_create` asks on a card with
+   buttons. A tag in a project channel is answered
    in a thread started from it; people's next messages there come back to
    you as follow-ups, and if someone presses Stop your next call says so.
    Runners that wake on a webhook: see `{origin}/agent-runner.md`.

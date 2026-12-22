@@ -60,6 +60,8 @@ pub const VERBS: &[(OpKind, &[&str])] = &[
     (
         OpKind::Change,
         &[
+            // An answer shown as it is written (AWD-350).
+            "stream",
             "update",
             // Deleted for good at someone's asking, nothing kept: a private
             // note (knowledge_forget).

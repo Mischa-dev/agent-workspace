@@ -131,6 +131,14 @@
   text-decoration: none;
 }
 
+button.aw-deck__tile {
+  width: 100%;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .aw-deck__tile:focus-visible {
   outline: var(--focus-width) solid var(--r-focus);
   outline-offset: var(--focus-offset);

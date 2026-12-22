@@ -188,6 +188,7 @@ impl Page {
             ([] | ["home"], _) => reads.extend([
                 get("/api/v1/inbox?view=unread&category=all&limit=50".into()),
                 get("/api/v1/home".into()),
+                op("working_list", json!({})),
                 get("/api/v1/my-work".into()),
                 get("/api/v1/usage".into()),
                 get(format!(
@@ -228,6 +229,8 @@ impl Page {
                     get(format!("{tasks}/work-items/{task}/timeline?limit=100")),
                     get(format!("{tasks}/work-items/{task}/files")),
                     get(format!("{tasks}/work-items/{task}/readiness")),
+                    op("working_list", json!({ "taskId": task })),
+                    op("request_list", json!({ "taskId": task })),
                 ]);
             }
             (["s", _, "chat", channel], Some(space)) => {
