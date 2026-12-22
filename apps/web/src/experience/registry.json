@@ -594,6 +594,13 @@
       "default": true
     },
     {
+      "id": "home.handover",
+      "group": "workspace",
+      "label": "Hand over work, on Home",
+      "description": "A box on the Home page to tell an agent what needs doing.",
+      "default": true
+    },
+    {
       "id": "home.working_now",
       "group": "workspace",
       "label": "Working now, on Home",
@@ -769,6 +776,7 @@
         "talk.agent_mentions",
         "talk.task_preview",
         "talk.agent_work",
+        "home.handover",
         "talk.casual_groups",
         "talk.threads",
         "channel.browse",
@@ -1014,6 +1022,7 @@
         "area.artifacts",
         "area.runs",
         "area.agents",
+        "home.handover",
         "area.files",
         "task.labels",
         "task.custom_fields",
@@ -1279,6 +1288,7 @@
         "area.sheets",
         "area.artifacts",
         "area.agents",
+        "home.handover",
         "area.automations",
         "area.bug_reports",
         "area.files",

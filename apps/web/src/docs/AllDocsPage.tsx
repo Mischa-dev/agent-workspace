@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import type { RecentDoc } from '../api/generated/operations'
 import { opQuery } from '../api/ops'
 import { here } from '../app/href'
+import { useWorkspaceId } from '../app/workspace'
 import { useHomeExperience } from '../experience/layout'
 import { useWorkspaceProjects } from '../projects/hooks'
 import { useShellPage } from '../shell/shellStore'
@@ -87,6 +88,7 @@ function DocCard({ doc, place, view }: { doc: RecentDoc; /** The space it is in,
 export default function AllDocsPage() {
   const experience = useHomeExperience()
   const { projects } = useWorkspaceProjects()
+  const workspaceId = useWorkspaceId() ?? undefined
   const navigate = useNavigate()
   const [find, setFind] = useState('')
   const [kind, setKind] = useState<MadeKind | ''>('')
@@ -94,9 +96,9 @@ export default function AllDocsPage() {
   const [view, setView] = useState(readView)
   const [making, setMaking] = useState<MadeKind | null>(null)
   const query = useDeferredValue(find.trim())
-  const mine = useQuery(opQuery('space_personal_get', {}))
+  const mine = useQuery(opQuery('space_personal_get', {}, { workspaceId }))
   const list = useQuery({
-    ...opQuery('doc_recent_list', { limit: MOST, ...(query ? { query } : {}), ...(kind ? { kinds: [kind] } : {}), ...(space ? { spaceId: space } : {}) }),
+    ...opQuery('doc_recent_list', { limit: MOST, ...(query ? { query } : {}), ...(kind ? { kinds: [kind] } : {}), ...(space ? { spaceId: space } : {}) }, { workspaceId }),
     placeholderData: keepPreviousData,
   })
   useShellPage({ mainClassName: 'aw-main--page' })
