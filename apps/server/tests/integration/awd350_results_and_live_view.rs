@@ -293,6 +293,42 @@ async fn a_tasks_result_is_approved_or_goes_back_to_work() {
     .await
     .expect("comments");
     assert_eq!(comments, 1, "an approval without words says nothing");
+
+    // Handed in where it was talked about, it finishes the task all the same.
+    let channel = done(
+        &world,
+        rook,
+        "channel_create",
+        json!({"projectId": project, "name": "site-work"}),
+    )
+    .await;
+    let made = does(
+        &world,
+        &world.owner,
+        "task_create",
+        json!({"projectId": project, "title": "Fix the menu"}),
+    )
+    .await;
+    let task = made["workItemId"].as_str().expect("task").to_owned();
+    done(&world, rook, "task_claim", json!({"taskId": task})).await;
+    let card = done(
+        &world,
+        rook,
+        "request_create",
+        json!({"kind": "result", "conversationId": channel["id"], "taskId": task,
+               "title": "The menu opens on phones", "changes": ["Taps count"],
+               "audience": {"accounts": [world.owner.actor]}, "clientRequestId": "menu-1"}),
+    )
+    .await;
+    does(
+        &world,
+        &world.owner,
+        "request_respond",
+        json!({"requestId": card["id"], "optionId": "approve"}),
+    )
+    .await;
+    run_due_jobs(&world.state).await;
+    assert_eq!(status_of(&world, &task).await, "completed");
     world.finish().await;
 }
 

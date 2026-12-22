@@ -402,13 +402,15 @@ async fn follow_up(state: &AppState, job_id: Uuid, request_id: Uuid) -> Result<(
                 say(state, &row, conversation, by, &said).await?;
             }
         }
-        (None, Some(space), Some(task)) => {
+        (None, _, Some(task)) => {
             if let Some(said) = said {
                 comment(state, &row, caller.clone(), job_id, task, &said).await?;
             }
-            move_task(state, &row, caller, job_id, space, task, verdict).await?;
         }
         _ => {}
+    }
+    if let (Some(space), Some(task)) = (row.space_id, row.work_item_id) {
+        move_task(state, &row, caller, job_id, space, task, verdict).await?;
     }
     Ok(())
 }
