@@ -137,6 +137,9 @@ pub(crate) struct MessageSendArguments {
     /// Left out, the conversation's default applies.
     #[serde(default)]
     pub note: Option<bool>,
+    /// steer or queue: what it is for where an agent is at work already.
+    #[serde(default)]
+    pub while_working: Option<crate::replies::WhileWorking>,
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema)]
@@ -1888,6 +1891,7 @@ pub(super) async fn message_send(
         arguments.client_request_id,
         reply_to_message_id,
         arguments.note,
+        arguments.while_working,
     )
     .await
 }
@@ -2088,6 +2092,7 @@ async fn send(
     client_request_id: Option<String>,
     reply_to_message_id: Option<Uuid>,
     note: Option<bool>,
+    while_working: Option<crate::replies::WhileWorking>,
 ) -> ToolResult<SentMessage> {
     let client_keyed = client_request_id.is_some();
     let key = client_request_id.unwrap_or_else(|| Uuid::now_v7().to_string());
@@ -2115,6 +2120,7 @@ async fn send(
             client_keyed,
             note,
             links,
+            while_working,
             ..crate::conversations::AppendExtras::default()
         },
     )
@@ -2292,6 +2298,7 @@ pub(crate) async fn conversation_start(
                     None,
                     None,
                     arguments.note,
+                    None,
                 )
                 .await
                 {
@@ -2664,6 +2671,7 @@ async fn post_optional(
             &[],
             Vec::new(),
             key,
+            None,
             None,
             None,
         )

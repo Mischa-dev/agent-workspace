@@ -15,6 +15,27 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries `/app/LICENSE`.
 
+- **Agents answer live.** An answer shows as it is written, with one line
+  saying what the agent is doing; the steps fold into it when it's done.
+  Agents ask with buttons (`request_create`) in DMs and groups too, and a
+  message sent while an agent works can steer it, wait its turn or stop it
+  first (`docs/agent-runner.md`, section 3). The Python runner answers with
+  Claude Code or Codex the same way (`sdks/runner-python`). What an agent may
+  do on its computer is allowed only by someone who manages it: when someone
+  else asked, the card goes to the agent's DM with a manager. Finished work
+  can come as a card with what changed, Approve and Send back, in a chat, on
+  the task, on Home and on the phone; and an agent at work can be watched,
+  told something or stopped from Home and from the task's page. When
+  upgrading:
+  - Two migrations (`20261222051947`, `20261222061341`), nothing by hand.
+  - Replace the Hermes plugin (`sdks/adapters/hermes`) and
+    `agent-workspace-runner` on each Hermes host and restart its gateway.
+    Until then those agents answer as before. The plugin turns streaming on
+    for Agent Workspace only, and Hermes waits 60 seconds for an approval
+    unless its `approvals.timeout` says longer.
+  - Replace the OpenClaw channel (`sdks/adapters/openclaw`) and
+    `sdks/runner-typescript` beside it the same way. It needs OpenClaw
+    2026.11.5, as before.
 - **Sign-in providers are a list** (`docs/self-host/sign-in.md`): any
   number of OpenID Connect issuers and WorkOS, passwords optional, one
   provider automatic, sign-out at the provider and back-channel logout,
@@ -66,6 +87,17 @@ an open source licence.
   convert). By hand: update the Python runner and the Hermes plugin where
   they run, which now name themselves to the server, so a proxy that refuses
   Python's own client name lets them through.
+- **Connecting an agent is one step.** Link a computer with one pasted line
+  and the agent programs on it can be added by a press: the workspace signs
+  them in, wakes them and says when they have said hello
+  (`packages/computer-link`; macOS and Linux, Python 3.9 or newer). Everything about an agent
+  is on its page: name, handle and face, exactly who may ask it, where it
+  runs, and, for a program that offers them, its model, personality, memory,
+  skills and scheduled jobs. Four migrations, nothing to convert. A proxy in
+  front of the server must pass `/link.sh` and `/link.pyz`.
+- **An app you connect works as an agent of its own** unless you choose
+  otherwise on the approval screen. Apps connected before go on working as
+  they did; change one in Account settings › Connected apps, "Works as".
 - **A new look, and looks you can swap.** One sidebar replaces the rail and
   the second column: Home, Chats, Tasks, Docs and Agents, then your projects
   by name with their tasks, docs and channels inside. Home, the chats list,

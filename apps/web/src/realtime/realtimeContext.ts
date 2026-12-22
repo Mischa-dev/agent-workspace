@@ -81,6 +81,11 @@ export function useStream(conversationId: string) {
   return useLive((store) => store.get().streams[conversationId] ?? NO_STREAM)
 }
 
+/** What was heard of an agent's answer while it is written, by reply request. */
+export function useLiveReply(requestId: string) {
+  return useLive((store) => store.get().replies[requestId])
+}
+
 /** Messages edited or removed while connected. */
 export function useMessageUpdates() {
   return useLive((store) => store.get().messageUpdates)

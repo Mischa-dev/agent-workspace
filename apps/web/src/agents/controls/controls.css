@@ -1,0 +1,166 @@
+/* An agent's settings on its own page (AWD-351). */
+
+.aw-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.aw-control__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--size-control-lg);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  list-style: none;
+}
+
+.aw-control__head::-webkit-details-marker {
+  display: none;
+}
+
+.aw-control__head:hover {
+  background: var(--content-hover);
+}
+
+.aw-control__chevron {
+  color: var(--content-fg-muted);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.aw-control[open] > .aw-control__head .aw-control__chevron {
+  transform: rotate(90deg);
+}
+
+.aw-control__title {
+  flex: none;
+  font: var(--t-ui-strong);
+}
+
+.aw-control__now {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-control[open] > .aw-control__head .aw-control__now {
+  visibility: hidden;
+}
+
+.aw-control__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  padding: var(--space-2) var(--space-2) var(--space-6) calc(var(--space-4) + var(--space-4));
+}
+
+.aw-control__form,
+.aw-control__group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.aw-control__group h4 {
+  margin: var(--space-2) 0 0;
+  font: var(--t-caption-strong);
+  color: var(--content-fg-muted);
+}
+
+.aw-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-4) var(--space-5);
+}
+
+.aw-identity__face {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--space-2);
+}
+
+.aw-identity__fields {
+  display: grid;
+  /* Side by side only where a whole handle fits. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  align-content: start;
+  gap: var(--space-3);
+}
+
+.aw-identity__wide {
+  grid-column: 1 / -1;
+}
+
+.aw-askers {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0 0 var(--space-2) var(--space-8);
+}
+
+.aw-askers__chosen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-askers__one {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  max-width: 100%;
+  padding: var(--space-half) var(--space-half) var(--space-half) var(--space-1);
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  font: var(--t-ui);
+}
+
+.aw-runson {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.aw-runson p {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  .aw-control__body {
+    padding-inline: var(--space-2);
+  }
+
+  .aw-identity,
+  .aw-identity__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .aw-askers {
+    padding-left: 0;
+  }
+}
+
+.aw-changes {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-changes li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+}

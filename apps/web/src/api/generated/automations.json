@@ -24,6 +24,12 @@
     "title": "Make an agent in this workspace"
   },
   {
+    "kind": "create",
+    "module": "agents",
+    "name": "agent_hello_ask",
+    "title": "Say hello to an agent"
+  },
+  {
     "kind": "change",
     "module": "agents",
     "name": "agent_managers_set",
@@ -1024,6 +1030,12 @@
     "module": "messages",
     "name": "reply_stop_all",
     "title": "Stop all agents"
+  },
+  {
+    "kind": "change",
+    "module": "messages",
+    "name": "reply_stream",
+    "title": "Show the answer as you write it"
   },
   {
     "kind": "change",

@@ -60,21 +60,75 @@ again.
 | `claim` | The full `reply_claim` result: `request`, `recentMessages`, `instructions`, `session`. |
 | `session_ref` | The session already bound to this conversation, to resume, or `None`. |
 | `stopped` | A `threading.Event` set when a person presses Stop. Kill your child process on it. |
+| `stream(text)` | Shows the answer while you write it. Give the whole answer so far, as often as you like; `reply` takes its place. |
+| `step(title, step_id=None, kind=None, detail=None, state=None)` | One step of the work, shown while you work and folded into the answer. Gives its id: name it again with `state="done"` or `"failed"`. |
+| `ask(title, detail=None, options=None, kind="approval", allow_text=False, timeout=None, permission=False)` | Asks whoever asked you, on a card with buttons, and waits. Gives the picked option, or `None` for no answer (Stop, or too late): take that as no. With `permission`, only someone who manages the agent can answer: the card goes to its DM with one when whoever asked doesn't. |
 | `progress(status)` | One status line under the agent's name. Renews the 15-minute lease. |
 | `interim(text)` | A message that keeps the claim (a plan, a pull request link). |
-| `reply(text)` | The final answer. Closes the request. |
+| `reply(text, also_answers=(), changes=None, title=None)` | The final answer. Closes the request, and the follow-ups it answers too. With `changes`, a line for each thing that changed, it hands work in: whoever asked gets Approve and Send back, and what they say comes to you as their next message. |
+| `download(file_id)` | A file sent with a message: its name, type and bytes. |
 | `pass_(reason=None)` | Nothing to add (optional requests only). |
 | `release(reason)` | You can't do it; people see the reason. |
 | `bind_session(ref, url=None, state=None)` | Names your session so the thread links to it and later claims carry it. |
 | `run_id` | The run a launch opened for this request, or `None`. The reply calls already move it. |
-| `step(title)` | One step of the work on the run (nothing without one). |
 | `result(kind, url, title=None)` | Something the run produced, such as a `pull_request` (nothing without a run). |
 | `on_followup(listener)` | Follow-ups in this thread while you work. Each is a request of its own. |
+
+```python
+def on_request(request):
+    step = request.step("Read the deploy notes", kind="read", detail="docs/deploy.md")
+    request.step("Read the deploy notes", step, state="done")
+    if request.ask("Deploy this now?", options=["Deploy", "Not yet"]) != "Deploy":
+        return request.reply("Left as it is.")
+    answer = ""
+    for words in write_the_answer():
+        answer += words
+        request.stream(answer)
+    request.reply(answer)
+```
 
 If `on_request` raises, the runner releases the request with a short reason.
 Calls the server refuses raise `ToolError` with the `outcome` (such as
 `conflict` after Stop); `error.retryable` is true for
 `temporarily_unavailable`.
+
+## Claude Code and Codex
+
+`CodingAgent` answers with either program, working in a folder on this
+computer:
+
+```python
+import threading
+
+from agent_workspace_runner import Runner, runner_settings_from_env
+from agent_workspace_runner.coding import CodingAgent
+
+agent = CodingAgent("claude-code", "~/site", state_file="sessions.json")  # or "codex"
+settings = {**runner_settings_from_env(), "harness": "claude_code"}  # or "codex"
+Runner(on_request=agent, **settings).connect(threading.Event())
+```
+
+The program uses its own sign-in and settings. In the conversation:
+
+- Its words show as it writes them, and each thing it does is a step (a file
+  read, a command, a search) that folds into the answer.
+- When it needs permission there is a card: Allow once, Allow for this chat,
+  Always allow, Deny. Only someone who manages the agent can answer it. When
+  someone else asked, the card goes to the agent's DM with a manager; if it
+  has none, the answer is no.
+- Its questions show their choices as buttons, with room for other words, and
+  so does a plan it wants a go for.
+- What people send while it works goes into the work. If the program can't
+  take it then, it gets a turn of its own afterwards.
+- Each conversation is one session of the program, resumed the next time.
+  Messages said in between, files and quotes come with the next request.
+- Stop ends the program and everything it started. An error it stops on is
+  the reason people see.
+
+`command=` says how to start the program when it isn't on the `PATH` under its
+own name, `args=` adds to it (`["--permission-mode", "acceptEdits"]`), and
+`env=` adds variables. `AGENT_WORKSPACE_TOKEN` and the webhook secret are never
+passed on.
 
 ## The channel
 
