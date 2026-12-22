@@ -6,8 +6,8 @@ declare global {
     awStart?: {
       /** Ask for a page's reads; `from` is the page it's opened from, whose reads the app has. Settles once they are listed. */
       open: (path: string, from: string) => Promise<void> | undefined
-      /** One request's answer, if it is held or on its way. */
-      take: (method: string, path: string, input: unknown) => Promise<Response | null> | null
+      /** One request's answer, if it is held or on its way. `onScreen` is the workspace it was asked from, for an operation that names none. */
+      take: (method: string, path: string, input: unknown, onScreen?: string | null) => Promise<Response | null> | null
       /** Forget what is held. */
       drop: () => void
       config: Promise<Response>
@@ -112,7 +112,7 @@ export async function requestJson<T>(
   if (idempotencyKey) headers.set('idempotency-key', idempotencyKey)
 
   // The page's first reads were asked for together, before this code loaded.
-  const early = window.awStart?.take(method, path, json)
+  const early = window.awStart?.take(method, path, json, path.startsWith('/api/v2/ops/') ? headers.get('x-current-workspace') : null)
   const response =
     (early && (await early)) ??
     (await fetch(apiUrl(path), {

@@ -43,12 +43,13 @@ async fn start(app: &axum::Router, browser: &Browser, path: &str, from: Option<&
         .lines()
         .map(|line| serde_json::from_str::<Value>(line).expect("each line is JSON"));
     let promise = lines.next().expect("a promise");
-    let names: Vec<String> = promise["reads"]
-        .as_array()
-        .expect("reads")
-        .iter()
-        .map(Value::to_string)
-        .collect();
+    let reads = promise["reads"].as_array().expect("reads");
+    for read in reads {
+        // Another workspace's answer must never be taken for this one's.
+        let names_none = read[1].as_str().expect("path").starts_with("/api/v2/ops/");
+        assert_eq!(names_none, read[3].is_string(), "{read}");
+    }
+    let names: Vec<String> = reads.iter().map(Value::to_string).collect();
     let mut answers: Answers = names.iter().map(|name| (name.clone(), None)).collect();
     assert_eq!(answers.len(), names.len(), "no read is promised twice");
     while let Some(head) = lines.next() {

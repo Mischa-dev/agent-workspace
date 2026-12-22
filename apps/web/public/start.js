@@ -30,12 +30,14 @@
     return sorted
   }
 
-  // One name for a request, whatever order its parameters came in.
-  function nameOf(method, path, input) {
+  // One name for a request, whatever order its parameters came in. An operation
+  // that names no workspace answers for the one on screen, so another
+  // workspace's answer is never taken for this one's.
+  function nameOf(method, path, input, onScreen) {
     var parts = path.split('?')
     var query = new URLSearchParams(parts[1] || '')
     query.sort()
-    return method + ' ' + parts[0] + '?' + query + ' ' + (input === undefined ? '' : JSON.stringify(input, inOrder))
+    return method + ' ' + parts[0] + '?' + query + ' ' + (input === undefined ? '' : JSON.stringify(input, inOrder)) + ' ' + (onScreen || '')
   }
 
   function open(path, from) {
@@ -75,7 +77,7 @@
             if (page.dropped) return
             if (!mine.length) {
               mine = JSON.parse(text).reads.map(function (read) {
-                var entry = { name: nameOf(read[0], read[1], read[2]), until: until }
+                var entry = { name: nameOf(read[0], read[1], read[2], read[3]), until: until }
                 entry.answer = new Promise(function (settle) {
                   entry.settle = settle
                 })
@@ -128,8 +130,8 @@
 
   // The answer to a request, once: a promise of its Response, or null when
   // the app should ask the server itself.
-  function take(method, path, input) {
-    var name = nameOf(method, path, input)
+  function take(method, path, input, onScreen) {
+    var name = nameOf(method, path, input, onScreen)
     if (held.has(name)) return give(name)
     // The first page's list, or the list of the page just opened, may be on its way.
     var lists = opening

@@ -66,6 +66,15 @@ describe('the first reads of a page', () => {
     await vi.waitFor(() => expect(start.take('GET', '/api/v1/inbox?limit=50&view=unread', undefined)).toBeNull())
   })
 
+  it('never answers for another workspace than the one it was read in', async () => {
+    const start = openPage('/w/acme/s/1/docs')
+    answers[0].write(promise(['POST', '/api/v2/ops/file_store_list', {}, 'labs']))
+    answers[0].write(kept(0, { value: 'labs' }))
+    expect(await start.take('POST', '/api/v2/ops/file_store_list', {}, 'acme')).toBeNull()
+    expect(await start.take('POST', '/api/v2/ops/file_store_list', {})).toBeNull()
+    expect(await (await start.take('POST', '/api/v2/ops/file_store_list', {}, 'labs'))!.json()).toEqual({ value: 'labs' })
+  })
+
   it('leaves the app to ask for itself what isn’t promised, didn’t come, or may have changed', async () => {
     const start = openPage('/w/acme/home')
     const unlisted = start.take('GET', '/api/v1/other', undefined)

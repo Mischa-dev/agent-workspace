@@ -17,7 +17,7 @@
 //! The answer is lines, sent as they are ready (`application/x-ndjson`):
 //!
 //! ```text
-//! {"reads":[["GET","/api/v1/auth/session"],["POST","/api/v2/w/<id>/ops/status_list",{...}],...]}
+//! {"reads":[["GET","/api/v1/auth/session"],["POST","/api/v2/ops/doc_list",{...},"<workspace on screen>"],...]}
 //! {"read":0,"status":200}
 //! <the body of read 0, on one line>
 //! {"read":4,"status":200}
@@ -116,6 +116,7 @@ async fn start(
         let body = get_through(app, &headers, SESSION).await;
         return Ok(answer(
             &[Read::get(SESSION)],
+            None,
             stream::iter(body.map(|(status, body)| (0, status, body))),
         ));
     };
@@ -145,7 +146,11 @@ async fn start(
             known.remembered = reader.remembered(space).await;
         }
     }
-    let on_screen = workspace.map(|workspace| workspace.slug.clone());
+    // Named as the address names it, which is how the app will ask.
+    let on_screen = workspace.map(|workspace| {
+        page.workspace()
+            .map_or_else(|| workspace.slug.clone(), str::to_owned)
+    });
     let mut reads = page.reads(&known);
     match query.from.as_deref() {
         Some(from) => {
@@ -164,6 +169,7 @@ async fn start(
         .enumerate()
         .skip(usize::from(first.is_some()))
         .collect();
+    let named = on_screen.clone();
     let answers = stream::iter(first).chain(
         stream::iter(rest)
             .map(move |(index, read)| {
@@ -177,15 +183,17 @@ async fn start(
             .buffer_unordered(AT_ONCE)
             .filter_map(std::future::ready),
     );
-    Ok(answer(&reads, answers))
+    Ok(answer(&reads, named.as_deref(), answers))
 }
 
 /// The lines: the promise, then each answer as it comes.
 fn answer(
     reads: &[Read],
+    on_screen: Option<&str>,
     answers: impl futures_util::Stream<Item = Answered> + Send + 'static,
 ) -> Response {
-    let promise = json!({ "reads": reads.iter().map(Read::wire).collect::<Vec<_>>() });
+    let promise =
+        json!({ "reads": reads.iter().map(|read| read.wire(on_screen)).collect::<Vec<_>>() });
     let lines = stream::iter([Bytes::from(format!("{promise}\n"))]).chain(answers.map(
         |(index, status, body)| {
             let head = json!({ "read": index, "status": status.as_u16() }).to_string();

@@ -29,8 +29,10 @@ impl Read {
         Self::Get(path.into())
     }
 
-    /// As the promise names it: the method, the path and an operation's input.
-    pub(super) fn wire(&self) -> Value {
+    /// As the promise names it: the method, the path and an operation's
+    /// input. One that names no workspace is answered for the workspace on
+    /// screen, so that is part of its name too.
+    pub(super) fn wire(&self, on_screen: Option<&str>) -> Value {
         match self {
             Self::Get(path) => json!(["GET", path]),
             Self::Op {
@@ -42,7 +44,7 @@ impl Read {
                 workspace: None,
                 name,
                 input,
-            } => json!(["POST", format!("/api/v2/ops/{name}"), input]),
+            } => json!(["POST", format!("/api/v2/ops/{name}"), input, on_screen]),
         }
     }
 }
@@ -405,7 +407,7 @@ mod tests {
         Page::of(address)
             .reads(known)
             .iter()
-            .map(|read| read.wire()[1].as_str().unwrap_or_default().to_owned())
+            .map(|read| read.wire(None)[1].as_str().unwrap_or_default().to_owned())
             .filter(|path| path.contains(part))
             .collect()
     }
