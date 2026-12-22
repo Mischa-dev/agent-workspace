@@ -352,15 +352,19 @@ fn commit(sha: &str, subject: &str, landed_at: DateTime<Utc>) -> Commit {
     }
 }
 
-/// The newest release, once the code host has "answered" with `commits`.
-async fn brought(world: &Workspace, repository: &Repository, commits: &[Commit]) -> Uuid {
-    let release = sqlx::query_scalar::<_, Uuid>(
+async fn newest_release(world: &Workspace, repository: &Repository) -> Uuid {
+    sqlx::query_scalar::<_, Uuid>(
         "SELECT id FROM code_releases WHERE repository_id = $1 ORDER BY live_at DESC LIMIT 1",
     )
     .bind(repository.id)
     .fetch_one(world.pool())
     .await
-    .expect("a release");
+    .expect("a release")
+}
+
+/// The newest release, once the code host has "answered" with `commits`.
+async fn brought(world: &Workspace, repository: &Repository, commits: &[Commit]) -> Uuid {
+    let release = newest_release(world, repository).await;
     as_job(world.organization, async {
         let mut transaction = world.pool().begin().await.expect("begin");
         releases::read_commits(&mut transaction, release, commits)
@@ -420,9 +424,12 @@ async fn an_address_says_what_is_live_and_its_commits_name_the_tasks() {
     let merging = task(&world, "WORK", "Merged by its pull request").await;
     let open = task(&world, "WORK", "One pull request still open").await;
     let undone = task(&world, "WORK", "Taken back again").await;
-    for done in [old, recent, merging, open, undone] {
+    let newer = task(&world, "WORK", "More of it merged since").await;
+    let looked = task(&world, "WORK", "Rolled back while someone looked").await;
+    for done in [old, recent, merging, open, undone, newer, looked] {
         moved(&world, rook, done, "review").await;
     }
+    give(&world, looked, world.owner.actor).await;
     let now = Utc::now();
 
     // The first version seen: it may hold years of work, so only a commit
@@ -481,22 +488,29 @@ async fn an_address_says_what_is_live_and_its_commits_name_the_tasks() {
     link(&world, "WORK", merge, merging).await;
     link(&world, "WORK", merge, open).await;
     link(&world, "WORK", still_open, open).await;
+    let more = pull_request(&world, "WORK", &repository, 9).await;
+    link(&world, "WORK", merge, newer).await;
+    link(&world, "WORK", more, newer).await;
     merged(&world, merge, &"c".repeat(40)).await;
     assert_eq!(category(&world, merging).await, "verification");
     assert_eq!(
         waiting_on(&world, rook, merging).await["waitingOn"],
         "release"
     );
+    let looking = commit(
+        &"8".repeat(40),
+        &format!("Look at this ({})", key(&world, looked).await),
+        Utc::now(),
+    );
     running.lock().expect("lock").clone_from(&second);
     look(&world).await;
     brought(
         &world,
         &repository,
-        &[commit(
-            &"d".repeat(40),
-            "Merge offline mode (#7)",
-            Utc::now(),
-        )],
+        &[
+            commit(&"d".repeat(40), "Merge offline mode (#7)", Utc::now()),
+            looking.clone(),
+        ],
     )
     .await;
     settle(&world).await;
@@ -506,6 +520,47 @@ async fn an_address_says_what_is_live_and_its_commits_name_the_tasks() {
     assert_eq!(held["waitingOn"], "pull_request", "{held}");
     assert_eq!(held["pullRequest"]["number"], 8, "{held}");
     assert_eq!(held["live"]["commit"], json!(second), "{held}");
+
+    // The rest of a task's work merges, but the running version doesn't hold
+    // it yet: the old release must not close it.
+    assert_eq!(category(&world, newer).await, "verification");
+    sqlx::query("UPDATE code_release_tasks SET landed_at = landed_at - interval '1 hour'")
+        .execute(world.pool())
+        .await
+        .expect("an hour later");
+    merged(&world, more, &"9".repeat(40)).await;
+    settle(&world).await;
+    assert_eq!(category(&world, newer).await, "verification", "not live");
+
+    // The version before is put back while someone still looks. Until that
+    // is known nothing settles, and then their answer closes nothing.
+    running.lock().expect("lock").clone_from(&first);
+    look(&world).await;
+    give(&world, looked, rook.actor).await;
+    settle(&world).await;
+    assert_eq!(category(&world, looked).await, "review", "being read");
+    let back = newest_release(&world, &repository).await;
+    as_job(world.organization, async {
+        let mut transaction = world.pool().begin().await.expect("begin");
+        releases::went_back(&mut transaction, back)
+            .await
+            .expect("went back");
+        transaction.commit().await.expect("commit");
+    })
+    .await;
+    settle(&world).await;
+    assert_eq!(category(&world, looked).await, "review", "rolled back");
+    assert_eq!(
+        waiting_on(&world, rook, looked).await["live"],
+        Value::Null,
+        "no longer live"
+    );
+    // Brought again, the same commit closes it.
+    running.lock().expect("lock").clone_from(&second);
+    look(&world).await;
+    brought(&world, &repository, &[looking]).await;
+    settle(&world).await;
+    assert_eq!(category(&world, looked).await, "completed");
 
     // Where tasks close at the merge, the last merge closes it.
     owner(

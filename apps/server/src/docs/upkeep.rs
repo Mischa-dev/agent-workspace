@@ -389,21 +389,73 @@ pub async fn put_away(pool: &PgPool) -> Result<usize, AppError> {
     Ok(due.len())
 }
 
+/// Whether `account` can edit pages in the space as things stand now.
+async fn may_edit(
+    transaction: &mut Transaction<'_, Postgres>,
+    account: Uuid,
+    space_id: Uuid,
+) -> Result<bool, AppError> {
+    match memory::project_access(
+        &mut **transaction,
+        account,
+        space_id,
+        crate::policy::Action::PageEdit,
+    )
+    .await
+    {
+        Ok(_) => Ok(true),
+        Err(AppError::NotFound(_) | AppError::Forbidden) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 async fn put_one_away(pool: &PgPool, space_id: Uuid, page_id: Uuid) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(pool).await?;
-    let Some((account, kind)) = sqlx::query_as::<_, (Uuid, String)>(
-        "UPDATE doc_upkeep upkeep SET put_away_at = now(), updated_at = now() \
-         FROM actors account \
-         WHERE upkeep.thing_id = $1 AND upkeep.put_away_at IS NULL \
-           AND account.id = upkeep.report_by_account_id \
-         RETURNING account.id, account.kind",
+    // As whoever called it a report, or whoever chose how long the space
+    // keeps them, while that account can still edit the page.
+    let accounts = sqlx::query_as::<_, (Uuid, String, bool)>(
+        "SELECT account.id, account.kind, doc_open_to(upkeep.thing_id, account.id) \
+         FROM doc_upkeep upkeep \
+         LEFT JOIN doc_settings settings ON settings.space_id = upkeep.space_id \
+         JOIN actors account \
+           ON account.id IN (upkeep.report_by_account_id, settings.updated_by_account_id) \
+         WHERE upkeep.thing_id = $1 AND upkeep.space_id = $2 AND upkeep.put_away_at IS NULL \
+           AND upkeep.report_by_account_id IS NOT NULL \
+         ORDER BY account.id = upkeep.report_by_account_id DESC \
+         FOR UPDATE OF upkeep",
     )
     .bind(page_id)
-    .fetch_optional(&mut *transaction)
-    .await?
-    else {
+    .bind(space_id)
+    .fetch_all(&mut *transaction)
+    .await?;
+    if accounts.is_empty() {
+        return Ok(());
+    }
+    let mut writer = None;
+    for (account, kind, open) in accounts {
+        if open && may_edit(&mut transaction, account, space_id).await? {
+            writer = Some((account, kind));
+            break;
+        }
+    }
+    let Some((account, kind)) = writer else {
+        // Nobody is left to put it away as, so it stays, as a page.
+        sqlx::query(
+            "UPDATE doc_upkeep SET report_by_account_id = NULL, updated_at = now() \
+             WHERE thing_id = $1",
+        )
+        .bind(page_id)
+        .execute(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
         return Ok(());
     };
+    sqlx::query(
+        "UPDATE doc_upkeep SET put_away_at = now(), updated_at = now() WHERE thing_id = $1",
+    )
+    .bind(page_id)
+    .execute(&mut *transaction)
+    .await?;
     memory::update_page(
         &mut transaction,
         Writer {

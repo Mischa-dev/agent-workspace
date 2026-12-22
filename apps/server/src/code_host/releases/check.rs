@@ -6,7 +6,7 @@ use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use super::{NewRelease, commit_sha, leave_unread, read_commits, record};
+use super::{NewRelease, commit_sha, leave_unread, read_commits, record, went_back};
 use crate::{
     AppState,
     error::AppError,
@@ -217,7 +217,14 @@ pub(super) async fn read(context: JobContext) -> Result<(), JobError> {
             transaction.commit().await.map_err(AppError::from)?;
             return Ok(());
         }
-        Ok(BetweenCommits::Older) => "older",
+        Ok(BetweenCommits::Older) => {
+            let mut transaction = crate::db::scoped_tx(&state.pool)
+                .await
+                .map_err(AppError::from)?;
+            went_back(&mut transaction, release_id).await?;
+            transaction.commit().await.map_err(AppError::from)?;
+            return Ok(());
+        }
         Err(CommitsUnavailable::NotConnected) => "not_connected",
         Err(CommitsUnavailable::NoAnswer) => {
             if context.job.attempts < context.job.max_attempts {

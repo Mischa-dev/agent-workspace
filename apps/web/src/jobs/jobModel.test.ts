@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { READY_MADE, asksOnly, fixText, jobMark, lastRunHref, type Job } from './jobModel'
+import { READY_MADE, asksOnly, fixText, jobMark, keptConversation, lastRunHref, type Job } from './jobModel'
 
 describe('standing jobs', () => {
   it('opens a DM at the answer, and a channel at the question its replies hang under', () => {
@@ -15,6 +15,18 @@ describe('standing jobs', () => {
     expect(asksOnly(job)).toBe(true)
     expect(asksOnly({ ...job, does: ['ask_agent', 'notify'] })).toBe(false)
     expect(asksOnly({ ...job, conversation: undefined })).toBe(false)
+  })
+
+  it('keeps talking where it did when it is edited', () => {
+    const job = (kind: string) => ({ asks: { id: 'rook', name: 'Rook' }, conversation: { id: 'talk', kind } }) as Pick<Job, 'asks' | 'conversation'>
+    expect(keptConversation(job('group'), 'rook')).toBe('talk')
+    expect(keptConversation(job('group'), 'wren')).toBe('talk')
+    expect(keptConversation(job('thread'), 'rook')).toBe('talk')
+    expect(keptConversation(job('dm'), 'rook')).toBe('talk')
+    // Another agent's answers don't belong in this one's DM, and a channel is chosen in the form.
+    expect(keptConversation(job('dm'), 'wren')).toBeNull()
+    expect(keptConversation(job('channel'), 'rook')).toBeNull()
+    expect(keptConversation(undefined, 'rook')).toBeNull()
   })
 
   it('marks only what isn’t as it should be', () => {

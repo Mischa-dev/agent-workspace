@@ -12,7 +12,7 @@ import { useWorkspaceProjects } from '../projects/hooks'
 import { deviceTimeZone } from '../settings/timeZones'
 import { Banner, Button, Dialog, SegmentedControl, SelectField, TextArea, TextField, actorKind, describeError, showToast } from '../ui'
 import { listMembers } from '../team/api'
-import type { Job, ReadyMade } from './jobModel'
+import { keptConversation, staysPut, type Job, type ReadyMade } from './jobModel'
 
 type Place = 'dm' | 'channel'
 
@@ -50,7 +50,12 @@ export function JobDialog({ job, onClose, onSaved, ready }: { job?: Job; onClose
 
   const inChannel = place === 'channel' && project ? project.id : ''
   const channels = useQuery({ queryKey: automationKeys.channels(inChannel), queryFn: () => getProjectConversationSidebar(inChannel), enabled: Boolean(inChannel) })
-  const channelList = channels.data?.channels.filter((channel) => !channel.archivedAt) ?? []
+  // A job keeps talking where it does until someone chooses another place: in
+  // a group or thread this dialog doesn't offer, or a channel archived since.
+  const kept = job?.conversation
+  const fixed = staysPut(job)
+  const open = channels.data?.channels.filter((channel) => !channel.archivedAt).map(({ id, name }) => ({ id, name })) ?? []
+  const channelList = kept?.kind === 'channel' && channels.data && !open.some((entry) => entry.id === kept.id) ? [{ id: kept.id, name: kept.name ?? 'channel' }, ...open] : open
   const channel = channelList.find((entry) => entry.id === chosenChannel) ?? channelList[0]
   const members = useQuery({ queryKey: automationKeys.people(inChannel), queryFn: () => listMembers(inChannel), enabled: Boolean(inChannel) })
 
@@ -68,12 +73,12 @@ export function JobDialog({ job, onClose, onSaved, ready }: { job?: Job; onClose
   const complete =
     Boolean(name.trim() && prompt.trim() && agent && schedule.time && days) &&
     (schedule.frequency !== 'monthly' || Boolean(schedule.monthDay)) &&
-    (place === 'dm' ? Boolean(job ?? mine.data) : Boolean(project && channel))
+    (fixed || (place === 'dm' ? Boolean(job ?? mine.data) : Boolean(project && channel)))
 
   const save = useMutation({
     mutationFn: async () => {
       if (!agent) return
-      const conversationId = place === 'dm' ? await openDm(agent.id, workspaceId) : channel.id
+      const conversationId = keptConversation(job, agent.id) ?? (place === 'dm' ? await openDm(agent.id, workspaceId) : channel.id)
       const draft: RuleDraft = {
         name: name.trim(),
         trigger: schedule,
@@ -140,7 +145,7 @@ export function JobDialog({ job, onClose, onSaved, ready }: { job?: Job; onClose
               </option>
             ))}
           </SelectField>
-          {place === 'channel' ? (
+          {place === 'channel' && !fixed ? (
             <SelectField label="Channel" onChange={(event) => setChannel(event.target.value)} value={channel?.id ?? ''}>
               {channelList.map((entry) => (
                 <option key={entry.id} value={entry.id}>
@@ -151,6 +156,7 @@ export function JobDialog({ job, onClose, onSaved, ready }: { job?: Job; onClose
           ) : null}
         </div>
       ) : null}
+      {kept && fixed ? <p className="aw-job__where">{`Answered in the ${kept.kind === 'thread' ? 'thread' : 'group'}${kept.name ? ` “${kept.name}”` : ''}.`}</p> : null}
       {agentsLoaded && !agents.length ? (
         <Banner tone="info">{place === 'dm' ? 'There’s no agent you can message yet. Connect one from Agents first.' : 'No agent is in this project yet. Add one to it, or be answered in your messages.'}</Banner>
       ) : (

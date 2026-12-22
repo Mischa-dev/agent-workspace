@@ -45,3 +45,10 @@
   margin: 0 var(--space-1-5);
   color: var(--content-fg-muted);
 }
+
+/* Where a job answers, when that is a place the short form keeps as it is. */
+.aw-job__where {
+  margin: 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}

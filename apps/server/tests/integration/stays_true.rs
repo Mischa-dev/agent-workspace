@@ -65,6 +65,7 @@ async fn a_report_files_itself_and_is_put_away_once() {
     let Some(world) = WorldBuilder::default()
         .project("WORK")
         .agent("rook", "member")
+        .agent("wren", "member")
         .build("reports_filed")
         .await
     else {
@@ -156,7 +157,19 @@ async fn a_report_files_itself_and_is_put_away_once() {
         made("Inside", json!({ "parentPageId": above })),
     )
     .await;
-    for id in [&first, &second, &titled, &plain, &working, &above] {
+    // Whoever wrote these is out of the project by the time they are old.
+    let orphan = page(&world, "wren", made("Left", json!({ "report": true }))).await;
+    let kept_by_rule = page(&world, "wren", made("Later", json!({ "report": true }))).await;
+    sqlx::query(
+        "UPDATE project_memberships SET enabled = false \
+         WHERE project_id = $1::uuid AND actor_id = $2",
+    )
+    .bind(&work)
+    .bind(world.agents["wren"].actor)
+    .execute(world.pool())
+    .await
+    .expect("out of the project");
+    for id in [&first, &second, &titled, &plain, &working, &above, &orphan] {
         untouched(&world, id, 31).await;
     }
     // Someone read this one lately and found it right.
@@ -177,6 +190,7 @@ async fn a_report_files_itself_and_is_put_away_once() {
         (&plain, "not a report"),
         (&working, "about open work"),
         (&above, "holds a page"),
+        (&orphan, "nobody left to archive it as"),
     ] {
         assert!(!archived(&world, id).await, "{why}");
     }
@@ -228,6 +242,12 @@ async fn a_report_files_itself_and_is_put_away_once() {
         .await
         .expect("put away");
     assert!(archived(&world, &titled).await);
+    // Whoever chose how long reports are kept stands in for one who left.
+    untouched(&world, &kept_by_rule, 400).await;
+    as_server_job(upkeep::put_away(world.pool()))
+        .await
+        .expect("put away");
+    assert!(archived(&world, &kept_by_rule).await);
     assert!(!archived(&world, &first).await, "only once");
     // How long they are kept is for whoever runs the space.
     let refused = op(

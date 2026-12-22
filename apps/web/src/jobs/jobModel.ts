@@ -64,6 +64,17 @@ export function asksOnly(job: Pick<Job, 'does' | 'asks' | 'conversation'>): bool
   return job.does.length === 1 && job.does[0] === 'ask_agent' && Boolean(job.asks && job.conversation)
 }
 
+/** Whether a job talks in a group or thread, which the short form keeps and doesn't offer to change. */
+export function staysPut(job: Pick<Job, 'conversation'> | undefined): boolean {
+  return Boolean(job?.conversation && !['dm', 'channel'].includes(job.conversation.kind))
+}
+
+/** The conversation an edited job keeps when `agentId` does it; none when it needs another (a DM is with one agent). */
+export function keptConversation(job: Pick<Job, 'asks' | 'conversation'> | undefined, agentId: string): string | null {
+  if (!job?.conversation) return null
+  return staysPut(job) || (job.conversation.kind === 'dm' && job.asks?.id === agentId) ? job.conversation.id : null
+}
+
 /** What a job's chip says. A job that did what it's for gets none. */
 export function jobMark(job: Pick<Job, 'state' | 'enabled'>): { label: string; tone: ChipTone } | null {
   switch (job.state) {

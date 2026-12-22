@@ -940,8 +940,10 @@ From the repository and commit it reads which commits are new since the
 last release there, and closes the tasks whose merged pull requests or keys
 are in them. It leaves alone a task that is assigned to someone other than
 whoever finished it, blocked, or has an open pull request, open subtasks or
-open criteria beside ticked ones; those close once that is settled.
-`release_settings_set` chooses when: `live` (the default), `merge`, or
+open criteria beside ticked ones; those close once that is settled. Work
+that merged after what the running version holds waits for the version that
+brings it, and when an older version is put back, what it replaced closes
+nothing more until it is live again. `release_settings_set` chooses when: `live` (the default), `merge`, or
 `off`. `release_list` shows the last versions, the tasks in each, and what
 became of them.
 
@@ -966,8 +968,9 @@ Pass `report: true` to `page_create`, with a `topic`, and it files itself in
 the folder that topic names, making it if there is none. A report nobody
 touches for 30 days is archived, once, and never deleted: one you restore
 stays. A guide, a skill, a pinned page, a page with pages inside and a
-report about open work are left alone. `doc_settings_set` changes the days
-for a space, or turns it off.
+report about open work are left alone. It is archived as whoever wrote it,
+or whoever set the days once the writer can no longer edit there.
+`doc_settings_set` changes the days for a space, or turns it off.
 
 ## A project's status
 

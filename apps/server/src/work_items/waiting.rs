@@ -180,7 +180,7 @@ async fn around(
             SELECT release.live_at, release.commit_sha, release.name
             FROM code_release_tasks held
             JOIN code_releases release ON release.id = held.release_id
-            WHERE held.task_id = asked.task_id
+            WHERE held.task_id = asked.task_id AND release.undone_at IS NULL
               -- Its newest merge, not only an earlier one.
               AND (merged.at IS NULL OR release.live_at >= merged.at)
             ORDER BY release.live_at DESC, release.id DESC

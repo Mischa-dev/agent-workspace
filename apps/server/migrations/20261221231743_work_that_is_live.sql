@@ -50,6 +50,9 @@ CREATE TABLE code_releases (
     -- Why its commits weren't read.
     unread_because TEXT CHECK (unread_because IN
         ('not_connected', 'no_answer', 'older')),
+    -- When an older version took its place: what it brought is no longer
+    -- live, until a later version brings it again.
+    undone_at TIMESTAMPTZ,
     CHECK (repository_id IS NOT NULL OR commit_sha IS NULL),
     CHECK ((commits = 'unread') = (unread_because IS NOT NULL))
 );

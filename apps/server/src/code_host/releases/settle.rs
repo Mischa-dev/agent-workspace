@@ -21,6 +21,8 @@ use crate::{
 const SETTLE_BATCH: i64 = 100;
 /// How long until a held task is looked at again.
 const LOOK_AGAIN: Duration = Duration::minutes(10);
+/// How far a merge's time may be from its commit's: two clocks tell them.
+const SAME_MERGE: Duration = Duration::minutes(1);
 /// How long a held task is looked at before the release lets it go.
 const GIVE_UP: Duration = Duration::days(30);
 
@@ -90,6 +92,8 @@ pub struct Finishing {
     /// The assignee was set after it got there.
     pub assigned_since: bool,
     pub open_pull_request: Option<Uuid>,
+    /// When the last of its pull requests to merge did.
+    pub newest_merge: Option<DateTime<Utc>>,
     pub blocked: bool,
     pub open_subtasks: i64,
     pub open_criteria: i64,
@@ -135,6 +139,15 @@ pub async fn finishing(
                      AND result.work_item_id = item.id
                      AND result.work_item_activity_id = moved.id
                ) AS moved_by_pull_request,
+               (
+                   SELECT max(pull_request.merged_at)
+                   FROM github_pull_request_work_item_links link
+                   JOIN github_pull_requests pull_request
+                     ON pull_request.project_id = link.project_id
+                    AND pull_request.id = link.github_pull_request_id
+                   WHERE link.project_id = item.project_id AND link.work_item_id = item.id
+                     AND link.confirmed
+               ) AS newest_merge,
                EXISTS (
                    SELECT 1 FROM work_item_activity assigned
                    WHERE assigned.project_id = item.project_id
@@ -221,6 +234,11 @@ struct DueTask {
     commit_sha: Option<String>,
     name: Option<String>,
     live_at: DateTime<Utc>,
+    /// When the newest commit naming the task landed, of those the version
+    /// brought; none when a report named the task.
+    landed_at: Option<DateTime<Utc>>,
+    /// An older version has since taken its place.
+    undone: bool,
     /// Its status must be at least this old: the newer of when the version
     /// went live (for the first version seen, when the commit landed) and
     /// when this release last moved it.
@@ -231,9 +249,21 @@ struct DueTask {
 /// Returns how many it looked at.
 pub async fn settle_due(pool: &PgPool, job_id: Uuid) -> Result<usize, AppError> {
     let due = sqlx::query_as::<_, (Uuid, Uuid, Uuid)>(
-        "SELECT release_id, task_id, workspace_id FROM code_release_tasks \
-         WHERE outcome = 'waiting' AND look_again_at <= now() \
-         ORDER BY look_again_at, release_id, task_id LIMIT $1",
+        r#"
+        SELECT held.release_id, held.task_id, held.workspace_id
+        FROM code_release_tasks held
+        JOIN code_releases release ON release.id = held.release_id
+        WHERE held.outcome = 'waiting' AND held.look_again_at <= now()
+          -- A newer version may be an older one put back, so what it brought
+          -- is read first.
+          AND NOT EXISTS (
+              SELECT 1 FROM code_releases newer
+              WHERE newer.repository_id = release.repository_id
+                AND newer.live_at > release.live_at AND newer.commits = 'reading'
+                AND newer.live_at > now() - interval '1 hour')
+        ORDER BY held.look_again_at, held.release_id, held.task_id
+        LIMIT $1
+        "#,
     )
     .bind(SETTLE_BATCH)
     .fetch_all(crate::db::scoped(pool))
@@ -273,7 +303,8 @@ async fn settle_one(
     let Some(due) = sqlx::query_as::<_, DueTask>(
         r#"
         SELECT held.release_id, held.task_id, release.account_id, release.commit_sha,
-               release.name, release.live_at,
+               release.name, release.live_at, held.landed_at,
+               release.undone_at IS NOT NULL AS undone,
                GREATEST(held.moved_at,
                    CASE WHEN release.previous_sha IS NULL
                         THEN COALESCE(held.landed_at, release.live_at)
@@ -327,6 +358,9 @@ async fn settle(
     due: &DueTask,
     job_id: Uuid,
 ) -> Result<Settled, AppError> {
+    if due.undone {
+        return Ok(Settled::Left);
+    }
     let Some(space_id) =
         sqlx::query_scalar::<_, Uuid>("SELECT project_id FROM task_rows WHERE id = $1")
             .bind(due.task_id)
@@ -344,6 +378,14 @@ async fn settle(
     let Some(task) = finishing(transaction, &[due.task_id]).await?.pop() else {
         return Ok(Settled::Left);
     };
+    // Work of it that merged after what this version holds is still to come:
+    // the version that brings it closes the task.
+    let holds_until = due
+        .landed_at
+        .map_or(due.live_at, |landed| landed + SAME_MERGE);
+    if task.newest_merge.is_some_and(|merged| merged > holds_until) {
+        return Ok(Settled::Left);
+    }
     // A pull request's merge moves the task on whenever the code host says
     // so, which can be after the version is already live.
     let about_this = task.since <= due.settled_before
@@ -549,6 +591,7 @@ mod tests {
             since: Utc::now(),
             moved_by: Uuid::now_v7(),
             moved_by_pull_request: false,
+            newest_merge: None,
             assigned_since: false,
             open_pull_request: None,
             blocked: false,

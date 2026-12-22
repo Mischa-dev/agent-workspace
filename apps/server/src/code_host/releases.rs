@@ -244,7 +244,7 @@ async fn hold_tasks(
                 SELECT 1 FROM code_release_tasks earlier
                 JOIN code_releases other ON other.id = earlier.release_id
                 WHERE earlier.task_id = named.task_id
-                  AND other.id <> release.id
+                  AND other.id <> release.id AND other.undone_at IS NULL
                   AND other.repository_id = release.repository_id
                   AND earlier.landed_at >= named.landed_at)
         ON CONFLICT (release_id, task_id) DO UPDATE
@@ -417,6 +417,33 @@ pub async fn read_commits(
     .execute(connection)
     .await?;
     Ok(tasks.len())
+}
+
+/// A release turned out to put an older version back: what came after that
+/// version is no longer live, so those releases close nothing more. A version
+/// that brings the work again holds its tasks anew.
+pub async fn went_back(connection: &mut PgConnection, release_id: Uuid) -> Result<(), AppError> {
+    leave_unread(connection, release_id, "older").await?;
+    sqlx::query(
+        r#"
+        UPDATE code_releases later SET undone_at = now()
+        FROM code_releases back
+        WHERE back.id = $1 AND later.repository_id = back.repository_id
+          AND later.id <> back.id AND later.undone_at IS NULL
+          AND later.live_at <= back.live_at
+          AND later.live_at > COALESCE((
+                SELECT max(before.live_at) FROM code_releases before
+                WHERE before.repository_id = back.repository_id AND before.id <> back.id
+                  AND before.live_at <= back.live_at
+                  AND (starts_with(before.commit_sha, back.commit_sha)
+                       OR starts_with(back.commit_sha, before.commit_sha))
+              ), '-infinity')
+        "#,
+    )
+    .bind(release_id)
+    .execute(connection)
+    .await?;
+    Ok(())
 }
 
 /// A release's commits can't be read, and why.
