@@ -282,6 +282,7 @@ async fn an_agent_looks_first_and_the_operator_hears_either_way() {
     let files = tempfile::tempdir().expect("data folder");
     let Some(world) = server(&files)
         .project("WORK")
+        .person("lena", "member")
         .agent("rook", "member")
         .build("server_problems_first_look")
         .await
@@ -308,15 +309,20 @@ async fn an_agent_looks_first_and_the_operator_hears_either_way() {
     drain_events(&world.state).await;
     look(&world).await;
     assert_eq!(told(pool).await, [], "rook has half an hour first");
-    let request = sqlx::query_scalar::<_, Uuid>(
-        "SELECT request.id FROM reply_requests request \
-         JOIN server_problems problem ON problem.asked_message_id = request.message_id \
-         WHERE request.agent_actor_id = $1",
-    )
-    .bind(rook.actor)
-    .fetch_one(pool)
-    .await
-    .expect("rook was asked once, in a message that wakes it");
+    // Asked once, in a message that wakes it.
+    let asked_about = async |subject: &'static str| {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT request.id FROM reply_requests request \
+             JOIN server_problems problem ON problem.asked_message_id = request.message_id \
+             WHERE request.agent_actor_id = $1 AND problem.subject = $2",
+        )
+        .bind(rook.actor)
+        .bind(subject)
+        .fetch_one(pool)
+        .await
+        .expect("rook was asked")
+    };
+    let request = asked_about("push.deliver").await;
     // It can read what the operators read.
     let tool = async |name: &'static str, arguments: Value| {
         rook.call(&world.app, Call::Tool { name, arguments })
@@ -327,18 +333,21 @@ async fn an_agent_looks_first_and_the_operator_hears_either_way() {
     assert_eq!(listed["value"]["open"][0]["key"], "job_dead", "{listed}");
 
     // It answers: the owner has that answer in the DM, so no second alert.
-    let claimed = tool("reply_claim", json!({"requestId": request})).await;
-    assert_eq!(claimed["outcome"], "ok", "{claimed}");
-    let answered = tool(
-        "reply_send",
-        json!({
-            "requestId": request,
-            "generation": claimed["value"]["request"]["generation"],
-            "text": "The push service was down for ten minutes.",
-        }),
-    )
-    .await;
-    assert_eq!(answered["outcome"], "ok", "{answered}");
+    let answer = async |request: Uuid| {
+        let claimed = tool("reply_claim", json!({"requestId": request})).await;
+        assert_eq!(claimed["outcome"], "ok", "{claimed}");
+        let answered = tool(
+            "reply_send",
+            json!({
+                "requestId": request,
+                "generation": claimed["value"]["request"]["generation"],
+                "text": "The push service was down for ten minutes.",
+            }),
+        )
+        .await;
+        assert_eq!(answered["outcome"], "ok", "{answered}");
+    };
+    answer(request).await;
     look(&world).await;
     assert_eq!(told(pool).await, []);
     let listed = problems(&world).await;
@@ -362,4 +371,42 @@ async fn an_agent_looks_first_and_the_operator_hears_either_way() {
     let heard = told(pool).await;
     assert_eq!(heard.len(), 1, "{heard:?}");
     assert_eq!(heard[0].1["unanswered"], true, "{heard:?}");
+
+    // Someone else who runs the server takes over who looks first before the
+    // answer comes. It is in the DM of whoever asked, so the other is told.
+    let lena = world.people["lena"].actor;
+    sqlx::query("INSERT INTO server_roles (account_id, role) VALUES ($1, 'operator')")
+        .bind(lena)
+        .execute(pool)
+        .await
+        .expect("lena runs it too");
+    dead_job(pool, "threads.summary").await;
+    look(&world).await;
+    drain_events(&world.state).await;
+    let request = asked_about("threads.summary").await;
+    sqlx::query("UPDATE server_first_look SET set_by_account_id = $1")
+        .bind(lena)
+        .execute(pool)
+        .await
+        .expect("lena takes over");
+    answer(request).await;
+    look(&world).await;
+    let heard = told(pool)
+        .await
+        .into_iter()
+        .filter(|(_, detail)| detail["subject"] == "threads.summary")
+        .map(|(recipient, _)| recipient)
+        .collect::<Vec<_>>();
+    assert_eq!(heard, [lena]);
+
+    // Set by someone who doesn't run the server any more: nobody is asked
+    // by it, and what it let rook read is closed too.
+    sqlx::query("UPDATE server_first_look SET set_by_account_id = $1")
+        .bind(rook.actor)
+        .execute(pool)
+        .await
+        .expect("set by someone else");
+    let refused = tool("server_problem_list", json!({})).await;
+    assert_ne!(refused["outcome"], "ok", "{refused}");
+    assert_eq!(problems(&world).await["firstLook"], Value::Null);
 }

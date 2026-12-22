@@ -612,12 +612,13 @@ async fn ask_first(state: &AppState) -> Result<(), AppError> {
     };
     let problems = sqlx::query_as::<_, Open>(
         r#"
-        UPDATE server_problems SET asked_at = now(), asked_account_id = $1
+        UPDATE server_problems SET asked_at = now(), asked_account_id = $1, asked_by_account_id = $2
         WHERE cleared_at IS NULL AND hidden_at IS NULL AND told_at IS NULL AND asked_at IS NULL
         RETURNING id, key, subject, detail
         "#,
     )
     .bind(looker)
+    .bind(asker)
     .fetch_all(&mut *transaction)
     .await?;
     if problems.is_empty() {
@@ -725,6 +726,9 @@ struct Due {
     /// An agent was asked for an answer, and whether it gave one.
     asked: bool,
     answered: bool,
+    /// Who asked it, and so has its answer in their DM: whoever looks
+    /// first may have been set by someone else since.
+    asked_by_account_id: Option<Uuid>,
 }
 
 /// Tells the operators about each open problem once: straight away, or when
@@ -749,7 +753,8 @@ async fn tell(state: &AppState) -> Result<(), AppError> {
         r#"
         SELECT problem.id, problem.key, problem.subject,
                ask.id IS NOT NULL AS asked,
-               problem.answered_at IS NOT NULL AS answered
+               problem.answered_at IS NOT NULL AS answered,
+               problem.asked_by_account_id
         FROM server_problems problem
         LEFT JOIN reply_requests ask
           ON ask.message_id = problem.asked_message_id
@@ -772,11 +777,8 @@ async fn tell(state: &AppState) -> Result<(), AppError> {
         transaction.commit().await?;
         return Ok(());
     }
-    let heard = first_look(&mut transaction, &operators)
-        .await?
-        .map(|(_, asker)| asker);
     for operator in operators {
-        tell_operator(&mut transaction, operator, &due, heard == Some(operator)).await?;
+        tell_operator(&mut transaction, operator, &due).await?;
     }
     sqlx::query("UPDATE server_problems SET told_at = now() WHERE id = ANY($1)")
         .bind(due.iter().map(|problem| problem.id).collect::<Vec<_>>())
@@ -786,13 +788,12 @@ async fn tell(state: &AppState) -> Result<(), AppError> {
     Ok(())
 }
 
-/// `heard`: whoever looks first answers them, so they are told only about
-/// what it hasn't answered.
+/// Tells one operator, except about what they asked about themselves and
+/// have the answer to.
 async fn tell_operator(
     transaction: &mut Transaction<'static, Postgres>,
     operator: Uuid,
     due: &[Due],
-    heard: bool,
 ) -> Result<(), AppError> {
     // Told where they are: the space of the workspace they open first. An
     // operator in no workspace has no inbox.
@@ -803,7 +804,10 @@ async fn tell_operator(
     };
     let space = crate::spaces::workspace::ensure(transaction, workspace).await?;
     let mut told = false;
-    for problem in due.iter().filter(|problem| !(heard && problem.answered)) {
+    for problem in due
+        .iter()
+        .filter(|problem| !(problem.answered && problem.asked_by_account_id == Some(operator)))
+    {
         let mut detail = json!({
             "key": problem.key,
             "subject": problem.subject,

@@ -18,9 +18,11 @@ CREATE TABLE server_problems (
     -- An operator said not to be told about this stretch of it.
     hidden_at TIMESTAMPTZ,
     hidden_by_account_id UUID REFERENCES actors(id),
-    -- The account asked to look first, and the message that asked it.
+    -- The account asked to look first, who asked it (they get its answer),
+    -- and the message that asked.
     -- No foreign key: the message belongs to a DM and may be removed.
     asked_account_id UUID REFERENCES actors(id),
+    asked_by_account_id UUID REFERENCES actors(id),
     asked_at TIMESTAMPTZ,
     asked_message_id UUID,
     answered_at TIMESTAMPTZ,

@@ -130,18 +130,21 @@ async fn require_operator(call: &mut OpCall<'_>, also: Option<Uuid>) -> Result<(
     })
 }
 
+/// Who looks first, as long as whoever set that still runs the server: the
+/// same rule the round asks by, so nobody keeps the list after it stops.
 async fn first_look(call: &mut OpCall<'_>) -> Result<Option<FirstLookView>, OpError> {
     let workspace = call.ctx.workspace_id;
+    let config = call.state.config.clone();
     let tx = call.tx().await?;
+    let operators = server_status::operators(tx, &config).await?;
+    let Some((looker, _)) = super::first_look(tx, &operators).await? else {
+        return Ok(None);
+    };
     Ok(sqlx::query_as::<_, FirstLookView>(
-        r#"
-        SELECT looks.account_id, profile.display_name AS name
-        FROM server_first_look looks
-        JOIN actors looker ON looker.id = looks.account_id AND looker.status = 'active'
-        CROSS JOIN LATERAL account_profile(looker.id, $1) profile
-        "#,
+        "SELECT $2 AS account_id, display_name AS name FROM account_profile($2, $1)",
     )
     .bind(workspace)
+    .bind(looker)
     .fetch_optional(&mut **tx)
     .await
     .map_err(AppError::from)?)
