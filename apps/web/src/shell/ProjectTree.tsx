@@ -1,7 +1,7 @@
 import { Suspense, lazy, useState, type DragEvent, type MouseEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
-import { here, spaceHref } from '../app/href'
+import { here, spaceHref, spaceIdOf } from '../app/href'
 import { toastError } from '../app/toastError'
 import { useWorkspace } from '../app/workspace'
 import { useAuthenticatedSession, type SessionUser } from '../auth/session'
@@ -65,7 +65,10 @@ export function ProjectTree({
   const projects = everywhere.filter(
     (project) => !project.modulesOff?.includes('projects') && (!several || !workspace || project.organizationId === workspace.id),
   )
-  const currentId = current?.id ?? null
+  // The address says which project the page is in before the page has loaded it,
+  // so no other one unfolds meanwhile.
+  const addressId = spaceIdOf(location.pathname)
+  const currentId = current?.id ?? addressId ?? null
   const rows = railProjects(projects, currentId)
   // Inside a sub-project, the project it sits under is the one unfolded
   // (its own, when it is pinned).
@@ -75,8 +78,8 @@ export function ProjectTree({
   const { isOpen, setOpen } = useOpenProjects(
     litId,
     // A short list opens whole, so its channels are there without a click;
-    // a long one, only the project you were in last.
-    (rows.length <= OPEN_AT_FIRST ? rows : litId ? [] : [lastOpened(rows) ?? rows[0]]).map((project) => project.id),
+    // a long one, only the project you were in last, where the page is in none.
+    (rows.length <= OPEN_AT_FIRST ? rows : litId || addressId ? [] : [lastOpened(rows) ?? rows[0]]).map((project) => project.id),
   )
   const on = experience.moduleOn('projects')
   if (!on && !rows.length && !outside) return null

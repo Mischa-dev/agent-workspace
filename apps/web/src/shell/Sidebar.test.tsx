@@ -107,10 +107,10 @@ function LocationProbe() {
   return <output aria-label="Current route">{useLocation().pathname}</output>
 }
 
-function draw({ onKeepOpen = vi.fn(), onNavigate = vi.fn(), project = null }: { onKeepOpen?: () => void; onNavigate?: () => void; project?: Project | null } = {}) {
+function draw({ at = '/w/acme/home', onKeepOpen = vi.fn(), onNavigate = vi.fn(), project = null }: { at?: string; onKeepOpen?: () => void; onNavigate?: () => void; project?: Project | null } = {}) {
   return render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MemoryRouter initialEntries={['/w/acme/home']}>
+      <MemoryRouter initialEntries={[at]}>
         <WorkspaceContext.Provider value={acme}>
           <Sidebar
             desk={false}
@@ -166,6 +166,19 @@ describe('the sidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fold Viewer Project' }))
     expect(screen.queryByRole('link', { name: 'General' })).toBeNull()
     expect(screen.getByLabelText('Current route')).toHaveTextContent('/w/acme/home')
+  })
+
+  it('unfolds only the project in the address while its page is still loading', async () => {
+    const other = (id: string, name: string, lastOpenedAt: string | null) =>
+      ({ ...viewed, id, name, navigation: { ...viewed.navigation, lastOpenedAt } }) as Project
+    showing([viewed, other('p-last', 'Opened last', '2026-12-01T10:00:00Z'), other('p-third', 'Third', null)])
+    draw({ at: `/w/acme/s/${viewed.id}` })
+    expect(await screen.findByRole('button', { name: 'Fold Viewer Project' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Unfold Opened last' })).toBeVisible()
+    cleanup()
+    // On a page in no project, the one opened last.
+    draw()
+    expect(await screen.findByRole('button', { name: 'Fold Opened last' })).toBeVisible()
   })
 
   it('marks every state a thread can be in, and says it in the row’s name', async () => {
