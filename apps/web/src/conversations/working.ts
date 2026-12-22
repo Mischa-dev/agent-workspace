@@ -18,7 +18,7 @@ export function useWorking(input: { spaceId?: string; taskId?: string } = {}, en
 }
 
 const PLACES: Record<string, string> = {
-  dm: 'in your direct messages',
+  dm: 'in a direct message',
   group: 'in a group',
   channel: 'in a channel',
   thread: 'in a thread',

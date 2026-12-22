@@ -430,7 +430,7 @@ function TaskDetailBody({
       <ClaimNotice item={item} projectArchived={projectArchived} />
       {shown.liveWork ? (
         <Suspense fallback={null}>
-          <TaskWork taskId={item.id} />
+          <TaskWork taskId={item.id} title={item.title} />
         </Suspense>
       ) : null}
       {item.blocked ? (

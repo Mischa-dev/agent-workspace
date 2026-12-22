@@ -11,7 +11,7 @@ import { RequestReview } from '../pieces/RequestReview'
  * comments, each opening into a live view, and work handed in that waits
  * for your yes. Shows nothing while neither is so.
  */
-export function TaskWork({ taskId }: { taskId: string }) {
+export function TaskWork({ taskId, title }: { taskId: string; title: string }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const working = useWorking({ taskId })
   const waiting = useQuery({ ...opQuery('request_list', { taskId }, { workspaceId }), refetchInterval: 30_000 })
@@ -22,6 +22,7 @@ export function TaskWork({ taskId }: { taskId: string }) {
         <RequestReview
           key={request.id}
           onAnswered={() => void waiting.refetch()}
+          said={title}
           summary={request}
           titleAs="h3"
         />

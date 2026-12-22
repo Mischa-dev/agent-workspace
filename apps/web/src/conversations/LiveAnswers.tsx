@@ -5,6 +5,7 @@ import { ActivityRow, ActorTag, Avatar, Button, Dots, Icon, actorKind, countLabe
 import { Markdown } from '../ui/markdown/Markdown'
 import { RequestAsker, RequestCard } from '../pieces/RequestCard'
 import { answerStyle, answerText } from '../pieces/requestModel'
+import { titleBeside } from '../pieces/resultModel'
 import { LiveSteps } from './AnswerSteps'
 import { answerNow, workedFor } from './liveReplies'
 import type { ConversationActor, ConversationRequest, ReplyRequest } from './types'
@@ -175,27 +176,24 @@ export function OpenQuestion({
   said?: string
 }) {
   const name = actor?.displayName ?? 'Someone'
-  // A title that only repeats how the message above starts says it twice.
-  const shown = said !== undefined && repeats(request.title, said) ? { ...request, title: 'Ready for you to check' } : request
   return (
     <div className="aw-timeline__card aw-live__question">
       <RequestCard
         canAnswer={request.mayAnswer}
-        heading={<RequestAsker actor={{ kind: actorKind(actor?.kind ?? ''), name, seed: actor?.id ?? request.raisedBy }} kind={request.kind} />}
+        // Right under the message that holds the work, whose it is has been said.
+        heading={said === undefined ? <RequestAsker actor={{ kind: actorKind(actor?.kind ?? ''), name, seed: actor?.id ?? request.raisedBy }} kind={request.kind} /> : undefined}
         onAnswered={async () => {
           await onAnswered()
         }}
         onRefresh={onAnswered}
-        request={shown}
+        request={{ ...request, title: titleBeside(request.title, said) }}
         titleAs="h3"
+        variant={said === undefined ? 'card' : 'inline'}
         waitingNote="Waiting for the person asked."
       />
     </div>
   )
 }
-
-const plain = (text: string) => text.replace(/[*_`#>…]/g, '').replace(/\s+/g, ' ').trim()
-const repeats = (title: string, said: string) => plain(said).startsWith(plain(title))
 
 /** What became of a question, as one line where it was asked. */
 export function SettledQuestion({ actors, request }: { actors: (id: string) => ConversationActor | null; request: ConversationRequest }) {

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { isUnavailable } from '../api/errors'
 import { opQuery } from '../api/ops'
 import { Banner, Button, Decision, actorKind } from '../ui'
-import { handedIn } from './resultModel'
+import { handedIn, titleBeside } from './resultModel'
 import { RequestAsker, RequestCard, type RequestCardData } from './RequestCard'
 
 type ReviewProps = {
@@ -12,6 +12,8 @@ type ReviewProps = {
   /** Who asks and what for; left out, whoever raised it is named. */
   heading?: ReactNode
   titleAs?: 'h2' | 'h3'
+  /** The words right above, which a title should not repeat. */
+  said?: string
   defer?: boolean
   onAnswered: () => void | Promise<void>
   variant?: 'card' | 'inline'
@@ -33,7 +35,7 @@ export function RequestReview({ defer = false, ...props }: ReviewProps) {
   return <ResolvedRequest {...props} />
 }
 
-function ResolvedRequest({ summary, heading, titleAs, onAnswered, variant }: ReviewProps) {
+function ResolvedRequest({ summary, heading, titleAs, said, onAnswered, variant }: ReviewProps) {
   const client = useQueryClient()
   const settled = 'status' in summary && summary.status !== 'open' ? summary : null
   const options = opQuery('request_get', { requestId: summary.id })
@@ -55,7 +57,7 @@ function ResolvedRequest({ summary, heading, titleAs, onAnswered, variant }: Rev
           return onAnswered()
         }}
         onRefresh={() => query.refetch()}
-        request={data.request}
+        request={{ ...data.request, title: titleBeside(data.request.title, said) }}
         work={handedIn(data.work)}
         titleAs={titleAs}
         variant={variant}
@@ -64,7 +66,7 @@ function ResolvedRequest({ summary, heading, titleAs, onAnswered, variant }: Rev
   }
 
   return (
-    <Decision aria-busy={query.isFetching} context={heading} title={summary.title} titleAs={titleAs}>
+    <Decision aria-busy={query.isFetching} context={heading} title={titleBeside(summary.title, said)} titleAs={titleAs}>
       {query.isPaused ? (
         <Banner title="Reconnect to load this request." tone="offline" />
       ) : isUnavailable(query.error) ? (

@@ -211,9 +211,9 @@ test('work handed in is sent back with words, watched from Home and approved on 
     steps: [{ id: 't1', title: 'Look up who runs onboarding', kind: 'search', state: 'done' }, { id: 't2', title: 'Rewrite the note', kind: 'edit' }],
   })
   await call('reply_stream', { requestId: second.requestId, text: 'Welcome! Start with the handbook, and ask **Dana** when' })
-  await page.goto('/home')
+  await page.goto('/')
   await page.getByRole('region', { name: 'Working now' }).getByRole('button', { name: new RegExp(name) }).click()
-  const watched = page.getByRole('article', { name: new RegExp(`^${name} is working`) })
+  const watched = page.getByRole('article', { name: `${name}’s answer to you` })
   await expect(watched).toContainText('ask Dana when')
   await expect(watched).toContainText('Look up who runs onboarding')
   await shoot(page, 'watch-home')
@@ -227,8 +227,8 @@ test('work handed in is sent back with words, watched from Home and approved on 
   // On its task: finished for review, then approved.
   const made = await request.post(`/api/v2/w/${workspace}/ops/task_create`, { headers: headers(randomUUID()), data: { projectId: space, title: 'Put the note on the welcome page' } })
   expect(made.ok(), await made.text()).toBe(true)
-  const { value } = (await made.json()) as { value: { id: string } }
-  const taskId = value.id
+  const { value } = (await made.json()) as { value: { workItemId: string } }
+  const taskId = value.workItemId
   await call('task_claim', { taskId })
   await call('task_finish', { taskId, outcome: 'review', result: 'The note is at the top of the welcome page.', changes: ['The note is at the top', 'The old banner is gone'] })
   await page.goto(spaceHref(space, `/tasks/${taskId}`, 'smoke-org'))

@@ -196,12 +196,7 @@ async fn a_tasks_result_is_approved_or_goes_back_to_work() {
         json!({"projectId": project, "title": "Fix the footer"}),
     )
     .await;
-    let task = made["taskId"]
-        .as_str()
-        .or(made["id"].as_str())
-        .or(made["resultId"].as_str())
-        .unwrap_or_else(|| panic!("task: {made}"))
-        .to_owned();
+    let task = made["workItemId"].as_str().expect("task").to_owned();
     done(
         &world,
         rook,
@@ -315,12 +310,7 @@ async fn a_result_nobody_needs_to_check_any_more_goes_away() {
         json!({"projectId": project, "title": "Fix the header"}),
     )
     .await;
-    let task = made["taskId"]
-        .as_str()
-        .or(made["id"].as_str())
-        .or(made["resultId"].as_str())
-        .unwrap_or_else(|| panic!("task: {made}"))
-        .to_owned();
+    let task = made["workItemId"].as_str().expect("task").to_owned();
     let mut cards = Vec::new();
     for result in ["First try.", "Second try."] {
         let finished = done(

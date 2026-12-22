@@ -1,6 +1,17 @@
 import type { LinkCard } from '../files/LinkAttachments'
 import type { FileAttachment } from '../files/model'
 
+const plain = (text: string) => text.replace(/[*_`#>…]/g, '').replace(/\s+/g, ' ').trim()
+
+/**
+ * A result's title where the words right above it are `said`: the message
+ * that holds it, or its task's title. One that only repeats how those words
+ * start would say it twice.
+ */
+export function titleBeside(title: string, said: string | undefined): string {
+  return said !== undefined && plain(said).startsWith(plain(title)) ? 'Ready for you to check' : title
+}
+
 /** What a result was handed in with: what was said, its files and its links. */
 export type HandedIn = { text: string; files: FileAttachment[]; links: LinkCard[] }
 

@@ -97,7 +97,7 @@ describe('WorkingRows', () => {
     fireEvent.click(screen.getByRole('button', { name: /Rook/ }))
     rerender(page([]))
     expect(await screen.findByText(/Rook answered after 1m, 1 step/)).toBeVisible()
-    expect(screen.getByRole('link', { name: 'Read the answer' })).toHaveAttribute('href', answer.href)
+    expect(screen.getByRole('link', { name: 'Open the answer' })).toHaveAttribute('href', answer.href)
     expect(screen.queryByRole('textbox')).toBeNull()
   })
 })

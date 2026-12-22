@@ -19,13 +19,13 @@ export function WatchedAnswer({ answer, back, onBack }: { answer: WorkingAnswer;
       ) : null}
       <header className="aw-watched__head">
         <h2 id={`watched-${answer.requestId}`}>
-          {answer.agent.name} is working{where ? ` ${where}` : ''}
+          {answer.agent.name}’s answer {answer.conversationKind === 'dm' ? 'to you' : where}
         </h2>
         <Button iconEnd="arrow-right" onClick={() => void navigate(answer.href)} size="sm">
           Open
         </Button>
       </header>
-      <WatchWork answer={answer} />
+      <WatchWork answer={answer} opens={false} />
     </article>
   )
 }

@@ -3,11 +3,16 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { callOp, opPrefix, opQuery } from '../api/ops'
+import { queryKeys } from '../api/queryKeys'
 import { useWorkspaceId } from '../app/workspace'
+import { Attachments } from '../files/Attachments'
+import { LinkAttachments } from '../files/LinkAttachments'
+import { normalizeFiles, normalizeLinks } from '../files/model'
 import { RequestReview } from '../pieces/RequestReview'
 import { Avatar, Button, Dots, Icon, TextArea, actorKind, countLabel, describeError } from '../ui'
-import { stopReplyRequest } from './api'
+import { getConversationMessage, stopReplyRequest } from './api'
 import { LiveAnswer } from './LiveAnswers'
+import { MessageContent } from './MessageContent'
 import { parseSteps, workedFor } from './liveReplies'
 import { answersWhere, LOOK_AGAIN_MS, useDoing, type WorkingAnswer } from './working'
 import type { ConversationActor } from './types'
@@ -73,27 +78,20 @@ function TellIt({ answer }: { answer: WorkingAnswer }) {
   )
 }
 
-/** The questions an agent asked where it is answering, for whoever may answer them. */
-function ItsQuestions({ answer, onAnswered }: { answer: WorkingAnswer; onAnswered: () => void }) {
+/** What an agent asked, or handed in, where it is answering, for whoever may answer it. */
+function useItsRequests(answer: WorkingAnswer, enabled: boolean) {
   const workspaceId = useWorkspaceId() ?? undefined
-  const requests = useQuery({ ...opQuery('request_list', { limit: 50 }, { workspaceId }), refetchInterval: LOOK_AGAIN_MS })
-  const own = (requests.data?.requests ?? []).filter((request) => request.raisedBy === answer.agent.id && request.conversationId === answer.conversationId)
-  return own.map((request) => (
-    <RequestReview
-      key={request.id}
-      onAnswered={onAnswered}
-      summary={request}
-      titleAs="h3"
-    />
-  ))
+  const requests = useQuery({ ...opQuery('request_list', { limit: 50 }, { workspaceId }), enabled, refetchInterval: LOOK_AGAIN_MS })
+  return (requests.data?.requests ?? []).filter((request) => request.raisedBy === answer.agent.id && request.conversationId === answer.conversationId)
 }
 
 /**
  * An agent's work as it happens, watched from anywhere: what it was asked,
  * its steps, its words as they are written, what it needs from you, and a
  * way to tell it something or stop it. When it is done, its answer stays.
+ * `opens` is off where a button to the conversation stands beside it.
  */
-export function WatchWork({ answer }: { answer: WorkingAnswer }) {
+export function WatchWork({ answer, opens = true }: { answer: WorkingAnswer; opens?: boolean }) {
   const workspaceId = useWorkspaceId() ?? undefined
   const client = useQueryClient()
   const work = useQuery({
@@ -103,6 +101,10 @@ export function WatchWork({ answer }: { answer: WorkingAnswer }) {
     retry: 1,
   })
   const working = !work.data || (work.data.status === 'claimed' && work.data.generation >= answer.generation)
+  const replied = work.data?.replyMessageId ?? null
+  const requests = useItsRequests(answer, answer.waiting || !working)
+  // While it works, its questions; once it is done, the work it handed in with the answer.
+  const cards = requests.filter((request) => (working ? request.kind !== 'result' : replied !== null && request.messageId === replied))
   const look = () => {
     void client.invalidateQueries({ queryKey: opPrefix('working_list', workspaceId) })
     void client.invalidateQueries({ queryKey: opPrefix('request_list', workspaceId) })
@@ -111,7 +113,7 @@ export function WatchWork({ answer }: { answer: WorkingAnswer }) {
   return (
     <div className="aw-watch" data-part="watch-work">
       <p className="aw-watch__asked">
-        <strong>{answer.asked.by}</strong> asked {answersWhere(answer)}
+        <strong>{answer.asked.by}</strong> asked
         <q>{answer.asked.text}</q>
       </p>
       {work.isError && !work.data ? (
@@ -142,18 +144,45 @@ export function WatchWork({ answer }: { answer: WorkingAnswer }) {
             }}
             stepsOpen
           />
-          {answer.waiting ? <ItsQuestions answer={answer} onAnswered={look} /> : null}
+          {cards.map((request) => (
+            <RequestReview key={request.id} onAnswered={look} summary={request} titleAs="h3" />
+          ))}
           {answer.mayPost ? <TellIt answer={answer} /> : null}
         </>
       ) : (
-        <Finished answer={answer} messageId={work.data?.replyMessageId ?? null} steps={work.data?.stepCount ?? 0} until={work.data?.endedAt ?? null} />
+        <>
+          <Finished answer={answer} opens={opens} messageId={replied} steps={work.data?.stepCount ?? 0} until={work.data?.endedAt ?? null} />
+          {cards.length
+            ? cards.map((request) => <RequestReview key={request.id} onAnswered={look} summary={request} titleAs="h3" />)
+            : replied && <TheAnswer conversationId={answer.conversationId} messageId={replied} />}
+        </>
       )}
     </div>
   )
 }
 
+/** The finished answer, read right here. */
+function TheAnswer({ conversationId, messageId }: { conversationId: string; messageId: string }) {
+  const answer = useQuery({ queryKey: queryKeys.finishedAnswer(conversationId, messageId), queryFn: () => getConversationMessage(conversationId, messageId), retry: false })
+  const message = answer.data?.message
+  // Where it can't be read here, the link above leads to it.
+  if (!message || message.removed) return null
+  return (
+    <div className="aw-watch__answer">
+      <MessageContent
+        actors={message.mentionedActors ?? []}
+        content={message.content}
+        fallbackPlainText={message.plainText}
+        workItems={message.referencedWorkItems ?? []}
+      />
+      <Attachments files={normalizeFiles(message.attachments)} />
+      <LinkAttachments links={normalizeLinks(message.links)} />
+    </div>
+  )
+}
+
 /** What came of it: how long it took, and where the answer is. */
-function Finished({ answer, messageId, steps, until }: { answer: WorkingAnswer; messageId: string | null; steps: number; until: string | null }) {
+function Finished({ answer, messageId, opens, steps, until }: { answer: WorkingAnswer; opens: boolean; messageId: string | null; steps: number; until: string | null }) {
   const seconds = until ? Math.max(0, (Date.parse(until) - Date.parse(answer.startedAt)) / 1_000) : null
   return (
     <p className="aw-watch__done" role="status">
@@ -163,7 +192,7 @@ function Finished({ answer, messageId, steps, until }: { answer: WorkingAnswer; 
         {seconds !== null && Number.isFinite(seconds) ? ` after ${workedFor(seconds)}` : ''}
         {steps ? `, ${countLabel(steps, 'step')}` : ''}.
       </span>
-      <Link to={answer.href}>{messageId ? 'Read the answer' : 'Open where it was asked'}</Link>
+      {opens ? <Link to={answer.href}>{messageId ? 'Open the answer' : 'Open where it was asked'}</Link> : null}
     </p>
   )
 }
