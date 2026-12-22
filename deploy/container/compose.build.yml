@@ -1,0 +1,14 @@
+# Builds the image from this checkout instead of pulling a published one.
+# `./init.sh --build` puts this file in .env's COMPOSE_FILE, so every later
+# `docker compose` command uses it too. The first build takes a while (the
+# server is one Rust program; allow 4 GB of memory and 15 to 30 minutes).
+services:
+  app:
+    image: agent-workspace:local
+    build:
+      context: ../..
+      dockerfile: deploy/container/Containerfile
+  host:
+    image: agent-workspace:local
+  backup:
+    image: agent-workspace:local

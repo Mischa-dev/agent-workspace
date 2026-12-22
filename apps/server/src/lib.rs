@@ -23,6 +23,7 @@ pub mod bootstrap;
 pub mod budgets;
 pub mod bug_reports;
 pub mod change_sets;
+pub mod cli;
 pub mod client_config;
 pub mod cluster;
 pub mod code_host;

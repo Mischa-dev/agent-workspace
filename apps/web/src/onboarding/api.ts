@@ -27,13 +27,15 @@ export type Onboarding = {
   complete: boolean
   dismissed: boolean
   canManageWorkspace: boolean
+  /** Whether this server can run agents itself; where it can't, those steps aren't sent. */
+  runsOnThisServer: boolean
 }
 
 export type OnboardingChange = {
   projectId?: string
   confirm?: 'roles'
-  skip?: 'agent'
-  unskip?: 'agent'
+  skip?: 'agent' | 'roles'
+  unskip?: 'agent' | 'roles'
   dismissed?: boolean
 }
 
@@ -57,8 +59,8 @@ export const STEP_TITLES: Record<OnboardingStepId, string> = {
   repository: 'Pick a repository',
   account: 'Connect an account for runs',
   environment: 'Choose an environment and defaults',
-  tasks: 'Add your first tasks',
-  agent: 'Add an agent',
+  tasks: 'Give it something to do',
+  agent: 'Connect an agent',
   launch: 'Start your first run',
 }
 

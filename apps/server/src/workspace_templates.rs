@@ -1702,7 +1702,13 @@ mod tests {
     #[test]
     fn plain_words_name_what_changes() {
         let everything = &builtins()[0].definition;
-        assert_eq!(describe(everything), ["Turns every module on."]);
+        assert_eq!(
+            describe(everything),
+            [
+                "Turns every module on.",
+                "Makes a project called General with #general."
+            ]
+        );
         let chat = builtins()
             .iter()
             .find(|file| file.id == "chat_with_agents")
