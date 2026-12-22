@@ -274,6 +274,21 @@ async fn a_sweep_that_keeps_leaving_a_row_out_is_one_problem_until_it_stops() {
     look(&world).await;
     assert_eq!(told(pool).await, []);
 
+    // So does one that only ever went out as a push: read, it isn't sent
+    // when quiet hours end.
+    sqlx::query("UPDATE notifications SET read_at = NULL WHERE kind = 'server_problem'")
+        .execute(pool)
+        .await
+        .expect("push only");
+    look(&world).await;
+    let unread = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM notifications WHERE kind = 'server_problem' AND read_at IS NULL",
+    )
+    .fetch_one(pool)
+    .await
+    .expect("unread");
+    assert_eq!(unread, 0);
+
     // Quiet for longer than any sweep waits between rounds: it is over.
     sqlx::query(
         "UPDATE server_problems SET first_seen_at = now() - interval '5 hours', \

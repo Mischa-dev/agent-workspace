@@ -721,6 +721,8 @@ async fn note_answers(
 
 /// Take what `kind` said about these subjects out of every inbox it is
 /// still in: it isn't so any more. Nobody is told anything new.
+/// One kept out of the inbox (push only) is marked read too, so a push
+/// still waiting for quiet hours to end isn't sent.
 pub(crate) async fn withdraw(
     transaction: &mut Transaction<'_, Postgres>,
     kind: &str,
@@ -730,9 +732,10 @@ pub(crate) async fn withdraw(
         r#"
         WITH withdrawn AS (
             UPDATE notifications
-            SET archived_at = now(), read_at = COALESCE(read_at, now()),
+            SET archived_at = COALESCE(archived_at, now()), read_at = COALESCE(read_at, now()),
                 snoozed_until = NULL, wake_on_activity = false, updated_at = now()
-            WHERE kind = $1 AND subject_id = ANY($2) AND archived_at IS NULL
+            WHERE kind = $1 AND subject_id = ANY($2)
+              AND (archived_at IS NULL OR read_at IS NULL)
               AND project_id IS NOT NULL
             RETURNING project_id, recipient_actor_id
         )
