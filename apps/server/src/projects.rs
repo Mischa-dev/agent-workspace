@@ -220,7 +220,7 @@ pub(crate) async fn last_opened(
         "SELECT p.id FROM project_navigation_states pns \
          JOIN projects p ON p.id = pns.project_id \
          WHERE pns.actor_id = $1 AND p.organization_id = $2 \
-           AND p.kind = 'standard' AND p.archived_at IS NULL \
+           AND p.kind = $3 AND p.archived_at IS NULL \
            AND pns.last_opened_at IS NOT NULL \
            AND (p.parent_space_id IS NULL OR pns.pinned_at IS NOT NULL) \
            AND space_readable_by(p.id, $1) \
@@ -228,6 +228,7 @@ pub(crate) async fn last_opened(
     )
     .bind(account)
     .bind(workspace)
+    .bind(SpaceKind::Project.stored())
     .fetch_optional(connection)
     .await?)
 }
