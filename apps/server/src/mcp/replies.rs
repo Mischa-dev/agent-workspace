@@ -758,6 +758,7 @@ pub(crate) async fn reply_claim(
         sqlx::query_as::<_, (Option<String>, Uuid, String)>(
             "SELECT request.asked_because, message.author_actor_id, actor.wake_guidance \
              FROM reply_requests request JOIN actors actor ON actor.id = request.agent_actor_id \
+             -- visibility: who wrote the message this agent was just given\n \
              JOIN messages message ON message.id = request.message_id \
              WHERE request.id = $1",
         )

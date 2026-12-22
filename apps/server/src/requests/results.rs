@@ -393,11 +393,8 @@ async fn follow_up(state: &AppState, job_id: Uuid, request_id: Uuid) -> Result<(
     let caller = Caller::person(by, kind);
     match (row.conversation_id, row.space_id, row.work_item_id) {
         (Some(conversation), _, _) => {
-            // An agent has its own connection to speak through, and hears
-            // that its answer was taken: nothing is sent in its name here.
-            // kind-check: mechanical (an agent's messages carry its credential)
             if let Some(said) = said
-                && kind == crate::policy::ActorKind::Human
+                && crate::accounts::messages_need_no_credential(kind)
             {
                 say(state, &row, conversation, by, &said).await?;
             }
@@ -471,6 +468,7 @@ async fn say(
     let answers = match row.message_id {
         Some(message) => sqlx::query_scalar::<_, Uuid>(
             "SELECT id FROM messages \
+             -- visibility: only its id, where the person is about to write\n \
              WHERE id = $1 AND conversation_id = $2 AND removed_at IS NULL",
         )
         .bind(message)
