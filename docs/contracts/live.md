@@ -266,6 +266,20 @@ says the caller is typing. Everyone else who may see the conversation gets
 a `typing` frame that holds for six seconds. A conversation the caller
 can't see is `404 not_found`, as one that doesn't exist is, and tells nobody.
 
+**An answer as it is written.** While an agent works on a reply request,
+`reply.live` frames go to those who may see the conversation the answer goes
+in (the conversation itself for a DM, a group or a restricted channel):
+
+```json
+{"type": "ephemeral", "kind": "reply.live", "conversationId": "0193…", "requestId": "0193…", "agentId": "0192…", "generation": 1, "text": {"at": 12, "words": "next words"}}
+{"type": "ephemeral", "kind": "reply.live", "conversationId": "0193…", "requestId": "0193…", "agentId": "0192…", "generation": 1, "progress": "Running the tests", "stepCount": 3, "steps": [{"id": "tool-3", "title": "Running the tests", "kind": "run", "state": "running", "at": "2026-11-14T10:02:03Z"}]}
+```
+
+`text.words` stand from `at` (in UTF-16 units) to the end; what was there is
+gone. `steps` are those that changed, and `stepCount` how many there are.
+`generation` is the claim: a higher one starts over. A client that has fewer
+than `at` units missed a frame, and reads the whole with `reply_work_get`.
+
 ## Publishing
 
 In process, publishing is a function call. A separate live service takes

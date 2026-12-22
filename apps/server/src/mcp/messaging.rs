@@ -149,6 +149,7 @@ pub(crate) async fn send(
     links: Option<Vec<crate::link_attachments::LinkAttachmentInput>>,
     reply_to_message_id: Option<Uuid>,
     note: Option<bool>,
+    while_working: Option<crate::replies::WhileWorking>,
 ) -> Result<SentMessage, OpError> {
     let principal = principal_of(ctx);
     let arguments = MessageSendArguments {
@@ -160,6 +161,7 @@ pub(crate) async fn send(
         reply_to_message_id: reply_to_message_id.map(|id| id.to_string()),
         client_request_id: ctx.request_id.clone(),
         note,
+        while_working,
     };
     answer(
         talk::message_send(state, &principal, arguments).await,

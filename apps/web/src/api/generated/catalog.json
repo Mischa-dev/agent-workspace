@@ -5245,6 +5245,36 @@
   },
   {
     "automation": true,
+    "destructive": false,
+    "emits": [
+      "reply.progress"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "messages",
+    "name": "reply_stream",
+    "permission": "channels.post",
+    "preview": false,
+    "proposable": false,
+    "title": "Show the answer as you write it"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "messages",
+    "name": "reply_work_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See the work behind an answer"
+  },
+  {
+    "automation": true,
     "destructive": true,
     "emits": [
       "repository.archived"
@@ -6914,7 +6944,8 @@
     "destructive": false,
     "emits": [
       "task.commented",
-      "task.updated"
+      "task.updated",
+      "request.raised"
     ],
     "idempotent": true,
     "kind": "create",
@@ -8069,6 +8100,20 @@
     "preview": false,
     "proposable": false,
     "title": "Update workflow"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "messages",
+    "name": "working_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "See who is working now"
   },
   {
     "automation": true,

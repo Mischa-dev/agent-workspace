@@ -1350,6 +1350,20 @@ async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
     assert_eq!(shown["status"], "claimed", "{shown}");
     assert_eq!(shown["progress"], "Running the server tests", "{shown}");
 
+    // Reporting again at once doesn't put off when people are next told.
+    let told = shown["progressAt"].clone();
+    let again = mara_mcp
+        .tool(
+            &app,
+            "reply_progress_report",
+            json!({ "requestId": request_id, "generation": generation, "status": "Reading what failed" }),
+        )
+        .await;
+    assert_eq!(again["outcome"], "ok", "{again}");
+    let shown = latest_request(&owner, &app, &dm_id).await;
+    assert_eq!(shown["progress"], "Reading what failed", "{shown}");
+    assert_eq!(shown["progressAt"], told, "{shown}");
+
     // Interim messages keep the claim; resending one is a retry, not a copy.
     for _ in 0..2 {
         let interim = mara_mcp

@@ -2153,6 +2153,93 @@ async fn typing_on_one_instance_shows_on_the_other() {
     cluster.finish().await;
 }
 
+/// AWD-350: an answer written through one instance shows as it is written
+/// on the other, to those in the DM only.
+#[tokio::test]
+async fn an_answer_being_written_shows_on_the_other_instance() {
+    if crate::cluster_support::pooler_run() {
+        eprintln!("live answers cross instances on the listener, off in the pooler run");
+        return;
+    }
+    let Some(cluster) = cluster("awd350_live_words", 2).await else {
+        return;
+    };
+    let owner = cluster.instance(0).login("owner").await;
+    let (project, _) = work_channel(&cluster, &owner).await;
+    let (_, rook) = add_person(&cluster, project, "rook").await;
+    let a = cluster.instance(0);
+    let (status, made) = a
+        .send(owner.request(
+            "POST",
+            &format!("/api/v1/projects/{project}/external-agents"),
+            None,
+            json!({"connectionName": "Wren runner", "displayName": "Wren", "handle": "wren",
+                   "role": "member", "scopes": ["read", "write"]}),
+        ))
+        .await;
+    assert!(status.is_success(), "{made}");
+    let token = made["oneTimeCredential"]["token"].as_str().expect("token");
+    let (status, dm) = a
+        .send(owner.request(
+            "POST",
+            "/api/v1/direct/dms",
+            None,
+            json!({"actorId": made["connection"]["actorId"]}),
+        ))
+        .await;
+    assert!(status.is_success(), "{dm}");
+    let dm = dm["conversation"]["id"].as_str().expect("DM").to_owned();
+    let workspace = cluster.organization_id;
+    let wren = async |operation: &str, input: Value| {
+        let (status, body) = a
+            .send(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri(format!("/api/v2/w/{workspace}/ops/{operation}"))
+                    .header("authorization", format!("Bearer {token}"))
+                    .header("content-type", "application/json")
+                    .header("idempotency-key", Uuid::now_v7().to_string())
+                    .body(axum::body::Body::from(input.to_string()))
+                    .expect("request"),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{operation}: {body}");
+        body["value"].clone()
+    };
+    let (status, sent) = a
+        .send(owner.request(
+            "POST",
+            &format!("/api/v2/w/{workspace}/ops/message_send"),
+            Some("awd350-ask"),
+            json!({"conversationId": dm, "text": "How did it go?"}),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sent}");
+    let request = wren("inbox_list", json!({})).await["requests"][0]["requestId"].clone();
+    wren("reply_claim", json!({"requestId": request})).await;
+
+    let mut owner_on_b = cluster.instance(1).socket(&owner).await;
+    let mut rook_on_b = cluster.instance(1).socket(&rook).await;
+    wren(
+        "reply_stream",
+        json!({"requestId": request, "text": "It went well"}),
+    )
+    .await;
+    let heard = ephemeral_of(&mut owner_on_b, "reply.live", Duration::from_secs(3))
+        .await
+        .expect("the owner sees it being written");
+    assert_eq!(heard["conversationId"], dm.as_str(), "{heard}");
+    assert_eq!(heard["requestId"], request, "{heard}");
+    assert!(heard.to_string().contains("It went well"), "{heard}");
+    assert!(
+        ephemeral_of(&mut rook_on_b, "reply.live", Duration::from_millis(700))
+            .await
+            .is_none(),
+        "nobody outside the DM hears any of it"
+    );
+    cluster.finish().await;
+}
+
 /// K5.10: someone is online while one of their pages holds a ticket that
 /// works, whichever instance cut it, and their workspace hears when that
 /// changes; a page that vanished stops counting when its ticket runs out,

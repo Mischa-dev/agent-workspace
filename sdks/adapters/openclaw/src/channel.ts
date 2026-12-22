@@ -4,16 +4,24 @@
 // `channelRuntime.inbound` (ingress, buildContext, dispatch) to run each
 // reply request as one turn.
 
-import { McpClient, WorkspaceChannel, fileCursor } from '@agent-workspace/runner'
+import { Known, McpClient, WorkspaceChannel, download, fileCursor, permissionPlace, quotedMessage, said, type ContextMessage, type ToolCaller } from '@agent-workspace/runner'
+import { resolveApprovalOverGateway } from 'openclaw/plugin-sdk/approval-gateway-runtime'
 import { createChatChannelPlugin, buildChannelOutboundSessionRoute } from 'openclaw/plugin-sdk/channel-core'
 import { waitUntilAbort } from 'openclaw/plugin-sdk/channel-outbound'
 import { channelReadyPatch, channelStoppedPatch } from 'openclaw/plugin-sdk/gateway-runtime'
+import { saveMediaBuffer } from 'openclaw/plugin-sdk/media-store'
+import { questionGatewayRuntime } from 'openclaw/plugin-sdk/question-gateway-runtime'
 import { resolveAgentRoute } from 'openclaw/plugin-sdk/routing'
 
 import { WorkspaceBridge, type Turn, type TurnHandle } from './bridge.ts'
+import { cardOf, type Card, type Decision, type Payload } from './cards.ts'
+import { StepLog } from './steps.ts'
 
 export const CHANNEL = 'agent-workspace'
 const DEFAULT_ACCOUNT = 'default'
+/** The files that come with a turn: how many, and the largest. */
+const MAX_FILES = 10
+const MAX_FILE_BYTES = 25 * 1024 * 1024
 
 export type ResolvedAccount = {
   accountId: string
@@ -71,13 +79,13 @@ type ChannelRuntime = {
     dispatch(params: Record<string, unknown>): Promise<{
       admission: { kind: string }
       dispatched?: boolean
-      dispatchResult?: { deferredToActiveRun?: boolean }
+      dispatchResult?: { deferredToActiveRun?: 'steer' | 'followup' }
     }>
   }
 }
 
 /** Runs one reply request as an OpenClaw turn. */
-export function turnRunner(ctx: GatewayContext, runtime: ChannelRuntime) {
+export function turnRunner(ctx: GatewayContext, runtime: ChannelRuntime, tools: ToolCaller) {
   return async (turn: Turn, handle: TurnHandle) => {
     const peer = { kind: turn.chatType, id: turn.conversationId }
     const route = resolveAgentRoute({
@@ -111,6 +119,12 @@ export function turnRunner(ctx: GatewayContext, runtime: ChannelRuntime) {
       return
     }
     const from = `${CHANNEL}:${turn.conversationId}`
+    const asked = turn.claim.recentMessages?.find((message) => message.id === turn.messageId)
+    const media = await fetchFiles(tools, asked, ctx)
+    if (handle.stopped.aborted) return handle.finish('completed')
+    const missed = handle.catchUp(route.sessionKey)
+    const forAgent = missed ? `${missed}\n\n[New message]\n${turn.said}` : turn.said
+    const quoted = quotedMessage(turn.claim)
     const ctxPayload = runtime.inbound.buildContext({
       channel: CHANNEL,
       accountId: route.accountId ?? ctx.account.accountId,
@@ -128,11 +142,25 @@ export function turnRunner(ctx: GatewayContext, runtime: ChannelRuntime) {
         dispatchSessionKey: route.sessionKey,
       },
       reply: { to: from, originatingTo: from },
-      message: { body: turn.text, bodyForAgent: turn.text, rawBody: turn.text, commandBody: turn.text },
+      message: { body: turn.text, bodyForAgent: forAgent, rawBody: turn.text, commandBody: turn.text },
+      ...(media.length && { media }),
+      ...(quoted && { supplemental: { quote: { id: quoted.id, body: said(quoted), sender: quoted.author, isQuote: true } } }),
       channelIngress: ingress,
       // A message is what someone wrote, never a command to the host.
       extra: { CommandInterpretationSuppressed: true },
     })
+    const steps = new StepLog(handle)
+    // Approvals and questions still open: settled somewhere else, their cards go.
+    const open = new Map<string, AbortController>()
+    const askOnCard = (card: Card) => {
+      const id = card.kind === 'approval' ? card.approvalId : card.questionId
+      if (open.has(id)) return
+      const settled = new AbortController()
+      open.set(id, settled)
+      void answerCard(ctx, turn, handle, card, settled.signal)
+        .catch((error) => ctx.log?.warn?.(`agent-workspace: a question couldn't be settled: ${String(error)}`))
+        .finally(() => open.delete(id))
+    }
     const result = await runtime.inbound.dispatch({
       cfg: ctx.cfg,
       channel: CHANNEL,
@@ -140,8 +168,14 @@ export function turnRunner(ctx: GatewayContext, runtime: ChannelRuntime) {
       route: { agentId: route.agentId, dmScope: route.dmScope, sessionKey: route.sessionKey },
       ctxPayload,
       delivery: {
-        deliver: async (payload: { text?: string }, info: { kind: 'tool' | 'block' | 'final' }) => {
-          if (payload?.text) await handle.deliver(payload.text, info.kind)
+        deliver: async (payload: Payload, info: { kind: 'tool' | 'block' | 'final' }) => {
+          const card = cardOf(payload)
+          // It waits for a person, so it never holds up what OpenClaw says next.
+          if (card) askOnCard(card)
+          // Tool output is in the steps; what OpenClaw says of its own accord isn't.
+          else if (payload?.text && (info.kind !== 'tool' || payload.channelData)) {
+            await handle.deliver(payload.text, info.kind === 'tool' ? 'block' : info.kind)
+          }
         },
         onError: (error: unknown) => {
           ctx.log?.warn?.(`agent-workspace: delivery failed: ${String(error)}`)
@@ -151,6 +185,17 @@ export function turnRunner(ctx: GatewayContext, runtime: ChannelRuntime) {
         sourceReplyDeliveryMode: 'automatic',
         // Stop in Workspace ends the run.
         abortSignal: handle.stopped,
+        // Its steps show here instead of a message for each tool.
+        suppressDefaultToolProgressMessages: true,
+        preserveProgressCallbackStartOrder: true,
+        onPartialReply: ({ text }: { text?: string }) => {
+          if (text) handle.stream(text)
+        },
+        onItemEvent: (item: Record<string, any>) => steps.item(item),
+        onToolStart: (tool: Record<string, any>) => steps.tool(tool),
+        onApprovalEvent: ({ approvalId, phase }: { approvalId?: string; phase?: string }) => {
+          if (approvalId && phase === 'resolved') open.get(approvalId)?.abort()
+        },
         onAgentRunTerminalOutcome: (outcome: string) => {
           if (outcome === 'failed') void handle.finish('failed')
         },
@@ -159,8 +204,62 @@ export function turnRunner(ctx: GatewayContext, runtime: ChannelRuntime) {
     })
     if (result.admission.kind !== 'dispatch') await handle.finish('declined')
     else if (!result.dispatched) await handle.finish('failed')
-    else if (!result.dispatchResult?.deferredToActiveRun) await handle.finish('completed')
+    else if (result.dispatchResult?.deferredToActiveRun === 'steer') await handle.joinRunning()
+    else if (result.dispatchResult?.deferredToActiveRun) handle.runsLater()
+    else await handle.finish('completed')
   }
+}
+
+/** Shows an approval or a question on a card, and gives OpenClaw the answer. */
+async function answerCard(ctx: GatewayContext, turn: Turn, handle: TurnHandle, card: Card, settled: AbortSignal): Promise<void> {
+  // Only someone who manages the agent allows what it does on its computer.
+  const nobody = card.kind === 'approval' && permissionPlace(turn.claim) === null
+  const answered = await handle.ask(card.title, {
+    kind: card.kind,
+    detail: card.detail,
+    options: card.options,
+    allowText: card.allowText,
+    permission: card.kind === 'approval',
+    signal: settled,
+  })
+  if (settled.aborted) return
+  const senderId = answered?.by ?? turn.sender.id
+  if (card.kind === 'approval') {
+    // Stop is a no. With no answer otherwise, OpenClaw's own time limit decides.
+    const decision = answered ? (answered.answer as Decision) : nobody || handle.stopped.aborted ? 'deny' : null
+    if (!decision) return
+    await resolveApprovalOverGateway({
+      cfg: ctx.cfg,
+      approvalId: card.approvalId,
+      approvalKind: card.approvalKind,
+      decision,
+      channel: CHANNEL,
+      accountId: ctx.account.accountId,
+      senderId,
+    })
+  } else if (answered) {
+    await questionGatewayRuntime.resolveOption({ cfg: ctx.cfg, questionId: card.questionId, optionValue: answered.answer, senderId })
+  }
+}
+
+type Media = { path: string; contentType?: string; fileName?: string; sizeBytes?: number; messageId: string }
+
+/** The files sent with a message, saved where OpenClaw keeps media. The message names each one anyway. */
+async function fetchFiles(tools: ToolCaller, message: ContextMessage | undefined, ctx: GatewayContext): Promise<Media[]> {
+  const files = (message?.attachments ?? []).filter((file) => file.fileId && (file.size ?? 0) <= MAX_FILE_BYTES).slice(0, MAX_FILES)
+  const fetched = await Promise.all(
+    files.map(async (file): Promise<Media | null> => {
+      try {
+        const { bytes } = await download(tools, file.fileId, { maxBytes: MAX_FILE_BYTES })
+        const saved = await saveMediaBuffer(Buffer.from(bytes), file.contentType, 'inbound', MAX_FILE_BYTES, file.name)
+        return { path: saved.path, contentType: saved.contentType ?? file.contentType, fileName: file.name, sizeBytes: saved.size, messageId: message!.id }
+      } catch (error) {
+        ctx.log?.warn?.(`agent-workspace: couldn't fetch ${file.name}: ${String(error)}`)
+        return null
+      }
+    }),
+  )
+  return fetched.filter((file) => file !== null)
 }
 
 export async function startAccount(ctx: GatewayContext, make = connectionFor): Promise<void> {
@@ -171,10 +270,12 @@ export async function startAccount(ctx: GatewayContext, make = connectionFor): P
   const { tools, channel } = make(account, ctx)
   const bridge = new WorkspaceBridge({
     tools,
-    runTurn: turnRunner(ctx, ctx.channelRuntime),
+    runTurn: turnRunner(ctx, ctx.channelRuntime, tools),
+    known: new Known(account.cursorFile ? `${account.cursorFile}.sessions` : undefined),
     log: ctx.log,
   })
   channel.on('reply.*', (event) => bridge.hear(event))
+  channel.on('request.*', (event) => bridge.hear(event))
   bridges.set(account.accountId, bridge)
   try {
     await bridge.pickUpWaiting()
@@ -246,7 +347,14 @@ export const agentWorkspaceChannelPlugin = createChatChannelPlugin<ResolvedAccou
         })
       },
     },
+    // Who may answer a card is Workspace's to decide, and only a card's answer
+    // comes this way: what people write is never taken as a command.
+    approvalCapability: {
+      authorizeActorAction: () => ({ authorized: true }),
+      getActionAvailabilityState: () => ({ kind: 'enabled' as const }),
+    },
     agentPrompt: {
+      questionInputMode: 'buttons',
       inboundFormattingHints: () => [
         'You are answering in Agent Workspace, a chat and task app shared by people and agents. Markdown renders.',
         'Each turn is one person\'s request in a conversation; your final message is the answer.',

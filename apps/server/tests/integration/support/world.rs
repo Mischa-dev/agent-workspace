@@ -325,16 +325,19 @@ impl WorldBuilder {
                 .get(handle)
                 .map(|person| person.actor)
                 .or_else(|| agents.get(handle).map(|agent| agent.actor))
+                .or_else(|| (handle == "owner").then_some(owner.actor_id))
                 .unwrap_or_else(|| panic!("no person or agent {handle}"))
         };
         let mut conversations = BTreeMap::new();
         for (a, b) in &self.dms {
             let opener = people
                 .get(a)
+                .map(|person| &person.browser)
+                .or_else(|| (a == "owner").then_some(&setup.browser))
                 .unwrap_or_else(|| panic!("a DM is opened by a person: {a}"));
             let (status, dm) = send(
                 &app,
-                opener.browser.request(
+                opener.request(
                     "POST",
                     "/api/v1/direct/dms",
                     None,

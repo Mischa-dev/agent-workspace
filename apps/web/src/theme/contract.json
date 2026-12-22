@@ -926,6 +926,10 @@
       "label": "A request to answer"
     },
     {
+      "class": "aw-result",
+      "label": "Work handed in to check: what changed and the work"
+    },
+    {
       "class": "aw-rowlabel",
       "label": "A row title and preview"
     },
@@ -1032,6 +1036,18 @@
     {
       "class": "aw-deck",
       "label": "What needs you, one at a time"
+    },
+    {
+      "class": "aw-live",
+      "label": "An answer being written"
+    },
+    {
+      "class": "aw-working",
+      "label": "A line for an agent at work"
+    },
+    {
+      "class": "aw-watch",
+      "label": "An agent's work, watched live"
     },
     {
       "class": "aw-queue",

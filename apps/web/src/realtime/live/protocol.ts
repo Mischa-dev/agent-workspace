@@ -28,6 +28,8 @@ export type ServerFrame =
   | { type: 'resync'; reason: string; position: string | null }
   | { type: 'reconnect'; afterMs: number; reason: string }
   | { type: 'stream.delta'; conversationId: string; messageId: string; runId: string | null; delta: string }
+  /** An agent's answer as it is written, and the steps behind it (`conversations/liveReplies.ts` reads it). */
+  | { type: 'reply.live'; wire: Record<string, unknown> }
   | { type: 'typing'; conversationId: string; accountId: string; until: number }
   | { type: 'presence'; workspaceId: string; accountId: string; online: boolean }
   | { type: 'awareness'; document: DocumentRef; connection: string; accountId: string; state: unknown }
@@ -111,6 +113,8 @@ function ephemeral(frame: Record<string, unknown>): ServerFrame | null {
       if (runId === null && frame.runId !== null && frame.runId !== undefined) return null
       return { type: 'stream.delta', conversationId, messageId, runId, delta: frame.delta }
     }
+    case 'reply.live':
+      return { type: 'reply.live', wire: frame }
     case 'typing': {
       const conversationId = uuid(frame.conversationId)
       const accountId = uuid(frame.accountId)
