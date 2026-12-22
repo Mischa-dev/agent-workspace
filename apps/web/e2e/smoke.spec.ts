@@ -16,8 +16,9 @@ test('signs in with a password and lands on Home', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/home$/)
   await expect(page.getByRole('heading', { name: new RegExp(`^(Welcome|Good \\w+), ${seeded.displayName.split(' ')[0]}$`) })).toBeVisible()
+  // Projects are listed; which ones depends on what other specs opened last.
   await expect(
-    page.getByRole('navigation', { name: 'Sidebar' }).getByRole('link', { name: seeded.projectName }),
+    page.getByRole('navigation', { name: 'Sidebar' }).locator('[data-project]').first(),
   ).toBeVisible()
 })
 
