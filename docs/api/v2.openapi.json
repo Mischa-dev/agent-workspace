@@ -156235,6 +156235,11 @@
                                 "null"
                               ]
                             },
+                            "askedByManager": {
+                              "default": false,
+                              "description": "Whether whoever asked manages you: your owner, or someone who runs you.",
+                              "type": "boolean"
+                            },
                             "channelMessages": {
                               "description": "For a tag in a channel: what was said in the channel just before it,\noldest first. `recentMessages` is the thread your answer goes in.",
                               "items": {
@@ -156244,6 +156249,13 @@
                             },
                             "instructions": {
                               "type": "string"
+                            },
+                            "managerConversationId": {
+                              "description": "A DM you have with someone who manages you: ask there for permission\nthat whoever asked can't give, and report work nobody asked for here.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "memory": {
                               "anyOf": [
@@ -156443,6 +156455,11 @@
                                 "null"
                               ]
                             },
+                            "askedByManager": {
+                              "default": false,
+                              "description": "Whether whoever asked manages you: your owner, or someone who runs you.",
+                              "type": "boolean"
+                            },
                             "channelMessages": {
                               "description": "For a tag in a channel: what was said in the channel just before it,\noldest first. `recentMessages` is the thread your answer goes in.",
                               "items": {
@@ -156452,6 +156469,13 @@
                             },
                             "instructions": {
                               "type": "string"
+                            },
+                            "managerConversationId": {
+                              "description": "A DM you have with someone who manages you: ask there for permission\nthat whoever asked can't give, and report work nobody asked for here.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             },
                             "memory": {
                               "anyOf": [

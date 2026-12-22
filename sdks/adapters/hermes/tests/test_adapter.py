@@ -393,23 +393,17 @@ class PluginCase(unittest.IsolatedAsyncioTestCase):
 class PluginTest(PluginCase):
     async def test_scheduled_work_goes_to_the_dm_of_someone_who_manages_the_agent(self):
         home = lambda: os.environ.get("AGENT_WORKSPACE_HOME_CONVERSATION")  # noqa: E731
-        dm = {"conversationKind": "dm"}
-        # Not a channel, and not someone else's DM.
-        self.workspace.claims["r1"] = {"askedByManager": True}
-        self.workspace.requests["r2"] = {**dm, "conversationId": "dm-guest", "replyConversationId": "dm-guest"}
-        for request in ("r1", "r2"):
-            await self.hear(reply_event("reply.requested", request, f"e-{request}"))
-            self.assertIsNone(home())
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.assertIsNone(home())
         # Hermes's notice about it is not for the conversation.
-        notice = await self.adapter.send("dm-guest", "📬 No home channel is set for Agent_Workspace. A home channel is…")
+        notice = await self.adapter.send(CONVERSATION, "📬 No home channel is set for Agent_Workspace. A home channel is…")
         self.assertTrue(notice.success)
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
         self.assertEqual(self.workspace.named("message_send") + self.workspace.named("reply_send"), [])
 
-        self.workspace.requests["r3"] = {**dm, "conversationId": "dm-owner", "replyConversationId": "dm-owner"}
-        self.workspace.claims["r3"] = {"askedByManager": True}
-        await self.hear(reply_event("reply.requested", "r3", "e-r3"))
-        self.assertEqual(home(), "dm-owner")
-        self.assertEqual(self.adapter.config.home_channel.chat_id, "dm-owner")
+        self.workspace.claims["r2"] = {"managerConversationId": "dm-owner"}
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        self.assertEqual((home(), self.adapter.config.home_channel.chat_id), ("dm-owner", "dm-owner"))
 
         # It is remembered, and one that is set stands.
         del os.environ["AGENT_WORKSPACE_HOME_CONVERSATION"]
@@ -417,9 +411,8 @@ class PluginTest(PluginCase):
         self.assertEqual((home(), again.config.home_channel.chat_id), ("dm-owner", "dm-owner"))
         await again.disconnect()
         os.environ["AGENT_WORKSPACE_HOME_CONVERSATION"] = "chosen"
-        self.workspace.requests["r4"] = self.workspace.requests["r3"]
-        self.workspace.claims["r4"] = {"askedByManager": True}
-        await self.hear(reply_event("reply.requested", "r4", "e-r4"))
+        self.workspace.claims["r3"] = {"managerConversationId": "dm-other"}
+        await self.hear(reply_event("reply.requested", "r3", "e3"))
         self.assertEqual(home(), "chosen")
 
     async def test_a_turn_that_broke_gives_the_request_back_and_says_why(self):
@@ -1514,6 +1507,41 @@ class LiveTest(PluginCase):
         await self.settle_down(lambda: wanted.result)
         self.assertEqual(wanted.result, "session")
         self.assertEqual(self.workspace.named("request_cancel"), [])
+
+    async def test_only_someone_who_manages_the_agent_allows_a_command(self):
+        # Somebody else asked: the card goes to its manager's DM with it.
+        self.workspace.claims["r1"] = {"askedByManager": False, "managerConversationId": "dm-owner"}
+        event = await self.working()
+        session = self.session_key(event)
+        wanted = self.hermes.wants(session, "rm -r build")
+        await self.adapter.send_exec_approval(CONVERSATION, "rm -r build", session, description="deletes files")
+        [card] = self.workspace.named("request_create")
+        self.assertEqual(card["conversationId"], "dm-owner")
+        self.assertNotIn("context", card)
+        self.answer_card("q1", optionId="once")
+        await self.settle_down(lambda: wanted.result)
+        self.assertEqual(wanted.result, "once")
+
+        # Nor do they allow it in words.
+        for number, words in enumerate(("/approve", "/yolo"), 2):
+            request = f"r{number}"
+            self.workspace.requests[request] = {"messageExcerpt": words, "messageId": f"m-{request}"}
+            self.workspace.claims[request] = {"askedByManager": False}
+            await self.hear(reply_event("reply.requested", request, f"e-{request}"))
+        self.assertEqual(
+            [(sent["requestId"], sent["text"]) for sent in self.workspace.named("reply_send")],
+            [(request, "Only someone who manages me can allow that.") for request in ("r2", "r3")],
+        )
+        self.assertEqual(len(self.adapter.handled), 1)
+
+        # With nobody to ask, it is a no.
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        self.workspace.claims["r4"] = {"askedByManager": False}
+        await self.hear(reply_event("reply.requested", "r4", "e4"))
+        refused = self.hermes.wants(session, "rm -r build")
+        self.assertTrue((await self.adapter.send_exec_approval(CONVERSATION, "rm -r build", session)).success)
+        self.assertEqual(refused.result, "deny")
+        self.assertEqual(len(self.workspace.named("request_create")), 1)
 
     async def test_allowing_one_command_never_runs_the_other(self):
         event = await self.working()

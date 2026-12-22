@@ -354,6 +354,10 @@ pub(crate) struct ClaimProjection {
     /// Whether whoever asked manages you: your owner, or someone who runs you.
     #[serde(default)]
     asked_by_manager: bool,
+    /// A DM you have with someone who manages you: ask there for permission
+    /// that whoever asked can't give, and report work nobody asked for here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    manager_conversation_id: Option<String>,
     /// What your owner or managers asked you to keep in mind whenever you
     /// are asked (your settings' instructions).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -747,6 +751,11 @@ pub(crate) async fn reply_claim(
     else {
         return ReplyToolResult::unavailable();
     };
+    let Ok(manager_conversation) =
+        crate::replies::manager_conversation(&mut transaction, principal.actor_id).await
+    else {
+        return ReplyToolResult::unavailable();
+    };
     if notify_request(
         &mut transaction,
         principal.project_id,
@@ -781,6 +790,7 @@ pub(crate) async fn reply_claim(
             instructions,
             asked_because,
             asked_by_manager,
+            manager_conversation_id: manager_conversation.map(|id| id.to_string()),
             owner_instructions: Some(owner_instructions).filter(|text| !text.trim().is_empty()),
             session,
             run,

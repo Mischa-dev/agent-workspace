@@ -2414,7 +2414,7 @@ export type RecurringUpdateOutput = { created: boolean; deleted: boolean; recurr
 
 export type ReplyClaimInput = { requestId: string }
 
-export type ReplyClaimOutput = { askedBecause?: string | null; channelMessages?: ContextMessage[]; instructions: string; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null }
+export type ReplyClaimOutput = { askedBecause?: string | null; askedByManager?: boolean; channelMessages?: ContextMessage[]; instructions: string; managerConversationId?: string | null; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null }
 
 export type ReplyPassInput = { generation?: number | null; reason?: string | null; requestId: string }
 

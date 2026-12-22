@@ -39,6 +39,12 @@ export type AskOptions = {
   allowText?: boolean
   /** Give up after this many seconds (at least 60). */
   timeoutSeconds?: number
+  /**
+   * It is a permission, for something on your computer or accounts: only
+   * someone who manages you can give it. When whoever asked doesn't, the card
+   * goes to your DM with someone who does; with no such DM the answer is `null`.
+   */
+  permission?: boolean
   /** Aborting it withdraws the question: it was settled some other way. */
   signal?: AbortSignal
 }
@@ -52,8 +58,19 @@ export type LiveAnswerOptions = {
   generation: number
   /** Where the answer goes (`request.replyConversationId`). */
   conversationId: string
+  /** Where a permission is asked for (`permissionPlace`), when it isn't there. */
+  permissionIn?: string | null
   /** Aborts when a person presses Stop. */
   signal: AbortSignal
+}
+
+/**
+ * Where to ask for a permission only someone who manages the agent can give:
+ * undefined for the conversation itself (whoever asked manages it), the DM
+ * with someone who does, or null when there is nobody to ask.
+ */
+export function permissionPlace(claim: { askedByManager?: boolean; managerConversationId?: string }): string | null | undefined {
+  return claim.askedByManager === false ? (claim.managerConversationId ?? null) : undefined
 }
 
 /** An answer from a server that doesn't have a tool, or an argument of it, yet. */
@@ -167,6 +184,8 @@ export class LiveAnswer {
 
   /** `ask`, also saying who answered. It may outlive the answer: it waits on after `end`. */
   async question(title: string, options: AskOptions = {}): Promise<Answered | null> {
+    const elsewhere = options.permission ? this.on.permissionIn : undefined
+    if (elsewhere === null) return null
     const over = () => this.on.signal.aborted || options.signal?.aborted === true
     const kind = options.kind ?? 'approval'
     const offered =
@@ -189,8 +208,8 @@ export class LiveAnswer {
       title,
       kind,
       allowText: options.allowText || !buttons.length,
-      conversationId: this.on.conversationId,
-      context: { replyRequestId: this.on.requestId },
+      // With no request named, it asks whoever else is there.
+      ...(elsewhere ? { conversationId: elsewhere } : { conversationId: this.on.conversationId, context: { replyRequestId: this.on.requestId } }),
       clientRequestId: `ask-${randomUUID()}`,
       ...(buttons.length && { options: buttons }),
       ...(options.detail && { detail: options.detail }),

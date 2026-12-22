@@ -32,6 +32,8 @@ class FakeWorkspace {
   /** Added to every claim: its request, and what was said. */
   asked: Record<string, unknown> = {}
   said: Record<string, any>[] = [{ id: MESSAGE, author: 'Ada', authorId: ASKER, text: '@helper what is left?' }]
+  /** Added to every claim, beside its request. */
+  claimed: Record<string, unknown> = {}
   /** What a card is answered with, once it is. */
   answer: Record<string, unknown> | null = null
   constructor(waiting: { requestId: string; status: string }[] = []) {
@@ -59,6 +61,7 @@ class FakeWorkspace {
         recentMessages: this.said,
         instructions: '',
         session: null,
+        ...this.claimed,
       })
     }
     if (name === 'briefing_get') return ok({ you: { accountId: 'account-helper' } })
@@ -497,6 +500,32 @@ test('an approval is a card with buttons, and whoever presses one decides, even 
     [resolved.approvalId, resolved.approvalKind, resolved.decision, resolved.channel, resolved.accountId, resolved.senderId],
     ['ap-1', 'exec', 'allow-always', CHANNEL, 'default', 'account-bo'],
   )
+})
+
+test('only someone who manages the agent allows what it does', async () => {
+  calls.length = 0
+  const { workspace, handlers, abort, running } = await runAccount('dispatch', [], async ({ delivery }) => {
+    await delivery.deliver(APPROVAL, { kind: 'tool' })
+    await delivery.deliver({ text: 'I need a go to push.' }, { kind: 'final' })
+  })
+  workspace.claimed = { askedByManager: false, managerConversationId: 'dm-owner' }
+  await handlers[0](replyEvent('reply.requested', 'r1'))
+  await settle()
+  const [card] = workspace.named('request_create')
+  assert.deepEqual([card.conversationId, card.context], ['dm-owner', undefined])
+  assert.deepEqual(toOpenClaw('resolveApprovalOverGateway'), [])
+  workspace.answer = { status: 'answered', answer: { optionId: 'allow-once' }, answeredBy: 'account-owner' }
+  await handlers[1]({ ...envelope, type: 'request.answered', id: 'evt-answered' })
+  await settle()
+
+  // Nobody to ask is a no.
+  workspace.claimed = { askedByManager: false }
+  await handlers[0](replyEvent('reply.requested', 'r2'))
+  await settle()
+  assert.equal(workspace.named('request_create').length, 1)
+  assert.deepEqual(toOpenClaw('resolveApprovalOverGateway').map((a) => a.decision), ['allow-once', 'deny'])
+  abort.abort()
+  await running
 })
 
 test('Stop denies an approval; one settled elsewhere takes its card away', async () => {

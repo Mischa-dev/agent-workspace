@@ -16,11 +16,11 @@ import {
   type HeaderBag,
   type WorkspaceEvent,
 } from './channel.ts'
-import { LiveAnswer, stepIdOf, type AskOptions, type StepOptions } from './live.ts'
+import { LiveAnswer, permissionPlace, stepIdOf, type AskOptions, type StepOptions } from './live.ts'
 
 export * from './channel.ts'
 export * from './reading.ts'
-export { LiveAnswer, unsupported, type Answered, type AskOption, type AskOptions, type LiveAnswerOptions, type StepOptions } from './live.ts'
+export { LiveAnswer, permissionPlace, unsupported, type Answered, type AskOption, type AskOptions, type LiveAnswerOptions, type StepOptions } from './live.ts'
 
 // ---------------------------------------------------------------------------
 // MCP over streamable HTTP
@@ -203,6 +203,10 @@ export type Claim = {
   /** For a tag in a channel, what was said there just before it, oldest first. */
   channelMessages?: ContextMessage[]
   instructions: string
+  /** Whether whoever asked manages the agent (its owner, or someone who runs it). */
+  askedByManager?: boolean
+  /** A DM the agent has with someone who manages it. */
+  managerConversationId?: string
   session: { externalRef: string; harness: string; url: string | null; state: string } | null
   /** The run a launch opened for this request; the reply calls move it. */
   run?: { runId: string; state: string }
@@ -572,6 +576,7 @@ export class Runner {
       requestId: request.requestId,
       generation: request.generation,
       conversationId: request.replyConversationId,
+      permissionIn: permissionPlace(claim),
       signal: controller.signal,
     })
     const active: Active = {

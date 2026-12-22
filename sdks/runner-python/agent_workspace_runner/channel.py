@@ -282,6 +282,18 @@ def _urllib_open(url: str, headers: Mapping[str, str], timeout: float) -> Opened
     return response
 
 
+def download(tools: Any, file_id: str, opener: Callable[..., Opened] = _urllib_open) -> tuple[str, str, bytes]:
+    """Fetches a file attached to a message or task: ``(name, content type, bytes)``."""
+    link = unwrap(tools.call_tool("file_link_get", {"fileId": file_id}))
+    response = opener(link["url"], {}, 60)
+    try:
+        if not 200 <= response.status < 300:
+            raise RuntimeError(f"the file answered {response.status}")
+        return link["name"], link["contentType"], response.read()
+    finally:
+        response.close()
+
+
 def parse_sse_block(block: str) -> dict[str, Any] | None:
     """One SSE block as an event; comments and keep-alives give ``None``."""
     event_id = None
@@ -572,14 +584,7 @@ class WorkspaceChannel:
 
     def download(self, file_id: str) -> tuple[str, str, bytes]:
         """Fetches a file attached to a message or task: ``(name, content type, bytes)``."""
-        link = unwrap(self.tools.call_tool("file_link_get", {"fileId": file_id}))
-        response = self._open(link["url"], {}, 60)
-        try:
-            if not 200 <= response.status < 300:
-                raise RuntimeError(f"the file answered {response.status}")
-            return link["name"], link["contentType"], response.read()
-        finally:
-            response.close()
+        return download(self.tools, file_id, self._open)
 
     def upload(self, conversation_id: str, name: str, data: bytes, content_type: str | None = None) -> str:
         """Uploads a file to a conversation; pass its id in ``attachment_ids``."""

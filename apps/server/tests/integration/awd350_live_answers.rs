@@ -511,3 +511,71 @@ async fn a_tag_in_a_channel_brings_what_was_said_before_it() {
     );
     world.finish().await;
 }
+
+#[tokio::test]
+async fn a_claim_says_whether_whoever_asked_manages_the_agent() {
+    let Some(world) = world("awd350_asked_by").await else {
+        return;
+    };
+    let rook = &world.agents["rook"];
+    let dm = world.conversations["owner+rook"].clone();
+    says(
+        &world,
+        &world.owner,
+        &dm,
+        json!({}),
+        "Send me a report daily",
+    )
+    .await;
+    let (request, claimed) = claim(&world, rook).await;
+    assert_eq!(claimed["askedByManager"], true, "{claimed}");
+    assert_eq!(claimed["managerConversationId"], dm, "{claimed}");
+    done(
+        &world,
+        rook,
+        "reply_send",
+        json!({"requestId": request, "generation": claimed["generation"], "text": "Will do."}),
+    )
+    .await;
+
+    // An agent in a group with it doesn't, whoever owns that one.
+    let mizu = &world.agents["mizu"];
+    let group = world.conversations["team"].clone();
+    done(
+        &world,
+        mizu,
+        "message_send",
+        json!({
+            "conversationId": group,
+            "text": "@rook can you check this?",
+            "mentions": [rook.actor],
+            "clientMessageId": "asks-rook",
+        }),
+    )
+    .await;
+    let (_, claimed) = claim(&world, rook).await;
+    assert_eq!(claimed["askedByManager"], false, "{claimed}");
+    // Where to ask for what that one can't allow.
+    assert_eq!(claimed["managerConversationId"], dm, "{claimed}");
+    let asked = done(
+        &world,
+        rook,
+        "request_create",
+        json!({"conversationId": dm, "kind": "approval", "title": "Can I run this?"}),
+    )
+    .await;
+    assert_eq!(
+        asked["addressedAccounts"].as_array().map(Vec::len),
+        Some(1),
+        "{asked}"
+    );
+    let (status, answered) = op(
+        &world,
+        &world.owner,
+        "request_answer",
+        json!({"requestId": asked["id"], "text": "Yes"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answered}");
+    world.finish().await;
+}

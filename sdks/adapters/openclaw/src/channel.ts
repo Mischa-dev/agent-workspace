@@ -4,7 +4,7 @@
 // `channelRuntime.inbound` (ingress, buildContext, dispatch) to run each
 // reply request as one turn.
 
-import { Known, McpClient, WorkspaceChannel, download, fileCursor, quotedMessage, said, type ContextMessage, type ToolCaller } from '@agent-workspace/runner'
+import { Known, McpClient, WorkspaceChannel, download, fileCursor, permissionPlace, quotedMessage, said, type ContextMessage, type ToolCaller } from '@agent-workspace/runner'
 import { resolveApprovalOverGateway } from 'openclaw/plugin-sdk/approval-gateway-runtime'
 import { createChatChannelPlugin, buildChannelOutboundSessionRoute } from 'openclaw/plugin-sdk/channel-core'
 import { waitUntilAbort } from 'openclaw/plugin-sdk/channel-outbound'
@@ -212,18 +212,21 @@ export function turnRunner(ctx: GatewayContext, runtime: ChannelRuntime, tools: 
 
 /** Shows an approval or a question on a card, and gives OpenClaw the answer. */
 async function answerCard(ctx: GatewayContext, turn: Turn, handle: TurnHandle, card: Card, settled: AbortSignal): Promise<void> {
+  // Only someone who manages the agent allows what it does on its computer.
+  const nobody = card.kind === 'approval' && permissionPlace(turn.claim) === null
   const answered = await handle.ask(card.title, {
     kind: card.kind,
     detail: card.detail,
     options: card.options,
     allowText: card.allowText,
+    permission: card.kind === 'approval',
     signal: settled,
   })
   if (settled.aborted) return
   const senderId = answered?.by ?? turn.sender.id
   if (card.kind === 'approval') {
     // Stop is a no. With no answer otherwise, OpenClaw's own time limit decides.
-    const decision = answered ? (answered.answer as Decision) : handle.stopped.aborted ? 'deny' : null
+    const decision = answered ? (answered.answer as Decision) : nobody || handle.stopped.aborted ? 'deny' : null
     if (!decision) return
     await resolveApprovalOverGateway({
       cfg: ctx.cfg,

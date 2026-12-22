@@ -160,6 +160,11 @@ def _is_command(text: str) -> bool:
 _QUEUE_SUBCOMMANDS = {"list", "edit", "rm", "move", "clear"}
 
 
+def _allows(text: str) -> bool:
+    """Whether a command lets Hermes do what it would ask about first."""
+    return text.split(None, 1)[0].lower() in ("/approve", "/yolo")
+
+
 def _queues_a_turn(text: str) -> bool:
     """``/queue <prompt>`` (or ``/q``): Hermes says it's queued now and answers
     it later, in a turn of its own under the same request."""
@@ -366,12 +371,10 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
     def _make_home(self, claim: Dict[str, Any]) -> None:
         """Where Hermes sends what nobody asked for just then (a scheduled
         job's result): unless one is set, the DM with someone who manages this
-        agent, from the first time they write there. Never another
-        conversation, whose people it may not be for."""
-        request = claim["request"]
-        if not claim.get("askedByManager") or request.get("conversationKind") != "dm" or self._has_home():
+        agent. Never another conversation, whose people it may not be for."""
+        chat_id = claim.get("managerConversationId")
+        if not chat_id or self._has_home():
             return
-        chat_id = request.get("replyConversationId") or request["conversationId"]
         self._set_home(chat_id)
         try:
             path = _home_file()
@@ -559,6 +562,11 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         media = await self._fetch_files(asked.get("attachments") or [])
         if held.stopped:
             self._forget(held)  # Stop came while its files were on their way
+            return
+        if command and _allows(bare) and claim.get("askedByManager") is False:
+            held.command = True
+            held.pending, held.pending_id = "Only someone who manages me can allow that.", _client_id()
+            await self._settle(held)
             return
         if command:
             text = bare
@@ -1034,10 +1042,20 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                                  allow_permanent: bool = True, smart_denied: bool = False,
                                  **_: Any) -> SendResult:
         """Hermes wants a command allowed: a card with its choices. Not
-        delivered, Hermes asks in words (``/approve``) instead."""
+        delivered, Hermes asks in words (``/approve``) instead.
+
+        Someone who manages this agent decides: whoever asked, if they do,
+        and otherwise in that person's DM with it."""
         waiting = self._approval_waiting(session_key, command)
         if waiting is None:
             return SendResult(success=False, error="Hermes isn't waiting for this approval")
+        held = self._turn_of(chat_id, session_key)
+        decides_here = held is None or held.claim.get("askedByManager") is not False
+        place = chat_id if decides_here else held.claim.get("managerConversationId")
+        if not place:
+            _settle_approval(session_key, waiting, "deny")
+            logger.info("Agent Workspace: a command wasn't allowed: whoever asked doesn't manage this agent, and it has no DM with someone who does")
+            return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
         options = [("once", "Allow once", "approve")]
         if not smart_denied:
             options.append(("session", "Allow for this chat", None))
@@ -1054,7 +1072,16 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             chat_id,
             session_key,
             title="Can I run this command?",
-            detail=f"{_code_block(command)}\n\n{description.strip()}".strip(),
+            detail="\n\n".join(
+                part
+                for part in (
+                    _code_block(command),
+                    description.strip(),
+                    "" if decides_here else "Someone who doesn't manage me asked for something that needs this.",
+                )
+                if part
+            ),
+            place=place,
             kind="approval",
             options=options,
             settle=settle,
@@ -1172,9 +1199,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
 
     async def _send_card(self, chat_id: str, session_key: str, *, title: str, detail: str, kind: str, options: list,
                          settle: Callable[[Optional[Dict[str, Any]]], Any], alive: Callable[[], bool],
-                         allow_text: bool = False) -> SendResult:
-        """Raises a card in the conversation and waits for its answer beside
-        the turn. ``settle`` gets the answer, or None when there is none (Stop,
+                         allow_text: bool = False, place: Optional[str] = None) -> SendResult:
+        """Raises a card in the conversation (or in ``place``, for whoever
+        else is there) and waits for its answer beside the turn. ``settle`` gets the answer, or None when there is none (Stop,
         withdrawn, too late); ``alive`` says Hermes still waits for it."""
         held = self._turn_of(chat_id, session_key)
         if held is not None and (held.stopped or held.finished):
@@ -1183,7 +1210,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if len(title) > MAX_CARD_TITLE:
             title, detail = _cut(_one_line(title), MAX_CARD_TITLE), f"{title}\n\n{detail}".strip()
         arguments: Dict[str, Any] = {
-            "conversationId": chat_id,
+            "conversationId": place or chat_id,
             "kind": kind,
             "title": title,
             "options": [
@@ -1195,7 +1222,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         }
         if detail:
             arguments["detail"] = _cut(detail, MAX_CARD_DETAIL)
-        if held is not None:
+        if held is not None and place in (None, chat_id):
             # Whoever asked is who it asks.
             arguments["context"] = {"replyRequestId": held.request_id}
         try:

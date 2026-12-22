@@ -1688,6 +1688,38 @@ pub(crate) async fn manages(
     .unwrap_or(false))
 }
 
+/// A DM an agent has with someone who manages it, its owner first: where it
+/// asks for a permission that whoever asked can't give, and reports work
+/// nobody asked for in a conversation.
+pub(crate) async fn manager_conversation(
+    connection: &mut PgConnection,
+    agent: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    let dms = sqlx::query_as::<_, (Uuid, Uuid)>(
+        r#"
+        SELECT dm.id, other.actor_id
+        FROM conversations dm
+        JOIN conversation_members own ON own.conversation_id = dm.id AND own.actor_id = $1
+        JOIN conversation_members other
+          ON other.conversation_id = dm.id AND other.actor_id <> $1
+        JOIN actors agent ON agent.id = $1
+        JOIN actors account ON account.id = other.actor_id AND account.status = 'active'
+        WHERE dm.kind = 'dm' AND conversation_visible_to(dm.id, $1)
+        ORDER BY other.actor_id IS NOT DISTINCT FROM agent.owner_account_id DESC, dm.id
+        LIMIT 20
+        "#,
+    )
+    .bind(agent)
+    .fetch_all(&mut *connection)
+    .await?;
+    for (dm, other) in dms {
+        if manages(&mut *connection, other, agent).await? {
+            return Ok(Some(dm));
+        }
+    }
+    Ok(None)
+}
+
 /// Put an expired, released or stopped request back in the agent's inbox
 /// and wake it, for someone who may post in its conversation. Someone who
 /// can't see the conversation gets the same answer as for a request that
