@@ -20,6 +20,7 @@ use serde_json::json;
 use sqlx::{FromRow, PgConnection};
 use uuid::Uuid;
 
+use super::reach::{Reach, reach};
 use crate::{
     access,
     error::AppError,
@@ -130,8 +131,14 @@ pub struct AgentSettingsView {
     pub agent: Uuid,
     pub display_name: String,
     pub handle: String,
-    /// active, paused or disabled.
+    /// active, paused or disabled: whether someone switched it off.
     pub status: String,
+    /// Whether it can answer now: online, asleep (it starts when asked),
+    /// offline, never_connected or off.
+    pub reach: Reach,
+    /// When it was last in touch, to within five minutes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_seen_at: Option<String>,
     /// Whether it takes reply requests at all.
     pub takes_requests: bool,
     pub speaks_up: String,
@@ -158,6 +165,11 @@ struct AccountRow {
     who_can_ask: String,
     wake_guidance: String,
     settings_version: i64,
+}
+
+/// A time as the API writes it.
+fn seconds(at: chrono::DateTime<chrono::Utc>) -> String {
+    at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 /// The agent, if it is in this workspace.
@@ -211,6 +223,9 @@ async fn view(
         .await?
         .ok_or_else(|| OpError::not_found("That agent"))?;
     let can_edit = may_edit(connection, caller, agent).await?;
+    let reached = reach(connection, workspace_id, agent)
+        .await?
+        .ok_or_else(|| OpError::not_found("That agent"))?;
     let viewer = caller.account_id;
     let recent = sqlx::query_as::<_, RecentAsk>(
         r#"
@@ -218,7 +233,7 @@ async fn view(
                conversation.kind::text AS conversation_kind,
                conversation.project_id AS space_id, request.thread_id,
                CASE WHEN conversation.kind IN ('channel', 'thread', 'comments')
-                    THEN NULLIF(conversation.name, '') END AS conversation_name,
+                    THEN NULLIF(conversation_title(conversation), '') END AS conversation_name,
                request.message_id, request.status, request.asked_because, request.required,
                request.reason,
                to_char(request.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
@@ -264,6 +279,8 @@ async fn view(
         display_name: row.display_name,
         handle: row.handle,
         status: row.status,
+        reach: reached.reach,
+        last_seen_at: reached.seen_at.map(seconds),
         takes_requests: row.accepts_reply_requests,
         speaks_up: row.speaks_up,
         who_can_ask: row.who_can_ask,
@@ -559,21 +576,8 @@ impl Operation for ReplyReasonGet {
         .fetch_optional(&mut **tx)
         .await
         .map_err(AppError::from)?;
-        let last_seen_at = sqlx::query_scalar::<_, Option<String>>(
-            r#"
-            SELECT to_char(greatest(
-                       (SELECT max(last_used_at) FROM external_agent_connections
-                        WHERE actor_id = $1),
-                       (SELECT max(last_seen_at) FROM agent_connections
-                        WHERE account_id = $1 AND home_workspace_id = $2))
-                   AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
-            "#,
-        )
-        .bind(agent)
-        .bind(workspace_id)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(AppError::from)?;
+        let reached = reach(tx, workspace_id, agent).await?;
+        let last_seen_at = reached.and_then(|reached| reached.seen_at).map(seconds);
         let mut view = ReplyReasonView {
             agent,
             display_name,
@@ -595,7 +599,12 @@ impl Operation for ReplyReasonGet {
                 let manages = may_edit(tx, &caller, agent).await?;
                 view.asked = true;
                 view.because = request.asked_because.clone();
-                view.summary = asked_summary(&view, &request, manages);
+                view.summary = asked_summary(
+                    &view,
+                    &request,
+                    manages,
+                    reached.map_or(Reach::Off, |reached| reached.reach),
+                );
                 if !manages {
                     view.deliveries.clear();
                 }
@@ -730,7 +739,12 @@ fn skip_words(skip: Skip) -> &'static str {
     }
 }
 
-fn asked_summary(view: &ReplyReasonView, request: &RequestRow, names_connections: bool) -> String {
+fn asked_summary(
+    view: &ReplyReasonView,
+    request: &RequestRow,
+    names_connections: bool,
+    reach: Reach,
+) -> String {
     let name = &view.display_name;
     let carried = view
         .deliveries
@@ -757,11 +771,13 @@ fn asked_summary(view: &ReplyReasonView, request: &RequestRow, names_connections
                 delivery.connection_name
             ),
             Some(_) => format!("{name} was asked, but telling it failed."),
+            None if matches!(reach, Reach::Offline | Reach::NeverConnected | Reach::Off) => {
+                format!("{name} was asked. {}", Reach::silence(reach.key()))
+            }
             None if carried => format!("{name} was told but hasn't picked it up yet."),
-            None if view.deliveries.is_empty() => format!(
-                "{name} was asked, but nothing is connected that tells it. It sees this only \
-                 when it checks its inbox."
-            ),
+            None if view.deliveries.is_empty() => {
+                format!("{name} was asked, and sees this the next time it checks.")
+            }
             None => format!("{name} was asked and is waiting to be told."),
         },
     }

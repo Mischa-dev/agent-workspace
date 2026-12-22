@@ -1,4 +1,4 @@
-//! P5: the first-run path. A new workspace goes from naming itself to its
+//! P5: the first-run path. A new workspace goes from nothing to its
 //! first launched run: create a project, connect GitHub and pick a
 //! repository, connect a provider account, choose an environment and run
 //! defaults, add tasks, optionally add an agent, then launch.
@@ -10,9 +10,9 @@
 //!
 //! Each step is read from what exists, as the person sees it, so doing a
 //! step anywhere in the app ticks it here. Only what can't be read is
-//! stored: the project the path sets up, the steps a person confirmed
-//! (naming the workspace) or skipped (adding an agent), and whether they
-//! put the path away.
+//! stored: the project the path sets up, the steps a person confirmed (who
+//! gets what) or skipped (adding an agent), and whether they put the path
+//! away. It also puts itself away once the workspace is plainly in use.
 
 use axum::{Json, Router, extract::State, http::HeaderMap, routing::get};
 use serde::{Deserialize, Serialize};
@@ -34,9 +34,8 @@ pub fn router() -> Router<AppState> {
 }
 
 /// The steps, in order.
-pub const STEPS: [&str; 11] = [
+pub const STEPS: [&str; 10] = [
     "template",
-    "workspace",
     "roles",
     "project",
     "github",
@@ -51,7 +50,7 @@ pub const STEPS: [&str; 11] = [
 /// Steps a person may skip.
 const OPTIONAL: [&str; 1] = ["agent"];
 /// Steps only a person's word can tick.
-const CONFIRMED: [&str; 2] = ["workspace", "roles"];
+const CONFIRMED: [&str; 1] = ["roles"];
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -134,6 +133,16 @@ async fn chosen_project(
     .bind(actor_id)
     .bind(stored)
     .fetch_optional(crate::db::scoped(pool))
+    .await?)
+}
+
+/// Whether the workspace has been around for a week.
+async fn lived_in(pool: &PgPool, organization_id: Uuid) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        "SELECT created_at < now() - interval '7 days' FROM organizations WHERE id = $1",
+    )
+    .bind(organization_id)
+    .fetch_one(crate::db::scoped(pool))
     .await?)
 }
 
@@ -261,13 +270,9 @@ pub async fn onboarding_for(
     let used_template = can_manage_workspace
         && crate::workspace_templates::used_any(&state.pool, organization_id).await?;
     let mut done = vec![
-        // Members don't pick the workspace's template, rename it or decide
-        // its roles, so those steps aren't theirs to do.
+        // Members don't pick the workspace's template or decide its roles,
+        // so those steps aren't theirs to do.
         ("template", !can_manage_workspace || used_template),
-        (
-            "workspace",
-            !can_manage_workspace || confirmed.iter().any(|step| step == "workspace"),
-        ),
         (
             "roles",
             !can_manage_workspace || confirmed.iter().any(|step| step == "roles"),
@@ -276,7 +281,7 @@ pub async fn onboarding_for(
     ];
     match &project {
         Some((project_id, _)) => done.extend(project_steps(state, *project_id, actor_id).await?),
-        None => done.extend(STEPS[4..].iter().map(|step| (*step, false))),
+        None => done.extend(STEPS[3..].iter().map(|step| (*step, false))),
     }
     // AWD-75: steps of modules that are off don't show.
     let modules = {
@@ -293,6 +298,13 @@ pub async fn onboarding_for(
             optional: OPTIONAL.contains(&id),
         })
         .collect::<Vec<_>>();
+    // Tasks in hand, an agent to give them to and a week behind it: nobody
+    // here needs to be told to get started, whichever steps they never took.
+    let ticked = |id: &str| steps.iter().any(|step| step.id == id && step.done);
+    let in_use = ticked("project")
+        && ticked("tasks")
+        && ticked("agent")
+        && lived_in(&state.pool, organization_id).await?;
     let next_step = steps
         .iter()
         .find(|step| !step.done && !step.skipped)
@@ -305,7 +317,7 @@ pub async fn onboarding_for(
         complete: next_step.is_none(),
         next_step,
         steps,
-        dismissed: progress.is_some_and(|progress| progress.dismissed),
+        dismissed: in_use || progress.is_some_and(|progress| progress.dismissed),
         can_manage_workspace,
     })
 }
@@ -316,7 +328,7 @@ struct UpdateRequest {
     /// The project the path sets up (one the person can open).
     #[serde(default)]
     project_id: Option<Uuid>,
-    /// A step only the person's word ticks, such as naming the workspace.
+    /// A step only the person's word ticks: who gets what.
     #[serde(default)]
     confirm: Option<String>,
     /// An optional step to skip, or to take back up with `false`.

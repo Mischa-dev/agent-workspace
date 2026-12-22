@@ -66,7 +66,7 @@ export function AuthenticatedRouteBoundary({
   )
 }
 
-function PublicRouteFallback() {
+export function PublicRouteFallback() {
   return (
     <main aria-busy="true" className="aw-boot">
       <BrandMark />
@@ -76,7 +76,7 @@ function PublicRouteFallback() {
 }
 
 /** While a page loads: the shell around it already shows its space, from the route. */
-function AuthenticatedRouteFallback() {
+export function AuthenticatedRouteFallback() {
   return (
     <div aria-busy="true" className="aw-page">
       <p className="visually-hidden" role="status">

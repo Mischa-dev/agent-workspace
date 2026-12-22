@@ -35,7 +35,7 @@ describe('App shell and Project navigation', () => {
     ).toBeVisible()
     expect(
       await screen.findByRole('link', {
-        name: 'Agent Workspace, 3 unread',
+        name: 'Agent Workspace, 3 need you',
       }),
     ).toBeVisible()
     const searchButton = screen.getByRole('button', { name: 'Search and commands' })
@@ -148,7 +148,7 @@ describe('App shell and Project navigation', () => {
     installStandardApi()
     const firstRender = render(<App />)
     const projectALink = await screen.findByRole('link', {
-      name: 'Agent Workspace, 3 unread',
+      name: 'Agent Workspace, 3 need you',
     })
     fireEvent.click(projectALink)
     expect(
@@ -172,7 +172,7 @@ describe('App shell and Project navigation', () => {
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Spaces' })).getByRole('link', { name: /^Home/ }))
     fireEvent.click(
       await screen.findByRole('link', {
-        name: 'Agent Workspace, 3 unread',
+        name: 'Agent Workspace, 3 need you',
       }),
     )
     expect(
@@ -195,7 +195,7 @@ describe('App shell and Project navigation', () => {
     ).toBeVisible()
     fireEvent.click(
       await screen.findByRole('link', {
-        name: 'Agent Workspace, 3 unread',
+        name: 'Agent Workspace, 3 need you',
       }),
     )
     expect(
