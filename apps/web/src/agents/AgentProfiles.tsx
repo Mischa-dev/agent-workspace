@@ -36,15 +36,15 @@ export function AgentProfiles({ projectId }: { projectId: string }) {
 
   return (
     <Section
-      description="Agents with their own name, harness, model and instructions. Mention one in a thread or pick it when you start a task."
+      description="These run on an account you connected, and only when someone asks: mention one in a thread or pick it when you start a task."
       id="agent-profiles"
-      title="Project agents"
+      title="Started from here"
     >
       {profiles.isPending ? <ListSkeleton label="Loading agents" rows={3} /> : null}
       {profiles.isError ? <ErrorState error={profiles.error} onRetry={() => void profiles.refetch()} title="Agents didn’t load" /> : null}
       {data && !data.ready ? (
         <Banner tone="info" title="Connect an account for runs first.">
-          Project agents run on an account for runs connected to this project.{' '}
+          They run on an account for runs connected to this project.{' '}
           <Link to={`${accountSettingsHref('provider-accounts')}?project=${encodeURIComponent(projectId)}`}>Connect one in Accounts for runs</Link>,
           then add agents here.
         </Banner>
@@ -62,7 +62,7 @@ export function AgentProfiles({ projectId }: { projectId: string }) {
         </div>
       ) : null}
       {data && data.ready && data.profiles.length === 0 ? (
-        <EmptyState icon="bot" title="No project agents yet">
+        <EmptyState icon="bot" title="None yet">
           {data.canManage ? 'Start from a template above, or start blank.' : 'A project admin can add them.'}
         </EmptyState>
       ) : null}

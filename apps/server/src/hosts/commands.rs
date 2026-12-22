@@ -267,6 +267,24 @@ async fn forget_late_answers(
     .rows_affected() as usize)
 }
 
+/// What a linked computer said of an agent's settings, and what it was told
+/// to change, isn't kept: once whoever asked has had time to read the
+/// answer, only that it was asked stays.
+async fn forget_controls(transaction: &mut Transaction<'_, Postgres>) -> Result<usize, AppError> {
+    Ok(sqlx::query(
+        "UPDATE host_commands SET body = body - 'input', ack = ack - 'result', \
+                updated_at = now() \
+         WHERE kind = 'action' AND state IN ('acked', 'refused', 'expired') \
+           AND body->>'action' = ANY($1) \
+           AND (body ? 'input' OR ack ? 'result') \
+           AND updated_at < now() - interval '10 minutes'",
+    )
+    .bind(super::linked::CONTROL_ACTIONS)
+    .execute(&mut **transaction)
+    .await?
+    .rows_affected() as usize)
+}
+
 /// Longer than any account or repository question's asker waits for its
 /// answer.
 const LATE_ANSWER: Duration = Duration::from_secs(60 * 60);
@@ -893,6 +911,7 @@ async fn sweep_here(pool: &PgPool) -> Result<usize, AppError> {
     .await?
     .rows_affected() as usize;
     changed += forget_late_answers(&mut transaction).await?;
+    changed += forget_controls(&mut transaction).await?;
     changed += sqlx::query(
         r#"
         UPDATE hosts SET status = 'offline', updated_at = now()

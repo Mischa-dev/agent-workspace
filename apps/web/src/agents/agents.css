@@ -183,7 +183,7 @@
 
 /* The first group of each column starts right under the name. */
 .aw-agentpage__columns > div > .aw-pagesection:first-child,
-.aw-agentpage__form > .aw-pagesection:first-child {
+.aw-agentpage__columns > div > .aw-agentpage__form:first-child > .aw-pagesection:first-child {
   padding-top: 0;
   border-top: 0;
 }

@@ -250,6 +250,12 @@ const HTTP_EXCLUSIONS: &[(&str, &str)] = &[
          covered in first_run",
     ),
     (
+        "/api/v1/host/agents",
+        "the agents a linked computer was given (AWD-351), signed in with the host's key, \
+         never a person's session; it lists only that computer's agents; covered in \
+         awd351_connect_agents",
+    ),
+    (
         "/api/v1/host/commands",
         "a host's own command queue (A1.12), signed in with the host's key, never a \
          person's session; it lists only that host's commands; covered in a1_host_protocol",

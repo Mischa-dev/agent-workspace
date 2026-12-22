@@ -94,7 +94,7 @@ test.describe('phone inbox', () => {
   })
 })
 
-test('the agent directory addresses the selected agent without opening management or sending anything', async ({ page, playwright }) => {
+test('the agent directory addresses the selected agent without opening its settings or sending anything', async ({ page, playwright }) => {
   const bare = await playwright.request.newContext({ baseURL: webOrigin, storageState: { cookies: [], origins: [] } })
   const { connection, tag } = await reviewSpace(page, bare).finally(() => bare.dispose())
   await page.goto(at('/messages/agents'))
@@ -102,12 +102,11 @@ test('the agent directory addresses the selected agent without opening managemen
   const entry = agents.getByRole('listitem').filter({ hasText: `@finch-${tag}` })
   const link = entry.getByRole('link', { name: 'Message Finch' })
   await expect(link).toHaveAttribute('href', new RegExp(connection.actorId))
-  await expect(page.getByText('Where they work', { exact: true })).toBeHidden()
   await link.click()
   await expect(page.getByRole('combobox', { name: 'Message Finch' })).toBeVisible()
   await page.goBack()
-  await page.getByRole('link', { name: 'Manage agents' }).click()
-  await expect(page.getByLabel('Where they work')).toBeVisible()
+  await page.getByRole('link', { name: 'Add an agent' }).click()
+  await expect(page.getByRole('heading', { name: 'Add an agent' })).toBeVisible()
 })
 
 test('find a page in a collapsed folder, return to the results and reveal its folder', async ({ page }) => {

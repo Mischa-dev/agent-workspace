@@ -15,10 +15,8 @@ import { join, relative } from 'node:path'
 //
 // Measured November 2026 (W1.15: the data router in the shell; feature
 // stylesheets moved from the first paint into the routes that use them).
-// The first-paint stylesheets measured again on 2026-11-17 for custom themes,
-// which the shell applies (Quiet in tokens.css, a theme's tokens and CSS), and
-// the first-paint scripts on 2026-12-22, when the modules added since had used
-// up the 10% (71 bytes were left before Standing jobs added its row).
+// The first-paint limits measured again on 2026-11-17 for custom themes,
+// which the shell applies (Quiet in tokens.css, a theme's tokens and CSS).
 export const WEB_ASSET_LIMITS = Object.freeze({
   // index.html's scripts and module preloads: 594,176 raw / 188,728 gzip.
   initialJavascriptRawBytes: 653_594,

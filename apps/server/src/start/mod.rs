@@ -150,6 +150,9 @@ async fn start(
         if let Some(project) = known.unfolded {
             known.tasks_collection = reader.tasks_collection(project).await?;
         }
+        if page.shows_agents() {
+            known.own_space = reader.own_space(workspace).await?;
+        }
     }
     // Named as the address names it, which is how the app will ask.
     let on_screen = workspace.map(|workspace| {
@@ -308,6 +311,13 @@ impl Reader {
         let account = self.principal.actor_id;
         crate::db::scoped_one(&self.state.pool, async |connection| {
             crate::projects::last_opened(connection, account, workspace).await
+        })
+        .await
+    }
+
+    async fn own_space(&self, workspace: Uuid) -> Result<Option<Uuid>, AppError> {
+        crate::db::scoped_one(&self.state.pool, async |connection| {
+            crate::spaces::workspace::find(connection, workspace).await
         })
         .await
     }

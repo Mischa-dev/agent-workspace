@@ -134,6 +134,17 @@ pub(crate) async fn connect_app(
     name: &str,
     access: &str,
 ) -> String {
+    connect_app_as(app, browser, name, access, &[("connect_as", "self")]).await
+}
+
+/// The same, with what its person says about who it works as.
+pub(crate) async fn connect_app_as(
+    app: &axum::Router,
+    browser: &Browser,
+    name: &str,
+    access: &str,
+    who: &[(&str, &str)],
+) -> String {
     let (status, registration) = send(
         app,
         Request::builder()
@@ -160,7 +171,7 @@ pub(crate) async fn connect_app(
         .to_owned();
     let verifier = "v".repeat(43);
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-    let form = serde_urlencoded::to_string([
+    let mut form = vec![
         ("response_type", "code"),
         ("client_id", client_id.as_str()),
         ("redirect_uri", REDIRECT),
@@ -168,14 +179,14 @@ pub(crate) async fn connect_app(
         ("state", "state"),
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
-        ("connect_as", "self"),
         ("access", access),
         ("show_via", "on"),
         ("via_choice", "1"),
         ("csrf_token", browser.csrf.as_str()),
         ("decision", "approve"),
-    ])
-    .expect("consent");
+    ];
+    form.extend_from_slice(who);
+    let form = serde_urlencoded::to_string(form).expect("consent");
     let response = app
         .clone()
         .oneshot(

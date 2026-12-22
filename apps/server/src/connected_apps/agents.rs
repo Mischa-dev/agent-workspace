@@ -535,7 +535,10 @@ pub async fn release(connection: &mut PgConnection, grant: Uuid) -> Result<(), A
 }
 
 /// Revokes the credentials of bindings that are gone.
-async fn retire(connection: &mut PgConnection, credentials: &[Uuid]) -> Result<(), AppError> {
+pub(super) async fn retire(
+    connection: &mut PgConnection,
+    credentials: &[Uuid],
+) -> Result<(), AppError> {
     if credentials.is_empty() {
         return Ok(());
     }

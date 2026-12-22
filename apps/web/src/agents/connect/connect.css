@@ -1,0 +1,163 @@
+/* Adding an agent and linking a computer (AWD-351). */
+
+.aw-connect,
+.aw-connect__computers,
+.aw-connect__app,
+.aw-connect__link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+/* The other ways to add one stand clear of the first question. */
+.aw-connect + .aw-pagesection {
+  margin-top: var(--space-8);
+}
+
+.aw-connect p {
+  margin: 0;
+}
+
+.aw-connect__computers {
+  gap: var(--space-6);
+}
+
+.aw-connect__computer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.aw-connect__computer legend {
+  padding: 0 0 var(--space-2);
+  font: var(--t-body);
+}
+
+.aw-connect__computer legend strong {
+  font: var(--t-heading);
+}
+
+.aw-connect__place {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--radius-md);
+}
+
+.aw-connect__place:has(.aw-check__input:not(:disabled)):hover {
+  background: var(--content-hover);
+}
+
+.aw-connect__place:has(.aw-check__input:checked) {
+  background: var(--accent-soft);
+}
+
+.aw-connect__names {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  padding-left: calc(18px + var(--space-2-5));
+}
+
+.aw-connect__wait {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font: var(--t-ui);
+}
+
+.aw-connect__added {
+  display: grid;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The line to paste: the one thing on the screen that stands out. */
+.aw-pasteline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.aw-pasteline__value {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: var(--space-1-5) 0;
+  overflow-x: auto;
+  font: var(--t-code);
+  color: var(--content-fg);
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+.aw-pasteline__value.is-wrapped {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.aw-pasteline__note {
+  flex-basis: 100%;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-hello {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.aw-hello__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.aw-hello__head strong {
+  font: var(--t-heading);
+}
+
+.aw-hello__state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-hello[data-stage='done'] .aw-hello__state {
+  color: var(--success);
+}
+
+.aw-computer__agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+@media (max-width: 640px) {
+  .aw-connect__names {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 0;
+  }
+
+  .aw-pasteline {
+    padding: var(--space-3);
+  }
+
+  .aw-pasteline .aw-btn {
+    flex: 1 1 100%;
+  }
+}

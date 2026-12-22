@@ -90,6 +90,17 @@ an open source licence.
   running commit: Settings › the project › Automation, "Closing finished
   tasks" (this app's own is `<public origin>/health/version`), or have the
   deploy call `release_report`. Until then nothing closes by itself.
+- **Connecting an agent is one step.** Link a computer with one pasted line
+  and the agent programs on it can be added by a press: the workspace signs
+  them in, wakes them and says when they have said hello
+  (`packages/computer-link`; macOS and Linux, Python 3.9 or newer). Everything about an agent
+  is on its page: name, handle and face, exactly who may ask it, where it
+  runs, and, for a program that offers them, its model, personality, memory,
+  skills and scheduled jobs. Four migrations, nothing to convert. A proxy in
+  front of the server must pass `/link.sh` and `/link.pyz`.
+- **An app you connect works as an agent of its own** unless you choose
+  otherwise on the approval screen. Apps connected before go on working as
+  they did; change one in Account settings › Connected apps, "Works as".
 - **A new look, and looks you can swap.** One sidebar replaces the rail and
   the second column: Home, Chats, Tasks, Docs and Agents, then your projects
   by name with their tasks, docs and channels inside. Home, the chats list,

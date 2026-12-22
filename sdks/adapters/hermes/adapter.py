@@ -70,6 +70,9 @@ from gateway.platforms.base import (
 logger = logging.getLogger(__name__)
 
 PLATFORM = "agent_workspace"
+# Said on the plugin's own requests: some proxies refuse Python's own name for
+# itself. The runner SDK says its own.
+USER_AGENT = "agent-workspace-hermes"
 # The conversation Hermes sends to when nobody there asked: its scheduler's
 # setting for this platform.
 HOME_VARIABLE = "AGENT_WORKSPACE_HOME_CONVERSATION"
@@ -762,7 +765,8 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         url = linked.get("downloadUrl")
         if not url:
             raise RuntimeError("no download link")
-        with urllib.request.urlopen(url, timeout=120) as response:  # noqa: S310  (the server's own link)
+        request = urllib.request.Request(url, headers={"user-agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=120) as response:  # noqa: S310  (the server's own link)
             data = response.read(MAX_INBOUND_BYTES + 1)
         if len(data) > MAX_INBOUND_BYTES:
             raise RuntimeError("larger than it said")
@@ -1392,8 +1396,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
             started = self._call("file_upload_start", start_args) or {}
             request = urllib.request.Request(
                 started["url"], data=data, method=started.get("method") or "PUT",
-                # Some proxies refuse Python's own name for itself.
-                headers={"user-agent": "agent-workspace-hermes", **(started.get("headers") or {})},
+                headers={"user-agent": USER_AGENT, **(started.get("headers") or {})},
             )
             with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310  (the server's own link)
                 response.read()
