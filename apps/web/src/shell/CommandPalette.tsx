@@ -21,7 +21,7 @@ import { moduleSwitchable, ownerOf } from '../modules/ownership'
 import { moduleOfPath } from '../modules/pageOwners'
 import { paletteEntries } from '../modules/registry'
 import { ProjectInitials } from '../projects/ProjectInitials'
-import { chooseTheme, lookInUse, lookOf, LOOKS, themeFor, type Light } from '../theme/lookChoice'
+import { chooseLight, chooseTheme, lookInUse, lookOf, LOOKS, themeFor, type Light } from '../theme/lookChoice'
 import { THEME_PRESETS } from '../theme/slots'
 import { useTheme } from '../theme/themeContext'
 import { Avatar, Button, Dialog, countLabel, isMac, showToast, type CommandItem } from '../ui'
@@ -41,10 +41,10 @@ import { parseTaskKey } from './shortcuts'
 import { projectPath, useRouteProject } from './useRouteProject'
 
 const LIGHTS = [
-  { id: 'light:light', light: 'light', label: 'Use light mode', icon: 'palette', keywords: ['light', 'theme', 'light mode'] },
-  { id: 'light:dark', light: 'dark', label: 'Use dark mode', icon: 'moon', keywords: ['dark', 'theme', 'dark mode', 'night'] },
-  { id: 'light:device', light: 'device', label: 'Match the device’s light or dark', icon: 'palette', keywords: ['theme', 'system', 'dark mode', 'light mode'] },
-] as const satisfies readonly { id: string; light: Light; label: string; icon: string; keywords: string[] }[]
+  { id: 'light:light', light: 'light', label: 'Use light mode', said: 'Light mode is on', icon: 'palette', keywords: ['light', 'theme', 'light mode'] },
+  { id: 'light:dark', light: 'dark', label: 'Use dark mode', said: 'Dark mode is on', icon: 'moon', keywords: ['dark', 'theme', 'dark mode', 'night'] },
+  { id: 'light:device', light: 'device', label: 'Match the device’s light or dark', said: 'Light or dark follows the device', icon: 'palette', keywords: ['theme', 'system', 'dark mode', 'light mode'] },
+] as const satisfies readonly { id: string; light: Light; label: string; said: string; icon: string; keywords: string[] }[]
 
 /** A module's palette entry (M1.4), as the menu lists it. */
 function paletteItem(entry: PaletteEntry) {
@@ -411,14 +411,13 @@ export function CommandPalette() {
         onSelect: () => chooseTheme(theme, themeFor(look.id, inUse.light), `${look.name} is on`),
       })
     }
-    for (const { light, ...entry } of LIGHTS) {
+    for (const { light, said, ...entry } of LIGHTS) {
       list.push({
         ...entry,
         group: 'Look',
         keywords: [...entry.keywords],
         hint: inUse.light === light ? 'Current' : undefined,
-        // A theme of your own has both halves; colors alone have one, so Quiet stands in.
-        onSelect: () => (theme.customTheme ? theme.setMode(light === 'device' ? 'system' : light) : chooseTheme(theme, themeFor(inUse.look ?? 'quiet', light))),
+        onSelect: () => chooseLight(theme, light, said),
       })
     }
     for (const preset of THEME_PRESETS) {

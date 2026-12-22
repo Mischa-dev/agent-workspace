@@ -59,3 +59,14 @@ export function chooseTheme(theme: ThemeContextValue, next: ThemeChoice, said?: 
       onUndo: () => theme.replaceAppearance(previous),
     })
 }
+
+/** Light, dark or as the device is, in the look or the theme of your own that is on. It can be taken back. */
+export function chooseLight(theme: ThemeContextValue, light: Light, said: string) {
+  const inUse = lookInUse(theme)
+  // Colors alone are only light or only dark, so Quiet stands in for them.
+  if (!theme.customTheme) return chooseTheme(theme, themeFor(inUse.look ?? 'quiet', light), said)
+  if (inUse.light === light) return
+  const previous = normalizeAppearancePreferences(theme)
+  theme.setMode(light === 'device' ? 'system' : light)
+  showToast({ id: 'look', title: said, onUndo: () => theme.replaceAppearance(previous) })
+}
