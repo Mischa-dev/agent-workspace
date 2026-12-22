@@ -86,3 +86,102 @@
   margin-top: var(--space-1);
   font: var(--t-small);
 }
+
+/* An old version beside the page as it is now (AWD-340): what was added,
+   removed and reworded since, each named in words as well as tinted. */
+.aw-memory__compare {
+  margin-bottom: var(--space-3);
+}
+
+.aw-vchanges {
+  display: grid;
+  gap: var(--space-2);
+  max-width: var(--size-measure);
+}
+
+.aw-vchanges__summary {
+  margin: 0 0 var(--space-1);
+  color: var(--content-fg);
+  font: var(--t-body);
+}
+
+.aw-vchanges__same {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-left: 2px solid var(--content-border);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-vchanges__change {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 2px solid var(--content-border);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  overflow-wrap: anywhere;
+}
+
+.aw-vchanges__change[data-kind='added'] {
+  border-left-color: var(--success);
+  background: var(--success-soft);
+}
+
+.aw-vchanges__change[data-kind='removed'] {
+  border-left-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.aw-vchanges__word {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  font-weight: var(--weight-semibold);
+}
+
+.aw-vchanges__change[data-kind='added'] .aw-vchanges__word {
+  color: var(--success);
+}
+
+.aw-vchanges__change[data-kind='removed'] .aw-vchanges__word {
+  color: var(--danger);
+}
+
+.aw-vchanges__body {
+  min-width: 0;
+  color: var(--content-fg);
+  font: var(--t-body);
+}
+
+.aw-vchanges__body > :first-child {
+  margin-top: 0;
+}
+
+.aw-vchanges__body > :last-child {
+  margin-bottom: 0;
+}
+
+.aw-vchanges__text {
+  margin: 0;
+  color: var(--content-fg);
+  font: var(--t-body);
+  white-space: pre-wrap;
+}
+
+.aw-vchanges__text ins {
+  border-radius: var(--radius-sm);
+  background: var(--success-soft);
+  text-decoration-color: var(--success);
+  text-underline-offset: 0.2em;
+}
+
+.aw-vchanges__text del {
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  text-decoration-color: color-mix(in oklab, var(--danger) 70%, transparent);
+}
+
+/* A word replaced by another: a sliver between them, so "forty" and "sixty" don't read as one word. */
+.aw-vchanges__text del + ins {
+  margin-left: 0.2em;
+}

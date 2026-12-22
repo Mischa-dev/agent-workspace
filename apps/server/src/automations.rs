@@ -215,6 +215,32 @@ pub enum Trigger {
         #[schemars(with = "Option<String>")]
         whiteboard_id: Option<Uuid>,
     },
+    /// Someone sends a response to an artifact, in the project or to this
+    /// one. channel narrows it to one of the design's response channels.
+    /// Fires for what the rule's maker may read: it needs the role that
+    /// reads responses. Takes no task conditions. To act only on what
+    /// someone has looked at, use response_reviewed instead.
+    ResponseReceived {
+        #[serde(default)]
+        #[schemars(with = "Option<String>")]
+        artifact_id: Option<Uuid>,
+        #[serde(default)]
+        channel: Option<String>,
+    },
+    /// Someone approves or declines a response to an artifact
+    /// (artifact_response_review), in the project or on this one.
+    /// decisions narrows it to approved or declined; empty means either.
+    /// Fires once for a response and a decision, never when a decision is
+    /// taken back. Takes no task conditions.
+    ResponseReviewed {
+        #[serde(default)]
+        #[schemars(with = "Option<String>")]
+        artifact_id: Option<Uuid>,
+        #[serde(default)]
+        channel: Option<String>,
+        #[serde(default)]
+        decisions: Vec<String>,
+    },
     /// A connected module sends in an event its manifest declares, about
     /// one of its things in the project. eventType narrows it to one
     /// declared type (`acme.build.finished`); left out, any. Takes no task
@@ -282,6 +308,8 @@ pub const TRIGGER_KINDS: &[&str] = &[
     "page_changed",
     "sheet_changed",
     "whiteboard_changed",
+    "response_received",
+    "response_reviewed",
     "module_event",
     "comment_posted",
     "proposal_made",
@@ -315,6 +343,8 @@ impl Trigger {
             Self::PageChanged { .. } => "page_changed",
             Self::SheetChanged { .. } => "sheet_changed",
             Self::WhiteboardChanged { .. } => "whiteboard_changed",
+            Self::ResponseReceived { .. } => "response_received",
+            Self::ResponseReviewed { .. } => "response_reviewed",
             Self::ModuleEvent { .. } => "module_event",
             Self::CommentPosted { .. } => "comment_posted",
             Self::ProposalMade { .. } => "proposal_made",
@@ -336,6 +366,8 @@ impl Trigger {
                 | Self::PageChanged { .. }
                 | Self::SheetChanged { .. }
                 | Self::WhiteboardChanged { .. }
+                | Self::ResponseReceived { .. }
+                | Self::ResponseReviewed { .. }
                 | Self::ModuleEvent { .. }
                 | Self::CommentPosted { .. }
                 | Self::ProposalMade { .. }
@@ -382,6 +414,15 @@ impl Trigger {
                 "record" => Some(("record", "collection_records", "archived_at", *id)),
                 _ => None,
             },
+            _ => None,
+        }
+    }
+
+    /// The artifact a response trigger names.
+    fn artifact(&self) -> Option<Uuid> {
+        match self {
+            Self::ResponseReceived { artifact_id, .. }
+            | Self::ResponseReviewed { artifact_id, .. } => *artifact_id,
             _ => None,
         }
     }
@@ -714,6 +755,30 @@ fn check_shape(
                 return Err(AppError::Invalid(
                     "a page, sheet or board rule has no task conditions: name the one it watches instead",
                 ));
+            }
+        }
+        Trigger::ResponseReceived { channel, .. } | Trigger::ResponseReviewed { channel, .. } => {
+            if !conditions.is_empty() {
+                return Err(AppError::Invalid(
+                    "a response rule has no task conditions: name the artifact or the channel it watches instead",
+                ));
+            }
+            if let Some(name) = channel {
+                let name = name.trim().to_owned();
+                if !crate::artifacts::manifest::valid_name(&name) {
+                    return Err(AppError::Validation("trigger.channel"));
+                }
+                *channel = Some(name);
+            }
+            if let Trigger::ResponseReviewed { decisions, .. } = trigger {
+                decisions.sort();
+                decisions.dedup();
+                if decisions
+                    .iter()
+                    .any(|decision| !matches!(decision.as_str(), "approved" | "declined"))
+                {
+                    return Err(AppError::Validation("trigger.decisions"));
+                }
             }
         }
         Trigger::ModuleEvent { event_type } => {
@@ -1167,6 +1232,20 @@ async fn check_references(
         .await?;
         if !found {
             return Err(AppError::NotFound(kind));
+        }
+    }
+    if let Some(id) = trigger.artifact() {
+        // The named artifact is in this space and not archived.
+        let found = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM artifacts WHERE space_id = $1 AND id = $2 \
+             AND archived_at IS NULL)",
+        )
+        .bind(project_id)
+        .bind(id)
+        .fetch_one(crate::db::scoped(pool))
+        .await?;
+        if !found {
+            return Err(AppError::NotFound("artifact"));
         }
     }
     if let Trigger::IncomingHook { hook_id } = trigger
@@ -2146,6 +2225,11 @@ fn summary_for(event: &Event) -> String {
         "comment.created" => "Someone commented".to_owned(),
         "proposal.created" => "Someone proposed a change".to_owned(),
         "incoming_hook.received" => "A delivery came in".to_owned(),
+        "artifact.response_received" => "A response came in".to_owned(),
+        "artifact.response_reviewed" => format!(
+            "A response was {}",
+            event.subject.state.as_deref().unwrap_or("reviewed")
+        ),
         other => other.to_owned(),
     }
 }
@@ -2163,6 +2247,8 @@ fn kinds_for(event_type: &str) -> &'static [&'static str] {
         "page.updated" => &["page_changed"],
         "sheet.updated" => &["sheet_changed"],
         "whiteboard.updated" => &["whiteboard_changed"],
+        "artifact.response_received" => &["response_received"],
+        "artifact.response_reviewed" => &["response_reviewed"],
         "module.event" => &["module_event"],
         "comment.created" => &["comment_posted"],
         "proposal.created" => &["proposal_made"],
@@ -2309,6 +2395,7 @@ pub async fn on_event(state: &AppState, event: &Event) -> Result<usize, AppError
                 rule.project_id,
                 subject.work_item_id.is_some(),
                 subject.pull_request_id.is_some(),
+                subject.response_id.is_some(),
             )
         {
             continue;
@@ -2350,6 +2437,30 @@ pub async fn on_event(state: &AppState, event: &Event) -> Result<usize, AppError
             }
             Trigger::WhiteboardChanged { whiteboard_id } => {
                 whiteboard_id.is_none_or(|only| subject.whiteboard_id == Some(only))
+            }
+            Trigger::ResponseReceived {
+                artifact_id,
+                channel,
+            } => {
+                artifact_id.is_none_or(|only| subject.artifact_id == Some(only))
+                    && channel
+                        .as_deref()
+                        .is_none_or(|only| subject.channel.as_deref() == Some(only))
+            }
+            Trigger::ResponseReviewed {
+                artifact_id,
+                channel,
+                decisions,
+            } => {
+                artifact_id.is_none_or(|only| subject.artifact_id == Some(only))
+                    && channel
+                        .as_deref()
+                        .is_none_or(|only| subject.channel.as_deref() == Some(only))
+                    && (decisions.is_empty()
+                        || subject
+                            .state
+                            .as_ref()
+                            .is_some_and(|state| decisions.contains(state)))
             }
             Trigger::ModuleEvent { event_type } => event_type
                 .as_deref()
@@ -2974,15 +3085,16 @@ async fn fire(state: &AppState, run_id: Uuid) -> Result<(), AppError> {
         .await;
     };
     // A rule made through an app skips what that app's current limit hides:
-    // the task or pull request the context loaded (a run's task, say) would
-    // otherwise reach its messages through placeholders. Nothing is sent
-    // before this.
+    // the task or pull request the context loaded (a run's task, say), or
+    // what someone sent an artifact, would otherwise reach its messages
+    // through placeholders. Nothing is sent before this.
     if let Some(limits) = app_limits(pool, &rule, due.made_through_app).await?
         && limit_hides(
             &limits,
             rule.project_id,
             context.work_item_id.is_some(),
             context.pull_request_id.is_some() || context.pull_request.is_some(),
+            subject.response_id.is_some(),
         )
     {
         return finish(
@@ -3101,6 +3213,9 @@ impl Context {
             page_id: subject.page_id,
             sheet_id: subject.sheet_id,
             whiteboard_id: subject.whiteboard_id,
+            // A response fires only for a maker who may read responses.
+            artifact_id: subject.artifact_id,
+            response_id: subject.response_id,
             ..Subject::default()
         };
         if !crate::webhooks::visible_to(
@@ -3210,11 +3325,31 @@ impl Context {
             let (title, url) = match kind {
                 "page" => ("page.title", "page.url"),
                 "sheet" => ("sheet.title", "sheet.url"),
+                "artifact" => ("artifact.title", "artifact.url"),
                 _ => ("whiteboard.title", "whiteboard.url"),
             };
             let text = |key: &str| document[key].as_str().unwrap_or_default().to_owned();
             variables.push((title, text("title")));
             variables.push((url, text("url")));
+        }
+        // A response to an artifact: read live from its row, in the rule's
+        // own space, never from the event. The check above already held
+        // the maker to the role that reads responses.
+        if let (Some(artifact_id), Some(response_id)) = (subject.artifact_id, subject.response_id)
+            && let Some(response) = crate::artifacts::host::response_for_rule(
+                &state.pool,
+                rule.project_id,
+                artifact_id,
+                response_id,
+            )
+            .await?
+        {
+            variables.push(("artifact.id", artifact_id.to_string()));
+            variables.push(("response.id", response_id.to_string()));
+            variables.push(("response.channel", response.channel));
+            variables.push(("response.sender", response.sent_by_name));
+            variables.push(("response.decision", response.review));
+            variables.push(("response.text", response.text));
         }
         // An incoming hook's delivery (K3.26): read live from its record,
         // in the rule's own project, never from the event.
@@ -3660,7 +3795,11 @@ async fn run_action(
                 Some(format!("automation-{run_id}-{index}")),
             )
             .await?;
-            Ok(format!("Ran {operation}."))
+            // Named as people know it ("Create task"), not by its tool name.
+            let title = crate::ops::registry()
+                .get(operation)
+                .map_or(operation.as_str(), |entry| entry.meta.title);
+            Ok(format!("Ran “{title}”."))
         }
         Action::AskAgent {
             account_id,
@@ -3890,9 +4029,15 @@ async fn app_limits(
 }
 
 /// Whether an app's limits keep it from what a rule is about in
-/// `project_id`: a task without "see tasks", or a pull request without "see
-/// code".
-fn limit_hides(limits: &AgentLimits, project_id: Uuid, task: bool, pull_request: bool) -> bool {
+/// `project_id`: a task without "see tasks", a pull request without "see
+/// code", or a response to an artifact without "read responses".
+fn limit_hides(
+    limits: &AgentLimits,
+    project_id: Uuid,
+    task: bool,
+    pull_request: bool,
+    response: bool,
+) -> bool {
     use crate::policy::{Permission, PermissionSet};
     let allowed = limits
         .projects
@@ -3901,6 +4046,7 @@ fn limit_hides(limits: &AgentLimits, project_id: Uuid, task: bool, pull_request:
         .unwrap_or(PermissionSet::EMPTY);
     (task && !allowed.contains(Permission::TasksView))
         || (pull_request && !allowed.contains(Permission::CodeView))
+        || (response && !allowed.contains(Permission::ArtifactsResponses))
 }
 
 /// Runs `call` within `limits`, if there are any.

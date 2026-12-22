@@ -18,10 +18,10 @@ import './sharedView.css'
 
 const SharedArtifactFrame = lazy(() => import('../artifacts/SharedArtifactFrame').then((module) => ({ default: module.SharedArtifactFrame })))
 
-type Common = { id: string; title: string; updatedAt: string; workspaceId?: string; workspaceSlug?: string }
+type Common = { id: string; title: string; updatedAt: string; workspaceId?: string; workspaceSlug?: string; via: 'shared' | 'public' }
 type SharedThing = Common &
   (
-    | { kind: 'page'; body: string }
+    | { kind: 'page'; body: string; pictures: string[] }
     | { kind: 'sheet'; tabs: SharedTab[]; truncated: boolean }
     | { kind: 'whiteboard'; picture: string; width: number; height: number }
     | { kind: 'artifact'; summary?: string; design: number; frameUrl?: string; unavailable?: 'no_content_site' | 'busy' }
@@ -29,19 +29,22 @@ type SharedThing = Common &
 
 const NOUN: Record<SharedKind, string> = { page: 'page', sheet: 'sheet', whiteboard: 'whiteboard', artifact: 'artifact' }
 
-async function read(path: string, credentials: RequestCredentials): Promise<SharedThing> {
+async function read(path: string, credentials: RequestCredentials, via: 'shared' | 'public'): Promise<SharedThing> {
   const response = await fetch(apiUrl(path), { credentials })
   if (!response.ok) throw new Error(String(response.status))
-  return (await response.json()) as SharedThing
+  return { ...((await response.json()) as SharedThing), via }
 }
+
+/** Where each way of opening a link is read from; a page's pictures are read under the same one. */
+const OPENED_AT = { shared: '/api/v1/shared', public: '/api/v1/public/things' } as const
 
 /** With a session the link opens as the reader, who may then save a copy; without one, a public link opens for anyone. */
 async function open(token: string, dark: boolean): Promise<SharedThing> {
   const named = `${encodeURIComponent(token)}${dark ? '?dark=true' : ''}`
   try {
-    return await read(`/api/v1/shared/${named}`, 'include')
+    return await read(`${OPENED_AT.shared}/${named}`, 'include', 'shared')
   } catch {
-    return read(`/api/v1/public/things/${named}`, 'omit')
+    return read(`${OPENED_AT.public}/${named}`, 'omit', 'public')
   }
 }
 
@@ -92,7 +95,7 @@ export function SharedView() {
               </div>
               {thing.workspaceId && thing.workspaceSlug ? <SaveCopy thing={thing} token={token} workspace={{ id: thing.workspaceId, slug: thing.workspaceSlug }} /> : null}
             </header>
-            <Shown thing={thing} />
+            <Shown thing={thing} token={token} />
           </>
         )}
       </article>
@@ -104,10 +107,37 @@ export function SharedView() {
   )
 }
 
-function Shown({ thing }: { thing: SharedThing }) {
+/** The id of the file an embed names, when it names one of the page's own. */
+const fileOf = (href: string) => /^\/files\/([0-9a-f-]{36})$/i.exec(href)?.[1].toLowerCase()
+
+function Shown({ thing, token }: { thing: SharedThing; token: string }) {
   switch (thing.kind) {
     case 'page':
-      return <Markdown className="aw-doc" empty="Nothing here yet." source={withoutTitle(thing.body, thing.title)} />
+      return (
+        <Markdown
+          className="aw-doc"
+          empty="Nothing here yet."
+          // A picture the page shows is read through the link. Another file of the page is only named:
+          // the link doesn't serve it, so a link to it would open nothing. Anything else stays a link.
+          renderEmbed={(embed) => {
+            const file = fileOf(embed.href)
+            if (!file) return undefined
+            if (!thing.pictures.includes(file)) {
+              return (
+                <p className="aw-ppage__file">
+                  {embed.label || 'A file'} <span className="aw-ppage__quiet">· a file kept with the original</span>
+                </p>
+              )
+            }
+            return (
+              <figure className="aw-ppage__picture">
+                <img alt={embed.label} loading="lazy" src={apiUrl(`${OPENED_AT[thing.via]}/${encodeURIComponent(token)}/files/${file}`)} />
+              </figure>
+            )
+          }}
+          source={withoutTitle(thing.body, thing.title)}
+        />
+      )
     case 'sheet':
       return <SharedSheetView tabs={thing.tabs} title={thing.title} truncated={thing.truncated} />
     case 'whiteboard':
@@ -236,7 +266,10 @@ function SaveCopy({ thing, token, workspace }: { thing: SharedThing; token: stri
 /** What a copy made here doesn't hold, said once it is saved: a copy is what the link shows and no more. */
 function leftBehind(thing: SharedThing) {
   if (thing.kind === 'sheet' && thing.truncated) return 'It holds the start of the sheet, as shown here. '
-  if (thing.kind === 'page' && /\/files\/[0-9a-f-]{36}/i.test(thing.body)) return 'The page’s pictures and files stay with the original. '
+  if (thing.kind === 'page') {
+    const named = [...thing.body.matchAll(/\/files\/([0-9a-f-]{36})/gi)].map((match) => match[1].toLowerCase())
+    if (named.some((id) => !thing.pictures.includes(id))) return 'It holds the page’s words and pictures. Its other files stay with the original. '
+  }
   return ''
 }
 

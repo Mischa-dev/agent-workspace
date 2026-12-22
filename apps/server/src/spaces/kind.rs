@@ -43,10 +43,14 @@ impl SpaceKind {
             // reminder filed in the workspace is kept in its space. Agents:
             // they belong to the workspace (K1.6), and one added without a
             // project lives here (K4.6). Runs: such an agent's runs, answering
-            // a DM or a channel here (A1.25), are kept here too.
+            // a DM or a channel here (A1.25), are kept here too. Sheets and
+            // artifacts: the workspace's template library keeps them here
+            // for everyone (AWD-340).
             Self::Workspace => Some(&[
                 "pages",
                 "whiteboards",
+                "sheets",
+                "artifacts",
                 "channels",
                 "messages",
                 "inbox",

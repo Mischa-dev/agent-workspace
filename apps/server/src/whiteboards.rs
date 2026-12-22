@@ -13,8 +13,10 @@
 //! for agents, `actor_can_access_project` on the board's project.
 
 pub mod ask;
+pub mod cards;
 pub mod edit;
 pub mod elements;
+pub mod facilitation;
 pub mod fractional;
 mod http;
 pub mod moving;
@@ -526,6 +528,50 @@ pub(crate) async fn copy_shared(
     Ok(id)
 }
 
+/// Copies a board as a template takes it (`crate::template_library`): to
+/// save a board as a template (`as_template`), or to start a board from
+/// one. The copy holds the drawing (every shape, frame and note) and the
+/// images it shows. A card of something that isn't in the space the copy
+/// goes to is left out: the copy's readers may not be the original's.
+/// Comments, votes, the timer and history stay with the original, as with
+/// any copy. Answers the copy and how many cards were left out. The caller
+/// has checked the copier may see the board and make boards in `to`.
+pub(crate) async fn copy_structure(
+    transaction: &mut Transaction<'_, Postgres>,
+    caller: &Caller,
+    whiteboard_id: Uuid,
+    to: Uuid,
+    title: &str,
+    as_template: bool,
+) -> Result<(Uuid, i64), AppError> {
+    let title = normalize_title(title)?;
+    let id = copy_into(
+        transaction,
+        caller,
+        whiteboard_id,
+        Placement::Project(to),
+        &title,
+        Take::Structure,
+    )
+    .await?;
+    let (kept, all) = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT (SELECT count(*) FROM whiteboard_elements WHERE whiteboard_id = $1), \
+                (SELECT count(*) FROM whiteboard_elements \
+                 WHERE whiteboard_id = $2 AND NOT is_deleted)",
+    )
+    .bind(id)
+    .bind(whiteboard_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    sqlx::query("UPDATE whiteboards SET is_template = $2, element_count = $3 WHERE id = $1")
+        .bind(id)
+        .bind(as_template)
+        .bind(i32::try_from(kept).unwrap_or(i32::MAX))
+        .execute(&mut **transaction)
+        .await?;
+    Ok((id, (all - kept).max(0)))
+}
+
 /// What a copy of a board takes from the original.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Take {
@@ -536,6 +582,9 @@ enum Take {
     /// board shows any more, an address behind a shape and data other
     /// tools left on one stay with the original.
     Shown,
+    /// What a template takes: the drawing and the images it shows, without
+    /// a card of something outside the space the copy goes to.
+    Structure,
 }
 
 /// A board as a link opens it (AWD-340): its title and a picture of the
@@ -594,6 +643,10 @@ async fn copy_into(
     title: &str,
     take: Take,
 ) -> Result<Uuid, AppError> {
+    let to = match placement {
+        Placement::Project(space) => Some(space),
+        _ => None,
+    };
     let id = create(transaction, caller, placement, title).await?;
     let shown = take == Take::Shown;
     // The picture draws an embed's address and no other shape's.
@@ -609,15 +662,26 @@ async fn copy_into(
                     ELSE data - 'customData' - 'link' END,
                1, $3
         FROM whiteboard_elements WHERE whiteboard_id = $1 AND NOT is_deleted
+          AND NOT ($5 AND data #>> '{customData,resource,id}' IS NOT NULL
+                   AND NOT EXISTS (
+                       SELECT 1 FROM things thing
+                       WHERE thing.id::text = data #>> '{customData,resource,id}'
+                         AND thing.space_id = $6))
         "#,
     )
     .bind(whiteboard_id)
     .bind(id)
     .bind(caller.actor_id)
     .bind(shown)
+    .bind(take == Take::Structure)
+    .bind(to)
     .execute(&mut **transaction)
     .await?;
-    let only = if shown {
+    // A whole copy keeps the original's cards, and so links what they name.
+    if !shown {
+        cards::sync(transaction, id, caller.actor_id).await?;
+    }
+    let only = if shown || take == Take::Structure {
         Some(
             sqlx::query_scalar::<_, String>(
                 "SELECT DISTINCT data->>'fileId' FROM whiteboard_elements \
@@ -650,7 +714,7 @@ async fn copy_into(
     )
     .bind(whiteboard_id)
     .bind(id)
-    .bind(shown)
+    .bind(shown || take == Take::Structure)
     .bind(copied)
     .execute(&mut **transaction)
     .await?;

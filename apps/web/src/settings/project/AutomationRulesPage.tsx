@@ -111,6 +111,12 @@ function describeTrigger(trigger: Trigger): string {
       return trigger.sheetId ? 'When this sheet changes' : 'When a sheet changes'
     case 'whiteboard_changed':
       return trigger.whiteboardId ? 'When this whiteboard changes' : 'When a whiteboard changes'
+    case 'response_received':
+      return trigger.artifactId ? 'When someone sends a response to this artifact' : 'When someone sends a response to an artifact'
+    case 'response_reviewed': {
+      const decided = trigger.decisions?.length === 1 ? trigger.decisions[0] : 'approved or declined'
+      return trigger.artifactId ? `When a response to this artifact is ${decided}` : `When a response to an artifact is ${decided}`
+    }
     case 'comment_posted':
       return trigger.thingId ? `When someone comments on this ${trigger.thingKind ?? 'thing'}` : trigger.thingKind ? `When someone comments on a ${trigger.thingKind}` : 'When someone comments'
     case 'proposal_made':

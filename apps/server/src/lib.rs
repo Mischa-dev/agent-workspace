@@ -151,6 +151,7 @@ pub mod storage_admission;
 mod structure_guards;
 pub mod task_records;
 pub mod telemetry;
+pub mod template_library;
 pub mod tenancy;
 pub mod test_support;
 pub mod themes;

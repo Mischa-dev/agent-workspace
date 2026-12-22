@@ -30,6 +30,7 @@ export default {
       view: () => import('./SheetEmbedView'),
       loading: 'the sheet',
       picker: { label: 'Sheet…', part: 'area.sheets', view: () => import('./SheetEmbedPicker') },
+      copy: () => import('./sheetEmbedCopy'),
     },
   ],
   live: [{ events: ['sheet.updated', 'sheet.ranges_changed', 'sheet.charts_changed'], handler: () => import('./live') }],

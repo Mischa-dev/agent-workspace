@@ -13,7 +13,7 @@ const NOUN: Record<LinkPart['kind'], string> = {
   view: 'view',
   design: 'design',
   frame: 'frame',
-  block: 'block',
+  block: 'part',
 }
 
 /** One part in words, such as chart “Costs” or cells Budget!A1:B9. */
@@ -26,8 +26,6 @@ export function partWords(part: LinkPart): string {
       return `cells ${part.key}`
     case 'design':
       return `design ${part.key}`
-    case 'block':
-      return 'one block'
     default:
       return part.label ? `${NOUN[part.kind]} “${part.label}”` : `a ${NOUN[part.kind]}`
   }

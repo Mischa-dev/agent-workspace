@@ -38,6 +38,18 @@ export default {
   ],
   embeds: [
     {
+      // A part of a page, as that page has it now (a synced excerpt):
+      // /projects/{projectId}/pages/{id}?block={block id}. A heading brings its section.
+      id: 'page-excerpt',
+      match: (path, search) => {
+        const found = /^\/projects\/[^/]+\/pages\/([^/]+)\/?$/.exec(path)
+        const blockId = search.get('block')
+        return found && blockId ? { kind: 'page', id: decodeURIComponent(found[1]), blockId } : null
+      },
+      view: () => import('./embeds/PageExcerptEmbedView'),
+      loading: 'the excerpt',
+    },
+    {
       // One page: /projects/{projectId}/pages/{id}.
       id: 'page',
       match: (path) => {

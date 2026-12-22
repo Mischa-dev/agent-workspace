@@ -36,6 +36,8 @@
   runs agents for a workspace.
 - [`public-api.md`](public-api.md) and [`api/`](api/): the REST API,
   webhooks and automation rules, and the OpenAPI document.
+- [`file-sources.md`](file-sources.md): attaching an outside store of
+  files, and the contract its connector answers.
 - [`contracts/live.md`](contracts/live.md): the live (realtime) contract.
 - [`compatibility/`](compatibility/): notes on MCP clients, GitHub, git
   worktrees and the harnesses tested against.
@@ -53,6 +55,8 @@
   the plans behind it; [`plans/`](plans/) also holds how existing pieces
   were built.
 - [`frontend/`](frontend/): the web app's module boundaries, themes and
-  tokens, and the polish checklist every new page passes.
+  tokens, and the polish checklist every new page passes;
+  [`frontend/whiteboard-engine.md`](frontend/whiteboard-engine.md) says what
+  the drawing engine owns and what the app adds to a board.
 - [`history/`](history/): first-build documents, kept for the record and
   not to be followed.

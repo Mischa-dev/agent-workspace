@@ -36,6 +36,17 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<PageSuggestionDecide>();
 }
 
+/// A page's text without its own title at the top. Whoever writes a page as a
+/// file starts it with `# Title`; the page shows its title already.
+fn without_title<'a>(title: &str, body: &'a str) -> &'a str {
+    let text = body.trim_start();
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    match first.strip_prefix("# ") {
+        Some(heading) if heading.trim() == title.trim() => rest.trim_start_matches(['\r', '\n']),
+        _ => body,
+    }
+}
+
 fn space(project_id: &str) -> Target {
     Target::Space(parse_id(project_id).unwrap_or_else(Uuid::nil))
 }
@@ -178,6 +189,10 @@ tool_op!(PageCreate {
     output: memory_tools::PageSaved,
     run: |call, input| {
         names_existing(input.page_id.is_some(), true, "pageId")?;
+        let mut input = input;
+        if let (Some(title), Some(body)) = (&input.title, &mut input.body) {
+            *body = without_title(title, body).to_owned();
+        }
         run_tool!(call, anchored, memory_tools::page_write, input).map(Into::into)
     }
 });
@@ -349,3 +364,20 @@ tool_op!(PageSuggestionDecide {
     output: page_discussion::PageSuggestionDecideValue,
     run: |call, input| { run_tool!(call, page_discussion::page_suggestion_decide, input) }
 });
+
+#[cfg(test)]
+mod tests {
+    use super::without_title;
+
+    #[test]
+    fn a_new_page_says_its_title_once() {
+        assert_eq!(without_title("Plan", "# Plan\n\nFirst."), "First.");
+        assert_eq!(without_title("Plan", "\n# Plan \r\nFirst."), "First.");
+        assert_eq!(without_title("Plan", "# Plan"), "");
+        assert_eq!(
+            without_title("Plan", "# Plan B\nFirst."),
+            "# Plan B\nFirst."
+        );
+        assert_eq!(without_title("Plan", "## Plan\nFirst."), "## Plan\nFirst.");
+    }
+}

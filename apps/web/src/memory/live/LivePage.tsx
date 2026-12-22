@@ -4,8 +4,10 @@ import {
   Bold,
   Blocks,
   Code,
-  FilePlus,
+  GripVertical,
   Paperclip,
+  Pilcrow,
+  Plus,
   Heading1,
   Heading2,
   Heading3,
@@ -25,6 +27,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import {
+  Fragment,
   createElement,
   lazy,
   Suspense,
@@ -37,12 +40,14 @@ import {
   useSyncExternalStore,
   type FormEvent,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import * as Y from 'yjs'
 
 import { useProjectExperience } from '../../experience/layout'
+import { projectLocationHref } from '../../projects/locations'
 import type { EmbedRegistration } from '../../modules/define'
 import { embedPicker, embedPickers } from '../../modules/embeds'
 import { lastHeardVersion, onPageChange } from '../../realtime/liveDocuments'
@@ -52,16 +57,24 @@ import { formatShortcut } from '../../ui/shortcut'
 import { toastError } from '../../app/mutations'
 import { isConnectionError } from '../../app/localDrafts'
 import { uploadFile } from '../../files/api'
+import { EmbedControls } from '../embeds/EmbedControls'
 import { PageEmbed } from '../embeds/PageEmbed'
 import { fileEmbed } from '../embeds/embedModel'
 import { LazyMakePageDialog } from '../LazyMakePageDialog'
 import type { PageSource } from '../MakePageDialog'
+import { BlockHandle } from './BlockTools'
+import { blockMenu, currentBlockIndex, type BlockMenuOptions } from './blockMenu'
+import { moveBlock, positionOfBlock, showBlock } from './blocks'
 import { canInsertTable, currentLink, inTasks, insertEmbed, insertTable, removeLink, selectedBlockIds, setLink, toggleTasks } from './commands'
 import { fromBase64, getPageDocument, sendPageUpdate, syncPageDocument, type PageDocument } from './documentApi'
 import { EmbedSlots } from './embeds'
 import { DiscussionMarks, discussionKey, selectionAnchor, type EditedBlock, type MarkedThread, type Marks } from './highlights'
+import { Outline } from './Outline'
 import { FROM_SERVER, PageSync, saveLabel, type SaveFailure, type SaveState } from './pageSync'
 import { pageExtensions } from './schema'
+import { SlashCommands, SlashController, type SlashItem } from './slash'
+import { SlashMenu } from './SlashMenu'
+import { BlockTarget, targetKey } from './target'
 import './live.css'
 import '../../styles/conversation.css'
 import '../../styles/markdown.css'
@@ -214,6 +227,9 @@ const PageKeys = Extension.create<{ onLink: () => void; onSave: () => void; onCo
         return true
       },
       'Mod-Shift-9': () => toggleTasks(this.editor),
+      // The block the cursor is in, one place up or down.
+      'Alt-Shift-ArrowUp': () => moveBlock(this.editor, currentBlockIndex(this.editor), -1),
+      'Alt-Shift-ArrowDown': () => moveBlock(this.editor, currentBlockIndex(this.editor), 1),
     }
   },
 })
@@ -256,10 +272,19 @@ function LiveEditor({
   title: string
 }) {
   const navigate = useNavigate()
+  // A layout can leave the list of headings beside the page out.
+  const showsOutline = useProjectExperience(projectId).shows('page.outline')
   const realtime = useOptionalRealtime()
   const live = realtime?.connection === 'live'
   const resync = realtime?.resyncGeneration ?? 0
   const mount = useRef<HTMLDivElement>(null)
+  // The page with its margin, where the handle beside a block sits.
+  const canvas = useRef<HTMLDivElement>(null)
+  const filePicker = useRef<HTMLInputElement>(null)
+  const [slash] = useState(() => new SlashController())
+  const [search] = useSearchParams()
+  // The part of the page the address points at: `?block=<id>`.
+  const target = search.get('block')
   const sync = useRef<PageSync | null>(null)
   const editorId = useId()
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -342,6 +367,8 @@ function LiveEditor({
           onComment: (): boolean => comment(instance),
         }),
         DiscussionMarks.configure({ onOpenThread: (id) => openThread(id) }),
+        SlashCommands.configure({ controller: slash }),
+        BlockTarget,
       ],
       editable: snapshot.canEdit,
       // Content this editor can't show stays in the document, untouched.
@@ -395,7 +422,7 @@ function LiveEditor({
       pageSync.destroy()
       sync.current = null
     }
-  }, [doc, editorId, slots, snapshot])
+  }, [doc, editorId, slash, slots, snapshot])
 
   // The words open threads are about, and blocks with suggested edits.
   const threads = discussion?.threads
@@ -416,6 +443,68 @@ function LiveEditor({
     const timer = window.setInterval(() => sync.current?.refresh(), POLL_MS)
     return () => window.clearInterval(timer)
   }, [live])
+
+  // An address that names a part of the page opens on it, marked for a moment.
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !target) return
+    const position = positionOfBlock(editor.state.doc, target)
+    if (position === null) {
+      showToast({ title: 'That part of the page isn’t there any more.' })
+      return
+    }
+    editor.view.dispatch(editor.state.tr.setMeta(targetKey, target).setMeta('addToHistory', false))
+    showBlock(editor, position)
+    const timer = window.setTimeout(() => {
+      if (!editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(targetKey, null).setMeta('addToHistory', false))
+    }, TARGET_MS)
+    return () => window.clearTimeout(timer)
+  }, [editor, target])
+
+  const blockOptions: BlockMenuOptions = {
+    onCopyLink: (blockId) => {
+      const address = new URL(`${projectLocationHref(projectId, { kind: 'page', pageId: snapshot.pageId })}?block=${encodeURIComponent(blockId)}`, window.location.origin)
+      navigator.clipboard.writeText(address.toString()).then(
+        () => showToast({ title: 'Link copied', description: 'Embed it in a page to show this part there, kept up to date.' }),
+        () => showToast({ title: 'The link wasn’t copied.', tone: 'danger' }),
+      )
+    },
+    onGone: () => showToast({ title: 'That part changed while its menu was open', description: 'Nothing was done. Open its menu again.' }),
+  }
+  const openLink = () => {
+    setEmbedding(null)
+    setLinking(true)
+  }
+  const openEmbed = () => {
+    setLinking(false)
+    setEmbedding('address')
+  }
+  // What "/" offers: the toolbar's blocks, and each module's picker.
+  const slashItems: SlashItem[] = [
+    { key: 'text', label: 'Text', icon: Pilcrow, keywords: 'paragraph plain', run: (editor) => editor.chain().focus().setParagraph().run() },
+    ...SLASH_TOOLS.map((key): SlashItem => {
+      const tool = TOOL_BY_KEY.get(key) as Tool
+      return {
+        key,
+        label: tool.label,
+        icon: tool.icon,
+        keywords: SLASH_WORDS[key],
+        enabled: tool.enabled,
+        run: key === 'link' ? openLink : key === 'embed' ? openEmbed : key === 'file' ? () => filePicker.current?.click() : tool.run,
+      }
+    }),
+    ...pickers.map(
+      (entry): SlashItem => ({
+        key: `${entry.module}:${entry.id}`,
+        label: entry.picker?.label ?? entry.id,
+        icon: Blocks,
+        keywords: 'embed',
+        run: () => {
+          setLinking(false)
+          setEmbedding(`${entry.module}:${entry.id}`)
+        },
+      }),
+    ),
+  ]
 
   const status = !snapshot.canEdit ? 'View only' : uploading > 0 ? 'Adding files…' : saveLabel(saveState)
   return (
@@ -446,21 +535,22 @@ function LiveEditor({
                 controls={editorId}
                 editor={editor}
                 onComment={discussion ? () => commentOnSelection(editor, discussion) : null}
-                onEmbed={() => {
-                  setLinking(false)
-                  setEmbedding('address')
+                blockOptions={{
+                  ...blockOptions,
+                  onMakePage: () => {
+                    const blocks = selectedBlockIds(editor.state)
+                    if (blocks === 'empty') showToast({ title: 'Select the blocks to make a page from.' })
+                    else if (blocks === 'unsaved') showToast({ title: 'That part is still saving.', description: 'Try again in a moment.' })
+                    else setMaking({ kind: 'blocks', pageId: snapshot.pageId, blockIds: blocks })
+                  },
                 }}
-                onLink={() => {
-                  setEmbedding(null)
-                  setLinking(true)
-                }}
+                filePicker={filePicker}
+                inserts={slashItems
+                  .filter((item) => INSERT_KEYS.has(item.key) || item.key.includes(':'))
+                  // The two that ask something more before they add anything say so, as the pickers after them do.
+                  .map((item) => ({ label: item.key === 'embed' || item.key === 'file' ? `${item.label}…` : item.label, icon: item.icon, disabled: item.enabled ? !item.enabled(editor) : false, onSelect: () => void item.run(editor) }))}
+                onLink={openLink}
                 onFiles={(files) => addFiles(editor, files)}
-                onMakePage={() => {
-                  const blocks = selectedBlockIds(editor.state)
-                  if (blocks === 'empty') showToast({ title: 'Select the blocks to make a page from.' })
-                  else if (blocks === 'unsaved') showToast({ title: 'That part is still saving.', description: 'Try again in a moment.' })
-                  else setMaking({ kind: 'blocks', pageId: snapshot.pageId, blockIds: blocks })
-                }}
               />
             ) : (
               <div className="aw-format aw-live__tools" />
@@ -507,8 +597,22 @@ function LiveEditor({
         ) : null}
       </div>
       {making ? <LazyMakePageDialog onClose={() => setMaking(null)} projectId={projectId} source={making} /> : null}
-      <div className="aw-live__page" ref={mount} />
-      {embeds.map((slot) => createPortal(<PageEmbed framed={false} href={slot.href} label={slot.label} />, slot.element, slot.key))}
+      {editor && showsOutline ? <Outline editor={editor} title={title} /> : null}
+      <div className="aw-live__canvas" ref={canvas}>
+        <div className="aw-live__page" ref={mount} />
+        {editor && snapshot.canEdit ? <BlockHandle canvas={canvas} editor={editor} options={blockOptions} /> : null}
+      </div>
+      {editor && snapshot.canEdit ? <SlashMenu controller={slash} editor={editor} items={slashItems} /> : null}
+      {embeds.map((slot) =>
+        createPortal(
+          <>
+            {editor && snapshot.canEdit ? <EmbedControls editor={editor} element={slot.element} href={slot.href} label={slot.label} pageId={snapshot.pageId} /> : null}
+            <PageEmbed framed={false} href={slot.href} label={slot.label} />
+          </>,
+          slot.element,
+          slot.key,
+        ),
+      )}
     </div>
   )
 }
@@ -640,20 +744,6 @@ const TOOLS: Tool[][] = [
       active: (editor) => editor.isActive('table'),
       enabled: (editor) => editor.isActive('table') || canInsertTable(editor),
     },
-    {
-      key: 'rule',
-      label: 'Divider',
-      icon: Minus,
-      run: (editor) => editor.chain().focus().setHorizontalRule().run(),
-      enabled: (editor) => editor.can().setHorizontalRule(),
-    },
-    // Opens the embed picker: see Toolbar.
-    {
-      key: 'embed',
-      label: 'Embed',
-      icon: Blocks,
-      run: () => undefined,
-    },
   ],
   [
     // Starts a comment on the selection: see Toolbar.
@@ -662,25 +752,6 @@ const TOOLS: Tool[][] = [
       label: 'Comment',
       icon: MessageSquarePlus,
       shortcut: 'mod+alt+m',
-      run: () => undefined,
-      enabled: (editor) => !editor.state.selection.empty,
-    },
-  ],
-  [
-    // Picks files to add to the page: see Toolbar.
-    {
-      key: 'file',
-      label: 'Add a picture or file',
-      icon: Paperclip,
-      run: () => undefined,
-    },
-  ],
-  [
-    // Copies or moves the selected blocks to a new page: see Toolbar.
-    {
-      key: 'page',
-      label: 'Make a page from these blocks',
-      icon: FilePlus,
       run: () => undefined,
       enabled: (editor) => !editor.state.selection.empty,
     },
@@ -705,6 +776,59 @@ const TOOLS: Tool[][] = [
   ],
 ]
 
+/** What goes into a page rather than changing its text: offered by the toolbar's Insert menu and by "/". */
+const INSERTS: Tool[] = [
+  {
+    key: 'rule',
+    label: 'Divider',
+    icon: Minus,
+    run: (editor) => editor.chain().focus().setHorizontalRule().run(),
+    enabled: (editor) => editor.can().setHorizontalRule(),
+  },
+  // Opens the embed picker: see LivePage.
+  {
+    key: 'embed',
+    label: 'Embed',
+    icon: Blocks,
+    run: () => undefined,
+  },
+  // Picks files to add to the page: see LivePage.
+  {
+    key: 'file',
+    label: 'Add a picture or file',
+    icon: Paperclip,
+    run: () => undefined,
+  },
+]
+
+const TOOL_BY_KEY = new Map([...TOOLS.flat(), ...INSERTS].map((tool) => [tool.key, tool]))
+
+/** The "/" items the toolbar's Insert menu lists too: the things put into a page, then each module's picker. */
+const INSERT_KEYS = new Set(['table', ...INSERTS.map((tool) => tool.key)])
+
+/** The toolbar's tools "/" also offers, in the menu's order. */
+const SLASH_TOOLS = ['h1', 'h2', 'h3', 'bullets', 'numbers', 'tasks', 'quote', 'codeBlock', 'table', 'rule', 'link', 'embed', 'file'] as const
+
+/** Other words that find a tool in the "/" menu. */
+const SLASH_WORDS: Partial<Record<(typeof SLASH_TOOLS)[number], string>> = {
+  h1: 'title h1',
+  h2: 'subtitle h2',
+  h3: 'h3',
+  bullets: 'unordered points',
+  numbers: 'ordered steps',
+  tasks: 'todo to-do tasks checkbox',
+  quote: 'blockquote',
+  codeBlock: 'snippet pre',
+  table: 'grid rows columns',
+  rule: 'line separator hr rule',
+  link: 'url address',
+  embed: 'show live task sheet board view',
+  file: 'image photo upload attachment',
+}
+
+/** How long the part an address points at stays marked. */
+const TARGET_MS = 2_400
+
 function tableMenu(editor: Editor): MenuEntry[] {
   const run = (change: (chain: ChainedCommands) => ChainedCommands) => () => {
     change(editor.chain().focus()).run()
@@ -723,23 +847,25 @@ function tableMenu(editor: Editor): MenuEntry[] {
 
 /** The formatting buttons, kept in step with where the cursor is. */
 function Toolbar({
+  blockOptions,
   controls,
   editor,
+  filePicker: picker,
+  inserts,
   onComment,
-  onEmbed,
   onLink,
   onFiles,
-  onMakePage,
 }: {
+  blockOptions: BlockMenuOptions
   controls: string
   editor: Editor
+  filePicker: RefObject<HTMLInputElement | null>
+  /** What can be put into the page: the same list "/" offers. */
+  inserts: MenuEntry[]
   onComment: (() => void) | null
-  onEmbed: (() => void) | null
   onLink: () => void
   onFiles: (files: File[]) => void
-  onMakePage: () => void
 }) {
-  const picker = useRef<HTMLInputElement>(null)
   const [, redraw] = useReducer((count: number) => count + 1, 0)
   useEffect(() => {
     editor.on('transaction', redraw)
@@ -749,43 +875,46 @@ function Toolbar({
   }, [editor])
   return (
     <FormattingToolbar className="aw-live__tools" controls={controls}>
+      {/* The block the cursor is in: what the handle beside a block does, for the keyboard and for touch. */}
+      <div className="aw-live__group">
+        <Menu
+          items={blockMenu(editor, currentBlockIndex(editor), blockOptions)}
+          label="Block"
+          trigger={<IconButton icon={GripVertical} label="Block actions" onMouseDown={(event) => event.preventDefault()} size="sm" />}
+        />
+      </div>
       {TOOLS.map((group) => (
-        <div className="aw-live__group" hidden={group[0].key === 'comment' && !onComment} key={group[0].key}>
-          {group.map((tool) => {
-            if (tool.key === 'embed' && !onEmbed) return null
-            if (tool.key === 'comment' && !onComment) return null
-            const pressed = tool.active?.(editor)
-            const table = tool.key === 'table' && pressed
-            const button = (
-              <IconButton
-                disabled={tool.enabled ? !tool.enabled(editor) : false}
-                icon={tool.icon}
-                key={tool.key}
-                label={tool.label}
-                onClick={
-                  tool.key === 'link'
-                    ? onLink
-                    : tool.key === 'embed' && onEmbed
-                      ? onEmbed
-                      : tool.key === 'comment' && onComment
-                        ? onComment
-                        : tool.key === 'page'
-                          ? onMakePage
-                          : tool.key === 'file'
-                            ? () => picker.current?.click()
-                            : () => tool.run(editor)
-                }
-                // Keep the page's selection when a button is pressed.
-                onMouseDown={(event) => event.preventDefault()}
-                pressed={tool.key === 'table' ? undefined : pressed}
-                shortcut={tool.shortcut ? formatShortcut(tool.shortcut) : undefined}
-                size="sm"
-                tooltip={!table}
-              />
-            )
-            return table ? <Menu items={tableMenu(editor)} key={tool.key} label="Table" trigger={button} /> : button
-          })}
-        </div>
+        <Fragment key={group[0].key}>
+          {/* What goes into the page sits after the tools that shape its text. */}
+          {group[0].key === 'comment' ? (
+            <div className="aw-live__group">
+              <Menu items={inserts} label="Insert" trigger={<IconButton icon={Plus} label="Insert" onMouseDown={(event) => event.preventDefault()} size="sm" />} />
+            </div>
+          ) : null}
+          <div className="aw-live__group" hidden={group[0].key === 'comment' && !onComment}>
+            {group.map((tool) => {
+              if (tool.key === 'comment' && !onComment) return null
+              const pressed = tool.active?.(editor)
+              const table = tool.key === 'table' && pressed
+              const button = (
+                <IconButton
+                  disabled={tool.enabled ? !tool.enabled(editor) : false}
+                  icon={tool.icon}
+                  key={tool.key}
+                  label={tool.label}
+                  onClick={tool.key === 'link' ? onLink : tool.key === 'comment' && onComment ? onComment : () => tool.run(editor)}
+                  // Keep the page's selection when a button is pressed.
+                  onMouseDown={(event) => event.preventDefault()}
+                  pressed={tool.key === 'table' ? undefined : pressed}
+                  shortcut={tool.shortcut ? formatShortcut(tool.shortcut) : undefined}
+                  size="sm"
+                  tooltip={!table}
+                />
+              )
+              return table ? <Menu items={tableMenu(editor)} key={tool.key} label="Table" trigger={button} /> : button
+            })}
+          </div>
+        </Fragment>
       ))}
       <input
         hidden

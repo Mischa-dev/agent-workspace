@@ -28,9 +28,25 @@ pub(crate) enum Take {
     Values,
 }
 
+/// Makes a sheet a template, or an ordinary sheet again
+/// (`crate::template_library`). A template is in no list of sheets and no
+/// tree of documents; new sheets start from a copy of it.
+pub(crate) async fn set_template(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    sheet_id: Uuid,
+    is_template: bool,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE sheets SET is_template = $2 WHERE id = $1")
+        .bind(sheet_id)
+        .bind(is_template)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 /// The name the copy takes in `to`: `wanted`, numbered when a sheet there
 /// already has it.
-async fn free_name(
+pub(crate) async fn free_name(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     to: Uuid,
     wanted: &str,
@@ -240,9 +256,9 @@ pub(crate) async fn copy(
         sqlx::query(
             "INSERT INTO sheet_charts \
                (id, workspace_id, space_id, sheet_id, title, style, source, position, \
-                created_by_actor_id) \
+                created_by_actor_id, summary) \
              SELECT gen_random_uuid(), chart.workspace_id, $2, $3, chart.title, chart.style, \
-                    chart.source, chart.position, $4 \
+                    chart.source, chart.position, $4, chart.summary \
              FROM sheet_charts chart WHERE chart.sheet_id = $1",
         )
         .bind(sheet_id)

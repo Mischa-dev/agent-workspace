@@ -194,3 +194,210 @@ async fn a_sheet_says_which_chart_and_range_each_page_and_artifact_names() {
     assert_eq!(links.len(), 1, "{links:?}");
     assert_eq!(links[0]["parts"], json!([]), "{links:?}");
 }
+
+/// A link to one part of a page says how that part starts, and says so
+/// when the page no longer has it: a synced excerpt whose source was
+/// removed must not read as one that is still there.
+#[tokio::test]
+async fn a_page_says_which_of_its_parts_another_page_shows() {
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .person("lena", "member")
+        .build("awd340_page_parts")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let plan = op(
+        &world,
+        "owner",
+        "page_create",
+        json!({"projectId": work, "title": "Plan", "body":
+            "# Goals\n\nShip the beta to forty teams and keep the launch calm through \
+             the whole of its first week.\n\nA last line.\n"}),
+    )
+    .await;
+    let plan = id_of(&plan);
+    let read = op(&world, "owner", "page_blocks_get", json!({"pageId": plan})).await;
+    let blocks = ok(&read)["blocks"].as_array().expect("blocks").clone();
+    assert_eq!(blocks.len(), 3, "{read}");
+    let (heading, long) = (
+        blocks[0]["id"].as_str().expect("id").to_owned(),
+        blocks[1]["id"].as_str().expect("id").to_owned(),
+    );
+    let address = format!("/w/{}/s/{work}/pages/{plan}", world.organization);
+    let update = op(
+        &world,
+        "owner",
+        "page_create",
+        json!({"projectId": work, "title": "Update", "body": format!(
+            "As planned:\n\n[Plan]({address}?block={heading} \"embed\")\n\n\
+             And [the detail]({address}?block={long}).\n")}),
+    )
+    .await;
+    let update = id_of(&update);
+
+    let links = links_from(&world, "lena", "page", &plan, &update).await;
+    assert_eq!(links.len(), 1, "{links:?}");
+    let parts = links[0]["parts"].as_array().expect("parts").clone();
+    let named = |key: &str| {
+        parts
+            .iter()
+            .find(|part| part["kind"] == "block" && part["key"] == key)
+            .unwrap_or_else(|| panic!("the part {key} in {parts:?}"))
+            .clone()
+    };
+    assert_eq!(named(&heading)["label"], "Goals", "{parts:?}");
+    assert_eq!(named(&heading)["gone"], false, "{parts:?}");
+    let label = named(&long)["label"].as_str().expect("label").to_owned();
+    assert!(label.starts_with("Ship the beta to forty teams"), "{label}");
+    assert!(label.ends_with('…'), "{label}");
+    assert!(label.chars().count() <= 60, "{label}");
+
+    // The heading is taken out of the plan: the link still names it, as gone.
+    let cut = op(
+        &world,
+        "owner",
+        "page_update_blocks",
+        json!({"pageId": plan, "edits": [{
+            "op": "delete", "blockId": heading, "hash": blocks[0]["hash"]}]}),
+    )
+    .await;
+    assert_eq!(cut["outcome"], "ok", "{cut}");
+    let links = links_from(&world, "lena", "page", &plan, &update).await;
+    let parts = links[0]["parts"].as_array().expect("parts").clone();
+    let gone = parts
+        .iter()
+        .find(|part| part["key"] == heading.as_str())
+        .expect("the removed part");
+    assert_eq!(gone["gone"], true, "{parts:?}");
+    assert_eq!(gone["label"], "", "{parts:?}");
+    let kept = parts
+        .iter()
+        .find(|part| part["key"] == long.as_str())
+        .expect("the kept part");
+    assert_eq!(kept["gone"], false, "{parts:?}");
+}
+
+/// A Word or PDF download writes out a part of another page that the page
+/// shows, as its words are at that moment. The source is read with the
+/// downloader's access: someone who can't open it gets the link the page
+/// holds and none of the source's words.
+#[tokio::test]
+async fn a_download_shows_a_part_of_another_page_only_to_its_readers() {
+    use agent_workspace_server::page_docs::{docx, pdf};
+    use axum::{body::to_bytes, http::StatusCode};
+    use tower::ServiceExt;
+
+    let Some(world) = WorldBuilder::default()
+        .project("WORK")
+        .project("PLANS")
+        .person("lena", "member")
+        .build("awd340_excerpt_download")
+        .await
+    else {
+        return;
+    };
+    let work = world.project("WORK").to_owned();
+    let plans = world.project("PLANS").to_owned();
+    sqlx::query("DELETE FROM project_memberships WHERE project_id = $1::uuid AND actor_id = $2")
+        .bind(&plans)
+        .bind(world.people["lena"].actor)
+        .execute(world.pool())
+        .await
+        .expect("lena leaves the plans");
+    let plan = op(
+        &world,
+        "owner",
+        "page_create",
+        json!({"projectId": plans, "title": "Plan", "body":
+            "# Goals\n\nShip the beta to forty teams.\n\n# Later\n\nNot part of it.\n"}),
+    )
+    .await;
+    let plan = id_of(&plan);
+    let read = op(&world, "owner", "page_blocks_get", json!({"pageId": plan})).await;
+    let heading = ok(&read)["blocks"][0]["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{read}"))
+        .to_owned();
+    let address = format!("/w/{}/s/{plans}/pages/{plan}", world.organization);
+    let update = op(
+        &world,
+        "owner",
+        "page_create",
+        json!({"projectId": work, "title": "Update", "body": format!(
+            "As planned:\n\n[Plan]({address}?block={heading} \"embed\")\n\nThat is all.\n")}),
+    )
+    .await;
+    let update = id_of(&update);
+
+    let download = async |who: &str, format: &str| {
+        let browser = if who == "owner" {
+            &world.owner.browser
+        } else {
+            &world.people[who].browser
+        };
+        let response = world
+            .app
+            .clone()
+            .oneshot(browser.request(
+                "GET",
+                &format!("/api/v1/pages/{update}/export?format={format}"),
+                None,
+                Value::Null,
+            ))
+            .await
+            .expect("response");
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), 10_000_000)
+            .await
+            .expect("body")
+            .to_vec();
+        (status, bytes)
+    };
+    let words = |bytes: &[u8]| {
+        let read = docx::import(bytes, None).expect("a Word document");
+        format!("{:?}", read.blocks)
+    };
+
+    // Someone who can open the plan gets the section the page shows, and
+    // where it came from; the plan's next section isn't part of it.
+    let (status, word) = download("owner", "docx").await;
+    assert_eq!(status, StatusCode::OK);
+    let text = words(&word);
+    assert!(text.contains("Ship the beta to forty teams."), "{text}");
+    assert!(text.contains("From") && text.contains("Plan"), "{text}");
+    assert!(!text.contains("Not part of it."), "{text}");
+    assert!(text.contains("That is all."), "{text}");
+
+    // Someone who can't gets the page's own words and a link, nothing of
+    // the plan's.
+    let (status, word) = download("lena", "docx").await;
+    assert_eq!(status, StatusCode::OK);
+    let text = words(&word);
+    assert!(
+        text.contains("As planned:") && text.contains("That is all."),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Ship the beta") && !text.contains("Goals"),
+        "{text}"
+    );
+
+    // The PDF takes the same path.
+    let (status, with) = download("owner", "pdf").await;
+    assert_eq!(status, StatusCode::OK);
+    let text = pdf::text_of(&with);
+    assert!(text.contains("Ship the beta to forty teams."), "{text}");
+    assert!(!text.contains("Not part of it."), "{text}");
+    let (status, without) = download("lena", "pdf").await;
+    assert_eq!(status, StatusCode::OK);
+    let text = pdf::text_of(&without);
+    assert!(text.contains("That is all."), "{text}");
+    assert!(
+        !text.contains("Ship the beta") && !text.contains("Goals"),
+        "{text}"
+    );
+    world.finish().await;
+}

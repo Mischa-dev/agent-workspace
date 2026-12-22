@@ -538,6 +538,7 @@ pub(crate) async fn sheet_read(
             cells: cells_total,
             revision: sheet.revision,
             archived: sheet.archived,
+            is_template: sheet.is_template,
             created_at: sheet.created_at.clone(),
             updated_at: sheet.updated_at.clone(),
         };
@@ -742,6 +743,29 @@ pub(crate) struct CellWrite {
 
 #[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct BlockWrite {
+    /// The tab, by name or ID. Defaults to the first.
+    pub tab: Option<String>,
+    /// The block's top left cell, such as "B2".
+    pub cell: String,
+    /// The inputs row by row, each row left to right, written as cells'
+    /// inputs are (a formula starts with "="). An empty string clears its
+    /// cell.
+    pub rows: Vec<Vec<String>>,
+    /// The sheet's revision when you read these cells: the write is
+    /// refused if one of them changed since. Leave it out to write
+    /// whatever is there.
+    pub if_revision: Option<i64>,
+}
+
+impl BlockWrite {
+    fn cells(&self) -> usize {
+        self.rows.iter().map(Vec::len).sum()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct RowWrite {
     /// The tab, by name or ID. Defaults to the first.
     pub tab: Option<String>,
@@ -901,9 +925,16 @@ pub(crate) struct SheetWriteArguments {
     /// Tab changes, applied first, in order.
     #[serde(default)]
     pub tabs: Vec<TabWrite>,
-    /// Cells to set, in order (up to 2,000 changes in all).
+    /// Cells to set, in order (up to 2,000 changes in all, not counting
+    /// the cells of blocks).
     #[serde(default)]
     pub cells: Vec<CellWrite>,
+    /// Whole blocks of cells to set, after the cells: a table, a pasted
+    /// range, a column of values. One block is one change however many
+    /// cells it holds (up to 50,000 cells in a call), and the call is one
+    /// revision of the sheet.
+    #[serde(default)]
+    pub blocks: Vec<BlockWrite>,
     /// Rows to add or change by header, after the cells.
     #[serde(default)]
     pub rows: Vec<RowWrite>,
@@ -1149,6 +1180,21 @@ fn changes_of(arguments: &SheetWriteArguments) -> Result<Vec<Change>, (String, S
             if_revision: cell.if_revision,
         });
     }
+    for (index, block) in arguments.blocks.iter().enumerate() {
+        let Some(at) = address::cell(&block.cell) else {
+            return Err((
+                format!("blocks[{index}].cell"),
+                format!(
+                    "Name the block's top left cell, such as \"B2\"; \"{}\" isn't one.",
+                    echo(&block.cell)
+                ),
+            ));
+        };
+        match sheets::block_changes(&block.tab, at, &block.rows, block.if_revision) {
+            Ok(cells) => changes.extend(cells),
+            Err(message) => return Err((format!("blocks[{index}].rows"), message)),
+        }
+    }
     for row in &arguments.rows {
         changes.push(Change::Row {
             tab: row.tab.clone(),
@@ -1251,8 +1297,18 @@ fn change_field(arguments: &SheetWriteArguments, index: usize, changes: &[Change
     }
     let at = index - cells_start;
     if at < arguments.cells.len() {
-        format!("cells[{at}]")
-    } else if at < arguments.cells.len() + arguments.rows.len() {
+        return format!("cells[{at}]");
+    }
+    // A block's cells follow the cells, block by block.
+    let mut within = at - arguments.cells.len();
+    for (block, entry) in arguments.blocks.iter().enumerate() {
+        if within < entry.cells() {
+            return format!("blocks[{block}]");
+        }
+        within -= entry.cells();
+    }
+    let at = arguments.cells.len() + within;
+    if at < arguments.cells.len() + arguments.rows.len() {
         format!("rows[{}]", at - arguments.cells.len())
     } else if at < arguments.cells.len() + arguments.rows.len() + arguments.sorts.len() {
         format!(
@@ -1359,10 +1415,18 @@ pub(crate) async fn sheet_write(
         Ok(changes) => changes,
         Err((field, message)) => return ToolResult::invalid(&field, message),
     };
-    if changes.len() > sheets::MAX_CHANGES {
+    let in_blocks = arguments
+        .blocks
+        .iter()
+        .map(BlockWrite::cells)
+        .sum::<usize>();
+    if changes.len() - in_blocks > sheets::MAX_CHANGES {
         return ToolResult::invalid(
             "cells",
-            format!("Send up to {} changes at a time.", sheets::MAX_CHANGES),
+            format!(
+                "Send up to {} changes at a time. A bigger area goes in blocks.",
+                sheets::MAX_CHANGES
+            ),
         );
     }
     let Some(key) = request_key(arguments.client_request_id.as_deref()) else {

@@ -39,7 +39,15 @@
   flex: 1;
   align-items: center;
   gap: var(--space-1);
-  scrollbar-width: none;
+}
+
+/* A finger swipes the tools sideways and needs no bar to see that it can.
+   With a mouse, tools past the edge would be out of sight for good, so the
+   strip keeps its thin scrollbar there when it doesn't fit. */
+@media (hover: none) {
+  .aw-live__tools {
+    scrollbar-width: none;
+  }
 }
 
 .aw-live__group {
@@ -63,6 +71,17 @@
   text-align: end;
   text-wrap: balance;
   overflow-wrap: anywhere;
+}
+
+/* The states a page passes through as it is typed in and saved share one
+   width, so the tools beside them don't shift (and none slips past the
+   edge) on every keystroke. */
+.aw-live__save[data-state='saved'],
+.aw-live__save[data-state='saving'],
+.aw-live__save[data-state='unsaved'] {
+  width: 4.5rem;
+  padding-inline: var(--space-1);
+  white-space: nowrap;
 }
 
 .aw-live__save[data-state='error'],
@@ -280,4 +299,167 @@
 .aw-live__doc .aw-live__suggested {
   box-shadow: -3px 0 0 var(--accent);
   border-radius: 0;
+}
+
+/* The page with its left margin, where the handle beside a block sits. */
+.aw-live__canvas {
+  position: relative;
+  min-width: 0;
+}
+
+/* A jump lands under the toolbar, not behind it. */
+.aw-live__doc > * {
+  scroll-margin-top: calc(var(--aw-sticky-top, 0px) + var(--page-tool-size) + var(--space-8));
+}
+
+/* The handle beside the block under the pointer: its menu, and dragging it
+   moves the block. Only where a pointer hovers and the margin has room;
+   the toolbar's block menu is there everywhere. */
+.aw-live__handle {
+  position: absolute;
+  left: calc(-1 * var(--space-6));
+  display: none;
+}
+
+@media (hover: hover) and (min-width: 900px) {
+  .aw-live__handle {
+    display: block;
+  }
+}
+
+.aw-live__grip {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--content-fg-muted);
+  cursor: grab;
+}
+
+.aw-live__grip:hover,
+.aw-live__grip[aria-expanded='true'] {
+  background: var(--surface-sunken);
+  color: var(--content-fg);
+}
+
+.aw-live__grip:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.aw-live__grip:active {
+  cursor: grabbing;
+}
+
+/* The part of the page an address points at, marked for a moment. */
+.aw-live__target {
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 var(--space-1) var(--accent-soft);
+}
+
+/* The "/" menu: the highlighted choice follows the arrows, not the focus. */
+.aw-slash {
+  min-width: 240px;
+  max-height: min(calc(var(--app-height, 100dvh) * 0.5), 320px);
+}
+
+.aw-slash .aw-menu__item[aria-selected='true'] {
+  background: var(--accent-soft);
+}
+
+.aw-slash .aw-menu__item:hover:not([aria-selected='true']) {
+  background: none;
+}
+
+/* The page's headings to jump by: folded above the page, and beside it
+   where the window has room. */
+.aw-live__outline {
+  min-width: 0;
+  font: var(--t-small);
+}
+
+.aw-live__outline-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--size-control-sm);
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--content-fg-muted);
+  font: inherit;
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
+
+.aw-live__outline-toggle:hover {
+  color: var(--content-fg);
+}
+
+.aw-live__outline-toggle:focus-visible,
+.aw-live__outline-item:focus-visible {
+  outline: none;
+  box-shadow: var(--shadow-focus);
+}
+
+.aw-live__outline-list {
+  display: grid;
+  gap: var(--space-half);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-live__outline-item {
+  display: block;
+  width: 100%;
+  min-height: var(--size-control-sm);
+  padding: var(--space-half) var(--space-2);
+  border: 0;
+  border-inline-start: 2px solid var(--content-border);
+  background: none;
+  color: var(--content-fg-muted);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.aw-live__outline-item:hover {
+  color: var(--content-fg);
+}
+
+.aw-live__outline-item[aria-current='location'] {
+  border-inline-start-color: var(--accent);
+  color: var(--content-fg);
+}
+
+@media (min-width: 1360px) {
+  .aw-live {
+    position: relative;
+  }
+
+  .aw-live__outline {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(100% + var(--space-8));
+    width: 220px;
+  }
+
+  .aw-live__outline-stick {
+    position: sticky;
+    top: calc(var(--aw-sticky-top, 0px) + var(--space-2));
+  }
+
+  .aw-live__outline-list {
+    max-height: calc(var(--app-height, 100dvh) - var(--space-12) * 2);
+    overflow-y: auto;
+  }
 }

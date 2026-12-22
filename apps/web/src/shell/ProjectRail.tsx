@@ -18,7 +18,7 @@ import { useOptionalRealtime } from '../realtime/realtimeContext'
 import { shownStatus, useStatuses } from '../status/api'
 import { statusLine } from '../status/statusWords'
 import { openCommandMenu, useCommandState } from './commandStore'
-import { useNeedsYouBadge } from './homeSpace'
+import { needYou, useNeedsYouBadge } from './homeSpace'
 import { loadShellLazy } from './loadShellLazy'
 import { isMobileWidth } from './mobileNavigation'
 import { usePausedUntil } from './pauseStatus'
@@ -63,21 +63,26 @@ function UtilityTile({
   onClick,
   state,
   to,
+  unread = 0,
 }: {
   active?: boolean
+  /** How many things there need you. */
   badge?: number
   icon: IconName
   label: string
   onClick?: () => void
   state?: unknown
   to: string
+  /** How many conversations there have something new: a dot, never a number beside the one that needs you. */
+  unread?: number
 }) {
+  const said = badge ? needYou(badge) : unread ? `${unread} unread` : ''
   return (
-    <Tooltip label={badge ? `${label} · ${badge} unread` : label} side="right">
+    <Tooltip label={said ? `${label} · ${said}` : label} side="right">
       <Link
         aria-current={active ? 'page' : undefined}
-        aria-label={badge ? `${label}, ${badge} unread` : label}
-        className={`aw-tile aw-tile--utility${active ? ' is-active' : ''}${badge ? ' is-unread' : ''}`}
+        aria-label={said ? `${label}, ${said}` : label}
+        className={`aw-tile aw-tile--utility${active ? ' is-active' : ''}${said ? ' is-unread' : ''}`}
         onClick={onClick}
         state={state}
         to={to}
@@ -85,7 +90,7 @@ function UtilityTile({
         <TileFace>
           <Icon name={icon} size={20} />
         </TileFace>
-        {badge && !active && icon === 'home' ? <Badge className="aw-tile__badge" count={badge} max={9} /> : null}
+        {badge && !active ? <Badge className="aw-tile__badge" count={badge} max={9} /> : null}
       </Link>
     </Tooltip>
   )
@@ -130,7 +135,7 @@ function WorkspaceSwitcher({
       placement="right-start"
       trigger={
         <button
-          aria-label={`Workspace: ${current.name}${elsewhere ? `, ${elsewhere} unread in others` : ''}`}
+          aria-label={`Workspace: ${current.name}${elsewhere ? `, ${needYou(elsewhere)} in others` : ''}`}
           className={`aw-tile aw-tile--space aw-tile--workspace${elsewhere ? ' is-unread' : ''}`}
           data-region="workspace-switcher"
           type="button"
@@ -295,11 +300,11 @@ export function ProjectRail({
           {experience.moduleOn('messages') ? (
             <UtilityTile
               active={inMessages}
-              badge={unreadConversations}
               icon="message"
               label="Messages"
               onClick={onSpaceSelected}
               to={href('/messages')}
+              unread={unreadConversations}
             />
           ) : null}
           {experience.shows('workspace.my_space') ? (
@@ -327,7 +332,7 @@ export function ProjectRail({
                   <Tooltip key={project.id} label={project.name} side="right">
                     <a
                       aria-current={active ? 'page' : undefined}
-                      aria-label={`${project.name}${project.attentionCount ? `, ${project.attentionCount} unread` : ''}`}
+                      aria-label={`${project.name}${project.attentionCount ? `, ${needYou(project.attentionCount)}` : ''}`}
                       className={`aw-tile aw-tile--space${active ? ' is-active' : ''}${project.attentionCount ? ' is-unread' : ''}${drag?.id === project.id ? ' is-dragging' : ''}${dropMark}`}
                       data-rail-project={project.id}
                       href={projectHref(project)}

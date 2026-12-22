@@ -109,16 +109,12 @@ pub async fn export_page(
         .ok_or(AppError::NotFound("page"))?;
     let (bytes, content_type, extension) = match format {
         Format::Markdown => (
-            markdown_file(&page.title, &page.body).into_bytes(),
+            page_file(&state, principal.actor_id, &page, PageFile::Markdown).await?,
             "text/markdown; charset=utf-8",
             "md",
         ),
         Format::Docx => (
-            docx::export(
-                &page.title,
-                &tree::from_markdown(&page.body),
-                Some(&crate::invitations::public_origin(&state)),
-            ),
+            page_file(&state, principal.actor_id, &page, PageFile::Docx).await?,
             docx::CONTENT_TYPE,
             "docx",
         ),
@@ -128,7 +124,8 @@ pub async fn export_page(
                 .rate_limits
                 .check_expensive_read(principal.session_id)
                 .await?;
-            let blocks = tree::from_markdown(&page.body);
+            let blocks =
+                with_excerpts(&state, principal.actor_id, tree::from_markdown(&page.body)).await?;
             let embeds = pdf_embeds(&state, &principal, &blocks).await?;
             (
                 pdf::export(
@@ -157,6 +154,158 @@ pub async fn export_page(
     Ok(response)
 }
 
+/// A file read as a page: its own title when it has one, its text, and
+/// what it held that a page can't.
+pub struct ReadFile {
+    pub title: Option<String>,
+    pub body: String,
+    pub set_aside: Vec<&'static str>,
+}
+
+/// The format a page can be read from, by the file's name or what the
+/// source says it is: Markdown (or plain text) and Word.
+pub fn readable(name: Option<&str>, mime: Option<&str>) -> Option<PageFile> {
+    let by_mime = match mime.map(|mime| mime.split(';').next().unwrap_or(mime).trim()) {
+        Some(docx::CONTENT_TYPE) => Some(Format::Docx),
+        Some("text/markdown" | "text/x-markdown" | "text/plain") => Some(Format::Markdown),
+        _ => None,
+    };
+    match format_of(None, name)
+        .filter(|format| *format != Format::Pdf)
+        .or(by_mime)?
+    {
+        Format::Markdown => Some(PageFile::Markdown),
+        Format::Docx => Some(PageFile::Docx),
+        Format::Pdf => None,
+    }
+}
+
+/// A page as a file, or a file as a page: the two formats that go both ways.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageFile {
+    Markdown,
+    Docx,
+}
+
+impl PageFile {
+    const fn format(self) -> Format {
+        match self {
+            Self::Markdown => Format::Markdown,
+            Self::Docx => Format::Docx,
+        }
+    }
+
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Markdown => "md",
+            Self::Docx => "docx",
+        }
+    }
+}
+
+/// Reads a file's bytes as a page (`import_page`, and a file brought in
+/// from a file source).
+pub fn read_page_file(
+    state: &AppState,
+    file: PageFile,
+    bytes: Vec<u8>,
+) -> Result<ReadFile, AppError> {
+    read_file(state, file.format(), bytes)
+}
+
+fn read_file(state: &AppState, format: Format, bytes: Vec<u8>) -> Result<ReadFile, AppError> {
+    let (title, body, set_aside) = match format {
+        Format::Markdown => {
+            let text = String::from_utf8(bytes).map_err(|_| AppError::Refused {
+                field: "file",
+                message: "This file isn't text. Import a Markdown file saved as UTF-8.",
+            })?;
+            let (title, body) = split_title(text.trim_start_matches('\u{feff}'));
+            (title, body, Vec::new())
+        }
+        Format::Pdf => return Err(AppError::Validation("format")),
+        Format::Docx => {
+            let origin = crate::invitations::public_origin(state);
+            let imported = docx::import(&bytes, Some(&origin)).map_err(|error| match error {
+                docx::ImportError::NotDocx => AppError::Refused {
+                    field: "file",
+                    message: "This file can't be read as a Word document. Save it as .docx and try again.",
+                },
+                docx::ImportError::TooBig => AppError::PayloadTooLarge,
+            })?;
+            (
+                imported.title,
+                write::write_document(&imported.blocks).markdown,
+                imported.set_aside,
+            )
+        }
+    };
+    if body.chars().count() > MAX_PAGE_BODY {
+        return Err(AppError::Refused {
+            field: "body",
+            message: "This document is too long for one page. Split it, and import each part.",
+        });
+    }
+    Ok(ReadFile {
+        title,
+        body,
+        set_aside,
+    })
+}
+
+/// The new page's title: the one asked for, else the document's own, else
+/// the file's name without its extension. One too long for a page keeps
+/// its start.
+pub fn title_for(asked: Option<String>, own: Option<String>, name: Option<&str>) -> String {
+    let title = asked
+        .filter(|title| !title.trim().is_empty())
+        .or(own.filter(|title| !title.trim().is_empty()))
+        .or_else(|| {
+            name.map(|name| name.rsplit_once('.').map_or(name, |(stem, _)| stem))
+                .map(str::to_owned)
+                .filter(|stem| !stem.trim().is_empty())
+        })
+        .unwrap_or_else(|| "Imported page".to_owned());
+    title
+        .chars()
+        .map(|character| {
+            if character.is_control() {
+                ' '
+            } else {
+                character
+            }
+        })
+        .take(memory::MAX_PAGE_TITLE)
+        .collect()
+}
+
+/// A page as a file's bytes, as `reader` reads it: Markdown is its own
+/// text under its title; Word holds each part of another page it shows as
+/// that part reads now, where the reader can open it.
+pub async fn page_file(
+    state: &AppState,
+    reader: Uuid,
+    page: &PageView,
+    file: PageFile,
+) -> Result<Vec<u8>, AppError> {
+    match file {
+        PageFile::Markdown => Ok(markdown_file(&page.title, &page.body).into_bytes()),
+        PageFile::Docx => {
+            let blocks = with_excerpts(state, reader, tree::from_markdown(&page.body)).await?;
+            Ok(docx::export(
+                &page.title,
+                &blocks,
+                Some(&crate::invitations::public_origin(state)),
+            ))
+        }
+    }
+}
+
+/// A file's name from a page's title.
+pub fn page_file_name(title: &str, file: PageFile) -> String {
+    format!("{}.{}", file_stem(title), file.extension())
+}
+
 pub async fn import_page(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -179,63 +328,12 @@ pub async fn import_page(
         return Err(AppError::Validation("project"));
     }
     let bytes = read_body(body, MAX_IMPORT_BYTES).await?;
-    let (title, body, set_aside) = match format {
-        Format::Markdown => {
-            let text = String::from_utf8(bytes).map_err(|_| AppError::Refused {
-                field: "file",
-                message: "This file isn't text. Import a Markdown file saved as UTF-8.",
-            })?;
-            let (title, body) = split_title(text.trim_start_matches('\u{feff}'));
-            (title, body, Vec::new())
-        }
-        Format::Pdf => return Err(AppError::Validation("format")),
-        Format::Docx => {
-            let origin = crate::invitations::public_origin(&state);
-            let imported = docx::import(&bytes, Some(&origin)).map_err(|error| match error {
-                docx::ImportError::NotDocx => AppError::Refused {
-                    field: "file",
-                    message: "This file can't be read as a Word document. Save it as .docx and try again.",
-                },
-                docx::ImportError::TooBig => AppError::PayloadTooLarge,
-            })?;
-            (
-                imported.title,
-                write::write_document(&imported.blocks).markdown,
-                imported.set_aside,
-            )
-        }
-    };
-    if body.chars().count() > MAX_PAGE_BODY {
-        return Err(AppError::Refused {
-            field: "body",
-            message: "This document is too long for one page. Split it, and import each part.",
-        });
-    }
-    let title = query
-        .title
-        .filter(|title| !title.trim().is_empty())
-        .or(title.filter(|title| !title.trim().is_empty()))
-        .or_else(|| {
-            query
-                .name
-                .as_deref()
-                .map(|name| name.rsplit_once('.').map_or(name, |(stem, _)| stem))
-                .map(str::to_owned)
-                .filter(|stem| !stem.trim().is_empty())
-        })
-        .unwrap_or_else(|| "Imported page".to_owned());
-    // A title too long for a page keeps its start.
-    let title: String = title
-        .chars()
-        .map(|character| {
-            if character.is_control() {
-                ' '
-            } else {
-                character
-            }
-        })
-        .take(memory::MAX_PAGE_TITLE)
-        .collect();
+    let ReadFile {
+        title,
+        body,
+        set_aside,
+    } = read_file(&state, format, bytes)?;
+    let title = title_for(query.title, title, query.name.as_deref());
     let mut transaction = crate::db::scoped_tx(&state.pool).await?;
     let title = memory::free_page_title(&mut transaction, project_id, &title).await?;
     let page_id = create_page(
@@ -270,6 +368,137 @@ pub async fn import_page(
 }
 
 /// A page as a Markdown file: its title as the top heading, then its text.
+/// The most parts of other pages one download shows in full; a page with
+/// more keeps the rest as their links.
+const MAX_EXCERPTS: usize = 20;
+
+/// The page and block a synced excerpt names: an embed of a page's own
+/// address with `?block=<block id>`, as the web's embed matcher reads it.
+fn excerpt_target(href: &str) -> Option<(Uuid, String)> {
+    let base = url::Url::parse("https://app.invalid/").ok()?;
+    let url = base.join(href).ok()?;
+    if url.origin() != base.origin() {
+        return None;
+    }
+    let segments = url
+        .path_segments()?
+        .filter(|segment| !segment.is_empty())
+        .collect::<Vec<_>>();
+    let page = match segments.as_slice() {
+        ["projects", _, "pages", page] | ["w", _, "s", _, "pages", page] => page.parse().ok()?,
+        _ => return None,
+    };
+    let block = url
+        .query_pairs()
+        .find(|(key, _)| key == "block")
+        .map(|(_, value)| value.into_owned())
+        .filter(|value| super::ydoc::valid_block_id(value))?;
+    Some((page, block))
+}
+
+/// The part of `blocks` an excerpt of `block_id` shows: that block, and
+/// under a heading everything up to the next heading of its level or above.
+fn excerpt_of(blocks: &[tree::Block], block_id: &str) -> Option<Vec<tree::Block>> {
+    let at = blocks
+        .iter()
+        .position(|block| block.id.as_deref() == Some(block_id))?;
+    let end = match &blocks[at].node {
+        tree::Node::Heading { level, .. } => blocks[at + 1..]
+            .iter()
+            .position(
+                |block| matches!(&block.node, tree::Node::Heading { level: next, .. } if next <= level),
+            )
+            .map_or(blocks.len(), |offset| at + 1 + offset),
+        _ => at + 1,
+    };
+    Some(blocks[at..end].to_vec())
+}
+
+/// The page's blocks for a download, with each synced excerpt replaced by
+/// the part it shows as that part reads now, and a line saying where it is
+/// from. A download is read without the app, so it holds the words rather
+/// than a link to them. An excerpt stays its link where this reader can't
+/// open the source, where the part is gone, and past the first
+/// [`MAX_EXCERPTS`]; what a part itself embeds stays a link too, so nothing
+/// opens inside itself.
+async fn with_excerpts(
+    state: &AppState,
+    reader: Uuid,
+    blocks: Vec<tree::Block>,
+) -> Result<Vec<tree::Block>, AppError> {
+    let mut out = Vec::with_capacity(blocks.len());
+    let mut shown = 0;
+    for block in blocks {
+        let target = match &block.node {
+            tree::Node::Embed { href, .. } if shown < MAX_EXCERPTS => {
+                excerpt_target(href).map(|(page, part)| (page, part, href.clone()))
+            }
+            _ => None,
+        };
+        let Some((page_id, part, href)) = target else {
+            out.push(block);
+            continue;
+        };
+        match excerpt_for(state, reader, page_id, &part).await? {
+            Some((title, excerpt)) => {
+                shown += 1;
+                out.extend(
+                    excerpt
+                        .into_iter()
+                        .map(|block| tree::Block::new(block.node)),
+                );
+                out.push(tree::Block::new(tree::Node::Paragraph(vec![
+                    tree::Inline::text(
+                        "From ",
+                        tree::Marks {
+                            italic: true,
+                            ..tree::Marks::default()
+                        },
+                    ),
+                    tree::Inline::text(
+                        title,
+                        tree::Marks {
+                            italic: true,
+                            link: Some(href),
+                            ..tree::Marks::default()
+                        },
+                    ),
+                ])));
+            }
+            None => out.push(block),
+        }
+    }
+    Ok(out)
+}
+
+/// The source page's title and the part an excerpt shows, when this reader
+/// can open that page and it still has the part.
+async fn excerpt_for(
+    state: &AppState,
+    reader: Uuid,
+    page_id: Uuid,
+    block_id: &str,
+) -> Result<Option<(String, Vec<tree::Block>)>, AppError> {
+    // The same checks the download of that page itself makes.
+    let Ok(project_id) = page_project(&state.pool, page_id, reader).await else {
+        return Ok(None);
+    };
+    if project_access(&state.pool, reader, project_id, Action::ProjectView)
+        .await
+        .is_err()
+    {
+        return Ok(None);
+    }
+    let Some(page) = get_page(&state.pool, page_id, reader).await? else {
+        return Ok(None);
+    };
+    let Some(snapshot) = super::store::snapshot(&state.pool, page_id).await? else {
+        return Ok(None);
+    };
+    let blocks = super::store::read_blocks(&snapshot.state)?;
+    Ok(excerpt_of(&blocks, block_id).map(|excerpt| (page.title, excerpt)))
+}
+
 fn markdown_file(title: &str, body: &str) -> String {
     let mut file = format!("# {}\n", title.trim());
     if !body.trim().is_empty() {
@@ -807,6 +1036,99 @@ mod tests {
             Some(EmbedTarget::Board(id))
         );
         assert_eq!(embed_target("/projects/x/collections/y"), None);
+    }
+
+    #[test]
+    fn an_excerpt_names_a_page_and_one_of_its_blocks() {
+        let page = Uuid::now_v7();
+        let space = Uuid::now_v7();
+        let block = "b3k9q2x7";
+        assert!(super::super::ydoc::valid_block_id(block));
+        assert_eq!(
+            excerpt_target(&format!("/w/acme/s/{space}/pages/{page}?block={block}")),
+            Some((page, block.to_owned()))
+        );
+        assert_eq!(
+            excerpt_target(&format!(
+                "/projects/{space}/pages/{page}?edit=1&block={block}"
+            )),
+            Some((page, block.to_owned()))
+        );
+        // The page itself, another site, or something that isn't a block id.
+        assert_eq!(
+            excerpt_target(&format!("/w/acme/s/{space}/pages/{page}")),
+            None
+        );
+        assert_eq!(
+            excerpt_target(&format!(
+                "https://elsewhere.test/projects/{space}/pages/{page}?block={block}"
+            )),
+            None
+        );
+        assert_eq!(
+            excerpt_target(&format!("/projects/{space}/pages/{page}?block=..%2F..")),
+            None
+        );
+    }
+
+    #[test]
+    fn an_excerpt_of_a_heading_is_its_section() {
+        let block = |id: &str, node: tree::Node| tree::Block {
+            id: Some(id.to_owned()),
+            node,
+        };
+        let heading = |id: &str, level: u8| {
+            block(
+                id,
+                tree::Node::Heading {
+                    level,
+                    content: vec![tree::Inline::text(id, tree::Marks::default())],
+                },
+            )
+        };
+        let text = |id: &str| {
+            block(
+                id,
+                tree::Node::Paragraph(vec![tree::Inline::text(id, tree::Marks::default())]),
+            )
+        };
+        let page = vec![
+            heading("goals", 2),
+            text("ship"),
+            heading("detail", 3),
+            text("venue"),
+            heading("risks", 2),
+            text("late"),
+        ];
+        let ids = |part: Option<Vec<tree::Block>>| {
+            part.map(|blocks| {
+                blocks
+                    .into_iter()
+                    .filter_map(|block| block.id)
+                    .collect::<Vec<_>>()
+            })
+        };
+        // A heading brings what is under it, down to the next of its level.
+        assert_eq!(
+            ids(excerpt_of(&page, "goals")),
+            Some(vec![
+                "goals".into(),
+                "ship".into(),
+                "detail".into(),
+                "venue".into()
+            ])
+        );
+        assert_eq!(
+            ids(excerpt_of(&page, "detail")),
+            Some(vec!["detail".into(), "venue".into()])
+        );
+        assert_eq!(
+            ids(excerpt_of(&page, "risks")),
+            Some(vec!["risks".into(), "late".into()])
+        );
+        // Anything else is that block alone; a block the page lost is nothing.
+        assert_eq!(ids(excerpt_of(&page, "ship")), Some(vec!["ship".into()]));
+        assert_eq!(ids(excerpt_of(&page, "gone")), None);
     }
 
     #[test]

@@ -697,6 +697,22 @@
     "title": "List an artifact's responses"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "artifact.response_reviewed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "artifacts",
+    "name": "artifact_response_review",
+    "permission": "artifacts.responses",
+    "preview": false,
+    "proposable": false,
+    "title": "Approve or decline a response to an artifact"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [
@@ -2482,7 +2498,8 @@
     "destructive": false,
     "emits": [
       "doc.tree_changed",
-      "page.updated"
+      "page.updated",
+      "sheet.updated"
     ],
     "idempotent": true,
     "kind": "change",
@@ -2721,6 +2738,24 @@
   {
     "automation": false,
     "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "file_source_import",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Bring in a file from a file source"
+  },
+  {
+    "automation": false,
+    "destructive": false,
     "emits": [],
     "idempotent": false,
     "kind": "query",
@@ -2731,6 +2766,36 @@
     "preview": false,
     "proposable": false,
     "title": "List a file source's files"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "module.operation_ran"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "file_source_send",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Send a copy to a file source"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "file_store_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List file sources"
   },
   {
     "automation": true,
@@ -7145,6 +7210,28 @@
     "title": "Change theme"
   },
   {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached",
+      "artifact.created",
+      "link.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "thing_from_template",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Start from a template"
+  },
+  {
     "automation": false,
     "destructive": false,
     "emits": [],
@@ -7235,6 +7322,42 @@
     "preview": false,
     "proposable": false,
     "title": "Stop sharing one thing"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "thing_template_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List templates"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed",
+      "page.updated",
+      "sheet.updated",
+      "whiteboard.updated",
+      "file.attached",
+      "artifact.created",
+      "link.created"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "workspace",
+    "name": "thing_template_save",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Save as a template"
   },
   {
     "automation": true,
@@ -7590,6 +7713,20 @@
     "kind": "describe",
     "long": false,
     "module": "whiteboards",
+    "name": "whiteboard_facilitation_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Read a whiteboard's voting and timer"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "whiteboards",
     "name": "whiteboard_get",
     "permission": null,
     "preview": false,
@@ -7674,6 +7811,22 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "whiteboard.timer_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_timer_set",
+    "permission": "whiteboards.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Set a whiteboard's timer"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "task.created"
     ],
     "idempotent": true,
@@ -7734,6 +7887,54 @@
     "preview": false,
     "proposable": false,
     "title": "Draw on whiteboard"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [
+      "whiteboard.voting_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_vote_set",
+    "permission": "whiteboards.comment",
+    "preview": false,
+    "proposable": false,
+    "title": "Vote for a whiteboard element"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "whiteboard.voting_changed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_voting_start",
+    "permission": "whiteboards.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Start voting on a whiteboard"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "whiteboard.voting_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "whiteboards",
+    "name": "whiteboard_voting_stop",
+    "permission": "whiteboards.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "End voting on a whiteboard"
   },
   {
     "automation": false,

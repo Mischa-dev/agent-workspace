@@ -1,0 +1,15 @@
+{
+  "name": "agent-workspace-drive-file-source",
+  "version": "0.1.0",
+  "description": "An example file source for Agent Workspace: one Google Drive folder, read and written through the file source contract.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test 'test/*.test.mjs'"
+  }
+}

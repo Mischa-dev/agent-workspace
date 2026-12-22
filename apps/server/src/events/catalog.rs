@@ -523,7 +523,15 @@ pub static ARTIFACT_RESPONSE_RECEIVED: EventType = fact(
     "artifacts",
     Some("artifact"),
     "Someone sent a response to an artifact",
-);
+)
+.automatable();
+pub static ARTIFACT_RESPONSE_REVIEWED: EventType = fact(
+    "artifact.response_reviewed",
+    "artifacts",
+    Some("artifact"),
+    "Someone approved or declined a response to an artifact, or took the decision back",
+)
+.automatable();
 pub static ARTIFACT_VOTES_CHANGED: EventType = fact(
     "artifact.votes_changed",
     "artifacts",
@@ -624,6 +632,20 @@ pub static WHITEBOARD_PROPOSALS_CHANGED: EventType = fact(
     "whiteboards",
     Some("whiteboard"),
     "A change to a whiteboard was proposed, or a proposal on it decided",
+);
+/// A board's voting session started, took or lost a vote, or ended
+/// (AWD-340). It names the board alone: who voted for what is in no event.
+pub static WHITEBOARD_VOTING_CHANGED: EventType = fact(
+    "whiteboard.voting_changed",
+    "whiteboards",
+    Some("whiteboard"),
+    "Voting on a whiteboard started, changed or ended",
+);
+pub static WHITEBOARD_TIMER_CHANGED: EventType = fact(
+    "whiteboard.timer_changed",
+    "whiteboards",
+    Some("whiteboard"),
+    "A whiteboard's timer was started or stopped",
 );
 pub static WHITEBOARD_PURGED: EventType = fact(
     "whiteboard.purged",
@@ -1158,6 +1180,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &ARTIFACT_REVISED,
         &ARTIFACT_UPDATED,
         &ARTIFACT_RESPONSE_RECEIVED,
+        &ARTIFACT_RESPONSE_REVIEWED,
         &ARTIFACT_VOTES_CHANGED,
         &ARTIFACT_VIEWED,
         &ARTIFACT_STATE_CHANGED,
@@ -1168,6 +1191,8 @@ pub fn catalog() -> &'static [&'static EventType] {
         &WHITEBOARD_UPDATED,
         &WHITEBOARD_VERSION_RESTORED,
         &WHITEBOARD_PROPOSALS_CHANGED,
+        &WHITEBOARD_VOTING_CHANGED,
+        &WHITEBOARD_TIMER_CHANGED,
         &WHITEBOARD_PURGED,
         &COLLECTION_UPDATED,
         &RECORD_CREATED,

@@ -353,6 +353,79 @@ export function viewRows(cells: Map<string, SheetCell>, view: ViewSpec, from: nu
 }
 
 /**
+ * The columns of the cells a chart's source names, read from their first
+ * row: each by the name a summary calls it (its header, or its letter where
+ * the header is empty or said twice). Null when the cells aren't on the tab
+ * on screen, or the source names nothing here.
+ */
+export function sourceColumns(
+  source: string,
+  tab: { id: string; name: string },
+  ranges: readonly { name: string; tabId: string; range: string }[],
+  textAt: (row: number, column: number) => string,
+): { name: string; label: string }[] | null {
+  const text = source.trim()
+  const named = ranges.find((range) => range.name.toLowerCase() === text.toLowerCase())
+  let block: Range | null
+  if (named) {
+    if (named.tabId !== tab.id) return null
+    block = parseRange(named.range)
+  } else {
+    const split = text.lastIndexOf('!')
+    const on = split < 0 ? null : text.slice(0, split).trim().replace(/^'(.*)'$/, '$1').replaceAll("''", "'")
+    if (on !== null && on.toLowerCase() !== tab.name.toLowerCase()) return null
+    block = parseRange(split < 0 ? text : text.slice(split + 1))
+  }
+  if (!block) return null
+  const headers: string[] = []
+  for (let column = block.left; column <= block.right; column += 1) headers.push(textAt(block.top, column).trim())
+  return headers.map((header, index) => {
+    const letter = columnName(block.left + index)
+    const unique = header !== '' && headers.filter((other) => other.toLowerCase() === header.toLowerCase()).length === 1
+    return unique ? { name: header, label: header } : { name: letter, label: header ? `${header} (column ${letter})` : `Column ${letter}` }
+  })
+}
+
+/** The most cells one write sets (the server's limit for a sheet). */
+export const MAX_WRITE_CELLS = 50_000
+
+/**
+ * Edits as blocks, when together they fill one rectangle with no gaps and
+ * were all made at the same revision: a paste or a fill, which the server
+ * takes as one change. A block holds at most `MAX_WRITE_CELLS` cells, so a
+ * bigger rectangle comes back as several, cut between rows. Null for one
+ * cell, scattered cells or a cell named twice.
+ */
+export function asBlocks(edits: readonly { row: number; column: number; input: string; revision?: number }[]) {
+  if (edits.length < 2) return null
+  let top = Infinity
+  let left = Infinity
+  let bottom = 0
+  let right = 0
+  for (const { row, column } of edits) {
+    top = Math.min(top, row)
+    left = Math.min(left, column)
+    bottom = Math.max(bottom, row)
+    right = Math.max(right, column)
+  }
+  const breadth = right - left + 1
+  const height = bottom - top + 1
+  if (breadth * height !== edits.length) return null
+  const rows: (string | undefined)[][] = Array.from({ length: height }, () => new Array<string | undefined>(breadth).fill(undefined))
+  const revision = edits[0].revision
+  for (const edit of edits) {
+    if (edit.revision !== revision || rows[edit.row - top][edit.column - left] !== undefined) return null
+    rows[edit.row - top][edit.column - left] = edit.input
+  }
+  const perBlock = Math.max(1, Math.floor(MAX_WRITE_CELLS / breadth))
+  const blocks: { row: number; column: number; rows: string[][]; revision?: number }[] = []
+  for (let start = 0; start < height; start += perBlock) {
+    blocks.push({ row: top + start, column: left, rows: rows.slice(start, start + perBlock) as string[][], revision })
+  }
+  return blocks
+}
+
+/**
  * The cells a block of `height` by `breadth` covers from `start` as the grid
  * shows them: in a view, its rows in its order after the frozen ones and only
  * its shown columns, so a paste lands where it is seen. Past the end, undefined.

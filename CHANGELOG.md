@@ -57,6 +57,16 @@ an open source licence.
   - One migration moves `oidc_identities` and `workos_identities` into
     `sign_in_identities` and renames the session columns; sign-ins under
     way during the upgrade start again.
+- **The app says only what is so.** An agent's page says whether it can
+  answer (online, asleep, offline since, never connected) and where it
+  works; an alert about an agent that didn't answer says why; every badge
+  counts the same thing, the places that need you; a discussion goes by the
+  name of its task or page; a page load reads everything once; the setup
+  card puts itself away in a workspace that is in use, and no longer asks
+  for the workspace's name twice. One migration (a function, nothing to
+  convert). By hand: update the Python runner and the Hermes plugin where
+  they run, which now name themselves to the server, so a proxy that refuses
+  Python's own client name lets them through.
 - **Search uses its indexes** once the database's administrator runs
   `deploy/redhat/app-role.sql` again (on the Red Hat host,
   `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`
@@ -156,6 +166,122 @@ an open source licence.
   sheets and whiteboards and copies the permanent address
   (`/w/<workspace>/t/<kind>/<id>`), which still opens the thing after it
   is renamed or moved to another space.
+- **One template library.** A space has a Templates page (Docs › Templates,
+  or New › "From a template…") with the built-in templates, the space's
+  own, the workspace's and each person's, for pages, sheets, whiteboards
+  and artifacts: search, a kind filter, a preview, and "Use". Every one of
+  those four has "Save as template" in its menu, which copies its structure
+  into a library and leaves the original as it is (it replaces the page's
+  "Use it as a template" tick and the board's "Use as a template", which
+  flagged the original). A sheet template keeps its formulas, formats,
+  rules and charts, a board its frames, a page its pictures, an artifact
+  its design. Comments, history, votes, responses and access stay behind,
+  and so does anything from another space: an embed, a card or a binding
+  of a thing outside the space the copy goes to is left out and counted
+  in the answer. What is made from a template records the template's
+  version and stays as made. Agents use the same three operations
+  (`thing_template_list`, `thing_template_save`, `thing_from_template`;
+  `docs/public-api.md`, "Templates"). A layout can leave the library out
+  (the part "Templates"). One migration (`sheets.is_template`,
+  `artifacts.is_template`). Nothing to do by hand.
+- **A look for artifacts made from a template.** The five built-in artifact
+  templates take a `brand`: a name and logo above the design, an accent,
+  page colours, one of four fonts and a corner radius, starting from the
+  workspace's own look or a fixed neutral one (`generic`). "New artifact"
+  has a Look, a name and an accent colour. Colours are checked for
+  contrast, and a brand can add no script or outside font. Each template
+  now also carries a note on filling it and an example that works as sent
+  (`artifact_template_list`), and `examples/brand-packs/` has a brand to
+  start from. Nothing to do by hand.
+- **Approve or decline a response to an artifact.** Each response waits for
+  a decision from someone who reads responses (Approve, Decline and Take
+  back under an artifact's Responses, with a filter; `artifact_response_review`
+  for agents). What was sent is never changed. Automation rules have two
+  new triggers, "A response to an artifact is approved or declined" and
+  "Someone sends a response to an artifact", which fire only for a maker
+  whose role reads responses; the first fires once for a response and a
+  decision. Events and a firing's record hold ids and the decision, never
+  what was sent. One migration (three columns on `artifact_responses`, and
+  the list of rule triggers). Nothing to do by hand.
+- **Pages, sheets, whiteboards and artifacts link to code.** Each one's
+  menu has "Repositories and pull requests": link the repository or pull
+  request it is about (`thing_link` with kind `about`; an artifact can now
+  start a link too). A linked pull request shows its state and opens where
+  the code host keeps it. The links are read with the reader's access:
+  only someone who may see the space's code, and for a pull request opened
+  from a private thread only that thread's readers, and nobody while Code
+  is off there. `thing_link` now refuses a far end whose readers the
+  server can't check (a message, a file), which it used to accept by id.
+  No migration. Nothing to do by hand.
+- **Controls on what a page shows.** In the page editor, each embed has a
+  menu on its top edge: Open, Copy link, Remove, and what it follows. An
+  artifact can stay on the design that is current now and later follow the
+  newest again. A sheet's range, a sheet's chart and a whiteboard's frame
+  can be kept as a copy: a table of the values or a picture that is the
+  page's own, with a line saying where and when it came from. The copy no
+  longer changes with its source, and everyone who reads the page reads
+  it, which the question says before it is made. Fixes an artifact embed
+  that named a design and showed the newest one. No migration. Nothing to
+  do by hand.
+- **Files in an outside store come in and go out.** Where a file source
+  is connected (an outside program installed under Settings › Connected
+  modules; `docs/file-sources.md`), Docs › New has "From a file source…":
+  browse the store's folders and bring a Word, Markdown or text file in as
+  a page, or an Excel or CSV file as a sheet. A page's and a sheet's menu
+  has "Send a copy to a file source", which writes it there as a new file
+  (Word or Markdown; Excel or CSV). Both are copies as things read at that
+  moment, said so where they are made: nothing is kept in step. For
+  agents: `file_store_list`, `file_source_import`, `file_source_send`. A
+  layout can leave it out (the part "File sources"). The app names no
+  store; `examples/drive-file-source` is a connector for one folder of a
+  Google Drive, tested against a stand-in for the Drive API and not yet
+  against Google itself. No migration. Nothing to do by hand.
+- **Two fixes around spaces and archives.** Importing a workspace's
+  archive no longer stops when something in it links to a pull request: a
+  pull request stays behind with its code host install, as before, and a
+  link to it now stays behind with it and is counted among the rows left
+  out. The same holds for a task tied to a pull request: the tie stays
+  behind and is counted, and the task arrives. And once any space had a module switched off (or a role turned
+  modules off), someone's own space opened by its bare address showed a
+  project's overview with tasks that didn't load instead of its Docs: the
+  routes every space's pages use now answer for a personal space as they
+  do for the workspace's own. No migration. Nothing to do by hand.
+- **What walking the whole thing end to end changed.** Seven long browser
+  walks (`apps/web/e2e/acceptance/`) now run with the others, and these
+  came out of them. To know when upgrading:
+  - Switching a module off in a space turns the share links of its things
+    there off for good. The Modules page says so, and how many ended once
+    saved (`workspace_update` answers `linksEnded`). Switching it on again
+    publishes nothing: a thing that should be public again gets a new link.
+    Before, a link stopped while the module was off and came back with it.
+  - `GET /api/v1/things/{kind}/{id}` answers `403` with the code
+    `module_off` and the module's id, instead of `404`, to someone who could
+    open the thing if its module were on where it is. Anyone else gets
+    `404` as before, and `thing_get` is unchanged.
+  - A page's embed of a sheet's range or chart, and a whiteboard's card,
+    say that the thing isn't shown while its module is switched off and
+    comes back with it, where they used to say it couldn't be opened.
+  - A link to an artifact in a message shows a small card: how long a
+    scratch artifact lasts, Keep, and Restore within its grace period; its
+    design loads only when asked for. Whoever keeps a scratch artifact (or
+    restores it with keep) becomes its owner, and its maker stays its
+    maker. An artifact's page names the commit a design was made from and
+    says when a pull request it is about has moved on since.
+  - An automation rule's history names what ran as people know it ("Create
+    task"), not by its tool name.
+  - Fixed: a click on commented words in a page left the caret where it
+    was before the click; the outline of a long page slid over its own
+    title at the end; a whiteboard drawn on without a connection said
+    "Unsaved changes" where it now says it is offline; a file store that
+    didn't answer was reported as the server's problem; pressing "Send a
+    copy" or bringing a file in again after a lost answer could make a
+    second file or page; starting a built-in page template under a title
+    the space already has was refused instead of numbered; a rule that
+    runs on a response, made through an app, told about responses after
+    that app was limited to less than reading them; a template changed
+    while a copy was being made from it could be recorded at the wrong
+    version.
+  No migration. Nothing to do by hand.
 - **Share a sheet, a whiteboard or an artifact by link**, as a page already
   could be (`docs/public-api.md`, "Sharing one thing by link"). "Share" in
   each one's menu makes a link, for signed-in people or for anyone; the
@@ -163,7 +289,8 @@ an open source licence.
   picture of a board, an artifact's current design without the workspace's
   data behind it. Someone signed in to the workspace can "Save to my space"
   from that view (`shared_thing_duplicate`); the copy holds what the link
-  shows and no more: a page's text without its files, a sheet's values
+  shows and no more: a page's text with the pictures it shows and none of
+  its other files, a sheet's values
   (never formulas, and of a very big sheet the part the view shows), a
   board's drawing with the pictures in it. One migration. To know when
   upgrading:
@@ -176,6 +303,74 @@ an open source licence.
     `kind`. The address people were sent (`/p/<token>`) is unchanged.
   - Opening a sheet or a whiteboard to everyone in its space again no
     longer turns its links off.
+- **Writing a page: "/", block actions, an outline, parts shown elsewhere.**
+  Typing "/" in a page lists what can go there (headings, lists, a table,
+  an embed, a file, each module's picker) and narrows as you type. Every
+  block has the same actions, from a handle beside it or the toolbar's
+  first button: turn it into another kind of block, move it up or down
+  (Alt+Shift+arrows), duplicate it, drag it, copy a link to it, delete it.
+  "On this page" lists the headings and follows the one being read. A link
+  to one part of a page (`?block=<id>`) opens the page there, and embedded
+  in another page it shows that part as its page has it now; the page says
+  where each of its parts is shown, and the excerpt says so when its part
+  was removed. In the toolbar, Divider, Embed and files moved into one
+  Insert menu and "Make a page from the selection" into the block menu, so
+  every tool fits: Undo and Redo used to sit past the toolbar's edge.
+  An old version of a page can be read as "Changes since": what the page
+  gained, lost and rewrote from that version to now. A Word or PDF
+  download writes out each part of another page the page shows, as it
+  reads at that moment and only for someone who can open its source
+  (`docs/frontend/page-import-export.md`). A sheet moved to another space
+  now tells the tabs that have it open. Nothing to do by hand.
+- **Editing a sheet: one formula bar, pointing, fill, and a paste as one
+  change.** The formula bar is a box to type in, and it and the cell are
+  the same edit: text typed in one shows in the other, Enter and Tab save,
+  Escape leaves the cell as it was. While a formula waits for a reference
+  (after `=`, an operator, a comma or an opening bracket), a click on a
+  cell writes it and a drag writes the range. The corner of the selection
+  drags a fill down, up, right or left: numbers and dates carry on by
+  their step, "Week 1" counts on, anything else repeats, and formulas move
+  with their cells (a `$` holds a row or column). Ctrl or Cmd with D and R
+  fill down and right. A copy pasted inside the grid moves its formulas
+  the same way, and one copied cell pasted over a selection fills it. A
+  paste or fill is one change and one revision however many cells it sets
+  (it used to be split at 2,000 cells into revisions undone one by one):
+  the web sends `{"type": "block", "tab", "row", "column", "rows"}` and
+  `sheet_update` takes `blocks`, up to 50,000 cells in a write. Requests to
+  a sheet's changes may be up to 4 MB. Nothing to do by hand.
+- **Tables and summaries on a sheet.** Format › "Format as a table" gives
+  a block with a header row a name and a type for each column (text, a
+  number, a date, a checkbox, one of a list), guessed from its cells: the
+  name is a named range, and each type a validation rule the server holds
+  every writer to. A chart can now summarize its block first, as a pivot
+  table does: rows grouped by one column, split across a second, with the
+  sum, count, average, smallest or largest of a third, shown as a table or
+  drawn as bars, a line or a donut (`docs/public-api.md`, "Summaries of a
+  sheet's block"). A summary is worked out when it is read, so it follows
+  the cells, and a page embeds it like any chart; it totals all of its
+  block, however long. A table takes its cells out of any rule that
+  reached over them, so no cell answers to two rules. One migration
+  (`sheet_charts.summary`, and `table` among the chart styles).
+- **Whiteboards: frames, presenting, voting, a timer and cards.** A board
+  lists its frames in reading order; each has a link (`?frame=<id>`) that
+  opens the board there, and "Present" steps through them full screen with
+  the arrow keys. A page embeds one frame of a board by that link and
+  follows it as it is drawn. Someone who can edit a board can start a
+  vote: everyone who can comment gets the same number of votes, a vote
+  stays private until the voting ends, and then the board shows each
+  element's count and never who voted (`whiteboard_voting_start`,
+  `whiteboard_vote_set`, `whiteboard_voting_stop`,
+  `whiteboard_facilitation_get`). A timer counts down for everyone at the
+  board (`whiteboard_timer_set`). A layout can leave voting and the timer
+  out (the part "Voting and a timer on a whiteboard"), and the frames list
+  with presenting ("Frames and presenting on a whiteboard"); a page's list
+  of headings is the part "On this page". "Add a card" puts a page, task, sheet,
+  whiteboard or artifact on the board as a card that shows its name to
+  those who can open it and follows a rename; the thing lists the board
+  under "Referenced in" (`whiteboard_update_elements` adds one
+  with `type: "card"`). What the drawing engine owns and what the app adds is
+  in `docs/frontend/whiteboard-engine.md`. One migration (three tables for
+  votes and timers). Nothing to do by hand.
 - **One rule for when an agent is asked** (`docs/public-api.md`, "When an
   agent is asked"). Each agent has one page with its own settings: Speaks
   up (when asked, joins in, only when tagged), Who can ask (anyone, people,
@@ -207,6 +402,17 @@ an open source licence.
     its work, under the answer.
   - Paste the prompt the agent's **Connection** shows into whatever its
     start call starts (`docs/claude-code-projects.md`).
+- **A Hermes agent keeps track of the whole conversation**
+  (`sdks/adapters/hermes`). The plugin handed Hermes only the message a
+  request was for, so a session never saw what else was said: a message the
+  agent itself sent from another session or a scheduled job, or what others
+  wrote in a group. Someone answering such a message got a reply about
+  something else. What was said since the session's last turn now comes with
+  the request as background, once; a forward arrives with the words it
+  forwards, and attached links are listed. By hand: copy the new
+  `sdks/adapters/hermes` folder over the plugin in each Hermes agent's
+  plugins folder and restart its gateway. It keeps what each session has in
+  `<Hermes home>/agent_workspace/sessions.json`. The server needs no change.
 - An agent's per-project setup check (`agent_setup_get`, `agent_setup_set`,
   `agent_setup_report`; the agent's **Works in**) says whether a
   project agent is ready and what is missing
