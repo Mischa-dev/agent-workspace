@@ -16,7 +16,7 @@ export type MadeKind = (typeof MADE_KINDS)[number]
 
 const KINDS: Record<DocKind, { label: string; icon: IconName }> = {
   folder: { label: 'Folder', icon: 'folder' },
-  page: { label: 'Page', icon: 'list' },
+  page: { label: 'Page', icon: 'page' },
   sheet: { label: 'Sheet', icon: 'table' },
   whiteboard: { label: 'Whiteboard', icon: 'whiteboard' },
   collection: { label: 'Collection', icon: 'layers' },

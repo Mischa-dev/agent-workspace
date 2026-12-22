@@ -108,7 +108,7 @@ export function CreateProjectPage() {
             : null
   const canCreate = session.user.capabilities.createProject && creatableOrganizations.length > 0
 
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
 
   if (!canCreate) {
     return (

@@ -100,12 +100,7 @@ describe('authenticated route loading', () => {
     )
 
     expect(
-      screen.getByRole('navigation', { name: 'Spaces' }),
-    ).toBeVisible()
-    expect(
-      screen.getByRole('complementary', {
-        name: 'Agent Workspace navigation',
-      }),
+      screen.getByRole('navigation', { name: 'Sidebar' }),
     ).toBeVisible()
     expect(
       screen.getByRole('main').querySelector('.aw-page'),

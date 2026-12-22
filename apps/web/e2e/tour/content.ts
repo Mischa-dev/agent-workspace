@@ -33,6 +33,45 @@ export const agents = [
   { name: 'Telemetry Analyst', description: 'Answers questions about the fleet dashboards' },
 ]
 
+/** Chats with the agents: what was asked, what came back, and a question still open. */
+export const agentChats: Array<{ agent: string; lines: Array<['me' | 'agent', string]>; ask?: { kind: string; title: string; detail: string; options: Array<{ id: string; label: string; style?: string }> } }> = [
+  {
+    agent: 'Muse',
+    lines: [
+      ['me', 'Can you draft the 2026.11 release notes from what we merged this week?'],
+      ['agent', 'Done. I grouped 14 changes into **Battery health**, **Ingest** and **Fixes**, and left out the two that only touch CI.\n\nThe draft is in Pages as "Release notes: 2026.11".'],
+      ['me', 'Nice. Shorter intro please, and mention the staging numbers.'],
+      ['agent', 'Shortened to two sentences, and added "p95 ingest latency went from 410 ms to 160 ms".'],
+    ],
+    ask: {
+      kind: 'approval',
+      title: 'Publish the 2026.11 release notes to customers?',
+      detail: 'They go to the changelog page and to 212 subscribers by email. This can’t be taken back.',
+      options: [{ id: 'approve', label: 'Publish', style: 'approve' }, { id: 'deny', label: 'Not yet', style: 'deny' }],
+    },
+  },
+  {
+    agent: 'Scout',
+    lines: [
+      ['me', 'Three people reported slow exports today. Same thing?'],
+      ['agent', 'Two of them, yes: both hit the October partition. The third exports 14 months of data at once and times out for a different reason.'],
+    ],
+    ask: {
+      kind: 'question',
+      title: 'Which exports task should I keep?',
+      detail: 'FLT-12 has the customer’s report, FLT-31 has the fix. I’ll link the other one as a duplicate.',
+      options: [{ id: 'report', label: 'The report' }, { id: 'fix', label: 'The fix' }, { id: 'both', label: 'Keep both' }],
+    },
+  },
+  {
+    agent: 'Telemetry Analyst',
+    lines: [
+      ['me', 'How many robots were offline for more than an hour yesterday?'],
+      ['agent', '23 of 1,388. Nineteen were in the Rotterdam depot during the network change, the other four look like real faults:\n\n- R-0412, battery\n- R-0977 and R-0981, firmware 4.11\n- R-1203, no data since 14:20'],
+    ],
+  },
+]
+
 export const channels = [
   'releases',
   'design-crit',

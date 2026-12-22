@@ -27,7 +27,7 @@ test('export the workspace from Settings, import the archive as a new workspace,
     projects: Array<{ name: string; organizationId: string }>
   }
   expect(projects.projects.filter((project) => project.organizationId === imported?.id).map((project) => project.name)).toContain(seeded.projectName)
-  await page.goto(`/w/${slug}/home`)
+  await page.goto(`/w/${slug}/spaces`)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   await expect(page.getByRole('main')).toContainText(seeded.projectName)
 })

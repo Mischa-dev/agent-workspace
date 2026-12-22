@@ -132,7 +132,7 @@ for (const width of [1440, 390] as const) {
     await expect(page.getByRole('heading', { level: 1, name: budget })).toBeVisible()
     await expect(page).not.toHaveURL(new RegExp(sheet.id))
     // A phone keeps the space's sidebar behind its menu.
-    if (width !== 390) await expect(page.getByRole('complementary', { name: 'My space navigation' })).toBeVisible()
+    if (width !== 390) await expect(page.getByRole('navigation', { name: 'Sidebar' }).getByRole('link', { name: 'My space' })).toBeVisible()
 
     // The whiteboard: a picture of the drawing.
     await page.goto(at(`/whiteboards/${board.whiteboard.id}`))

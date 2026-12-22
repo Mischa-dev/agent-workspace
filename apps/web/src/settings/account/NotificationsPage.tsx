@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
+import { isAppleTouch, isInstalled, rememberAlertsOn } from '../../alerts/whenToOffer'
 import { can } from '../../auth/can'
 import { describeError, toastError } from '../../app/mutations'
 import { callOp, opKey, opQuery } from '../../api/ops'
@@ -30,6 +31,7 @@ import {
 } from '../../ui'
 import { accountSettingsHref, workspaceSettingsHref } from '../paths'
 import { TimeZoneField } from '../TimeZoneField'
+import { useSectionScroll } from '../runs/useSectionScroll'
 import type { SettingsPageProps } from '../types'
 import {
   PushPermissionDenied,
@@ -73,6 +75,7 @@ export default function NotificationsPage({ projects, session, workspace }: Sett
   // Notification settings belong to one workspace: the default one.
   const shownWorkspace =
     session.organizations.find((organization) => organization.id === settings.data?.organizationId) ?? workspace
+  useSectionScroll(settings.isSuccess)
   const setsUpEmail = can(shownWorkspace, 'settings.manage')
   return (
     <>
@@ -91,7 +94,7 @@ export default function NotificationsPage({ projects, session, workspace }: Sett
       ) : (
         <>
           <ChannelsSection canSetUpEmail={setsUpEmail} settings={settings.data} />
-          <DevicesSection />
+          <DevicesSection actorId={session.user.actorId} />
           <PauseSection />
           <QuietHoursSection settings={settings.data} />
           <MutesSection projects={projects} settings={settings.data} />
@@ -214,7 +217,7 @@ function EmailNote({ canSetUpEmail, settings }: { canSetUpEmail: boolean; settin
   )
 }
 
-function DevicesSection() {
+function DevicesSection({ actorId }: { actorId: string }) {
   const queryClient = useQueryClient()
   const devices = useQuery({ queryKey: notificationKeys.devices, queryFn: listDevices })
   const [hereHash, setHereHash] = useState<string | null>(null)
@@ -233,7 +236,8 @@ function DevicesSection() {
   const refresh = () => void queryClient.invalidateQueries({ queryKey: notificationKeys.devices })
   const enable = useMutation({
     mutationFn: enablePushHere,
-    onSuccess: () => {
+    onSuccess: (device) => {
+      rememberAlertsOn(actorId, device.endpointHash)
       refresh()
       showToast({ tone: 'success', title: 'Push is on for this device' })
     },
@@ -241,7 +245,9 @@ function DevicesSection() {
   const remove = useMutation({
     mutationFn: async (device: PushDevice) => {
       await removeDevice(device.id)
-      if (device.endpointHash === hereHash) await unsubscribeHere().catch(() => undefined)
+      if (device.endpointHash !== hereHash) return
+      rememberAlertsOn(actorId, null)
+      await unsubscribeHere().catch(() => undefined)
     },
     onSuccess: (_, device) => {
       refresh()
@@ -265,6 +271,9 @@ function DevicesSection() {
   })
   const list = devices.data?.devices ?? []
   const registeredHere = hereHash != null && list.some((device) => device.endpointHash === hereHash)
+  useEffect(() => {
+    if (registeredHere) rememberAlertsOn(actorId, hereHash)
+  }, [actorId, hereHash, registeredHere])
 
   return (
     <Section
@@ -275,12 +284,20 @@ function DevicesSection() {
           </Button>
         ) : null
       }
-      description="Push notifications reach your phone or desktop even when the app is closed. Install the app to your home screen first on iPhone."
+      description="Push notifications reach your phone or desktop even when the app is closed."
       id="devices-heading"
       title="Phones and desktops"
     >
       {support === 'insecure' ? <Banner tone="info">Push needs the app to be opened over HTTPS.</Banner> : null}
-      {support === 'unsupported' ? <Banner tone="info">This browser can’t receive push notifications.</Banner> : null}
+      {support === 'unsupported' ? (
+        isAppleTouch() && !isInstalled() ? (
+          <Banner icon="info" title="Add the app to your Home Screen first." tone="info">
+            Tap Share in the browser, then Add to Home Screen. Open the app from there, come back to this page and turn on push.
+          </Banner>
+        ) : (
+          <Banner tone="info">This browser can’t receive push notifications.</Banner>
+        )
+      ) : null}
       {enable.isError ? (
         <Banner tone={enable.error instanceof PushPermissionDenied ? 'warning' : 'danger'}>
           {enable.error instanceof PushPermissionDenied

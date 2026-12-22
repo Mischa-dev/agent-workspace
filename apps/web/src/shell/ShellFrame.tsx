@@ -1,28 +1,37 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
+import { lazyPart } from '../app/lazyPart'
 import { useWorkspace } from '../app/workspace'
-import { workspaceSettingsPageHref } from '../app/href'
+import { legacyPathOf, workspaceSettingsPageHref } from '../app/href'
 import type { RouteHandle } from '../app/routes'
 import type { SessionUser } from '../auth/session'
 import type { Project } from '../projects/types'
 import { useOptionalRealtime } from '../realtime/realtimeContext'
+import { useTheme } from '../theme/themeContext'
 import { syncThemeColor } from '../theme/themeColor'
 import { Banner, Icon } from '../ui'
 import { canTabTo, inOwnControl, overlayOpen, tabStops } from '../ui/focusRule'
 import { loadShellLazy } from './loadShellLazy'
 import { MenuButton } from './MenuButton'
 import { MOBILE_QUERY, ShellHeaderContext, isMobileWidth, useMobileWidth, usePanelOverlay } from './mobileNavigation'
-import { ProjectRail } from './ProjectRail'
-import { ProjectSidebar } from './ProjectSidebar'
+import { PLACE_LABELS, placeOf } from './places'
+import { PlaceTabs } from './PlaceTabs'
+import { useSlimSidebar } from './slimSidebar'
 import { useKeyboardViewport } from './useKeyboardViewport'
 import { useSwipe } from './useSwipe'
 
+// Asked for as soon as the app starts, beside the session, so the sidebar is
+// here by the time there is someone to draw it for.
+const sidebarModule = import('./Sidebar')
+const Sidebar = lazyPart(() => sidebarModule.then((module) => ({ default: module.Sidebar })))
 const PullToRefresh = lazy(() => loadShellLazy().then((module) => ({ default: module.PullToRefresh })))
-const HomeSidebar = lazy(() => loadShellLazy().then((module) => ({ default: module.HomeSidebar })))
-const DirectSidebar = lazy(() => loadShellLazy().then((module) => ({ default: module.DirectSidebar })))
 const BackCloses = lazy(() => loadShellLazy().then((module) => ({ default: module.BackCloses })))
 const PhoneTabs = lazy(() => loadShellLazy().then((module) => ({ default: module.PhoneTabs })))
+// Everything on one screen: a bar across the top and tiles beside the page.
+const DeskBar = lazyPart(() => import('./DeskBar'))
+const DeskTiles = lazy(() => import('./DeskTiles'))
+const LookExtras = lazy(() => import('./LookExtras'))
 const ResizeEdge = lazy(() => loadShellLazy().then((module) => ({ default: module.ResizeEdge })))
 
 /** A home-screen app on a touch screen, where there's no reload button. */
@@ -41,7 +50,7 @@ function setInert(element: HTMLElement | null, inert: boolean) {
 }
 
 /** What a page tells the shell about itself: everything but its content and the person. */
-export type ShellPresence = Omit<ShellFrameProps, 'children' | 'user' | 'space'>
+export type ShellPresence = Omit<ShellFrameProps, 'canvas' | 'children' | 'user' | 'space'>
 
 export type ShellFrameProps = {
   children: ReactNode
@@ -54,10 +63,6 @@ export type ShellFrameProps = {
   contextKey?: string
   /** A real parent route, or a pasted address whose temporary entry may have changed tabs. */
   contextHistory?: 'route' | 'temporary' | 'replaced'
-  /** Show the Messages sidebar (DMs and groups) instead of a project's. */
-  direct?: boolean
-  /** Show the Home sidebar (Inbox, My work, Later, Runs, Whiteboards). */
-  home?: boolean
   mainClassName?: string
   /**
    * A screen opened from a list (one DM, one thread). On a phone it has a back
@@ -71,8 +76,10 @@ export type ShellFrameProps = {
   onContextDismiss?: () => void
   project?: Project | null
   selectedChannelId?: string
-  /** The space the route belongs to (its handle), for what the rail marks as current. */
+  /** The space the route belongs to (its handle). */
   space?: RouteHandle['space']
+  /** The page is a canvas (a whiteboard), so the sidebar starts out slim beside it. */
+  canvas?: boolean
   thread?: { id: string; name: string } | null
   user: SessionUser
 }
@@ -80,8 +87,7 @@ export type ShellFrameProps = {
 /**
  * The phone navigation drawer. The frame outlives each page (W1.11), so it
  * holds the drawer itself: any navigation closes it, except right after a
- * space was chosen from it, which swaps the sidebar beside the rail so the
- * next tap can pick a channel or conversation.
+ * project was unfolded in it, so the next tap can pick a channel.
  */
 function useNavigationDrawer() {
   const location = useLocation()
@@ -93,17 +99,16 @@ function useNavigationDrawer() {
 }
 
 /**
- * The app frame: the rail of spaces, the space's sidebar, the conversation or page,
- * and an optional details panel. On narrow screens the rail and sidebar become one
- * navigation drawer, and the details panel becomes a drawer on the right.
+ * The app frame: the one sidebar, the conversation or page, and an optional
+ * details panel. On narrow screens the sidebar becomes a drawer, and the
+ * details panel one on the right.
  */
 export function ShellFrame({
+  canvas = false,
   children,
   context,
   contextHistory,
   contextKey,
-  direct = false,
-  home = false,
   mainClassName,
   nested = false,
   onContextDismiss,
@@ -158,7 +163,8 @@ export function ShellFrame({
     } else setContextOpen(false)
   }
   const realtime = useOptionalRealtime()
-  const hasSidebar = Boolean(project) || direct || home
+  const sidebar = useSlimSidebar(canvas)
+  const place = placeOf(legacyPathOf(location.pathname))
 
   const closeDrawers = useCallback(() => {
     setNavOpen(false)
@@ -186,6 +192,9 @@ export function ShellFrame({
   )
 
   const phone = useMobileWidth()
+  const { look } = useTheme()
+  const desk = look.shell === 'desk' && !phone
+  const vivid = look.color === 'vivid'
 
   const shellHeader = useMemo(() => ({ openNavigation, navigationOpen: navOpen }), [navOpen, openNavigation])
 
@@ -224,7 +233,7 @@ export function ShellFrame({
   useEffect(() => {
     if (!anyDrawerOpen) return
     const drawers = Array.from(
-      shellRef.current?.querySelectorAll<HTMLElement>(navOpen ? '#project-rail, #project-sidebar' : '#context-region') ?? [],
+      shellRef.current?.querySelectorAll<HTMLElement>(navOpen ? '#project-sidebar' : '#context-region') ?? [],
     )
 
     const handleDrawerKeyDown = (event: KeyboardEvent) => {
@@ -260,18 +269,15 @@ export function ShellFrame({
   }, [anyDrawerOpen, dismiss, navOpen])
 
   useEffect(() => {
-    const rail = shellRef.current?.querySelector<HTMLElement>('#project-rail') ?? null
     const sidebar = shellRef.current?.querySelector<HTMLElement>('#project-sidebar') ?? null
     const contextRegion = shellRef.current?.querySelector<HTMLElement>('#context-region') ?? null
     const contextDrawer = contextRegion?.querySelector<HTMLElement>('.context-drawer') ?? null
 
-    setInert(rail, anyDrawerOpen && !navOpen)
     setInert(sidebar, anyDrawerOpen && !navOpen)
     setInert(contextRegion, anyDrawerOpen && !contextOpen)
     setInert(contextDrawer, anyDrawerOpen && !contextOpen)
 
     return () => {
-      setInert(rail, false)
       setInert(sidebar, false)
       setInert(contextRegion, false)
       setInert(contextDrawer, false)
@@ -286,8 +292,7 @@ export function ShellFrame({
         // Start where you are: the current channel or conversation, else the first destination.
         const target =
           document.querySelector<HTMLElement>('#project-sidebar [aria-current="page"]') ??
-          document.querySelector<HTMLElement>('#project-sidebar a') ??
-          document.querySelector<HTMLElement>('#project-rail a, #project-rail button')
+          document.querySelector<HTMLElement>('#project-sidebar a')
         target?.focus()
       } else if (contextOpen) {
         const region = shellRef.current?.querySelector<HTMLElement>('#context-region')
@@ -319,50 +324,36 @@ export function ShellFrame({
       <div
         className="aw-shell"
         data-drawer={navOpen ? 'nav' : contextOpen ? 'context' : undefined}
-        data-has-context={Boolean(hasSidebar && context)}
-        data-has-sidebar={hasSidebar}
+        data-desk={desk || undefined}
+        data-has-context={Boolean(context)}
+        data-sidebar={sidebar.slim && !desk ? 'slim' : 'open'}
         ref={shellRef}
       >
+        {vivid || look.chat === 'bubbles' || look.motion === 'lively' ? (
+          <Suspense fallback={null}>
+            <LookExtras path={legacyPathOf(location.pathname)} shell={shellRef} vivid={vivid} />
+          </Suspense>
+        ) : null}
         <a className="aw-skip-link" href="#main-workspace" inert={anyDrawerOpen}>
           Skip to main workspace
         </a>
-        <ProjectRail
-          currentProjectId={project?.id ?? null}
-          homeActive={space === 'home'}
-          mobileOpen={navOpen}
-          onNavigate={closeDrawers}
-          onSpaceSelected={navigation.keepOpenOnNextNavigation}
-          user={user}
-        />
-        {project ? (
-          <ProjectSidebar
-            // Another project's sidebar starts at its top, with its sections open.
-            key={project.id}
-            mobileOpen={navOpen}
-            onNavigate={closeDrawers}
-            project={project}
-            selectedChannelId={selectedChannelId}
-            thread={thread}
-          />
-        ) : direct || home ? (
-          // These load just after the first paint; the empty column holds the layout still.
-          <Suspense fallback={<div className="aw-sidebar" />}>
-            {direct ? (
-              <DirectSidebar mobileOpen={navOpen} onNavigate={closeDrawers} />
-            ) : (
-              <HomeSidebar mobileOpen={navOpen} onNavigate={closeDrawers} />
-            )}
-          </Suspense>
-        ) : navOpen ? (
-          // A page with no sidebar of its own (Search, Settings) still gets a
-          // useful drawer on a phone: Home's places beside the rail.
-          <div className="aw-shell__drawer-sidebar">
-            <Suspense fallback={null}>
-              <HomeSidebar mobileOpen={navOpen} onNavigate={closeDrawers} />
-            </Suspense>
-          </div>
+        {desk ? (
+          <DeskBar user={user} waiting={<div className="aw-deskbar" />} />
         ) : null}
-        {hasSidebar && !contextOpen ? (
+        <Sidebar
+          desk={desk}
+          mobileOpen={navOpen}
+          onKeepOpen={navigation.keepOpenOnNextNavigation}
+          onNavigate={closeDrawers}
+          onToggleSlim={sidebar.toggle}
+          project={project}
+          selectedChannelId={selectedChannelId}
+          slim={sidebar.slim && !phone && !desk}
+          thread={thread}
+          user={user}
+          waiting={<nav aria-busy="true" aria-label="Sidebar" className="aw-sidebar" />}
+        />
+        {(desk || !sidebar.slim) && !contextOpen ? (
           <Suspense fallback={null}>
             <ResizeEdge edge="sidebar" />
           </Suspense>
@@ -384,10 +375,10 @@ export function ShellFrame({
               <PullToRefresh enabled={!conversationLayout && !anyDrawerOpen} target={mainRef} />
             </Suspense>
           ) : null}
-          {conversationLayout ? null : (
+          {conversationLayout || canvas ? null : (
             <div className="aw-mobilebar">
               {/* The bar names where you are (the space); the page's own header names the page. */}
-              <MenuButton project={project?.kind === 'personal' ? null : project} label={project ? project.name : direct ? 'Messages' : space === 'settings' ? 'Settings' : (workspace?.name ?? 'Agent Workspace')} />
+              <MenuButton project={project?.kind === 'personal' ? null : project} label={project ? project.name : space === 'settings' ? 'Settings' : ((place && PLACE_LABELS[place]) ?? workspace?.name ?? 'Agent Workspace')} />
             </div>
           )}
           {realtime?.connection === 'retrying' && (
@@ -408,11 +399,17 @@ export function ShellFrame({
               <Link to={workspaceSettingsPageHref('general', workspace.slug)}>Settings</Link>.
             </Banner>
           ) : null}
+          {conversationLayout ? null : <PlaceTabs />}
           {children}
         </main>
+        {desk && !context && !canvas && space !== 'settings' && place !== 'home' ? (
+          <Suspense fallback={null}>
+            <DeskTiles viewerId={user.actorId} />
+          </Suspense>
+        ) : null}
         {phone && !nested ? (
           <Suspense fallback={null}>
-            <PhoneTabs spaceId={project?.id ?? null} />
+            <PhoneTabs inProject={Boolean(project)} />
           </Suspense>
         ) : null}
         {/* Back closes an open drawer or details sheet first. */}
@@ -421,12 +418,12 @@ export function ShellFrame({
             <BackCloses alsoOnDesktop close={dismiss} open={navOpen || keepEntry || (contextOpen && contextHistory !== 'route')} />
           </Suspense>
         ) : null}
-        {hasSidebar && context && !panelOverlay ? (
+        {context && !panelOverlay ? (
           <Suspense fallback={null}>
             <ResizeEdge edge="panel" />
           </Suspense>
         ) : null}
-        {hasSidebar && context && (
+        {context && (
           <div
             aria-label={contextOpen ? 'Details' : undefined}
             aria-modal={contextOpen || undefined}

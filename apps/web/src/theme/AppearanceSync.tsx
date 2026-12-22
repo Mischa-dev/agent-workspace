@@ -50,6 +50,7 @@ export default function AppearanceSync() {
     customTheme: theme.customTheme,
     mode: theme.mode,
     overrides: theme.overrides,
+    choices: theme.choices,
     density: theme.density,
     textSize: theme.textSize,
     sidebarWidth: theme.sidebarWidth,

@@ -173,9 +173,9 @@ describe('App sign-in and session boundary', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 
-    // Signing in returns to Home or to Agent Workspace (the tile opens it at once); either way only the next person's projects show.
+    // Signing in returns to Home or to Agent Workspace (its row opens it at once); either way only the next person's projects show.
     expect(
-      await within(await screen.findByRole('navigation', { name: 'Spaces' })).findByRole('link', {
+      await within(await screen.findByRole('navigation', { name: 'Sidebar' })).findByRole('link', {
         name: 'Beta Project',
       }),
     ).toBeVisible()

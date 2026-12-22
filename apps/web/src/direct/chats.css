@@ -1,0 +1,102 @@
+/* Chats: every conversation in one list. Loads with the page. */
+.aw-chats__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.aw-chats__tools .aw-field {
+  flex: 1 1 220px;
+}
+
+.aw-chats__list {
+  display: grid;
+  gap: 1px;
+  margin: 0 calc(-1 * var(--space-3));
+  padding: 0;
+  list-style: none;
+}
+
+.aw-chatrow {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: 60px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--content-fg);
+  text-decoration: none;
+}
+
+.aw-chatrow:hover {
+  background: var(--content-hover);
+}
+
+.aw-chatrow:focus-visible {
+  outline: var(--focus-width) solid var(--r-focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.aw-chats__group {
+  display: grid;
+  place-items: center;
+}
+
+.aw-chats__words {
+  display: grid;
+  gap: var(--space-half);
+  min-width: 0;
+}
+
+.aw-chats__words > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-chats__words > strong {
+  font: var(--t-ui);
+}
+
+.aw-chats__words > span,
+.aw-chats__end time,
+.aw-chats__muted {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-chats__muted {
+  margin-inline-start: var(--space-2);
+}
+
+.aw-chats__words > .aw-chats__working {
+  color: var(--agent);
+}
+
+.is-unread .aw-chats__words > strong {
+  font: var(--t-ui-strong);
+}
+
+.is-unread .aw-chats__words > span {
+  color: var(--content-fg);
+}
+
+.aw-chats__end {
+  display: grid;
+  gap: var(--space-half);
+  justify-items: end;
+}
+
+@media (max-width: 860px) {
+  .aw-chats__list {
+    margin-inline: calc(-1 * var(--space-2));
+  }
+
+  .aw-chatrow {
+    min-height: 64px;
+    padding-inline: var(--space-2);
+  }
+}

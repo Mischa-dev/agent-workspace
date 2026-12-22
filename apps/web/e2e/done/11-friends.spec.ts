@@ -35,13 +35,6 @@ test('a workspace set up as Friends shows chat and nothing about tasks, projects
     }
   }
   await page.goto(`/w/${friends.slug}/messages`)
-  // Starting a conversation is right there: a button at a desk; on a phone the new-message screen itself,
-  // or its "To" field above your conversations once you have some.
-  await expect(
-    page
-      .getByRole('button', { name: /new message/i })
-      .or(page.getByRole('heading', { name: 'New message' }))
-      .or(page.getByRole('combobox', { name: 'To' }))
-      .first(),
-  ).toBeVisible()
+  // Starting a conversation is right there, above the ones you have.
+  await expect(page.locator('main').getByRole('link', { name: 'New message' })).toBeVisible()
 })

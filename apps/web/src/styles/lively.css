@@ -1,0 +1,40 @@
+/* Livelier motion: things you press give, things you point at lift, and what
+   just arrived pops in. Only a look that asks for it loads this, and the
+   system's "reduce motion" always wins. */
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion="lively"] {
+    --ease-out: linear(0, 0.42 14%, 0.83 27%, 1.035 40%, 1.06 48%, 1.02 62%, 0.995 76%, 1);
+    --duration-standard: 280ms;
+    --duration-slow: 420ms;
+  }
+
+  html[data-motion="lively"] :is(.aw-btn, .aw-iconbtn) {
+    transition: transform var(--duration-standard) var(--ease-out), background-color var(--duration-fast), color var(--duration-fast);
+  }
+
+  html[data-motion="lively"] :is(.aw-btn, .aw-iconbtn):active:not(:disabled) {
+    transform: scale(0.94);
+  }
+
+  html[data-motion="lively"] .aw-msg:last-of-type .aw-msg__body {
+    animation: aw-lively-pop 0.42s var(--ease-out);
+  }
+
+  html[data-motion="lively"] .aw-agenttile:hover .aw-face {
+    animation: aw-lively-hop 0.6s var(--ease-out);
+  }
+}
+
+@keyframes aw-lively-pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+
+@keyframes aw-lively-hop {
+  40% {
+    transform: translateY(-7px) rotate(-3deg);
+  }
+}

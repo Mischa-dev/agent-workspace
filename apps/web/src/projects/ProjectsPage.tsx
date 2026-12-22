@@ -61,7 +61,7 @@ export function ProjectsPage() {
   const [chosen, setChosen] = useState<Shown>('active')
   const shown: Shown = archivedProjects.length ? chosen : 'active'
 
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
 
   // Opens the project at once where you left it, and records the visit in the background.
   const openProject = (project: Project, event: MouseEvent<HTMLAnchorElement>) => {

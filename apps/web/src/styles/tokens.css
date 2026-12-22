@@ -64,13 +64,33 @@
   --swatch-orchid: oklch(0.52 0.17 330);
   --swatch-slate: oklch(0.5 0.035 265);
   --on-swatch: oklch(1 0 0);
+  /* Agents' faces: the one place the app is loud. Ink for their eyes. */
+  --face-coral: oklch(0.76 0.155 30);
+  --face-amber: oklch(0.83 0.145 80);
+  --face-lime: oklch(0.84 0.165 126);
+  --face-mint: oklch(0.83 0.125 168);
+  --face-sky: oklch(0.79 0.115 235);
+  --face-iris: oklch(0.74 0.135 288);
+  --face-orchid: oklch(0.78 0.145 342);
+  --face-sand: oklch(0.83 0.06 65);
+  --face-off: oklch(0.82 0.004 280);
+  --face-ink: oklch(0.2 0.02 280);
+  /* Your own messages where a chat is between two. */
+  --bubble-bg: var(--accent);
+  --bubble-fg: var(--on-accent);
   --shadow-card: 0 1px 2px #1b1a3a0f;
+  /* The page, lying on the frame. */
+  --shadow-sheet: 0 1px 3px #1b1a3a0d;
   --shadow-popover: 0 0 0 1px #1b1a3a14, 0 4px 12px #1b1a3a1f;
   --shadow-dialog: 0 16px 40px -8px #1b1a3a47;
 }
 
 [data-theme="midnight"],
-[data-theme="quiet-dark"] {
+[data-theme="quiet-dark"],
+[data-theme="desk-dark"],
+[data-theme="studio-dark"],
+[data-theme="arcade-dark"],
+[data-theme="terminal-dark"] {
   color-scheme: dark;
   --rail-bg: oklch(0.155 0.012 280);
   --rail-fg: oklch(0.8 0.02 280);
@@ -114,14 +134,20 @@
   --danger-soft: oklch(0.31 0.07 25);
   --on-danger: oklch(0.18 0.03 25);
   --tooltip-bg: oklch(0.1 0.01 280);
+  --face-off: oklch(0.52 0.006 280);
   --shadow-card: none;
+  --shadow-sheet: none;
   --shadow-popover: 0 0 0 1px #ffffff14, 0 4px 12px #00000080;
   --shadow-dialog: 0 0 0 1px #ffffff0f, 0 16px 40px -8px #000000b3;
 }
 
 /* The default in light mode: a quiet grey rail and sidebar, so the conversation leads. */
 [data-theme="daylight"],
-[data-theme="quiet"] {
+[data-theme="quiet"],
+[data-theme="desk"],
+[data-theme="studio"],
+[data-theme="arcade"],
+[data-theme="terminal"] {
   color-scheme: light;
   --rail-bg: oklch(0.945 0.004 280);
   --rail-fg: oklch(0.42 0.015 280);
@@ -232,11 +258,15 @@
   --radius-md: 8px;
   --radius-lg: 12px;
   --radius-full: 9999px;
+  /* The strip of the frame that shows around the page. */
+  --sheet-gap: 8px;
+  /* How much of the frame takes the colour of whoever you are with, in a vivid look. */
+  --who-wash: 24%;
   --border-width: 1px;
   /* One focus ring everywhere: an outline in the region's focus color, off the edge. */
   --focus-width: 2px;
   --focus-offset: 2px;
-  --size-rail: 72px;
+  --size-rail: 60px;
   --size-sidebar: 264px;
   --size-header: 52px;
   --size-row: 30px;
@@ -312,6 +342,15 @@
 :root[data-text-size="large"] { --text-scale: 1.067; }
 :root[data-density="compact"] { --size-row: var(--size-row-compact); --msg-pad-y: 3px; }
 
+
+/* The look's choices (theme/looks.ts), over whatever the theme says. */
+html[data-corners="crisp"] { --radius-xs: 2px; --radius-sm: 3px; --radius-md: 4px; --radius-lg: 5px; }
+html[data-corners="round"] { --radius-xs: 7px; --radius-sm: 10px; --radius-md: 14px; --radius-lg: 20px; }
+html[data-gap="none"] { --sheet-gap: 0px; }
+html[data-gap="wide"] { --sheet-gap: 14px; }
+html[data-font="serif"] { --font-sans: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; --font-display: var(--font-sans); }
+html[data-font="mono"] { --font-sans: var(--font-mono); --font-display: var(--font-mono); --tracking-tight: 0; }
+
 /* A finger needs room: on a coarse pointer, roomy is the floor for data rows. */
 @media (pointer: coarse) {
   :root { --row-compact: var(--row-roomy); --row-default: var(--row-roomy); }
@@ -328,13 +367,13 @@
   --rail-tile: oklch(1 0 0);
   --rail-tile-active: oklch(0.3 0.01 260);
   --rail-indicator: oklch(0.25 0.01 260);
-  --sidebar-bg: oklch(0.982 0.002 260);
-  --sidebar-border: oklch(0.93 0.003 260);
-  --sidebar-hover: oklch(0.95 0.003 260);
+  --sidebar-bg: oklch(0.966 0.003 260);
+  --sidebar-border: oklch(0.905 0.004 260);
+  --sidebar-hover: oklch(0.935 0.004 260);
   --sidebar-fg: oklch(0.38 0.008 260);
   --sidebar-fg-strong: oklch(0.2 0.008 260);
   --sidebar-fg-muted: oklch(0.52 0.008 260);
-  --sidebar-active-bg: oklch(0.93 0.004 260);
+  --sidebar-active-bg: oklch(0.905 0.005 260);
   --sidebar-active-fg: oklch(0.18 0.01 260);
   --content-bg: oklch(1 0 0);
   --content-fg: oklch(0.22 0.008 260);
@@ -360,9 +399,10 @@
   --swatch-rose: oklch(0.55 0.07 10);
   --swatch-orchid: oklch(0.55 0.07 330);
   --swatch-slate: oklch(0.52 0.02 260);
+  /* A count wants attention; it isn't an error. */
+  --badge-bg: oklch(0.54 0.19 258);
   --shadow-card: none;
-  --radius-md: 6px;
-  --radius-lg: 8px;
+  --radius-lg: 14px;
   --t-headline: 650 calc(22px * var(--text-scale)) / calc(30px * var(--text-scale)) var(--font-display);
   --t-display: 680 calc(30px * var(--text-scale)) / calc(38px * var(--text-scale)) var(--font-display);
 }
@@ -393,6 +433,8 @@
   --accent-hover: oklch(0.95 0.005 260);
   --on-accent: oklch(0.18 0.01 260);
   --accent-soft: oklch(0.27 0.006 260);
+  --bubble-bg: oklch(0.335 0.012 260);
+  --bubble-fg: oklch(0.96 0.003 260);
   --link: oklch(0.78 0.1 255);
   --focus-ring: oklch(0.74 0.12 255);
   --mention-fg: oklch(0.85 0.07 255);
