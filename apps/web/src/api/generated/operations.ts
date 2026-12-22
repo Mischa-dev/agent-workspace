@@ -278,7 +278,7 @@ export type DmRequestView = { direction: string; state: string }
 
 export type DocAbove = { id: string; title?: string | null }
 
-export type DocEntry = { id: string; kind: DocKind; outOfDate?: OutOfDate | null; parentId?: string | null; report: boolean; restricted: boolean; restrictedHere: boolean; title: string; updatedAt: string }
+export type DocEntry = { id: string; kind: DocKind; outOfDate?: OutOfDate | null; parentId?: string | null; report?: boolean; restricted: boolean; restrictedHere: boolean; title: string; updatedAt: string }
 
 export type DocKind = "folder" | "page" | "sheet" | "whiteboard" | "collection" | "dashboard"
 
@@ -416,7 +416,7 @@ export type InitiativeField = { name: string; type: string; value: unknown }
 
 export type InitiativeMilestone = { archived: boolean; completed: number; id: string; name: string; scope: number; spaceId: string; spaceKey: string; spaceName: string; targetDate?: string | null }
 
-export type InitiativeSpace = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old: boolean; spaceId: string; spaceKey: string; spaceName: string; targetDate?: string | null; version: number }
+export type InitiativeSpace = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; spaceKey: string; spaceName: string; targetDate?: string | null; version: number }
 
 export type InlineAutomation = { collection?: string | null; rule: unknown }
 
@@ -928,7 +928,7 @@ export type SpaceLine = { name: string; spaceId: string }
 
 export type SpaceShape = { channels?: ShapeChannel[]; kind?: string | null; pages?: ShapePage[] }
 
-export type SpaceStatus = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old: boolean; spaceId: string; targetDate?: string | null; version: number }
+export type SpaceStatus = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
 
 export type SpaceView = { archived: boolean; description: string; icon?: string | null; id: string; key: string; kind: StoredKind; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; url: string; version: number; visibility: SpaceVisibility; workspaceId: string }
 
@@ -1792,11 +1792,11 @@ export type DocSettingsSetOutput = { reportsKeptDays?: number | null }
 
 export type DocUpkeepGetInput = { id: string }
 
-export type DocUpkeepGetOutput = { checkedAt?: string | null; id: string; outOfDate?: OutOfDate | null; replacedBy?: ReplacedBy | null; report: boolean }
+export type DocUpkeepGetOutput = { checkedAt?: string | null; id: string; outOfDate?: OutOfDate | null; replacedBy?: ReplacedBy | null; report?: boolean }
 
 export type DocUpkeepSetInput = { id: string; mark: Mark; replacedBy?: string | null }
 
-export type DocUpkeepSetOutput = { checkedAt?: string | null; id: string; outOfDate?: OutOfDate | null; replacedBy?: ReplacedBy | null; report: boolean }
+export type DocUpkeepSetOutput = { checkedAt?: string | null; id: string; outOfDate?: OutOfDate | null; replacedBy?: ReplacedBy | null; report?: boolean }
 
 export type EnvironmentArchiveInput = { environment: string; projectId: string }
 
@@ -2312,7 +2312,7 @@ export type PageFileUploadOutput = { contentType: string; embed: string; fileId:
 
 export type PageGetInput = { pageId: string; version?: number | null }
 
-export type PageGetOutput = { archived: boolean; body: string; checkedAt?: string | null; folder?: string | null; history: RevisionLine[]; id: string; idempotentReplay?: boolean; inside?: PageCrumbLine[]; isGuide: boolean; isTemplate?: boolean; openComments?: number; outOfDate?: OutOfDate | null; pagesInside?: PageCrumbLine[]; pendingSuggestions?: number; projectId: string; replacedBy?: ReplacedBy | null; report: boolean; skillDescription?: string | null; stale: boolean; suggestion?: SuggestionMade | null; title: string; truncated?: boolean; updatedAt: string; url: string; version: number }
+export type PageGetOutput = { archived: boolean; body: string; checkedAt?: string | null; folder?: string | null; history: RevisionLine[]; id: string; idempotentReplay?: boolean; inside?: PageCrumbLine[]; isGuide: boolean; isTemplate?: boolean; openComments?: number; outOfDate?: OutOfDate | null; pagesInside?: PageCrumbLine[]; pendingSuggestions?: number; projectId: string; replacedBy?: ReplacedBy | null; report?: boolean; skillDescription?: string | null; stale: boolean; suggestion?: SuggestionMade | null; title: string; truncated?: boolean; updatedAt: string; url: string; version: number }
 
 export type PageListInput = { includeArchived?: boolean | null; projectId: string }
 
@@ -2852,11 +2852,11 @@ export type SpaceRestoreOutput = { archived: boolean; description: string; icon?
 
 export type SpaceStatusGetInput = { spaceId: string }
 
-export type SpaceStatusGetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old: boolean; spaceId: string; targetDate?: string | null; version: number }
+export type SpaceStatusGetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
 
 export type SpaceStatusSetInput = { expectedVersion?: number | null; health?: string | null; lead?: string | null; spaceId: string; targetDate?: string | null }
 
-export type SpaceStatusSetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old: boolean; spaceId: string; targetDate?: string | null; version: number }
+export type SpaceStatusSetOutput = { canUpdate?: boolean | null; health?: string | null; healthAt?: string | null; healthLabel?: string | null; latestUpdate?: LatestUpdate | null; lead?: Person | null; offer?: UpdateOffer | null; old?: boolean; spaceId: string; targetDate?: string | null; version: number }
 
 export type SpaceStatusUpdateCancelInput = { spaceId: string }
 

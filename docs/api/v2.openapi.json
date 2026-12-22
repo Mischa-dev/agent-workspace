@@ -5586,8 +5586,7 @@
           "title",
           "restricted",
           "restrictedHere",
-          "updatedAt",
-          "report"
+          "updatedAt"
         ],
         "type": "object"
       },
@@ -8483,7 +8482,6 @@
           "spaceName",
           "spaceKey",
           "spaceId",
-          "old",
           "version"
         ],
         "type": "object"
@@ -18551,7 +18549,6 @@
         },
         "required": [
           "spaceId",
-          "old",
           "version"
         ],
         "type": "object"
@@ -89361,8 +89358,7 @@
                             }
                           },
                           "required": [
-                            "id",
-                            "report"
+                            "id"
                           ],
                           "title": "DocUpkeepView",
                           "type": "object"
@@ -89539,8 +89535,7 @@
                             }
                           },
                           "required": [
-                            "id",
-                            "report"
+                            "id"
                           ],
                           "title": "DocUpkeepView",
                           "type": "object"
@@ -89786,8 +89781,7 @@
                             }
                           },
                           "required": [
-                            "id",
-                            "report"
+                            "id"
                           ],
                           "title": "DocUpkeepView",
                           "type": "object"
@@ -89964,8 +89958,7 @@
                             }
                           },
                           "required": [
-                            "id",
-                            "report"
+                            "id"
                           ],
                           "title": "DocUpkeepView",
                           "type": "object"
@@ -142276,7 +142269,6 @@
                             "version",
                             "updatedAt",
                             "stale",
-                            "report",
                             "archived",
                             "history",
                             "url"
@@ -142559,7 +142551,6 @@
                             "version",
                             "updatedAt",
                             "stale",
-                            "report",
                             "archived",
                             "history",
                             "url"
@@ -199993,7 +199984,6 @@
                           },
                           "required": [
                             "spaceId",
-                            "old",
                             "version"
                           ],
                           "title": "SpaceStatus",
@@ -200213,7 +200203,6 @@
                           },
                           "required": [
                             "spaceId",
-                            "old",
                             "version"
                           ],
                           "title": "SpaceStatus",
@@ -200518,7 +200507,6 @@
                           },
                           "required": [
                             "spaceId",
-                            "old",
                             "version"
                           ],
                           "title": "SpaceStatus",
@@ -200738,7 +200726,6 @@
                           },
                           "required": [
                             "spaceId",
-                            "old",
                             "version"
                           ],
                           "title": "SpaceStatus",
