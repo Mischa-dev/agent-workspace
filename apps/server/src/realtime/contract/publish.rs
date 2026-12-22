@@ -199,6 +199,21 @@ pub(crate) fn of_ephemeral(frame: &EphemeralFrame) -> Vec<Publish> {
             except_account: None,
             frame: wire::stream_delta(*conversation, payload),
         }],
+        EphemeralFrame::ReplyLive {
+            space,
+            root,
+            restricted,
+            payload,
+        } => vec![Publish::Frame {
+            audiences: vec![if *restricted {
+                Audience::Conversation(*root)
+            } else {
+                Audience::Space(*space)
+            }],
+            position: None,
+            except_account: None,
+            frame: wire::reply_live(payload),
+        }],
         EphemeralFrame::SessionRevoked { session } => {
             vec![Publish::Revoke {
                 session: *session,

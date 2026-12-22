@@ -15,6 +15,17 @@ an open source licence.
   are under the Apache License 2.0 (`README.md`, "Licence"). The image
   carries `/app/LICENSE`.
 
+- **Agents answer live.** An answer shows as it is written, with one line
+  saying what the agent is doing; the steps fold into it when it's done.
+  Agents ask with buttons (`request_create`) in DMs and groups too, and a
+  message sent while an agent works can steer it, wait its turn or stop it
+  first (`docs/agent-runner.md`, section 3). When upgrading:
+  - One migration (`20261222051947`), nothing by hand.
+  - Replace the Hermes plugin (`sdks/adapters/hermes`) and
+    `agent-workspace-runner` on each Hermes host and restart its gateway.
+    Until then those agents answer as before. The plugin turns streaming on
+    for Agent Workspace only, and Hermes waits 60 seconds for an approval
+    unless its `approvals.timeout` says longer.
 - **Sign-in providers are a list** (`docs/self-host/sign-in.md`): any
   number of OpenID Connect issuers and WorkOS, passwords optional, one
   provider automatic, sign-out at the provider and back-channel logout,

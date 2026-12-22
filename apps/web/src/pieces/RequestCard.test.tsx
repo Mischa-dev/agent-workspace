@@ -54,6 +54,9 @@ it('retries the same answer once per id and uses a fresh id for an edited note',
   const receipt = { ...question, status: 'answered', answer: { label: 'Approved', text: 'After the second pass.' } }
   send.mockRejectedValueOnce(new Error('Try again')).mockRejectedValueOnce(new Error('Try again')).mockResolvedValueOnce(receipt)
   render(<RequestCard canAnswer onAnswered={answered} request={question} />)
+  // The answers come first; writing is one press away.
+  expect(screen.queryByRole('textbox')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Add a note…' }))
   const note = screen.getByRole('textbox', { name: 'Or answer in your own words' })
   const button = screen.getByRole('button', { name: 'Approve' })
   fireEvent.change(note, { target: { value: 'After the first pass.' } })

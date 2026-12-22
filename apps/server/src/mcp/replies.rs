@@ -20,7 +20,11 @@ use crate::{
     error::AppError,
     idempotency::IdempotencyKey,
     policy::ActorKind,
-    replies::{LEASE_MINUTES, notify_request, retry_request_in, stop_request_in},
+    replies::{
+        LEASE_MINUTES,
+        live::{ReportError, StepState},
+        notify_request, retry_request_in, stop_request_in,
+    },
     runs::launch_paths::{self, ReplyStep},
 };
 
@@ -86,8 +90,29 @@ pub(crate) struct ReplyProgressArguments {
     /// Left out: your current claim on it.
     pub generation: Option<i32>,
     /// One short line on what you're doing now, such as "Running the server
-    /// tests". Up to 200 characters. Shown next to your name until you reply.
-    pub status: String,
+    /// tests". Up to 200 characters. Shown next to your name until you
+    /// reply. May be left out when steps are given: then the step running
+    /// now is shown.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// The steps of the work, up to 50 a call: new ones, and changes to
+    /// ones you named before. They fold into your answer, so tool calls
+    /// belong here and not in messages. Left out, each new status is a
+    /// step; an empty list says the status is only a line.
+    #[serde(default)]
+    pub steps: Option<Vec<crate::replies::live::StepInput>>,
+}
+
+#[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct ReplyStreamArguments {
+    pub request_id: String,
+    /// Left out: your current claim on it.
+    #[serde(default)]
+    pub generation: Option<i32>,
+    /// The whole answer as far as it is written, up to 20,000 characters;
+    /// not only what is new. Each call replaces the one before.
+    pub text: String,
 }
 
 #[derive(Clone, Debug, Deserialize, schemars::JsonSchema, Serialize)]
@@ -244,6 +269,10 @@ pub(crate) struct InboxItem {
     /// A follow-up: a person wrote again in a thread while you held this
     /// claim. Feed it into the work you're already doing there.
     pub(crate) follows_request_id: Option<String>,
+    /// "steer" on a follow-up sent to change the work you are doing now:
+    /// take it in at once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) while_working: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
@@ -282,6 +311,9 @@ pub(crate) struct ContextMessage {
     /// Changed since it was sent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     edited: bool,
+    /// A line an agent posted while it worked, not an answer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    interim: bool,
     #[serde(skip)]
     forwarded_message_id: Option<Uuid>,
     /// The message this one forwards, quoted as you may see it now or as
@@ -310,6 +342,10 @@ pub(crate) struct ClaimProjection {
     request: InboxItem,
     /// Oldest first. The message you were asked about is `request.messageId`.
     recent_messages: Vec<ContextMessage>,
+    /// For a tag in a channel: what was said in the channel just before it,
+    /// oldest first. `recentMessages` is the thread your answer goes in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    channel_messages: Vec<ContextMessage>,
     instructions: String,
     /// Why you were asked: direct (a DM), named, group (a group message
     /// for everyone), follow_up (a thread you work in), joins_in or note.
@@ -352,6 +388,7 @@ pub(crate) struct ClaimSession {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProgressProjection {
     request_id: String,
+    /// The line people see now.
     status: String,
     /// When the claim now runs out unless you report progress or reply again.
     lease_expires_at: String,
@@ -407,7 +444,12 @@ const INBOX_ITEM_SELECT: &str = r#"
            ), '') AS other_members,
            request.message_id::text AS message_id,
            author_membership.display_name AS message_author,
-           CASE WHEN message.removed_at IS NULL THEN left(message.plain_text, 500) ELSE '' END
+           CASE WHEN message.removed_at IS NOT NULL THEN ''
+                -- A message can be files alone: say so rather than nothing.
+                WHEN btrim(message.plain_text) = '' AND EXISTS (
+                    SELECT 1 FROM files file WHERE file.message_id = message.id)
+                    THEN '(files attached, no text)'
+                ELSE left(message.plain_text, 500) END
                AS message_excerpt,
            request.required,
            request.mentioned,
@@ -417,7 +459,9 @@ const INBOX_ITEM_SELECT: &str = r#"
            request.created_at::text AS created_at,
            COALESCE(request.thread_id, request.conversation_id)::text AS reply_conversation_id,
            request.thread_id::text AS thread_id,
-           request.follows_request_id::text AS follows_request_id
+           request.follows_request_id::text AS follows_request_id,
+           CASE WHEN request.follows_request_id IS NOT NULL THEN request.while_working END
+               AS while_working
     FROM reply_requests request
     JOIN conversations conversation ON conversation.id = request.conversation_id
     JOIN messages message ON message.id = request.message_id
@@ -492,6 +536,8 @@ pub(crate) async fn inbox_list(
           AND request.status IN ('pending', 'claimed')
           AND conversation.archived_at IS NULL
           AND conversation_visible_to(conversation.id, $2)
+          -- One sent to wait its turn is listed once it has it.
+          AND (request.while_working IS DISTINCT FROM 'queue' OR request.woken_at IS NOT NULL)
         ORDER BY request.required DESC, request.mentioned DESC, request.created_at, request.id
         LIMIT $3 OFFSET $5
         "#
@@ -566,8 +612,8 @@ pub(crate) async fn reply_claim(
     let recent = sqlx::query_as::<_, ContextMessage>(
         r#"
         SELECT message_id, author, author_kind, author_handle, author_id,
-               'content' AS trust, text, created_at, removed, edited, reply_to_message_id,
-               forwarded_message_id
+               'content' AS trust, text, created_at, removed, edited, interim,
+               reply_to_message_id, forwarded_message_id
         FROM (
             SELECT message.id::text AS message_id,
                    membership.display_name AS author,
@@ -579,6 +625,7 @@ pub(crate) async fn reply_claim(
                    message.created_at::text AS created_at,
                    message.removed_at IS NOT NULL AS removed,
                    message.edited_at IS NOT NULL AS edited,
+                   message.interim,
                    CASE WHEN message.removed_at IS NULL THEN message.forwarded_message_id END
                        AS forwarded_message_id,
                    message.reply_to_message_id::text AS reply_to_message_id,
@@ -601,6 +648,7 @@ pub(crate) async fn reply_claim(
                    message.created_at::text AS created_at,
                    message.removed_at IS NOT NULL AS removed,
                    message.edited_at IS NOT NULL AS edited,
+                   message.interim,
                    CASE WHEN message.removed_at IS NULL THEN message.forwarded_message_id END
                        AS forwarded_message_id,
                    message.reply_to_message_id::text AS reply_to_message_id,
@@ -622,23 +670,24 @@ pub(crate) async fn reply_claim(
     .bind(principal.actor_id)
     .fetch_all(&mut *transaction)
     .await;
+    let before_tag = if thread_id.is_some_and(|thread| thread != conversation_id) {
+        channel_before(
+            &mut transaction,
+            conversation_id,
+            request_id,
+            principal.actor_id,
+        )
+        .await
+    } else {
+        Ok(Vec::new())
+    };
     let session =
         crate::agent_sessions::session_for(&mut *transaction, context_id, principal.actor_id).await;
-    let (Ok(request), Ok(recent_messages), Ok(session)) = (request, recent, session) else {
+    let (Ok(request), Ok(mut recent_messages), Ok(mut channel_messages), Ok(session)) =
+        (request, recent, before_tag, session)
+    else {
         return ReplyToolResult::from_failure(ReadFailure::Database("reply_claim_context"));
     };
-    // Written the way every message is (AWD-228 3.4).
-    let mut recent_messages = recent_messages
-        .into_iter()
-        .map(|mut message| {
-            message.author = super::talk::person_label(
-                &message.author,
-                &message.author_handle,
-                Some(&message.author_kind),
-            );
-            message
-        })
-        .collect::<Vec<_>>();
     let session = session
         .filter(|session| matches!(session.state.as_str(), "active" | "idle"))
         .map(|session| ClaimSession {
@@ -700,28 +749,8 @@ pub(crate) async fn reply_claim(
     {
         return ReplyToolResult::unavailable();
     }
-    // Files go with the messages they were sent with (a removed message's
-    // went with it), read as every message's files are, once the claim holds.
-    let shown: Vec<Uuid> = recent_messages
-        .iter()
-        .filter(|message| !message.removed)
-        .filter_map(|message| message.message_id.parse().ok())
-        .collect();
-    if let Ok(mut attachments) = super::file_tools::message_attachments(state, &shown).await {
-        for message in &mut recent_messages {
-            if let Ok(id) = message.message_id.parse::<Uuid>() {
-                message.attachments = attachments.remove(&id).unwrap_or_default();
-            }
-        }
-    }
-    if let Ok(mut links) = crate::link_attachments::for_messages_in(&state.pool, &shown).await {
-        for message in &mut recent_messages {
-            if let Ok(id) = message.message_id.parse::<Uuid>() {
-                message.links = links.remove(&id).unwrap_or_default();
-            }
-        }
-    }
-    attach_forward_quotes(state, principal, context_id, &mut recent_messages).await;
+    dress(state, principal, context_id, &mut recent_messages).await;
+    dress(state, principal, conversation_id, &mut channel_messages).await;
     let instructions = match (
         request.follows_request_id.is_some(),
         request.required,
@@ -738,6 +767,7 @@ pub(crate) async fn reply_claim(
         value: ClaimProjection {
             request,
             recent_messages,
+            channel_messages,
             instructions,
             asked_because,
             owner_instructions: Some(owner_instructions).filter(|text| !text.trim().is_empty()),
@@ -746,6 +776,99 @@ pub(crate) async fn reply_claim(
             memory,
         },
     }
+}
+
+/// How much of the channel a tag's claim brings, and how much of each
+/// message: enough to know what "this" is, not a second history.
+const CHANNEL_MESSAGES: i64 = 15;
+const CHANNEL_MESSAGE_CHARACTERS: i32 = 2_000;
+
+/// What was said in a channel just before the message that tagged the agent
+/// (AWD-343), oldest first. The tag itself is the thread's first message.
+async fn channel_before(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    channel_id: Uuid,
+    request_id: Uuid,
+    agent_actor_id: Uuid,
+) -> Result<Vec<ContextMessage>, sqlx::Error> {
+    let mut messages = sqlx::query_as::<_, ContextMessage>(
+        r#"
+        SELECT message.id::text AS message_id,
+               membership.display_name AS author,
+               membership.handle AS author_handle,
+               actor.kind AS author_kind,
+               actor.id::text AS author_id,
+               'content' AS trust,
+               CASE WHEN char_length(message.plain_text) > $4
+                    THEN left(message.plain_text, $4) || '…' ELSE message.plain_text END AS text,
+               message.created_at::text AS created_at,
+               false AS removed,
+               message.edited_at IS NOT NULL AS edited,
+               message.interim,
+               message.forwarded_message_id,
+               message.reply_to_message_id::text AS reply_to_message_id
+        FROM reply_requests request
+        JOIN conversation_entries tag ON tag.message_id = request.message_id
+        JOIN conversation_entries entry
+          ON entry.conversation_id = tag.conversation_id AND entry.sequence < tag.sequence
+        JOIN messages message ON message.id = entry.message_id
+        JOIN actors actor ON actor.id = message.author_actor_id
+        CROSS JOIN LATERAL place_profile(message.project_id, message.author_actor_id) membership
+        WHERE request.id = $1 AND tag.conversation_id = $2
+          AND message.removed_at IS NULL
+          AND conversation_visible_to(tag.conversation_id, $3)
+        ORDER BY entry.sequence DESC
+        LIMIT $5
+        "#,
+    )
+    .bind(request_id)
+    .bind(channel_id)
+    .bind(agent_actor_id)
+    .bind(CHANNEL_MESSAGE_CHARACTERS)
+    .bind(CHANNEL_MESSAGES)
+    .fetch_all(&mut **transaction)
+    .await?;
+    messages.reverse();
+    Ok(messages)
+}
+
+/// What a claim's messages carry besides their text, read once the claim
+/// holds: who wrote each, written as everywhere (AWD-228 3.4), its files and
+/// links (a removed message's went with it) and what it forwards.
+async fn dress(
+    state: &AppState,
+    principal: &McpPrincipal,
+    conversation_id: Uuid,
+    messages: &mut [ContextMessage],
+) {
+    for message in messages.iter_mut() {
+        message.author = super::talk::person_label(
+            &message.author,
+            &message.author_handle,
+            Some(&message.author_kind),
+        );
+    }
+    let shown: Vec<Uuid> = messages
+        .iter()
+        .filter(|message| !message.removed)
+        .filter_map(|message| message.message_id.parse().ok())
+        .collect();
+    if shown.is_empty() {
+        return;
+    }
+    let mut attachments = super::file_tools::message_attachments(state, &shown)
+        .await
+        .unwrap_or_default();
+    let mut links = crate::link_attachments::for_messages_in(&state.pool, &shown)
+        .await
+        .unwrap_or_default();
+    for message in messages.iter_mut() {
+        if let Ok(id) = message.message_id.parse::<Uuid>() {
+            message.attachments = attachments.remove(&id).unwrap_or_default();
+            message.links = links.remove(&id).unwrap_or_default();
+        }
+    }
+    attach_forward_quotes(state, principal, conversation_id, messages).await;
 }
 
 /// The forwards among a claim's context, quoted for the agent as
@@ -1118,6 +1241,10 @@ fn not_held<T>() -> ReplyToolResult<T> {
     }
 }
 
+/// While it works, browsers hear each step live; those that can't, and the
+/// requests' own watchers, are told at most this often.
+const PROGRESS_NOTICE_SECONDS: i64 = 10;
+
 pub(crate) async fn reply_progress(
     state: &AppState,
     principal: &McpPrincipal,
@@ -1129,79 +1256,198 @@ pub(crate) async fn reply_progress(
     let Ok(request_id) = arguments.request_id.parse::<Uuid>() else {
         return ReplyToolResult::invalid("requestId");
     };
-    let status = arguments.status.trim();
-    if status.is_empty() || status.chars().count() > MAX_PROGRESS_CHARACTERS {
-        return ReplyToolResult::invalid("status");
-    }
-    let generation = match arguments.generation {
-        Some(generation) => generation,
-        None => match held_generation(state, principal, request_id).await {
-            Ok(Some(generation)) => generation,
-            Ok(None) => return not_held(),
-            Err(_) => return ReplyToolResult::unavailable(),
-        },
+    let steps = arguments.steps;
+    // Without a line of its own, a report of steps says the one running.
+    let running = steps
+        .iter()
+        .flatten()
+        .rev()
+        .find(|step| step.state.is_none_or(|state| state == StepState::Running))
+        .and_then(|step| step.title.as_deref());
+    let line = match arguments.status.as_deref().map(str::trim) {
+        Some(line) if line.is_empty() || line.chars().count() > MAX_PROGRESS_CHARACTERS => {
+            return ReplyToolResult::invalid("status");
+        }
+        Some(line) => Some(line.to_owned()),
+        None if steps.as_ref().is_none_or(Vec::is_empty) => {
+            return ReplyToolResult::invalid("status");
+        }
+        None => running.and_then(crate::replies::live::step_line),
     };
-    let (mut transaction, _) = match begin_authorized_read(state, principal, "write").await {
-        Ok(value) => value,
+    let mut transaction = match begin_authorized_read(state, principal, "write").await {
+        Ok((transaction, _)) => transaction,
         Err(failure) => return ReplyToolResult::from_failure(failure),
     };
-    let updated = sqlx::query_as::<_, (Uuid, Option<Uuid>, String)>(
-        r#"
-        UPDATE reply_requests request
-        SET progress_text = $5, progress_at = now(),
-            lease_expires_at = now() + make_interval(mins => $6), updated_at = now()
-        FROM conversations conversation
-        WHERE request.id = $1
-          AND COALESCE(request.project_id, direct_scope_id()) IN ($2, direct_scope_id()) AND credential_reaches(request.project_id, request.conversation_id, $7::uuid[], $8::uuid[])
-          AND request.agent_actor_id = $3
-          AND request.generation = $4
-          AND request.status = 'claimed'
-          AND request.lease_expires_at > clock_timestamp()
-          AND conversation.id = request.conversation_id
-          AND conversation.archived_at IS NULL
-          AND conversation_visible_to(conversation.id, $3)
-        RETURNING request.conversation_id, request.thread_id, request.lease_expires_at::text
-        "#,
+    let held = match crate::replies::live::hold(
+        &mut transaction,
+        request_id,
+        principal.actor_id,
+        arguments.generation,
+        &reach(principal),
     )
-    .bind(request_id)
-    .bind(principal.project_id)
-    .bind(principal.actor_id)
-    .bind(generation)
-    .bind(status)
-    .bind(LEASE_MINUTES)
-    .bind(reach(principal).spaces)
-    .bind(reach(principal).direct)
-    .fetch_optional(&mut *transaction)
-    .await;
-    let (conversation_id, thread_id, lease_expires_at) = match updated {
-        Ok(Some(row)) => row,
+    .await
+    {
+        Ok(Some(held)) => held,
         Ok(None) => return unusable(&mut *transaction, request_id, principal).await,
         Err(_) => return ReplyToolResult::from_failure(ReadFailure::Database("reply_progress")),
     };
-    launch_paths::follow_reply_best_effort(
+    let told = match crate::replies::live::record_work(
         &mut transaction,
-        principal.actor_id,
-        request_id,
-        ReplyStep::Progress { generation, status },
-    )
-    .await;
-    if notify_request(
-        &mut transaction,
-        principal.project_id,
-        conversation_id,
-        thread_id,
+        &held,
+        line.as_deref(),
+        steps.as_deref(),
     )
     .await
-    .is_err()
-        || transaction.commit().await.is_err()
+    {
+        Ok(told) => told,
+        Err(ReportError::Refused(field)) => return ReplyToolResult::invalid(field),
+        Err(ReportError::App(error)) => {
+            tracing::error!(category = error.log_category(), "reply_progress failed");
+            return ReplyToolResult::unavailable();
+        }
+    };
+    let Ok((status, lease_expires_at)) = sqlx::query_as::<_, (Option<String>, String)>(
+        r#"
+        UPDATE reply_requests
+        SET progress_text = COALESCE($2, progress_text),
+            progress_at = now(),
+            lease_expires_at = now() + make_interval(mins => $3), updated_at = now()
+        WHERE id = $1
+        RETURNING progress_text, lease_expires_at::text
+        "#,
+    )
+    .bind(request_id)
+    .bind(line.as_deref())
+    .bind(LEASE_MINUTES)
+    .fetch_one(&mut *transaction)
+    .await
+    else {
+        return ReplyToolResult::from_failure(ReadFailure::Database("reply_progress"));
+    };
+    if let Some(line) = line.as_deref() {
+        launch_paths::follow_reply_best_effort(
+            &mut transaction,
+            principal.actor_id,
+            request_id,
+            ReplyStep::Progress {
+                generation: held.generation,
+                status: line,
+            },
+        )
+        .await;
+    }
+    let due = held
+        .progress_at
+        .is_none_or(|last| (chrono::Utc::now() - last).num_seconds() >= PROGRESS_NOTICE_SECONDS);
+    if due
+        && notify_request(
+            &mut transaction,
+            principal.project_id,
+            held.asked_in,
+            Some(held.answers_in),
+        )
+        .await
+        .is_err()
     {
         return ReplyToolResult::unavailable();
+    }
+    if transaction.commit().await.is_err() {
+        return ReplyToolResult::unavailable();
+    }
+    told.publish(state).await;
+    ReplyToolResult::Ok {
+        value: ProgressProjection {
+            request_id: request_id.to_string(),
+            status: status.unwrap_or_default(),
+            lease_expires_at,
+        },
+    }
+}
+
+/// How much of the lease may be left before words being written renew it: a
+/// write for each piece would cost more than the words.
+const STREAM_RENEWS_UNDER_MINUTES: i64 = 10;
+
+pub(crate) async fn reply_stream(
+    state: &AppState,
+    principal: &McpPrincipal,
+    arguments: ReplyStreamArguments,
+) -> ReplyToolResult<ProgressProjection> {
+    if agent_identity(principal).is_none() {
+        return ReplyToolResult::denied();
+    }
+    let Ok(request_id) = arguments.request_id.parse::<Uuid>() else {
+        return ReplyToolResult::invalid("requestId");
+    };
+    if arguments.text.chars().count() > crate::replies::live::MAX_DRAFT_CHARACTERS
+        || arguments
+            .text
+            .chars()
+            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return ReplyToolResult::invalid("text");
+    }
+    let mut transaction = match begin_authorized_read(state, principal, "write").await {
+        Ok((transaction, _)) => transaction,
+        Err(failure) => return ReplyToolResult::from_failure(failure),
+    };
+    let held = match crate::replies::live::hold(
+        &mut transaction,
+        request_id,
+        principal.actor_id,
+        arguments.generation,
+        &reach(principal),
+    )
+    .await
+    {
+        Ok(Some(held)) => held,
+        Ok(None) => return unusable(&mut *transaction, request_id, principal).await,
+        Err(_) => return ReplyToolResult::from_failure(ReadFailure::Database("reply_stream")),
+    };
+    let (bytes, told) =
+        match crate::replies::live::write_draft(&mut transaction, &held, arguments.text.trim_end())
+            .await
+        {
+            Ok(written) => written,
+            Err(error) => {
+                tracing::error!(category = error.log_category(), "reply_stream failed");
+                return ReplyToolResult::unavailable();
+            }
+        };
+    let mut lease_expires_at = held.lease_expires_at;
+    if (lease_expires_at - chrono::Utc::now()).num_minutes() < STREAM_RENEWS_UNDER_MINUTES {
+        let Ok(renewed) = sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+            "UPDATE reply_requests \
+             SET lease_expires_at = now() + make_interval(mins => $2), updated_at = now() \
+             WHERE id = $1 RETURNING lease_expires_at",
+        )
+        .bind(request_id)
+        .bind(LEASE_MINUTES)
+        .fetch_one(&mut *transaction)
+        .await
+        else {
+            return ReplyToolResult::from_failure(ReadFailure::Database("reply_stream"));
+        };
+        lease_expires_at = renewed;
+    }
+    if transaction.commit().await.is_err() {
+        return ReplyToolResult::unavailable();
+    }
+    // The words are saved; past the budget they are only not shown until the
+    // next piece, or the message.
+    if state
+        .rate_limits
+        .check_run_stream_of(principal.actor_id, held.workspace_id, bytes)
+        .await
+        .is_ok()
+    {
+        told.publish(state).await;
     }
     ReplyToolResult::Ok {
         value: ProgressProjection {
             request_id: request_id.to_string(),
-            status: status.to_owned(),
-            lease_expires_at,
+            status: "claimed".to_owned(),
+            lease_expires_at: lease_expires_at.to_rfc3339(),
         },
     }
 }

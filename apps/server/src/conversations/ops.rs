@@ -85,6 +85,12 @@ pub struct MessageSendInput {
     /// message. Left out, the conversation's own default applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<bool>,
+    /// What it is for when an agent is at work here on an earlier message:
+    /// steer asks it to take this into the work it is doing now; queue has
+    /// it answer this once that is done. Left out, the agent hears it as a
+    /// follow-up and decides. Nothing changes where no agent is working.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub while_working: Option<crate::replies::WhileWorking>,
 }
 
 impl Targeted for MessageSendInput {
@@ -127,6 +133,7 @@ impl Operation for MessageSend {
             input.links,
             input.reply_to_message_id.map(MessageRef::id),
             input.note,
+            input.while_working,
         )
         .await?;
         if keyed {

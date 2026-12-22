@@ -4,6 +4,7 @@ import { callOp, newRequestId } from '../api/ops'
 import type { RequestRespondOutput } from '../api/generated/operations'
 import { toastError } from '../app/toastError'
 import { Avatar, Banner, Button, Decision, StatusChip, TextArea, eventLabel, type ActorKind } from '../ui'
+import { Markdown } from '../ui/markdown'
 import { keepReplyInView } from '../ui/keepReplyInView'
 import { useTextareaHeight } from '../ui/useTextareaHeight'
 import { requestChanged, settledText, type RequestAnswer, type RequestCardData } from './requestModel'
@@ -81,9 +82,12 @@ export function RequestView<Receipt extends RequestCardData>({
   const open = request.status === 'open'
   const question = request.kind !== 'approval'
   const typed = text.trim()
+  // With answers offered, writing your own is one press away.
+  const [writing, setWriting] = useState(false)
   const reply = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
-  const allowsText = open && canAnswer && (request.allowText || !request.options.length)
+  const mayWrite = open && canAnswer && (request.allowText || !request.options.length)
+  const allowsText = mayWrite && (writing || Boolean(text) || !request.options.length)
   useTextareaHeight(input, allowsText ? text : null)
   useEffect(() => keepReplyInView(input.current, reply.current), [allowsText])
 
@@ -154,6 +158,19 @@ export function RequestView<Receipt extends RequestCardData>({
                 {option.label}
               </Button>
             ))}
+            {mayWrite && !allowsText ? (
+              <Button
+                disabled={busy !== null}
+                onClick={() => {
+                  setWriting(true)
+                  window.requestAnimationFrame(() => input.current?.focus())
+                }}
+                type="button"
+                variant="ghost"
+              >
+                {question ? 'Something else…' : 'Add a note…'}
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {allowsText ? (
@@ -207,7 +224,7 @@ export function RequestView<Receipt extends RequestCardData>({
       title={request.title}
       titleAs={titleAs}
     >
-      {request.detail && request.detail !== request.title ? <p className="aw-request__detail">{request.detail}</p> : null}
+      {request.detail && request.detail !== request.title ? <Markdown className="aw-request__detail" source={request.detail} /> : null}
       {body}
     </Decision>
   )

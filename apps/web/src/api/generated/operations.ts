@@ -216,7 +216,7 @@ export type Content = { body?: Record<string, unknown> | null; key: string; kind
 
 export type ContentKind = "switches" | "layout" | "role" | "space" | "channels" | "module" | "collection" | "form" | "automation" | "page" | "skill" | "agent" | "theme"
 
-export type ContextMessage = { at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; links?: LinkAttachment[]; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
+export type ContextMessage = { at: string; attachments?: FileSummary[]; author: string; authorId: string; edited?: boolean; forwarded?: ForwardQuote | null; id: string; interim?: boolean; links?: LinkAttachment[]; removed?: boolean; replyToMessageId?: string | null; text: string; trust: string }
 
 export type ConversationDetail = { id: string; kind: string; members?: string[] | null; name: string; outcome?: string | null; parent?: ParentRef | null; projectId: string; status?: string | null; url: string }
 
@@ -400,7 +400,7 @@ export type HostView = { actions: unknown[]; agents: HostAgentView[]; builtin: b
 
 export type InboxFilter = { category?: Category; spaces?: string[]; view?: View }
 
-export type InboxItem = { conversationId: string; conversationKind: string; conversationName: string; createdAt: string; followsRequestId?: string | null; generation: number; leaseExpiresAt?: string | null; mentioned: boolean; messageAuthor: string; messageExcerpt: string; messageId: string; otherMembers: string; projectId: string; replyConversationId: string; requestId: string; required: boolean; status: string; threadId?: string | null }
+export type InboxItem = { conversationId: string; conversationKind: string; conversationName: string; createdAt: string; followsRequestId?: string | null; generation: number; leaseExpiresAt?: string | null; mentioned: boolean; messageAuthor: string; messageExcerpt: string; messageId: string; otherMembers: string; projectId: string; replyConversationId: string; requestId: string; required: boolean; status: string; threadId?: string | null; whileWorking?: string | null }
 
 export type InboxViewItem = { density: Density; filter: InboxFilter; id: string; name: string; position: number }
 
@@ -706,6 +706,8 @@ export type ReplyQuote = { author?: string | null; messageId: string; removed?: 
 
 export type ReplyRequestLine = { at: string; from: string; in: string; requestId: string; required?: boolean; status: string; text: string; until?: string | null }
 
+export type ReplyStep = { at: string; detail?: string | null; endedAt?: string | null; id: string; kind?: string | null; state: StepState; title: string }
+
 export type RepositoryItem = { activeRuns: number; archived?: boolean; cloneUrl: string; defaultBranch: string; enabled: boolean; github: string; id: string; name: string; notReadyBecause?: string | null; openPullRequests: number; preparationFailure?: string | null; preparationState: string; preparedAt?: string | null; project: string; projectId: string; projectKey: string; readyForRuns: boolean; settingsUrl: string; trusted: boolean; version: number }
 
 export type RepositoryLine = { defaultBranch: string; id: string; name: string }
@@ -910,6 +912,10 @@ export type StatusView = { accountId: string; awayUntil?: string | null; clearAt
 
 export type Step = { arguments: Record<string, unknown>; tool: string; why: string }
 
+export type StepInput = { detail?: string | null; id: string; kind?: string | null; state?: StepState | null; title?: string | null }
+
+export type StepState = "running" | "done" | "failed"
+
 export type StoredKind = SpaceKind
 
 export type SubjectKind = "page" | "sheet" | "whiteboard" | "record" | "task"
@@ -1039,6 +1045,8 @@ export type WatchKind = "pull_request_checks" | "workflow_run"
 export type WatchView = { createdAt: string; event: string; id: string; kind: WatchKind; notReadyBecause?: string | null; ready: boolean; repository: string; repositoryId: string; spaceId: string; taskId?: string | null; workflow?: string | null }
 
 export type WatcherRef = { handle: string; kind: string; name: string }
+
+export type WhileWorking = "steer" | "queue"
 
 export type WhiteboardCardOf = { id: string; kind: string }
 
@@ -2094,7 +2102,7 @@ export type MessageScheduleInput = { content?: MessageContent | null; conversati
 
 export type MessageScheduleOutput = { idempotentReplay?: boolean; scheduled: ScheduledLine }
 
-export type MessageSendInput = { attachmentIds?: string[] | null; content?: MessageContent | null; conversationId: string; links?: LinkAttachmentInput[] | null; note?: boolean | null; replyToMessageId?: string | null; text?: string | null }
+export type MessageSendInput = { attachmentIds?: string[] | null; content?: MessageContent | null; conversationId: string; links?: LinkAttachmentInput[] | null; note?: boolean | null; replyToMessageId?: string | null; text?: string | null; whileWorking?: WhileWorking | null }
 
 export type MessageSendOutput = { conversationId: string; idempotentReplay: boolean; messageId: string; sentAt: string; sequence: number; text: string }
 
@@ -2404,13 +2412,13 @@ export type RecurringUpdateOutput = { created: boolean; deleted: boolean; recurr
 
 export type ReplyClaimInput = { requestId: string }
 
-export type ReplyClaimOutput = { askedBecause?: string | null; instructions: string; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null }
+export type ReplyClaimOutput = { askedBecause?: string | null; channelMessages?: ContextMessage[]; instructions: string; memory?: MemoryPointer | null; ownerInstructions?: string | null; recentMessages: ContextMessage[]; request: InboxItem; run?: ClaimRun | null; session?: ClaimSession | null }
 
 export type ReplyPassInput = { generation?: number | null; reason?: string | null; requestId: string }
 
 export type ReplyPassOutput = { alsoAnswered?: string[] | null; messageId?: string | null; requestId: string; status: string }
 
-export type ReplyProgressReportInput = { generation?: number | null; requestId: string; status: string }
+export type ReplyProgressReportInput = { generation?: number | null; requestId: string; status?: string | null; steps?: StepInput[] | null }
 
 export type ReplyProgressReportOutput = { leaseExpiresAt: string; requestId: string; status: string }
 
@@ -2438,6 +2446,14 @@ export type ReplyStopAllInput = { conversationId: string }
 
 export type ReplyStopAllOutput = { stoppedRequestIds: string[] }
 
+export type ReplyStreamInput = { generation?: number | null; requestId: string; text: string }
+
+export type ReplyStreamOutput = { leaseExpiresAt: string; requestId: string; status: string }
+
+export type ReplyWorkGetInput = { requestId: string }
+
+export type ReplyWorkGetOutput = { agentId: string; conversationId: string; draft?: string | null; endedAt?: string | null; generation: number; progress?: string | null; replyMessageId?: string | null; requestId: string; startedAt?: string | null; status: string; stepCount: number; steps: ReplyStep[] }
+
 export type RepositoryArchiveInput = { expectedVersion?: number | null; projectId: string; repository: string }
 
 export type RepositoryArchiveOutput = { done: string; repository: Record<string, unknown> }
@@ -2462,7 +2478,7 @@ export type RequestCancelInput = { requestId: string }
 
 export type RequestCancelOutput = { addressedAccounts: string[]; addressedRoles: string[]; allowText: boolean; answer?: RequestAnswerView | null; answeredAt?: string | null; answeredBy?: string | null; conversationId?: string | null; createdAt: string; detail?: string | null; expiresAt?: string | null; id: string; kind: string; options: RequestOption[]; raisedBy: string; runId?: string | null; spaceId?: string | null; status: string; taskId?: string | null; title: string; version: number }
 
-export type RequestCreateInput = { allowText?: boolean | null; audience: AudienceInput; conversationId?: string | null; detail?: string | null; expiresInSeconds?: number | null; kind?: string | null; onExpiry?: string | null; options?: RequestOptionInput[]; sensitive?: boolean | null; spaceId?: string | null; taskId?: string | null; title: string }
+export type RequestCreateInput = { allowText?: boolean | null; audience?: AudienceInput; conversationId?: string | null; detail?: string | null; expiresInSeconds?: number | null; kind?: string | null; onExpiry?: string | null; options?: RequestOptionInput[]; sensitive?: boolean | null; spaceId?: string | null; taskId?: string | null; title: string }
 
 export type RequestCreateOutput = { addressedAccounts: string[]; addressedRoles: string[]; allowText: boolean; answer?: RequestAnswerView | null; answeredAt?: string | null; answeredBy?: string | null; conversationId?: string | null; createdAt: string; detail?: string | null; expiresAt?: string | null; id: string; kind: string; options: RequestOption[]; raisedBy: string; runId?: string | null; spaceId?: string | null; status: string; taskId?: string | null; title: string; version: number }
 
@@ -3547,6 +3563,8 @@ export type Operations = {
   reply_send: { input: ReplySendInput; output: ReplySendOutput }
   reply_stop: { input: ReplyStopInput; output: ReplyStopOutput }
   reply_stop_all: { input: ReplyStopAllInput; output: ReplyStopAllOutput }
+  reply_stream: { input: ReplyStreamInput; output: ReplyStreamOutput }
+  reply_work_get: { input: ReplyWorkGetInput; output: ReplyWorkGetOutput }
   repository_archive: { input: RepositoryArchiveInput; output: RepositoryArchiveOutput }
   repository_create: { input: RepositoryCreateInput; output: RepositoryCreateOutput }
   repository_get: { input: RepositoryGetInput; output: RepositoryGetOutput }

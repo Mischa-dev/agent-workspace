@@ -4,6 +4,7 @@ import {
   type MessageUpdates,
   type ReactionUpdates,
 } from '../conversations/liveMessages'
+import { NO_REPLIES, type LiveReplies } from '../conversations/liveReplies'
 
 /** Streaming text by conversation, then by message. */
 export type Streams = Record<string, Record<string, string>>
@@ -20,6 +21,8 @@ export type Presence = Record<string, boolean>
  */
 export type LiveState = {
   streams: Streams
+  /** Agents' answers being written, by reply request. */
+  replies: LiveReplies
   /** Messages edited or removed while connected, by message id (the latest 200). */
   messageUpdates: MessageUpdates
   /** Messages whose reactions changed while connected, by message id (the latest 200). */
@@ -41,6 +44,7 @@ export const NO_PRESENCE: Presence = {}
 export function createLiveStore(initial: Partial<LiveState> = {}): LiveStore {
   let state: LiveState = {
     streams: NO_STREAMS,
+    replies: NO_REPLIES,
     messageUpdates: NO_MESSAGE_UPDATES,
     reactionUpdates: NO_REACTION_UPDATES,
     typing: NO_TYPING,

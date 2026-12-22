@@ -8,6 +8,7 @@
 // `apps/server/tests/fixtures/realtime_wire_v2.json` holds an example of every
 // frame; `protocol.test.ts` parses it.
 
+import { parseLiveFrame, type LiveFrame } from '../../conversations/liveReplies'
 import { isSafeMessageText } from '../../conversations/messageContentModel'
 
 /** A document a connection can watch: a page, sheet or whiteboard. */
@@ -28,6 +29,8 @@ export type ServerFrame =
   | { type: 'resync'; reason: string; position: string | null }
   | { type: 'reconnect'; afterMs: number; reason: string }
   | { type: 'stream.delta'; conversationId: string; messageId: string; runId: string | null; delta: string }
+  /** An agent's answer as it is written, and the steps behind it. */
+  | { type: 'reply.live'; reply: LiveFrame }
   | { type: 'typing'; conversationId: string; accountId: string; until: number }
   | { type: 'presence'; workspaceId: string; accountId: string; online: boolean }
   | { type: 'awareness'; document: DocumentRef; connection: string; accountId: string; state: unknown }
@@ -110,6 +113,10 @@ function ephemeral(frame: Record<string, unknown>): ServerFrame | null {
       if (!conversationId || !messageId || typeof frame.delta !== 'string' || frame.delta.length > MAX_DELTA || !isSafeMessageText(frame.delta)) return null
       if (runId === null && frame.runId !== null && frame.runId !== undefined) return null
       return { type: 'stream.delta', conversationId, messageId, runId, delta: frame.delta }
+    }
+    case 'reply.live': {
+      const reply = parseLiveFrame(frame)
+      return reply ? { type: 'reply.live', reply } : null
     }
     case 'typing': {
       const conversationId = uuid(frame.conversationId)

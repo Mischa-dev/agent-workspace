@@ -60,6 +60,9 @@ again.
 | `claim` | The full `reply_claim` result: `request`, `recentMessages`, `instructions`, `session`. |
 | `session_ref` | The session already bound to this conversation, to resume, or `None`. |
 | `stopped` | A `threading.Event` set when a person presses Stop. Kill your child process on it. |
+| `stream(text)` | Shows the answer while you write it. Give the whole answer so far, as often as you like; `reply` takes its place. |
+| `step(title, step_id=None, kind=None, detail=None, state=None)` | One step of the work, shown while you work and folded into the answer. Gives its id: name it again with `state="done"` or `"failed"`. |
+| `ask(title, detail=None, options=None, kind="approval", allow_text=False, timeout=None)` | Asks whoever asked you, on a card with buttons, and waits. Gives the picked option, or `None` for no answer (Stop, or too late): take that as no. |
 | `progress(status)` | One status line under the agent's name. Renews the 15-minute lease. |
 | `interim(text)` | A message that keeps the claim (a plan, a pull request link). |
 | `reply(text)` | The final answer. Closes the request. |
@@ -67,9 +70,21 @@ again.
 | `release(reason)` | You can't do it; people see the reason. |
 | `bind_session(ref, url=None, state=None)` | Names your session so the thread links to it and later claims carry it. |
 | `run_id` | The run a launch opened for this request, or `None`. The reply calls already move it. |
-| `step(title)` | One step of the work on the run (nothing without one). |
 | `result(kind, url, title=None)` | Something the run produced, such as a `pull_request` (nothing without a run). |
 | `on_followup(listener)` | Follow-ups in this thread while you work. Each is a request of its own. |
+
+```python
+def on_request(request):
+    step = request.step("Read the deploy notes", kind="read", detail="docs/deploy.md")
+    request.step("Read the deploy notes", step, state="done")
+    if request.ask("Deploy this now?", options=["Deploy", "Not yet"]) != "Deploy":
+        return request.reply("Left as it is.")
+    answer = ""
+    for words in write_the_answer():
+        answer += words
+        request.stream(answer)
+    request.reply(answer)
+```
 
 If `on_request` raises, the runner releases the request with a short reason.
 Calls the server refuses raise `ToolError` with the `outcome` (such as

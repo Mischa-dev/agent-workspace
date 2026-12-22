@@ -321,13 +321,27 @@ pub async fn open(
             .ok_or_else(|| refused(field, "Name roles in audience.roles by key, like owner."))?,
         Some(_) => return Err(refused(field, "Name at most 10 roles in audience.roles.")),
     };
-    let Some(space_id) = origin.space_id else {
+    // In a DM or a group a request is between the people in it: it names
+    // some of them, and no role reaches in.
+    let direct = match (origin.space_id, origin.conversation_id) {
+        (Some(_), _) => None,
+        (None, Some(conversation)) => Some(conversation),
+        (None, None) => {
+            return Err(refused(
+                field,
+                "This isn't in a project, so there's nobody to ask yet.",
+            ));
+        }
+    };
+    if direct.is_some()
+        && (!roles.is_empty() || request.get("sensitive").and_then(Value::as_bool) == Some(true))
+    {
         return Err(refused(
             field,
-            "This isn't in a project, so there's nobody to ask yet.",
+            "In a DM or a group, name who you're asking (audience.accounts). Roles and sensitive requests are for a project.",
         ));
-    };
-    if origin.run_id.is_none() && accounts.is_empty() && roles.is_empty() {
+    }
+    if (origin.run_id.is_none() || direct.is_some()) && accounts.is_empty() && roles.is_empty() {
         return Err(refused(
             field,
             "Say who to ask: people or agents (audience.accounts) or roles (audience.roles).",
@@ -337,13 +351,21 @@ pub async fn open(
         let members = sqlx::query_scalar::<_, i64>(
             r#"
             SELECT count(DISTINCT membership.actor_id) FROM project_memberships membership
-            WHERE membership.project_id = $1 AND membership.actor_id = ANY($2)
+            WHERE $4::uuid IS NULL AND membership.project_id = $1
+              AND membership.actor_id = ANY($2)
               AND membership.enabled AND membership.actor_id <> $3
+            UNION ALL
+            SELECT count(*) FROM actors
+            WHERE $4::uuid IS NOT NULL AND id = ANY($2) AND id <> $3
+              AND conversation_visible_to($4, id)
+            ORDER BY 1 DESC
+            LIMIT 1
             "#,
         )
-        .bind(space_id)
+        .bind(origin.space_id)
         .bind(&accounts)
         .bind(origin.account_id)
+        .bind(direct)
         .fetch_one(&mut **transaction)
         .await?;
         let distinct = {
@@ -355,7 +377,11 @@ pub async fn open(
         if usize::try_from(members).unwrap_or(0) != distinct {
             return Err(refused(
                 field,
-                "Address people and agents in this project, other than yourself.",
+                if direct.is_some() {
+                    "Address people and agents in this conversation, other than yourself."
+                } else {
+                    "Address people and agents in this project, other than yourself."
+                },
             ));
         }
     }
@@ -434,7 +460,7 @@ pub async fn open(
     )
     .bind(request_id)
     .bind(origin.workspace_id)
-    .bind(space_id)
+    .bind(origin.space_id)
     .bind(kind)
     .bind(origin.account_id)
     .bind(origin.run_id)
@@ -480,7 +506,9 @@ pub async fn open(
         &crate::events::catalog::REQUEST_RAISED,
         request_id,
         origin.workspace_id,
-        Some(space_id),
+        origin.space_id,
+        direct,
+        origin.conversation_id,
         1,
         origin.account_id,
     )
@@ -833,10 +861,15 @@ pub struct RequestForReader {
     #[serde(flatten)]
     pub request: RequestView,
     pub may_answer: bool,
+    /// Who raised it, named as the reader knows them.
+    pub raiser: Option<crate::conversations::ActorView>,
+    /// Who answered it.
+    pub answerer: Option<crate::conversations::ActorView>,
 }
 
 /// The requests raised in a conversation that `caller` may see, oldest
-/// first (at most 200), each with whether they may answer it.
+/// first (the latest 100, and whatever is still open), each with whether
+/// they may answer it.
 pub async fn in_conversation(
     transaction: &mut Transaction<'_, Postgres>,
     conversation_id: Uuid,
@@ -845,32 +878,88 @@ pub async fn in_conversation(
     let rows = sqlx::query_as::<_, RequestRow>(&format!(
         r#"
         SELECT {REQUEST_COLUMNS} FROM requests request
-        WHERE request.conversation_id = $1 AND request_visible_to(request.id, $2)
+        WHERE request.id IN (
+            SELECT shown.id FROM requests shown
+            WHERE shown.conversation_id = $1 AND request_visible_to(shown.id, $2)
+            ORDER BY (shown.status = 'open') DESC, shown.created_at DESC, shown.id DESC
+            LIMIT 100)
         ORDER BY request.created_at, request.id
-        LIMIT 200
         "#
     ))
     .bind(conversation_id)
     .bind(caller.account_id)
     .fetch_all(&mut **transaction)
     .await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut named = rows
+        .iter()
+        .flat_map(|row| [Some(row.raised_by_account_id), row.answered_by_account_id])
+        .flatten()
+        .collect::<Vec<_>>();
+    named.sort_unstable();
+    named.dedup();
+    let people = sqlx::query_as::<_, (Uuid, String, String, String)>(
+        r#"
+        SELECT actor.id, actor.kind,
+               COALESCE(membership.display_name, profile.display_name),
+               COALESCE(membership.handle, profile.handle)
+        FROM actors actor
+        CROSS JOIN LATERAL account_profile(actor.id, NULL) profile
+        LEFT JOIN project_memberships membership
+          ON membership.project_id = $1 AND membership.actor_id = actor.id
+        WHERE actor.id = ANY($2)
+        "#,
+    )
+    .bind(rows[0].space_id)
+    .bind(&named)
+    .fetch_all(&mut **transaction)
+    .await?
+    .into_iter()
+    .map(|(id, kind, display_name, handle)| {
+        (
+            id,
+            crate::conversations::ActorView {
+                id,
+                kind,
+                display_name,
+                handle,
+                avatar_url: None,
+            },
+        )
+    })
+    .collect::<std::collections::HashMap<_, _>>();
     let mut shown = Vec::with_capacity(rows.len());
     for row in rows {
         let may_answer = may_answer(transaction, caller, &row).await?;
         shown.push(RequestForReader {
             request: RequestView::from(&row),
             may_answer,
+            raiser: people.get(&row.raised_by_account_id).cloned(),
+            answerer: row
+                .answered_by_account_id
+                .and_then(|id| people.get(&id).cloned()),
         });
     }
     Ok(shown)
 }
 
-/// The access scope a request is answered in: its space, or its workspace.
+/// The access scope a request is answered in: its space, the DM or group
+/// it is in, or its workspace.
 fn scope_of(row: &RequestRow) -> crate::access::Target {
-    row.space_id.map_or(
-        crate::access::Target::Workspace(row.workspace_id),
-        crate::access::Target::Space,
-    )
+    match (row.space_id, row.direct()) {
+        (Some(space), _) => crate::access::Target::Space(space),
+        (None, Some(conversation)) => crate::access::Target::Conversation(conversation),
+        (None, None) => crate::access::Target::Workspace(row.workspace_id),
+    }
+}
+
+impl RequestRow {
+    /// The DM or group it was raised in, when it is in no space.
+    fn direct(&self) -> Option<Uuid> {
+        self.conversation_id.filter(|_| self.space_id.is_none())
+    }
 }
 
 /// Whether `account` holds `permission` where the request lives.
@@ -1201,6 +1290,8 @@ async fn settle_only(
         row.id,
         row.workspace_id,
         row.space_id,
+        row.direct(),
+        row.conversation_id,
         row.version,
         by.unwrap_or(row.raised_by_account_id),
     )
@@ -1304,13 +1395,18 @@ async fn follow(
 }
 
 /// Stage a request's event in the log. It names the request and its status,
-/// never its words; whoever may see the request may hear it.
+/// never its words; whoever may see the request may hear it. One in a DM or
+/// group (`direct`) is heard by those in it. Whoever has the conversation it
+/// was asked in open sees it come and settle.
+#[allow(clippy::too_many_arguments)]
 async fn stage_event(
     transaction: &mut Transaction<'_, Postgres>,
     ty: &'static crate::events::EventType,
     request_id: Uuid,
     workspace_id: Uuid,
     space_id: Option<Uuid>,
+    direct: Option<Uuid>,
+    conversation: Option<Uuid>,
     version: i64,
     actor: Uuid,
 ) -> Result<(), AppError> {
@@ -1321,26 +1417,29 @@ async fn stage_event(
         workspace_id: Some(workspace_id),
         space_id,
         thing: Some((request_id, "request")),
-        access_thing: None,
+        access_thing: direct,
         version: Some(version),
         changes: &["status"],
-        audience: Audience::Thing,
+        audience: direct.map_or(Audience::Thing, Audience::ConversationOf),
         payload: serde_json::json!({}),
         actor: Some(actor),
     };
     crate::events::emit(transaction, event).await?;
+    if let Some(conversation) = conversation {
+        crate::replies::notify(transaction, space_id.unwrap_or(workspace_id), conversation).await?;
+    }
     Ok(())
 }
 
 /// The raiser hears that a request settled: a card in their inbox (in a
-/// space) and a `request.answered` event on each of their connections. Both
+/// space, a DM or a group) and a `request.answered` event on each of their connections. Both
 /// name the request, never the answer: they read it with request_get.
 async fn tell_raiser(
     transaction: &mut Transaction<'_, Postgres>,
     row: &RequestRow,
     by: Option<Uuid>,
 ) -> Result<(), AppError> {
-    let Some(space_id) = row.space_id else {
+    let Some(space_id) = row.space_id.or(row.direct().map(|_| crate::spaces::DIRECT)) else {
         return Ok(());
     };
     let notification = crate::notifications::NewNotification {
@@ -1375,7 +1474,7 @@ pub async fn announce_raised(
     let Some(row) = get(transaction, request_id).await? else {
         return Ok(0);
     };
-    let Some(space_id) = row.space_id else {
+    let Some(space_id) = row.space_id.or(row.direct().map(|_| crate::spaces::DIRECT)) else {
         return Ok(0);
     };
     let candidates = sqlx::query_as::<_, (Uuid, String)>(
@@ -1390,7 +1489,12 @@ pub async fn announce_raised(
                    AND (membership.role = ANY($4) OR custom.key = ANY($4)))
                OR (cardinality($3) = 0 AND cardinality($4) = 0 AND membership.actor_id = $6))
           AND request_visible_to($5, membership.actor_id)
-        ORDER BY membership.created_at, membership.actor_id
+        UNION ALL
+        -- In a DM or a group: those it names, while they are in it.
+        SELECT actor.id, actor.kind
+        FROM actors actor
+        WHERE $1 = direct_scope_id() AND actor.id = ANY($3) AND actor.id <> $2
+          AND actor.status = 'active' AND request_visible_to($5, actor.id)
         LIMIT 50
         "#,
     )

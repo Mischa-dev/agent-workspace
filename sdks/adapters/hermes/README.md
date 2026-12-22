@@ -35,13 +35,32 @@ Optional settings:
   read: change Who can ask instead. When
   Hermes asks again before running a message (`reauthorize_native_roles`), the
   plugin gives the same answer.
-- **Answers.** Everything Hermes sends during a turn goes into the thread; the
-  last message of the turn is the answer that closes the request. Messages
-  Hermes marks as mid-turn (an approval prompt, a status line) go out at once.
+- **Answers show as they are written.** People see the words as Hermes writes
+  them (`send_draft`); the last message of the turn is the answer that closes
+  the request and takes their place. It is on by default here
+  (`display.platforms.agent_workspace.streaming`).
+- **What it's doing** is one line, with a step for each tool ("Searching the
+  web for flights") and for what the agent says on the way to one. They fold
+  into the answer. Hermes's own tool and "still working" messages are left
+  out. `display.platforms.agent_workspace.live_status: verb` keeps what a tool
+  was given out of the steps.
+- **Buttons.** A command that needs approval is a card in the conversation:
+  Allow once, Allow for this chat, Always allow, Deny. Hermes's questions
+  (the clarify tool) show their choices as buttons, with room to write
+  something else, and a command that asks first (`/new`) is a card too. The
+  card asks whoever asked the agent, on the web, the phone and their Home. A
+  typed answer (`/approve`, or a message for a question) works as well, and
+  the card goes. So does one Hermes stops waiting for: it waits for an
+  approval 60 seconds unless `approvals.timeout` in Hermes's config says
+  longer, so raise that (`3600`, say) for people who aren't at their desk.
+- **More about answers.** Text over 2,000 characters said mid-turn is a message
+  of its own. A file Hermes sends after its text goes with that text.
   A turn that ends with nothing to say, or fails, gives the request back with a
   reason so people aren't left waiting.
-- **Messages while the agent works** reach Hermes at once, as on any chat
-  platform; Hermes's `display.busy_input_mode` decides what happens. With
+- **Messages while the agent works.** The person picks what happens: *Tell it
+  now* steers the running turn whatever Hermes is set to, *Do next* waits in
+  the app until the turn is over, *Stop and send* ends it first. One that
+  says neither reaches Hermes at once, as on any chat platform; Hermes's `display.busy_input_mode` decides what happens. With
   `steer` (recommended), a follow-up joins the running turn, and the turn's
   answer closes the follow-up's request too (`reply_send` `alsoAnswers`). A
   command (`/approve`, `/deny`, `/stop`, `/status`) runs at once, which is how
@@ -70,8 +89,9 @@ Optional settings:
   `<Hermes home>/agent_workspace/sessions.json`, so a restart repeats
   nothing; deleting the file only means each session's next request brings
   the latest 10 messages again.
-- **Typing** shows as the agent's status line on the request, saying what
-  Hermes says it's doing ("Searching the web") when it says.
+- **A tag in a channel** starts a thread. What the channel was talking about
+  just before comes with the thread's first turn, as background, and the
+  tags in a message stay in its text.
 - **Files.** Files Hermes sends (documents, images, video, voice, `MEDIA:`
   paths) are uploaded and attached to the answer, the caption as its text.
   Files over 4 MiB go up through an upload link.
@@ -83,7 +103,9 @@ Optional settings:
   marked as a quote (or a line saying the agent can't read them), and links
   attached to a message are listed under it. Needs a server whose claims
   list `attachments`, `replyToMessageId`, `forwarded` and `links`, and whose
-  `file_get` takes `link`; older ones give text only.
+  `file_get` takes `link`; older ones give text only. A file too large to
+  fetch, and the files of earlier messages, are named with the id `file_get`
+  opens them by.
 - **Long answers** are split at 20,000 characters, Workspace's limit.
 - **Edits and deletes.** Hermes can change or take back what it sent: still
   buffered (the turn's latest message), it's replaced or dropped in place;
@@ -104,7 +126,12 @@ Built and tested against Hermes Agent **v2026.8.3** (package `0.20.0`, commit
 `send_document`, `send_image_file`, `send_video`, `send_voice`,
 `edit_message`, `delete_message`, `supports_status_text`,
 `on_processing_complete`, `build_source`, `handle_message`,
-`cancel_session_processing`), `MessageEvent` (with `channel_context`; on a
+`cancel_session_processing`, `send_draft`, `supports_draft_streaming`,
+`set_status_text`, `send_exec_approval`, `send_clarify`,
+`send_slash_confirm`), the answers to those cards
+(`tools.approval.resolve_gateway_approval` with the queue beside it,
+`tools.clarify_gateway`, `tools.slash_confirm`), the platform defaults in
+`gateway.display_config`, `MessageEvent` (with `channel_context`; on a
 Hermes without that field the background goes above the message's text),
 `SendResult`, `gateway.session.build_session_key`,
 `hermes_constants.get_hermes_home` and `ctx.register_platform`. Newer Hermes
@@ -115,6 +142,10 @@ it doesn't start a turn for; the plugin uses these when present. It overrides
 `on_processing_start`, so Hermes reports each queued follow-up's turn. When Hermes
 changes any of these, update the stand-ins in `tests/test_adapter.py` with
 the new version.
+
+On a server from before live answers and steps (a `reply_stream` or `steps` it
+refuses), the plugin goes back to a status line and messages by itself, and a
+card the server refuses is asked in words.
 
 ## Test
 

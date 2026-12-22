@@ -9,6 +9,12 @@
   margin: 0;
   color: var(--content-fg-muted);
   font: var(--t-ui);
+  overflow-wrap: anywhere;
+}
+
+/* What is being approved is read whole, never scrolled for. */
+.aw-request__detail pre,
+.aw-request__detail pre code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

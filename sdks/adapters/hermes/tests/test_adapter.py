@@ -104,6 +104,12 @@ def _install_gateway():
             self.connected = False
             self.fatal = None
 
+        def set_status_text(self, chat_id, text):
+            self.__dict__.setdefault("_status_text", {})[chat_id] = text
+
+        def resume_typing_for_chat(self, chat_id):
+            pass
+
         def _mark_connected(self):
             self.connected = True
 
@@ -229,6 +235,10 @@ class FakeWorkspace:
         self.requests = {}
         # A server from before reply_send's alsoAnswers.
         self.before_also_answers = False
+        # A server from before reply_stream and steps.
+        self.before_live = False
+        # The cards raised, by id, as request_get gives them.
+        self.cards = {}
         # The agent's own account, as briefing_get names it.
         self.me = ME
         # The ids of the messages sent, in order.
@@ -276,6 +286,16 @@ class FakeWorkspace:
             return ok({"uploadId": "u1", "method": "PUT", "url": "https://files.example/put/u1", "headers": {}})
         if name == "file_upload_finish":
             return ok({"file": {"id": "f-large"}})
+        if self.before_live and name == "reply_stream":
+            return {"outcome": "unknown_tool", "message": "no tool reply_stream"}
+        if self.before_live and "steps" in arguments:
+            return {"outcome": "invalid_request", "message": "unknown field `steps`"}
+        if name == "request_create":
+            card = {"id": f"q{len(self.cards) + 1}", "status": "open"}
+            self.cards[card["id"]] = card
+            return ok(dict(card))
+        if name == "request_get":
+            return ok({"request": dict(self.cards[arguments["requestId"]]), "mayAnswer": False})
         if name == "reply_send" and "alsoAnswers" in arguments:
             if self.before_also_answers:
                 return {"outcome": "invalid_request", "message": "unknown field `alsoAnswers`"}
@@ -323,7 +343,7 @@ def track_turns(adapter):
     return adapter
 
 
-class PluginTest(unittest.IsolatedAsyncioTestCase):
+class PluginCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         # Hermes's home, where the plugin keeps what each session has.
         home = tempfile.TemporaryDirectory()
@@ -355,13 +375,16 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
                 break
         await asyncio.sleep(0.05)
 
+
+class PluginTest(PluginCase):
     async def test_a_request_becomes_one_message_from_the_person_who_asked(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
         await self.hear(reply_event("reply.requested", "r1", "e1-again"))
 
         self.assertEqual(len(self.workspace.named("reply_claim")), 1)
         [event] = self.adapter.handled
-        self.assertEqual(event.text, "what's left?")
+        # Tags stay: who else was tagged is part of what was said.
+        self.assertEqual(event.text, "@helper what's left?")
         self.assertEqual(event.message_id, "r1")
         self.assertEqual(event.source.chat_id, CONVERSATION)
         self.assertEqual(event.source.chat_type, "group")
@@ -806,7 +829,7 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
             "[Ada (@ada)] is the build green?",
             "[You] It is.",
             "[Cy (@cy)] ship it Friday then",
-            "    [Files sent with it: plan.pdf]",
+            "    [Files sent with it: plan.pdf (file id f1)]",
         ])
         to_bo = await self.answer(bo, "Friday.")
 
@@ -817,7 +840,7 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         _, *lines = self.adapter.handled[2].channel_context.split("\n")
         self.assertEqual(lines, [
             "[Cy (@cy)] ship it Friday then",
-            "    [Files sent with it: plan.pdf]",
+            "    [Files sent with it: plan.pdf (file id f1)]",
             "[Bo (@bo)] so when do we ship?",
             "[You] Friday.",
         ])
@@ -1077,7 +1100,8 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         sends = self.workspace.named("reply_send")
         self.assertEqual(
             [(s["text"], s["final"], s.get("attachmentIds")) for s in sends],
-            [("Here it is.", False, None), ("The report", True, ["f-report.md"])],
+            # One message: the text Hermes sent before its file is the answer.
+            [("Here it is.\n\nThe report", True, ["f-report.md"])],
         )
         [plain] = self.workspace.named("message_send")
         self.assertEqual((plain["text"], plain["attachmentIds"]), ("report.md", ["f-report.md"]))
@@ -1232,6 +1256,338 @@ class PluginTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.adapter.handled, [])
         self.assertEqual(self.workspace.named("reply_send"), [])
 
+
+class FakeTools:
+    """Hermes's side of an approval, a question and a confirmation, with the
+    shapes of tools/approval.py, clarify_gateway.py and slash_confirm.py."""
+
+    class Approval:
+        def __init__(self, command):
+            self.data = {"command": command}
+            self.result = None
+
+    def __init__(self, test):
+        self.answers = []
+        approval = types.ModuleType("tools.approval")
+        approval._lock = threading.Lock()
+        approval._gateway_queues = {}
+
+        def resolve_gateway_approval(session_key, choice, resolve_all=False, reason=None):
+            queue = approval._gateway_queues.get(session_key) or []
+            if not queue:
+                return 0
+            queue.pop(0).result = choice
+            return 1
+
+        approval.resolve_gateway_approval = resolve_gateway_approval
+        self.approval = approval
+
+        clarify = types.ModuleType("tools.clarify_gateway")
+        self.asked = {}
+        clarify.has_pending = lambda session_key: bool(self.asked)
+
+        def resolve_gateway_clarify(clarify_id, response):
+            self.asked.pop(clarify_id, None)
+            self.answers.append((clarify_id, response))
+            return True
+
+        clarify.resolve_gateway_clarify = resolve_gateway_clarify
+
+        confirm = types.ModuleType("tools.slash_confirm")
+        self.confirming = {}
+        confirm.get_pending = self.confirming.get
+
+        async def resolve(session_key, confirm_id, choice, timeout=300):
+            self.confirming.pop(session_key, None)
+            self.answers.append((confirm_id, choice))
+            return "Started over." if choice != "cancel" else None
+
+        confirm.resolve = resolve
+        package = types.ModuleType("tools")
+        package.approval, package.clarify_gateway, package.slash_confirm = approval, clarify, confirm
+        modules = mock.patch.dict(sys.modules, {
+            "tools": package, "tools.approval": approval,
+            "tools.clarify_gateway": clarify, "tools.slash_confirm": confirm,
+        })
+        modules.start()
+        test.addCleanup(modules.stop)
+
+    def wants(self, session_key, command):
+        entry = self.Approval(command)
+        self.approval._gateway_queues.setdefault(session_key, []).append(entry)
+        return entry
+
+
+class LiveTest(PluginCase):
+    """What people see while Hermes works, and the cards it asks with."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        looks = mock.patch.object(adapter_module, "CARD_LOOK_SECONDS", 0.01)
+        looks.start()
+        self.addCleanup(looks.stop)
+        self.hermes = FakeTools(self)
+
+    async def working(self):
+        """A turn under way: its event."""
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        return self.adapter.handled[-1]
+
+    async def tool_says(self, text):
+        """As Hermes does, from the agent's own thread."""
+        await asyncio.to_thread(self.adapter.set_status_text, CONVERSATION, text)
+        await asyncio.sleep(0)
+
+    async def settle_down(self, until=lambda: False):
+        for _ in range(100):
+            await asyncio.sleep(0.01)
+            if until():
+                return
+
+    def told_steps(self):
+        """Every step as last told, by id."""
+        steps = {}
+        for report in self.workspace.named("reply_progress_report"):
+            for step in report.get("steps") or []:
+                steps.setdefault(step["id"], {}).update(step)
+        return list(steps.values())
+
+    def answer_card(self, card_id, **answer):
+        self.workspace.cards[card_id] = {"id": card_id, "status": "answered", "answer": answer}
+        event = reply_event("request.answered", "r1", f"e-{card_id}")
+        event["data"]["thing"] = {"kind": "request", "id": card_id}
+        self.adapter._heard_card(event)
+
+    def session_key(self, event):
+        return sys.modules["gateway.session"].build_session_key(event.source)
+
+    async def test_the_answer_is_shown_as_it_is_written(self):
+        event = await self.working()
+        self.assertTrue(self.adapter.supports_draft_streaming("dm"))
+        self.assertTrue((await self.adapter.send_draft(CONVERSATION, 1, "Two tasks ▉")).success)
+        await self.adapter.send_draft(CONVERSATION, 1, "Two tasks are ▉")
+        await self.adapter.send(CONVERSATION, "Two tasks are left.")
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        self.assertEqual([d["text"] for d in self.workspace.named("reply_stream")], ["Two tasks", "Two tasks are"])
+        self.assertEqual([(s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("Two tasks are left.", True)])
+
+    async def test_tools_and_what_was_said_before_them_are_steps_and_not_messages(self):
+        event = await self.working()
+        await self.adapter.send_draft(CONVERSATION, 1, "I'll check the notes first.")
+        await self.adapter.send(CONVERSATION, "I'll check the notes first.")
+        await self.tool_says("is reading docs/notes.md…")
+        await self.settle_down(lambda: len(self.told_steps()) == 2)
+        await self.tool_says(None)
+        await self.tool_says("is using mcp_calendar_list_events…")
+        await self.tool_says(None)
+        await self.adapter.send(CONVERSATION, "All clear.")
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+
+        self.assertEqual(
+            [(step["title"], step.get("kind"), step.get("state")) for step in self.told_steps()],
+            [
+                ("I'll check the notes first.", "message", "done"),
+                ("Reading docs/notes.md", "read", "done"),
+                ("Using calendar list events", None, "done"),
+            ],
+        )
+        # Its words left the answer's place when they became a step.
+        self.assertEqual(self.workspace.named("reply_stream")[-1]["text"], "")
+        self.assertEqual([(s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("All clear.", True)])
+        # Told before the answer they fold into.
+        names = [name for name, _ in self.workspace.calls]
+        self.assertLess(max(i for i, name in enumerate(names) if name == "reply_progress_report"), names.index("reply_send"))
+
+    async def test_hermess_own_progress_messages_are_left_out(self):
+        await self.working()
+        self.adapter.set_status_text(CONVERSATION, "is reading docs/notes.md…")
+
+        async def send_progress_messages():
+            sent = await self.adapter.send(CONVERSATION, "📖 Reading docs/notes.md")
+            await self.adapter.edit_message(CONVERSATION, sent.message_id, "📖 Reading docs/notes.md\n💻 terminal")
+            return await self.adapter.delete_message(CONVERSATION, sent.message_id)
+
+        self.assertTrue(await asyncio.create_task(send_progress_messages()))
+        await self.adapter.on_processing_complete(self.adapter.handled[0], Outcome.SUCCESS)
+        for tool in ("reply_send", "message_update", "message_delete"):
+            self.assertEqual(self.workspace.named(tool), [])
+
+    async def test_the_last_words_are_the_answer_when_nothing_follows_them(self):
+        event = await self.working()
+        await self.adapter.send(CONVERSATION, "Saved. Tidying up now.")
+        self.adapter.set_status_text(CONVERSATION, "is running rm -r tmp…")
+        await self.settle_down(lambda: self.told_steps())
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        self.assertEqual([(s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("Saved. Tidying up now.", True)])
+        self.assertEqual(self.workspace.named("reply_release"), [])
+
+    async def test_an_older_server_gets_a_status_line_and_messages(self):
+        self.workspace.before_live = True
+        event = await self.working()
+        self.assertFalse((await self.adapter.send_draft(CONVERSATION, 1, "Looking")).success)
+        self.assertFalse(self.adapter.supports_draft_streaming("dm"))
+        self.adapter.set_status_text(CONVERSATION, "is reading docs/notes.md…")
+        await self.settle_down(lambda: self.adapter._steps is False)
+        await self.adapter.send_typing(CONVERSATION)
+        self.assertEqual(self.workspace.named("reply_progress_report")[-1], {"requestId": "r1", "generation": 2, "status": "Reading docs/notes.md"})
+        await self.adapter.send(CONVERSATION, "Looking.")
+        await self.adapter.send(CONVERSATION, "Two are left.")
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        self.assertEqual([(s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("Looking.", False), ("Two are left.", True)])
+
+    async def test_a_command_is_allowed_with_a_button(self):
+        event = await self.working()
+        session = self.session_key(event)
+        wanted = self.hermes.wants(session, "rm -r build")
+        sent = await self.adapter.send_exec_approval(CONVERSATION, "rm -r build", session, description="deletes files")
+        self.assertTrue(sent.success)
+        [card] = self.workspace.named("request_create")
+        self.assertEqual(card["conversationId"], CONVERSATION)
+        self.assertEqual(card["context"], {"replyRequestId": "r1"})
+        self.assertEqual([option["label"] for option in card["options"]], ["Allow once", "Allow for this chat", "Always allow", "Deny"])
+        self.assertIn("```\nrm -r build\n```", card["detail"])
+        self.assertFalse(card["allowText"])
+        await self.settle_down(lambda: self.workspace.named("reply_progress_report"))
+        self.assertEqual(self.workspace.named("reply_progress_report")[-1]["status"], "Waiting for an answer")
+
+        self.answer_card("q1", optionId="session")
+        await self.settle_down(lambda: wanted.result)
+        self.assertEqual(wanted.result, "session")
+        self.assertEqual(self.workspace.named("request_cancel"), [])
+
+    async def test_allowing_one_command_never_runs_the_other(self):
+        event = await self.working()
+        session = self.session_key(event)
+        first, second = self.hermes.wants(session, "ls"), self.hermes.wants(session, "rm -r /srv")
+        await self.adapter.send_exec_approval(CONVERSATION, "ls", session)
+        await self.adapter.send_exec_approval(CONVERSATION, "rm -r /srv", session, smart_denied=True)
+        self.assertEqual([o["id"] for o in self.workspace.named("request_create")[1]["options"]], ["once", "deny"])
+        self.answer_card("q2", optionId="deny")
+        await self.settle_down(lambda: second.result)
+        self.assertEqual((first.result, second.result), (None, "deny"))
+        self.answer_card("q1", optionId="once")
+        await self.settle_down(lambda: first.result)
+        self.assertEqual(first.result, "once")
+        # One Hermes doesn't wait for is asked in words, as Hermes would.
+        self.assertFalse((await self.adapter.send_exec_approval(CONVERSATION, "ls", session)).success)
+
+    async def test_a_card_hermes_stopped_waiting_for_is_withdrawn(self):
+        event = await self.working()
+        session = self.session_key(event)
+        self.hermes.wants(session, "ls")
+        await self.adapter.send_exec_approval(CONVERSATION, "ls", session)
+        self.hermes.approval._gateway_queues.clear()  # its time ran out
+        await self.settle_down(lambda: self.workspace.named("request_cancel"))
+        self.assertEqual(self.workspace.named("request_cancel"), [{"requestId": "q1"}])
+
+        # So is one the turn ends without, and one a person stops: that is a no.
+        self.hermes.wants(session, "ls")
+        await self.adapter.send_exec_approval(CONVERSATION, "ls", session)
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        stopped = self.hermes.wants(session, "ls")
+        await self.adapter.send_exec_approval(CONVERSATION, "ls", session)
+        await self.hear(reply_event("reply.cancelled", "r2", "e3"))
+        await self.settle_down(lambda: stopped.result)
+        self.assertEqual(len(self.workspace.named("request_cancel")), 3)
+        self.assertEqual(stopped.result, "deny")
+
+    async def test_a_question_is_buttons_and_room_for_something_else(self):
+        event = await self.working()
+        session = self.session_key(event)
+        for number, (answer, said) in enumerate([
+            ({"optionId": "choice-2"}, "The blue one"),
+            ({"text": "Neither"}, "Neither"),
+            ({"optionId": "choice-1", "text": "but smaller"}, "The red one\n\nbut smaller"),
+        ], 1):
+            self.hermes.asked[f"c{number}"] = True
+            sent = await self.adapter.send_clarify(CONVERSATION, "Which one?", ["The red one", "The blue one"], f"c{number}", session)
+            self.assertTrue(sent.success)
+            self.answer_card(f"q{number}", **answer)
+            await self.settle_down(lambda: len(self.hermes.answers) == number)
+            self.assertEqual(self.hermes.answers[-1], (f"c{number}", said))
+        card = self.workspace.named("request_create")[0]
+        self.assertEqual((card["kind"], card["title"], card["allowText"]), ("question", "Which one?", True))
+
+        # Answered with a message in the conversation: the card goes.
+        self.hermes.asked["c4"] = True
+        await self.adapter.send_clarify(CONVERSATION, "Which one?", None, "c4", session)
+        self.hermes.asked.clear()
+        await self.settle_down(lambda: self.workspace.named("request_cancel"))
+        self.assertEqual(self.workspace.named("request_cancel"), [{"requestId": "q4"}])
+        self.assertEqual(len(self.hermes.answers), 3)
+
+    async def test_a_command_is_confirmed_with_a_button_and_answered_with_what_came_of_it(self):
+        self.workspace.texts["r1"] = "@helper /new"
+        adapter = self.adapter
+
+        async def handle_message(event):
+            # An idle /new: Hermes asks first, and has nothing more to say.
+            event._gateway_accepted = True
+            session = sys.modules["gateway.session"].build_session_key(event.source)
+            self.hermes.confirming[session] = {"confirm_id": "7"}
+            await adapter.on_processing_start(event)
+            sent = await adapter.send_slash_confirm(CONVERSATION, "Start over?", "This clears the chat.", session, "7")
+            self.assertTrue(sent.success)
+            await adapter.on_processing_complete(event, Outcome.SUCCESS)
+
+        adapter.handle_message = handle_message
+        await self.hear(reply_event("reply.requested", "r1", "e1"))
+        self.assertEqual(self.workspace.named("reply_release"), [])
+        self.assertEqual(self.adapter._answering, {})
+        self.answer_card("q1", optionId="once")
+        await self.settle_down(lambda: self.workspace.named("reply_send"))
+        self.assertEqual(self.hermes.answers, [("7", "once")])
+        self.assertEqual([(s["requestId"], s["text"], s["final"]) for s in self.workspace.named("reply_send")], [("r1", "Started over.", True)])
+
+    async def test_tell_it_now_steers_whatever_hermes_does_with_messages(self):
+        event = await self.working()
+        self.workspace.requests["r2"] = {"whileWorking": "steer"}
+        self.workspace.texts["r2"] = "make it blue"
+        with mock.patch.object(adapter_module, "_hermes_busy_mode", lambda: "interrupt"):
+            await self.hear(reply_event("reply.requested", "r2", "e2"))
+        self.assertEqual([steered.text for steered in self.adapter.steered], ["/steer make it blue"])
+        await self.adapter.send(CONVERSATION, "Blue it is.")
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        self.assertEqual([(s["requestId"], s.get("alsoAnswers")) for s in self.workspace.named("reply_send")], [("r1", ["r2"])])
+
+    async def test_a_tag_brings_what_the_channel_was_talking_about(self):
+        real = self.workspace.call_tool
+
+        def with_channel(name, arguments):
+            answer = real(name, arguments)
+            if name == "reply_claim":
+                answer["value"]["channelMessages"] = [
+                    {"id": "c1", "author": "Cy", "authorId": "cy", "text": "The export is broken on Safari",
+                     "attachments": [{"fileId": "f7", "name": "safari.png"}]},
+                    {"id": "c2", "author": "Bot", "authorId": "bot", "text": "Reading…", "interim": True},
+                ]
+            return answer
+
+        self.workspace.call_tool = with_channel
+        event = await self.working()
+        self.assertIn("Said in the channel just before you were tagged", event.channel_context)
+        self.assertIn("[Cy] The export is broken on Safari\n    [Files sent with it: safari.png (file id f7)]", event.channel_context)
+        self.assertNotIn("Reading…", event.channel_context)
+        await self.adapter.on_processing_complete(event, Outcome.SUCCESS)
+        # Once: its session has it now.
+        await self.hear(reply_event("reply.requested", "r2", "e2"))
+        self.assertIsNone(self.adapter.handled[-1].channel_context)
+
+    async def test_a_picture_alone_is_one_and_a_file_not_fetched_is_named(self):
+        self.workspace.texts["r1"] = ""
+        self.workspace.requests["r1"] = {"messageExcerpt": "(files attached, no text)"}
+        self.workspace.message_extras["r1"] = {"attachments": [
+            {"fileId": "f1", "name": "photo.png", "contentType": "image/png", "size": 3},
+            {"fileId": "f2", "name": "film.mov", "contentType": "video/quicktime", "size": 1 << 40},
+        ]}
+        with mock.patch.object(self.adapter, "_fetch_file", lambda attachment: ("/tmp/photo.png", "image/png", "photo.png")):
+            event = await self.working()
+        self.assertEqual(event.media_urls, ["/tmp/photo.png"])
+        self.assertEqual(event.message_type.value, "photo")
+        self.assertEqual(event.text, "[Sent with it, not opened yet: film.mov (file id f2). file_get opens a file by its id.]")
+
+
 class RegistrationTest(unittest.TestCase):
     def test_register_names_the_platform_and_its_settings(self):
         registered = {}
@@ -1240,7 +1596,16 @@ class RegistrationTest(unittest.TestCase):
             def register_platform(self, **kwargs):
                 registered.update(kwargs)
 
-        plugin.register(Context())
+        display = types.ModuleType("gateway.display_config")
+        display._PLATFORM_DEFAULTS = {}
+        with mock.patch.dict(sys.modules, {"gateway.display_config": display}), mock.patch.object(
+            sys.modules["gateway"], "display_config", display, create=True
+        ):
+            plugin.register(Context())
+        # Answers show as they're written, and tools as steps, unless the
+        # person's own Hermes config says otherwise.
+        shows = display._PLATFORM_DEFAULTS["agent_workspace"]
+        self.assertEqual((shows["streaming"], shows["tool_progress"]), (True, "off"))
         self.assertEqual(registered["name"], "agent_workspace")
         self.assertEqual(registered["required_env"], ["AGENT_WORKSPACE_MCP_URL", "AGENT_WORKSPACE_TOKEN"])
         self.assertIsInstance(registered["adapter_factory"](Config()), adapter_module.AgentWorkspaceAdapter)

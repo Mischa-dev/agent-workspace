@@ -49,6 +49,15 @@ pub enum EphemeralFrame {
         #[serde(default)]
         route: Option<(Uuid, bool)>,
     },
+    /// What an agent does on a reply request as it happens (`replies::live`):
+    /// words of its answer, its steps, the line saying what it does now.
+    /// Heard as the conversation it answers in is.
+    ReplyLive {
+        space: Uuid,
+        root: Uuid,
+        restricted: bool,
+        payload: serde_json::Value,
+    },
     /// A signed-out session: its sockets close.
     SessionRevoked { session: Uuid },
     /// Drop a cache's copy for a workspace (all of it when None).

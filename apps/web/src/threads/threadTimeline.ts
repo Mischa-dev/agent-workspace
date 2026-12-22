@@ -203,18 +203,10 @@ export function normalizeTimeline(value: unknown): Timeline {
           },
         } as Run)
       : null
-  // The run's requests; answering one is offered only where the server says so.
-  const requests = Array.isArray(record.requests)
-    ? record.requests
-        .map((value) => asRecord(value))
-        .filter((request) => typeof request.id === 'string' && Array.isArray(request.options))
-        .map((request) => ({ ...request, mayAnswer: request.mayAnswer === true }) as ThreadRequest)
-    : []
   return {
     ...durable,
     activeRun,
     latestTerminalRun,
-    requests,
     capabilities: {
       ...durable.capabilities,
       workerInvoke: explicitCapability(

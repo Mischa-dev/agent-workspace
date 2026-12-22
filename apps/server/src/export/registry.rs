@@ -917,10 +917,20 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                 exclude: &[],
             },
         ],
-        not_exported: &[(
-            "reply_requests",
-            "runtime state of this server (queues, leases, retries)",
-        )],
+        not_exported: &[
+            (
+                "reply_requests",
+                "runtime state of this server (queues, leases, retries)",
+            ),
+            (
+                "reply_work",
+                "goes with reply_requests: what an agent did to answer one",
+            ),
+            (
+                "reply_drafts",
+                "an answer being written; the message it becomes is exported",
+            ),
+        ],
     },
     ExportDecl {
         module: "messages",

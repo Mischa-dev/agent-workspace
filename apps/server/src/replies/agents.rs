@@ -614,6 +614,7 @@ impl Operation for ReplyReasonGet {
                     note,
                     reply_to_message_id: reply_to,
                     asker: None,
+                    while_working: None,
                     by_hand: false,
                 };
                 let outcome = crate::replies::explain(tx, &message, agent).await?;

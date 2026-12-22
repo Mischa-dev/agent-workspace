@@ -1,0 +1,137 @@
+import { useMemo, useState, type ReactNode } from 'react'
+
+import { SegmentedControl } from '../ui'
+import { stopReplyRequest } from './api'
+import type { ComposerSubmission } from './composerModel'
+import { LiveAnswers, SettledQuestion } from './LiveAnswers'
+import { answeringHere, groupReplyRequests } from './replyStatusModel'
+import type { ConversationActor, ConversationRequest, ConversationTimelineEntry, ConversationTimelinePage, ReplyRequest, WhileWorking } from './types'
+import './live.css'
+
+/** A line that stands among the messages, by when it happened. */
+export type TimelineNote = { id: string; at: string; node: ReactNode }
+
+const NO_REQUESTS: ReplyRequest[] = []
+const NO_QUESTIONS: ConversationRequest[] = []
+
+type Mode = WhileWorking | 'stop'
+
+/**
+ * Everything a conversation shows of the agents in it (AWD-350), the same
+ * in a DM, a group, a channel and a thread: answers as they are written,
+ * questions with their answers as buttons, one status an agent, and how a
+ * message sent while one works reaches it.
+ */
+export function useAgentTalk({
+  canPost,
+  conversationId,
+  entries,
+  page,
+  refetch,
+  send,
+  showsAnswers,
+  showsModes,
+  stops = true,
+}: {
+  canPost: boolean
+  conversationId: string
+  entries: readonly ConversationTimelineEntry[]
+  page: Pick<ConversationTimelinePage, 'replyRequests' | 'requests'> | null | undefined
+  refetch: () => Promise<unknown>
+  send: (submission: ComposerSubmission, source?: 'queue') => Promise<void>
+  /** Layout part `talk.live_answers`. */
+  showsAnswers: boolean
+  /** Layout part `talk.while_working`. */
+  showsModes: boolean
+  /** Off where one Stop ends the whole round (a casual group). */
+  stops?: boolean
+}) {
+  const [chosen, setChosen] = useState<{ conversationId: string; mode: Mode } | null>(null)
+  const replyRequests = page?.replyRequests ?? NO_REQUESTS
+  const requests = page?.requests ?? NO_QUESTIONS
+
+  const actors = useMemo(() => {
+    const known = new Map<string, ConversationActor>()
+    for (const request of requests) for (const actor of [request.raiser, request.answerer]) if (actor) known.set(actor.id, actor)
+    for (const request of replyRequests) known.set(request.agent.id, request.agent)
+    for (const entry of entries) if (entry.message) known.set(entry.message.author.id, entry.message.author)
+    return (id: string) => known.get(id) ?? null
+  }, [entries, replyRequests, requests])
+
+  const working = useMemo(() => replyRequests.filter((request) => answeringHere(request, conversationId)), [conversationId, replyRequests])
+  const requestsByMessage = useMemo(
+    () => groupReplyRequests(showsAnswers ? replyRequests.filter((request) => !answeringHere(request, conversationId)) : replyRequests),
+    [conversationId, replyRequests, showsAnswers],
+  )
+  // A run's requests are shown with its run (ApprovalCard).
+  const questions = useMemo(() => requests.filter((request) => request.status === 'open' && !request.runId), [requests])
+  const notes = useMemo<TimelineNote[]>(
+    () =>
+      requests
+        .filter((request) => request.status !== 'open' && !request.runId)
+        .map((request) => ({
+          id: request.id,
+          at: request.answeredAt ?? request.createdAt,
+          node: <SettledQuestion actors={actors} request={request} />,
+        }))
+        .sort((left, right) => Date.parse(left.at) - Date.parse(right.at)),
+    [actors, requests],
+  )
+
+  const stop = (requestId: string) => stopReplyRequest(requestId).then(refetch)
+  const choosing = showsModes && canPost && working.length > 0
+  const mode: Mode = choosing && chosen?.conversationId === conversationId ? chosen.mode : 'steer'
+  const names = [...new Set(working.map((request) => request.agent.displayName))]
+  const who = names.length === 1 ? names[0] : `${names.length} agents`
+
+  const submit = async (submission: ComposerSubmission, source?: 'queue') => {
+    // One waiting for the connection says how it was meant when it was written.
+    if (source === 'queue' || !choosing) return send(submission, source)
+    // One message is meant that way; what is typed next is told at once.
+    setChosen(null)
+    if (mode !== 'stop') return send({ ...submission, whileWorking: mode }, source)
+    try {
+      for (const request of working) await stopReplyRequest(request.id)
+    } catch (error) {
+      setChosen(chosen)
+      throw error
+    }
+    return send(submission, source)
+  }
+
+  return {
+    /** Rows after the messages: answers being written, then questions waiting. */
+    live: (
+      <LiveAnswers
+        actors={actors}
+        onAnswered={refetch}
+        onStop={canPost && stops ? stop : undefined}
+        questions={questions}
+        requests={showsAnswers ? working : NO_REQUESTS}
+      />
+    ),
+    /** Changes when a row is added or goes. */
+    liveKey: `${showsAnswers ? working.map((request) => request.id).join() : ''}:${questions.map((question) => question.id).join()}`,
+    /** Settled questions, for `TimelineEntries`. */
+    notes,
+    /** Statuses under the messages they're about. */
+    requestsByMessage,
+    submit,
+    /** Above the message box while an agent works here. */
+    toolbar: choosing ? (
+      <div className="aw-while" data-part="while-working">
+        <span className="aw-while__label">While {who} work{names.length === 1 ? 's' : ''}</span>
+        <SegmentedControl<Mode>
+          label={`How your message reaches ${who}`}
+          onChange={(next) => setChosen({ conversationId, mode: next })}
+          options={[
+            { value: 'steer', label: 'Tell it now' },
+            { value: 'queue', label: 'Do next' },
+            { value: 'stop', label: 'Stop and send' },
+          ]}
+          value={mode}
+        />
+      </div>
+    ) : null,
+  }
+}

@@ -2,8 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { origins } from '../api/client'
+import { callOp } from '../api/ops'
 import { currentQueryScopeGeneration } from '../api/queryScope'
 import { coalesceDeltaBatch } from '../app/streaming'
+import { hear, NO_REPLIES, parseSteps, setRight, type LiveFrame } from '../conversations/liveReplies'
 import { liveEventRegistered } from '../modules/live'
 import {
   dropRemovedConversation,
@@ -62,6 +64,10 @@ const TICKET_RETRY_MS = 3_000
 const WATCH_SETTLE_MS = 100
 /** The most documents one ticket names (the server's limit). */
 const MAX_WATCHED = 20
+/** An answer with words missing is read again at most this often. */
+const REREAD_REPLY_MS = 1_000
+/** How many of their frames wait for the next painted frame. */
+const MAX_WAITING_REPLIES = 200
 /** The live side's close code for "ask `api` for a ticket first". */
 const CLOSED_FOR_TICKET = 4401
 
@@ -154,6 +160,9 @@ export function useRealtimeConnection(): RealtimeContextValue {
     let socket: WebSocket | undefined
     let reconnectTimer: number | undefined
     let streamFrame: number | undefined
+    let replyFrame: number | undefined
+    const pendingReplies: LiveFrame[] = []
+    const readingReplies = new Set<string>()
     // The last log position heard, kept across reconnects so the next
     // ticket resumes from it; the wait for `ready` after `hello`; and when
     // the server asked to be called back.
@@ -310,6 +319,48 @@ export function useRealtimeConnection(): RealtimeContextValue {
       })
     }
 
+    /**
+     * An agent's answer as it is written. Frames are taken in together, once
+     * a painted frame. When words before one are missing (this browser came
+     * late, or lost a frame) the whole answer is read again.
+     */
+    const heardReplies = () => {
+      if (replyFrame !== undefined) window.cancelAnimationFrame(replyFrame)
+      replyFrame = undefined
+      const frames = pendingReplies.splice(0)
+      const gaps = new Set<string>()
+      live.update((state) => {
+        let replies = state.replies
+        for (const frame of frames) {
+          const heardOne = hear(replies, frame, Date.now())
+          replies = heardOne.replies
+          if (heardOne.gap) gaps.add(frame.requestId)
+          else gaps.delete(frame.requestId)
+        }
+        return replies === state.replies ? state : { ...state, replies }
+      })
+      for (const requestId of gaps) readReply(requestId)
+    }
+    const queueReply = (frame: LiveFrame) => {
+      pendingReplies.push(frame)
+      // A page in the background paints nothing: take them in anyway.
+      if (pendingReplies.length >= MAX_WAITING_REPLIES) heardReplies()
+      else if (replyFrame === undefined) replyFrame = window.requestAnimationFrame(heardReplies)
+    }
+    const readReply = (requestId: string) => {
+      if (readingReplies.has(requestId)) return
+      readingReplies.add(requestId)
+      const mine = attempt
+      callOp('reply_work_get', { requestId }, { retries: 0 })
+        .then((work) => {
+          if (disposed || mine !== attempt || work.status !== 'claimed') return
+          live.update((state) => ({ ...state, replies: setRight(state.replies, { ...work, steps: parseSteps(work.steps) }, Date.now()) }))
+        })
+        // The next frame asks again; the finished answer comes as a message.
+        .catch(() => undefined)
+        .finally(() => window.setTimeout(() => readingReplies.delete(requestId), REREAD_REPLY_MS))
+    }
+
     const clearMessageStream = (
       conversationId: string,
       messageId: string,
@@ -372,6 +423,9 @@ export function useRealtimeConnection(): RealtimeContextValue {
       for (const key of Object.keys(pendingDeltas)) delete pendingDeltas[key]
       for (const key of Object.keys(streamRunIds)) delete streamRunIds[key]
       setStreams(NO_STREAMS)
+      // What was missed isn't sent again: the timeline has the answers so far.
+      pendingReplies.length = 0
+      live.update((state) => (state.replies === NO_REPLIES ? state : { ...state, replies: NO_REPLIES }))
     }
 
     const watched = () => [...watches.keys()].slice(0, MAX_WATCHED)
@@ -618,6 +672,9 @@ export function useRealtimeConnection(): RealtimeContextValue {
         case 'stream.delta':
           queueDelta(frame.conversationId, frame.messageId, frame.runId, frame.delta)
           return
+        case 'reply.live':
+          queueReply(frame.reply)
+          return
         case 'typing':
           if (frame.until <= Date.now()) return
           setTyping((typing) => ({ ...typing, [frame.conversationId]: { ...typing[frame.conversationId], [frame.accountId]: frame.until } }))
@@ -753,6 +810,7 @@ export function useRealtimeConnection(): RealtimeContextValue {
       window.removeEventListener('pagehide', left)
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer)
       if (streamFrame !== undefined) window.cancelAnimationFrame(streamFrame)
+      if (replyFrame !== undefined) window.cancelAnimationFrame(replyFrame)
       if (typingTimer !== undefined) window.clearTimeout(typingTimer)
       if (ticketTimer !== undefined) window.clearTimeout(ticketTimer)
       if (watchTimer !== undefined) window.clearTimeout(watchTimer)
