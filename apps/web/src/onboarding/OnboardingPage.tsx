@@ -12,6 +12,7 @@ import {
   getOnboarding,
   onboardingKeys,
   updateOnboarding,
+  type FirstAgent,
   type Onboarding,
   type OnboardingChange,
   type OnboardingStepId,
@@ -69,6 +70,9 @@ function Path({ onboarding }: { onboarding: Onboarding }) {
   const queryClient = useQueryClient()
   // A step picked while still to do gives way to the next one once it's done.
   const [chosen, setChosen] = useState<{ id: OnboardingStepId; wasDone: boolean } | null>(null)
+  // The one added here stays the one the path is about, even with another connected already.
+  const [made, setMade] = useState<FirstAgent | null>(null)
+  const agent = made && made.accountId !== onboarding.agent?.accountId ? made : onboarding.agent
   const isDone = (id: OnboardingStepId) => onboarding.steps.find((step) => step.id === id)?.done ?? false
   // Saying hi stays on screen once it's answered: the answer is the point.
   const rest: Shown = isDone('hello') ? 'hello' : 'next'
@@ -112,12 +116,12 @@ function Path({ onboarding }: { onboarding: Onboarding }) {
           {active === 'name' ? (
             <NameStep onNext={() => (onboarding.nextStep ? goTo(onboarding.nextStep) : setChosen(null))} />
           ) : active === 'agent' ? (
-            <FirstAgentStep later={later} onboarding={onboarding} onNext={() => goTo('hello')} />
+            <FirstAgentStep agent={agent} later={later} onMade={setMade} onNext={() => goTo('hello')} onboarding={onboarding} />
           ) : active === 'hello' ? (
-            onboarding.agent ? (
-              <SayHi agent={onboarding.agent} done={isDone('hello')} key={onboarding.agent.accountId} later={later} onboarding={onboarding} />
+            agent ? (
+              <SayHi agent={agent} done={isDone('hello')} key={agent.accountId} later={later} onboarding={onboarding} />
             ) : (
-              <FirstAgentStep later={later} onboarding={onboarding} onNext={() => goTo('hello')} />
+              <FirstAgentStep agent={agent} later={later} onMade={setMade} onNext={() => goTo('hello')} onboarding={onboarding} />
             )
           ) : (
             <WhatNext onAddAgent={() => goTo('agent')} onboarding={onboarding} titleId="onboarding-step-title" />

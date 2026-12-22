@@ -142,6 +142,25 @@ describe('OnboardingPage', () => {
     expect(made?.[1]).toMatchObject({ displayName: 'Researcher', handle: 'researcher', teammate: 'researcher' })
   })
 
+  it('keeps to the agent just added when another is connected already', async () => {
+    const otto = agent({ accountId: 'agent-0', name: 'Otto', handle: 'otto', teammate: null, connected: true })
+    vi.mocked(getOnboarding).mockResolvedValue(onboarding(['name', 'agent'], { agent: otto }))
+    vi.mocked(listExternalAgents).mockResolvedValue({
+      connections: [{ id: 'c1', actorId: 'agent-1', status: 'active', version: 1, handle: 'researcher' }],
+    } as Awaited<ReturnType<typeof listExternalAgents>>)
+    vi.mocked(createExternalAgentSetupLink).mockResolvedValue({
+      setupLink: { url: 'https://example.test/connect/agent/abc', app: 'other', expiresAt: '2026-12-21T10:30:00Z' },
+    } as Awaited<ReturnType<typeof createExternalAgentSetupLink>>)
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('button', { name: /Your first agent/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a different one' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Researcher' }))
+
+    expect(await screen.findByRole('heading', { name: 'Connect Researcher' })).toBeInTheDocument()
+    expect(screen.getByText(/https:\/\/example\.test\/connect\/agent\/abc/)).toBeInTheDocument()
+  })
+
   it('sends the first words and shows the answer in place', async () => {
     const connected = agent({ connected: true })
     vi.mocked(getOnboarding).mockResolvedValue(onboarding(['name', 'agent'], { agent: connected }))

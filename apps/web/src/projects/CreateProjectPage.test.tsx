@@ -92,11 +92,11 @@ describe('CreateProjectPage', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const view = render(page(workspaces[0] as OrganizationSummary, client))
     fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Launch' } })
-    fireEvent.change(screen.getByLabelText('What it’s about (optional)'), { target: { value: ' A launch in May. ' } })
+    fireEvent.change(screen.getByLabelText('What it’s about (optional)'), { target: { value: ' A launch in May.\n\nFor two people. ' } })
     expect(screen.getByLabelText('Plan it with')).toHaveValue('pam')
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
     await waitFor(() => expect(asked.askToPlan).toHaveBeenCalledTimes(1))
-    expect(created.mutateAsync.mock.calls[0][0]).toMatchObject({ name: 'Launch', description: 'A launch in May.' })
+    expect(created.mutateAsync.mock.calls[0][0]).toMatchObject({ name: 'Launch', description: 'A launch in May. For two people.' })
     expect(asked.askToPlan.mock.calls[0][0]).toMatchObject({ workspaceId: 'org-a', projectId: 'new', account: 'pam' })
     view.unmount()
 

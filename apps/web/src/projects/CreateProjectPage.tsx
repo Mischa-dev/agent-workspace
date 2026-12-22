@@ -145,7 +145,8 @@ export function CreateProjectPage() {
         key: normalizedKey,
         name: name.trim(),
         ...(icon ? { icon } : {}),
-        ...(about.trim() ? { description: about.trim() } : {}),
+        // A description is one line; whoever plans it gets the text as it was written.
+        ...(about.trim() ? { description: about.trim().replace(/\s+/g, ' ') } : {}),
         ...(template ? { templateId: template.id } : {}),
         ...(parent ? { parentId: parent.id, people } : {}),
         idempotencyKey,
@@ -252,7 +253,7 @@ export function CreateProjectPage() {
             hint="A few sentences. It becomes the project’s description."
             id="project-about"
             label="What it’s about (optional)"
-            maxLength={2000}
+            maxLength={500}
             onChange={(event) => setAbout(event.target.value)}
             rows={3}
             value={about}

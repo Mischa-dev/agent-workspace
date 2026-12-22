@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 
 import { ConnectionCheck } from '../agents/ConnectionCheck'
 import { useAssistant } from '../agents/assistant'
+import { useConnectionCheck } from '../agents/useConnectionCheck'
 import { callOp, opQuery } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
 import { getDirectOverview, directQueryKey } from '../direct/api'
@@ -51,8 +52,20 @@ async function newMessage(workspaceId: string, accountId: string, app: string): 
  * own, say where it runs, and paste one message there. The step ticks
  * itself when the agent connects.
  */
-export function FirstAgentStep({ later, onboarding, onNext }: { later: Later; onboarding: Onboarding; onNext: () => void }) {
-  const { agent } = onboarding
+export function FirstAgentStep({
+  agent,
+  later,
+  onboarding,
+  onMade,
+  onNext,
+}: {
+  /** The agent the path is about, once there is one. */
+  agent: FirstAgent | null
+  later: Later
+  onboarding: Onboarding
+  onMade: (agent: FirstAgent) => void
+  onNext: () => void
+}) {
   const [message, setMessage] = useState<Message | null>(null)
   const [another, setAnother] = useState(false)
   if (agent && !another) {
@@ -86,8 +99,9 @@ export function FirstAgentStep({ later, onboarding, onNext }: { later: Later; on
   return (
     <PickAgent
       later={later}
-      onMade={(made) => {
-        setMessage(made)
+      onMade={(made, itsMessage) => {
+        if (made) onMade(made)
+        setMessage(itsMessage)
         setAnother(false)
       }}
       onboarding={onboarding}
@@ -101,7 +115,7 @@ function PickAgent({
   onboarding,
 }: {
   later: Later
-  onMade: (message: Message | null) => void
+  onMade: (made: FirstAgent | null, message: Message | null) => void
   onboarding: Onboarding
 }) {
   const workspaceId = onboarding.organizationId
@@ -130,18 +144,18 @@ function PickAgent({
   const ready = Boolean(name) && HANDLE.test(handle)
 
   const add = useMutation({
-    mutationFn: async (): Promise<Message | null> => {
+    mutationFn: async (): Promise<{ accountId?: string | null; message: Message | null }> => {
       const as = teammate ? { teammate: teammate.id } : {}
       if (place === HERE && hosted) {
-        await callOp('agent_offer_start', { ...hosted, name, ...as }, { workspaceId, requestId })
-        return null
+        const { accountId } = await callOp('agent_offer_start', { ...hosted, name, ...as }, { workspaceId, requestId })
+        return { accountId, message: null }
       }
       const made = await callOp('agent_create', { displayName: name, handle, ...as }, { workspaceId, requestId })
-      return newMessage(workspaceId, made.accountId, place)
+      return { accountId: made.accountId, message: await newMessage(workspaceId, made.accountId, place) }
     },
-    onSuccess: async (message) => {
+    onSuccess: async ({ accountId, message }) => {
       await queryClient.invalidateQueries({ queryKey: onboardingKeys.workspace(workspaceId) })
-      onMade(message)
+      onMade(accountId ? { accountId, name, handle, teammate: teammate?.id ?? null, connected: false, conversationId: null } : null, message)
     },
     // The agent may be made even when its message wasn't; the path shows it if so.
     onError: () => void queryClient.invalidateQueries({ queryKey: onboardingKeys.workspace(workspaceId) }),
@@ -271,6 +285,9 @@ function Arriving({
   })
   const [picked, setPicked] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
+  // One just added isn't the one the server names while another is connected, so its own check says when it is in.
+  const reach = useConnectionCheck(agent.accountId).data?.reach
+  const connected = agent.connected || Boolean(reach && reach !== 'never_connected' && reach !== 'off')
   const app = picked ?? recipes.data?.[0]?.id ?? 'other'
   const place = message && message.app !== 'other' ? recipes.data?.find((recipe) => recipe.id === message.app)?.title : null
   const make = useMutation({
@@ -286,12 +303,12 @@ function Arriving({
         <Avatar kind="agent" name={agent.name} seed={agent.accountId} size={56} />
         <div>
           <h2 className="aw-onboarding__title" id="onboarding-step-title">
-            {agent.connected ? `${agent.name} is connected` : `Connect ${agent.name}`}
+            {connected ? `${agent.name} is connected` : `Connect ${agent.name}`}
           </h2>
           <span className="aw-onboarding__handle">@{agent.handle}</span>
         </div>
       </div>
-      {!agent.connected && message ? (
+      {!connected && message ? (
         <OneTimeValue
           copyLabel="Copy message"
           icon="link"
@@ -304,7 +321,7 @@ function Arriving({
         </OneTimeValue>
       ) : null}
       <ConnectionCheck accountId={agent.accountId} name={agent.name} onNewSetupMessage={() => setAsking(true)} />
-      {!agent.connected && !message && asking ? (
+      {!connected && !message && asking ? (
         <form
           className="aw-onboarding__again"
           onSubmit={(event) => {
@@ -333,7 +350,7 @@ function Arriving({
         </form>
       ) : null}
       <div className="aw-onboarding__actions">
-        {agent.connected ? (
+        {connected ? (
           <Button onClick={onNext} variant="primary">
             Say hi
           </Button>
@@ -347,7 +364,7 @@ function Arriving({
             Add a different one
           </Button>
         ) : null}
-        {agent.connected ? null : (
+        {connected ? null : (
           <Button busy={later.busy} onClick={() => later.onLater('agent')} variant="ghost">
             Later
           </Button>

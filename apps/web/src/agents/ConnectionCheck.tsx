@@ -1,9 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
-
 import { here } from '../app/href'
-import { useWorkspaceId } from '../app/workspace'
-import { opQuery, type OpOutput } from '../api/ops'
+import type { OpOutput } from '../api/ops'
 import { Button, ButtonLink, Icon, type IconName } from '../ui'
+import { useConnectionCheck } from './useConnectionCheck'
 import './agents.css'
 
 type View = OpOutput<'agent_connection_get'>
@@ -30,12 +28,7 @@ export function ConnectionCheck({
   /** Makes a new setup message where one can be shown; otherwise the agent's settings do. */
   onNewSetupMessage?: () => void
 }) {
-  const workspaceId = useWorkspaceId() ?? undefined
-  const check = useQuery({
-    ...opQuery('agent_connection_get', { agent: accountId }, { workspaceId }),
-    refetchInterval: (query) => (query.state.status === 'error' ? false : query.state.data?.state === 'ok' ? 30_000 : 4_000),
-    retry: false,
-  })
+  const check = useConnectionCheck(accountId)
   if (!check.data) return null
   return (
     <ul aria-label={`${name}’s connection`} aria-live="polite" className="aw-connection" data-part="connection-check">
