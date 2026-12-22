@@ -1,7 +1,7 @@
 // The quick search window's results (AWD-348): what this browser already
 // knows by name, shown at once and the most used first, then what
 // `quick_search` finds as you type.
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 
 import { opQuery, type OpOutput } from '../api/ops'
@@ -39,7 +39,11 @@ export function useQuickSearch(typed: string, spaceId: string | undefined, enabl
   return useQuery({
     ...opQuery('quick_search', { q, ...(spaceId ? { spaceId } : {}) }, { workspaceId }),
     enabled: enabled && Boolean(workspaceId) && q.length >= 2,
-    placeholderData: keepPreviousData,
+    // The last letters' results stay while the next are looked for. Another workspace's, or another project's, never do.
+    placeholderData: (previous, asked) => {
+      const [, inWorkspace, , input] = asked?.queryKey ?? []
+      return inWorkspace === workspaceId && (input as { spaceId?: string } | undefined)?.spaceId === spaceId ? previous : undefined
+    },
     staleTime: 15_000,
     retry: false,
   })

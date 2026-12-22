@@ -1,9 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderHook, waitFor } from '@testing-library/react'
+import { createElement, type ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { CommandItem } from '../ui'
 import { filterCommands } from '../ui/commandModel'
-import { stillFits, withResults, type QuickHit } from './quickResults'
+import { stillFits, useQuickSearch, withResults, type QuickHit } from './quickResults'
 import type { RecentPlace } from './recentPlaces'
+
+const { callOp, here } = vi.hoisted(() => ({ callOp: vi.fn(), here: { workspace: 'one' } }))
+vi.mock('../app/workspace', () => ({ useWorkspaceId: () => here.workspace }))
+vi.mock('../api/ops', () => ({
+  opQuery: (name: string, input: unknown, options: { workspaceId?: string }) => ({
+    queryKey: ['op', options.workspaceId ?? null, name, input],
+    queryFn: () => callOp(options.workspaceId, input),
+  }),
+}))
 
 const id = (n: number) => `019fb600-0000-7000-8000-${String(n).padStart(12, '0')}`
 const hit = (n: number, kind: string, title: string, more: Partial<QuickHit> = {}): QuickHit => ({ kind, id: id(n), title, path: `/w/-/x/${id(n)}`, ...more })
@@ -56,5 +68,22 @@ describe('quick search results', () => {
     const page = { title: 'Release notes', detail: 'Launch', snippet: 'when we **deploy** on Friday' }
     expect(stillFits(page, 'deploy fri')).toBe(true)
     expect(stillFits(page, 'deploy monday')).toBe(false)
+  })
+  it('keeps the last results as more is typed, and never another workspace’s or project’s', async () => {
+    callOp.mockResolvedValueOnce({ hits: [hit(1, 'page', 'Private plan')] }).mockReturnValue(new Promise(() => undefined))
+    const client = new QueryClient()
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children)
+    const { rerender, result } = renderHook(({ q, space }: { q: string; space: string }) => useQuickSearch(q, space, true), {
+      initialProps: { q: 'pla', space: 's1' },
+      wrapper,
+    })
+    await waitFor(() => expect(result.current.data?.hits).toHaveLength(1))
+    rerender({ q: 'plan', space: 's1' })
+    expect(result.current.data?.hits).toHaveLength(1)
+    rerender({ q: 'plan', space: 's2' })
+    expect(result.current.data).toBeUndefined()
+    here.workspace = 'two'
+    rerender({ q: 'plan', space: 's1' })
+    expect(result.current.data).toBeUndefined()
   })
 })

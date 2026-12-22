@@ -1,6 +1,6 @@
 import { ListFilter } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { requestJson } from '../api/client'
@@ -168,8 +168,9 @@ export function SearchPage() {
       return requestJson<{ hits: SearchHit[] }>(`/api/v1/search?${search}`, { signal })
     },
     select: visibleResults,
-    // The last results stay until the next ones are here, so the list never blanks as you type.
-    placeholderData: keepPreviousData,
+    // The last words' results stay until the next ones are here, so the list never blanks as you type.
+    // Another workspace's, or another project's, never do.
+    placeholderData: (previous, asked) => (asked?.queryKey[2] === projectId && asked.queryKey[3] === (workspaceId ?? undefined) ? previous : undefined),
     // A filter typed wrong is shown on its chip, not sent.
     enabled: query.trim().length > 0 && parseSearchQuery(query).errors.length === 0,
     retry: (count, error) => !(isApiError(error) && error.status < 500) && count < 2,

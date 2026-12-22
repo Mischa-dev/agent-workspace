@@ -542,6 +542,13 @@ async fn find(
     } else {
         Vec::new()
     };
+    // A page's record gives way to the page only where this search finds pages.
+    let docs_projects = modules.with(projects, "pages");
+    let page_projects = if kinds.contains(&SearchKind::Pages) {
+        docs_projects.clone()
+    } else {
+        Vec::new()
+    };
     // Files sent in a conversation come only from projects whose conversations
     // show: DMs with Messages on, a project's channels with Channels on.
     let conversation_projects =
@@ -608,7 +615,7 @@ async fn find(
         let projects = match kind {
             SearchKind::Messages | SearchKind::Threads => modules.with_conversations(projects),
             SearchKind::Tasks => task_projects.clone(),
-            SearchKind::Pages | SearchKind::Decisions => modules.with(projects, "pages"),
+            SearchKind::Pages | SearchKind::Decisions => docs_projects.clone(),
             SearchKind::Records => modules.with(projects, "collections"),
             // Kinds since K3.6 follow the module whose manifest lists them.
             SearchKind::Whiteboards | SearchKind::Sheets | SearchKind::Artifacts => kind
@@ -677,7 +684,8 @@ async fn find(
                 .bind(&filter.flags[..])
                 .bind(filter.workspace)
                 .bind(task_words.as_deref())
-                .bind(requester);
+                .bind(requester)
+                .bind(&page_projects[..]);
             for projects in &arm_projects {
                 query = query.bind(&projects[..]);
             }
@@ -725,12 +733,13 @@ async fn find(
 // (`any_of_the_words`). Every source that reads a conversation, page or
 // board checks $14 too: the account an agent held to its requester (K1.25)
 // is reading for, NULL otherwise, so it finds nothing they couldn't open.
-// `{projects}` becomes the source's own list of projects, from $15 on. `{no_words}` is `true` when only filters narrow
+// Records read $15, the projects this search finds pages in.
+// `{projects}` becomes the source's own list of projects, from $16 on. `{no_words}` is `true` when only filters narrow
 // the search, and `false` otherwise, so the planner keeps the words'
 // condition whole and can look it up in the column's index; the text
 // match may be checked before the row rules because it is marked
 // LEAKPROOF (deploy/redhat/app-role.sql).
-const FIRST_PROJECTS_PARAMETER: usize = 15;
+const FIRST_PROJECTS_PARAMETER: usize = 16;
 
 /// What a match's rank is multiplied by for its age: 1 for today, about
 /// half after a month and a half, and never under a fifth, so that an old
@@ -1125,10 +1134,13 @@ const RECORDS_SQL: &str = r#"
       -- A task's record (the built-in Tasks collection) is found as the task.
       AND NOT collection.acts_like_task
       -- A page's record is found by its own fields; by the page's words, the
-      -- page is.
-      AND NOT (collection.builtin IS NOT DISTINCT FROM 'pages' AND EXISTS (
+      -- page is, where this search finds pages.
+      AND NOT (collection.builtin IS NOT DISTINCT FROM 'pages'
+               AND record.project_id = ANY($15)
+               AND EXISTS (
           SELECT 1 FROM project_pages page
-          WHERE page.id = record.id AND page.search_vector @@ query.q))
+          WHERE page.id = record.id AND page.archived_at IS NULL
+            AND page.search_vector @@ query.q))
       AND $3::uuid[] IS NULL
       AND ($4::uuid[] IS NULL OR record.updated_by_actor_id = ANY($4))
       AND ($5::timestamptz IS NULL OR record.updated_at >= $5)

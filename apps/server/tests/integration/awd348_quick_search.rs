@@ -186,6 +186,11 @@ async fn one_search_finds_every_kind_newest_first_and_nothing_private() {
     let found = hits(app, lena, &format!("{word} from:@mara is:dm")).await;
     assert_eq!(ids(&found), [whispered.as_str()], "{found:?}");
     assert!(hits(app, lena, "is:").await.is_empty());
+    // Asked for records alone, a page's row in the Pages list is found: no
+    // page is there to be found in its place.
+    let found = hits(app, lena, &format!("kind:record {word}")).await;
+    assert!(ids(&found).contains(&new.as_str()), "{found:?}");
+    assert!(found.iter().all(|hit| hit["kind"] == "record"), "{found:?}");
     let found = hits(app, nina, "is:dm from:@mara").await;
     assert!(found.is_empty(), "{found:?}");
 
