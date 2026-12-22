@@ -67,7 +67,7 @@ async fn task_and_board_tools_check_the_module_where_they_act() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", second),
             Some("awd75-targets-bbb"),
-            json!({"key": "BBB", "name": "There"}),
+            json!({"key": "BBB", "name": "There", "shape": {}}),
         ),
     )
     .await;
@@ -109,11 +109,15 @@ async fn task_and_board_tools_check_the_module_where_they_act() {
     )
     .await;
     assert_eq!(default_board["outcome"], "ok", "{default_board}");
-    let unnamed = call("space_create", json!({"key": "PRE", "name": "Before"})).await;
+    let unnamed = call(
+        "space_create",
+        json!({"key": "PRE", "name": "Before", "shape": {}}),
+    )
+    .await;
     assert_eq!(unnamed["outcome"], "invalid_request", "{unnamed}");
     let made_project = call(
         "space_create",
-        json!({"key": "PRE", "name": "Before", "workspace": setup.organization_id}),
+        json!({"key": "PRE", "name": "Before", "workspace": setup.organization_id, "shape": {}}),
     )
     .await;
     assert_eq!(made_project["outcome"], "ok", "{made_project}");
@@ -226,7 +230,7 @@ async fn task_and_board_tools_check_the_module_where_they_act() {
     assert_eq!(status, StatusCode::OK, "{changed}");
     let refused = call(
         "space_create",
-        json!({"key": "OFF", "name": "Off", "workspace": setup.organization_id}),
+        json!({"key": "OFF", "name": "Off", "workspace": setup.organization_id, "shape": {}}),
     )
     .await;
     assert_module_off(&refused, "Projects");

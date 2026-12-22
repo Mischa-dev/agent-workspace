@@ -137,3 +137,7 @@ export function describeDevice(userAgent: string | null): string | null {
   if (browser || system) return browser ?? system
   return ua.length > 48 ? `${ua.slice(0, 47)}…` : ua
 }
+
+/** Changes the name people and agents see beside what you write. */
+export const saveDisplayName = (displayName: string) =>
+  requestJson('/api/v1/account/profile', { method: 'PATCH', json: { displayName: displayName.trim() } })

@@ -55,6 +55,7 @@ import { useLiveOlderEntries } from './useLiveOlderEntries'
 import { useMessageSender } from './useMessageSender'
 import { spaceHref } from '../app/href'
 
+const PlanThis = lazy(() => import('../projects/PlanThis').then((module) => ({ default: module.PlanThis })))
 const PageInChannel = lazy(() => import('../memory/MemoryPages').then((module) => ({ default: module.PageInChannel })))
 
 const NO_ENTRIES: ConversationTimelineEntry[] = []
@@ -213,6 +214,16 @@ export function ChannelPage() {
   const agentsShown = useProjectExperience(projectId).shows('talk.agent_mentions')
   const memoryShown = useProjectExperience(projectId).shows('talk.channel_memory')
   const canStartThread = canPost && threadsShown
+  // Nobody has said anything in this project's chat yet: an agent can help plan it.
+  const unplanned =
+    channelExperience.shows('talk.plan_with') &&
+    canPost &&
+    !isPrivate &&
+    !page?.conversation.workingNotes &&
+    project.data?.kind === 'project' &&
+    validBoundary &&
+    !olderCursor &&
+    entries.every((entry) => !entry.message)
   const threadRoute = (threadId: string) => spaceHref(projectId, `/threads/${encodeURIComponent(threadId)}`)
   const searchActors = async (query: string) => (await searchMentionableActors(projectId, query)).actors
   const searchWorkItems = (query: string) => searchWorkItemReferences(projectId, query)
@@ -505,10 +516,19 @@ export function ChannelPage() {
         {validBoundary && !olderCursor ? (
           <ConversationIntro
             actions={
-              canStartThread ? (
-                <Button icon="messages" onClick={() => startThread(null)} size="sm">
-                  Start a thread
-                </Button>
+              canStartThread || unplanned ? (
+                <>
+                  {unplanned ? (
+                    <Suspense fallback={null}>
+                      <PlanThis projectId={projectId} />
+                    </Suspense>
+                  ) : null}
+                  {canStartThread ? (
+                    <Button icon="messages" onClick={() => startThread(null)} size="sm">
+                      Start a thread
+                    </Button>
+                  ) : null}
+                </>
               ) : undefined
             }
           >

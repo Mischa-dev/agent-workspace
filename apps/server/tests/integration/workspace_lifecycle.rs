@@ -239,7 +239,7 @@ async fn a_workspace_is_suspended_kept_and_deleted_without_touching_another() {
         &a.app_token,
         &session,
         "space_create",
-        json!({"key": "SUSP", "name": "Made while suspended"}),
+        json!({"key": "SUSP", "name": "Made while suspended", "shape": {}}),
     )
     .await;
     assert!(refused_as_suspended(&body), "{body}");

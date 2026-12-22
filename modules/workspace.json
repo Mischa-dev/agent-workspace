@@ -306,7 +306,7 @@
     ],
     "shortcuts": ["command-menu", "shortcut-sheet", "search", "go-home", "go-settings", "go-appearance"],
     "slash": [],
-    "setup": ["template", "roles"]
+    "setup": ["name"]
   },
   "settings": ["notifications.*", "files.*", "layout.*", "access.*", "offline.*"],
   "nouns": []

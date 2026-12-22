@@ -243,7 +243,7 @@ async fn agent_dm_permissions_follow_role() {
                 "POST",
                 &format!("/api/v2/w/{organization_id}/ops/space_create"),
                 &headers,
-                json!({ "key": key, "name": key }),
+                json!({ "key": key, "name": key, "shape": {} }),
             )
             .await;
             assert_eq!(status, StatusCode::OK, "{project}");

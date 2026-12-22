@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 
@@ -41,6 +41,8 @@ import { WHO_CAN_ASK, type Asker, type WhoMayAsk } from './controls/model'
 import { Askers } from './controls/WhoCanAsk'
 import { BECAUSE_WORDS, STATUS_WORDS } from './replyWords'
 import './agents.css'
+
+const ConnectionCheck = lazy(() => import('./ConnectionCheck').then((module) => ({ default: module.ConnectionCheck })))
 
 type Settings = OpOutput<'agent_settings_get'>
 type SpeaksUp = 'when_asked' | 'joins_in' | 'only_when_tagged'
@@ -94,7 +96,8 @@ export function AgentPage() {
 
 function AgentDetails({ settings }: { settings: Settings }) {
   const name = settings.displayName
-  const startCallShown = useHomeExperience().shows('workspace.start_calls')
+  const experience = useHomeExperience()
+  const startCallShown = experience.shows('workspace.start_calls')
   // For whoever manages it, "Where it runs" says what is wrong with its computer and how to mend it.
   const told = settings.runsOn?.kind === 'computer' || settings.runsOn?.kind === 'host'
   const silent = !told && (settings.reach === 'offline' || settings.reach === 'never_connected')
@@ -140,7 +143,16 @@ function AgentDetails({ settings }: { settings: Settings }) {
         <div>
           {settings.canEdit ? (
             <>
-              <AgentConnection settings={settings} />
+              <AgentConnection
+                check={
+                  experience.shows('workspace.agent_connection') ? (
+                    <Suspense fallback={null}>
+                      <ConnectionCheck accountId={settings.agent} name={name} />
+                    </Suspense>
+                  ) : undefined
+                }
+                settings={settings}
+              />
               <AgentBrain accountId={settings.agent} />
             </>
           ) : null}
