@@ -1,7 +1,9 @@
 import { useContext, type CSSProperties, type ReactNode } from 'react'
 
+import { AgentFace } from './AgentFace'
+import { faceColor, type FaceMood } from './faceModel'
 import { Icon, type IconName } from './icons'
-import { AvatarPresence, AvatarSources, initials, swatchFor, type ActorKind } from './identityModel'
+import { AgentMarks, AgentMoods, AvatarPresence, AvatarSources, initials, swatchFor, type ActorKind } from './identityModel'
 
 
 const TAGS: Record<ActorKind, string | null> = {
@@ -10,6 +12,9 @@ const TAGS: Record<ActorKind, string | null> = {
   worker: 'Worker',
   app: 'App',
 }
+
+/** What a face says, in words, for a reader who doesn't see it. */
+const MOOD_WORDS: Record<FaceMood, string> = { awake: 'online', working: 'working', asleep: 'asleep', off: 'offline' }
 
 export function Avatar({
   className,
@@ -39,19 +44,25 @@ export function Avatar({
 }) {
   const sources = useContext(AvatarSources)
   const useLivePresence = useContext(AvatarPresence)
+  const useAgentMood = useContext(AgentMoods)
   const live = useLivePresence(showPresence ? seed : undefined)
   const shown = presence ?? live
   const image = src || (seed ? sources(seed) : undefined)
   const square = kind !== 'person'
+  const face = !image && (kind === 'agent' || kind === 'worker')
+  const character = useContext(AgentMarks) === 'characters'
+  const doing = useAgentMood(showPresence && (kind === 'agent' || kind === 'worker') ? seed : undefined)
+  const mood: FaceMood = working ? 'working' : (doing ?? 'awake')
   const classes = [
     'aw-avatar',
     square ? 'aw-avatar--square' : 'aw-avatar--round',
     size <= 24 ? 'is-small' : '',
     size >= 56 ? 'is-large' : '',
     working ? 'is-working' : '',
+    face ? (character ? 'is-face' : 'is-mark') : '',
     className ?? '',
   ].filter(Boolean).join(' ')
-  const described = [name, shown, working ? 'working' : ''].filter(Boolean).join(', ')
+  const described = [name, face ? (working || doing ? MOOD_WORDS[mood] : '') : shown, !face && working ? 'working' : ''].filter(Boolean).join(', ')
   return (
     <span
       aria-hidden={label ? undefined : true}
@@ -60,11 +71,18 @@ export function Avatar({
       role={label ? 'img' : undefined}
       style={{
         '--av-size': `${size}px`,
-        // Workers (Codex runs) are always slate, so they read as the same tool everywhere.
-        '--av-bg': `var(--swatch-${kind === 'worker' ? 'slate' : swatchFor(seed ?? name)})`,
+        '--av-bg': `var(--swatch-${swatchFor(seed ?? name)})`,
+        ...(face ? { '--who': faceColor(seed ?? name) } : {}),
       } as CSSProperties}
     >
-      {image ? <img alt="" src={image} /> : <span className="aw-avatar__initials">{initials(name)}</span>}
+      {image ? (
+        <img alt="" src={image} />
+      ) : face && character ? (
+        <AgentFace mood={mood} seed={seed ?? name} />
+      ) : (
+        <span className="aw-avatar__initials">{face ? initials(name).slice(0, 1) : initials(name)}</span>
+      )}
+      {doing && !character ? <span className={`aw-mood aw-mood--${mood}`} /> : null}
       {shown && !square ? <span className={`aw-presence aw-presence--${shown}`} /> : null}
     </span>
   )

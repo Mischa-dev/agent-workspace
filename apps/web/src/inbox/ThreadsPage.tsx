@@ -21,7 +21,7 @@ const SHOW: { value: Show; label: string }[] = [
  * each one's status and the outcome it settled on.
  */
 export function ThreadsPage() {
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
   const [show, setShow] = useState<Show>('open')
   // Someone in several workspaces names the one they're in.
   const workspaceId = useWorkspaceId() ?? undefined

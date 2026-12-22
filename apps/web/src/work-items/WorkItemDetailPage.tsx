@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
-import { NavigationSyncAlert } from '../projects/NavigationSyncAlert'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
 import { useRememberProjectLocation } from '../projects/useRememberProjectLocation'
@@ -39,7 +38,7 @@ export function WorkItemDetailPage() {
   }, [createRequested, parameters, setParameters])
 
   usePageTitle(item.data ? `${item.data.key} ${item.data.title}` : null)
-  const navigationSync = useRememberProjectLocation(
+  useRememberProjectLocation(
     projectId,
     { kind: 'work_items' },
     project.isSuccess && !project.data.archivedAt && project.data.capabilities.navigationWrite,
@@ -63,7 +62,6 @@ export function WorkItemDetailPage() {
   return (
     <>
       <div className="aw-taskpage">
-        <NavigationSyncAlert {...navigationSync} />
         <TaskDetail
           key={workItemId}
           layout="page"

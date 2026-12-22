@@ -260,7 +260,7 @@ export function CommandPalette() {
     }
     list.push({ id: 'a:setup', group: 'Actions', label: 'Workspace setup', icon: 'checklist', keywords: ['onboarding', 'welcome', 'getting started', 'set up'], onSelect: go('/welcome') })
     if (direct.data?.capabilities.startConversation) {
-      list.push({ id: 'a:new-message', group: 'Actions', label: 'New message', icon: 'compose', keywords: ['dm', 'group'], onSelect: go('/messages') })
+      list.push({ id: 'a:new-message', group: 'Actions', label: 'New message', icon: 'compose', keywords: ['dm', 'group'], onSelect: go('/messages/new') })
     }
     // The composer's slash commands that have a place outside a conversation.
     for (const command of SLASH_COMMANDS) {

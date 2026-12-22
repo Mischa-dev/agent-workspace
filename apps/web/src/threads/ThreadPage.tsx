@@ -12,6 +12,8 @@ import {
   useSearchParams,
 } from 'react-router-dom'
 
+import { AlertsOffer } from '../alerts/AlertsOffer'
+import { waitingOn } from '../alerts/whenToOffer'
 import { requestJson } from '../api/client'
 import { isApiError } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
@@ -19,7 +21,6 @@ import { CatchUpButton } from '../ai/CatchUpButton'
 import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
 import { useProject } from '../projects/hooks'
-import { NavigationSyncAlert } from '../projects/NavigationSyncAlert'
 import {
   ProjectPageError,
   ProjectPageLoading,
@@ -100,7 +101,7 @@ export function ThreadPage() {
   const composerMode = modeFor.threadId === threadId ? modeFor.mode : 'message'
   const setComposerMode = (mode: 'message' | 'run') => setModeFor({ threadId, mode })
   const parentSidebar = useProjectConversationSidebar(projectId, verifiedTimeline?.conversation.parentChannelId ?? '')
-  const navigationSync = useRememberProjectLocation(
+  useRememberProjectLocation(
     projectId,
     { kind: 'thread', conversationId: threadId },
     project.isSuccess &&
@@ -359,7 +360,6 @@ export function ThreadPage() {
 
   return (
     <>
-      <NavigationSyncAlert {...navigationSync} />
       <ConversationHeader
         actions={
           verifiedTimeline ? (
@@ -508,6 +508,7 @@ export function ThreadPage() {
           </div>
         ) : null}
       </ConversationTimeline>
+      <AlertsOffer key={`alerts:${threadId}`} waitingFor={waitingOn(replyRequests ?? [], entries, viewer.actorId)} />
 
       {mode === 'message' && canMessage ? (
         <StructuredComposer

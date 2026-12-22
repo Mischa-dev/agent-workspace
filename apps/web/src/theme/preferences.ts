@@ -1,10 +1,14 @@
+import { readChoices, type Choices } from './looks'
 import { isThemePreset, sanitizeOverrides, type ThemePreset } from './slots'
 
 export const APPEARANCE_STORAGE_KEY = 'agent-workspace:appearance:v2'
 const LEGACY_STORAGE_KEY = 'agent-workspace:appearance:v1'
 
-/** A preset, or "system": Quiet, light or dark as the device is. */
-export type ThemeChoice = ThemePreset | 'system'
+/** The looks besides Quiet that have a light and a dark side. */
+const PAIRED = ['desk', 'studio', 'arcade', 'terminal', 'paper', 'frame'] as const
+type Paired = (typeof PAIRED)[number]
+/** A preset, or one that is light or dark as the device is: "system" for Quiet, "system-studio" for Studio. */
+export type ThemeChoice = ThemePreset | 'system' | `system-${Paired}`
 /** Which half of a custom theme shows: the device's, or always light or dark. */
 export type ModePreference = 'system' | 'light' | 'dark'
 /** A custom theme someone picked; the document itself is cached (customTheme.ts) and read with theme_get. */
@@ -19,6 +23,8 @@ export type AppearancePreferences = {
   mode: ModePreference
   /** Colours changed on a built-in theme before custom themes; the app turns them into a custom theme once. */
   overrides: Record<string, string>
+  /** What this person changed about the look itself; anything else is as the theme has it. */
+  choices: Choices
   density: DensityPreference
   textSize: TextSizePreference
   /** The sidebar and the side panel as wide as you dragged them, in pixels; null is the standard width. */
@@ -32,6 +38,7 @@ export const DEFAULT_APPEARANCE: AppearancePreferences = {
   customTheme: null,
   mode: 'system',
   overrides: {},
+  choices: {},
   density: 'comfortable',
   textSize: 'default',
   sidebarWidth: null,
@@ -65,10 +72,11 @@ function customTheme(value: unknown): CustomThemeChoice | null {
 export function normalizeAppearancePreferences(value: unknown): AppearancePreferences {
   const candidate = record(value)
   return {
-    theme: candidate.theme === 'system' || isThemePreset(candidate.theme) ? candidate.theme : DEFAULT_APPEARANCE.theme,
+    theme: followsDevice(candidate.theme) || isThemePreset(candidate.theme) ? candidate.theme : DEFAULT_APPEARANCE.theme,
     customTheme: customTheme(candidate.customTheme),
     mode: candidate.mode === 'light' || candidate.mode === 'dark' ? candidate.mode : 'system',
     overrides: sanitizeOverrides(candidate.overrides),
+    choices: readChoices(candidate.choices),
     density: candidate.density === 'compact' ? 'compact' : 'comfortable',
     textSize: candidate.textSize === 'small' || candidate.textSize === 'large' ? candidate.textSize : 'default',
     sidebarWidth: clampWidth(candidate.sidebarWidth, SIDEBAR_WIDTHS),
@@ -104,9 +112,22 @@ export function writeAppearancePreferences(
   storage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(normalizeAppearancePreferences(preferences)))
 }
 
+/** Whether a choice is light or dark as the device is. */
+export function followsDevice(theme: unknown): theme is Exclude<ThemeChoice, ThemePreset> {
+  return theme === 'system' || PAIRED.some((look) => theme === `system-${look}`)
+}
+
+/** Whether a choice is a whole look, not only colours. */
+export function isLook(theme: ThemeChoice) {
+  const base = theme.replace(/-dark$/, '')
+  return followsDevice(theme) || base === 'quiet' || PAIRED.some((look) => look === base)
+}
+
+/** The theme one choice shows, light or dark. */
 export function resolvePreset(theme: ThemeChoice, prefersDark: boolean): ThemePreset {
-  if (theme !== 'system') return theme
-  return prefersDark ? 'quiet-dark' : 'quiet'
+  if (!followsDevice(theme)) return theme
+  const look = (theme.slice(7) || 'quiet') as Paired | 'quiet'
+  return prefersDark ? `${look}-dark` : look
 }
 
 /** The half of a custom theme that shows. */

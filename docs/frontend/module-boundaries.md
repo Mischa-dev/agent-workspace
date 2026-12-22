@@ -25,7 +25,7 @@ The first stable decomposition seams are:
   approval, skeleton, and context presentation
 - `WorkItemsPage` filters/list/create flow versus `WorkItemBoard` projection
 - `RealtimeProvider` context publication versus `useRealtimeConnection`
-- `AppShell` modal-region state versus `ProjectRail` and `ProjectSidebar`
+- `AppShell` modal-region state versus `Sidebar`
 
 ## Migration rule
 

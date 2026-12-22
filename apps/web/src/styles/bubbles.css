@@ -1,0 +1,92 @@
+/* Chat as bubbles: what you wrote on the right, everyone else on the left,
+   an agent's in its own colour. Only a look that asks for it loads this. */
+
+html[data-chat="bubbles"] .aw-msg {
+  --bubble-r: calc(var(--radius-lg) + var(--space-1));
+  margin-top: var(--space-2);
+  padding-top: var(--space-1);
+  padding-bottom: var(--space-half);
+}
+
+html[data-chat="bubbles"] .aw-msg.is-continued {
+  margin-top: 0;
+}
+
+html[data-chat="bubbles"] .aw-msg:is(:hover, :focus-within, .is-highlighted):not(.is-linked) {
+  background: none;
+  box-shadow: none;
+}
+
+html[data-chat="bubbles"] .aw-msg__main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+html[data-chat="bubbles"] .aw-msg__main > * {
+  max-width: 100%;
+}
+
+/* A card, an editor or a table keeps the room it asks for. */
+html[data-chat="bubbles"] .aw-msg.is-editing .aw-msg__main {
+  align-items: stretch;
+}
+
+html[data-chat="bubbles"] .aw-msg:not(.is-editing, .is-removed) .aw-msg__body {
+  max-width: min(100%, var(--size-measure));
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--bubble-r);
+  border-start-start-radius: var(--radius-xs);
+  background: color-mix(in oklab, var(--content-fg-muted) 13%, var(--content-bg));
+}
+
+html[data-chat="bubbles"] .aw-msg.is-agent:not(.is-editing, .is-removed) .aw-msg__body {
+  background: color-mix(in oklab, var(--msg-who) 30%, var(--content-bg));
+}
+
+html[data-chat="bubbles"] .aw-msg.is-continued:not(.is-editing, .is-removed) .aw-msg__body {
+  border-start-start-radius: var(--bubble-r);
+}
+
+html[data-chat="bubbles"] .aw-msg.is-highlighted .aw-msg__body {
+  box-shadow: 0 0 0 2px var(--warning);
+}
+
+/* Your own: on the right, in the bubble colour, without your own face. */
+html[data-chat="bubbles"] .aw-msg.is-mine:not(.is-editing) {
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline-start: calc(var(--size-avatar) + var(--space-3) + var(--space-4));
+}
+
+html[data-chat="bubbles"] .aw-msg.is-mine:not(.is-editing) .aw-msg__gutter,
+html[data-chat="bubbles"] .aw-msg.is-mine:not(.is-editing) .aw-msg__author {
+  display: none;
+}
+
+html[data-chat="bubbles"] .aw-msg.is-mine:not(.is-editing) .aw-msg__main {
+  align-items: flex-end;
+}
+
+html[data-chat="bubbles"] .aw-msg.is-mine:not(.is-editing, .is-removed) .aw-msg__body {
+  --content-fg: var(--bubble-fg);
+  --content-fg-muted: color-mix(in oklab, var(--bubble-fg) 78%, var(--bubble-bg));
+  --content-border: color-mix(in oklab, var(--bubble-fg) 28%, var(--bubble-bg));
+  --content-hover: color-mix(in oklab, var(--bubble-fg) 12%, var(--bubble-bg));
+  --surface-sunken: color-mix(in oklab, var(--bubble-fg) 14%, var(--bubble-bg));
+  --content-bg: var(--bubble-bg);
+  --link: var(--bubble-fg);
+  --mention-fg: var(--bubble-fg);
+  --mention-bg: color-mix(in oklab, var(--bubble-fg) 20%, var(--bubble-bg));
+  border-start-start-radius: var(--bubble-r);
+  border-start-end-radius: var(--radius-xs);
+  background: var(--bubble-bg);
+  color: var(--bubble-fg);
+}
+
+html[data-chat="bubbles"] .aw-msg.is-mine.is-continued:not(.is-editing, .is-removed) .aw-msg__body {
+  border-start-end-radius: var(--bubble-r);
+}
+
+html[data-chat="bubbles"] .aw-msg.is-mine .aw-msg__body a:not(.aw-workref) {
+  text-decoration: underline;
+}

@@ -9,25 +9,17 @@ import type { SessionUser } from '../auth/session'
 import type { Project } from '../projects/types'
 import { ShellFrame } from './ShellFrame'
 
-vi.mock('./ProjectRail', () => ({
-  ProjectRail: ({ mobileOpen, onSpaceSelected }: { mobileOpen: boolean; onSpaceSelected: () => void }) => (
-    <nav data-mobile-open={mobileOpen} id="project-rail">
-      <a href="/home">First rail destination</a>
-      <button onClick={onSpaceSelected} type="button">
-        Last rail action
+vi.mock('./Sidebar', () => ({
+  Sidebar: ({ mobileOpen, onKeepOpen }: { mobileOpen: boolean; onKeepOpen: () => void }) => (
+    <nav data-mobile-open={mobileOpen} id="project-sidebar">
+      <a href="/home">First sidebar destination</a>
+      <button onClick={onKeepOpen} type="button">
+        Last sidebar action
       </button>
     </nav>
   ),
 }))
-
-vi.mock('./ProjectSidebar', () => ({
-  ProjectSidebar: ({ mobileOpen }: { mobileOpen: boolean }) => (
-    <aside data-mobile-open={mobileOpen} id="project-sidebar">
-      <a href="/projects/project-a">First sidebar destination</a>
-      <button type="button">Last sidebar action</button>
-    </aside>
-  ),
-}))
+vi.mock('./PlaceTabs', () => ({ PlaceTabs: () => null }))
 
 const user: SessionUser = {
   id: 'user-a',
@@ -91,15 +83,15 @@ describe('the shell frame on narrow screens', () => {
     vi.unstubAllGlobals()
   })
 
-  it('opens the rail and sidebar as one drawer, keeps focus inside it, and makes the rest inert', async () => {
+  it('opens the sidebar as a drawer, keeps focus inside it, and makes the rest inert', async () => {
     renderInApp(
       <ShellFrame context={<aside className="context-drawer">Context</aside>} project={project} user={user}>
         <button type="button">Main action</button>
       </ShellFrame>,
     )
 
+    await screen.findByText('First sidebar destination')
     const menuButton = screen.getByRole('button', { name: 'Agent Workspace: open navigation' })
-    const rail = document.querySelector<HTMLElement>('#project-rail')
     const sidebar = document.querySelector<HTMLElement>('#project-sidebar')
     const main = document.querySelector<HTMLElement>('#main-workspace')
     const context = document.querySelector<HTMLElement>('.context-drawer')
@@ -107,16 +99,13 @@ describe('the shell frame on narrow screens', () => {
 
     fireEvent.click(menuButton)
     expect(menuButton).toHaveAttribute('aria-expanded', 'true')
-    expect(rail).toHaveAttribute('data-mobile-open', 'true')
     expect(sidebar).toHaveAttribute('data-mobile-open', 'true')
-    expect(rail).not.toHaveAttribute('inert')
     expect(sidebar).not.toHaveAttribute('inert')
     expect(main).toHaveAttribute('inert')
     expect(context).toHaveAttribute('inert')
     expect(skipLink).toHaveAttribute('inert')
 
     const closeButton = screen.getByRole('button', { name: 'Close navigation' })
-    const firstRail = screen.getByRole('link', { name: 'First rail destination' })
     const firstSidebar = screen.getByRole('link', { name: 'First sidebar destination' })
     const lastSidebar = screen.getByRole('button', { name: 'Last sidebar action' })
     await waitFor(() => expect(firstSidebar).toHaveFocus())
@@ -126,7 +115,7 @@ describe('the shell frame on narrow screens', () => {
     fireEvent.keyDown(document, { key: 'Tab' })
     expect(closeButton).toHaveFocus()
     fireEvent.keyDown(document, { key: 'Tab' })
-    expect(firstRail).toHaveFocus()
+    expect(firstSidebar).toHaveFocus()
     fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
     expect(closeButton).toHaveFocus()
 
@@ -207,7 +196,7 @@ describe('the shell frame on narrow screens', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Close thread' })).toHaveFocus())
   })
 
-  it('keeps the drawer open through a space picked from the rail and closes it on any other navigation', () => {
+  it('keeps the drawer open through a project unfolded in it and closes it on any other navigation', () => {
     function Probe() {
       const navigate = useNavigate()
       return (
@@ -226,15 +215,15 @@ describe('the shell frame on narrow screens', () => {
         <Probe />
       </ShellFrame>,
     )
-    const rail = document.querySelector<HTMLElement>('#project-rail')
+    const sidebar = document.querySelector<HTMLElement>('#project-sidebar')
 
     fireEvent.click(screen.getByRole('button', { name: 'Agent Workspace: open navigation' }))
-    expect(rail).toHaveAttribute('data-mobile-open', 'true')
-    act(() => fireEvent.click(screen.getByRole('button', { name: 'Last rail action' })))
+    expect(sidebar).toHaveAttribute('data-mobile-open', 'true')
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Last sidebar action' })))
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Go to project B' })))
-    expect(rail).toHaveAttribute('data-mobile-open', 'true')
+    expect(sidebar).toHaveAttribute('data-mobile-open', 'true')
 
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Open channel' })))
-    expect(rail).toHaveAttribute('data-mobile-open', 'false')
+    expect(sidebar).toHaveAttribute('data-mobile-open', 'false')
   })
 })

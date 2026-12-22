@@ -44,13 +44,16 @@ test('opens a second workspace by its address, with its own modules', async ({ p
     })
     expect(switched.ok(), await switched.text()).toBe(true)
 
-    const home = page.getByRole('complementary', { name: 'Home navigation' })
+    const sidebar = page.getByRole('navigation', { name: 'Sidebar' })
+    const tabs = page.getByRole('navigation', { name: 'Docs' })
     await page.goto(`/w/${slug}/home`)
     await expect(page.getByRole('button', { name: /^Workspace: Zeta Workspace/ })).toBeVisible()
-    await expect(home.getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', `/w/${slug}/inbox`)
-    await expect(home.getByRole('link', { name: 'Whiteboards' })).toHaveCount(0)
-    // The first workspace's project isn't in this one's rail.
-    await expect(page.getByRole('navigation', { name: 'Spaces' }).getByRole('link', { name: seeded.projectName })).toHaveCount(0)
+    await expect(page.getByRole('navigation', { name: 'Home' }).getByRole('link', { name: 'Inbox' })).toHaveAttribute('href', `/w/${slug}/inbox`)
+    await sidebar.getByRole('link', { name: 'Docs', exact: true }).click()
+    await expect(tabs.getByRole('link', { name: 'Pages' })).toBeVisible()
+    await expect(tabs.getByRole('link', { name: 'Whiteboards' })).toHaveCount(0)
+    // The first workspace's project isn't in this one's sidebar.
+    await expect(sidebar.getByRole('link', { name: seeded.projectName })).toHaveCount(0)
 
     // An address that names no workspace opens in the workspace used last.
     await page.goto('/w/-/inbox')
@@ -59,8 +62,9 @@ test('opens a second workspace by its address, with its own modules', async ({ p
     await page.getByRole('button', { name: /^Workspace: Zeta Workspace/ }).click()
     await page.getByRole('menuitemcheckbox', { name: /^Smoke Org/ }).click()
     await expect(page).toHaveURL(new RegExp(`/w/${first}/home$`))
-    await expect(home.getByRole('link', { name: 'Whiteboards' })).toBeVisible()
-    await expect(page.getByRole('navigation', { name: 'Spaces' }).getByRole('link', { name: seeded.projectName })).toBeVisible()
+    await expect(sidebar.getByRole('link', { name: seeded.projectName })).toBeVisible()
+    await sidebar.getByRole('link', { name: 'Docs', exact: true }).first().click()
+    await expect(tabs.getByRole('link', { name: 'Whiteboards' })).toBeVisible()
 
     // A workspace the person isn't in says so.
     await page.goto('/w/nowhere-at-all/home')

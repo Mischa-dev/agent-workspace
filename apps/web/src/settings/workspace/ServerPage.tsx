@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
+import { isApiError } from '../../api/errors'
 import {
   Button,
   DetailList,
@@ -20,6 +21,7 @@ import {
 } from '../../ui'
 import { workspaceSettingsHref } from '../paths'
 import type { SettingsPageProps } from '../types'
+import { ServerProblems } from './ServerProblems'
 import { type BackupState, type CheckLevel, type ServerStatus, getServerStatus, mailKeys } from './mailApi'
 
 const CHECK_TONE: Record<CheckLevel, ChipTone> = { ok: 'success', warn: 'warning', fail: 'danger' }
@@ -38,7 +40,7 @@ const BACKUP: Record<BackupState, { tone: ChipTone; label: string; text: string;
     tone: 'danger',
     label: 'Failed',
     text: 'The last nightly backup failed.',
-    detail: { summary: 'Where to find its log', code: 'journalctl -u agent-workspace-daily-backup', text: 'On the server, run:' },
+    detail: { summary: 'Where to find its log', code: 'journalctl -u agent-workspace-daily-backup', text: 'It is in the log of the job that makes it. For the built-in one, run this on the server:' },
   },
   overdue: { tone: 'warning', label: 'Overdue', text: 'The last backup worked, but it ran more than a day and a half ago. Check the backup timer.' },
   unreadable: { tone: 'warning', label: 'Unknown', text: 'The backup’s status file is there but couldn’t be read.' },
@@ -55,7 +57,7 @@ function waitedFor(seconds: number) {
   return hours % 24 ? `${countLabel(days, 'day')}, ${countLabel(hours % 24, 'hour')}` : countLabel(days, 'day')
 }
 
-/** Workspace › Server: the running build, the server’s own checks, the nightly backup and email. Owners only. */
+/** Workspace › Server: the running build, the server’s own checks, the nightly backup and email. The problems are for whoever runs the server; the rest is for the workspace’s owners among them. */
 export default function ServerPage({ workspace }: SettingsPageProps) {
   const organizationId = workspace?.id ?? ''
   const status = useQuery({
@@ -65,21 +67,33 @@ export default function ServerPage({ workspace }: SettingsPageProps) {
     staleTime: 30_000,
   })
   if (!workspace) return null
+  const ownersOnly = isApiError(status.error) && status.error.status === 403
   return (
     <>
       <PageHeader
         actions={
-          <Button busy={status.isFetching} icon="retry" onClick={() => void status.refetch()}>
-            Check again
-          </Button>
+          ownersOnly ? null : (
+            <Button busy={status.isFetching} icon="retry" onClick={() => void status.refetch()}>
+              Check again
+            </Button>
+          )
         }
         icon="info"
         title="Server"
       >
-        What’s running, whether it’s healthy and when it was last backed up.
+        What’s wrong now, what’s running and when it was last backed up.
       </PageHeader>
+      <ServerProblems workspaceId={organizationId} />
       {status.isPending ? (
         <SettingsSkeleton label="Checking the server" sections={3} />
+      ) : ownersOnly ? (
+        <Section
+          description="These are shown to owners of this workspace who run the server."
+          id="server-owners-heading"
+          title="Version, checks and backup"
+        >
+          {null}
+        </Section>
       ) : status.isError ? (
         <ErrorState error={status.error} onRetry={() => void status.refetch()} title="The server checks didn’t load" />
       ) : (
@@ -247,6 +261,10 @@ function stepLabel(step: string) {
       return 'Database and files'
     case 'keyAgain':
       return 'Secrets key, again'
+    case 'offHost':
+      return 'Copy on another machine'
+    case 'secondCopy':
+      return 'Second copy'
     default:
       return step
   }

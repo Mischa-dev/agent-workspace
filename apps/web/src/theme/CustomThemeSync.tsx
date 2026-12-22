@@ -6,7 +6,7 @@ import { callOp, opQuery } from '../api/ops'
 import { useWorkspaceId } from '../app/workspace'
 import { appearanceQueryKey, type StoredAppearance } from './accountAppearance'
 import { myColors } from './myColors'
-import { normalizeAppearancePreferences } from './preferences'
+import { followsDevice, normalizeAppearancePreferences } from './preferences'
 import { isDarkScheme } from './slots'
 import { useTheme } from './themeContext'
 
@@ -62,7 +62,7 @@ export default function CustomThemeSync() {
     const document = myColors(theme.theme, overrides)
     // "Match system" colours applied in both modes, so the theme keeps both
     // and keeps following the system; otherwise the one mode they were made in.
-    const mode = theme.theme === 'system' ? 'system' : isDarkScheme(theme.theme) ? 'dark' : 'light'
+    const mode = followsDevice(theme.theme) ? 'system' : isDarkScheme(theme.theme) ? 'dark' : 'light'
     void callOp('theme_create', { name: 'My colors', document }, { workspaceId })
       .then((created) => {
         // Chosen elsewhere while it was being made: keep that choice (the

@@ -28,7 +28,8 @@ import { usePanelOverlay } from '../shell/mobileNavigation'
 import { blankDocument, readDocument } from './contract'
 import type { EditorStart } from './ThemeEditor'
 import { THEME_PRESETS, isDarkScheme, loadThemeSheets } from './slots'
-import type { AppearancePreferences, ThemeChoice } from './preferences'
+import { LookPicker, MakeItYours } from './LookPicker'
+import { isLook, type AppearancePreferences, type ThemeChoice } from './preferences'
 import { PresetMini, ThemePreview } from './ThemePreview'
 import { useTheme } from './themeContext'
 import '../styles/conversation.css'
@@ -39,6 +40,9 @@ const PRESET_GROUPS = [
   { id: 'dark', label: 'Classic dark' },
   { id: 'light', label: 'Classic light' },
 ] as const
+
+/** The themes that change only colours; the whole looks have cards of their own. */
+const PALETTES = THEME_PRESETS.filter((preset) => !isLook(preset.id))
 
 const ThemeEditor = lazy(() => import('./ThemeEditor'))
 
@@ -94,6 +98,7 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
     customTheme: theme.customTheme,
     mode: theme.mode,
     overrides: theme.overrides,
+    choices: theme.choices,
     density: theme.density,
     textSize: theme.textSize,
     sidebarWidth: theme.sidebarWidth,
@@ -107,9 +112,10 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
     if (next === theme.theme && !using) return
     const previous = current()
     theme.setTheme(next)
-    if (previous.customTheme)
+    // Leaving a theme of your own, or a look you had changed, can be taken back.
+    if (previous.customTheme || (isLook(next) && Object.keys(previous.choices).length))
       showToast({
-        title: 'Back to a built-in theme',
+        title: previous.customTheme ? 'Back to a built-in theme' : 'Your changes to the look were put back',
         onUndo: () => theme.replaceAppearance(previous),
       })
   }
@@ -323,7 +329,7 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
         icon="palette"
         title="Appearance"
       >
-        Your theme, text size and density follow you across devices.
+        One click changes the whole app. It follows you across devices.
       </PageHeader>
 
       <div className="aw-appearance__layout">
@@ -342,6 +348,72 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
             </Suspense>
           ) : (
             <>
+              <LookPicker onChoose={choose} />
+              <MakeItYours>
+                <div className="aw-appearance__row">
+                  <div>
+                    <p className="aw-appearance__label">Density</p>
+                    <p className="aw-appearance__hint">Compact fits more messages and rows on screen.</p>
+                  </div>
+                  <SegmentedControl
+                    label="Density"
+                    onChange={theme.setDensity}
+                    options={[
+                      { value: 'comfortable', label: 'Comfortable' },
+                      { value: 'compact', label: 'Compact' },
+                    ]}
+                    value={theme.density}
+                  />
+                </div>
+                <div className="aw-appearance__row">
+                  <div>
+                    <p className="aw-appearance__label">Text size</p>
+                    <p className="aw-appearance__hint">Scales messages, the sidebar and menus together.</p>
+                  </div>
+                  <SegmentedControl
+                    label="Text size"
+                    onChange={theme.setTextSize}
+                    options={[
+                      { value: 'small', label: 'Small' },
+                      { value: 'default', label: 'Default' },
+                      { value: 'large', label: 'Large' },
+                    ]}
+                    value={theme.textSize}
+                  />
+                </div>
+              </MakeItYours>
+              <Section description="Only the colors. How the app is arranged stays as it is." title="Colors">
+                <div
+                  {...presets}
+                  aria-description="Browse with the arrow keys. Press Space to apply a theme."
+                  aria-label="Colors"
+                  className="aw-preset-groups"
+                  role="radiogroup"
+                >
+                  {PRESET_GROUPS.map((group) => (
+                    <div aria-labelledby={`aw-presets-${group.id}`} className="aw-preset-group" key={group.id} role="group">
+                      <h3 className="aw-preset-group__title" id={`aw-presets-${group.id}`}>
+                        {group.label}
+                      </h3>
+                      <div className="aw-presets">
+                        {PALETTES.filter((preset) => preset.group === group.id).map((preset) => (
+                          <button
+                            aria-checked={!using && theme.theme === preset.id}
+                            className="aw-preset"
+                            key={preset.id}
+                            onClick={() => choose(preset.id)}
+                            role="radio"
+                            type="button"
+                          >
+                            <PresetMini id={preset.id} />
+                            <span className="aw-preset__name">{preset.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Section>
               <Section
                 actions={
                   workspaceId ? (
@@ -366,7 +438,7 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
                     </>
                   ) : null
                 }
-                description={themes.isSuccess && !mine.length && workspaceId ? 'Start a new theme with your current colors.' : undefined}
+                description={themes.isSuccess && !mine.length && workspaceId ? 'Set any color, size or font, add CSS of your own, and share the result as a file.' : undefined}
                 title="Your themes"
               >
                 {workspaces.length > 1 && workspaceId ? (
@@ -415,87 +487,6 @@ export default function AppearancePage({ session, workspace }: SettingsPageProps
                     />
                   </div>
                 ) : null}
-              </Section>
-              <Section title="Built-in themes">
-                <div
-                  {...presets}
-                  aria-description="Browse with the arrow keys. Press Space to apply a theme."
-                  aria-label="Theme"
-                  className="aw-preset-groups"
-                  role="radiogroup"
-                >
-                  {PRESET_GROUPS.map((group) => (
-                    <div aria-labelledby={`aw-presets-${group.id}`} className="aw-preset-group" key={group.id} role="group">
-                      <h3 className="aw-preset-group__title" id={`aw-presets-${group.id}`}>
-                        {group.label}
-                      </h3>
-                      <div className="aw-presets">
-                        {THEME_PRESETS.filter((preset) => preset.group === group.id).map((preset) => (
-                          <button
-                            aria-checked={!using && theme.theme === preset.id}
-                            className="aw-preset"
-                            key={preset.id}
-                            onClick={() => choose(preset.id)}
-                            role="radio"
-                            type="button"
-                          >
-                            <PresetMini id={preset.id} />
-                            <span className="aw-preset__name">{preset.name}</span>
-                          </button>
-                        ))}
-                        {group.id === 'workspace' ? (
-                          <button
-                            aria-checked={!using && theme.theme === 'system'}
-                            className="aw-preset"
-                            onClick={() => choose('system')}
-                            role="radio"
-                            type="button"
-                          >
-                            <span aria-hidden="true" className="aw-mini aw-mini--split">
-                              <PresetMini id="quiet" />
-                              <PresetMini id="quiet-dark" />
-                            </span>
-                            <span className="aw-preset__name">Match system</span>
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </Section>
-
-              <Section title="Density and text">
-                <div className="aw-appearance__row">
-                  <div>
-                    <p className="aw-appearance__label">Density</p>
-                    <p className="aw-appearance__hint">Compact fits more messages and rows on screen.</p>
-                  </div>
-                  <SegmentedControl
-                    label="Density"
-                    onChange={theme.setDensity}
-                    options={[
-                      { value: 'comfortable', label: 'Comfortable' },
-                      { value: 'compact', label: 'Compact' },
-                    ]}
-                    value={theme.density}
-                  />
-                </div>
-                <div className="aw-appearance__row">
-                  <div>
-                    <p className="aw-appearance__label">Text size</p>
-                    <p className="aw-appearance__hint">Scales messages, the sidebar and menus together.</p>
-                  </div>
-                  <SegmentedControl
-                    label="Text size"
-                    onChange={theme.setTextSize}
-                    options={[
-                      { value: 'small', label: 'Small' },
-                      { value: 'default', label: 'Default' },
-                      { value: 'large', label: 'Large' },
-                    ]}
-                    value={theme.textSize}
-                  />
-                </div>
               </Section>
             </>
           )}

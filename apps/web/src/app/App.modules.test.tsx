@@ -82,6 +82,11 @@ function withLayoutLater() {
 
 const pagesPage = () => screen.queryByRole('heading', { level: 1, name: 'Pages' })
 
+/** Shows the settings pages folded behind "N more", also in the groups that are folded themselves. */
+function unfoldSettings() {
+  for (const button of screen.queryAllByRole('button', { name: /^\d+ more$/, hidden: true })) fireEvent.click(button)
+}
+
 describe('modules that are off', () => {
   installAppShellLifecycle()
 
@@ -94,19 +99,19 @@ describe('modules that are off', () => {
     expect(screen.queryByRole('heading', { name: 'Page not found' })).toBeNull()
   })
 
-  it('with Projects off, Home has no projects and the rail no project tiles', async () => {
+  it('with Projects off, neither Home nor the sidebar lists projects', async () => {
     withModulesOff(['projects', 'channels', 'tasks', 'pages', 'whiteboards', 'code', 'runs', 'automations'])
     window.history.replaceState({}, '', '/w/-/home')
     render(<App />)
     expect(await screen.findByRole('heading', { name: /^(Welcome|Good (morning|afternoon|evening)), / })).toBeVisible()
-    expect(await screen.findByRole('link', { name: 'Messages' })).toBeVisible()
+    expect(await screen.findByRole('link', { name: 'Chats' })).toBeVisible()
     expect(screen.queryByRole('heading', { name: 'Recent projects' })).toBeNull()
-    expect(screen.queryByRole('group', { name: 'Pinned and recent projects' })?.querySelector('a')).toBeFalsy()
+    expect(document.querySelector('.aw-tree')).toBeNull()
     expect(screen.queryByRole('link', { name: 'New project' })).toBeNull()
   })
 
-  it('the rail follows each project’s own Projects setting, not Home’s', async () => {
-    const tile = `[data-rail-project="${projectAId}"]`
+  it('the sidebar follows each project’s own Projects setting, not Home’s', async () => {
+    const tile = `[data-project="${projectAId}"]`
     // Projects off at Home but on in Agent Workspace (another workspace, say).
     withModulesOff(['projects'], [], [])
     window.history.replaceState({}, '', '/w/-/home')
@@ -116,18 +121,18 @@ describe('modules that are off', () => {
     // Projects on at Home but off in Agent Workspace.
     withModulesOff([], [], [projectAId])
     const second = render(<App />)
-    // Once the list has loaded, Home lists Agent Workspace; the rail doesn't.
+    // Once the list has loaded, Home lists Agent Workspace; the sidebar doesn't.
     await waitFor(() =>
       expect(
         screen
           .getAllByRole('link', { name: /^Agent Workspace/ })
-          .some((link) => link.classList.contains('aw-row__link')),
+          .some((link) => link.classList.contains('aw-projectcard')),
       ).toBe(true),
     )
     expect(second.container.querySelector(tile)).toBeNull()
   })
 
-  it('turning Projects off in Modules takes its project tiles out of the rail', async () => {
+  it('turning Projects off in Modules takes its projects out of the sidebar', async () => {
     let off = false
     const standard = installStandardApi()
     const modules = () => ({
@@ -152,13 +157,13 @@ describe('modules that are off', () => {
     })
     window.history.replaceState({}, '', '/settings/workspace/modules')
     const { container } = render(<App />)
-    const tile = `[data-rail-project="${projectAId}"]`
+    const tile = `[data-project="${projectAId}"]`
     await waitFor(() => expect(container.querySelector(tile)).toBeTruthy())
     fireEvent.click(await screen.findByRole('switch', { name: 'Projects' }))
     await waitFor(() => expect(container.querySelector(tile)).toBeNull())
   })
 
-  it('turning Projects off for a role you hold takes its project tiles out of the rail', async () => {
+  it('turning Projects off for a role you hold takes its projects out of the sidebar', async () => {
     let off = false
     const standard = installStandardApi()
     const role = () => ({
@@ -203,7 +208,7 @@ describe('modules that are off', () => {
     })
     window.history.replaceState({}, '', '/settings/workspace/roles')
     const { container } = render(<App />)
-    const tile = `[data-rail-project="${projectAId}"]`
+    const tile = `[data-project="${projectAId}"]`
     await waitFor(() => expect(container.querySelector(tile)).toBeTruthy())
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Projects' }))
@@ -274,6 +279,8 @@ describe('modules that are off', () => {
     withModulesOff([])
     window.history.replaceState({}, '', '/settings/account/profile')
     const first = render(<App />)
+    await waitFor(() => expect(first.container.querySelector('a[href$="/settings/modules"]')).toBeTruthy())
+    unfoldSettings()
     await waitFor(() => {
       expect(first.container.querySelector(webhooks)).toBeTruthy()
       expect(first.container.querySelector(runs)).toBeTruthy()
@@ -282,6 +289,8 @@ describe('modules that are off', () => {
     withModulesOff(['agents', 'runs'])
     const second = render(<App />)
     expect(await screen.findByRole('link', { name: 'Profile' })).toBeVisible()
+    await waitFor(() => expect(second.container.querySelector('a[href$="/settings/modules"]')).toBeTruthy())
+    unfoldSettings()
     await waitFor(() => {
       expect(second.container.querySelector(webhooks)).toBeNull()
       expect(second.container.querySelector(runs)).toBeNull()
@@ -298,21 +307,21 @@ describe('modules that are off', () => {
     expect(await screen.findByRole('heading', { name: 'Agents is turned off' })).toBeVisible()
   })
 
-  it('switching to a project where Projects is off keeps its tile out of the rail', async () => {
+  it('switching to a project where Projects is off keeps it out of the sidebar', async () => {
     // Projects on at Home, off in Beta.
     withModulesOff([], [], [projectBId])
     window.history.replaceState({}, '', '/w/-/home')
     const { container } = render(<App />)
-    // Home's recent projects row for Beta, once the list has loaded.
+    // Home's card for Beta, once the list has loaded.
     const beta = await waitFor(() => {
       const link = screen
-        .getAllByRole('link', { name: 'Beta Project' })
-        .find((candidate) => candidate.classList.contains('aw-row__link'))
+        .getAllByRole('link', { name: /^Beta Project/ })
+        .find((candidate) => candidate.classList.contains('aw-projectcard'))
       expect(link).toBeTruthy()
       return link as HTMLElement
     })
-    // The tile must never come back, not even until the list is next fetched.
-    const tile = `[data-rail-project="${projectBId}"]`
+    // The project must never come back, not even until the list is next fetched.
+    const tile = `[data-project="${projectBId}"]`
     let appeared = false
     const watch = new MutationObserver(() => {
       if (container.querySelector(tile)) appeared = true

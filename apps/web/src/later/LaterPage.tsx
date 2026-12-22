@@ -145,7 +145,7 @@ export function LaterPage() {
     }
   }
 
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
   const items = saved.data?.items ?? []
   const waiting = scheduled.data ?? []
   const list = tab === 'scheduled' ? scheduled : saved

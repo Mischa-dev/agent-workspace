@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import contract from './contract.json'
 import { PARTS, THEME_TOKENS, blankDocument, cssProblem, documentProblems, readDocument, tokenLabel, valueProblem } from './contract'
+import { CHOICES } from './looks'
 import { THEME_PRESETS } from './slots'
 
 // Read from disk: vitest hands CSS imports over empty.
@@ -38,7 +39,11 @@ describe('the theme contract', () => {
   })
 
   it('lists every built-in theme, as the app has them', () => {
-    expect(contract.presets).toEqual(THEME_PRESETS.map((preset) => ({ id: preset.id, name: preset.name, scheme: preset.scheme })))
+    expect(contract.presets).toEqual(THEME_PRESETS.map((preset) => ({ id: preset.id, name: preset.name, scheme: preset.scheme, ...('choices' in preset ? { choices: preset.choices } : {}) })))
+  })
+
+  it('lists every choice a look is made of, the standard one first', () => {
+    expect(Object.fromEntries(contract.choices.map((choice) => [choice.id, choice.options.map((option) => option.id)]))).toEqual(CHOICES)
   })
 
   it('names only tokens the stylesheets define, and part classes they style', () => {

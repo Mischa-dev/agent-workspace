@@ -93,7 +93,8 @@ Other knobs: `E2E_SERVER_BINARY` (default `target/debug/agent-workspace-server`)
 `E2E_SERVER_PORT` (default 3190; the webhook listener takes the next port and
 the WorkOS stand-in the one after) and
 `E2E_WEB_PORT` (default 5190). The defaults stay clear of the usual dev ports,
-so a running `pnpm dev` is left alone.
+so a running `pnpm dev` is left alone. To run two at once, give each its own
+ports, database name and `E2E_RUN` (a folder name under `e2e-output/`).
 
 Results, traces of failed tests, the HTML report and `server.log` go to
 `apps/web/e2e-output/` (gitignored). `npx playwright show-report e2e-output/report`

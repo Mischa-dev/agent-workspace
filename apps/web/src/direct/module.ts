@@ -4,7 +4,8 @@ export default {
   id: 'messages',
   shell: 'none',
   routes: [
-    { path: '/messages', space: 'direct', page: () => import('./MessagesPage').then((module) => ({ default: module.MessagesPage })) },
+    { path: '/messages', space: 'direct', page: () => import('./ChatsPage').then((module) => ({ default: module.ChatsPage })) },
+    { path: '/messages/new', space: 'direct', page: () => import('./MessagesPage').then((module) => ({ default: module.MessagesPage })) },
     {
       path: '/messages/:conversationId',
       space: 'direct',
@@ -18,9 +19,8 @@ export default {
     },
   ],
   palette: [
-    { id: 'g:messages', space: 'workspace', rank: 60, label: 'Messages', icon: 'message', shortcut: 'G M', keywords: ['dms', 'direct messages', 'groups'], path: '/messages' },
+    { id: 'g:messages', space: 'workspace', rank: 60, label: 'Chats', icon: 'message', shortcut: 'G M', keywords: ['messages', 'dms', 'direct messages', 'groups'], path: '/messages' },
   ],
-  shortcuts: [{ action: 'go-messages', key: 'm', label: 'Messages', path: '/messages', rank: 50 }],
+  shortcuts: [{ action: 'go-messages', key: 'm', label: 'Chats', path: '/messages', rank: 50 }],
   things: [{ kind: 'conversation', label: 'Conversation', icon: 'message' }],
-  phone: { id: 'messages', space: 'home', rank: 40, icon: 'message', label: 'Messages', path: '/messages' },
 } satisfies WebModule

@@ -10,8 +10,12 @@ import { seededValue, storageStatePath, webOrigin } from './environment'
 
 test.use({ storageState: storageStatePath })
 
-/** Requests that aren't part of what a page shows. */
-const ASIDE = /^\/api\/(v1\/start|v2\/live\/|v1\/telemetry|v1\/auth\/csrf)/
+/**
+ * Requests that aren't part of what a page shows, and the details of the
+ * request the inbox happens to open first: its card is drawn from the inbox's
+ * own answer meanwhile, and which one it is isn't known before that.
+ */
+const ASIDE = /^\/api\/(v1\/start|v2\/live\/|v1\/telemetry|v1\/auth\/csrf|v2\/(w\/[^/]+\/)?ops\/request_get$)/
 
 /** A read as both sides name it, whatever order its parameters come in. */
 function named(method: string, address: string) {
@@ -55,6 +59,10 @@ test('a page’s first screen comes in one request', async ({ page }) => {
   const pages: [string, (page: Page) => Locator][] = [
     ['/w/-/home', heading(/./)],
     ['/w/-/inbox', heading('Inbox')],
+    ['/w/-/messages', heading('Chats')],
+    ['/w/-/docs', heading('Docs')],
+    ['/w/-/messages/agents', heading('Agents')],
+    [space, heading(/./)],
     [`${space}/tasks`, heading('Tasks')],
     [`${space}/tasks?view=board`, heading('Tasks')],
     [`${space}/docs`, heading('Docs')],

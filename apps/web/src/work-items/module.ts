@@ -40,7 +40,7 @@ export default {
   ],
   sidebar: [
     { id: 'tasks', space: 'project', rank: 10, part: 'area.tasks', icon: 'work', label: { noun: 'task' }, path: '/work-items', section: 'work' },
-    { id: 'my-work', space: 'home', rank: 20, part: 'workspace.my_work', icon: 'checklist', label: 'My work', path: '/my-work' },
+    { id: 'my-work', space: 'home', rank: 20, part: 'workspace.my_work', icon: 'checklist', label: 'My tasks', path: '/my-work' },
     { id: 'initiatives', space: 'home', rank: 25, part: 'workspace.initiatives', icon: 'branch', label: 'Initiatives', path: '/initiatives' },
   ],
   palette: [
@@ -96,7 +96,7 @@ export default {
       id: 'g:my-work',
       space: 'workspace',
       rank: 20,
-      label: 'My work',
+      label: 'My tasks',
       icon: 'checklist',
       shortcut: 'G W',
       keywords: ['assigned', 'tasks', 'review', 'claimed'],
@@ -113,7 +113,7 @@ export default {
     },
   ],
   shortcuts: [
-    { action: 'go-my-work', key: 'w', label: 'My work', path: '/my-work', rank: 30 },
+    { action: 'go-my-work', key: 'w', label: 'My tasks', path: '/my-work', rank: 30 },
     { action: 'go-tasks', key: 't', label: 'Tasks', path: '/work-items', inProject: true, rank: 60 },
     { action: 'go-board', key: 'b', label: 'Board', path: '/work-items?view=board', inProject: true, rank: 70 },
   ],
@@ -142,5 +142,4 @@ export default {
     },
   ],
   capture: [{ id: 'task', label: 'New task', icon: 'checklist', path: '/new-task' }],
-  phone: { id: 'my-work', space: 'home', rank: 30, part: 'workspace.my_work', icon: 'checklist', label: 'My work', path: '/my-work' },
 } satisfies WebModule
