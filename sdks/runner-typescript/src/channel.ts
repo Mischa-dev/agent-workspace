@@ -67,6 +67,9 @@ export const PUSH_TOLERANCE_SECONDS = 300
 
 export type HeaderBag = Headers | Record<string, string | string[] | undefined>
 
+/** Said on every request: some proxies refuse a runtime's own name for itself. */
+export const USER_AGENT = 'agent-workspace-runner/0.1.0'
+
 export function header(headers: HeaderBag, name: string): string | undefined {
   if (typeof (headers as Headers).get === 'function') return (headers as Headers).get(name) ?? undefined
   const value = (headers as Record<string, string | string[] | undefined>)[name.toLowerCase()]
@@ -449,7 +452,7 @@ export class WorkspaceChannel {
   }
 
   private headers(accept: string): Record<string, string> {
-    return { authorization: `Bearer ${this.options.token}`, accept }
+    return { authorization: `Bearer ${this.options.token}`, accept, 'user-agent': USER_AGENT }
   }
 
   private async check(response: Response) {

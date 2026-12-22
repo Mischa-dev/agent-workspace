@@ -741,17 +741,31 @@
       "default": true
     },
     {
+      "id": "workspace.computers",
+      "group": "workspace",
+      "label": "Your computers",
+      "description": "The computers you linked and the agents on each, under the list of agents.",
+      "default": true
+    },
+    {
+      "id": "workspace.agent_controls",
+      "group": "workspace",
+      "label": "How an agent works",
+      "description": "On an agent's page: its model, and its personality, memory, skills and scheduled jobs where its program has them.",
+      "default": true
+    },
+    {
       "id": "workspace.budgets",
       "group": "workspace",
       "label": "Budgets",
-      "description": "Limits on what an agent may use, on its card in settings.",
+      "description": "Limits on what an agent may use, on its page.",
       "default": true
     },
     {
       "id": "workspace.start_calls",
       "group": "workspace",
       "label": "Start calls",
-      "description": "Manage an agent’s start calls, chat wake rules, activity and assigned tasks on its card in settings.",
+      "description": "On an agent's page: the address called whenever it is asked, and what its work in each project needs.",
       "default": true
     },
     {

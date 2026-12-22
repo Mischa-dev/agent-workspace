@@ -1,22 +1,16 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axe from 'axe-core'
 
+import { AgentAccess } from './AgentAccess'
 import { ExternalAgentSettings } from './ExternalAgentSettings'
 
 const projectId = '019fd100-0000-7000-8000-000000000001'
 const connectionId = '019fd100-0000-7000-8000-000000000002'
 const actorId = '019fd100-0000-7000-8000-000000000003'
-const credentialId = '019fd100-0000-7000-8000-000000000004'
 const token = `aw_ext_${'x'.repeat(43)}`
 const hostileName = '<img src=x onerror=alert(1)>'
 
@@ -24,12 +18,12 @@ const connection = {
   id: connectionId,
   projectId,
   actorId,
-  connectionName: 'Hermes M9',
+  connectionName: 'Rook',
   displayName: hostileName,
-  handle: 'hermes',
+  handle: 'rook',
   role: 'member',
-  runtimeKind: 'hermes',
-  runtimeVersion: '0.20.0',
+  runtimeKind: 'custom_mcp',
+  runtimeVersion: null,
   scopes: ['read', 'write', 'events'],
   status: 'active',
   version: 1,
@@ -41,270 +35,101 @@ const connection = {
   updatedAt: '2026-08-05T07:00:00Z',
 }
 
-const recipes = [
-  { id: 'first_app', title: 'First app' },
-  { id: 'codex', title: 'Codex' },
-  { id: 'other', title: 'Another app' },
-]
+type Sent = { path: string; method: string; body: unknown; headers: Headers }
 
-function jsonResponse(body: unknown) {
-  return Promise.resolve(
-    new Response(JSON.stringify(body), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
+/** A server with one agent's connection; answers every op with nothing in it. */
+function serve(connections: unknown[], change?: (sent: Sent) => unknown) {
+  const sent: Sent[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      const answer = (body: unknown) =>
+        Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }))
+      if (path.includes('/ops/')) return answer({ outcome: 'ok', value: { statuses: [], budgets: [], meters: [], connections: [] } })
+      const method = init?.method ?? 'GET'
+      if (method === 'GET') return answer({ connections })
+      const request = { path, method, body: init?.body ? JSON.parse(String(init.body)) : null, headers: new Headers(init?.headers) }
+      sent.push(request)
+      return answer(change?.(request) ?? {})
     }),
   )
+  return sent
 }
 
-function renderSettings() {
+function show(children: ReactNode) {
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({
-          defaultOptions: {
-            queries: { retry: false },
-            mutations: { retry: false },
-          },
-        })
-      }
-    >
-      <MemoryRouter>
-        <ExternalAgentSettings projectId={projectId} />
-      </MemoryRouter>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}>
+      <MemoryRouter>{children}</MemoryRouter>
     </QueryClientProvider>,
   )
 }
 
-describe('ExternalAgentSettings', () => {
-  beforeEach(() => {
-    document.cookie = 'agent_workspace_csrf=csrf-external; Path=/'
-    Object.assign(navigator, {
-      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
-    })
-  })
+beforeEach(() => {
+  document.cookie = 'agent_workspace_csrf=csrf-external; Path=/'
+  Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } })
+})
 
-  afterEach(() => {
-    cleanup()
-    vi.restoreAllMocks()
-    vi.unstubAllGlobals()
-    document.cookie = 'agent_workspace_csrf=; Max-Age=0; Path=/'
-  })
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  document.cookie = 'agent_workspace_csrf=; Max-Age=0; Path=/'
+})
 
-  it('renders hostile identity inert and exposes explicit reversible controls', async () => {
-    const requests: Array<{ path: string; init?: RequestInit }> = []
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
-        if (path.includes('/api/v2/ops/agent_recipe_list')) return jsonResponse({ outcome: 'ok', value: { recipes } })
-        if (/\/api\/v2\/ops\/(status_list|account_joinable_list|agent_offer_list)/.test(path)) {
-          return jsonResponse({ outcome: 'ok', value: { statuses: [], accounts: [], offers: [] } })
-        }
-        requests.push({ path, init })
-        if (!init?.method || init.method === 'GET') {
-          return jsonResponse({ connections: [connection] })
-        }
-        if (init.method === 'PATCH') {
-          return jsonResponse({
-            connection: { ...connection, status: 'disabled', version: 2 },
-            oneTimeCredential: null,
-          })
-        }
-        throw new Error(`Unexpected request: ${path}`)
-      }),
-    )
-
-    const rendered = renderSettings()
-    expect(await screen.findByText(hostileName)).toBeVisible()
+describe('the agents of a project', () => {
+  it('links each to its page, with its name kept inert', async () => {
+    serve([connection, { ...connection, id: actorId, displayName: 'Gone', status: 'removed' }])
+    const rendered = show(<ExternalAgentSettings projectId={projectId} />)
+    const link = await screen.findByRole('link', { name: hostileName })
+    expect(link).toHaveAttribute('href', expect.stringContaining(`/messages/agents/${actorId}`))
+    expect(screen.queryByRole('link', { name: 'Gone' })).not.toBeInTheDocument()
     expect(document.querySelector('img')).toBeNull()
-    expect(
-      (
-        await axe.run(rendered.container, {
-          rules: { 'color-contrast': { enabled: false } },
-        })
-      ).violations,
-    ).toEqual([])
-
-    fireEvent.click(screen.getByRole('button', { name: `${hostileName} actions` }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Disable' }))
-    await waitFor(() => {
-      const mutation = requests.find(({ init }) => init?.method === 'PATCH')
-      expect(JSON.parse(String(mutation?.init?.body))).toEqual({
-        expectedVersion: 1,
-        enabled: false,
-      })
-      expect(new Headers(mutation?.init?.headers).get('x-csrf-token')).toBe(
-        'csrf-external',
-      )
-    })
-
-    fireEvent.click(screen.getByRole('button', { name: `${hostileName} actions` }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Remove…' }))
-    const confirm = await screen.findByRole('dialog', { name: `Remove ${hostileName}?` })
-    expect(confirm).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    await waitFor(() =>
-      expect(
-        screen.queryByRole('dialog', { name: `Remove ${hostileName}?` }),
-      ).not.toBeInTheDocument(),
-    )
-    expect(requests.some(({ path }) => path.endsWith('/remove'))).toBe(false)
+    expect((await axe.run(rendered.container, { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([])
   })
 
-  it('shows a created bearer once, copies it, and never puts it in a URL', async () => {
-    const paths: string[] = []
-    let created = false
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
-        if (path.includes('/api/v2/ops/agent_recipe_list')) return jsonResponse({ outcome: 'ok', value: { recipes } })
-        if (/\/api\/v2\/ops\/(status_list|account_joinable_list|agent_offer_list)/.test(path)) {
-          return jsonResponse({ outcome: 'ok', value: { statuses: [], accounts: [], offers: [] } })
-        }
-        paths.push(path)
-        if (init?.method === 'POST') {
-          created = true
-          return jsonResponse({
-            connection,
-            oneTimeCredential: {
-              id: credentialId,
-              token,
-              tokenPrefix: token.slice(0, 16),
-              expiresAt: '2026-09-04T07:00:00Z',
-            },
-          })
-        }
-        return jsonResponse({ connections: created ? [connection] : [] })
-      }),
+  it('leads to adding one when there are none', async () => {
+    serve([])
+    show(<ExternalAgentSettings projectId={projectId} />)
+    expect(await screen.findByText('No agents here yet')).toBeVisible()
+    expect(screen.getByRole('link', { name: 'Add an agent' })).toHaveAttribute(
+      'href',
+      expect.stringContaining(`/messages/agents/new?project=${projectId}`),
     )
+  })
+})
 
-    renderSettings()
-    await screen.findByText('No agents connected yet')
-    fireEvent.change(screen.getByLabelText('Connection name'), {
-      target: { value: 'Hermes M9' },
-    })
-    fireEvent.change(screen.getByLabelText('Display name'), {
-      target: { value: 'Hermes teammate' },
-    })
-    fireEvent.change(screen.getByLabelText('Handle'), {
-      target: { value: 'hermes' },
-    })
-    fireEvent.change(screen.getByLabelText('Set it up in'), {
-      target: { value: '' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Connect agent' }))
+describe('an agent’s sign-in', () => {
+  const access = <AgentAccess accountId={actorId} connectionId={connectionId} name="Rook" spaceId={projectId} />
+
+  it('is turned off and removed only on purpose', async () => {
+    const sent = serve([connection], () => ({ connection: { ...connection, status: 'disabled', version: 2 }, oneTimeCredential: null }))
+    show(access)
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+    await waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]).toMatchObject({ method: 'PATCH', body: { expectedVersion: 1, enabled: false } })
+    expect(sent[0].headers.get('x-csrf-token')).toBe('csrf-external')
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }))
+    expect(await screen.findByRole('dialog', { name: 'Remove Rook?' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(sent).toHaveLength(1)
+  })
+
+  it('shows a new token once, and never puts it in an address', async () => {
+    const sent = serve([connection], () => ({
+      connection: { ...connection, version: 2 },
+      oneTimeCredential: { id: connectionId, token, tokenPrefix: token.slice(0, 16), expiresAt: '2026-09-04T07:00:00Z' },
+    }))
+    show(access)
+    fireEvent.click(await screen.findByRole('button', { name: 'New token' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Make a new token' }))
     expect(await screen.findByText(token)).toBeVisible()
-    expect(paths.every((path) => !path.includes('aw_ext_'))).toBe(true)
-
+    expect(sent.every(({ path }) => !path.includes('aw_ext_'))).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Copy token' }))
-    await waitFor(() => {
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(token)
-      expect(screen.getByRole('button', { name: 'Copied' })).toBeVisible()
-    })
+    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(token))
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(screen.queryByText(token)).not.toBeInTheDocument()
-  })
-  it('adds a Codex runner in one form and shows its settings once', async () => {
-    const posts: Array<{ path: string; body: unknown }> = []
-    const secret = `whsec_${'s'.repeat(43)}`
-    let created = false
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
-        if (path.includes('/api/v2/ops/agent_recipe_list')) return jsonResponse({ outcome: 'ok', value: { recipes } })
-        if (/\/api\/v2\/ops\/(status_list|account_joinable_list|agent_offer_list)/.test(path)) {
-          return jsonResponse({ outcome: 'ok', value: { statuses: [], accounts: [], offers: [] } })
-        }
-        if (init?.method === 'POST') {
-          created = true
-          posts.push({ path, body: JSON.parse(String(init.body)) })
-          return jsonResponse({
-            connection: { ...connection, displayName: 'Codex', handle: 'codex' },
-            oneTimeCredential: {
-              id: credentialId,
-              token,
-              tokenPrefix: token.slice(0, 16),
-              expiresAt: '2026-09-04T07:00:00Z',
-            },
-            webhookSecret: secret,
-          })
-        }
-        return jsonResponse({ connections: created ? [connection] : [] })
-      }),
-    )
-
-    renderSettings()
-    await screen.findByText('No agents connected yet')
-    fireEvent.click(screen.getByRole('radio', { name: 'Codex' }))
-    expect(screen.getByLabelText('Handle')).toHaveValue('codex')
-    fireEvent.change(screen.getByLabelText('Runner URL (optional)'), {
-      target: { value: 'https://runner.example/wake' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Add runner' }))
-    const settings = await screen.findByLabelText('Runner settings')
-    expect(posts).toHaveLength(1)
-    expect(posts[0].body).toMatchObject({
-      displayName: 'Codex',
-      handle: 'codex',
-      role: 'member',
-      webhookUrl: 'https://runner.example/wake',
-    })
-    expect(settings.textContent).toContain(`AGENT_WORKSPACE_TOKEN=${token}`)
-    expect(settings.textContent).toContain(`AGENT_WORKSPACE_WEBHOOK_SECRET=${secret}`)
-    expect(settings.textContent).toContain('AGENT_WORKSPACE_RUNNER=codex')
-    expect(posts.every(({ path }) => !path.includes('aw_ext_') && !path.includes('whsec_'))).toBe(true)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Copy settings' }))
-    await waitFor(() => {
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(settings.textContent)
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-    expect(screen.queryByText(secret, { exact: false })).not.toBeInTheDocument()
-  })
-
-  it('makes a one-time setup message for an agent’s app without showing its token', async () => {
-    const posts: Array<{ path: string; body: unknown }> = []
-    const url = 'https://workspace.test/connect/agent/abc123'
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-        const path = String(input)
-        if (path.includes('/api/v2/ops/agent_recipe_list')) return jsonResponse({ outcome: 'ok', value: { recipes } })
-        if (/\/api\/v2\/ops\/(status_list|account_joinable_list|agent_offer_list)/.test(path)) {
-          return jsonResponse({ outcome: 'ok', value: { statuses: [], accounts: [], offers: [] } })
-        }
-        if (init?.method === 'POST') {
-          posts.push({ path, body: JSON.parse(String(init.body)) })
-          return jsonResponse({
-            connection: { ...connection, version: 2 },
-            oneTimeCredential: null,
-            setupLink: { url, app: 'codex', expiresAt: '2026-09-04T07:30:00Z' },
-          })
-        }
-        return jsonResponse({ connections: [connection] })
-      }),
-    )
-
-    renderSettings()
-    fireEvent.click(await screen.findByRole('button', { name: `${hostileName} actions` }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Set up in an app…' }))
-    const dialog = await screen.findByRole('dialog', { name: `Set up ${hostileName} in an app` })
-    expect(dialog).toBeVisible()
-    fireEvent.change(within(dialog).getByLabelText('Set it up in'), { target: { value: 'codex' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Make setup message' }))
-    const message = `Set yourself up as @hermes in Agent Workspace: fetch ${url} once and follow the steps it gives you. The link works once, within 30 minutes.`
-    expect(await screen.findByText(message)).toBeVisible()
-    expect(posts).toEqual([
-      {
-        path: `/api/v1/projects/${projectId}/external-agents/${connectionId}/setup-link`,
-        body: { expectedVersion: 1, app: 'codex' },
-      },
-    ])
-    fireEvent.click(screen.getByRole('button', { name: 'Copy message' }))
-    await waitFor(() => expect(navigator.clipboard.writeText).toHaveBeenCalledWith(message))
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
-    expect(screen.queryByText(message)).not.toBeInTheDocument()
   })
 })

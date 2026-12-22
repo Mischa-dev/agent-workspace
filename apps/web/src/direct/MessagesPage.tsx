@@ -11,8 +11,8 @@ import type { ComposerSubmission } from '../conversations/composerModel'
 import { StructuredComposer } from '../conversations/StructuredComposer'
 import { PendingMessages } from '../conversations/Timeline'
 import type { ConversationActor } from '../conversations/types'
-import { ExternalAgentSettings } from '../external-agents/ExternalAgentSettings'
-import { useProjects } from '../projects/hooks'
+import { Computers } from '../agents/connect/Computers'
+import { ExternalAgentSettings, TurnedOffAgents } from '../external-agents/ExternalAgentSettings'
 import { useShellPage } from '../shell/shellStore'
 import {
   ActorTag,
@@ -25,7 +25,6 @@ import {
   Icon,
   ListSkeleton,
   PageHeader,
-  SelectField,
   TextField,
   actorKind,
   describeError,
@@ -258,7 +257,7 @@ export function MessagesPage() {
           <EmptyState
             action={
               manageAgents ? (
-                <ButtonLink icon="bot" to={here('/messages/agents?manage=1')} variant="primary">
+                <ButtonLink icon="bot" to={here('/messages/agents/new')} variant="primary">
                   Add an agent
                 </ButtonLink>
               ) : undefined
@@ -344,76 +343,43 @@ export function MessagesPage() {
   )
 }
 
-/** Add agents and choose where each works. Every agent can be messaged; a project adds its tasks and channels. */
+/** Everyone's agents: message one, open its page, add another. */
 export function AgentsPage() {
   const overview = useDirectOverview()
-  const projects = useProjects()
-  const queryClient = useQueryClient()
-  const [params] = useSearchParams()
   const directory = useHomeExperience().shows('workspace.agent_directory')
-  const [place, setPlace] = useState<string | null>(null)
-  // A token on screen, or a change on its way, belongs to the place it was made in.
-  const [placeHeld, setPlaceHeld] = useState(false)
   const manage = Boolean(overview.data?.capabilities.manageAgents)
-  const settings = manage && (!directory || params.has('manage'))
-  // Switching back to the directory keeps this page mounted.
-  useEffect(() => {
-    if (settings) return () => void queryClient.invalidateQueries({ queryKey: directQueryKey })
-  }, [queryClient, settings])
   const spaceId = overview.data?.workspaceSpaceId ?? ''
-  const places = [
-    { id: spaceId, name: 'The workspace' },
-    ...(projects.data?.projects ?? [])
-      .filter((project) => project.organizationId === overview.data?.organizationId && !project.archivedAt && project.capabilities.manage)
-      .map((project) => ({ id: project.id, name: project.name })),
-  ]
-  const shown = places.some((candidate) => candidate.id === place) ? (place ?? spaceId) : spaceId
   useShellPage({ mainClassName: 'aw-main--page' })
   return (
-    <>
-      <div className="aw-page">
-        <PageHeader title={settings ? 'Manage agents' : 'Agents'}
-          actions={manage && directory && !placeHeld ? (
-            <ButtonLink icon={settings ? 'arrow-left' : 'settings'} to={here(settings ? '/messages/agents' : '/messages/agents?manage=1')}>
-              {settings ? 'Directory' : 'Manage agents'}
+    <div className="aw-page">
+      <PageHeader
+        actions={
+          manage ? (
+            <ButtonLink icon="plus" to={here('/messages/agents/new')} variant="primary">
+              Add an agent
             </ButtonLink>
-          ) : null} />
-        {settings ? (
-          <>
-            {places.length > 1 ? (
-              <div className="aw-agentplace">
-                <SelectField
-                  disabled={placeHeld}
-                  hint={
-                    placeHeld
-                      ? 'Finish with the agent below first.'
-                      : 'Every agent can be messaged directly. Pick a project when it should also work there, in its tasks and channels.'
-                  }
-                  id="agent-place"
-                  label="Where they work"
-                  onChange={(event) => setPlace(event.target.value)}
-                  value={shown}
-                >
-                  {places.map((candidate) => (
-                    <option key={candidate.id} value={candidate.id}>
-                      {candidate.name}
-                    </option>
-                  ))}
-                </SelectField>
-              </div>
-            ) : null}
-            <ExternalAgentSettings key={shown} onBusy={setPlaceHeld} projectId={shown} />
-          </>
-        ) : overview.isError ? (
-          <ErrorState error={overview.error} onRetry={() => void overview.refetch()} title="Agents didn’t load" />
-        ) : overview.data && directory ? (
-          <AgentDirectory key={overview.data.organizationId} overview={overview.data} />
-        ) : overview.data ? (
-          <Banner tone="info">The agent directory is hidden in this layout.</Banner>
-        ) : overview.isPending ? (
-          <ListSkeleton label="Loading agents" rows={2} avatars />
-        ) : null}
-      </div>
-    </>
+          ) : null
+        }
+        icon="bot"
+        title="Agents"
+      />
+      {overview.isError ? (
+        <ErrorState error={overview.error} onRetry={() => void overview.refetch()} title="Agents didn’t load" />
+      ) : overview.data ? (
+        <>
+          {directory ? (
+            <AgentDirectory key={overview.data.organizationId} overview={overview.data} />
+          ) : manage && spaceId ? (
+            <ExternalAgentSettings projectId={spaceId} />
+          ) : (
+            <Banner tone="info">The agent directory is hidden in this layout.</Banner>
+          )}
+          {manage ? <Computers titled /> : null}
+          {manage && directory && spaceId ? <TurnedOffAgents projectId={spaceId} /> : null}
+        </>
+      ) : overview.isPending ? (
+        <ListSkeleton avatars label="Loading agents" rows={2} />
+      ) : null}
+    </div>
   )
 }

@@ -21,6 +21,7 @@ pub fn register_ops(registry: &mut Registry) {
     registry
         .add::<HostList>()
         .add::<HostEnrolmentCreate>()
+        .add::<HostEnrolmentGet>()
         .add::<HostLink>()
         .add::<HostAgentBind>()
         .add::<HostAgentUnbind>()
@@ -38,6 +39,18 @@ async fn in_workspace(call: &mut OpCall<'_>, host_id: Uuid) -> Result<(), OpErro
         Some(Owner::Workspace(owner)) if owner == workspace => Ok(()),
         _ => Err(OpError::not_found("That host")),
     }
+}
+
+/// A linked computer hears at once that its agents changed.
+async fn tell(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    host_id: Uuid,
+    workspace: Uuid,
+) -> Result<(), OpError> {
+    if let Some(host) = super::get(tx, host_id).await? {
+        super::linked::tell(tx, &host, workspace).await?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------- host_list
@@ -149,15 +162,90 @@ impl Operation for HostEnrolmentCreate {
             HostOwnerChoice::Person => Owner::Account(caller),
             HostOwnerChoice::Workspace => Owner::Workspace(call.ctx.workspace_id),
         };
+        let origin = crate::events::public_origin(call.state);
         let tx = call.tx().await?;
-        let code =
-            super::create_enrolment(tx, caller, caller_kind, owner, input.label.as_deref()).await?;
+        let label = input.label.as_deref();
+        let code = super::create_enrolment(tx, caller, caller_kind, owner, label, &origin).await?;
         call.audit_target(
             "host_enrolment",
             code.enrolment_id,
             json!({ "owner": code.owner.kind }),
         );
         Ok(code)
+    }
+}
+
+// ---------------------------------------------------------------- host_enrolment_get
+
+/// Whether a code was used yet, and by which host.
+pub struct HostEnrolmentGet;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HostEnrolmentGetInput {
+    /// The enrolmentId host_enrolment_create gave.
+    pub enrolment_id: IdRef,
+}
+
+impl Targeted for HostEnrolmentGetInput {
+    fn target(&self) -> Target {
+        Target::Workspace(None)
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HostEnrolmentView {
+    /// waiting, linked or expired.
+    pub state: &'static str,
+    /// The host that used the code, once it is linked and has said what it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub host: Option<HostView>,
+}
+
+impl Operation for HostEnrolmentGet {
+    const NAME: &'static str = "host_enrolment_get";
+    const KIND: OpKind = OpKind::Describe;
+    const MODULE: &'static str = "agents";
+    const PERMISSION: Option<Perm> = None;
+    const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const TITLE: &'static str = "Whether a host has linked";
+    const DESCRIPTION: &'static str = "Whether an enrolment code you made was used yet: waiting, \
+        linked (with the host) or expired. Only whoever made the code sees it.";
+
+    type Input = HostEnrolmentGetInput;
+    type Output = HostEnrolmentView;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: HostEnrolmentGetInput,
+    ) -> Result<HostEnrolmentView, OpError> {
+        let caller = call.account_id();
+        let tx = call.tx().await?;
+        let (host_id, open) = sqlx::query_as::<_, (Option<Uuid>, bool)>(
+            "SELECT host_id, used_at IS NULL AND expires_at > now() FROM host_enrolments \
+             WHERE id = $1 AND created_by_account_id = $2",
+        )
+        .bind(input.enrolment_id.id())
+        .bind(caller)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(crate::error::AppError::from)?
+        .ok_or_else(|| OpError::not_found("That code"))?;
+        let host = match host_id {
+            Some(host_id) => super::get(tx, host_id).await?,
+            None => None,
+        };
+        let Some(host) = host.filter(|host| host.status != "revoked") else {
+            return Ok(HostEnrolmentView {
+                state: if open { "waiting" } else { "expired" },
+                host: None,
+            });
+        };
+        Ok(HostEnrolmentView {
+            state: "linked",
+            host: Some(super::view(tx, caller, &host).await?),
+        })
     }
 }
 
@@ -307,10 +395,12 @@ impl Operation for HostAgentBind {
     async fn run(call: &mut OpCall<'_>, input: HostAgentBindInput) -> Result<HostView, OpError> {
         let host_id = input.host_id.id();
         let account_id = input.account_id.id();
+        let workspace = call.ctx.workspace_id;
         in_workspace(call, host_id).await?;
         let caller = call.account_id();
         let tx = call.tx().await?;
         let host = super::bind(tx, caller, host_id, account_id, &input.host_agent_ref).await?;
+        tell(tx, host_id, workspace).await?;
         call.audit_target("host", host_id, json!({ "accountId": account_id }));
         Ok(host)
     }
@@ -352,10 +442,12 @@ impl Operation for HostAgentUnbind {
     async fn run(call: &mut OpCall<'_>, input: HostAgentUnbindInput) -> Result<HostView, OpError> {
         let host_id = input.host_id.id();
         let account_id = input.account_id.id();
+        let workspace = call.ctx.workspace_id;
         in_workspace(call, host_id).await?;
         let caller = call.account_id();
         let tx = call.tx().await?;
         let host = super::unbind(tx, caller, host_id, account_id).await?;
+        tell(tx, host_id, workspace).await?;
         call.audit_target("host", host_id, json!({ "accountId": account_id }));
         Ok(host)
     }

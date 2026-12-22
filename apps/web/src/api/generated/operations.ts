@@ -30,6 +30,8 @@ export type ActivityEntry = { actor?: string | null; actorId?: string | null; at
 
 export type ActivityLine = { kind: string; occurredAt: string; parentRef?: string | null; payload: unknown; seq: number; stepRef?: string | null; summary: string }
 
+export type AgentChange = { action: string; at: string; by?: string | null; byName?: string | null; id: string; renamed?: AgentRenamed | null }
+
 export type AgentClaim = { claimedAt: string; expiresAt: string; key: string; note?: string | null; project: string; taskId: string; title: string }
 
 export type AgentConnection = { access: string; canRequestRuns: boolean; connectsThrough: string[]; lastError?: string | null; manageUrl: string; runtime: string; wakeups: boolean }
@@ -38,7 +40,13 @@ export type AgentLine = { actorId: string; claims?: AgentClaim[]; connection?: A
 
 export type AgentProject = { id: string; key: string; name: string; role?: string | null }
 
+export type AgentRenamed = { fromHandle: string; fromName: string; toHandle: string; toName: string }
+
+export type AgentRunsOn = { connectionId?: string | null; connectionSpaceId?: string | null; hasControls: boolean; helloAnsweredAt?: string | null; helloAskedAt?: string | null; hostAgentRef?: string | null; hostId?: string | null; inTouch: boolean; kind: string; name?: string | null; problem?: string | null; program?: string | null }
+
 export type AgentSettingsView = { accountId: string; ambient: boolean; displayName: string; handle: string; replyCooldownSeconds: number }
+
+export type AgentSetup = { app?: string | null; computer?: OnComputer | null }
 
 export type AgentTemplateView = { definition: unknown; id: string; installId?: string | null; key: string; name: string; purpose: string; spaceId?: string | null }
 
@@ -107,6 +115,8 @@ export type ArtifactTemplateUse = { inputs: unknown; key: string; version: numbe
 export type ArtifactView = { archivedAt?: string | null; archivedReason?: string | null; byteSize: number; createdAt: string; createdBy: string; createdByName: string; expiresAt?: string | null; fileCount: number; id: string; isTemplate?: boolean; manifest: ArtifactManifest; owner: string; ownerName: string; restorableUntil?: string | null; retention: ArtifactRetention; revision: number; revisionCount: number; source?: ArtifactSourceRevision | null; spaceId: string; summary?: string | null; template?: ArtifactTemplateUse | null; title: string; updatedAt: string; url: string; version: number }
 
 export type Asked = { by: string; text: string }
+
+export type Asker = { accountId: string; handle: string; kind: string; name: string }
 
 export type AssigneeProjection = { actorId: string; displayName: string; handle: string }
 
@@ -396,7 +406,7 @@ export type HookDeliveryView = { deliveryId: string; outcome: string; reason?: s
 
 export type HookView = { createdAt: string; id: string; lastDeliveryAt?: string | null; name: string; recent: HookDeliveryView[]; spaceId: string; url: string }
 
-export type HostAgentView = { accountId: string; actions: unknown[]; backends: unknown[]; hostAgentRef: string; name?: string | null; status: string }
+export type HostAgentView = { accountId: string; actions: unknown[]; backends: unknown[]; hears: string; hostAgentRef: string; name?: string | null; status: string }
 
 export type HostOwnerChoice = "person" | "workspace"
 
@@ -565,6 +575,8 @@ export type NotificationLine = { at: string; count: number; id: string; kind: st
 export type NotificationPointer = { about: string; aboutId: string; at: string; id: string; kind: string; title: string }
 
 export type Offer = { hostId: string; hostName: string; offer: Record<string, unknown> }
+
+export type OnComputer = { hostAgentRef: string; hostId: string }
 
 export type Operation = { arrowheads?: string | null; axis?: string | null; backgroundColor?: string | null; card?: WhiteboardCardOf | null; dataBase64?: string | null; direction?: string | null; dx?: number | null; dy?: number | null; edge?: string | null; fileId?: string | null; fillStyle?: string | null; fontSize?: number | null; frameId?: string | null; from?: string | null; gap?: number | null; height?: number | null; id?: string | null; ids?: string[] | null; link?: string | null; locked?: boolean | null; mimeType?: string | null; name?: string | null; op: string; opacity?: number | null; points?: number[][] | null; position?: string | null; roughness?: number | null; rounded?: boolean | null; strokeColor?: string | null; strokeStyle?: string | null; strokeWidth?: number | null; text?: string | null; textAlign?: string | null; to?: string | null; type?: string | null; width?: number | null; x?: number | null; y?: number | null }
 
@@ -833,6 +845,8 @@ export type ServerProblemView = { answered: boolean; askedAt?: string | null; cl
 export type SettingCapabilities = { manageOwn: boolean; manageProject: boolean; manageWorkspace: boolean }
 
 export type Settings = { enabled: boolean; lengthDays: number; rollOver: boolean; startsOnWeekday: number; upcoming: number; version: number }
+
+export type SetupLink = { app: string; expiresAt: string; url: string }
 
 export type SetupRepository = { read: string; reportedAt?: string | null; repository: string; write: string }
 
@@ -1140,9 +1154,17 @@ export type AgentActionRunInput = { account?: string | null; actionId: string; h
 
 export type AgentActionRunOutput = { commandId: string; panel?: ModulePanelRef | null; reply?: Record<string, unknown> | null; state: string }
 
-export type AgentCreateInput = { connectionName?: string | null; displayName: string; handle: string; ownerAccountId?: string | null; roleId?: string | null; scopes?: string[] | null }
+export type AgentCreateInput = { connectionName?: string | null; displayName: string; handle?: string | null; joins?: string[]; ownerAccountId?: string | null; roleId?: string | null; scopes?: string[] | null; setup?: AgentSetup | null }
 
-export type AgentCreateOutput = { accountId: string; connectionId: string; credential?: string | null; credentialExpiresAt?: string | null; spaceId: string }
+export type AgentCreateOutput = { accountId: string; connectionId: string; credential?: string | null; credentialExpiresAt?: string | null; link?: SetupLink | null; spaceId: string }
+
+export type AgentHelloAskInput = { agent: string; text?: string | null }
+
+export type AgentHelloAskOutput = { agent: string; conversationId: string; messageId: string }
+
+export type AgentHistoryListInput = { agent: string }
+
+export type AgentHistoryListOutput = { changes: AgentChange[] }
 
 export type AgentListInput = { cursor?: string | null; includeDisabled?: boolean | null; limit?: number | null; projectId?: string | null; query?: string | null }
 
@@ -1163,6 +1185,10 @@ export type AgentOfferStartOutput = { accountId?: string | null; commandId?: str
 export type AgentPauseInput = { account: string; everywhere?: boolean; reason?: string | null }
 
 export type AgentPauseOutput = { account: string; changed: boolean; status: string }
+
+export type AgentPlaceSetInput = { agent: string; setup: AgentSetup }
+
+export type AgentPlaceSetOutput = { agent: string; link?: SetupLink | null }
 
 export type AgentProfileListInput = { projectId?: string | null }
 
@@ -1206,11 +1232,11 @@ export type AgentScopeGetOutput = { accountId: string; alsoInOtherWorkspaces: bo
 
 export type AgentSettingsGetInput = { agent: string }
 
-export type AgentSettingsGetOutput = { agent: string; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; lastSeenAt?: string | null; reach: Reach; recent: RecentAsk[]; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
+export type AgentSettingsGetOutput = { agent: string; askers?: Asker[] | null; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; lastSeenAt?: string | null; reach: Reach; recent: RecentAsk[]; runsOn?: AgentRunsOn | null; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
 
-export type AgentSettingsSetInput = { agent: string; expectedVersion: number; instructions?: string | null; speaksUp?: string | null; whoCanAsk?: string | null }
+export type AgentSettingsSetInput = { agent: string; askers?: string[] | null; expectedVersion: number; instructions?: string | null; speaksUp?: string | null; whoCanAsk?: string | null }
 
-export type AgentSettingsSetOutput = { agent: string; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; lastSeenAt?: string | null; reach: Reach; recent: RecentAsk[]; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
+export type AgentSettingsSetOutput = { agent: string; askers?: Asker[] | null; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; lastSeenAt?: string | null; reach: Reach; recent: RecentAsk[]; runsOn?: AgentRunsOn | null; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
 
 export type AgentSetupGetInput = { account?: string | null; space: string }
 
@@ -1459,6 +1485,10 @@ export type CommentListOutput = { acceptsComments: boolean; conversationId?: str
 export type CommentThreadUpdateInput = { outcome?: string | null; status: string; threadId: string }
 
 export type CommentThreadUpdateOutput = { outcome?: string | null; status: string; threadId: string }
+
+export type ConnectedAppAccountSetInput = { agentConnectionId?: string | null; appId: string }
+
+export type ConnectedAppAccountSetOutput = { accountId?: string | null; appId: string }
 
 export type ConnectedAppAgentAddInput = { agentConnectionId: string; appId: string }
 
@@ -1950,7 +1980,11 @@ export type HostAgentUnbindOutput = { actions: unknown[]; agents: HostAgentView[
 
 export type HostEnrolmentCreateInput = { label?: string | null; owner: HostOwnerChoice }
 
-export type HostEnrolmentCreateOutput = { code: string; enrolmentId: string; expiresAt: string; owner: OwnerView }
+export type HostEnrolmentCreateOutput = { code: string; command: string; enrolmentId: string; expiresAt: string; owner: OwnerView }
+
+export type HostEnrolmentGetInput = { enrolmentId: string }
+
+export type HostEnrolmentGetOutput = { host?: HostView | null; state: string }
 
 export type HostLinkInput = { accountId?: string | null; cardUrl: string; owner: HostOwnerChoice; token?: string | null }
 
@@ -2348,7 +2382,7 @@ export type ProfileGetInput = { account?: string | null }
 
 export type ProfileGetOutput = { accountId: string; avatarUrl?: string | null; canEdit: boolean; dmPolicy?: string | null; handle: string; kind: string; name: string; pronouns?: string | null; sharedSpaces: SharedSpace[]; statuses: StatusView[]; timeZone?: string | null; title?: string | null }
 
-export type ProfileUpdateInput = { account?: string | null; avatarBase64?: string | null; dmPolicy?: string | null; pronouns?: string | null; removeAvatar?: boolean; timeZone?: string | null; title?: string | null }
+export type ProfileUpdateInput = { account?: string | null; avatarBase64?: string | null; dmPolicy?: string | null; handle?: string | null; name?: string | null; pronouns?: string | null; removeAvatar?: boolean; timeZone?: string | null; title?: string | null }
 
 export type ProfileUpdateOutput = { accountId: string; avatarUrl?: string | null; canEdit: boolean; dmPolicy?: string | null; handle: string; kind: string; name: string; pronouns?: string | null; sharedSpaces: SharedSpace[]; statuses: StatusView[]; timeZone?: string | null; title?: string | null }
 
@@ -3274,11 +3308,14 @@ export type Operations = {
   agent_action_get: { input: AgentActionGetInput; output: AgentActionGetOutput }
   agent_action_run: { input: AgentActionRunInput; output: AgentActionRunOutput }
   agent_create: { input: AgentCreateInput; output: AgentCreateOutput }
+  agent_hello_ask: { input: AgentHelloAskInput; output: AgentHelloAskOutput }
+  agent_history_list: { input: AgentHistoryListInput; output: AgentHistoryListOutput }
   agent_list: { input: AgentListInput; output: AgentListOutput }
   agent_managers_set: { input: AgentManagersSetInput; output: AgentManagersSetOutput }
   agent_offer_list: { input: AgentOfferListInput; output: AgentOfferListOutput }
   agent_offer_start: { input: AgentOfferStartInput; output: AgentOfferStartOutput }
   agent_pause: { input: AgentPauseInput; output: AgentPauseOutput }
+  agent_place_set: { input: AgentPlaceSetInput; output: AgentPlaceSetOutput }
   agent_profile_list: { input: AgentProfileListInput; output: AgentProfileListOutput }
   agent_profile_set: { input: AgentProfileSetInput; output: AgentProfileSetOutput }
   agent_recipe_list: { input: AgentRecipeListInput; output: AgentRecipeListOutput }
@@ -3353,6 +3390,7 @@ export type Operations = {
   comment_create: { input: CommentCreateInput; output: CommentCreateOutput }
   comment_list: { input: CommentListInput; output: CommentListOutput }
   comment_thread_update: { input: CommentThreadUpdateInput; output: CommentThreadUpdateOutput }
+  connected_app_account_set: { input: ConnectedAppAccountSetInput; output: ConnectedAppAccountSetOutput }
   connected_app_agent_add: { input: ConnectedAppAgentAddInput; output: ConnectedAppAgentAddOutput }
   connected_app_agent_list: { input: ConnectedAppAgentListInput; output: ConnectedAppAgentListOutput }
   connected_app_agent_remove: { input: ConnectedAppAgentRemoveInput; output: ConnectedAppAgentRemoveOutput }
@@ -3476,6 +3514,7 @@ export type Operations = {
   host_agent_bind: { input: HostAgentBindInput; output: HostAgentBindOutput }
   host_agent_unbind: { input: HostAgentUnbindInput; output: HostAgentUnbindOutput }
   host_enrolment_create: { input: HostEnrolmentCreateInput; output: HostEnrolmentCreateOutput }
+  host_enrolment_get: { input: HostEnrolmentGetInput; output: HostEnrolmentGetOutput }
   host_link: { input: HostLinkInput; output: HostLinkOutput }
   host_list: { input: HostListInput; output: HostListOutput }
   host_unlink: { input: HostUnlinkInput; output: HostUnlinkOutput }

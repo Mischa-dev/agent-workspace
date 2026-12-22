@@ -21,6 +21,7 @@ use crate::{
     mcp::MCP_PATH,
 };
 
+pub(crate) mod acts_as;
 pub mod agents;
 pub mod ops;
 
@@ -64,6 +65,10 @@ struct ConnectedApp {
     show_via: bool,
     created_at: String,
     last_used_at: Option<String>,
+    /// Whether you connected it, so who it works as is yours to change.
+    yours: bool,
+    /// The agent's account, when it works as one.
+    agent_id: Option<Uuid>,
     /// The agent connection the app acts as, for the management check.
     #[serde(skip)]
     agent_connection_id: Option<Uuid>,
@@ -86,6 +91,9 @@ const APP_SELECT: &str = r#"
                 ELSE COALESCE(agent.display_name, 'an agent') END AS acting_as,
            grant_row.account_wide, grant_row.show_via,
            grant_row.created_at::text AS created_at,
+           COALESCE(grant_row.approved_by_account_id = $1, false) AS yours,
+           CASE WHEN grant_row.external_agent_connection_id IS NOT NULL
+                THEN grant_row.actor_id END AS agent_id,
            grant_row.external_agent_connection_id AS agent_connection_id,
            (SELECT max(access.last_used_at) FROM mcp_oauth_access_tokens access
             WHERE access.grant_id = grant_row.id)::text AS last_used_at
@@ -106,7 +114,7 @@ async fn list(
     let apps = sqlx::query_as::<_, ConnectedApp>(&format!(
         r#"{APP_SELECT}
         WHERE grant_row.revoked_at IS NULL
-          AND (grant_row.actor_id = $1
+          AND (grant_row.actor_id = $1 OR grant_row.approved_by_account_id = $1
                OR (grant_row.external_agent_connection_id IS NOT NULL
                    AND EXISTS (
                        SELECT 1 FROM project_memberships manager
@@ -126,6 +134,7 @@ async fn list(
     for app in apps {
         let mine = match app.agent_connection_id {
             None => true,
+            Some(_) if app.yours => true,
             Some(connection_id) => crate::external_agents::may_manage(
                 &mut connection,
                 principal.actor_id,
@@ -153,9 +162,9 @@ async fn owned_grant(
     actor_id: Uuid,
     grant_id: Uuid,
 ) -> Result<(), AppError> {
-    let grant = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+    let grant = sqlx::query_as::<_, (Uuid, Option<Uuid>, Option<Uuid>)>(
         r#"
-        SELECT actor_id, external_agent_connection_id
+        SELECT actor_id, approved_by_account_id, external_agent_connection_id
         FROM mcp_oauth_grants
         WHERE id = $1 AND revoked_at IS NULL
         FOR UPDATE
@@ -166,10 +175,12 @@ async fn owned_grant(
     .await?;
     let allowed = match grant {
         None => false,
-        Some((grant_actor, _)) if grant_actor == actor_id => true,
-        Some((_, None)) => false,
+        Some((grant_actor, _, _)) if grant_actor == actor_id => true,
+        // Whoever connected it can always disconnect it.
+        Some((_, Some(approved_by), _)) if approved_by == actor_id => true,
+        Some((_, _, None)) => false,
         // An app acting as an agent: whoever may manage the agent (P0.6).
-        Some((_, Some(connection_id))) => {
+        Some((_, _, Some(connection_id))) => {
             crate::external_agents::may_manage(transaction, actor_id, connection_id)
                 .await?
                 .is_some()
@@ -203,7 +214,8 @@ async fn update(
         .bind(request.show_via)
         .execute(&mut *transaction)
         .await?;
-    let app = sqlx::query_as::<_, ConnectedApp>(&format!("{APP_SELECT} WHERE grant_row.id = $1"))
+    let app = sqlx::query_as::<_, ConnectedApp>(&format!("{APP_SELECT} WHERE grant_row.id = $2"))
+        .bind(principal.actor_id)
         .bind(grant_id)
         .fetch_one(&mut *transaction)
         .await?;

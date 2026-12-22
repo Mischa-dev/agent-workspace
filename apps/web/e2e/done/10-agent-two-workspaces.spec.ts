@@ -7,9 +7,9 @@ import { secondWorkspace, workspaceId, writer } from '../support/done'
 
 // Test for "done", item 10: add your own agent to a second workspace in one
 // step, and DM it once, not once per workspace. The agent is made in the
-// first workspace; in the second, Settings › Agents › "Add one you already
-// have" adds it with one click. Its DM is then the same conversation from
-// either workspace.
+// first workspace; in the second, "Add an agent" lists it under "Yours in
+// another workspace" and adds it with one click. Its DM is then the same
+// conversation from either workspace.
 
 test.use({ storageState: storageStatePath })
 
@@ -34,7 +34,7 @@ test('an agent you manage joins your second workspace in one click, and its DM i
   expect(space, 'the second workspace has a space to add agents in').toBeTruthy()
 
   await page.goto(`/w/${second.slug}/settings/spaces/${space?.id}/agents`)
-  await page.getByRole('radio', { name: 'Add one you already have' }).click()
+  await page.getByRole('link', { name: 'Add an agent' }).click()
   const row = page.getByRole('listitem').filter({ hasText: `@${handle}` })
   await row.getByRole('button', { name: 'Add' }).click()
   await expect(page.getByText('Added', { exact: true }).first()).toBeVisible()

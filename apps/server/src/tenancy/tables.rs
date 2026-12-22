@@ -293,6 +293,10 @@ pub const TENANT_TABLES: &[(&str, &str)] = &[
 pub const GLOBAL_TABLES: &[(&str, &str)] = &[
     ("_sqlx_migrations", "the schema's migration ledger"),
     (
+        "account_askers",
+        "whom an account's managers chose to ask it: about the account, server-wide like it (R19)",
+    ),
+    (
         "account_blocks",
         "whom an account blocked: accounts are server-wide (R19), and a block holds in every workspace",
     ),
@@ -311,6 +315,10 @@ pub const GLOBAL_TABLES: &[(&str, &str)] = &[
     (
         "actors",
         "every account, of any kind: accounts are server-wide (R19), each with its owner",
+    ),
+    (
+        "agent_hellos",
+        "whether an account was asked to say hello and has answered anyone: about the account, server-wide like it (R19); ids and times only",
     ),
     (
         "agent_outside_refs",
@@ -520,6 +528,7 @@ pub const MUST_BE_GLOBAL: &[&str] = &[
     "mcp_oauth_clients",
     "account_credentials",
     "account_managers",
+    "account_askers",
     "agent_outside_refs",
     "server_roles",
     "server_first_look",
