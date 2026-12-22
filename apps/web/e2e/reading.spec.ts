@@ -126,7 +126,7 @@ test('Escape first clears settings search, then closes the phone list and restor
   const preview = page.locator('.aw-appearance__preview summary')
   await expect(sample).toHaveJSProperty('inert', true)
   await expect(sample).toBeHidden()
-  await expect(page.getByRole('radio', { name: 'Quiet', exact: true })).toBeInViewport()
+  await expect(page.getByRole('radio', { name: /^Quiet/ })).toBeInViewport()
   await page.setViewportSize({ width: 320, height: 640 })
   await preview.press('Enter')
   await expect(sample).toBeVisible()

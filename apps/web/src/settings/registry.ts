@@ -126,8 +126,9 @@ export function pagesIn(group: SettingsGroup, context: SettingsVisibility) {
 /**
  * How the nav lays a group out: pages that go together sit together, with a
  * gap between the clusters (you and the app, then what runs agents, then
- * what connects from outside). A page not named here follows in a cluster
- * of its own, so a new page still shows.
+ * what connects from outside). The first cluster is what people change day
+ * to day; the rest folds under "More" until asked for (`everyday` in
+ * SettingsArea). A page not named here follows in a cluster of its own.
  */
 const NAV_CLUSTERS: Record<SettingsGroup, string[][]> = {
   account: [
@@ -136,14 +137,14 @@ const NAV_CLUSTERS: Record<SettingsGroup, string[][]> = {
     ['connected-apps', 'api-tokens', 'webhooks', 'api-reference'],
   ],
   workspace: [
-    ['general', 'members', 'roles'],
-    ['modules', 'layout', 'templates', 'project-templates'],
+    ['general', 'members', 'roles', 'modules', 'layout'],
+    ['templates', 'project-templates'],
     ['runs', 'harnesses', 'hosts', 'keys', 'github'],
     ['email', 'usage', 'export', 'audit-log', 'server', 'sign-in'],
   ],
   project: [
-    ['general', 'members', 'layout'],
-    ['workflow', 'fields', 'templates', 'automations', 'bug-reports', 'import-export'],
+    ['general', 'members', 'layout', 'workflow', 'fields'],
+    ['templates', 'automations', 'bug-reports', 'import-export'],
     ['repositories', 'runs', 'agents', 'run-requests'],
   ],
 }

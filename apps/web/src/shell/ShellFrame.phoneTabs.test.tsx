@@ -11,8 +11,7 @@ import { ShellFrame } from './ShellFrame'
 // The bar itself reads projects and layouts; here only whether the frame draws it matters.
 vi.mock('./shellLazy', () => ({
   BackCloses: () => null,
-  DirectSidebar: () => null,
-  HomeSidebar: () => null,
+  SidebarChats: () => null,
   PausedMark: () => null,
   PhoneTabs: () => <nav aria-label="Main" />,
   PullToRefresh: () => null,
@@ -22,8 +21,8 @@ vi.mock('./shellLazy', () => ({
   rememberPlace: () => undefined,
 }))
 
-vi.mock('./ProjectRail', () => ({ ProjectRail: () => <nav id="project-rail" /> }))
-vi.mock('./ProjectSidebar', () => ({ ProjectSidebar: () => <aside id="project-sidebar" /> }))
+vi.mock('./Sidebar', () => ({ Sidebar: () => <nav id="project-sidebar" /> }))
+vi.mock('./PlaceTabs', () => ({ PlaceTabs: () => null }))
 
 const user: SessionUser = {
   id: 'user-a',
@@ -59,9 +58,9 @@ describe('the phone tab bar', () => {
     vi.unstubAllGlobals()
   })
 
-  it('stays on a conversation screen a tab opens, such as a channel or the Messages list', async () => {
+  it('stays on a conversation screen a tab opens, such as a channel or the list of chats', async () => {
     renderInApp(
-      <ShellFrame direct mainClassName="aw-main--conversation" user={user}>
+      <ShellFrame mainClassName="aw-main--conversation" user={user}>
         <h1>Messages</h1>
       </ShellFrame>,
     )
@@ -70,7 +69,7 @@ describe('the phone tab bar', () => {
 
   it('steps aside only on a screen opened from a list, which has its own way back', async () => {
     renderInApp(
-      <ShellFrame direct mainClassName="aw-main--conversation" nested user={user}>
+      <ShellFrame mainClassName="aw-main--conversation" nested user={user}>
         <h1>Cosmo</h1>
       </ShellFrame>,
     )

@@ -8,7 +8,6 @@ import { toastError } from '../app/mutations'
 import { queryKeys } from '../api/queryKeys'
 import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
-import { NavigationSyncAlert } from '../projects/NavigationSyncAlert'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
 import { useRememberProjectLocation } from '../projects/useRememberProjectLocation'
@@ -142,7 +141,7 @@ export function ChannelPage() {
     () => queryClient.invalidateQueries({ queryKey: queryKeys.conversationSidebarRoot(projectId) }),
     [projectId, queryClient],
   )
-  const navigationSync = useRememberProjectLocation(
+  useRememberProjectLocation(
     projectId,
     { kind: 'channel', conversationId: channelId },
     project.isSuccess &&
@@ -374,7 +373,6 @@ export function ChannelPage() {
 
   return (
     <>
-      <NavigationSyncAlert {...navigationSync} />
       <ConversationHeader
         actions={
           <>

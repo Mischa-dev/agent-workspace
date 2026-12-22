@@ -11,6 +11,8 @@ export type WorkingRun = {
   threadId: string
   threadName: string
   task: { id: string; key: string; title: string } | null
+  /** Who is doing the work. */
+  agent?: { id: string; name: string } | null
   harness: string | null
   harnessName: string | null
   model: string | null

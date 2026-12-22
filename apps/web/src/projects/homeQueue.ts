@@ -1,0 +1,162 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+
+import { toastError } from '../app/mutations'
+import { here } from '../app/href'
+import { conversationTitle, useDirectOverview } from '../direct/api'
+import { useHomeExperience } from '../experience/layout'
+import { needsYou, useInbox, useUpdateInbox, type InboxNotification, type InboxUpdate, type SnoozeTarget } from '../inbox/api'
+import { FAILURE_KINDS, notificationTitle, saysNothingNew } from '../inbox/kinds'
+import { atPhrase } from '../later/when'
+import { plainPreview, showToast, type ActorKind } from '../ui'
+import { actorKind } from '../ui/identityModel'
+import { getHome, homeKeys } from './homeApi'
+
+/** Somebody at work for you right now: in a chat, or on a run. */
+export type AtWork = {
+  key: string
+  who: { id: string; name: string; kind: ActorKind }
+  /** What it is on: a task, a thread or the chat it is answering in. */
+  on: string
+  /** A state worth saying, such as "Needs approval"; none while it simply works. */
+  state: string | null
+  since: string | null
+  href: string
+}
+
+const RUN_STATES: Record<string, string> = {
+  queued: 'Waiting for a slot',
+  starting: 'Starting',
+  blocked: 'Waiting on you',
+  recovering: 'Recovering',
+}
+
+/** Everyone at work now: agents answering in your chats, then runs in every project you can open. */
+export function useAtWork(viewerId: string) {
+  const home = useQuery({ queryKey: homeKeys.summary, queryFn: getHome, refetchInterval: 30_000 })
+  const direct = useDirectOverview()
+  const answering: AtWork[] = (direct.data?.conversations ?? []).flatMap((conversation) =>
+    conversation.working.flatMap((id) => {
+      const agent = conversation.members.find((member) => member.id === id)
+      return agent
+        ? [
+            {
+              key: `${conversation.id}:${id}`,
+              who: { id, name: agent.displayName, kind: actorKind(agent.kind) },
+              on: conversation.kind === 'dm' ? 'Answering you' : `Answering in ${conversationTitle(conversation, viewerId)}`,
+              state: null,
+              since: null,
+              href: here(`/messages/${encodeURIComponent(conversation.id)}`),
+            },
+          ]
+        : []
+    }),
+  )
+  const running: AtWork[] = (home.data?.working ?? []).map((run) => ({
+    key: run.id,
+    who: { id: run.agent?.id ?? run.harness ?? run.id, name: run.agent?.name ?? run.harnessName ?? 'Agent', kind: 'agent' },
+    on: run.task?.title ?? run.threadName,
+    state: run.approvalsWaiting > 0 ? 'Needs approval' : (RUN_STATES[run.state] ?? null),
+    since: run.startedAt ?? run.createdAt,
+    href: run.href,
+  }))
+  return {
+    items: [...answering, ...running],
+    more: Math.max(0, (home.data?.workingTotal ?? 0) - (home.data?.working.length ?? 0)),
+    queued: home.data?.queuedLaunches ?? 0,
+    pending: home.isPending,
+    error: home.isError ? home.error : null,
+    retry: () => void home.refetch(),
+  }
+}
+
+/** Somebody is stuck until you answer, then what broke, then who wrote to you, then the rest. */
+function urgency(item: InboxNotification) {
+  if (item.request || item.kind === 'run_waiting') return 0
+  if (FAILURE_KINDS.has(item.kind)) return 1
+  return item.replyConversationId ? 2 : 3
+}
+
+/**
+ * What Home shows of the inbox: what needs you, then the rest of what's new,
+ * and acting on one of them in place. The one that is open stays where it is
+ * after it is read, until you open another.
+ */
+export function useHomeQueue() {
+  const inbox = useInbox('unread', 'all')
+  const update = useUpdateInbox('unread', 'all')
+  const triage = useHomeExperience().shows('workspace.inbox_triage')
+  // undefined: nothing picked yet, so the first that needs you is open; null: Today was picked.
+  const [picked, setPicked] = useState<InboxNotification | null | undefined>(undefined)
+  const loaded = inbox.data?.pages[0]?.notifications ?? []
+  const items = picked && !loaded.some((item) => item.id === picked.id) ? [picked, ...loaded] : loaded
+  const needs = (triage ? items.filter(needsYou) : [...items]).sort((left, right) => urgency(left) - urgency(right))
+  const news = triage ? items.filter((item) => !needsYou(item)) : []
+  const open = picked === undefined ? null : picked && (items.find((item) => item.id === picked.id) ?? picked)
+
+  const change = (body: InboxUpdate, failed: string, done?: { title: string; undo: InboxUpdate['action'] }) =>
+    update.mutate(body, {
+      onSuccess: (result) => {
+        if (done && result.updated.length)
+          showToast({ tone: 'success', title: done.title, onUndo: () => update.mutateAsync({ action: done.undo, ids: result.updated } as InboxUpdate).then(() => undefined) })
+        if (result.refused) toastError(failed, result.refused)
+      },
+      onError: (reason) => toastError(failed, reason),
+    })
+  /** The one after this in the list, so clearing one leads to the next. */
+  const next = (item: InboxNotification) => {
+    const order = [...needs, ...news]
+    const at = order.findIndex((candidate) => candidate.id === item.id)
+    return order[at + 1] ?? order[at - 1] ?? null
+  }
+
+  return {
+    inbox,
+    needs,
+    news,
+    open,
+    untouched: picked === undefined,
+    unread: inbox.data?.pages[0]?.unreadCount ?? 0,
+    pick: (item: InboxNotification | null) => {
+      setPicked(item)
+      if (item && !item.read) change({ action: 'read', ids: [item.id] }, 'It wasn’t marked read')
+    },
+    close: () => setPicked(null),
+    toggleRead: (item: InboxNotification) => {
+      setPicked({ ...item, read: !item.read })
+      change({ action: item.read ? 'unread' : 'read', ids: [item.id] }, item.read ? 'It wasn’t marked unread' : 'It wasn’t marked read')
+    },
+    archive: (item: InboxNotification) => {
+      setPicked(next(item))
+      change({ action: 'archive', ids: [item.id] }, 'It wasn’t archived', { title: 'Archived', undo: 'restore' })
+    },
+    snooze: (item: InboxNotification, until: SnoozeTarget) => {
+      setPicked(next(item))
+      const ids = [item.id]
+      change(
+        until === 'activity' ? { action: 'snooze_until_activity', ids } : { action: 'snooze', ids, snoozeUntil: until.toISOString() },
+        'It wasn’t snoozed',
+        { title: `Snoozed until ${until === 'activity' ? 'something new happens' : atPhrase(until)}`, undo: 'unsnooze' },
+      )
+    },
+    /** After an answer or a reply from here: it is read, and stays open to show what became of it. */
+    settled: (item: InboxNotification) => {
+      setPicked({ ...item, read: true })
+      if (!item.read) change({ action: 'read', ids: [item.id] }, 'It wasn’t marked read')
+      void inbox.refetch()
+    },
+  }
+}
+
+export type HomeQueue = ReturnType<typeof useHomeQueue>
+
+/** What it is about first, then who and where, on one line each. `here` leaves the project out, on its own page. */
+export function queueWords(item: InboxNotification, here = false) {
+  const preview = plainPreview(item.preview, 140)
+  // "Dana assigned you AW-12": the task's own name says more, and the face says who.
+  if (item.kind === 'assigned' && preview) return { title: preview, detail: item.title }
+  const title = item.request?.title ?? notificationTitle(item)
+  const said = preview && !saysNothingNew(preview, item) && preview !== title ? preview : null
+  const who = item.actor && !title.includes(item.actor.name) ? item.actor.name : null
+  return { title, detail: said ?? [who, here ? null : item.projectName].filter(Boolean).join(' · ') }
+}

@@ -19,7 +19,6 @@ import { CatchUpButton } from '../ai/CatchUpButton'
 import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
 import { useProject } from '../projects/hooks'
-import { NavigationSyncAlert } from '../projects/NavigationSyncAlert'
 import {
   ProjectPageError,
   ProjectPageLoading,
@@ -102,7 +101,7 @@ export function ThreadPage() {
   const composerMode = modeFor.threadId === threadId ? modeFor.mode : 'message'
   const setComposerMode = (mode: 'message' | 'run') => setModeFor({ threadId, mode })
   const parentSidebar = useProjectConversationSidebar(projectId, verifiedTimeline?.conversation.parentChannelId ?? '')
-  const navigationSync = useRememberProjectLocation(
+  useRememberProjectLocation(
     projectId,
     { kind: 'thread', conversationId: threadId },
     project.isSuccess &&
@@ -374,7 +373,6 @@ export function ThreadPage() {
 
   return (
     <>
-      <NavigationSyncAlert {...navigationSync} />
       <ConversationHeader
         actions={
           verifiedTimeline ? (

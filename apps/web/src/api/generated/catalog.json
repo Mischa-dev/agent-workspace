@@ -2512,6 +2512,20 @@
     "title": "Move a document or folder"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_recent_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List recent documents"
+  },
+  {
     "automation": true,
     "destructive": true,
     "emits": [

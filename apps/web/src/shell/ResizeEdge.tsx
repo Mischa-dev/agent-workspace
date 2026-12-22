@@ -22,6 +22,11 @@ const EDGES: Record<'sidebar' | 'panel', Edge> = {
   panel: { label: 'Side panel width', limits: PANEL_WIDTHS, variable: '--panel-width', controls: 'context-region', direction: -1, share: 0.4 },
 }
 
+const MIRRORED: typeof EDGES = {
+  sidebar: { ...EDGES.sidebar, direction: -1 },
+  panel: { ...EDGES.panel, direction: 1 },
+}
+
 /** The arrow keys move an edge this far, and four times as far with Shift. */
 const KEY_STEP = 16
 
@@ -44,7 +49,8 @@ function widest({ limits, share }: Edge) {
  */
 export function ResizeEdge({ edge }: { edge: keyof typeof EDGES }) {
   const theme = useTheme()
-  const spec = EDGES[edge]
+  // With the sidebar on the right, both edges are dragged the other way.
+  const spec = theme.look.side === 'right' ? MIRRORED[edge] : EDGES[edge]
   const saved = edge === 'sidebar' ? theme.sidebarWidth : theme.panelWidth
   const save = edge === 'sidebar' ? theme.setSidebarWidth : theme.setPanelWidth
   const max = useSyncExternalStore(onResize, () => widest(spec))

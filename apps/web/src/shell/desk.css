@@ -1,0 +1,168 @@
+/* The one-screen layout: a bar across the top, then tiles side by side.
+   Loads only with that choice. */
+.aw-shell[data-desk] {
+  --bar: 44px;
+  --tile: clamp(280px, 24vw, 340px);
+  grid-template-columns: var(--shell-sidebar) minmax(0, 1fr);
+  grid-template-rows: var(--bar) minmax(0, 1fr);
+}
+
+.aw-shell[data-desk]:has(> .aw-desktile) {
+  grid-template-columns: var(--shell-sidebar) minmax(0, 1fr) var(--tile);
+}
+
+.aw-shell[data-desk][data-has-context='true'] {
+  grid-template-columns: var(--shell-sidebar) minmax(0, 1fr) var(--shell-panel);
+}
+
+.aw-deskbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 44px;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--sidebar-border);
+  background: var(--sidebar-bg);
+  color: var(--sidebar-fg);
+}
+
+.aw-deskbar__workspace {
+  display: flex;
+  min-width: 0;
+  max-width: 220px;
+}
+
+.aw-deskbar__places {
+  display: flex;
+  align-self: stretch;
+  gap: var(--space-half);
+  margin-inline-end: auto;
+}
+
+.aw-deskbar__places a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: 0 var(--space-3);
+  color: var(--sidebar-fg-muted);
+  font: var(--t-ui);
+  text-decoration: none;
+}
+
+.aw-deskbar__places a:hover {
+  color: var(--sidebar-fg-strong);
+}
+
+.aw-deskbar__places a[aria-current] {
+  color: var(--sidebar-fg-strong);
+  font: var(--t-ui-strong);
+}
+
+.aw-deskbar__places a[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset: auto var(--space-3) -1px;
+  height: 2px;
+  background: var(--accent);
+}
+
+.aw-deskbar__places a:focus-visible,
+.aw-deskbar__search:focus-visible,
+.aw-desktile__back:focus-visible {
+  outline: var(--focus-width) solid var(--r-focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.aw-deskbar__search {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: clamp(160px, 20vw, 300px);
+  height: var(--size-control-sm);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--sidebar-border);
+  border-radius: var(--radius-sm);
+  background: var(--content-bg);
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+  cursor: pointer;
+}
+
+.aw-deskbar__search > span {
+  flex: 1;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-deskbar__search > kbd {
+  font: var(--t-caption);
+}
+
+.aw-deskbar .aw-sidebar__me {
+  padding: 0;
+  border: 0;
+}
+
+.aw-desktile {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+  margin: var(--sheet-gap) var(--sheet-gap) var(--sheet-gap) 0;
+  padding: var(--space-3) var(--space-2) var(--space-6);
+  overflow-y: auto;
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-lg);
+  background: var(--content-bg);
+  color: var(--content-fg);
+}
+
+html[data-gap='none'] .aw-desktile {
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+}
+
+.aw-desktile__item {
+  display: grid;
+  gap: var(--space-3);
+  padding-inline: var(--space-2);
+}
+
+.aw-desktile__back {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--space-1-5);
+  padding: var(--space-1) 0;
+  border: 0;
+  background: none;
+  color: var(--content-fg-muted);
+  font: var(--t-ui);
+  cursor: pointer;
+}
+
+.aw-desktile__item .aw-inbox__card {
+  padding: 0;
+  border: 0;
+}
+
+.aw-desktile__item .aw-inbox__close {
+  display: none;
+}
+
+/* Room for the page first: without it the tile goes, never the page. */
+@media (max-width: 1240px) {
+  .aw-shell[data-desk]:has(> .aw-desktile) {
+    grid-template-columns: var(--shell-sidebar) minmax(0, 1fr);
+  }
+
+  .aw-desktile {
+    display: none;
+  }
+}

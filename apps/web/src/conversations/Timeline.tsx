@@ -1,11 +1,11 @@
-import { Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { currentWorkspaceSlug } from '../app/href'
 import { WorkspaceContext } from '../app/workspace'
 import { ThingDetail } from '../pieces/ThingDetail'
 import BackCloses from '../shell/BackCloses'
-import { ActivityRow, ActorTag, Avatar, Button, Dialog, DocumentSkeleton, Dots, Icon, IconButton, Sheet, actorKind, countLabel, type IconName } from '../ui'
+import { ActivityRow, ActorTag, Avatar, Button, Dialog, DocumentSkeleton, Dots, Icon, IconButton, Sheet, actorKind, countLabel, faceColor, type IconName } from '../ui'
 import { usePhoneWidth } from '../ui/useCoarsePointer'
 import { Markdown } from '../ui/markdown/Markdown'
 import { Attachments, LinkPreviews } from '../files/Attachments'
@@ -523,6 +523,8 @@ export function MessageRow({
       className={[
         'aw-msg',
         continued ? 'is-continued' : '',
+        message.author.id === viewerId ? 'is-mine' : '',
+        kind === 'agent' ? 'is-agent' : '',
         highlighted && !removed ? 'is-highlighted' : '',
         removed ? 'is-removed' : '',
         editor ? 'is-editing' : '',
@@ -530,6 +532,7 @@ export function MessageRow({
         .filter(Boolean)
         .join(' ')}
       id={anchor ? `message-${message.id}` : undefined}
+      style={kind === 'agent' ? ({ '--msg-who': faceColor(message.author.id) } as CSSProperties) : undefined}
       // Focusable by tap, not Tab: touch screens have no hover, so tapping a
       // message is how its toolbar appears (see .aw-msg:focus-within).
       tabIndex={-1}

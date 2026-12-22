@@ -5,7 +5,6 @@ import { useParams } from 'react-router-dom'
 import { can } from '../auth/can'
 import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
-import { NavigationSyncAlert } from '../projects/NavigationSyncAlert'
 import { ProjectPageError, ProjectPageLoading } from '../projects/ProjectPageStates'
 import { useProject } from '../projects/hooks'
 import { useRememberProjectLocation } from '../projects/useRememberProjectLocation'
@@ -90,7 +89,7 @@ export function WorkItemsPage() {
     if (shouldRestore && savedFilters) setParameters(parametersFromRemembered(savedFilters), { replace: true })
   }, [savedFilters, setParameters, shouldRestore])
 
-  const navigationSync = useRememberProjectLocation(
+  useRememberProjectLocation(
     projectId,
     { kind: 'work_items' },
     !shouldRestore && project.isSuccess && !project.data.archivedAt && project.data.capabilities.navigationWrite,
@@ -193,7 +192,6 @@ export function WorkItemsPage() {
     <>
       <div className={view === 'board' ? 'aw-page aw-page--full aw-workpage aw-workpage--board' : 'aw-page aw-page--full aw-workpage'}>
         <ViewCommands commands={viewCommands} source="tasks-view" />
-        <NavigationSyncAlert {...navigationSync} />
         <PageHeader actions={headerActions} icon="work" title={experience.label('task', 'many')} />
         <WorkTabs current="items" projectId={projectId} />
         <FilterBar projectId={projectId} state={shown} update={update} viewSwitch={viewSwitch} workflow={workflow.data} />

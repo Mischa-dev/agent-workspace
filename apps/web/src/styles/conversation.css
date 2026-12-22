@@ -1631,15 +1631,6 @@ h2.aw-card__title {
   }
 }
 
-.aw-sync-alert {
-  flex: none;
-  margin: var(--space-2) var(--space-4) 0;
-}
-
-.aw-sync-alert .aw-banner {
-  outline: none;
-}
-
 /* Connected-app label on messages written through an app, such as Claude Code */
 .aw-msg__via {
   font: var(--t-caption);

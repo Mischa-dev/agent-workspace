@@ -60,6 +60,17 @@ an open source licence.
   convert). By hand: update the Python runner and the Hermes plugin where
   they run, which now name themselves to the server, so a proxy that refuses
   Python's own client name lets them through.
+- **A new look, and looks you can swap.** One sidebar replaces the rail and
+  the second column: Home, Chats, Tasks, Docs and Agents, then your projects
+  by name with their tasks, docs and channels inside. Home, the chats list,
+  docs, agents, a project's page and an agent's page are redrawn, on phones
+  too. Settings › Account › Appearance starts from a look (Quiet, Desk,
+  Studio, Arcade, Paper, Terminal), and layout, chat style, agent faces,
+  corners, spacing, type and motion can each be changed after that
+  (`docs/theming.md`, "Choices"). Settings list the everyday pages first and
+  fold the rest. Nothing was removed and old links keep working. No migration
+  and nothing by hand. A custom theme that styled `.aw-rail` as a column
+  beside the sidebar now styles the sidebar narrowed to its icons.
 - **Search uses its indexes** once the database's administrator runs
   `deploy/redhat/app-role.sql` again (on the Red Hat host,
   `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`

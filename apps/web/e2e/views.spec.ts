@@ -1,24 +1,24 @@
 import { expect, test } from '@playwright/test'
 
-import { screenshotDir, seeded, seededValue, storageStatePath } from './environment'
+import { screenshotDir, seededValue, storageStatePath } from './environment'
 import { CURRENT_WORKSPACE, spaceSettingsHref } from '../src/app/href'
 
-// Views and data (W11): the sidebar's pinned views, My work, the timeline,
+// Views and data (W11): the sidebar's pinned views, My tasks, the timeline,
 // and a Markdown plan imported through the preview.
 test.use({ storageState: storageStatePath })
 
-test('opens Ready for agents from the sidebar, then My work and the timeline', async ({ page }) => {
+test('opens Ready for agents from the sidebar, then My tasks and the timeline', async ({ page }) => {
   const projectId = seededValue('E2E_PROJECT_ID')
   await page.goto(`/projects/${projectId}`)
-  const sidebar = page.getByRole('complementary', { name: `${seeded.projectName} navigation` })
+  const sidebar = page.getByRole('navigation', { name: 'Sidebar' })
   await sidebar.getByRole('link', { name: 'Ready for agents' }).click()
   await expect(page).toHaveURL(/savedView=/)
   await expect(page).toHaveURL(/ready=true/)
   await expect(page.getByRole('button', { name: /^Ready for agents/ })).toBeVisible()
 
-  await page.getByRole('navigation', { name: 'Spaces' }).getByRole('link', { name: /^Home/ }).click()
-  await page.getByRole('complementary', { name: 'Home navigation' }).getByRole('link', { name: 'My work' }).click()
-  await expect(page.getByRole('heading', { name: 'My work', exact: true })).toBeVisible()
+  // The place above the projects: your tasks everywhere.
+  await sidebar.getByRole('link', { name: 'Tasks', exact: true }).first().click()
+  await expect(page.getByRole('heading', { name: 'My tasks', exact: true })).toBeVisible()
   await page.screenshot({ path: `${screenshotDir}/my-work.png`, fullPage: true })
 
   await page.goto(`/projects/${projectId}/work-items`)
