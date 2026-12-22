@@ -308,6 +308,31 @@ moves from backlog to review, checked when done) and `PriorityIcon` (signal
 bars, a red square for urgent). Loading and error states for project pages are
 `ProjectPageLoading` and `ProjectPageError`.
 
+## Loading
+
+Opening a page should feel like turning to it. What a page needs is asked for
+once and early, and what is known shows while it is freshened.
+
+- **List a page's first reads on the server.** `GET /api/v1/start` answers
+  everything a page reads in one request, before the app's code has loaded.
+  Add a new page, or a new read, to its arm in
+  `apps/server/src/start/screens.rs`, written as the page asks for it. The
+  page's own queries don't change. `e2e/start.spec.ts` fails with the names
+  of the reads a page still asks for itself.
+- **Don't make one read wait for another.** Ask with what the address says.
+  If a page needs an answer to know what to ask next, give it an operation
+  that answers both.
+- **Pages and large parts load with `lazyPart`** (`src/app/lazyPart.ts`), and
+  say what waits in their place. React's `lazy` keeps a page back 300 ms once
+  a fallback has shown; it is for dialogs, menus and extras.
+- **Links warm themselves.** Resting on a link in the app loads the page's
+  code and reads. For anything that opens a page without a link, call
+  `warmPage(address)` when it becomes likely.
+- **Keep what you have on screen.** A page that has been read shows at once
+  from the cache and freshens. Share one query's options between the page and
+  whatever warms it (`src/projects/homeQueries.ts`), so both mean the same
+  entry. A skeleton is only for a page nobody has read yet.
+
 ## Motion
 
 `--duration-fast` 120ms for hovers, `--duration-standard` 180ms for menus and

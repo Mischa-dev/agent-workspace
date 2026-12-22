@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 
+import { lazyPart } from '../app/lazyPart'
 import { can } from '../auth/can'
 import { useAuthenticatedSession } from '../auth/session'
 import { useProjectExperience } from '../experience/layout'
@@ -30,8 +31,10 @@ const ViewsMenu = lazy(() => import('./ViewsMenu'))
 const TriageBar = lazy(() => import('./TriageBar').then((module) => ({ default: module.TriageBar })))
 // Managing labels loads when someone opens it.
 const LabelManager = lazy(() => import('./LabelManager').then((module) => ({ default: module.LabelManager })))
-// The board is its own chunk: most visits open the list.
-const WorkItemBoard = lazy(() => import('./WorkItemBoard').then((module) => ({ default: module.WorkItemBoard })))
+// The board is its own chunk, asked for with the page: whether it opens as a
+// board isn't known until the way it was left is read.
+const WorkItemBoard = lazyPart(() => import('./WorkItemBoard').then((module) => ({ default: module.WorkItemBoard })))
+void WorkItemBoard.load()
 
 /**
  * Every task in a project as a list or a board, with filters, sorting,
@@ -78,7 +81,7 @@ export function WorkItemsPage() {
       projectId,
       // The view is remembered however the person left Tasks: for another
       // tab, a page or a channel.
-      restore: viewParameters === 0 && Boolean(savedFilters && Object.keys(savedFilters).length > 0),
+      restore: viewParameters === 0 && String(parametersFromRemembered(savedFilters ?? {})) !== '',
     })
   } else if (entry?.restore && viewParameters > 0) {
     setEntry({ ...entry, restore: false })
@@ -126,7 +129,8 @@ export function WorkItemsPage() {
       : {},
   )
 
-  if (project.isPending) {
+  // Coming back as it was left takes one more render: draw nothing the wrong way first.
+  if (project.isPending || shouldRestore) {
     return (
       <ProjectPageLoading label="Loading tasks" />
     )
@@ -225,22 +229,21 @@ export function WorkItemsPage() {
           />
         ) : null}
         {workflow.data && view === 'board' ? (
-          <Suspense fallback={<BoardSkeleton />}>
-            <WorkItemBoard
-              canCreate={canCreate}
-              disabled={readOnly}
-              notify={notify}
-              onClosePanel={closeTask}
-              onManageLabels={manageLabels}
-              onOpenTask={openTask}
-              onToggleDone={toggleDone}
-              openTaskId={state.task}
-              projectId={projectId}
-              showColumnPicker={experience.shows('task.board_columns')}
-              state={state}
-              workflow={workflow.data}
-            />
-          </Suspense>
+          <WorkItemBoard
+            canCreate={canCreate}
+            disabled={readOnly}
+            notify={notify}
+            onClosePanel={closeTask}
+            onManageLabels={manageLabels}
+            onOpenTask={openTask}
+            onToggleDone={toggleDone}
+            openTaskId={state.task}
+            projectId={projectId}
+            showColumnPicker={experience.shows('task.board_columns')}
+            state={state}
+            waiting={<BoardSkeleton />}
+            workflow={workflow.data}
+          />
         ) : null}
       </div>
       {createOpen && canCreate && workflow.data ? (

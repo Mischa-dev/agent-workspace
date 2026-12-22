@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { here, legacyPathOf } from '../app/href'
+import { lazyPart } from '../app/lazyPart'
 import { useWorkspace } from '../app/workspace'
 import type { SessionUser } from '../auth/session'
 import { useDirectOverview } from '../direct/api'
@@ -19,7 +20,7 @@ import { SidebarLink } from './SidebarParts'
 import './sidebar.css'
 import { WorkspaceMenu } from './WorkspaceMenu'
 
-const SidebarChats = lazy(() => loadShellLazy().then((module) => ({ default: module.SidebarChats })))
+const SidebarChats = lazyPart(() => loadShellLazy().then((module) => ({ default: module.SidebarChats })))
 const SidebarSections = lazy(() => import('../conversations/SidebarSections'))
 
 /** How long the rows may still be arriving after a page opens. */
@@ -169,9 +170,7 @@ export function Sidebar({
               user={user}
             />
             {chatsOn ? (
-              <Suspense fallback={null}>
-                <SidebarChats onNavigate={onNavigate} viewerId={user.actorId} />
-              </Suspense>
+              <SidebarChats onNavigate={onNavigate} viewerId={user.actorId} />
             ) : null}
           </>
         )}

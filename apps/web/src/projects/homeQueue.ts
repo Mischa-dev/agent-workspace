@@ -10,7 +10,7 @@ import { FAILURE_KINDS, notificationTitle, saysNothingNew } from '../inbox/kinds
 import { atPhrase } from '../later/when'
 import { plainPreview, showToast, type ActorKind } from '../ui'
 import { actorKind } from '../ui/identityModel'
-import { getHome, homeKeys } from './homeApi'
+import { homeQueries } from './homeQueries'
 
 /** Somebody at work for you right now: in a chat, or on a run. */
 export type AtWork = {
@@ -33,7 +33,7 @@ const RUN_STATES: Record<string, string> = {
 
 /** Everyone at work now: agents answering in your chats, then runs in every project you can open. */
 export function useAtWork(viewerId: string) {
-  const home = useQuery({ queryKey: homeKeys.summary, queryFn: getHome, refetchInterval: 30_000 })
+  const home = useQuery(homeQueries.working)
   const direct = useDirectOverview()
   const answering: AtWork[] = (direct.data?.conversations ?? []).flatMap((conversation) =>
     conversation.working.flatMap((id) => {

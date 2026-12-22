@@ -208,6 +208,30 @@ struct NavigationStateRow {
     version: i64,
 }
 
+/// The project the sidebar shows unfolded where the page is in none: the one
+/// `account` opened last, of the ones with a row of their own (not inside
+/// another, unless pinned).
+pub(crate) async fn last_opened(
+    connection: &mut sqlx::PgConnection,
+    account: Uuid,
+    workspace: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT p.id FROM project_navigation_states pns \
+         JOIN projects p ON p.id = pns.project_id \
+         WHERE pns.actor_id = $1 AND p.organization_id = $2 \
+           AND p.kind = 'standard' AND p.archived_at IS NULL \
+           AND pns.last_opened_at IS NOT NULL \
+           AND (p.parent_space_id IS NULL OR pns.pinned_at IS NOT NULL) \
+           AND space_readable_by(p.id, $1) \
+         ORDER BY pns.last_opened_at DESC LIMIT 1",
+    )
+    .bind(account)
+    .bind(workspace)
+    .fetch_optional(connection)
+    .await?)
+}
+
 async fn list_projects(
     State(state): State<AppState>,
     principal: AuthenticatedActor,

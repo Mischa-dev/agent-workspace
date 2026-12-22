@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
+import { lazyPart } from '../app/lazyPart'
 import { useWorkspace } from '../app/workspace'
 import { legacyPathOf, workspaceSettingsPageHref } from '../app/href'
 import type { RouteHandle } from '../app/routes'
@@ -23,12 +24,12 @@ import { useSwipe } from './useSwipe'
 // Asked for as soon as the app starts, beside the session, so the sidebar is
 // here by the time there is someone to draw it for.
 const sidebarModule = import('./Sidebar')
-const Sidebar = lazy(() => sidebarModule.then((module) => ({ default: module.Sidebar })))
+const Sidebar = lazyPart(() => sidebarModule.then((module) => ({ default: module.Sidebar })))
 const PullToRefresh = lazy(() => loadShellLazy().then((module) => ({ default: module.PullToRefresh })))
 const BackCloses = lazy(() => loadShellLazy().then((module) => ({ default: module.BackCloses })))
 const PhoneTabs = lazy(() => loadShellLazy().then((module) => ({ default: module.PhoneTabs })))
 // Everything on one screen: a bar across the top and tiles beside the page.
-const DeskBar = lazy(() => import('./DeskBar'))
+const DeskBar = lazyPart(() => import('./DeskBar'))
 const DeskTiles = lazy(() => import('./DeskTiles'))
 const LookExtras = lazy(() => import('./LookExtras'))
 const ResizeEdge = lazy(() => loadShellLazy().then((module) => ({ default: module.ResizeEdge })))
@@ -337,24 +338,21 @@ export function ShellFrame({
           Skip to main workspace
         </a>
         {desk ? (
-          <Suspense fallback={<div className="aw-deskbar" />}>
-            <DeskBar user={user} />
-          </Suspense>
+          <DeskBar user={user} waiting={<div className="aw-deskbar" />} />
         ) : null}
-        <Suspense fallback={<nav aria-busy="true" aria-label="Sidebar" className="aw-sidebar" />}>
-          <Sidebar
-            desk={desk}
-            mobileOpen={navOpen}
-            onKeepOpen={navigation.keepOpenOnNextNavigation}
-            onNavigate={closeDrawers}
-            onToggleSlim={sidebar.toggle}
-            project={project}
-            selectedChannelId={selectedChannelId}
-            slim={sidebar.slim && !phone && !desk}
-            thread={thread}
-            user={user}
-          />
-        </Suspense>
+        <Sidebar
+          desk={desk}
+          mobileOpen={navOpen}
+          onKeepOpen={navigation.keepOpenOnNextNavigation}
+          onNavigate={closeDrawers}
+          onToggleSlim={sidebar.toggle}
+          project={project}
+          selectedChannelId={selectedChannelId}
+          slim={sidebar.slim && !phone && !desk}
+          thread={thread}
+          user={user}
+          waiting={<nav aria-busy="true" aria-label="Sidebar" className="aw-sidebar" />}
+        />
         {(desk || !sidebar.slim) && !contextOpen ? (
           <Suspense fallback={null}>
             <ResizeEdge edge="sidebar" />

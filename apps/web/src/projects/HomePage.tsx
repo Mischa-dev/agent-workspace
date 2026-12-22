@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { useLocation } from 'react-router-dom'
 import homeClaims from 'virtual:modules/slots/home'
 
+import { lazyPart } from '../app/lazyPart'
 import { useWorkspace } from '../app/workspace'
 import { useAuthenticatedSession } from '../auth/session'
 import { useHomeExperience } from '../experience/layout'
@@ -26,7 +27,7 @@ import '../styles/pages.css'
 // Home as the conversation list, when only chat is on (C2.40).
 const ChatHome = lazy(() => import('./ChatHome'))
 // One question at a time, for the looks that choose it.
-const HomeDeck = lazy(() => import('./HomeDeck'))
+const HomeDeck = lazyPart(() => import('./HomeDeck'))
 
 /**
  * Home: what needs you, who is working and what came back, each opened and
@@ -82,9 +83,14 @@ export function HomePage() {
 
   if (deck) {
     return (
-      <Suspense fallback={<ListSkeleton label="Loading Home" rows={4} />}>
-        <HomeDeck greeting={greeting} handover={handover} queue={queue} today={today} work={experience.shows('home.working_now') ? work : null} />
-      </Suspense>
+      <HomeDeck
+        greeting={greeting}
+        handover={handover}
+        queue={queue}
+        today={today}
+        waiting={<ListSkeleton label="Loading Home" rows={4} />}
+        work={experience.shows('home.working_now') ? work : null}
+      />
     )
   }
 

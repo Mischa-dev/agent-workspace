@@ -4,13 +4,14 @@ import { Link } from 'react-router-dom'
 import { toastError } from '../app/mutations'
 import { useHomeExperience } from '../experience/layout'
 import { getOnboarding, onboardingKeys, progressText, STEP_TITLES, updateOnboarding } from '../onboarding/api'
-import { listUsage, usageKeys, type AccountUsage, type UsageWindow } from '../settings/account/usageApi'
+import type { AccountUsage, UsageWindow } from '../settings/account/usageApi'
 import { formatCountdown, useNow, windowTone } from '../settings/account/usageModel'
 import { ErrorState, Icon, IconButton, ListSkeleton, Section } from '../ui'
-import { getMyWork, viewKeys, type MyWork } from '../views/api'
+import type { MyWork } from '../views/api'
 import type { Piece, Thing, ThingDecl } from '../modules/contract'
 import { PieceView } from '../pieces/Pieces'
 import { things as taskThings } from '../../../../modules/tasks.json'
+import { homeQueries } from './homeQueries'
 import { MoreLink } from './MoreLink'
 import { here, spaceHref } from '../app/href'
 
@@ -60,7 +61,7 @@ function resetLabel(resetsInMs: number) {
 
 /** Each account's soonest window, counting down to its reset. */
 export function Capacity() {
-  const usage = useQuery({ queryKey: usageKeys.list, queryFn: listUsage, refetchInterval: 60_000 })
+  const usage = useQuery(homeQueries.capacity)
   const now = useNow(30_000)
   const accounts = (usage.data?.accounts ?? []).filter((account) => !account.connected || nextWindow(account, now))
   if (usage.isSuccess && accounts.length === 0) return null
@@ -136,7 +137,7 @@ function taskThing(item: MyWork['assigned']['items'][number], keys: boolean, sho
 }
 
 export function YourTasks() {
-  const work = useQuery({ queryKey: viewKeys.myWork, queryFn: getMyWork })
+  const work = useQuery(homeQueries.tasks)
   const items = work.data ? [...work.data.claimed.items, ...work.data.assigned.items] : []
   const seen = new Set<string>()
   const unique = items.filter((item) => (seen.has(item.id) ? false : (seen.add(item.id), true)))

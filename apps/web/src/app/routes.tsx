@@ -1,14 +1,17 @@
-import { lazy, type ComponentType } from 'react'
-import { Navigate, type RouteObject } from 'react-router-dom'
+import type { ComponentType, ReactNode } from 'react'
+import { matchRoutes, Navigate, type RouteObject } from 'react-router-dom'
 
 import { SessionBoundary } from '../auth/SessionBoundary'
 import {
   AuthenticatedRouteBoundary,
+  AuthenticatedRouteFallback,
   PublicRouteBoundary,
+  PublicRouteFallback,
   RootLayout,
   RouteErrorPage,
 } from './boundaries'
 import { isWorkspacePath, workspaceRoutePath } from './href'
+import { lazyPart } from './lazyPart'
 import type { ModuleRoute, WebModule } from '../modules/define'
 import { WEB_MODULES } from '../modules/registry'
 import { ShellLayout } from '../shell/ShellLayout'
@@ -45,16 +48,21 @@ import {
 export type RouteHandle = {
   space: 'home' | 'workspace' | 'project' | 'direct' | 'settings' | 'none'
   layout: 'shell' | 'canvas' | 'public' | 'redirect'
+  /** Loads the page's code. */
+  load?: () => Promise<unknown>
 }
 
 type AppRoute = RouteObject & { handle?: RouteHandle }
 
-function publicPage(path: string, Page: ComponentType): AppRoute {
+/** A page's component: `waiting` shows while its code loads. */
+type Page = ComponentType<{ waiting?: ReactNode }> & { load?: RouteHandle['load'] }
+
+function publicPage(path: string, Page: Page): AppRoute {
   return {
     path,
     element: (
       <PublicRouteBoundary>
-        <Page />
+        <Page waiting={<PublicRouteFallback />} />
       </PublicRouteBoundary>
     ),
     handle: { space: 'none', layout: 'public' },
@@ -63,7 +71,7 @@ function publicPage(path: string, Page: ComponentType): AppRoute {
 
 function page(
   path: string,
-  Page: ComponentType,
+  Page: Page,
   space: RouteHandle['space'],
   layout: RouteHandle['layout'] = 'shell',
 ): AppRoute {
@@ -71,16 +79,16 @@ function page(
     path,
     element: (
       <AuthenticatedRouteBoundary>
-        <Page />
+        <Page waiting={<AuthenticatedRouteFallback />} />
       </AuthenticatedRouteBoundary>
     ),
-    handle: { space, layout },
+    handle: { space, layout, load: Page.load },
   }
 }
 
 /** A module's page (M1.4), loaded when first shown. */
 function modulePage(route: ModuleRoute): AppRoute {
-  const Page = lazy(route.page)
+  const Page = lazyPart(route.page)
   return route.layout === 'public' ? publicPage(route.path, Page) : page(route.path, Page, route.space, route.layout)
 }
 
@@ -215,4 +223,10 @@ export function routesWithHandles(routes: RouteObject[] = appRoutes, parent = ''
 /** Every page's whole path, in table order. */
 export function routePaths(routes: RouteObject[] = appRoutes): string[] {
   return routesWithHandles(routes).map((route) => route.path ?? '')
+}
+
+/** Starts loading the code of the page at an address, so it is there when the page opens. */
+export function loadPage(address: string) {
+  const handle = matchRoutes(appRoutes, address)?.at(-1)?.route.handle as RouteHandle | undefined
+  void handle?.load?.()
 }
