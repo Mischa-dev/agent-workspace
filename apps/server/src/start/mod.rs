@@ -145,6 +145,11 @@ async fn start(
         if page.shows_tasks() && page.plain() {
             known.remembered = reader.remembered(space).await;
         }
+    } else if let Some(workspace) = known.workspace {
+        known.unfolded = reader.unfolded(workspace).await?;
+        if let Some(project) = known.unfolded {
+            known.tasks_collection = reader.tasks_collection(project).await?;
+        }
     }
     // Named as the address names it, which is how the app will ask.
     let on_screen = workspace.map(|workspace| {
@@ -294,6 +299,15 @@ impl Reader {
     async fn tasks_collection(&self, space: Uuid) -> Result<Option<Uuid>, AppError> {
         crate::db::scoped_one(&self.state.pool, async |connection| {
             crate::collections::task_query::tasks_collection(connection, space).await
+        })
+        .await
+    }
+
+    /// The project the sidebar has unfolded on a page that is in none.
+    async fn unfolded(&self, workspace: Uuid) -> Result<Option<Uuid>, AppError> {
+        let account = self.principal.actor_id;
+        crate::db::scoped_one(&self.state.pool, async |connection| {
+            crate::projects::last_opened(connection, account, workspace).await
         })
         .await
     }

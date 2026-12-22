@@ -44,7 +44,7 @@ function useSettled(value: string, delay = 250) {
  * here you see every one, correct it, forget it, and choose who reads.
  */
 export function KnowledgePage() {
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
   const queryClient = useQueryClient()
   const workspaceId = useWorkspaceId()
   const [params, setParams] = useSearchParams()

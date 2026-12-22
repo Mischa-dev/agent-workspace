@@ -66,8 +66,13 @@ sales words, emoji in components). The rest is the review each page gets.
 ## Theme
 
 Quiet is the default: "Match system" shows Quiet in light mode and Quiet dark
-in dark mode. The other built-in themes are Paper, Frame, Indigo, Midnight,
-Daylight, Evergreen and Graphite, plus classic editor themes (Nord, Dracula,
+in dark mode. It is calm and businesslike, and everything new is designed in it
+first. A look is a theme and a few choices (`docs/theming.md`, "Choices"):
+Desk puts everything on one screen, Studio and Arcade are the playful ones,
+Paper and Terminal the plain ones. A choice changes how a piece is drawn,
+never what it can do, and a new piece has to hold up in every one of them.
+The other built-in themes are Frame, Indigo, Midnight, Daylight, Evergreen and
+Graphite, plus classic editor themes (Nord, Dracula,
 Solarized and others) loaded only for people who pick one. Anyone can make a
 theme of their own on the Appearance page. A theme sets any token for light
 and dark, and can add CSS on the published part names. `docs/theming.md` is
@@ -157,16 +162,22 @@ var(--shadow-focus)`. Never remove an outline without drawing one of these.
 
 ## Layout
 
-Rail 72px, sidebar 264px, header 52px, details panel 420px, message line
+One sidebar (264px, or 72px narrowed to its icons) on every page. At its top
+are the five places everything belongs to: Home, Chats, Tasks, Docs and Agents
+(`shell/places.ts`). Then your projects by name, each unfolding to its tasks,
+docs and channels, and the people and agents you talk to. Where a place holds
+more than one page, they are tabs over the page (`PlaceTabs`), not more rows.
+Whatever has no row of its own is in the project's menu, so nothing is out of
+reach and nothing unused takes space. Header 52px, details panel 420px, message line
 length capped at 760px. Conversation pages own their scrolling: header and
 composer stay put, the timeline scrolls and stays on the newest message.
 
-Phones (860px and below): the rail and sidebar open together as one drawer from
-the menu button, and it stays open when you pick a Project or Messages so the
-next tap chooses a channel. Channels keep the menu button. Inside a thread or direct conversation, the
+Phones (860px and below): the five places are tabs at the foot of the screen,
+and the sidebar is a drawer behind the menu button that stays open when you
+unfold a project, so the next tap chooses a channel. Channels keep the menu button. Inside a thread or direct conversation, the
 pinned back arrow returns to its parent and the composer takes the space of
-the bottom tabs. Other pages get a thin bar naming the project, workspace,
-Messages or Settings. The page header names the page. Details open as a drawer on the right when the page's own
+the bottom tabs. Other pages get one thin bar that names the place or the
+project and carries the page's own actions, so there is no second title row. Details open as a drawer on the right when the page's own
 toggle is pressed. Swipe right to open the drawer, left to close it. Touch
 screens get 44px controls and menu items (40px buttons), no tooltips or
 hover-only controls, 16px fields (iOS zooms into smaller ones), and a tap on a
@@ -199,7 +210,9 @@ opens a sheet with the rest), and list rows go to two lines: the title, then
 the key and status.
 
 Settings are one area with its own navigation in three groups (Account,
-Workspace, Project). A group's name opens and closes it and says which
+Workspace, Project). Each lists the pages people change day to day; the rest
+fold behind "N more", open while you are on one of them (`NAV_CLUSTERS`), and
+search finds them all. A group's name opens and closes it and says which
 workspace or project it is about; the group you're in starts open and the
 others closed, so the list fits a window. A settings page's header shows the
 icon its navigation row shows (`PageIconContext`). A page header's title is as
@@ -324,7 +337,7 @@ once and early, and what is known shows while it is freshened.
 
 `--duration-fast` 120ms for hovers, `--duration-standard` 180ms for menus and
 tooltips, `--duration-slow` 260ms for dialogs and drawers, all with
-`--ease-out`; `--duration-fade` 1200ms for a highlight fading out. Motion reports state (the rail indicator, writing dots, a working agent's
+`--ease-out`; `--duration-fade` 1200ms for a highlight fading out. Motion reports state (writing dots, a working agent's
 ring). Every animation has a reduced-motion fallback.
 
 ## Copy

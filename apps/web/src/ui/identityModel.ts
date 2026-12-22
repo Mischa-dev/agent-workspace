@@ -1,6 +1,8 @@
 /** Identity helpers: how people and agents get their colors, initials and kinds. */
 import { createContext } from 'react'
 
+import type { FaceMood } from './faceModel'
+
 export type ActorKind = 'person' | 'agent' | 'worker' | 'app'
 
 export const SWATCHES = ['indigo', 'blue', 'teal', 'green', 'rust', 'rose', 'orchid', 'slate'] as const
@@ -41,3 +43,13 @@ export const AvatarSources = createContext<(accountId: string) => string | undef
  * calls it with its account id.
  */
 export const AvatarPresence = createContext<(accountId: string | undefined) => 'online' | undefined>(() => undefined)
+
+/**
+ * How an agent is doing now, as a hook: awake, working, asleep or off, and
+ * nothing for an account that isn't one the person sees. The session provides
+ * it; a face asked to show presence calls it with its account id.
+ */
+export const AgentMoods = createContext<(accountId: string | undefined) => FaceMood | undefined>(() => undefined)
+
+/** How an agent without a picture is drawn: its initial on its colour, or a face of its own. The look decides. */
+export const AgentMarks = createContext<'letters' | 'characters'>('letters')

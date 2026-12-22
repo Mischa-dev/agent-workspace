@@ -18,8 +18,8 @@ export default function PausedMark() {
   useEffect(() => publishPausedUntil(until), [until])
   if (!until) return null
   return (
-    <span className="aw-rail__paused" title={`Notifications paused until ${pausedUntilLabel(until, new Date())}`}>
-      <Icon name="moon" size={11} />
+    <span className="aw-sidebar__paused" title={`Notifications paused until ${pausedUntilLabel(until, new Date())}`}>
+      <Icon name="moon" size={10} />
       <span className="visually-hidden">Notifications paused</span>
     </span>
   )

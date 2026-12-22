@@ -10,8 +10,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { queryKeys } from '../api/queryKeys'
 import type { Project } from '../projects/types'
-import { HomeSidebar } from '../shell/HomeSidebar'
-import { ProjectSidebar } from '../shell/ProjectSidebar'
+import { PlaceTabs } from '../shell/PlaceTabs'
+import { ProjectPlaces } from '../shell/ProjectPlaces'
 import { MemoryTabs, WorkTabs } from '../shell/ProjectTabs'
 import { authenticatedSession, organization } from '../test/appHarness'
 import { OWN_WORDS, layoutKeys, normalizeEffective, type EffectiveLayout } from './layout'
@@ -78,7 +78,7 @@ function layout(hidden: readonly string[]): { effective: EffectiveLayout } {
   return { effective: { source: 'project', preset: null, hidden: [...hidden], layoutHidden: [...hidden], words: {}, lead: [], showingHidden: false, modulesOff: [] } }
 }
 
-function renderWith(hidden: readonly string[], children: ReactNode, answers: Record<string, unknown> = {}) {
+function renderWith(hidden: readonly string[], children: ReactNode, answers: Record<string, unknown> = {}, at = `/projects/${projectId}`) {
   const answer = (address: string) => {
     if (address.includes('/conversation-sidebar')) return sidebarData
     const found = Object.entries(answers).find(([path]) => address.includes(path))
@@ -100,7 +100,7 @@ function renderWith(hidden: readonly string[], children: ReactNode, answers: Rec
   queryClient.setQueryData(layoutKeys.workspace(organization.id), layout(hidden))
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[`/projects/${projectId}`]}>{children}</MemoryRouter>
+      <MemoryRouter initialEntries={[at]}>{children}</MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -166,17 +166,16 @@ describe('layout registry', () => {
   })
 
   it('hides every row of a project’s sidebar whose part is hidden', async () => {
-    const view = renderWith([], <ProjectSidebar mobileOpen={false} onNavigate={vi.fn()} project={project} />)
+    const view = renderWith([], <ProjectPlaces onNavigate={vi.fn()} project={project} />)
     await screen.findByText('Plans for the week')
-    expect(linkNames()).toEqual(expect.arrayContaining(['Overview', 'Tasks', 'Docs', 'Runs', 'General', 'Plans for the week, Seen', 'All threads']))
+    expect(linkNames()).toEqual(expect.arrayContaining(['Tasks', 'Docs', 'General', 'Plans for the week, Seen', 'All threads']))
     view.unmount()
 
-    renderWith(PART_IDS, <ProjectSidebar mobileOpen={false} onNavigate={vi.fn()} project={project} />)
+    renderWith(PART_IDS, <ProjectPlaces onNavigate={vi.fn()} project={project} />)
     await new Promise((resolve) => window.setTimeout(resolve, 50))
-    // Overview is the project itself, so it always shows. Anything else here
-    // is a row added without a part: register it in registry.json and gate
-    // it with useProjectExperience(...).shows(part).
-    expect(linkNames()).toEqual(['Overview'])
+    // Anything here is a row added without a part: register it in
+    // registry.json and gate it with useProjectExperience(...).shows(part).
+    expect(linkNames()).toEqual([])
   })
 
   it('shows a built module’s sidebar entries in their space, and hides them with the module’s part', async () => {
@@ -196,13 +195,13 @@ describe('layout registry', () => {
       ],
     }
     const answers = { '/ops/module_list': { outcome: 'ok', value: { built: [builtModule], modules: [], workspaceId: organization.id } } }
-    const view = renderWith([], <ProjectSidebar mobileOpen={false} onNavigate={vi.fn()} project={project} />, answers)
+    const view = renderWith([], <ProjectPlaces onNavigate={vi.fn()} project={project} />, answers)
     const leads = await screen.findByRole('link', { name: 'Leads' })
     expect(leads.getAttribute('href')).toContain('/collections/019fb600-0000-7000-8000-000000000022')
     expect(linkNames()).not.toContain('Elsewhere')
     view.unmount()
 
-    renderWith(['module.crm'], <ProjectSidebar mobileOpen={false} onNavigate={vi.fn()} project={project} />, answers)
+    renderWith(['module.crm'], <ProjectPlaces onNavigate={vi.fn()} project={project} />, answers)
     await screen.findByText('Plans for the week')
     await new Promise((resolve) => window.setTimeout(resolve, 50))
     expect(linkNames()).not.toContain('Leads')
@@ -246,14 +245,21 @@ describe('layout registry', () => {
     expect(linkNames()).toEqual([])
   })
 
-  it('hides the Home sidebar’s rows that the workspace layout hides', () => {
-    const view = renderWith([], <HomeSidebar mobileOpen={false} onNavigate={vi.fn()} />)
-    expect(linkNames()).toEqual(['Home', 'Inbox', 'Assistant', 'Threads', 'My work', 'Initiatives', 'Later', 'Private notes', 'Runs', 'Pages', 'Whiteboards'])
-    view.unmount()
-
-    renderWith(PART_IDS, <HomeSidebar mobileOpen={false} onNavigate={vi.fn()} />)
-    // Home and Inbox are where everything else starts, so they always show.
-    expect(linkNames()).toEqual(['Home', 'Inbox'])
+  it('hides the pages under a place that the workspace layout hides', () => {
+    const tabs = (at: string, hidden: readonly string[]) => {
+      const view = renderWith(hidden, <PlaceTabs />, {}, at)
+      const names = linkNames()
+      view.unmount()
+      return names
+    }
+    expect(tabs('/home', [])).toEqual(['Overview', 'Inbox', 'Later', 'Private notes'])
+    expect(tabs('/messages', [])).toEqual(['All chats', 'Threads'])
+    expect(tabs('/my-work', [])).toEqual(['My tasks', 'Initiatives'])
+    expect(tabs('/docs', [])).toEqual(['All docs', 'Pages', 'Whiteboards'])
+    expect(tabs('/messages/agents', [])).toEqual(['All agents', 'Assistant', 'Runs'])
+    // The inbox is where everything that needs you starts, so it always shows.
+    expect(tabs('/home', PART_IDS)).toEqual(['Overview', 'Inbox'])
+    for (const at of ['/messages', '/my-work', '/docs', '/messages/agents']) expect(tabs(at, PART_IDS)).toEqual([])
   })
 
   it('knows every sidebar and tab bar in the app', () => {
@@ -277,11 +283,14 @@ describe('layout registry', () => {
     expect(users).toEqual([
       'collections/CollectionPage.tsx',
       'conversations/SidebarSections.tsx',
-      'direct/DirectSidebar.tsx',
       'shell/BuiltModuleRows.tsx',
-      'shell/HomeSidebar.tsx',
-      'shell/ProjectSidebar.tsx',
+      'shell/PlaceTabs.tsx',
+      'shell/ProjectPlaces.tsx',
       'shell/ProjectTabs.tsx',
+      'shell/ProjectTree.tsx',
+      'shell/ProjectsInside.tsx',
+      'shell/Sidebar.tsx',
+      'shell/SidebarChats.tsx',
     ])
   })
 })

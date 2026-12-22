@@ -154,9 +154,9 @@ const screens: Screen[] = [
   },
   {
     name: '20-my-work',
-    title: 'My work',
+    title: 'My tasks',
     path: () => '/my-work',
-    ready: (page) => expect(page.getByRole('heading', { name: 'My work', exact: true }).first()).toBeVisible(),
+    ready: (page) => expect(page.getByRole('heading', { name: 'My tasks', exact: true }).first()).toBeVisible(),
   },
   {
     name: '21-docs',
