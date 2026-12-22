@@ -110,12 +110,10 @@ impl Operation for KnowledgeList {
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const TITLE: &'static str = "Read knowledge notes";
-    const DESCRIPTION: &'static str = "Private notes about one account in this workspace: \
-        your own by default, or (about) a person or agent who let you read theirs. A person's \
-        notes are what you know about them; keep them out of shared places unless they are \
-        meant to be there. Answers the notes, newest first, whether you may change them, and \
-        alsoOpen: whose notes you may read. Shared knowledge for a space lives in its memory \
-        page instead (memory_page_get).";
+    const DESCRIPTION: &'static str = "Private notes about one account: your own, or (about) \
+        someone who let you read theirs. Keep them out of shared places. Answers the notes, \
+        newest first, whether you may change them, and alsoOpen: whose notes you may read. A \
+        space's shared knowledge is its memory page (memory_page_get).";
 
     type Input = KnowledgeListInput;
     type Output = KnowledgeListView;
@@ -197,10 +195,9 @@ impl Operation for KnowledgeSave {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["knowledge.changed"];
     const TITLE: &'static str = "Save knowledge note";
-    const DESCRIPTION: &'static str = "Add a private note (topic and what is known) to your own \
-        notes, or (about) to the notes of someone who let you write; pass noteId and \
-        expectedVersion to correct one instead. Keep one fact or theme per note, and say where \
-        you learned it (source). Facts about a person go in their notes, not yours.";
+    const DESCRIPTION: &'static str = "Add a private note to your own notes, or (about) to \
+        someone's who let you write; noteId and expectedVersion correct one instead. One fact \
+        or theme per note, with where you learned it (source).";
 
     type Input = KnowledgeSaveInput;
     type Output = KnowledgeNote;
@@ -367,9 +364,8 @@ impl Operation for KnowledgeForget {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const EMITS: &'static [&'static str] = &["knowledge.changed"];
     const TITLE: &'static str = "Forget knowledge notes";
-    const DESCRIPTION: &'static str = "Delete a private note for good (noteId), or every note \
-        about an account in this workspace (everything: true). Nothing of a forgotten note is \
-        kept. Do it when someone asks you to forget something.";
+    const DESCRIPTION: &'static str = "Delete a private note for good (noteId), or all of an \
+        account's notes (everything: true). Do it when someone asks you to forget.";
 
     type Input = KnowledgeForgetInput;
     type Output = KnowledgeForgetView;
@@ -469,8 +465,7 @@ impl Operation for KnowledgeReaderSet {
     const EMITS: &'static [&'static str] = &["knowledge.changed"];
     const TITLE: &'static str = "Let someone read knowledge notes";
     const DESCRIPTION: &'static str = "Say who else reads your private notes (or an agent's you \
-        own) in this workspace: access read, write (also add, correct and forget), or none to \
-        shut them out. Nobody else reads them, whatever their role.";
+        own): access read, write, or none. Nobody else reads them, whatever their role.";
 
     type Input = KnowledgeReaderSetInput;
     type Output = KnowledgeReadersView;
