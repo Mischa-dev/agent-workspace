@@ -306,6 +306,8 @@
       "ss:*",
       "g:appearance",
       "g:settings",
+      "look:*",
+      "light:*",
       "theme:*"
     ],
     "shortcuts": ["command-menu", "shortcut-sheet", "search", "go-home", "go-settings", "go-appearance"],

@@ -39,3 +39,22 @@ test('the search page searches as you type', async ({ page }) => {
   await expect(page.getByRole('list', { name: 'Results' }).getByRole('link', { name: `Harbour${tag} plan` })).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`q=harbour${tag}`))
 })
+
+test('the quick search window switches the look, and gives the last one back', async ({ page }) => {
+  // The account's own look stays as it is for the other tests.
+  await page.route('**/api/v1/account/appearance', (route) =>
+    route.fulfill({ json: route.request().method() === 'GET' ? { appearance: null, version: 0 } : { version: 1 } }),
+  )
+  await page.route('**/api/v1/start?*', (route) => route.abort())
+  await page.goto(at('/home'))
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  const html = page.locator('html')
+  await expect(html).toHaveAttribute('data-theme', 'quiet')
+  await page.keyboard.press('ControlOrMeta+k')
+  const commands = page.getByRole('dialog', { name: 'Command menu' })
+  await commands.getByRole('combobox').fill('studio')
+  await commands.getByRole('option', { name: /Switch to Studio/ }).click()
+  await expect(html).toHaveAttribute('data-theme', 'studio')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(html).toHaveAttribute('data-theme', 'quiet')
+})
