@@ -540,7 +540,7 @@ pub async fn round(state: &AppState) -> Result<(), AppError> {
         notifications::withdraw(&mut transaction, kind::SERVER_PROBLEM, &over).await?;
         transaction.commit().await?;
     }
-    clear_quiet(&state.pool).await?;
+    tidy(&state.pool).await?;
     ask_first(state).await?;
     tell(state).await?;
     match broken {
@@ -549,9 +549,9 @@ pub async fn round(state: &AppState) -> Result<(), AppError> {
     }
 }
 
-/// Clears noted problems nothing has noted for a while, and forgets old
-/// ones.
-async fn clear_quiet(pool: &PgPool) -> Result<(), AppError> {
+/// Clears noted problems nothing has noted for a while, takes hidden ones
+/// out of every inbox, and forgets old ones.
+async fn tidy(pool: &PgPool) -> Result<(), AppError> {
     let mut transaction = crate::db::scoped_tx(pool).await?;
     for key in NOTED {
         let over = sqlx::query_scalar::<_, Uuid>(
@@ -564,6 +564,16 @@ async fn clear_quiet(pool: &PgPool) -> Result<(), AppError> {
         .fetch_all(&mut *transaction)
         .await?;
         notifications::withdraw(&mut transaction, kind::SERVER_PROBLEM, &over).await?;
+    }
+    // Hiding one takes it out of the inboxes of the workspace it was hidden
+    // from; the other operators' may be in workspaces of their own.
+    let hidden = sqlx::query_scalar::<_, Uuid>(
+        "SELECT id FROM server_problems WHERE hidden_at IS NOT NULL AND cleared_at IS NULL",
+    )
+    .fetch_all(&mut *transaction)
+    .await?;
+    if !hidden.is_empty() {
+        notifications::withdraw(&mut transaction, kind::SERVER_PROBLEM, &hidden).await?;
     }
     sqlx::query("DELETE FROM server_problems WHERE cleared_at < now() - make_interval(days => $1)")
         .bind(KEEP_DAYS)

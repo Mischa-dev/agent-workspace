@@ -264,6 +264,15 @@ async fn a_sweep_that_keeps_leaving_a_row_out_is_one_problem_until_it_stops() {
     assert_eq!(hidden["hidden"], true, "{hidden}");
     look(&world).await;
     assert_eq!(told(pool).await, []);
+    // An alert in a workspace other than the one it was hidden from, which
+    // the hiding itself can't reach, goes with the next round.
+    sqlx::query("UPDATE notifications SET archived_at = NULL WHERE kind = 'server_problem'")
+        .execute(pool)
+        .await
+        .expect("another operator's");
+    assert_eq!(told(pool).await.len(), 1);
+    look(&world).await;
+    assert_eq!(told(pool).await, []);
 
     // Quiet for longer than any sweep waits between rounds: it is over.
     sqlx::query(
