@@ -5,6 +5,7 @@ import { origins } from '../api/client'
 import { currentQueryScopeGeneration } from '../api/queryScope'
 import { coalesceDeltaBatch } from '../app/streaming'
 import { takeLiveStart } from '../auth/session'
+import type { LiveReplyIntake } from '../conversations/liveReplyIntake'
 import { liveEventRegistered } from '../modules/live'
 import {
   dropRemovedConversation,
@@ -155,8 +156,12 @@ export function useRealtimeConnection(): RealtimeContextValue {
     let socket: WebSocket | undefined
     let reconnectTimer: number | undefined
     let streamFrame: number | undefined
+    // Agents' answers being written: loaded with the first of their frames,
+    // and told of each thing in the order it came.
+    let answers: Promise<LiveReplyIntake | null> | undefined
     // The last log position heard, starting where the session was read and
-    // kept across reconnects, so the next ticket resumes from it; the wait for `ready` after `hello`; and when
+    // kept across reconnects, so the next ticket resumes from it; the wait
+    // for `ready` after `hello`; and when
     // the server asked to be called back.
     let position = takeLiveStart()
     let readyTimer: number | undefined
@@ -311,6 +316,18 @@ export function useRealtimeConnection(): RealtimeContextValue {
       })
     }
 
+    const hearAnswer = (wire: Record<string, unknown>) => {
+      answers ??= import('../conversations/liveReplyIntake')
+        .then(({ liveReplyIntake }) => liveReplyIntake(live))
+        .catch(() => {
+          // Couldn't load it: the next frame tries again, and the finished answer comes as a message.
+          answers = undefined
+          return null
+        })
+      void answers.then((intake) => intake?.hear(wire))
+    }
+    const forgetAnswers = () => void answers?.then((intake) => intake?.reset())
+
     const clearMessageStream = (
       conversationId: string,
       messageId: string,
@@ -373,6 +390,7 @@ export function useRealtimeConnection(): RealtimeContextValue {
       for (const key of Object.keys(pendingDeltas)) delete pendingDeltas[key]
       for (const key of Object.keys(streamRunIds)) delete streamRunIds[key]
       setStreams(NO_STREAMS)
+      forgetAnswers()
     }
 
     const watched = () => [...watches.keys()].slice(0, MAX_WATCHED)
@@ -620,6 +638,9 @@ export function useRealtimeConnection(): RealtimeContextValue {
         case 'stream.delta':
           queueDelta(frame.conversationId, frame.messageId, frame.runId, frame.delta)
           return
+        case 'reply.live':
+          hearAnswer(frame.wire)
+          return
         case 'typing':
           if (frame.until <= Date.now()) return
           setTyping((typing) => ({ ...typing, [frame.conversationId]: { ...typing[frame.conversationId], [frame.accountId]: frame.until } }))
@@ -756,6 +777,7 @@ export function useRealtimeConnection(): RealtimeContextValue {
       window.removeEventListener('pagehide', left)
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer)
       if (streamFrame !== undefined) window.cancelAnimationFrame(streamFrame)
+      forgetAnswers()
       if (typingTimer !== undefined) window.clearTimeout(typingTimer)
       if (ticketTimer !== undefined) window.clearTimeout(ticketTimer)
       if (watchTimer !== undefined) window.clearTimeout(watchTimer)

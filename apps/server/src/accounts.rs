@@ -91,6 +91,13 @@ pub fn actor_kind(stored: &str) -> Result<ActorKind, AppError> {
     }
 }
 
+/// Whether a message can be written for this account with no connection of
+/// its own behind it. An agent's messages carry the credential they came
+/// through, so nothing is ever written in its name.
+pub fn messages_need_no_credential(kind: ActorKind) -> bool {
+    kind == ActorKind::Human // kind-check: mechanical (an agent's messages carry its credential)
+}
+
 /// The stored value of the older kind.
 pub const fn actor_kind_key(kind: ActorKind) -> &'static str {
     match kind {

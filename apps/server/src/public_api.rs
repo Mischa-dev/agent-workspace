@@ -1192,7 +1192,7 @@ mod tests {
         assert!(size < 1536 * 1024, "the document is {size} bytes");
         let compressed = super::gzipped(&document).expect("gzip").len();
         assert!(
-            compressed < 192 * 1024,
+            compressed < 216 * 1024,
             "the document is {compressed} bytes gzipped"
         );
         let mut references = Vec::new();

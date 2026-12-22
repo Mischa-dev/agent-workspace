@@ -9,10 +9,15 @@ import {
   Runner,
   ToolError,
   WorkspaceChannel,
+  askedMessage,
+  background,
   parseSettings,
+  said,
   signStandard,
   stripLeadingMentions,
   verifyPush,
+  type AskOptions,
+  type Claim,
   type RequestContext,
   type WorkspaceEvent,
 } from '../src/index.ts'
@@ -234,6 +239,7 @@ test('a launched request reports steps and results on its run; one without a run
     reply_claim: (args) => (args.requestId === 'r1' ? launched : claimFor('r2', 'go')),
     run_activity_report: ok,
     run_result_report: ok,
+    reply_progress_report: ok,
     reply_send: ok,
   })
   const seen: Record<string, string | null> = {}
@@ -541,4 +547,178 @@ test('the channel replies through reply_send, posts through message_send, and fe
     ],
   )
   await assert.rejects(channel.delete('m2'), (error: unknown) => error instanceof ToolError && error.outcome === 'not_found')
+})
+
+// ---------------------------------------------------------------------------
+// What people see while an agent works, and the questions it asks
+
+type Tools = Parameters<typeof fakeMcp>[0]
+const fine = () => ({ outcome: 'ok', value: {} })
+
+function liveRunner(tools: Tools, onRequest: (context: RequestContext) => Promise<void>) {
+  const { fetchImpl, calls } = fakeMcp({
+    reply_claim: () => claimFor('r1', 'go'),
+    reply_send: fine,
+    reply_stream: fine,
+    reply_progress_report: fine,
+    request_cancel: fine,
+    ...tools,
+  })
+  const runner = new Runner({ mcpUrl: 'https://aw.example/api/v1/mcp', token: 'token-1', harness: 'custom', fetch: fetchImpl, onError: () => {}, onRequest })
+  return { runner, work: () => calls.filter((call) => call.name !== 'reply_claim') }
+}
+
+const until = async (ready: () => boolean) => {
+  for (let tries = 0; tries < 1000 && !ready(); tries++) await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.ok(ready())
+}
+
+test('an answer is streamed whole, a few times a second, and nothing follows the reply', async () => {
+  const { runner, work } = liveRunner({}, async (context) => {
+    for (let end = 1; end < 40; end++) context.stream('x'.repeat(end))
+    await until(() => work().some((call) => call.arguments.text === 'x'.repeat(39)))
+    context.stream('x'.repeat(40))
+    await context.reply('x'.repeat(41))
+    context.stream('late')
+  })
+  await runner.dispatch({ requestId: 'r1' })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(work()[1], { name: 'reply_stream', arguments: { requestId: 'r1', generation: 3, text: 'x'.repeat(39) } })
+  assert.ok(work().length < 6, 'not one call a word')
+  assert.equal(work().at(-1)?.name, 'reply_send')
+})
+
+test('a message on the way takes the place of what was streamed', async () => {
+  const { runner, work } = liveRunner({}, async (context) => {
+    await context.interim('No words shown yet.')
+    context.stream('The plan is')
+    await until(() => work().some((call) => call.name === 'reply_stream'))
+    await context.interim('The plan is ready.')
+    await context.reply('Done.')
+  })
+  await runner.dispatch({ requestId: 'r1' })
+  assert.deepEqual(
+    work().map((call) => [call.name, call.arguments.text]),
+    [['reply_send', 'No words shown yet.'], ['reply_stream', 'The plan is'], ['reply_send', 'The plan is ready.'], ['reply_stream', ''], ['reply_send', 'Done.']],
+  )
+})
+
+test('an answer can hand work in, with what changed', async () => {
+  const review = { title: 'The cover', changes: ['A larger title'] }
+  const { runner, work } = liveRunner({}, (context) => context.reply('Here it is', { review }))
+  await runner.dispatch({ requestId: 'r1' })
+  assert.deepEqual(work(), [{ name: 'reply_send', arguments: { requestId: 'r1', generation: 3, text: 'Here it is', review } }])
+})
+
+test('words that a server refuses never cost the answer', async () => {
+  const { runner, work } = liveRunner({ reply_stream: () => ({ outcome: 'not_found' }) }, async (context) => {
+    context.stream('Once')
+    await until(() => work().length === 1)
+    context.stream('Once more')
+    await context.reply('Done')
+  })
+  await runner.dispatch({ requestId: 'r1' })
+  assert.deepEqual(work().map((call) => call.name), ['reply_stream', 'reply_send'])
+})
+
+test('steps show without a run, and become a line on an older server', async () => {
+  for (const older of [false, true]) {
+    const { runner, work } = liveRunner(
+      { reply_progress_report: (args) => (older && args.steps ? { outcome: 'invalid_request', field: 'steps' } : { outcome: 'ok', value: {} }) },
+      async (context) => {
+        const step = await context.step('Read the notes', undefined, { kind: 'read', detail: 'docs/notes.md' })
+        await context.step('Read the notes', step, { state: 'done' })
+      },
+    )
+    await runner.dispatch({ requestId: 'r1' })
+    const [first] = work()[0].arguments.steps as { id: string }[]
+    assert.deepEqual(first, { id: first.id, title: 'Read the notes', kind: 'read', detail: 'docs/notes.md' })
+    assert.deepEqual(
+      work().flatMap((call) => (call.arguments.status ? [call.arguments.status] : [])),
+      older ? ['Read the notes'] : [],
+    )
+    if (!older) assert.deepEqual(work()[1].arguments.steps, [{ id: first.id, title: 'Read the notes', state: 'done' }])
+  }
+})
+
+/** What `ask` gives when the card ends as `settled`, and the calls it made. */
+async function asking(settled: Record<string, unknown> | 'stop', options?: AskOptions, claimed: Partial<Claim> = {}) {
+  let card: Record<string, unknown> = { id: 'q1', status: 'open' }
+  let given: string | null | undefined
+  const { runner, work } = liveRunner(
+    {
+      reply_claim: () => {
+        const answer = claimFor('r1', 'go')
+        return { ...answer, value: { ...answer.value, ...claimed } }
+      },
+      request_create: () => ({ outcome: 'ok', value: card }),
+      request_get: () => ({ outcome: 'ok', value: { request: card, mayAnswer: false } }),
+    },
+    async (context) => {
+      given = await context.ask('Deploy it?', options)
+    },
+  )
+  const done = runner.dispatch({ requestId: 'r1' })
+  await until(() => work().some((call) => call.name === 'request_create'))
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  if (settled === 'stop') await runner.dispatch({ requestId: 'r1', cancelled: true })
+  else {
+    card = { ...card, ...settled }
+    await runner.channel.deliver({ ...replyEvent('request.answered', 'q1'), data: { thing: { kind: 'request', id: 'q1' } } })
+  }
+  await done
+  return { given, calls: work() }
+}
+
+test('a question waits for its answer and gives the picked one', async () => {
+  const { given, calls } = await asking({ status: 'answered', answer: { optionId: 'approve' } })
+  assert.equal(given, 'approve')
+  const asked = calls[0].arguments as { conversationId: string; context: unknown; options: { style: string }[]; allowText: boolean }
+  assert.deepEqual(asked.context, { replyRequestId: 'r1' })
+  assert.deepEqual(asked.options.map((option) => option.style), ['approve', 'deny'])
+  assert.equal(asked.allowText, false)
+
+  const named = await asking({ status: 'answered', answer: { optionId: 'option-2' } }, { options: ['Now', 'Tonight'] })
+  assert.equal(named.given, 'Tonight')
+  const typed = await asking({ status: 'answered', answer: { text: 'After lunch' } }, { options: ['Now'], allowText: true })
+  assert.equal(typed.given, 'After lunch')
+})
+
+test('a permission is for someone who manages the agent to give', async () => {
+  const yes = { status: 'answered', answer: { optionId: 'approve' } }
+  const theirs = await asking(yes, { permission: true }, { askedByManager: true })
+  assert.deepEqual([theirs.given, theirs.calls[0].arguments.conversationId], ['approve', 'thread-1'])
+  const elsewhere = await asking(yes, { permission: true }, { askedByManager: false, managerConversationId: 'dm-owner' })
+  assert.equal(elsewhere.given, 'approve')
+  assert.deepEqual([elsewhere.calls[0].arguments.conversationId, elsewhere.calls[0].arguments.context], ['dm-owner', undefined])
+  // A question that isn't one is for whoever asked, as ever.
+  const question = await asking(yes, {}, { askedByManager: false, managerConversationId: 'dm-owner' })
+  assert.equal(question.calls[0].arguments.conversationId, 'thread-1')
+
+  let given: string | null | undefined
+  const { runner, work } = liveRunner(
+    { reply_claim: () => ({ ...claimFor('r1', 'go'), value: { ...claimFor('r1', 'go').value, askedByManager: false } }) },
+    async (context) => {
+      given = await context.ask('Deploy it?', { permission: true })
+    },
+  )
+  await runner.dispatch({ requestId: 'r1' })
+  assert.deepEqual([given, work()], [null, []])
+})
+
+test('a question nobody answers, or stopped, is null', async () => {
+  assert.equal((await asking({ status: 'expired' }, { timeoutSeconds: 5 })).given, null)
+  assert.equal((await asking({ status: 'cancelled' })).given, null)
+  const stopped = await asking('stop')
+  assert.equal(stopped.given, null)
+  assert.deepEqual(stopped.calls.at(-1), { name: 'request_cancel', arguments: { requestId: 'q1' } })
+})
+
+test('every agent reads the same, whatever runs it', () => {
+  type Case = { name: string; me: string; mark: string | null; seen: string[]; claim: Claim; background: string | null; asked: string }
+  const { cases } = JSON.parse(readFileSync(new URL('../../fixtures/reading/cases.json', import.meta.url), 'utf8')) as { cases: Case[] }
+  for (const { name, me, mark, seen, claim, background: expected, asked } of cases) {
+    assert.equal(background(claim, { mark, seen: new Set(seen) }, me), expected, name)
+    assert.equal(said(askedMessage(claim)!), asked, name)
+  }
 })
