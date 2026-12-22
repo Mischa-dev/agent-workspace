@@ -224,7 +224,6 @@
       "a:create-task:*",
       "g:my-work",
       "g:initiatives",
-      "w:*",
       "k:*"
     ],
     "shortcuts": ["create-task", "go-my-work", "go-tasks", "go-board"],
