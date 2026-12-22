@@ -147,7 +147,7 @@ export function ProjectOverviewPage() {
                 <ProjectAgents projectId={project.data.id} />
               </Suspense>
             ) : null}
-            <LatestDocs base={base} projectId={project.data.id} />
+            {experience.shows('workspace.latest_docs') && DOC_PARTS.some(experience.shows) ? <LatestDocs base={base} projectId={project.data.id} /> : null}
             {experience.shows('area.whiteboards') ? (
               <Suspense fallback={null}>
                 <ProjectWhiteboards canEdit={can(project.data, 'whiteboards.edit') && !project.data.archivedAt} projectId={project.data.id} />
@@ -415,6 +415,9 @@ function ThreadRow({ base, thread }: { base: string; thread: ThreadInChannel }) 
     />
   )
 }
+
+/** Where a project's documents show; with none of them, neither do the latest. */
+const DOC_PARTS = ['area.docs', 'area.pages', 'area.sheets', 'area.whiteboards', 'area.collections', 'area.dashboards'] as const
 
 /** The documents changed last in this project. */
 function LatestDocs({ base, projectId }: { base: string; projectId: string }) {

@@ -74,19 +74,19 @@ export function WorkingItem({ work }: { work: AtWork }) {
  */
 export function HomeQueueList({ openId, queue, today, work }: { openId: string | null; queue: HomeQueue; /** The row that leads back to your own day, where the list sits beside it. */
   today?: ReactNode; work: ReturnType<typeof useAtWork> | null }) {
-  const { inbox, needs, news } = queue
+  const { inbox, inboxOn, needs, news } = queue
   const [all, setAll] = useState(false)
   // Long enough to work through, short enough that who is working stays in view.
   const shown = all || needs.length <= FIRST + 1 ? needs : needs.filter((item, index) => index < FIRST || item.id === openId)
   const beyond = queue.unread - needs.length - news.length
   return (
     <div className="aw-queue">
-      {today ? <div className="aw-queue__group">
+      {today && inboxOn ? <div className="aw-queue__group">
         <button aria-current={openId === null || undefined} className="aw-queue__row aw-queue__today" onClick={() => queue.pick(null)} type="button">
           {today}
         </button>
       </div> : null}
-      {inbox.isPending ? (
+      {!inboxOn ? null : inbox.isPending ? (
         <ListSkeleton label="Loading what needs you" rows={4} />
       ) : inbox.isError ? (
         <ErrorState error={inbox.error} onRetry={() => void inbox.refetch()} title="The inbox didn’t load" />

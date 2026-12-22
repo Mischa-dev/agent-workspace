@@ -85,6 +85,7 @@ export const PART_IDS = [
   'home.working_now',
   'home.capacity',
   'workspace.my_work',
+  'workspace.latest_docs',
   'workspace.initiatives',
   'workspace.project_updates',
   'workspace.threads',

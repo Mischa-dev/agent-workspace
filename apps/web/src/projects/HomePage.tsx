@@ -100,23 +100,21 @@ export function HomePage() {
       {item || phone ? <h1 className="visually-hidden">{greeting}</h1> : null}
       <div className="aw-home__queue">
         {handover}
-        {homeOn('needsYou') ? (
-          <HomeQueueList
-            openId={item?.id ?? null}
-            queue={queue}
-            today={
-              <>
-                <span className="aw-queue__icon">
-                  <Icon name="home" size={14} />
-                </span>
-                <span className="aw-queue__words">
-                  <strong>Your day</strong>
-                </span>
-              </>
-            }
-            work={experience.shows('home.working_now') ? work : null}
-          />
-        ) : null}
+        <HomeQueueList
+          openId={item?.id ?? null}
+          queue={queue}
+          today={
+            <>
+              <span className="aw-queue__icon">
+                <Icon name="home" size={14} />
+              </span>
+              <span className="aw-queue__words">
+                <strong>Your day</strong>
+              </span>
+            </>
+          }
+          work={experience.shows('home.working_now') ? work : null}
+        />
       </div>
       <div className="aw-home__pane">
         {item ? (

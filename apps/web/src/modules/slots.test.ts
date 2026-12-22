@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import paletteSource from '../shell/CommandPalette.tsx?raw'
 import homeSource from '../projects/HomePage.tsx?raw'
+import queueSource from '../projects/homeQueue.ts?raw'
 import { legacyPathOf } from '../app/href'
 import { routePaths } from '../app/routes'
 import { SLASH_COMMANDS } from '../later/slashCommands'
@@ -89,7 +90,8 @@ describe('every entry point names its module', () => {
   it('Home sections', () => {
     const sections = ['needsYou', 'working', 'capacity', 'tasks', 'setup', 'recent']
     expectNamed('home', sections)
-    for (const section of ['needsYou', 'recent']) expect(homeSource).toContain(`homeOn('${section}')`)
+    expect(homeSource).toContain(`homeOn('recent')`)
+    expect(queueSource).toContain(`ownerOf(homeClaims, 'needsYou')`)
   })
 
   it('sidebar rows that are not layout parts', () => {
