@@ -18,7 +18,9 @@ const ChannelCreator = lazy(() => import('./ChannelCreator'))
 /** Everything a project's row can do, and its places that don't have a row of their own. */
 export default function ProjectMenu({ onNavigate, open: unfolded, project }: { onNavigate: () => void; open: boolean; project: Project }) {
   const navigate = useNavigate()
-  const experience = useProjectExperience(project.id)
+  // A folded project's layout is asked for as someone reaches for its menu, not one per row as the page opens.
+  const [near, setNear] = useState(false)
+  const experience = useProjectExperience(unfolded || near ? project.id : null)
   const updateNavigation = useUpdateProjectNavigation()
   const setOrder = useSetRailOrder()
   const projects = useListedProjects()
@@ -70,13 +72,14 @@ export default function ProjectMenu({ onNavigate, open: unfolded, project }: { o
     ...(navigationWrite ? [...step('Move up', 'arrow-up', -1), ...step('Move down', 'arrow-down', 1)] : []),
     { label: 'Project settings', icon: 'settings', onSelect: go(projectSettingsHref(project.id)) },
   ]
+  const reach = { onFocus: () => setNear(true), onPointerEnter: () => setNear(true) }
   return (
     <>
       <Menu
         items={items}
         label={`${project.name} menu`}
         placement="bottom-end"
-        trigger={<IconButton className="aw-tree__menu" icon="more" label={`${project.name} options`} size="sm" tooltip={false} />}
+        trigger={<IconButton className="aw-tree__menu" icon="more" label={`${project.name} options`} size="sm" tooltip={false} {...reach} />}
       />
       {creating ? (
         <Suspense fallback={null}>
