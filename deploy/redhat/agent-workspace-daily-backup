@@ -39,23 +39,11 @@ key="$(step "${script_dir}/agent-workspace-backup-key" "$@")"
 database="$(step "${script_dir}/agent-workspace-backup" "$@")"
 key_again="$(step "${script_dir}/agent-workspace-backup-key" "$@")"
 [[ "${key}" == ok && "${database}" == ok && "${key_again}" == ok ]] || status=1
-finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-record_status() {
-  local directory temporary ok=true
-  directory="$(dirname -- "${BACKUP_STATUS_FILE}")"
-  [[ -d "${directory}" ]] || return 0
-  [[ "${status}" -eq 0 ]] || ok=false
-  # The folder belongs to the app's user: write a new file and rename it into
-  # place, so a link planted at the status path is replaced, never followed.
-  temporary="$(mktemp "${directory}/.backup-status.XXXXXX")" || return 1
-  printf '{"startedAt":"%s","finishedAt":"%s","ok":%s,"steps":{"key":"%s","database":"%s","keyAgain":"%s"}}\n' \
-    "${started_at}" "${finished_at}" "${ok}" "${key}" "${database}" "${key_again}" >"${temporary}" &&
-    chmod 0644 "${temporary}" &&
-    mv -f -T -- "${temporary}" "${BACKUP_STATUS_FILE}" || {
-    rm -f -- "${temporary}"
-    return 1
-  }
-}
-record_status || log "warning: couldn't record the backup status in ${BACKUP_STATUS_FILE}"
+# A data folder that doesn't exist yet has nobody to tell.
+if [[ -d "$(dirname -- "${BACKUP_STATUS_FILE}")" ]]; then
+  "${script_dir}/agent-workspace-backup-report" --started "${started_at}" --file "${BACKUP_STATUS_FILE}" \
+    --step "key=${key}" --step "database=${database}" --step "keyAgain=${key_again}" ||
+    log "warning: couldn't record the backup status in ${BACKUP_STATUS_FILE}"
+fi
 exit "${status}"

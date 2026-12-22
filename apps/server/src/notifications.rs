@@ -106,6 +106,8 @@ pub mod kind {
     /// AWD-197 (R39): an agent or app in a workspace you manage members
     /// of was retired because the workspace that owned it was deleted.
     pub const ACCOUNT_RETIRED: &str = "account_retired";
+    /// AWD-301: something is wrong with the server you run.
+    pub const SERVER_PROBLEM: &str = "server_problem";
 
     /// Kinds that ask something of you (C2.4): someone mentioned or
     /// messaged you, gave you a task or a review, a request or a waiting run
@@ -126,6 +128,7 @@ pub mod kind {
         REMINDER,
         CONNECTION_PROBLEM,
         BUDGET_WARNING,
+        SERVER_PROBLEM,
         AGENT_UNRESPONSIVE,
     ];
 }
@@ -499,15 +502,16 @@ pub async fn deliver(
     Ok(true)
 }
 
-/// The workspace a notification is sent from: its space's, or for a DM
-/// (no space) the recipient's default workspace.
-async fn notice_workspace(
-    transaction: &mut Transaction<'_, Postgres>,
+/// The workspace a notification is sent from: its space's, or for a DM or
+/// group (no space) the recipient's default workspace. The queue, the
+/// push and the email all ask here, so they can't disagree about a DM.
+pub(crate) async fn notice_workspace(
+    connection: &mut sqlx::PgConnection,
     place: Uuid,
     recipient: Uuid,
 ) -> Result<Uuid, AppError> {
     if crate::spaces::kind::holds_messages(place) {
-        return crate::workspace::default_workspace(&mut **transaction, recipient)
+        return crate::workspace::default_workspace(&mut *connection, recipient)
             .await?
             .map(|(organization_id, _)| organization_id)
             .ok_or(AppError::NotFound("organization"));
@@ -515,7 +519,7 @@ async fn notice_workspace(
     Ok(
         sqlx::query_scalar::<_, Uuid>("SELECT organization_id FROM projects WHERE id = $1")
             .bind(place)
-            .fetch_one(&mut **transaction)
+            .fetch_one(&mut *connection)
             .await?,
     )
 }
@@ -713,6 +717,39 @@ async fn note_answers(
             notification
         })
         .collect())
+}
+
+/// Take what `kind` said about these subjects out of every inbox it is
+/// still in: it isn't so any more. Nobody is told anything new.
+/// One kept out of the inbox (push only) is marked read too, so a push
+/// still waiting for quiet hours to end isn't sent.
+pub(crate) async fn withdraw(
+    transaction: &mut Transaction<'_, Postgres>,
+    kind: &str,
+    subjects: &[Uuid],
+) -> Result<(), AppError> {
+    let inboxes = sqlx::query_as::<_, (Uuid, Uuid)>(
+        r#"
+        WITH withdrawn AS (
+            UPDATE notifications
+            SET archived_at = COALESCE(archived_at, now()), read_at = COALESCE(read_at, now()),
+                snoozed_until = NULL, wake_on_activity = false, updated_at = now()
+            WHERE kind = $1 AND subject_id = ANY($2)
+              AND (archived_at IS NULL OR read_at IS NULL)
+              AND project_id IS NOT NULL
+            RETURNING project_id, recipient_actor_id
+        )
+        SELECT DISTINCT project_id, recipient_actor_id FROM withdrawn ORDER BY 1, 2
+        "#,
+    )
+    .bind(kind)
+    .bind(subjects)
+    .fetch_all(&mut **transaction)
+    .await?;
+    for (space, recipient) in inboxes {
+        announce(transaction, space, recipient).await?;
+    }
+    Ok(())
 }
 
 /// Tells the recipient's open browsers their notifications changed.
@@ -2602,6 +2639,27 @@ fn view(addresses: Addresses, row: NotificationRow) -> NotificationView {
                 _ => None,
             },
         ),
+        // Its words come from which problem it is (rule 10).
+        kind::SERVER_PROBLEM => {
+            let of = |field: &str| {
+                row.detail
+                    .get(field)
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+            };
+            let words = crate::server_problems::words(of("key"), of("subject"));
+            (
+                words.headline,
+                Some(if row.detail.get("unanswered") == Some(&true.into()) {
+                    format!(
+                        "{} Whoever you asked to look first hasn't answered.",
+                        words.meaning
+                    )
+                } else {
+                    words.meaning
+                }),
+            )
+        }
         // How it could be reached when it stayed silent decides what helps.
         kind::AGENT_UNRESPONSIVE => (
             match row.conversation_kind.as_deref() {
