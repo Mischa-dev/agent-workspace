@@ -6,7 +6,7 @@ export default {
   routes: [
     { path: '/messages/agents', space: 'direct', page: () => import('../direct/MessagesPage').then((module) => ({ default: module.AgentsPage })) },
     // AWD-338: one page per agent, with everything about how it is asked.
-    { path: '/messages/agents/new', space: 'direct', page: () => import('./connect/AddAgentPage').then((module) => ({ default: module.AddAgentPage })) },
+    { path: '/messages/agents/new', space: 'direct', page: () => import('./connect/AddAgentPage') },
     { path: '/messages/agents/:accountId', space: 'direct', page: () => import('./AgentPage').then((module) => ({ default: module.AgentPage })) },
     // AWD-57: your DM with the workspace's assistant, or what it takes to turn it on.
     { path: '/assistant', space: 'home', page: () => import('./AssistantPage').then((module) => ({ default: module.AssistantPage })) },

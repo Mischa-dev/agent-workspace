@@ -52,7 +52,7 @@ export function WorksAs({
       label: `${agent.name} (@${agent.handle})`,
       onSelect: () => change.mutate({ name: agent.name, agentConnectionId: agent.agentConnectionId }),
     })),
-    ...(asYou ? [] : [{ separator: true as const }, { label: 'You', onSelect: () => change.mutate({ name: 'you' }) }]),
+    ...(asYou ? [] : [...(others.length ? [{ separator: true as const }] : []), { label: 'You', onSelect: () => change.mutate({ name: 'you' }) }]),
   ]
   const name = asYou ? 'You' : app.actingAs
   return (

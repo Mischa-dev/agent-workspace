@@ -11,7 +11,7 @@ import { ButtonLink, EmptyState, PageHeader, PageSkeleton, Section } from '../..
 import { AddAgent } from './AddAgent'
 
 /** Add an agent to the workspace, or with `?project=` to a project in it too. */
-export function AddAgentPage() {
+export default function AddAgentPage() {
   useShellPage({ direct: true, mainClassName: 'aw-main--page' })
   const workspaceId = useWorkspaceId()
   const [params] = useSearchParams()
@@ -42,19 +42,24 @@ export function AddAgentPage() {
           Ask someone who runs this workspace to add it, or to let you.
         </EmptyState>
       ) : (
-        <>
-          <AddAgent key={workspaceId} spaceId={spaceId} />
-          {offers.length ? (
-            <Section title="Start a new one here">
-              <HostOfferList />
-            </Section>
-          ) : null}
-          {joinable.length ? (
-            <Section description="Each keeps its identity and how it connects." title="Yours in another workspace">
-              <JoinAgentList projectId={spaceId ?? overview.data?.workspaceSpaceId ?? ''} />
-            </Section>
-          ) : null}
-        </>
+        <AddAgent
+          key={workspaceId}
+          others={
+            <>
+              {offers.length ? (
+                <Section title="Start a new one here">
+                  <HostOfferList />
+                </Section>
+              ) : null}
+              {joinable.length ? (
+                <Section description="Each keeps its identity and how it connects." title="Yours in another workspace">
+                  <JoinAgentList projectId={spaceId ?? overview.data?.workspaceSpaceId ?? ''} />
+                </Section>
+              ) : null}
+            </>
+          }
+          spaceId={spaceId}
+        />
       )}
     </div>
   )

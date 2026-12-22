@@ -94,11 +94,15 @@ export function freeHandle(handle: string, taken: ReadonlySet<string>): string {
   }
 }
 
-export type HelloStage = 'signing_in' | 'answering' | 'done'
+export type HelloStage = 'signing_in' | 'starting' | 'answering' | 'done'
 
-/** How far a new agent has come: it signs in, then it answers. */
+/**
+ * How far a new agent has come: it signs in, then it answers. A linked
+ * computer signs it in and starts it, so there the two are one step.
+ */
 export function helloStage(settings: Pick<OpOutput<'agent_settings_get'>, 'reach' | 'runsOn'> | undefined): HelloStage {
   if (settings?.runsOn?.helloAnsweredAt) return 'done'
+  if (settings?.runsOn?.kind === 'computer') return 'starting'
   return settings?.reach === 'online' ? 'answering' : 'signing_in'
 }
 
@@ -110,6 +114,21 @@ export type HoldUp = {
 
 /** How long signing in and answering may take before anything is said about it. */
 export const PATIENCE_MS = 60_000
+/** How long before what it wrote instead of an answer is shown: programs greet first. */
+export const LISTEN_MS = 15_000
+
+/** The last thing an agent wrote since it was asked to say hello, cut to a sentence or two. */
+export function wroteInstead(messages: readonly Pick<OpOutput<'conversation_get'>['messages'][number], 'authorId' | 'id' | 'text'>[], accountId: string, askedId: string): string | null {
+  const asked = messages.findIndex((message) => message.id === askedId)
+  const text = messages
+    .slice(asked + 1)
+    .filter((message) => message.authorId === accountId)
+    .at(-1)
+    ?.text.replace(/\s+/g, ' ')
+    .trim()
+  if (!text) return null
+  return text.length > 200 ? `${text.slice(0, 199).trimEnd()}…` : text
+}
 
 /**
  * Why a new agent hasn't said hello, once there is something to say: the
@@ -118,7 +137,7 @@ export const PATIENCE_MS = 60_000
  */
 export function whatHoldsItUp(
   settings: Pick<OpOutput<'agent_settings_get'>, 'displayName' | 'reach' | 'runsOn'>,
-  { linkEndsAt, now, waitedMs }: { linkEndsAt: string | null; now: number; waitedMs: number },
+  { linkEndsAt, now, waitedMs, wrote = null }: { linkEndsAt: string | null; now: number; waitedMs: number; wrote?: string | null },
 ): HoldUp | null {
   const stage = helloStage(settings)
   const on = settings.runsOn
@@ -130,6 +149,9 @@ export function whatHoldsItUp(
   if (stage === 'signing_in' && linkEndsAt && Date.parse(linkEndsAt) <= now) {
     return { words: 'The message ran out before anything used it.', fix: 'new_message' }
   }
+  if (wrote && waitedMs >= LISTEN_MS) {
+    return { words: `${settings.displayName} hears you, but this is what it wrote back: “${wrote}”`, fix: 'ask_again' }
+  }
   if (waitedMs < PATIENCE_MS) return null
   if (stage === 'answering') {
     return {
@@ -137,9 +159,10 @@ export function whatHoldsItUp(
       fix: 'ask_again',
     }
   }
-  return on?.kind === 'computer'
-    ? { words: `${on.name} hasn’t signed ${settings.displayName} in yet. A program being used for the first time can take a few minutes.`, fix: null }
-    : { words: `Nothing has signed in as ${settings.displayName} yet. Paste what’s above where it runs, and let it finish.`, fix: null }
+  if (stage === 'starting') {
+    return { words: `${settings.displayName} hasn’t answered yet. A program being used for the first time can take a few minutes.`, fix: 'ask_again' }
+  }
+  return { words: `Nothing has signed in as ${settings.displayName} yet. Paste what’s above where it runs, and let it finish.`, fix: null }
 }
 
 /** What an agent connected by hand reads to sign in (docs/agent-runner.md). */

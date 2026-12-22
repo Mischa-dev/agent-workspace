@@ -75,17 +75,12 @@ const dmRulesChanged: Handler = () => [
  */
 const profileChanged: Handler = (event) => {
   const accountId = payloadId(event, 'accountId', 'account_id')
-  const read = [opAnswers('profile_get'), opAnswers('profile_avatar_list'), opAnswers('agent_settings_get'), opAnswers('agent_history_list')]
-  const { renamed } = (event.payload ?? {}) as { renamed?: unknown }
-  if (!accountId || renamed !== true) return read
+  const renamed = (event.payload as { renamed?: unknown } | undefined)?.renamed === true
   return [
-    ...read,
-    direct,
-    opAnswers('sidebar_list'),
-    {
-      id: `names:${accountId}`,
-      filters: { predicate: ({ state }) => state.data !== undefined && JSON.stringify(state.data).includes(accountId) },
-    },
+    ...['profile_get', 'profile_avatar_list', 'agent_settings_get', 'agent_history_list'].map(opAnswers),
+    ...(accountId && renamed
+      ? [{ id: `names:${accountId}`, filters: { predicate: ({ state }: { state: { data?: unknown } }) => !!JSON.stringify(state.data)?.includes(accountId) } }]
+      : []),
   ]
 }
 
@@ -94,7 +89,7 @@ const themesChanged: Handler = (event) => {
   const themeId = payloadId(event, 'themeId', 'theme_id')
   const named = (query: { queryKey: readonly unknown[] }) => (query.queryKey[3] as { id?: unknown } | undefined)?.id === themeId
   return [
-    { id: 'op:theme_list', filters: { predicate: (query) => query.queryKey[0] === 'op' && query.queryKey[2] === 'theme_list' } },
+    opAnswers('theme_list'),
     ...(themeId
       ? [{ id: `theme:${themeId}`, filters: { predicate: (query: { queryKey: readonly unknown[] }) => query.queryKey[0] === 'op' && query.queryKey[2] === 'theme_get' && named(query) } }]
       : []),

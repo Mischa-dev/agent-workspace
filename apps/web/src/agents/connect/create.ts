@@ -1,4 +1,4 @@
-import { callOp, newRequestId, type OpInput } from '../../api/ops'
+import { callOp, newRequestId, type OpInput, type OpOutput } from '../../api/ops'
 import { isApiError } from '../../api/errors'
 
 /** A new agent, right after it was made. */
@@ -12,6 +12,8 @@ export type Added = {
   token: string | null
   /** It was made, but something after that wasn't done: what, in words. */
   missing: string | null
+  /** The hello it was sent, to read what it writes back; null when none was. */
+  hello: OpOutput<'agent_hello_ask'> | null
 }
 
 export type NewAgent = {
@@ -60,8 +62,11 @@ export async function addAgent(agent: NewAgent, workspaceId: string | undefined,
       await callOp('agent_settings_set', { agent: accountId, expectedVersion: settings.version, instructions }, { workspaceId })
     })
   }
-  await after('We couldn’t say hello to it.', () => callOp('agent_hello_ask', { agent: accountId }, { workspaceId, requestId: newRequestId() }))
-  return { accountId, name: agent.name.trim(), handle: agent.handle.trim(), link, token: made.credential ?? null, missing }
+  let hello: Added['hello'] = null
+  await after('We couldn’t say hello to it.', async () => {
+    hello = await callOp('agent_hello_ask', { agent: accountId }, { workspaceId, requestId: newRequestId() })
+  })
+  return { accountId, name: agent.name.trim(), handle: agent.handle.trim(), link, token: made.credential ?? null, missing, hello }
 }
 
 /** Whether a refusal is about the handle, so it can be said beside it. */

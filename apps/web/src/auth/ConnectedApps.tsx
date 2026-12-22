@@ -97,10 +97,7 @@ export function ConnectedAppsSection() {
   const guideUrl = apps.data?.guideUrl ?? new URL(apiUrl('/connect.md'), window.location.href).href
   return (
     <>
-      <Section
-        description="Coding agents and chat apps you signed in here. Each works as an agent of its own, or as you if you chose that."
-        title="Connected apps"
-      >
+      <Section title="Connected apps">
         {toggle.isError ? (
           <Banner tone="danger">That label setting wasn’t saved. {describeError(toggle.error).message}</Banner>
         ) : null}
@@ -119,7 +116,7 @@ export function ConnectedAppsSection() {
             {apps.data.apps.map((app) => (
               <Row
                 actions={
-                  <Button onClick={() => setRevoking(app)} size="sm" variant="danger">
+                  <Button onClick={() => setRevoking(app)} size="sm">
                     Revoke
                   </Button>
                 }

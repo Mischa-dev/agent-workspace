@@ -18,8 +18,10 @@ import { join, relative } from 'node:path'
 // The first-paint limits measured again on 2026-11-17 for custom themes,
 // which the shell applies (Quiet in tokens.css, a theme's tokens and CSS).
 export const WEB_ASSET_LIMITS = Object.freeze({
-  // index.html's scripts and module preloads: 534,081 raw / 170,028 gzip.
-  initialJavascriptRawBytes: 587_489,
+  // index.html's scripts and module preloads: 588,031 raw (measured again on
+  // 2026-12-22: each lazy route adds its name and files to the route map) /
+  // 170,028 gzip.
+  initialJavascriptRawBytes: 646_834,
   initialJavascriptGzipBytes: 187_030,
   // index.html's stylesheets (tokens, base, components, shell, kit): 66,701.
   initialCssRawBytes: 73_371,

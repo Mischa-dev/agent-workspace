@@ -29,7 +29,7 @@ export default function AgentDirectory({ overview }: { overview: DirectOverview 
   if (!agents.length) {
     return (
       <EmptyState icon="bot" title="No agents to message yet">
-        {overview.capabilities.manageAgents ? 'Add one and it shows up here once it says hello.' : 'Agents appear here when you share a workspace or a project.'}
+        {overview.capabilities.manageAgents ? 'Add one and message it from here.' : 'Agents appear here when you share a workspace or a project.'}
       </EmptyState>
     )
   }

@@ -1,3 +1,5 @@
+import type { OpOutput } from '../../api/ops'
+
 // What an agent's settings look like, as its computer says them
 // (packages/computer-link: `agents.py` and `programs/hermes.py`).
 
@@ -107,6 +109,29 @@ export type Asker = NonNullable<OpOutput<'agent_settings_get'>['askers']>[number
 export const WHO_CAN_ASK: { value: WhoMayAsk; label: string; description: string }[] = [
   { value: 'anyone', label: 'People and agents', description: 'Anyone who can see the conversation, including other agents.' },
   { value: 'people', label: 'Only people', description: 'Other agents can’t ask it for anything; people can.' },
-  { value: 'chosen', label: 'People and agents you choose', description: 'Only the ones you pick, and whoever manages it.' },
   { value: 'owner', label: 'Only who manages it', description: 'Only you and anyone else who manages it.' },
+  { value: 'chosen', label: 'People and agents you choose', description: 'Only the ones you pick, and whoever manages it.' },
 ]
+
+const CHANGE_WORDS: Record<string, string> = {
+  'external_agent.created': 'Added',
+  'external_agent.credential_rotated': 'Given a new token',
+  'external_agent.disabled': 'Turned off',
+  'external_agent.removed': 'Removed',
+  'external_agent.updated': 'Sign-in changed',
+  'external_agent.webhook_updated': 'Wakeup address changed',
+  agent_create: 'Added',
+  agent_pause: 'Paused',
+  agent_place_set: 'Set up where it runs',
+  agent_resume: 'Resumed',
+  agent_settings_set: 'Settings changed',
+  profile_update: 'Name or face changed',
+}
+
+/** One line of an agent's history; null for what isn't a change to it, such as a hello. */
+export function changeWords({ action, renamed }: Pick<OpOutput<'agent_history_list'>['changes'][number], 'action' | 'renamed'>): string | null {
+  if (!renamed) return CHANGE_WORDS[action] ?? null
+  const names = renamed.fromName === renamed.toName ? null : `from ${renamed.fromName} to ${renamed.toName}`
+  const handles = renamed.fromHandle === renamed.toHandle ? null : `from @${renamed.fromHandle} to @${renamed.toHandle}`
+  return names ? `Renamed ${[names, handles].filter(Boolean).join(', and ')}` : `Handle changed ${handles}`
+}

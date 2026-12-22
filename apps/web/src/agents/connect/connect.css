@@ -13,6 +13,11 @@
   max-width: 640px;
 }
 
+/* The other ways to add one stand clear of the first question. */
+.aw-connect + .aw-pagesection {
+  margin-top: var(--space-8);
+}
+
 .aw-connect p {
   margin: 0;
 }

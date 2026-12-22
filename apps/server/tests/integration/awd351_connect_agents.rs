@@ -212,17 +212,14 @@ async fn a_renamed_agent_keeps_its_messages_its_work_and_its_token() {
     let messages = call(
         &world,
         rook,
-        "message_list",
+        "conversation_get",
         json!({ "conversationId": asked["conversationId"] }),
     )
-    .await;
-    let said = messages["messages"]
-        .as_array()
-        .expect("messages")
-        .iter()
-        .find(|message| message["text"] == "Hello from before.")
-        .unwrap_or_else(|| panic!("{messages}"));
-    assert!(said["author"].to_string().contains("Lunar"), "{said}");
+    .await
+    .to_string();
+    assert!(messages.contains("Hello from before."), "{messages}");
+    assert!(messages.contains("Lunar"), "{messages}");
+    assert!(!messages.contains("\"rook\""), "{messages}");
 
     // Who, from what, to what; and only for those who manage it.
     let history = ask(
@@ -424,6 +421,20 @@ async fn a_linked_computer_signs_in_the_agents_it_is_given_and_no_others() {
     )
     .await;
     assert_eq!(commands["commands"][0]["kind"], "action", "{commands}");
+    let (_, told) = from_computer(
+        &world,
+        Some(&mine.token),
+        "GET",
+        &format!(
+            "/api/v1/host/commands/{}",
+            commands["commands"][0]["commandId"]
+                .as_str()
+                .expect("an id")
+        ),
+        json!({}),
+    )
+    .await;
+    assert_eq!(told["action"], "agents.sync", "{told}");
     let list = given(&world, &mine).await;
     assert_eq!(list[0]["handle"], "otto", "{list}");
     assert_eq!(list[0]["signedIn"], false);
@@ -699,7 +710,7 @@ async fn an_app_works_as_its_own_agent_and_its_person_can_change_that() {
     .await;
     assert_eq!(task["outcome"], "ok", "{task}");
     let made_by = sqlx::query_scalar::<_, Uuid>(
-        "SELECT created_by_actor_id FROM work_items WHERE title = 'File the papers'",
+        "SELECT created_by_actor_id FROM collection_records WHERE title = 'File the papers'",
     )
     .fetch_one(world.pool())
     .await

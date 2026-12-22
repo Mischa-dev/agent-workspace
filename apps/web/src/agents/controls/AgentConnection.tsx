@@ -24,7 +24,8 @@ export function AgentConnection({ settings }: { settings: Settings }) {
   const hello = useOp('agent_hello_ask', {
     workspaceId,
     invalidates: ['agent_settings_get'],
-    onSuccess: () => setWaiting({ accountId: settings.agent, name: settings.displayName, handle: settings.handle, link: null, token: null, missing: null }),
+    onSuccess: (hello) =>
+      setWaiting({ accountId: settings.agent, name: settings.displayName, handle: settings.handle, link: null, token: null, missing: null, hello }),
   })
   const on = settings.runsOn
   if (!on) return null
@@ -68,7 +69,7 @@ export function AgentConnection({ settings }: { settings: Settings }) {
 }
 
 function whereWords(name: string, on: NonNullable<Settings['runsOn']>, lastSeenAt: string | null): { words: string; trouble: string | null } {
-  const program = on.program && on.program !== on.name ? ` in ${on.program}` : ''
+  const program = on.program && on.program !== on.name && on.program !== name ? ` in ${on.program}` : ''
   if (on.kind === 'computer') {
     const trouble = on.problem
       ? `${on.name} says: ${on.problem}`
@@ -108,13 +109,14 @@ function MoveDialog({ onClose, onMoved, settings }: { onClose: () => void; onMov
     try {
       const moved = await callOp('agent_place_set', { agent: settings.agent, setup }, { workspaceId })
       let missing: string | null = null
+      let hello: Added['hello'] = null
       try {
-        await callOp('agent_hello_ask', { agent: settings.agent }, { workspaceId })
+        hello = await callOp('agent_hello_ask', { agent: settings.agent }, { workspaceId })
       } catch (reason) {
         missing = `We couldn’t say hello to it. ${describeError(reason).message}`
       }
       await invalidateOps(queryClient, ['agent_settings_get', 'host_list'], workspaceId)
-      onMoved({ accountId: settings.agent, name: settings.displayName, handle: settings.handle, link: moved.link ?? null, token: null, missing })
+      onMoved({ accountId: settings.agent, name: settings.displayName, handle: settings.handle, link: moved.link ?? null, token: null, missing, hello })
     } catch (reason) {
       setError(reason)
       setBusy(false)

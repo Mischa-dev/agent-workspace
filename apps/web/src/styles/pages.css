@@ -153,32 +153,6 @@
 }
 
 /* Agents */
-.aw-agents__joinable {
-  display: grid;
-  gap: var(--space-2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.aw-agents__joinable-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.aw-agents__joinable-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.aw-agents__joinable-handle {
-  color: var(--content-fg-muted);
-}
-
 .aw-agentcard__edit {
   display: grid;
   gap: var(--space-4);
@@ -1191,6 +1165,8 @@
 }
 
 .aw-choices {
+  /* Holds its hidden legend, which would otherwise make the app itself scroll. */
+  position: relative;
   display: grid;
   gap: var(--space-2);
   min-width: 0;
@@ -1281,6 +1257,10 @@
 /* Connected apps: a row that holds settings keeps its action at the top */
 .aw-row--app {
   align-items: flex-start;
+}
+
+.aw-row--app .aw-row__meta > .aw-chip {
+  margin-right: var(--space-2);
 }
 
 /* Connected apps: who an app works as */

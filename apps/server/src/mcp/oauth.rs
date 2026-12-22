@@ -515,7 +515,11 @@ async fn consent(
         let connection_id = make_own_agent(
             &state,
             &principal,
-            form.agent_name.as_deref().unwrap_or(&client.client_name),
+            form.agent_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .unwrap_or(&client.client_name),
             form.join_projects.as_deref() == Some("on"),
             &request.code_challenge,
         )
@@ -622,7 +626,7 @@ async fn make_own_agent(
         trace_id: None,
         workspace: Some(offer.workspace_id),
         on_screen: None,
-        request_id: Some(format!("connect:{challenge}")),
+        request_id: Some(format!("connect.{challenge}")),
         unkeyed: crate::ops::Unkeyed::Refuse("clientRequestId"),
         preview: false,
         defer_long: false,

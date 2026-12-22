@@ -101,7 +101,7 @@ describe('adding an agent', () => {
     expect(await screen.findByText(/already has that handle/)).toBeVisible()
     refuse = false
     fireEvent.click(screen.getByRole('button', { name: 'Add Helper' }))
-    expect(await screen.findByText('Signed in. Waiting for Helper to say hello')).toBeVisible()
+    expect(await screen.findByText('Starting it. Waiting for Helper to say hello')).toBeVisible()
     const keys = calls.filter((call) => call.op === 'agent_create').map((call) => call.key)
     expect(keys).toHaveLength(2)
     expect(keys[0]).toBe(keys[1])

@@ -285,39 +285,76 @@ class Hermes(Program):
 
     # ----------------------------------------------------------- its gateway
 
-    def gateway(self, found: Found, profile: Profile, what: str) -> None:
-        """Starts or restarts the profile's gateway, installing it as a
-        service when it isn't one."""
-        steps = {
-            "start": (("gateway", "install", "--start-now", "--start-on-login"), ("gateway", "start")),
-            "restart": (("gateway", "restart"),),
-            "stop": (("gateway", "stop"),),
-        }[what]
-        said = ""
-        for step in steps:
+    def gateway(self, found: Found, profile: Profile, what: str) -> bool:
+        """Starts, restarts or stops the profile's gateway. It is a service
+        where Hermes can make it one; elsewhere (a container, WSL) the link
+        keeps it running, and the answer is ``True``."""
+        service = self.ask(found, profile, "profile").get("service")
+        if what == "stop":
+            self._gateway_step(found, profile, "stop")
+            return False
+        if service:
+            trouble = self._gateway_step(found, profile, what)
+            if trouble is None and self._up(found, profile):
+                return False
+            raise ProgramError(f"Hermes couldn't {what} its gateway. {trouble or ''}".strip())
+        if what == "restart":
+            # Without a service, Hermes's own restart would stay in front.
+            self._gateway_step(found, profile, "stop")
+        elif self._gateway_step(found, profile, "install", "--start-now", "--start-on-login") is None and self._up(found, profile):
+            return False
+        self._run_gateway(found, profile, what)
+        return True
+
+    def _gateway_step(self, found: Found, profile: Profile, *step: str) -> Optional[str]:
+        """Has Hermes do one thing with its gateway; what it said when it
+        couldn't."""
+        try:
+            done = subprocess.run(
+                [found.path, "gateway", *step],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                # A restart waits for the turns that are running.
+                timeout=300,
+                env=self._environment(profile),
+                cwd=str(profile.home),
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return "It took too long."
+        if done.returncode == 0:
+            return None
+        lines = (done.stderr + b"\n" + done.stdout).decode("utf-8", "replace").strip().splitlines()
+        return short(lines[-1]) if lines else ""
+
+    def _run_gateway(self, found: Found, profile: Profile, what: str) -> None:
+        """Runs the gateway in the background, apart from the link."""
+        with tempfile.TemporaryFile() as said:
             try:
-                done = subprocess.run(
-                    [found.path, *step],
+                running = subprocess.Popen(
+                    [found.path, "gateway", "run", "--quiet"],
                     stdin=subprocess.DEVNULL,
-                    capture_output=True,
-                    # A restart waits for the turns that are running.
-                    timeout=300,
+                    stdout=said,
+                    stderr=subprocess.STDOUT,
                     env=self._environment(profile),
                     cwd=str(profile.home),
-                    check=False,
+                    start_new_session=True,
                 )
-            except (OSError, subprocess.TimeoutExpired):
-                raise ProgramError(f"Hermes didn't {what} its gateway in time.") from None
-            if done.returncode == 0:
-                if what != "start" or self._up(found, profile):
-                    return
-            lines = (done.stderr + b"\n" + done.stdout).decode("utf-8", "replace").strip().splitlines()
-            said = short(lines[-1]) if lines else ""
-        raise ProgramError(f"Hermes couldn't {what} its gateway. {said}".strip())
+            except OSError as error:
+                raise ProgramError(f"Hermes couldn't {what} its gateway: {error.strerror}.") from None
+            # Waited for, so an ended one doesn't pass for a running one.
+            threading.Thread(target=running.wait, daemon=True).start()
+            if self._up(found, profile, running=running):
+                return
+            said.seek(0)
+            lines = said.read().decode("utf-8", "replace").strip().splitlines()
+        raise ProgramError(f"Hermes couldn't {what} its gateway. {short(lines[-1]) if lines else ''}".strip())
 
-    def _up(self, found: Found, profile: Profile, seconds: float = 20) -> bool:
+    def _up(self, found: Found, profile: Profile, seconds: float = 30, running: Optional[subprocess.Popen[bytes]] = None) -> bool:
         until = time.monotonic() + seconds
         while time.monotonic() < until:
+            if running and running.poll() is not None:
+                return False
             if self.ask(found, profile, "profile").get("running"):
                 return True
             time.sleep(1)
@@ -342,7 +379,15 @@ class Hermes(Program):
                 )
             self.install_plugin(profile, keep)
             self.ask(found, profile, "connect", url=sign_in["mcpUrl"], token=sign_in["token"])
-            self.gateway(found, profile, "restart" if state.get("running") else "start")
+
+    def begin(self, found: Found, profile: Profile, waiting: Optional[str] = None) -> bool:
+        """Has a signed-in profile listen. ``waiting`` is what an earlier try
+        couldn't do. Whether the link keeps its gateway running."""
+        with self._changing:
+            state = self.ask(found, profile, "profile")
+            if state.get("running") and waiting == "start":
+                return not state.get("service")
+            return self.gateway(found, profile, "restart" if state.get("running") else "start")
 
     def sign_out(self, found: Found, profile: Profile) -> None:
         with self._changing:

@@ -385,7 +385,8 @@ class Workspace:
         self.given.append(given(reference, "account-of-" + token))
 
     def command(self, command_id):
-        return {"kind": "action", "body": self.asked[command_id]}
+        # As the host protocol sends it: what a kind carries lies beside it.
+        return {"commandId": command_id, "kind": "action", **self.asked[command_id]}
 
     def answer(self, command_id, outcome, **more):
         self.answers[command_id] = (outcome, more)
@@ -487,6 +488,16 @@ class Computers(OnAComputer):
         computer.sync()
         self.assertEqual(self.workspace.signed, ["scripted", "scripted"])
 
+    def test_looking_again_leaves_its_agents_there_meanwhile(self):
+        computer = self.computer()
+        self.assertRaisesRegex(ProgramError, "just starting", computer.control, "scripted", "controls_get", {})
+        computer.look()
+        seen = []
+        find = self.program.find
+        self.program.find = lambda: (seen.append(dict(computer._found)), find())[1]
+        computer.look()
+        self.assertIn("scripted", seen[0])
+
     def test_an_action_nobody_can_do_is_refused_in_words(self):
         computer = self.computer()
         computer.look()
@@ -537,6 +548,7 @@ class OwnGateway(Program):
 
     def __init__(self, root):
         self.root, self.tokens, self.calls = root, {"hermes:work": "own"}, []
+        self.trouble, self.by_link = None, False
         for name in ("default", "work"):
             (root / name).mkdir()
         (root / "work" / ".env").write_text("AGENT_WORKSPACE_TOKEN=own\n")
@@ -556,6 +568,12 @@ class OwnGateway(Program):
     def sign_in(self, found, profile, sign_in, keep):
         self.calls.append(("in", profile.reference))
         self.tokens[profile.reference] = sign_in["token"]
+
+    def begin(self, found, profile, waiting=None):
+        self.calls.append(("begin", waiting))
+        if self.trouble:
+            raise ProgramError(self.trouble)
+        return self.by_link
 
     def sign_out(self, found, profile):
         self.calls.append(("out", profile.reference))
@@ -591,11 +609,92 @@ class HermesProfiles(OnAComputer):
         self.workspace.given.append(given("hermes:default", "a", signed_in=False))
         self.settle(computer)
         self.settle(computer)
-        self.assertEqual(self.program.calls, [("in", "hermes:default")])
+        self.assertEqual(self.program.calls, [("in", "hermes:default"), ("begin", None)])
         self.assertNotIn("token", self.home.agent("hermes:default").sign_in())
         self.workspace.given = [agent for agent in self.workspace.given if agent["hostAgentRef"] != "hermes:default"]
         self.settle(computer)
         self.assertEqual(self.program.calls[-1], ("out", "hermes:default"))
+
+
+    def test_a_gateway_that_wont_start_says_why_and_keeps_its_sign_in(self):
+        computer = self.computer()
+        computer.look()
+        self.program.trouble = "Hermes couldn't start its gateway. No room left."
+        self.workspace.given.append(given("hermes:default", "a", signed_in=False))
+        for _ in range(3):
+            self.settle(computer)
+        # Tried once, not over and over, and the reason stays the real one.
+        self.assertEqual(self.program.calls, [("in", "hermes:default"), ("begin", None)])
+        self.assertEqual(computer._problems["hermes:default"], self.program.trouble)
+
+        self.program.trouble = None
+        computer._tries["hermes:default"] = (1, 0.0)
+        self.settle(computer)
+        self.assertEqual(self.program.calls[2:], [("begin", "start")])
+        self.assertEqual(self.workspace.signed, ["hermes:default"])
+        self.assertNotIn("hermes:default", computer._problems)
+
+    def test_a_gateway_the_link_runs_is_looked_after(self):
+        computer = self.computer()
+        computer.look()
+        self.program.by_link = True
+        self.workspace.given.append(given("hermes:default", "a", signed_in=False))
+        self.settle(computer)
+        self.settle(computer)
+        self.assertEqual(len(self.program.calls), 2)
+        computer.look()
+        self.settle(computer)
+        self.settle(computer)
+        self.assertEqual(self.program.calls[2:], [("begin", "start")])
+
+
+class HermesGateway(unittest.TestCase):
+    """Starting it with and without something to run it as a service."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.profile = hermes.Profile("hermes:default", "Hermes", self.root)
+        self.program = hermes.Hermes()
+        self.state = {"service": False, "running": False}
+        self.program.ask = lambda *_, **__: dict(self.state)
+        script = self.root / "hermes"
+        script.write_text(
+            "#!/bin/sh\n"
+            f'echo "$@" >> "{self.root}/calls"\n'
+            f'case "$2" in install) echo "no systemd here"; exit 1;; run) [ -e "{self.root}/broken" ] && echo "port taken" && exit 1; exec sleep 30;; esac\n'
+        )
+        script.chmod(0o755)
+        self.found = Found(str(script), "0.20.0")
+
+    def calls(self):
+        return (self.root / "calls").read_text().splitlines()
+
+    def test_without_a_service_the_link_runs_it(self):
+        with mock.patch.object(self.program, "_up", return_value=True) as up:
+            self.assertTrue(self.program.gateway(self.found, self.profile, "start"))
+            started = up.call_args.kwargs["running"]
+            self.addCleanup(started.wait)
+            self.addCleanup(started.kill)
+            self.assertIsNone(started.poll())
+            self.assertTrue(self.program.gateway(self.found, self.profile, "restart"))
+            self.addCleanup(up.call_args.kwargs["running"].kill)
+        time.sleep(0.2)
+        self.assertEqual([call.split()[1] for call in self.calls()], ["install", "run", "stop", "run"])
+
+    def test_one_that_ends_at_once_says_what_it_said(self):
+        (self.root / "broken").touch()
+        with self.assertRaisesRegex(ProgramError, "port taken"):
+            self.program.gateway(self.found, self.profile, "start")
+
+    def test_a_service_is_left_to_the_computer(self):
+        self.state = {"service": True, "running": True}
+        self.assertFalse(self.program.gateway(self.found, self.profile, "restart"))
+        self.assertEqual(self.calls(), ["gateway restart"])
+
+    def test_one_started_by_hand_since_is_left_running(self):
+        self.state = {"service": False, "running": True}
+        self.assertTrue(self.program.begin(self.found, self.profile, "start"))
+        self.assertFalse((self.root / "calls").exists())
 
 
 class HermesFiles(unittest.TestCase):

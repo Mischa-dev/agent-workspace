@@ -13,6 +13,9 @@ at build time. It uses only Python's standard library.
 - For each it was given, it takes a sign-in, hears what the agent is asked
   and hands it to the program. The program gets the workspace's tools
   through a local bridge, so the sign-in never reaches it.
+- Hermes answers by itself, so each of its profiles is signed in and its
+  gateway started: as a service where Hermes can make it one, and otherwise
+  (a container, WSL) kept running by the link.
 - `~/.agent-workspace/link status` says how it is, and
   `~/.agent-workspace/link unlink` removes it and ends every sign-in.
 

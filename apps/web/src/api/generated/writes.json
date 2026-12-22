@@ -46,6 +46,11 @@
   },
   {
     "kind": "change",
+    "name": "agent_place_set",
+    "title": "Set up where an agent runs"
+  },
+  {
+    "kind": "change",
     "name": "agent_profile_set",
     "title": "Change an agent"
   },
@@ -78,11 +83,6 @@
     "kind": "change",
     "name": "agent_resume",
     "title": "Resume agent"
-  },
-  {
-    "kind": "change",
-    "name": "agent_set_up",
-    "title": "Set up where an agent runs"
   },
   {
     "kind": "change",
@@ -276,7 +276,7 @@
   },
   {
     "kind": "change",
-    "name": "connected_app_act_as",
+    "name": "connected_app_account_set",
     "title": "Change who an app works as"
   },
   {

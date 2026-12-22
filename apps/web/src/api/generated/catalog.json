@@ -139,7 +139,9 @@
   {
     "automation": true,
     "destructive": false,
-    "emits": [],
+    "emits": [
+      "message.created"
+    ],
     "idempotent": true,
     "kind": "create",
     "long": false,
@@ -240,6 +242,22 @@
     "preview": false,
     "proposable": false,
     "title": "Pause agent"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "account.profile_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "agents",
+    "name": "agent_place_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Set up where an agent runs"
   },
   {
     "automation": false,
@@ -395,22 +413,6 @@
     "preview": false,
     "proposable": false,
     "title": "What an agent can reach"
-  },
-  {
-    "automation": true,
-    "destructive": false,
-    "emits": [
-      "account.profile_changed"
-    ],
-    "idempotent": false,
-    "kind": "change",
-    "long": false,
-    "module": "agents",
-    "name": "agent_set_up",
-    "permission": null,
-    "preview": false,
-    "proposable": false,
-    "title": "Set up where an agent runs"
   },
   {
     "automation": false,
@@ -1393,7 +1395,7 @@
     "kind": "change",
     "long": false,
     "module": "agents",
-    "name": "connected_app_act_as",
+    "name": "connected_app_account_set",
     "permission": null,
     "preview": false,
     "proposable": false,

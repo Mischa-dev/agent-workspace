@@ -1158,6 +1158,10 @@ export type AgentPauseInput = { account: string; everywhere?: boolean; reason?: 
 
 export type AgentPauseOutput = { account: string; changed: boolean; status: string }
 
+export type AgentPlaceSetInput = { agent: string; setup: AgentSetup }
+
+export type AgentPlaceSetOutput = { agent: string; link?: SetupLink | null }
+
 export type AgentProfileListInput = { projectId?: string | null }
 
 export type AgentProfileListOutput = { agents: Array<Record<string, unknown>>; harnesses: Array<Record<string, unknown>>; profiles: Array<Record<string, unknown>>; templates: Array<Record<string, unknown>> }
@@ -1197,10 +1201,6 @@ export type AgentResumeOutput = { account: string; changed: boolean; status: str
 export type AgentScopeGetInput = { account: string }
 
 export type AgentScopeGetOutput = { accountId: string; alsoInOtherWorkspaces: boolean; connections: number; displayName?: string | null; follows: number; handle?: string | null; managers: ScopeAccount[]; privateConversations: ScopeConversation[]; readsWithConsent: boolean; spaces: ScopeSpace[]; workspaceRole: string }
-
-export type AgentSetUpInput = { agent: string; setup: AgentSetup }
-
-export type AgentSetUpOutput = { agent: string; link?: SetupLink | null }
 
 export type AgentSettingsGetInput = { agent: string }
 
@@ -1458,9 +1458,9 @@ export type CommentThreadUpdateInput = { outcome?: string | null; status: string
 
 export type CommentThreadUpdateOutput = { outcome?: string | null; status: string; threadId: string }
 
-export type ConnectedAppActAsInput = { agentConnectionId?: string | null; appId: string }
+export type ConnectedAppAccountSetInput = { agentConnectionId?: string | null; appId: string }
 
-export type ConnectedAppActAsOutput = { accountId?: string | null; appId: string }
+export type ConnectedAppAccountSetOutput = { accountId?: string | null; appId: string }
 
 export type ConnectedAppAgentAddInput = { agentConnectionId: string; appId: string }
 
@@ -3259,6 +3259,7 @@ export type Operations = {
   agent_offer_list: { input: AgentOfferListInput; output: AgentOfferListOutput }
   agent_offer_start: { input: AgentOfferStartInput; output: AgentOfferStartOutput }
   agent_pause: { input: AgentPauseInput; output: AgentPauseOutput }
+  agent_place_set: { input: AgentPlaceSetInput; output: AgentPlaceSetOutput }
   agent_profile_list: { input: AgentProfileListInput; output: AgentProfileListOutput }
   agent_profile_set: { input: AgentProfileSetInput; output: AgentProfileSetOutput }
   agent_recipe_list: { input: AgentRecipeListInput; output: AgentRecipeListOutput }
@@ -3269,7 +3270,6 @@ export type Operations = {
   agent_register_decide: { input: AgentRegisterDecideInput; output: AgentRegisterDecideOutput }
   agent_resume: { input: AgentResumeInput; output: AgentResumeOutput }
   agent_scope_get: { input: AgentScopeGetInput; output: AgentScopeGetOutput }
-  agent_set_up: { input: AgentSetUpInput; output: AgentSetUpOutput }
   agent_settings_get: { input: AgentSettingsGetInput; output: AgentSettingsGetOutput }
   agent_settings_set: { input: AgentSettingsSetInput; output: AgentSettingsSetOutput }
   agent_setup_get: { input: AgentSetupGetInput; output: AgentSetupGetOutput }
@@ -3334,7 +3334,7 @@ export type Operations = {
   comment_create: { input: CommentCreateInput; output: CommentCreateOutput }
   comment_list: { input: CommentListInput; output: CommentListOutput }
   comment_thread_update: { input: CommentThreadUpdateInput; output: CommentThreadUpdateOutput }
-  connected_app_act_as: { input: ConnectedAppActAsInput; output: ConnectedAppActAsOutput }
+  connected_app_account_set: { input: ConnectedAppAccountSetInput; output: ConnectedAppAccountSetOutput }
   connected_app_agent_add: { input: ConnectedAppAgentAddInput; output: ConnectedAppAgentAddOutput }
   connected_app_agent_list: { input: ConnectedAppAgentListInput; output: ConnectedAppAgentListOutput }
   connected_app_agent_remove: { input: ConnectedAppAgentRemoveInput; output: ConnectedAppAgentRemoveOutput }

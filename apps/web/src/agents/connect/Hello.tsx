@@ -7,11 +7,12 @@ import { setupMessage } from '../../external-agents/api'
 import { Avatar, Banner, Button, Dots, Icon, describeError, formatTime } from '../../ui'
 import { CommandLine } from './CommandLine'
 import type { Added } from './create'
-import { helloStage, whatHoldsItUp, type HelloStage } from './model'
+import { helloStage, LISTEN_MS, tokenSettings, whatHoldsItUp, wroteInstead, type HelloStage } from './model'
 import './connect.css'
 
 const STAGE_WORDS: Record<HelloStage, (name: string) => string> = {
   signing_in: () => 'Waiting for it to sign in',
+  starting: (name) => `Starting it. Waiting for ${name} to say hello`,
   answering: (name) => `Signed in. Waiting for ${name} to say hello`,
   done: (name) => `${name} said hello`,
 }
@@ -25,11 +26,19 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
   const workspaceId = useWorkspaceId() ?? undefined
   const [since, setSince] = useState(() => Date.now())
   const [link, setLink] = useState(added.link)
+  const [hello, setHello] = useState(added.hello)
   const settings = useQuery({
     ...opQuery('agent_settings_get', { agent: added.accountId }, { workspaceId }),
     refetchInterval: ({ state: { data } }) => (data?.runsOn?.helloAnsweredAt ? false : 2000),
   })
-  const askAgain = useOp('agent_hello_ask', { workspaceId, invalidates: ['agent_settings_get'], onSuccess: () => setSince(Date.now()) })
+  const askAgain = useOp('agent_hello_ask', {
+    workspaceId,
+    invalidates: ['agent_settings_get'],
+    onSuccess: (asked) => {
+      setHello(asked)
+      setSince(Date.now())
+    },
+  })
   const relink = useOp('agent_place_set', {
     workspaceId,
     invalidates: ['agent_settings_get'],
@@ -48,12 +57,19 @@ export function Hello({ added, onDone }: { added: Added; onDone: (accountId: str
 
   // Read as each answer arrives, so the words are as old as what they're about.
   const now = settings.dataUpdatedAt || since
-  const holdUp = settings.data ? whatHoldsItUp(settings.data, { waitedMs: now - since, linkEndsAt: link?.expiresAt ?? null, now }) : null
+  const waitedMs = now - since
+  const said = useQuery({
+    ...opQuery('conversation_get', { conversationId: hello?.conversationId ?? '', limit: 10, markRead: false }, { workspaceId }),
+    enabled: hello !== null && stage !== 'done' && waitedMs >= LISTEN_MS,
+    refetchInterval: 5000,
+  })
+  const wrote = hello && said.data ? wroteInstead(said.data.messages, added.accountId, hello.messageId) : null
+  const holdUp = settings.data ? whatHoldsItUp(settings.data, { waitedMs, linkEndsAt: link?.expiresAt ?? null, now, wrote }) : null
   const failure = askAgain.error ?? relink.error
   return (
     <li className="aw-hello" data-part="agent-hello" data-stage={stage}>
       <div className="aw-hello__head">
-        <Avatar kind="agent" name={added.name} seed={added.accountId} size={40} working={stage === 'answering'} />
+        <Avatar kind="agent" name={added.name} seed={added.accountId} size={40} working={stage === 'answering' || stage === 'starting'} />
         <div>
           <strong>{added.name}</strong>
           <p className="aw-hello__state" role="status">

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { gatewayTrouble, modelGroups, skillGroups, type Overview } from './model'
+import { changeWords, gatewayTrouble, modelGroups, skillGroups, type Overview } from './model'
 import { scheduleWords } from './schedule'
 
 const overview = (change: Partial<Overview>): Overview => ({
@@ -52,5 +52,18 @@ describe('schedules', () => {
     expect(scheduleWords('30 14 * * 2')).toMatch(/^Every Tuesday at /)
     expect(scheduleWords('every 20m')).toBe('Every 20m')
     expect(scheduleWords('*/5 1,2 * * *')).toBe('*/5 1,2 * * *')
+  })
+})
+
+describe('what was changed about an agent', () => {
+  const renamed = { fromName: 'Rook', toName: 'Tide', fromHandle: 'rook', toHandle: 'tide' }
+  it('says a rename from what to what', () => {
+    expect(changeWords({ action: 'profile_update', renamed })).toBe('Renamed from Rook to Tide, and from @rook to @tide')
+    expect(changeWords({ action: 'profile_update', renamed: { ...renamed, toName: 'Rook' } })).toBe('Handle changed from @rook to @tide')
+  })
+
+  it('leaves out what isn’t a change to it', () => {
+    expect(changeWords({ action: 'profile_update' })).toBe('Name or face changed')
+    expect(changeWords({ action: 'agent_hello_ask' })).toBeNull()
   })
 })

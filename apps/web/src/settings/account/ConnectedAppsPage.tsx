@@ -6,7 +6,7 @@ export default function ConnectedAppsPage() {
   return (
     <>
       <PageHeader icon="link" title="Connected apps">
-        Apps you let in, and who each one works as. Revoke one and it stops at once.
+        Apps you let in. Each works as an agent of its own, or as you if you chose that.
       </PageHeader>
       <ConnectedAppsSection />
     </>

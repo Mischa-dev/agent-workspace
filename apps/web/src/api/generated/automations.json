@@ -90,12 +90,6 @@
     "title": "Resume agent"
   },
   {
-    "kind": "change",
-    "module": "agents",
-    "name": "agent_set_up",
-    "title": "Set up where an agent runs"
-  },
-  {
     "kind": "create",
     "module": "agents",
     "name": "agent_setup_report",

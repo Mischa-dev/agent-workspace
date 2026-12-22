@@ -56,8 +56,13 @@ class Computer:
         self._problems: dict[str, str] = {}
         self._asked_sign_in: dict[str, float] = {}
         self._setting_up: set[str] = set()
+        #: How often one couldn't be set up, and when to try again.
+        self._tries: dict[str, tuple[int, float]] = {}
+        #: When one the link keeps running was last looked after.
+        self._minded: dict[str, float] = {}
         self._described: Any = None
         self._looked = 0.0
+        self._looked_over = False
         self._sync = threading.Lock()
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -111,7 +116,8 @@ class Computer:
     def look(self) -> None:
         """Looks the computer over and tells the workspace what changed."""
         self._looked = time.monotonic()
-        self._found = {}
+        # The one in use stays until the new one is whole: actions read it.
+        there: dict[str, Found] = {}
         for program in self._programs:
             try:
                 found = program.find()
@@ -119,7 +125,9 @@ class Computer:
                 self.log(f"{program.id}: {type(error).__name__}")
                 continue
             if found:
-                self._found[program.id] = found
+                there[program.id] = found
+        self._found = there
+        self._looked_over = True
         for reference, agent in self._agents.items():
             found = self._found.get(agent.program.id)
             if found:
@@ -284,7 +292,7 @@ class Computer:
         """A new sign-in for one agent, kept in its private file."""
         last = self._asked_sign_in.get(reference)
         if last is not None and time.monotonic() - last < SIGN_IN_SECONDS:
-            raise ProgramError("Its sign-in was refused. Trying again in a minute.")
+            raise ProgramError(self._problems.get(reference) or "Its sign-in was refused. Trying again in a minute.")
         self._asked_sign_in[reference] = time.monotonic()
         try:
             sign_in = self.client.sign_in(reference)
@@ -308,22 +316,34 @@ class Computer:
         self._wake.set()
 
     def _look_after(self, program: Any, found: Found, reference: str, given: Mapping[str, Any]) -> None:
-        """An agent whose program answers by itself is signed in once."""
-        home = self.home.agent(reference)
-        if home.sign_in().get("accountId") == given["accountId"] or reference in self._setting_up:
+        """An agent whose program answers by itself is signed in once, and
+        started where nothing else on the computer starts it."""
+        kept = self.home.agent(reference).sign_in()
+        if reference in self._setting_up:
             return
+        if kept.get("accountId") == given["accountId"]:
+            if kept.get("own") or not (kept.get("waiting") or kept.get("kept")):
+                return
+            if not kept.get("waiting") and self._minded.get(reference) == self._looked:
+                return
+        tries, again = self._tries.get(reference, (0, 0.0))
+        if tries and time.monotonic() < again:
+            return
+        self._minded[reference] = self._looked
         # Its gateway can take minutes to start; the others don't wait for it.
         self._setting_up.add(reference)
         threading.Thread(target=self._set_up, args=(program, found, reference, dict(given)), daemon=True).start()
 
     def _set_up(self, program: Any, found: Found, reference: str, given: Mapping[str, Any]) -> None:
+        tries = self._tries.pop(reference, (0, 0.0))[0]
         try:
             self._sign_in_itself(program, found, reference, given)
             self._problems.pop(reference, None)
-        except ProgramError as error:
-            self._problems[reference] = str(error)
-        except HostError as error:
-            self.log(f"{reference}: {error.code}")
+        except (ProgramError, HostError) as error:
+            if isinstance(error, ProgramError):
+                self._problems[reference] = str(error)
+            self.log(f"{reference}: {error.code if isinstance(error, HostError) else 'not started'}")
+            self._tries[reference] = (tries + 1, time.monotonic() + min(SIGN_IN_SECONDS * 2**tries, 3600))
         finally:
             self._setting_up.discard(reference)
             self._wake.set()
@@ -331,22 +351,31 @@ class Computer:
     def _sign_in_itself(self, program: Any, found: Found, reference: str, given: Mapping[str, Any]) -> None:
         home = self.home.agent(reference)
         profile = program.profile(reference)
-        state = program.held(found, profile, self.client.origin)
-        mark = (self._adopted().get(reference) or {}).get("token")
-        if state.get("token") and mark == _digest(state["token"]):
-            # It came signed in: its own sign-in stays its own.
-            home.make()
-            home.save_sign_in({"accountId": given["accountId"], "own": True})
-            return
-        sign_in = self._sign_in(reference)
-        try:
-            program.sign_in(found, profile, sign_in, home.folder / "plugin-before")
-        except ProgramError:
-            home.forget_sign_in()
-            raise
-        # The profile keeps the token now; this only says whose it is.
-        home.save_sign_in({"accountId": sign_in["accountId"], "own": False})
-        self.log(f"{reference}: signed in")
+        kept = home.sign_in()
+        if kept.get("accountId") != given["accountId"]:
+            state = program.held(found, profile, self.client.origin)
+            mark = (self._adopted().get(reference) or {}).get("token")
+            if state.get("token") and mark == _digest(state["token"]):
+                # It came signed in: its own sign-in stays its own.
+                home.make()
+                home.save_sign_in({"accountId": given["accountId"], "own": True})
+                return
+            sign_in = self._sign_in(reference)
+            try:
+                program.sign_in(found, profile, sign_in, home.folder / "plugin-before")
+            except ProgramError:
+                home.forget_sign_in()
+                raise
+            # The profile keeps the token now; this only says whose it is, and
+            # what is left to do.
+            kept = {"accountId": sign_in["accountId"], "own": False, "waiting": "restart" if state.get("running") else "start"}
+            home.save_sign_in(kept)
+            self.log(f"{reference}: signed in")
+            waiting = None
+        else:
+            waiting = kept.get("waiting") or "start"
+        by_link = program.begin(found, profile, waiting)
+        home.save_sign_in({"accountId": kept["accountId"], "own": False, "kept": by_link})
 
     def _let_go(self) -> None:
         """Agents taken off this computer that answer by themselves are signed
@@ -358,7 +387,10 @@ class Computer:
         for profile in program.profiles():
             home = self.home.agent(profile.reference)
             kept = home.sign_in()
-            if profile.reference in given or not kept:
+            if profile.reference in given:
+                continue
+            self._tries.pop(profile.reference, None)
+            if not kept:
                 continue
             if not kept.get("own"):
                 try:
@@ -430,13 +462,12 @@ class Computer:
             if command.get("kind") != "action":
                 self.client.answer(command_id, "refused", reason="unsupported", message="This computer only takes actions.")
                 return
-            body = command.get("body") or {}
-            if body.get("action") == SYNC_ACTION:
+            if command.get("action") == SYNC_ACTION:
                 self._wake.set()
                 self.client.answer(command_id, "done")
                 return
             try:
-                result = self.control(str(body.get("hostAgentRef")), str(body.get("action")), body.get("input") or {})
+                result = self.control(str(command.get("hostAgentRef")), str(command.get("action")), command.get("input") or {})
             except ProgramError as error:
                 self.client.answer(command_id, "refused", reason="refused", message=str(error)[:500])
                 return
@@ -454,6 +485,8 @@ class Computer:
         """Reads or changes one agent's settings, for someone who manages it."""
         program = self._program_of(reference)
         found = self._found.get(program.id) if program else None
+        if not self._looked_over:
+            raise ProgramError("This computer is just starting. Try again in a moment.")
         if not program or not found or action not in ("controls_get", "controls_set"):
             raise ProgramError("That agent isn't on this computer any more.")
         part = str(asked.get("part") or "overview")
@@ -462,7 +495,11 @@ class Computer:
             profile = itself.profile(reference)
             if action == "controls_get":
                 return itself.read(found, profile, part, asked)
-            return itself.change(found, profile, part, asked, self.home.agent(reference).folder / "plugin-before")
+            changed = itself.change(found, profile, part, asked, self.home.agent(reference).folder / "plugin-before")
+            # What kept it from starting may be gone now.
+            self._tries.pop(reference, None)
+            self._wake.set()
+            return changed
         agent = self._agents.get(reference)
         if not agent:
             raise ProgramError(self._problems.get(reference) or "That agent isn't running on this computer.")

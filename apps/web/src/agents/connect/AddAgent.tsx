@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { invalidateOps, newRequestId, opQuery } from '../../api/ops'
@@ -22,6 +22,8 @@ export type AddAgentProps = {
   /** The agent said hello. Called once. */
   onConnected?: (accountId: string) => void
   onCancel?: () => void
+  /** Other ways to add one, under the first question and gone once one is being added. */
+  others?: ReactNode
 }
 
 type Stage = 'pick' | 'link' | 'app' | 'hello'
@@ -33,7 +35,7 @@ const BY_HAND = ''
  * done when the agent has said hello. Only the body: the page or dialog
  * around it has the heading.
  */
-export function AddAgent({ onCancel, onConnected, preset, spaceId }: AddAgentProps) {
+export function AddAgent({ onCancel, onConnected, others, preset, spaceId }: AddAgentProps) {
   const workspaceId = useWorkspaceId() ?? undefined
   const queryClient = useQueryClient()
   const [stage, setStage] = useState<Stage>('pick')
@@ -203,28 +205,31 @@ export function AddAgent({ onCancel, onConnected, preset, spaceId }: AddAgentPro
     )
   }
   return (
-    <form className="aw-connect" data-part="add-agent" data-stage="pick" onSubmit={(event) => void addPicks(event)}>
-      {added.length ? <p role="status">{`${added.map((agent) => agent.name).join(', ')} ${added.length === 1 ? 'was' : 'were'} added.`}</p> : null}
-      {hosts.data ? (
-        computers.length ? <PlacePicker busy={busy} computers={computers} onChange={change} picks={picks} /> : null
-      ) : (
-        <PlacesLoading error={hosts.error} onRetry={() => void hosts.refetch()} />
-      )}
-      {failure ? <Banner tone="danger">{failure}</Banner> : null}
-      {picks.length ? (
-        <div className="aw-card__actions">
-          <Button busy={busy} type="submit" variant="primary">
-            {picks.length === 1 ? `Add ${picks[0].name.trim() || 'it'}` : `Add ${picks.length} agents`}
-          </Button>
-          {cancel}
-        </div>
-      ) : hosts.data ? (
-        <>
-          <OtherWays first={!computers.length} onApp={() => setStage('app')} onLink={() => setStage('link')} />
-          {cancel ? <div className="aw-card__actions">{cancel}</div> : null}
-        </>
-      ) : null}
-    </form>
+    <>
+      <form className="aw-connect" data-part="add-agent" data-stage="pick" onSubmit={(event) => void addPicks(event)}>
+        {added.length ? <p role="status">{`${added.map((agent) => agent.name).join(', ')} ${added.length === 1 ? 'was' : 'were'} added.`}</p> : null}
+        {hosts.data ? (
+          computers.length ? <PlacePicker busy={busy} computers={computers} onChange={change} picks={picks} /> : null
+        ) : (
+          <PlacesLoading error={hosts.error} onRetry={() => void hosts.refetch()} />
+        )}
+        {failure ? <Banner tone="danger">{failure}</Banner> : null}
+        {picks.length ? (
+          <div className="aw-card__actions">
+            <Button busy={busy} type="submit" variant="primary">
+              {picks.length === 1 ? `Add ${picks[0].name.trim() || 'it'}` : `Add ${picks.length} agents`}
+            </Button>
+            {cancel}
+          </div>
+        ) : hosts.data ? (
+          <>
+            <OtherWays first={!computers.length} onApp={() => setStage('app')} onLink={() => setStage('link')} />
+            {cancel ? <div className="aw-card__actions">{cancel}</div> : null}
+          </>
+        ) : null}
+      </form>
+      {hosts.data && !picks.length ? others : null}
+    </>
   )
 }
 
@@ -236,7 +241,7 @@ function InAnApp({
   spaceId,
   taken,
 }: {
-  back: React.ReactNode
+  back: ReactNode
   onAdded: (agent: Added) => void
   preset: AddAgentProps['preset']
   spaceId?: string

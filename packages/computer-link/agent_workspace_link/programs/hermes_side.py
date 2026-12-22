@@ -360,10 +360,29 @@ def profile(_asked):
         "url": env.get("AGENT_WORKSPACE_MCP_URL") or os.environ.get("AGENT_WORKSPACE_MCP_URL"),
         "token": env.get("AGENT_WORKSPACE_TOKEN") or os.environ.get("AGENT_WORKSPACE_TOKEN"),
         "pluginOn": isinstance(enabled, list) and PLUGIN in enabled,
+        "service": as_service(),
         "running": running,
         "connected": running and platform.get("state") == "connected",
         "problem": (" ".join(str(platform.get("error_message") or "").split())[:300] or None) if running else None,
     }
+
+
+def as_service():
+    """Whether something on the computer starts this profile's gateway."""
+    try:
+        from hermes_cli import gateway
+        from hermes_cli.service_manager import detect_service_manager
+
+        kind = detect_service_manager()
+        if kind == "s6":
+            return True
+        if kind == "launchd":
+            return gateway.get_launchd_plist_path().exists()
+        return gateway.supports_systemd_services() and any(
+            gateway.get_systemd_unit_path(system=system).exists() for system in (False, True)
+        )
+    except Exception:  # noqa: BLE001 - another version of Hermes: asked the usual way
+        return True
 
 
 def connect(asked):

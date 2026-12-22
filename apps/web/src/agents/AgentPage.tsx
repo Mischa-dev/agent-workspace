@@ -32,6 +32,7 @@ import {
 import { AgentReach } from './AgentReach'
 import { AgentBrain } from './controls/AgentBrain'
 import { AgentConnection } from './controls/AgentConnection'
+import { AgentHistory } from './controls/AgentHistory'
 import { AgentIdentity } from './controls/AgentIdentity'
 import { ControlPart } from './controls/ControlPart'
 import { WHO_CAN_ASK, type Asker, type WhoMayAsk } from './controls/model'
@@ -89,6 +90,9 @@ export function AgentPage() {
 function AgentDetails({ settings }: { settings: Settings }) {
   const name = settings.displayName
   const startCallShown = useHomeExperience().shows('workspace.start_calls')
+  // For whoever manages it, "Where it runs" says what is wrong with its computer and how to mend it.
+  const told = settings.runsOn?.kind === 'computer' || settings.runsOn?.kind === 'host'
+  const silent = !told && (settings.reach === 'offline' || settings.reach === 'never_connected')
   return (
     <>
       <PageHeader
@@ -110,7 +114,7 @@ function AgentDetails({ settings }: { settings: Settings }) {
           ) : null}
         </span>
       </PageHeader>
-      {settings.reach === 'offline' || settings.reach === 'never_connected' ? (
+      {silent ? (
         <Banner title={settings.reach === 'offline' ? `${name} isn’t running.` : `${name} has never connected.`} tone="warning">
           {settings.reach === 'offline'
             ? 'Nothing here can wake it, so what you send waits until it’s started again.'
@@ -132,20 +136,23 @@ function AgentDetails({ settings }: { settings: Settings }) {
         <>
           <WorksIn accountId={settings.agent} name={name} setupShown={startCallShown} />
           <AgentIdentity accountId={settings.agent} />
-          {settings.runsOn?.connectionId && settings.runsOn.connectionSpaceId ? (
-            <Section title="Advanced">
-              <ControlPart id="advanced" title="Access, wakeups and token">
-                {() => (
-                  <AgentAccess
-                    accountId={settings.agent}
-                    connectionId={settings.runsOn?.connectionId ?? ''}
-                    name={name}
-                    spaceId={settings.runsOn?.connectionSpaceId ?? ''}
-                  />
-                )}
-              </ControlPart>
-            </Section>
-          ) : null}
+          <Section title="Advanced">
+            <div className="aw-controls">
+              {settings.runsOn?.connectionId && settings.runsOn.connectionSpaceId ? (
+                <ControlPart id="advanced" title="Access, wakeups and token">
+                  {() => (
+                    <AgentAccess
+                      accountId={settings.agent}
+                      connectionId={settings.runsOn?.connectionId ?? ''}
+                      name={name}
+                      spaceId={settings.runsOn?.connectionSpaceId ?? ''}
+                    />
+                  )}
+                </ControlPart>
+              ) : null}
+              <AgentHistory accountId={settings.agent} />
+            </div>
+          </Section>
         </>
       ) : null}
       <RecentAsks settings={settings} />

@@ -15,13 +15,11 @@ export function LinkComputer({ onLinked }: { onLinked: (hostId: string) => void 
   const workspaceId = useWorkspaceId() ?? undefined
   const queryClient = useQueryClient()
   const make = useOp('host_enrolment_create', { workspaceId })
-  const asked = useRef(false)
   const { mutate } = make
   useEffect(() => {
-    // Once, also where effects run twice: each call makes a new line.
-    if (asked.current) return
-    asked.current = true
-    mutate({ owner: 'person' })
+    // A tick later, so effects that run twice still make one line, and it reaches this screen.
+    const timer = window.setTimeout(() => mutate({ owner: 'person' }), 0)
+    return () => window.clearTimeout(timer)
   }, [mutate])
   const enrolmentId = make.data?.enrolmentId
   const state = useQuery({

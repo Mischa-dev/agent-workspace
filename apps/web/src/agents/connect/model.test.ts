@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { computersOf, freeHandle, handleFrom, helloStage, PATIENCE_MS, whatHoldsItUp, type HostRow } from './model'
+import { computersOf, freeHandle, handleFrom, helloStage, LISTEN_MS, PATIENCE_MS, whatHoldsItUp, wroteInstead, type HostRow } from './model'
 
 const host = (change: Partial<Record<keyof HostRow, unknown>> = {}) =>
   ({
@@ -58,6 +58,8 @@ describe('a new agent’s hello', () => {
     expect(helloStage(undefined)).toBe('signing_in')
     expect(helloStage(settings({}))).toBe('signing_in')
     expect(helloStage(settings({}, 'online'))).toBe('answering')
+    // The computer being in touch says nothing yet about the agent on it.
+    expect(helloStage(settings({ kind: 'computer' }, 'online'))).toBe('starting')
     expect(helloStage(settings({ helloAnsweredAt: '2026-12-21T00:00:00Z' }))).toBe('done')
   })
 
@@ -65,6 +67,16 @@ describe('a new agent’s hello', () => {
   it('says nothing while most would still be starting', () => {
     expect(whatHoldsItUp(settings({ kind: 'app' }), at)).toBeNull()
     expect(whatHoldsItUp(settings({ kind: 'app' }), { ...at, waitedMs: PATIENCE_MS })).not.toBeNull()
+  })
+
+  it('passes on what it wrote instead of an answer', () => {
+    const message = (id: string, authorId: string, text: string) => ({ id, authorId, text })
+    const messages = [message('1', 'rook', 'Before'), message('2', 'ana', 'Hi!'), message('3', 'rook', 'Welcome'), message('4', 'rook', 'Something\n  went wrong.')]
+    const wrote = wroteInstead(messages, 'rook', '2')
+    expect(wrote).toBe('Something went wrong.')
+    expect(wroteInstead(messages.slice(0, 2), 'rook', '2')).toBeNull()
+    expect(whatHoldsItUp(settings({ kind: 'computer', inTouch: true }), { ...at, wrote })).toBeNull()
+    expect(whatHoldsItUp(settings({ kind: 'computer', inTouch: true }), { ...at, wrote, waitedMs: LISTEN_MS })?.words).toContain('“Something went wrong.”')
   })
 
   it('says at once what the computer knows', () => {

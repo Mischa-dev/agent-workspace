@@ -55,8 +55,6 @@ function TileFace({ children, swatch }: { children: ReactNode; swatch?: string }
   )
 }
 
-const needYou = (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`
-
 function UtilityTile({
   active = false,
   badge,

@@ -85,7 +85,7 @@ fn own_agent(client_name: &str, projects: &[String], checked: bool) -> Choice<'s
         title: "Itself".to_owned(),
         about: "What it writes is signed by it, so you can tell its work from yours. It can’t read your private messages.",
         more: format!(
-            "<label class=field>Its name<input type=text name=agent_name maxlength=80 required autocomplete=off value=\"{}\"></label>{joins}",
+            "<label class=field>Its name<input type=text name=agent_name maxlength=80 autocomplete=off value=\"{}\"></label>{joins}",
             escape_html(client_name)
         ),
         checked,
