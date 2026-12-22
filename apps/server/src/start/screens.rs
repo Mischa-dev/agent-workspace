@@ -303,6 +303,10 @@ impl Page {
                 in_project("/conversation-sidebar"),
                 in_project("/collections"),
                 op("module_list", json!({ "projectId": unfolded })),
+                op(
+                    "module_panel_list",
+                    json!({ "slot": "space.tab", "spaceId": unfolded }),
+                ),
             ]);
         }
         if let Some(collection) = known.tasks_collection {
