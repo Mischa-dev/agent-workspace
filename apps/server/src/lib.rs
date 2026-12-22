@@ -143,6 +143,7 @@ pub mod sheets;
 pub mod sign_ins;
 pub mod signing;
 pub mod spaces;
+pub mod start;
 pub mod startup;
 pub mod statuses;
 pub mod storage_admission;
@@ -175,7 +176,7 @@ pub mod workspace_templates;
 use std::sync::Arc;
 
 use axum::{Router, extract::DefaultBodyLimit, routing::any};
-use http::{HeaderName, HeaderValue, Request};
+use http::{HeaderName, HeaderValue, Request, StatusCode, header::CACHE_CONTROL};
 use sqlx::PgPool;
 use tower_http::{
     request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer},
@@ -199,6 +200,30 @@ pub struct AppState {
     pub rate_limits: RateLimiters,
     pub realtime: RealtimeHub,
     pub supervisors: hosts::builtin::SupervisorRegistry,
+}
+
+/// The web app's built files. Each name holds a hash of what is in it, so a
+/// browser keeps one for good and never asks about it again. A name that
+/// isn't there is one a newer build replaced: that says so, instead of
+/// answering with the app's page as an unknown address does.
+fn built_files<S: Clone + Send + Sync + 'static>(web_root: &std::path::Path) -> Router<S> {
+    Router::new()
+        .nest_service("/assets", ServeDir::new(web_root.join("assets")))
+        .layer(axum::middleware::map_response(
+            async |mut response: axum::response::Response| {
+                let there =
+                    response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED;
+                response.headers_mut().insert(
+                    CACHE_CONTROL,
+                    HeaderValue::from_static(if there {
+                        "public, max-age=31536000, immutable"
+                    } else {
+                        "no-store"
+                    }),
+                );
+                response
+            },
+        ))
 }
 
 pub fn router(state: AppState) -> Router {
@@ -230,7 +255,7 @@ pub fn router(state: AppState) -> Router {
     let content = artifacts::content::Site::of(&state.config)
         .map(|site| (artifacts::content::router(state.clone(), &site), site));
 
-    let app = Router::new()
+    let api = Router::new()
         .merge(health::router(HealthState {
             pool: state.pool.clone(),
         }))
@@ -277,7 +302,12 @@ pub fn router(state: AppState) -> Router {
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             workspace::lifecycle::refuse_writes_when_closed,
-        ))
+        ));
+    // A page's first reads in one answer, each through the routes above.
+    let start = start::router(api.clone().with_state(state.clone()));
+    let app = api
+        .merge(start)
+        .merge(built_files(&web_root))
         .fallback_service(
             ServeDir::new(web_root)
                 .append_index_html_on_directories(true)
