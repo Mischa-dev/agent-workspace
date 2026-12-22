@@ -259,6 +259,35 @@ async fn hold_tasks(
     .rows_affected())
 }
 
+/// Stops earlier releases of the repository from closing tasks whose work
+/// this one takes back, each with when it was taken back.
+async fn let_go(
+    connection: &mut PgConnection,
+    release_id: Uuid,
+    undone: &[(Uuid, DateTime<Utc>)],
+) -> Result<(), AppError> {
+    let (ids, times): (Vec<Uuid>, Vec<DateTime<Utc>>) = undone.iter().copied().unzip();
+    sqlx::query(
+        r#"
+        UPDATE code_release_tasks held
+        SET outcome = 'left', look_again_at = NULL, settled_at = now()
+        FROM code_releases release, code_releases other,
+             unnest($2::uuid[], $3::timestamptz[]) AS undone(task_id, at)
+        WHERE release.id = $1 AND other.repository_id = release.repository_id
+          AND other.id <> release.id AND other.live_at <= release.live_at
+          AND held.release_id = other.id AND held.task_id = undone.task_id
+          AND held.outcome = 'waiting'
+          AND COALESCE(held.landed_at, other.live_at) <= undone.at
+        "#,
+    )
+    .bind(release_id)
+    .bind(ids)
+    .bind(times)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
 /// The space's tasks these keys name, such as `AWD-7`.
 async fn tasks_with_keys(
     connection: &mut PgConnection,
@@ -366,7 +395,11 @@ pub async fn read_commits(
         .filter(|commit| taken_back(&commit.subject).is_none())
         .map(|commit| commit.sha.clone())
         .collect::<Vec<_>>();
-    let numbered = numbers.keys().copied().collect::<Vec<_>>();
+    let numbered = numbers
+        .keys()
+        .chain(undone_numbers.keys())
+        .copied()
+        .collect::<Vec<_>>();
     let linked = sqlx::query_as::<_, (Uuid, i64, Option<DateTime<Utc>>)>(
         r#"
         SELECT link.work_item_id, pull_request.pull_request_number, pull_request.merged_at
@@ -387,23 +420,25 @@ pub async fn read_commits(
     .bind(&numbered)
     .fetch_all(&mut *connection)
     .await?;
+    let mut undone = Vec::new();
     for (task, number, merged_at) in linked {
         let Some(landed) = numbers.get(&number).copied().or(merged_at) else {
             continue;
         };
-        if undone_numbers.get(&number).is_none_or(|at| *at < landed) {
-            hold(task, landed);
+        match undone_numbers.get(&number) {
+            Some(at) if *at >= landed => undone.push((task, *at)),
+            _ => hold(task, landed),
         }
     }
     let named = undone_keys.keys().cloned().collect::<Vec<_>>();
     for (task, key) in tasks_with_keys(connection, space_id, &named).await? {
-        if tasks
-            .get(&task)
-            .is_some_and(|landed| *landed <= undone_keys[&key])
-        {
+        let at = undone_keys[&key];
+        if tasks.get(&task).is_none_or(|landed| *landed <= at) {
             tasks.remove(&task);
+            undone.push((task, at));
         }
     }
+    let_go(connection, release_id, &undone).await?;
     let tasks = tasks
         .into_iter()
         .take(MAX_TASKS)

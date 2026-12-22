@@ -558,6 +558,59 @@ async fn an_address_says_what_is_live_and_its_commits_name_the_tasks() {
     // Brought again, the same commit closes it.
     running.lock().expect("lock").clone_from(&second);
     look(&world).await;
+    brought(&world, &repository, std::slice::from_ref(&looking)).await;
+    // A newer version that takes the work back stops it too, while someone
+    // looks, whether the revert names the task or only its pull request.
+    let again = task(&world, "WORK", "Reverted by its pull request").await;
+    moved(&world, rook, again, "review").await;
+    let twelfth = pull_request(&world, "WORK", &repository, 12).await;
+    link(&world, "WORK", twelfth, again).await;
+    merged(&world, twelfth, &"7".repeat(40)).await;
+    give(&world, again, world.owner.actor).await;
+    give(&world, looked, world.owner.actor).await;
+    let version = |digit: &str| digit.repeat(40);
+    running.lock().expect("lock").clone_from(&version("3"));
+    look(&world).await;
+    brought(
+        &world,
+        &repository,
+        &[commit(&"7".repeat(40), "Search offline (#12)", Utc::now())],
+    )
+    .await;
+    settle(&world).await;
+    running.lock().expect("lock").clone_from(&version("4"));
+    look(&world).await;
+    let taken_back = Utc::now() + Duration::minutes(5);
+    brought(
+        &world,
+        &repository,
+        &[
+            commit(
+                &"5".repeat(40),
+                &format!("Revert \"{}\"", looking.subject),
+                taken_back,
+            ),
+            commit(
+                &"6".repeat(40),
+                "Revert \"Search offline (#12)\" (#13)",
+                taken_back,
+            ),
+        ],
+    )
+    .await;
+    for held in [looked, again] {
+        give(&world, held, rook.actor).await;
+    }
+    settle(&world).await;
+    assert_eq!(category(&world, looked).await, "review", "reverted");
+    assert_ne!(category(&world, again).await, "completed", "reverted");
+    // Brought in once more, by a new commit, it closes.
+    running.lock().expect("lock").clone_from(&version("5"));
+    look(&world).await;
+    let looking = Commit {
+        landed_at: taken_back + Duration::minutes(1),
+        ..looking
+    };
     brought(&world, &repository, &[looking]).await;
     settle(&world).await;
     assert_eq!(category(&world, looked).await, "completed");
