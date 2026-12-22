@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 
 import { queryKeys } from '../api/queryKeys'
-import { here } from '../app/href'
+import { here, spaceHref } from '../app/href'
 import { useWorkspace } from '../app/workspace'
 import { can } from '../auth/can'
 import { Button, ButtonLink, SelectField, describeError } from '../ui'
@@ -14,6 +15,7 @@ export function PlanThis({ projectId }: { projectId: string }) {
   const workspace = useWorkspace()
   const workspaceId = workspace?.id ?? ''
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const { loaded, planners, suggestedId } = usePlanners(workspaceId)
   const [picked, setPicked] = useState<string | null>(null)
   const [requestId] = useState(() => crypto.randomUUID())
@@ -21,7 +23,11 @@ export function PlanThis({ projectId }: { projectId: string }) {
   const planner = planners.find((candidate) => candidate.id === account)
   const ask = useMutation({
     mutationFn: () => askToPlan({ workspaceId, projectId, account, requestId }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) }),
+    // It's asked in the project's first channel, which may not be this one: go where the answer comes.
+    onSuccess: (chat) => {
+      navigate(spaceHref(projectId, `/channels/${encodeURIComponent(chat)}`))
+      return queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) })
+    },
   })
   if (!loaded) return null
   if (!planner) {
