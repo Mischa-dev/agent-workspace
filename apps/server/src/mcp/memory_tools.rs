@@ -227,6 +227,7 @@ pub(crate) async fn search_tool(
                 flags: Vec::new(),
                 confined: super::common::confined_project(principal).is_some(),
                 workspace: None,
+                limit_each_kind: false,
             },
         )
         .await?

@@ -28,8 +28,6 @@ type Scopes = {
   home: string[]
   /** Off in each project, in its layout and in the projects lists. */
   projects?: Record<string, string[]>
-  /** Projects only search finds, beyond the first page of the list. */
-  found?: Array<typeof projectA>
   /** Answers some requests first, such as a run or a task key. */
   extra?: (path: string, init?: RequestInit) => Promise<Response> | undefined
   /** Holds Home's layout (or with 'all', every layout) until the returned function is called. */
@@ -38,7 +36,7 @@ type Scopes = {
   layoutsFail?: boolean
 }
 
-function withScopes({ home, projects = {}, found = [], extra, homeLater, layoutsFail }: Scopes) {
+function withScopes({ home, projects = {}, extra, homeLater, layoutsFail }: Scopes) {
   const standard = installStandardApi()
   const off = (project: typeof projectA) => ({ ...project, modulesOff: projects[project.id] ?? [] })
   const waiting: Array<() => void> = []
@@ -56,8 +54,7 @@ function withScopes({ home, projects = {}, found = [], extra, homeLater, layouts
     if (project) return layout(projects[project] ?? [], homeLater === 'all')
     if (path.endsWith('/layout')) return layout(home, true)
     if (path.startsWith('/api/v1/projects?')) {
-      const searched = new URLSearchParams(path.split('?')[1]).get('q')
-      return jsonResponse({ projects: [projectA, projectB, ...(searched ? found : [])].map(off) })
+      return jsonResponse({ projects: [projectA, projectB].map(off) })
     }
     for (const listed of [projectA, projectB]) {
       if (path.endsWith(`/projects/${listed.id}`)) return jsonResponse(off(listed))
@@ -195,14 +192,13 @@ describe('entry points follow the modules where they lead', () => {
   })
 
   it('the command menu follows each entry’s own project, Home for the rest', async () => {
-    const gamma = { ...projectB, id: '019fb600-0000-7000-8000-0000000000e1', key: 'GAMMA', name: 'Gamma Project' }
     const delta = { ...projectB, id: '019fb600-0000-7000-8000-0000000000e2', key: 'DELTA', name: 'Delta Project' }
     // Pages off in AW, the project you're in; on at Home and in Beta. Tasks
-    // off in Beta. Projects off in Gamma, which only search finds.
+    // off in Beta. Delta is one only search finds.
     withScopes({
       home: [],
-      projects: { [projectAId]: ['pages'], [projectBId]: ['tasks'], [gamma.id]: ['projects'] },
-      found: [gamma, delta],
+      projects: { [projectAId]: ['pages'], [projectBId]: ['tasks'] },
+      extra: (path) => (path.endsWith('/ops/quick_search') ? opAnswer({ hits: [{ kind: 'space', id: delta.id, title: delta.name, path: `/w/-/s/${delta.id}` }] }) : undefined),
     })
     rememberPlace(user.actorId, { path: `/projects/${projectBId}/pages`, title: 'Beta pages', at: Date.now() })
     rememberPlace(user.actorId, { path: `/projects/${projectAId}/pages`, title: 'AW pages', at: Date.now() })
@@ -226,10 +222,9 @@ describe('entry points follow the modules where they lead', () => {
     expect(within(menu).queryByRole('option', { name: /^Pages/ })).toBeNull()
     fireEvent.change(search, { target: { value: 'inbox' } })
     expect(await within(menu).findByRole('option', { name: /^Inbox/ })).toBeVisible()
-    // A project search finds: Delta shows, Gamma (Projects off there) doesn't.
-    fireEvent.change(search, { target: { value: 'project' } })
+    // A project only search finds: the server leaves out those with Projects off.
+    fireEvent.change(search, { target: { value: 'delta' } })
     expect(await within(menu).findByRole('option', { name: /Delta Project/ })).toBeVisible()
-    expect(within(menu).queryByRole('option', { name: /Gamma Project/ })).toBeNull()
   })
 
   it('the command menu holds Home’s entries back while Home’s settings load', async () => {

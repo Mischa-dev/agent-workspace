@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
 import paletteClaims from 'virtual:modules/slots/palette'
 import slashClaims from 'virtual:modules/slots/slash'
@@ -15,32 +15,29 @@ import { useHomeExperience, useProjectExperience, type Experience } from '../exp
 import { conversationTitle, openDm, useDirectOverview } from '../direct/api'
 import { projectLocationHref } from '../projects/locations'
 import { projectSettingsHref } from '../settings/paths'
-import { useProjectSearch, useProjects, useSwitchProject, useUpdateProjectNavigation } from '../projects/hooks'
+import { useProjects, useSwitchProject, useUpdateProjectNavigation } from '../projects/hooks'
 import type { PaletteEntry } from '../modules/define'
 import { moduleSwitchable, ownerOf } from '../modules/ownership'
 import { moduleOfPath } from '../modules/pageOwners'
 import { paletteEntries } from '../modules/registry'
 import { ProjectInitials } from '../projects/ProjectInitials'
-import type { Project } from '../projects/types'
 import { THEME_PRESETS } from '../theme/slots'
 import { useTheme } from '../theme/themeContext'
 import { Avatar, Button, Dialog, countLabel, isMac, showToast, type CommandItem } from '../ui'
 import { CommandMenu } from '../ui/commandMenu'
 import { SLASH_COMMANDS } from '../later/slashCommands'
-import { usePlaceSearch, useSavedSearches } from '../memory/savedSearches'
-import { searchWorkItemReferences } from '../work-items/api'
+import { useSavedSearches } from '../memory/savedSearches'
 import { createTaskHref } from '../work-items/links'
 import { closeCommandMenu, openMarkAllRead, openShortcutSheet, pageCommands, useCommandState } from './commandStore'
 import { markAllRead } from './markAllRead'
 import { pauseChoices, pausedUntilLabel, useNotificationPause } from './notificationPause'
+import { AFTER_RESULTS, stillFits, useQuickSearch, withResults } from './quickResults'
 import { placeIcon, readRecentPlaces } from './recentPlaces'
 import { shortcutOn } from './shortcutModules'
 import { SHORTCUTS } from './shortcutSheet'
 import { VIEW_NAMES, viewKeys, type KeyedView } from '../views/viewKeys'
 import { parseTaskKey } from './shortcuts'
-import { useProjectByKey } from './useProjectByKey'
 import { projectPath, useRouteProject } from './useRouteProject'
-import { queryKeys } from '../api/queryKeys'
 
 
 /** A module's palette entry (M1.4), as the menu lists it. */
@@ -48,36 +45,13 @@ function paletteItem(entry: PaletteEntry) {
   return { id: entry.id, label: entry.label, icon: entry.icon, shortcut: entry.shortcut, keywords: entry.keywords }
 }
 
-function useSettled(value: string, delay = 150) {
+function useSettled(value: string, delay = 90) {
   const [settled, setSettled] = useState(value)
   useEffect(() => {
     const timer = window.setTimeout(() => setSettled(value), delay)
     return () => window.clearTimeout(timer)
   }, [delay, value])
   return settled
-}
-
-/** Task search for the menu: by key across Projects, by words in the current one. */
-function useTaskResults(query: string, current: Project | null) {
-  const settled = useSettled(query.trim())
-  const key = parseTaskKey(settled)
-  const { project: keyProject } = useProjectByKey(key?.projectKey ?? null, current?.id)
-  // A typed key searches only its own Project; words search the current one.
-  const target = key ? keyProject : current
-  const enabled = Boolean(target && settled.length >= 2)
-  const results = useQuery({
-    queryKey: queryKeys.commandMenuTasks(target?.id ?? '', settled),
-    queryFn: async () => {
-      if (!target) return []
-      const results = await searchWorkItemReferences(target.id, settled)
-      return results.map((result) => ({ ...result, projectName: target.name, projectId: target.id }))
-    },
-    enabled,
-    staleTime: 15_000,
-    retry: false,
-  })
-  // While the text is still settling, the results answer older text: hide them.
-  return { data: settled === query.trim() ? results.data : undefined, isFetching: results.isFetching }
 }
 
 /**
@@ -117,13 +91,17 @@ export function CommandPalette() {
     state.open === 'commands' && !current?.modulesOff?.includes('channels') ? current?.id ?? '' : '',
   )
   const [query, setQuery] = useState('')
-  const tasks = useTaskResults(state.open === 'commands' ? query : '', current)
-  // The rail lists the first 100 Projects; the server finds the rest by name.
-  const projectSearch = useProjectSearch(state.open === 'commands' ? query : '')
-  // C2.26: places anywhere in the workspace by name, and your saved searches.
-  const settledQuery = useSettled(query.trim())
-  const placeSearch = usePlaceSearch(settledQuery, state.open === 'commands')
-  const places = settledQuery === query.trim() ? placeSearch.data?.hits : undefined
+  const typed = query.trim()
+  const searching = state.open === 'commands'
+  // AWD-348: one search for everything with a name or with the words in it.
+  const settled = useSettled(typed)
+  const search = useQuickSearch(settled, current?.id, searching)
+  const hits = useMemo(() => {
+    if (typed.length < 2) return []
+    const answered = search.data?.hits ?? []
+    // While the letters just typed are being searched, what still fits them stays.
+    return settled === typed && !search.isPlaceholderData ? answered : answered.filter((hit) => stillFits(hit, typed))
+  }, [search.data, search.isPlaceholderData, settled, typed])
   const savedSearches = useSavedSearches(state.open === 'commands')
   // Open with the requested text each time; forget it on close.
   const [openedWith, setOpenedWith] = useState<string | null>(null)
@@ -136,16 +114,29 @@ export function CommandPalette() {
   }
 
 
+  const messagePerson = useCallback(
+    (id: string, name: string) => {
+      void openDm(id, homeId)
+        .then((conversationId) => navigate(`/messages/${encodeURIComponent(conversationId)}`))
+        .catch((reason: unknown) =>
+          showToast({ tone: 'danger', title: `The conversation with ${name} didn’t open`, description: reason instanceof Error ? reason.message : 'Try again.' }),
+        )
+    },
+    [homeId, navigate],
+  )
+
   const items = useMemo<CommandItem[]>(() => {
     if (state.open !== 'commands') return []
     // A workspace's pages open in the workspace the person is in.
     const go = (to: string) => () => navigate(isWorkspacePath(to) ? toWorkspace(to) : to)
     const list: CommandItem[] = []
 
-    // Where you were last, for opening the menu and pressing Enter.
-    if (!query.trim()) {
+    // Where you were last, for opening the menu and pressing Enter; once you
+    // type, every place this browser remembers, by its name.
+    {
       const here = location.pathname
-      for (const place of readRecentPlaces(session.user.actorId).filter((place) => place.path !== here).slice(0, 6)) {
+      const elsewhere = readRecentPlaces(session.user.actorId).filter((place) => place.path !== here)
+      for (const place of typed ? elsewhere : elsewhere.slice(0, 6)) {
         list.push({ id: `r:${place.path}`, group: 'Recent', label: place.title, icon: placeIcon(place.path), onSelect: go(place.path), ...destination(place.path, queryClient, homeId) })
       }
     }
@@ -181,58 +172,10 @@ export function CommandPalette() {
       }
     }
 
-    for (const task of tasks.data ?? []) {
-      list.push({
-        id: `w:${task.id}`,
-        project: task.projectId,
-        group: 'Tasks',
-        label: task.title,
-        // The current project's name on every row says nothing; a typed key from elsewhere says where.
-        hint: task.projectId === current?.id ? task.key : `${task.key} · ${task.projectName}`,
-        icon: 'checklist',
-        matched: true,
-        onSelect: go(task.href),
-      })
-    }
     const typedKey = parseTaskKey(query)
-    // The task page resolves Projects beyond the rail's first 100 and says when a key isn't found.
-    if (typedKey && !(tasks.data ?? []).some((task) => task.key === typedKey.key)) {
+    // A task's own page finds its project, and says when no task has that key.
+    if (typedKey && !hits.some((hit) => hit.kind === 'task' && hit.detail?.startsWith(typedKey.key))) {
       list.push({ id: `k:${typedKey.key}`, group: 'Tasks', label: `Open ${typedKey.key}`, icon: 'checklist', matched: true, onSelect: go(`/${typedKey.key}`) })
-    }
-
-    // Places found by name across the workspace, the ones you opened lately first.
-    if (places?.length) {
-      const recent = readRecentPlaces(session.user.actorId).map((place) => place.path)
-      const rank = (path: string | null | undefined) => {
-        const at = path ? recent.indexOf(legacyPathOf(path)) : -1
-        return at < 0 ? recent.length : at
-      }
-      const listed = new Set(list.map((item) => item.id))
-      const people = new Set((direct.data?.people ?? []).map((person) => person.id))
-      const ordered = places.map((hit, index) => ({ hit, index })).sort((left, right) => rank(left.hit.path) - rank(right.hit.path) || left.index - right.index)
-      for (const { hit } of ordered) {
-        if (listed.has(`c:${hit.id}`) || listed.has(`w:${hit.id}`) || (hit.kind === 'person' && people.has(hit.id))) continue
-        const path = hit.path
-        if (hit.kind === 'person') {
-          list.push({
-            id: `j:${hit.id}`,
-            group: 'Jump to',
-            label: `Message ${hit.title}`,
-            hint: hit.detail ?? undefined,
-            mark: <Avatar name={hit.title} seed={hit.id} size={20} />,
-            matched: true,
-            onSelect: () => {
-              void openDm(hit.id)
-                .then((conversationId) => navigate(`/messages/${encodeURIComponent(conversationId)}`))
-                .catch((reason: unknown) =>
-                  showToast({ tone: 'danger', title: `The conversation with ${hit.title} didn’t open`, description: reason instanceof Error ? reason.message : 'Try again.' }),
-                )
-            },
-          })
-        } else if (path) {
-          list.push({ id: `j:${hit.id}`, group: 'Jump to', label: hit.title, hint: hit.detail ?? undefined, icon: placeIcon(path), matched: true, onSelect: go(path), ...destination(path, queryClient, homeId) })
-        }
-      }
     }
 
     for (const saved of savedSearches.data?.searches ?? []) {
@@ -247,21 +190,25 @@ export function CommandPalette() {
       })
     }
 
-    // The menu matches names; messages, pages and decisions are a full search away.
-    const typed = query.trim()
+    // The first results are in the menu; the rest, with dates and filters, on the search page.
     if (typed) {
       const words = new URLSearchParams({ q: typed })
       if (current) {
         list.push({
           id: 's:project',
           group: 'Search',
-          label: `Search ${current.name} for “${typed}”`,
+          label: `See every result in ${current.name}`,
           icon: 'search',
           matched: true,
+          score: AFTER_RESULTS,
           onSelect: go(`/search?${words}&projectId=${encodeURIComponent(current.id)}`),
         })
       }
-      list.push({ id: 's:everywhere', group: 'Search', label: `Search everything for “${typed}”`, icon: 'search', matched: true, onSelect: go(`/search?${words}`) })
+      // Two words or more can be a question.
+      if (homeExperience.shows('search.answers') && /\S\s+\S/.test(typed)) {
+        list.push({ id: 's:answer', group: 'Search', label: `Answer “${typed.length > 60 ? `${typed.slice(0, 60)}…` : typed}”`, hint: 'With sources', icon: 'message', matched: true, score: AFTER_RESULTS, onSelect: go(`/search?${words}&ask=1`) })
+      }
+      list.push({ id: 's:everywhere', group: 'Search', label: `See every result for “${typed}”`, icon: 'search', matched: true, score: AFTER_RESULTS, onSelect: go(`/search?${words}`) })
     }
 
     list.push(...pageCommands(state.page))
@@ -398,12 +345,8 @@ export function CommandPalette() {
       { id: 'g:settings', group: 'Go to', label: 'Settings', icon: 'settings', keywords: ['account', 'profile', 'workspace', 'security', 'tokens'], onSelect: go('/settings') },
     )
 
-    const listed = new Set(projects.map((project) => project.id))
-    const found = (projectSearch.data?.projects ?? []).filter(
-      (project) => !project.archivedAt && !listed.has(project.id),
-    )
     // Only the workspace you're in: another workspace's projects open from its own menu (W1.39).
-    for (const project of [...projects, ...found].filter((project) => !homeId || project.organizationId === homeId)) {
+    for (const project of projects.filter((project) => !homeId || project.organizationId === homeId)) {
       list.push({
         id: `pr:${project.id}`,
         project: project.id,
@@ -412,7 +355,6 @@ export function CommandPalette() {
         hint: project.key,
         mark: <ProjectInitials project={project} size={20} />,
         keywords: [project.key],
-        matched: !listed.has(project.id),
         onSelect: () => {
           navigate(projectLocationHref(project.id, project.navigation.location))
           // Recorded in the background, so the rail knows it was opened.
@@ -435,22 +377,18 @@ export function CommandPalette() {
       })
     }
     if (direct.data?.capabilities.startConversation) {
+      // Someone you have a DM with is found as that DM.
+      const inDms = new Set(direct.data.conversations.filter((conversation) => conversation.kind === 'dm').flatMap((conversation) => conversation.members.map((member) => member.id)))
       for (const person of direct.data.people) {
-        if (person.id === session.user.actorId) continue
+        if (person.id === session.user.actorId || (typed && inDms.has(person.id))) continue
         list.push({
           id: `u:${person.id}`,
           group: 'People',
-          label: `Message ${person.displayName}`,
+          label: typed ? person.displayName : `Message ${person.displayName}`,
           hint: `@${person.handle}`,
           mark: <Avatar name={person.displayName} seed={person.id} size={20} />,
           keywords: [person.displayName, person.handle],
-          onSelect: () => {
-            void openDm(person.id, homeId)
-              .then((conversationId) => navigate(`/messages/${encodeURIComponent(conversationId)}`))
-              .catch((reason: unknown) =>
-                showToast({ tone: 'danger', title: `The conversation with ${person.displayName} didn’t open`, description: reason instanceof Error ? reason.message : 'Try again.' }),
-              )
-          },
+          onSelect: () => messagePerson(person.id, person.displayName),
         })
       }
     }
@@ -489,7 +427,7 @@ export function CommandPalette() {
       })
     }
     return list
-  }, [assistant.data, canAsk, current, direct.data, homeExperience, homeId, location.pathname, navigate, toWorkspace, notificationPause, places, projectExperience, projectSearch.data, projects, query, queryClient, savedSearches.data, session.user, sidebar.data, state.open, state.page, switchProject, tasks.data, theme, updateNavigation])
+  }, [assistant.data, canAsk, current, direct.data, hits, homeExperience, homeId, location.pathname, messagePerson, navigate, toWorkspace, notificationPause, projectExperience, projects, query, queryClient, savedSearches.data, session.user, sidebar.data, state.open, state.page, switchProject, theme, typed, updateNavigation])
 
   // AWD-75: an entry follows the module of where it leads, there: in another
   // project, that project's modules off (from the projects lists, so no
@@ -497,7 +435,7 @@ export function CommandPalette() {
   // the rest, Home's. Not while those settings load. A typed task key opens
   // its task's project, whose own page decides.
   const shownItems = useMemo(() => {
-    const listed = new Map([...(projectSearch.data?.projects ?? []), ...projects].map((project) => [project.id, project]))
+    const listed = new Map(projects.map((project) => [project.id, project]))
     return items.filter((item) => {
       const module = item.module ?? paletteModule(item.id)
       if (!module || !moduleSwitchable(module) || item.ownerUnknown || item.id.startsWith('k:')) return true
@@ -505,11 +443,22 @@ export function CommandPalette() {
       const there = current && (item.project || IN_PROJECT.test(item.id)) ? projectExperience : homeExperience
       return there.modules !== 'loading' && there.moduleOn(module)
     })
-  }, [current, homeExperience, items, projectExperience, projectSearch.data, projects])
+  }, [current, homeExperience, items, projectExperience, projects])
 
   // With nothing typed, show where you'd most likely go; everything else is a search away.
   const visibleItems = useMemo(() => {
-    if (query.trim()) return shownItems
+    if (typed) {
+      return withResults({
+        hits,
+        items: shownItems,
+        places: readRecentPlaces(session.user.actorId),
+        typed,
+        open: (hit) => {
+          if (hit.path) navigate(isWorkspacePath(hit.path) ? toWorkspace(hit.path) : hit.path)
+          else messagePerson(hit.id, hit.title)
+        },
+      })
+    }
     const quiet = new Set(['Threads', 'People', 'Theme'])
     // The project's main places; the rest (Timeline, Graph, Import a plan…) come up as you type.
     const projectFirst = new Set(['p:overview', 'p:tasks', 'p:board', 'p:pages'])
@@ -521,7 +470,7 @@ export function CommandPalette() {
         !item.id.startsWith('a:create-task:') &&
         !item.id.startsWith('a:pause-notifications:'),
     )
-  }, [shownItems, query])
+  }, [hits, messagePerson, navigate, session.user.actorId, shownItems, toWorkspace, typed])
 
   return (
     <>
@@ -536,10 +485,10 @@ export function CommandPalette() {
           }
           items={visibleItems}
           label="Command menu"
-          loading={tasks.isFetching}
+          loading={search.isFetching}
           onClose={closeCommandMenu}
           onQueryChange={setQuery}
-          placeholder="Go anywhere, find a task, or run a command"
+          placeholder="Search everything, or run a command"
           query={query}
         />
       ) : null}

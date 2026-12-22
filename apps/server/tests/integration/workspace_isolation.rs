@@ -2124,6 +2124,7 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "saved_search_list",
     "inbox_view_list",
     "place_search",
+    "quick_search",
     "dm_standing_get",
     "account_block_list",
     "package_export",
@@ -3051,6 +3052,13 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
         ),
         case(
             "place_search",
+            vec![json!({"q": "a"})],
+            vec![json!({"workspace": b.organization, "q": "a"})],
+            vec![],
+        ),
+        // AWD-348: the quick search window's one search stays there too.
+        case(
+            "quick_search",
             vec![json!({"q": "a"})],
             vec![json!({"workspace": b.organization, "q": "a"})],
             vec![],

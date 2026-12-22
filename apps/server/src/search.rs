@@ -6,7 +6,8 @@
 //! stays as private as it.
 //!
 //! Settled knowledge ranks first: decisions, then pages, thread outcomes and
-//! tasks, then raw messages.
+//! tasks, then raw messages. Newer comes before older, and a short text about
+//! the words before a long one that mentions them.
 //!
 //! Each kind is a source (K3.17): a query over the indexed search column its
 //! own rows keep, with its own access rule. A search is one query over the
@@ -30,6 +31,7 @@ use crate::{
 
 pub mod grammar;
 pub mod ops;
+pub mod quick;
 
 pub const MAX_QUERY_CHARACTERS: usize = 200;
 
@@ -150,6 +152,9 @@ pub struct SearchFilter {
     /// limit, so another workspace's better matches can't crowd it out
     /// (AWD-224). The caller still narrows `projects` to the workspace.
     pub workspace: Option<Uuid>,
+    /// The limit is for each kind, so that one kind's many matches leave the
+    /// others theirs.
+    pub limit_each_kind: bool,
 }
 
 impl SearchFilter {
@@ -639,6 +644,7 @@ async fn find(
                         ""
                     }
                 )
+                .replace("{newest_messages}", NEWEST_MESSAGES)
                 .replace("{projects}", &parameter)
         ));
         arm_projects.push(projects);
@@ -646,10 +652,15 @@ async fn find(
     if arms.is_empty() {
         return Ok(Found::Hits(Vec::new()));
     }
-    let sql = format!(
-        "SELECT * FROM ({}) hit ORDER BY hit.rank DESC, hit.at COLLATE \"C\" DESC LIMIT $7",
-        arms.join("\nUNION ALL\n")
-    );
+    let sql = freshened(&format!(
+        "SELECT * FROM ({}) hit ORDER BY hit.rank DESC, hit.at COLLATE \"C\" DESC{}",
+        arms.join("\nUNION ALL\n"),
+        if filter.limit_each_kind {
+            ""
+        } else {
+            " LIMIT $7"
+        }
+    ));
     macro_rules! bound {
         ($query:expr) => {{
             let mut query = $query
@@ -721,6 +732,24 @@ async fn find(
 // LEAKPROOF (deploy/redhat/app-role.sql).
 const FIRST_PROJECTS_PARAMETER: usize = 15;
 
+/// What a match's rank is multiplied by for its age: 1 for today, about
+/// half after a month and a half, and never under a fifth, so that an old
+/// match is still found by words nothing newer has.
+const FRESH_SQL: &str =
+    "(0.2 + 0.8 * exp(-greatest(extract(epoch FROM now() - {column}), 0) / 3888000))";
+
+/// The query with each `{fresh:<column>}` written out as [`FRESH_SQL`].
+fn freshened(sql: &str) -> String {
+    let mut parts = sql.split("{fresh:");
+    let mut written = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let (column, rest) = part.split_once('}').unwrap_or((part, ""));
+        written.push_str(&FRESH_SQL.replace("{column}", column));
+        written.push_str(rest);
+    }
+    written
+}
+
 /// The tasks with any of the query's words in their title or their
 /// description, each found through its column's index: a superset of the
 /// tasks the whole query matches, which the source then checks against
@@ -786,8 +815,111 @@ fn any_of_the_words(tree: &str) -> Option<String> {
     (!words.is_empty()).then(|| words.join(" | "))
 }
 
+/// The most messages one search weighs up. Only the newest are: a common
+/// word is in tens of thousands, and an old message has to be a far better
+/// match to be worth showing first ([`FRESH_SQL`]).
+const NEWEST_MESSAGES: &str = "5000";
+
+/// Messages, in steps, because the access rule costs a fraction of a
+/// millisecond a row and a common word matches tens of thousands: `open`
+/// settles once per conversation what depends on nothing else, `matched`
+/// finds the messages by the index and every cheap condition, `newest` keeps
+/// the latest, and the access rule is then asked best match first, only
+/// until there are enough.
+///
+/// `open` leaves out most of what the access rule would refuse (a
+/// conversation for its members only, a guest's other channels), so that
+/// others' messages don't use up the newest. The rule still decides every
+/// row: `open` may only leave out what it would.
 const MESSAGES_SQL: &str = r#"
-    WITH query AS (SELECT search_tsquery('english', $2) AS q)
+    WITH query AS (SELECT search_tsquery('english', $2) AS q),
+    mine AS MATERIALIZED (
+        SELECT seat.conversation_id FROM conversation_members seat WHERE seat.actor_id = $1
+    ),
+    guest_in AS MATERIALIZED (
+        SELECT membership.organization_id FROM organization_memberships membership
+        WHERE membership.actor_id = $1 AND role_is_guest(membership.role_id)
+    ),
+    open AS MATERIALIZED (
+        SELECT conversation.id
+        -- visibility: `best` below asks the access rule of every row it keeps
+        FROM conversations conversation
+        LEFT JOIN conversations parent ON parent.id = conversation.parent_channel_id
+        WHERE conversation.archived_at IS NULL
+          AND ($12::uuid IS NULL OR conversation.project_id IS NOT NULL OR conversation.workspace_id IN ($12, direct_scope_id()))
+          AND (COALESCE(conversation.parent_channel_id, conversation.id) IN (SELECT conversation_id FROM mine)
+               OR COALESCE(parent.visibility, conversation.visibility) = 'subject'
+               OR (conversation.project_id IS NOT NULL
+                   AND COALESCE(parent.visibility, conversation.visibility) = 'project'
+                   AND conversation.workspace_id NOT IN (SELECT organization_id FROM guest_in)))
+          AND ($3::uuid[] IS NULL OR conversation.id = ANY($3) OR conversation.parent_channel_id = ANY($3))
+          AND ('is:thread' <> ALL($11) OR conversation.kind = 'thread')
+    ),
+    matched AS MATERIALIZED (
+        SELECT message.id
+        FROM query, messages message
+        CROSS JOIN LATERAL (SELECT message.project_id IS NULL AS direct) space
+        WHERE ({no_words} OR message.search_vector @@ query.q)
+          -- IS TRUE keeps this a lookup in a hash, never a join in an order of
+          -- the planner's choosing.
+          AND (message.conversation_id IN (SELECT open.id FROM open)) IS TRUE
+          AND message.removed_at IS NULL
+          AND COALESCE(message.project_id, direct_scope_id()) = ANY({projects})
+          AND ($4::uuid[] IS NULL OR message.author_actor_id = ANY($4))
+          AND ($5::timestamptz IS NULL OR message.created_at >= $5)
+          AND ($6::timestamptz IS NULL OR message.created_at <= $6)
+          -- $11 (messages only): the grammar's has: and is: filters.
+          AND ('has:file' <> ALL($11) OR EXISTS (
+              SELECT 1 FROM files attached
+              WHERE attached.message_id = message.id AND attached.removed_at IS NULL))
+          AND ('has:link' <> ALL($11) OR message.plain_text ~* 'https?://' OR EXISTS (
+              SELECT 1 FROM link_attachments attached_link
+              WHERE attached_link.message_id = message.id AND attached_link.removed_at IS NULL))
+          AND ('has:reaction' <> ALL($11) OR EXISTS (
+              SELECT 1 FROM message_reactions reaction WHERE reaction.message_id = message.id))
+          AND ('has:pin' <> ALL($11) OR EXISTS (
+              SELECT 1 FROM conversation_pins pin
+              WHERE pin.target_kind = 'message' AND pin.target_id = message.id))
+          AND ('has:task' <> ALL($11) OR EXISTS (
+              SELECT 1 FROM links link
+              JOIN things target ON target.id = link.to_thing_id
+              WHERE link.source_kind = 'message' AND link.source_id = message.id
+                AND target.kind = 'task'))
+          AND ('is:dm' <> ALL($11) OR space.direct)
+          AND ('is:saved' <> ALL($11) OR EXISTS (
+              SELECT 1 FROM saved_items saved
+              WHERE saved.actor_id = $1 AND saved.message_id = message.id))
+          AND ('is:unread' <> ALL($11) OR (
+              message.author_actor_id IS DISTINCT FROM $1
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM conversation_entries entry
+                  JOIN conversation_read_states state
+                    ON state.conversation_id = entry.conversation_id AND state.actor_id = $1
+                  WHERE entry.message_id = message.id
+                    AND entry.sequence <= state.highest_seen_sequence)))
+    ),
+    -- A message's id is made from the time it was sent.
+    newest AS MATERIALIZED (
+        SELECT matched.id FROM matched ORDER BY matched.id DESC LIMIT {newest_messages}
+    ),
+    best AS MATERIALIZED (
+        SELECT ranked.id, ranked.rank
+        FROM (
+            SELECT message.id, message.conversation_id, message.created_at,
+                   (CASE WHEN $2 = '' THEN 0
+                         ELSE ts_rank(message.search_vector, query.q, 1) * {fresh:message.created_at} END)::real AS rank
+            FROM query, newest
+            JOIN messages message ON message.id = newest.id
+            ORDER BY rank DESC, message.created_at DESC
+            -- Keeps the order apart from the access rule, which is then asked
+            -- of one row after another until the limit is reached.
+            OFFSET 0
+        ) ranked
+        WHERE conversation_visible_to(ranked.conversation_id, $1)
+          AND ($14::uuid IS NULL OR conversation_visible_to(ranked.conversation_id, $14))
+        LIMIT $7
+    )
     SELECT 'message' AS kind, message.id,
            COALESCE(author.display_name, 'Someone') || ' in ' ||
                CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation_title(conversation) END AS title,
@@ -807,56 +939,14 @@ const MESSAGES_SQL: &str = r#"
                 THEN COALESCE(conversation.parent_channel_id, conversation.id)
                 ELSE conversation.id END AS link_id,
            NULL::uuid AS link_child,
-           (CASE WHEN $2 = '' THEN 0 ELSE ts_rank(message.search_vector, query.q) END)::real AS rank
-    FROM query, messages message
+           best.rank
+    FROM query, best
+    JOIN messages message ON message.id = best.id
+    -- visibility: `best` kept only what the access rule allows
     JOIN conversations conversation ON conversation.id = message.conversation_id
     LEFT JOIN projects project ON project.id = message.project_id
     CROSS JOIN LATERAL (SELECT message.project_id IS NULL AS direct) space
     LEFT JOIN LATERAL place_profile(message.project_id, message.author_actor_id) author ON true
-    WHERE ({no_words} OR message.search_vector @@ query.q)
-      AND message.removed_at IS NULL
-      AND COALESCE(message.project_id, direct_scope_id()) = ANY({projects})
-      AND ($12::uuid IS NULL OR message.project_id IS NOT NULL OR conversation.workspace_id IN ($12, direct_scope_id()))
-      AND conversation.archived_at IS NULL
-      AND conversation_visible_to(conversation.id, $1)
-      AND ($14::uuid IS NULL OR conversation_visible_to(conversation.id, $14))
-      AND ($3::uuid[] IS NULL OR conversation.id = ANY($3) OR conversation.parent_channel_id = ANY($3))
-      AND ($4::uuid[] IS NULL OR message.author_actor_id = ANY($4))
-      AND ($5::timestamptz IS NULL OR message.created_at >= $5)
-      AND ($6::timestamptz IS NULL OR message.created_at <= $6)
-      -- $11 (messages only): the grammar's has: and is: filters.
-      AND ('has:file' <> ALL($11) OR EXISTS (
-          SELECT 1 FROM files attached
-          WHERE attached.message_id = message.id AND attached.removed_at IS NULL))
-      AND ('has:link' <> ALL($11) OR message.plain_text ~* 'https?://' OR EXISTS (
-          SELECT 1 FROM link_attachments attached_link
-          WHERE attached_link.message_id = message.id AND attached_link.removed_at IS NULL))
-      AND ('has:reaction' <> ALL($11) OR EXISTS (
-          SELECT 1 FROM message_reactions reaction WHERE reaction.message_id = message.id))
-      AND ('has:pin' <> ALL($11) OR EXISTS (
-          SELECT 1 FROM conversation_pins pin
-          WHERE pin.target_kind = 'message' AND pin.target_id = message.id))
-      AND ('has:task' <> ALL($11) OR EXISTS (
-          SELECT 1 FROM links link
-          JOIN things target ON target.id = link.to_thing_id
-          WHERE link.source_kind = 'message' AND link.source_id = message.id
-            AND target.kind = 'task'))
-      AND ('is:thread' <> ALL($11) OR conversation.kind = 'thread')
-      AND ('is:dm' <> ALL($11) OR space.direct)
-      AND ('is:saved' <> ALL($11) OR EXISTS (
-          SELECT 1 FROM saved_items saved
-          WHERE saved.actor_id = $1 AND saved.message_id = message.id))
-      AND ('is:unread' <> ALL($11) OR (
-          message.author_actor_id IS DISTINCT FROM $1
-          AND NOT EXISTS (
-              SELECT 1
-              FROM conversation_entries entry
-              JOIN conversation_read_states state
-                ON state.conversation_id = entry.conversation_id AND state.actor_id = $1
-              WHERE entry.message_id = message.id
-                AND entry.sequence <= state.highest_seen_sequence)))
-    ORDER BY rank DESC, message.created_at DESC
-    LIMIT $7
 "#;
 
 const THREADS_SQL: &str = r#"
@@ -869,25 +959,31 @@ const THREADS_SQL: &str = r#"
            COALESCE(project.name, 'Messages') AS project_name,
            parent.id AS conversation_id, parent.name AS conversation_name,
            NULL::text AS author,
-           COALESCE(thread.thread_status_changed_at, thread.created_at)::text AS at,
+           latest.at::text AS at,
            CASE WHEN space.direct THEN 'direct' ELSE 'thread' END AS link_kind,
            CASE WHEN space.direct THEN parent.id ELSE thread.id END AS link_id,
            NULL::uuid AS link_child,
            (CASE WHEN $2 = '' THEN 0
                  ELSE ts_rank(to_tsvector('english', thread.name || ' ' || COALESCE(thread.thread_outcome, '')),
-                              query.q) * 1.5 END)::real AS rank
+                              query.q, 1) * 1.5 * {fresh:latest.at} END)::real AS rank
     FROM query, conversations thread
     JOIN conversations parent ON parent.id = thread.parent_channel_id
     LEFT JOIN projects project ON project.id = thread.project_id
     CROSS JOIN LATERAL (SELECT thread.project_id IS NULL AS direct) space
+    CROSS JOIN LATERAL (
+        SELECT COALESCE(thread.thread_status_changed_at, thread.created_at) AS at
+    ) latest
     WHERE thread.kind = 'thread'
-      AND ({no_words}
-           OR to_tsvector('english', thread.name || ' ' || COALESCE(thread.thread_outcome, '')) @@ query.q)
       AND COALESCE(thread.project_id, direct_scope_id()) = ANY({projects})
       AND ($12::uuid IS NULL OR thread.project_id IS NOT NULL OR thread.workspace_id IN ($12, direct_scope_id()))
       AND thread.archived_at IS NULL
-      AND conversation_visible_to(thread.id, $1)
-      AND ($14::uuid IS NULL OR conversation_visible_to(thread.id, $14))
+      -- A CASE, so that the access rule, which costs far more than the words,
+      -- is asked only of the threads that have them.
+      AND CASE WHEN {no_words}
+                 OR to_tsvector('english', thread.name || ' ' || COALESCE(thread.thread_outcome, '')) @@ query.q
+               THEN conversation_visible_to(thread.id, $1)
+                AND ($14::uuid IS NULL OR conversation_visible_to(thread.id, $14))
+               ELSE false END
       AND ($3::uuid[] IS NULL OR parent.id = ANY($3) OR thread.id = ANY($3))
       AND ($4::uuid[] IS NULL OR thread.thread_status_changed_by_actor_id = ANY($4))
       AND ($5::timestamptz IS NULL OR thread.created_at >= $5)
@@ -911,7 +1007,7 @@ const TASKS_SQL: &str = r#"
            'task' AS link_kind, item.id AS link_id,
            NULL::uuid AS link_child,
            (CASE WHEN key.matches THEN 10
-                 ELSE ts_rank(item.search_vector, query.q) * 1.3 END)::real AS rank
+                 ELSE ts_rank(item.search_vector, query.q, 1) * 1.3 * {fresh:item.updated_at} END)::real AS rank
     FROM query, task_rows item
     JOIN projects project ON project.id = item.project_id
     JOIN work_item_statuses status
@@ -946,7 +1042,7 @@ const PAGES_SQL: &str = r#"
            editor.display_name AS author, page.updated_at::text AS at,
            'page' AS link_kind, page.id AS link_id,
            NULL::uuid AS link_child,
-           (ts_rank(page.search_vector, query.q) * 1.6)::real AS rank
+           (ts_rank(page.search_vector, query.q, 1) * 1.6 * {fresh:page.updated_at})::real AS rank
     FROM query, project_pages page
     JOIN projects project ON project.id = page.project_id
     LEFT JOIN project_memberships editor
@@ -978,7 +1074,7 @@ const DECISIONS_SQL: &str = r#"
            decider.display_name AS author, decision.created_at::text AS at,
            'decision' AS link_kind,
            decision.id AS link_id, NULL::uuid AS link_child,
-           (ts_rank(decision.search_vector, query.q)
+           (ts_rank(decision.search_vector, query.q, 1) * {fresh:decision.created_at}
                * CASE WHEN decision.status = 'active' THEN 2.0 ELSE 0.8 END)::real AS rank
     FROM query, project_decisions decision
     JOIN projects project ON project.id = decision.project_id
@@ -1013,7 +1109,7 @@ const RECORDS_SQL: &str = r#"
            editor.display_name AS author, record.updated_at::text AS at,
            'record' AS link_kind,
            record.collection_id AS link_id, record.id AS link_child,
-           (ts_rank(record.search_vector, query.q) * 1.2)::real AS rank
+           (ts_rank(record.search_vector, query.q, 1) * 1.2 * {fresh:record.updated_at})::real AS rank
     FROM query, collection_records record
     JOIN collections collection
       ON collection.project_id = record.project_id AND collection.id = record.collection_id
@@ -1028,6 +1124,11 @@ const RECORDS_SQL: &str = r#"
       AND module_part_on('collection', collection.id)
       -- A task's record (the built-in Tasks collection) is found as the task.
       AND NOT collection.acts_like_task
+      -- A page's record is found by its own fields; by the page's words, the
+      -- page is.
+      AND NOT (collection.builtin IS NOT DISTINCT FROM 'pages' AND EXISTS (
+          SELECT 1 FROM project_pages page
+          WHERE page.id = record.id AND page.search_vector @@ query.q))
       AND $3::uuid[] IS NULL
       AND ($4::uuid[] IS NULL OR record.updated_by_actor_id = ANY($4))
       AND ($5::timestamptz IS NULL OR record.updated_at >= $5)
@@ -1057,7 +1158,8 @@ const WHITEBOARDS_SQL: &str = r#"
            board.updated_at::text AS at,
            'whiteboard' AS link_kind, board.id AS link_id, NULL::uuid AS link_child,
            (CASE WHEN board.search_vector @@ query.q
-                 THEN ts_rank(board.search_vector, query.q) * 1.2 ELSE 0.05 END)::real AS rank
+                 THEN ts_rank(board.search_vector, query.q, 1) * 1.2 ELSE 0.02 END
+               * {fresh:board.updated_at})::real AS rank
     FROM query, whiteboards board
     LEFT JOIN projects project ON project.id = board.project_id
     LEFT JOIN organization_actor_profiles profile
@@ -1091,7 +1193,7 @@ const SHEETS_SQL: &str = r#"
            NULL::uuid AS conversation_id, NULL::text AS conversation_name,
            editor.display_name AS author, sheet.updated_at::text AS at,
            'sheet' AS link_kind, sheet.id AS link_id, NULL::uuid AS link_child,
-           (ts_rank(sheet.search_vector, query.q) * 1.2)::real AS rank
+           (ts_rank(sheet.search_vector, query.q, 1) * 1.2 * {fresh:sheet.updated_at})::real AS rank
     FROM query, sheets sheet
     JOIN projects project ON project.id = sheet.project_id
     LEFT JOIN project_memberships editor
@@ -1119,7 +1221,7 @@ const ARTIFACTS_SQL: &str = r#"
            NULL::uuid AS conversation_id, NULL::text AS conversation_name,
            editor.display_name AS author, artifact.updated_at::text AS at,
            'artifact' AS link_kind, artifact.id AS link_id, NULL::uuid AS link_child,
-           (ts_rank(artifact.search_vector, query.q) * 1.2)::real AS rank
+           (ts_rank(artifact.search_vector, query.q, 1) * 1.2 * {fresh:artifact.updated_at})::real AS rank
     FROM query, artifacts artifact
     JOIN projects project ON project.id = artifact.space_id
     LEFT JOIN project_memberships editor
@@ -1164,7 +1266,8 @@ const FILES_SQL: &str = r#"
                 ELSE conversation.id END AS link_id,
            file.message_id AS link_child,
            (CASE WHEN file.search_vector @@ query.q
-                 THEN ts_rank(file.search_vector, query.q) * 1.2 ELSE 0.05 END)::real AS rank
+                 THEN ts_rank(file.search_vector, query.q, 1) * 1.2 ELSE 0.02 END
+               * {fresh:file.created_at})::real AS rank
     FROM query, files file
     LEFT JOIN projects project ON project.id = file.project_id
     CROSS JOIN LATERAL (SELECT file.project_id IS NULL AS direct) space
@@ -1247,7 +1350,8 @@ const LINKS_SQL: &str = r#"
                 WHEN subject.kind IS NOT NULL AND subject.kind <> 'record' THEN NULL
                 ELSE link.message_id END AS link_child,
            (CASE WHEN link.search_vector @@ query.q
-                 THEN ts_rank(link.search_vector, query.q) * 1.2 ELSE 0.05 END)::real AS rank
+                 THEN ts_rank(link.search_vector, query.q, 1) * 1.2 ELSE 0.02 END
+               * {fresh:link.created_at})::real AS rank
     FROM query, link_attachments link
     LEFT JOIN projects project ON project.id = link.space_id
     CROSS JOIN LATERAL (SELECT link.space_id IS NULL AS direct) space

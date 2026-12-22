@@ -4853,6 +4853,20 @@
     "title": "Refresh pull request"
   },
   {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "quick_search",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Quick search"
+  },
+  {
     "automation": true,
     "destructive": false,
     "emits": [

@@ -666,6 +666,8 @@ export type PullRequestProjection = { baseRef: string; canonicalUrl: string; che
 
 export type QueryEntry = { answer?: AnswerEntry | null; canRun: boolean; connection?: string | null; description?: string; id: string; name: string; parameters: Parameter[]; review: ReviewState; reviewedAt?: string | null; reviewedBy?: string | null; rowCap?: number | null; shared: boolean; statement?: string | null; updatedAt: string; version: number }
 
+export type QuickHit = { accountId?: string | null; at?: string | null; detail?: string | null; id: string; kind: string; path?: string | null; snippet?: string | null; status?: string | null; title: string }
+
 export type RaisedRequestOutput = { activityId: string; clientRequestId?: string | null; requestId: string }
 
 export type Reach = "online" | "asleep" | "offline" | "never_connected" | "off"
@@ -2348,6 +2350,10 @@ export type PullRequestRefreshInput = { pullRequestId: string }
 
 export type PullRequestRefreshOutput = { job: Record<string, unknown>; queued: boolean }
 
+export type QuickSearchInput = { limit?: number | null; q: string; spaceId?: string | null }
+
+export type QuickSearchOutput = { hits: QuickHit[] }
+
 export type RecordCreateInput = { collection: string; fields?: Record<string, unknown>; fromMessageId?: string | null; saySo?: boolean; template?: string | null; title?: string | null }
 
 export type RecordCreateOutput = { collectionId: string; id: string; number: number; title: string }
@@ -2618,7 +2624,7 @@ export type ScheduledMessageUpdateOutput = { canceled: boolean; scheduled?: Sche
 
 export type SearchAnswerInput = { projectId?: string | null; question: string }
 
-export type SearchAnswerOutput = { answer: string; model: string; provider: string; read: number; sources: SearchResult[] }
+export type SearchAnswerOutput = { answer: string; model: string; provider: string; read: number; related: SearchResult[]; sources: SearchResult[] }
 
 export type SessionBindInput = { conversationId: string; externalRef: string; harness?: string | null; state?: string | null; url?: string | null }
 
@@ -3526,6 +3532,7 @@ export type Operations = {
   pull_request_list: { input: PullRequestListInput; output: PullRequestListOutput }
   pull_request_merge: { input: PullRequestMergeInput; output: PullRequestMergeOutput }
   pull_request_refresh: { input: PullRequestRefreshInput; output: PullRequestRefreshOutput }
+  quick_search: { input: QuickSearchInput; output: QuickSearchOutput }
   record_create: { input: RecordCreateInput; output: RecordCreateOutput }
   record_create_many: { input: RecordCreateManyInput; output: RecordCreateManyOutput }
   record_list: { input: RecordListInput; output: RecordListOutput }

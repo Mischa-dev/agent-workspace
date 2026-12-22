@@ -265,6 +265,7 @@ The core set, with what each one is for. Their variants and states are all on
 | `ActivityRow` | summary, time, optional evidence | quiet, agent, success, warning, failure | Use in the timeline and runs. Let the result lead and keep command output behind a disclosure. |
 | `Decision` | context, title, evidence, actions | waiting, actionable, settled | Use for questions, approvals and suggested edits. Mark attention only when the reader can act. Show the change and its reason before the buttons. |
 | `Banner`, `EmptyState`, `ErrorState`, skeletons | banner tones info, success, warning, danger, agent, offline | — | Loading is a skeleton shaped like the page; empty names the next step; errors say the cause and offer Try again. |
+| `CommandMenu` | a command (one line) or a result (`line`: two) | active, busy, empty | A result leads with its name, then where it is and the words that matched, with its age at the end. A person or DM shows their face. Results stand in one list, whatever their kind; `MarkedText` marks the words. |
 | `Dialog`, `ConfirmDialog`, `Menu`, `Popover`, `Tooltip`, toasts | `Dialog detail` for reviewing a linked item | open, focus trapped and restored | Escape closes one layer. A detail supplies a pinned bar and returns to the initiating link without moving the timeline. |
 
 In `src/ui/`: `Icon` (Lucide), `Button`, `IconButton` (with tooltip),

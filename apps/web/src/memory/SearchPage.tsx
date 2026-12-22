@@ -1,6 +1,6 @@
-import { FileText, ListFilter, Paperclip } from 'lucide-react'
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { ListFilter } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 
 import { requestJson } from '../api/client'
@@ -16,7 +16,6 @@ import {
   EmptyState,
   Icon,
   IconButton,
-  type IconGlyph,
   ListSkeleton,
   Menu,
   PageHeader,
@@ -29,12 +28,12 @@ import {
   describeLoadError,
   formatFullDate,
   formatRelative,
-  plainPreview,
-  withEllipses,
 } from '../ui'
 import { useListKeys } from '../ui/listKeys'
 import { useTimeToShow } from '../telemetry/useTimeToShow'
+import { MarkedText } from '../ui/MarkedText'
 import { SearchAnswer } from './SearchAnswer'
+import { KIND_ICON, KIND_LABEL } from './searchKinds'
 import { savedSearchName, useSavedSearches, useSetSavedSearch } from './savedSearches'
 import { describeFilter, parseSearchQuery, queryFilters, withToken, withoutToken } from './searchQuery'
 import '../styles/pages.css'
@@ -55,34 +54,6 @@ type SearchHit = {
   author: string | null
   at: string
   path: string
-}
-
-const KIND_LABEL: Record<SearchHit['kind'], string> = {
-  decision: 'Decision',
-  page: 'Page',
-  thread: 'Thread',
-  task: 'Task',
-  record: 'Record',
-  message: 'Message',
-  file: 'File',
-  link: 'Link',
-  whiteboard: 'Board',
-  sheet: 'Sheet',
-  artifact: 'Artifact',
-}
-
-const KIND_ICON: Record<SearchHit['kind'], IconGlyph> = {
-  page: FileText,
-  decision: 'bookmark',
-  thread: 'messages',
-  task: 'work',
-  record: 'layers',
-  message: 'message',
-  file: Paperclip,
-  link: 'link',
-  whiteboard: 'whiteboard',
-  sheet: 'table',
-  artifact: 'artifact',
 }
 
 /** The title and its status apart. Servers before `status` was its own field put it in the title's last brackets. */
@@ -118,19 +89,13 @@ const QUICK_FILTERS = [
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-const START = '\u0001'
-const STOP = '\u0002'
-
-/** The snippet as plain text, with the words that matched (the server wraps them in `**`) marked. */
+/** Where the words are, with the ones that matched marked. */
 function Snippet({ text }: { text: string }) {
-  const plain = withEllipses(plainPreview(text.replace(/\*\*([\s\S]*?)\*\*/g, `${START}$1${STOP}`), 320))
-  const parts: ReactNode[] = []
-  for (const [index, part] of plain.split(new RegExp(`(${START}[^${STOP}]*${STOP})`)).entries()) {
-    if (!part) continue
-    if (part.startsWith(START)) parts.push(<mark key={index}>{part.slice(1, -1)}</mark>)
-    else parts.push(part.replaceAll(START, '').replaceAll(STOP, ''))
-  }
-  return <p className="aw-row__text aw-search__snippet">{parts}</p>
+  return (
+    <p className="aw-row__text aw-search__snippet">
+      <MarkedText text={text} />
+    </p>
+  )
 }
 
 function SearchTips({ active, channels, tasks }: { active: boolean; channels: boolean; tasks: boolean }) {
@@ -164,10 +129,35 @@ export function SearchPage() {
   // The box follows the address, so Back shows what was searched then.
   const [draft, setDraft] = useState(query)
   const [shownQuery, setShownQuery] = useState(query)
+  // What the box itself sent there, which must not come back over what was typed since.
+  const [sent, setSent] = useState<string | null>(null)
   if (shownQuery !== query) {
     setShownQuery(query)
-    setDraft(query)
+    if (query !== sent) setDraft(query)
   }
+  const send = useCallback(
+    (words: string) => {
+      setSent(words)
+      setParams(
+        (current) => {
+          const next = new URLSearchParams(current)
+          if (words) next.set('q', words)
+          else next.delete('q')
+          next.delete('ask')
+          return next
+        },
+        { replace: true },
+      )
+    },
+    [setParams],
+  )
+  // It searches as you type, once you pause. A filter still being typed (`from:`) waits for the rest of it, or for Enter.
+  const typed = draft.trim()
+  useEffect(() => {
+    if (typed === query.trim() || parseSearchQuery(typed).errors.length) return undefined
+    const timer = window.setTimeout(() => send(typed), 200)
+    return () => window.clearTimeout(timer)
+  }, [query, send, typed])
   const results = useQuery({
     // The list covers the workspace on screen, as the answer under it does (AWD-224).
     queryKey: queryKeys.search(query, projectId, workspaceId ?? undefined),
@@ -178,6 +168,8 @@ export function SearchPage() {
       return requestJson<{ hits: SearchHit[] }>(`/api/v1/search?${search}`, { signal })
     },
     select: visibleResults,
+    // The last results stay until the next ones are here, so the list never blanks as you type.
+    placeholderData: keepPreviousData,
     // A filter typed wrong is shown on its chip, not sent.
     enabled: query.trim().length > 0 && parseSearchQuery(query).errors.length === 0,
     retry: (count, error) => !(isApiError(error) && error.status < 500) && count < 2,
@@ -186,9 +178,7 @@ export function SearchPage() {
   const wrong = parseSearchQuery(query).errors
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    const next = new URLSearchParams(params)
-    next.set('q', draft.trim())
-    setParams(next)
+    send(typed)
   }
   // Down from the field skips the filters. Escape from a result resumes editing the query.
   const input = useRef<HTMLInputElement>(null)
@@ -200,7 +190,9 @@ export function SearchPage() {
       return true
     },
   })
-  const hits = results.data ?? []
+  // Nothing asked, nothing shown: not what was found before.
+  const found = query.trim() && !wrong.length ? results.data : undefined
+  const hits = found ?? []
   const oneProject = Boolean(projectId) || hits.every((hit) => hit.projectId === hits[0]?.projectId)
   useShellPage({ home: !scope, mainClassName: 'aw-main--page', project: scope })
   const mobile = useMobileWidth()
@@ -267,9 +259,6 @@ export function SearchPage() {
             ref={input}
             value={draft}
           />
-          <Button disabled={!draft.trim()} icon="search" type="submit" variant="primary">
-            Search
-          </Button>
         </form>
         <div className="aw-search__filters">
           {filters.length ? (
@@ -341,7 +330,7 @@ export function SearchPage() {
         ) : null}
         <div aria-busy={results.isFetching} className="aw-search__results" ref={resultsRef}>
           <span className={hits.length ? 'aw-search__count' : 'visually-hidden'} role="status">
-            {results.isSuccess ? countLabel(hits.length, 'result') : ''}
+            {found ? countLabel(hits.length, 'result') : ''}
           </span>
           {wrong.length ? (
             <Banner role="note" title={`${wrong.join(', ')} isn’t a filter this search knows.`} tone="warning">
@@ -354,7 +343,7 @@ export function SearchPage() {
               {describeLoadError(results.error)}
             </Banner>
           ) : null}
-          {results.data && hits.length === 0 ? (
+          {found && hits.length === 0 ? (
             <EmptyState
               action={
                 projectId ? (
@@ -369,8 +358,10 @@ export function SearchPage() {
               {filters.length ? 'Try fewer filters or different words.' : 'Try fewer or different words.'}
             </EmptyState>
           ) : null}
-          {/* An answer needs words to answer, not only filters. */}
-          {answers.shows('search.answers') && parseSearchQuery(query).text.trim() && hits.length > 0 ? <SearchAnswer key={`${workspaceId ?? ''}:${projectId}:${query}`} projectId={projectId} query={query} /> : null}
+          {/* An answer needs words to answer, not only filters. It looks by meaning, so it can find something where the words found nothing. */}
+          {answers.shows('search.answers') && parseSearchQuery(query).text.trim() && found ? (
+            <SearchAnswer asking={params.get('ask') === '1'} key={`${workspaceId ?? ''}:${projectId}:${query}`} projectId={projectId} query={query} />
+          ) : null}
           {hits.length > 0 ? (
             <RowList flat label="Results">
               {hits.map((hit) => {
