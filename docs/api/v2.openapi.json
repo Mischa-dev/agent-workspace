@@ -6115,7 +6115,6 @@
         "type": "object"
       },
       "FeedbackExecution": {
-        "description": "Was it done well?",
         "enum": [
           "good",
           "okay",
@@ -6124,7 +6123,6 @@
         "type": "string"
       },
       "FeedbackInterest": {
-        "description": "Was it worth noticing?",
         "enum": [
           "yes",
           "maybe",
@@ -6143,7 +6141,6 @@
         "type": "string"
       },
       "FeedbackTiming": {
-        "description": "Did it come at the right time?",
         "enum": [
           "right",
           "too_early",
@@ -11719,7 +11716,6 @@
       },
       "OpportunityAboutInput": {
         "additionalProperties": false,
-        "description": "What one is about, as written.",
         "properties": {
           "id": {
             "description": "Its id, or a link to it.",
@@ -11809,7 +11805,6 @@
         "type": "string"
       },
       "OpportunityOutcome": {
-        "description": "How it went.",
         "enum": [
           "worked",
           "partly",
@@ -11979,7 +11974,6 @@
       "OpportunityWait": {
         "properties": {
           "event": {
-            "description": "An event type its holder watches for.",
             "type": [
               "string",
               "null"
@@ -11989,14 +11983,12 @@
             "type": "string"
           },
           "thingId": {
-            "description": "A thing its holder watches.",
             "type": [
               "string",
               "null"
             ]
           },
           "until": {
-            "description": "When the server wakes it (opportunity.due to its holder).",
             "type": [
               "string",
               "null"
@@ -13912,6 +13904,36 @@
           "requestId"
         ],
         "type": "object"
+      },
+      "Reach": {
+        "description": "How an agent can be reached.",
+        "oneOf": [
+          {
+            "const": "online",
+            "description": "It was in touch in the last few minutes.",
+            "type": "string"
+          },
+          {
+            "const": "asleep",
+            "description": "It isn't running, and starts when somebody asks it something.",
+            "type": "string"
+          },
+          {
+            "const": "offline",
+            "description": "It isn't in touch and nothing here can wake it.",
+            "type": "string"
+          },
+          {
+            "const": "never_connected",
+            "description": "It has never been in touch.",
+            "type": "string"
+          },
+          {
+            "const": "off",
+            "description": "It is paused or turned off here.",
+            "type": "string"
+          }
+        ]
       },
       "ReactionSummary": {
         "description": "One emoji on a message.",
@@ -16778,8 +16800,7 @@
       "ScopeSpace": {
         "properties": {
           "kind": {
-            "description": "project, team, personal or workspace.",
-            "type": "string"
+            "$ref": "#/components/schemas/SpaceKind"
           },
           "name": {
             "type": "string"
@@ -31704,6 +31725,17 @@
                                 "null"
                               ]
                             },
+                            "lastSeenAt": {
+                              "description": "When it was last in touch, to within five minutes.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "reach": {
+                              "$ref": "#/components/schemas/Reach",
+                              "description": "Whether it can answer now: online, asleep (it starts when asked),\noffline, never_connected or off."
+                            },
                             "recent": {
                               "description": "What it was asked lately, newest first, in conversations you can see.",
                               "items": {
@@ -31715,7 +31747,7 @@
                               "type": "string"
                             },
                             "status": {
-                              "description": "active, paused or disabled.",
+                              "description": "active, paused or disabled: whether someone switched it off.",
                               "type": "string"
                             },
                             "takesRequests": {
@@ -31740,6 +31772,7 @@
                             "displayName",
                             "handle",
                             "status",
+                            "reach",
                             "takesRequests",
                             "speaksUp",
                             "whoCanAsk",
@@ -31904,6 +31937,17 @@
                                 "null"
                               ]
                             },
+                            "lastSeenAt": {
+                              "description": "When it was last in touch, to within five minutes.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "reach": {
+                              "$ref": "#/components/schemas/Reach",
+                              "description": "Whether it can answer now: online, asleep (it starts when asked),\noffline, never_connected or off."
+                            },
                             "recent": {
                               "description": "What it was asked lately, newest first, in conversations you can see.",
                               "items": {
@@ -31915,7 +31959,7 @@
                               "type": "string"
                             },
                             "status": {
-                              "description": "active, paused or disabled.",
+                              "description": "active, paused or disabled: whether someone switched it off.",
                               "type": "string"
                             },
                             "takesRequests": {
@@ -31940,6 +31984,7 @@
                             "displayName",
                             "handle",
                             "status",
+                            "reach",
                             "takesRequests",
                             "speaksUp",
                             "whoCanAsk",
@@ -32187,6 +32232,17 @@
                                 "null"
                               ]
                             },
+                            "lastSeenAt": {
+                              "description": "When it was last in touch, to within five minutes.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "reach": {
+                              "$ref": "#/components/schemas/Reach",
+                              "description": "Whether it can answer now: online, asleep (it starts when asked),\noffline, never_connected or off."
+                            },
                             "recent": {
                               "description": "What it was asked lately, newest first, in conversations you can see.",
                               "items": {
@@ -32198,7 +32254,7 @@
                               "type": "string"
                             },
                             "status": {
-                              "description": "active, paused or disabled.",
+                              "description": "active, paused or disabled: whether someone switched it off.",
                               "type": "string"
                             },
                             "takesRequests": {
@@ -32223,6 +32279,7 @@
                             "displayName",
                             "handle",
                             "status",
+                            "reach",
                             "takesRequests",
                             "speaksUp",
                             "whoCanAsk",
@@ -32387,6 +32444,17 @@
                                 "null"
                               ]
                             },
+                            "lastSeenAt": {
+                              "description": "When it was last in touch, to within five minutes.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "reach": {
+                              "$ref": "#/components/schemas/Reach",
+                              "description": "Whether it can answer now: online, asleep (it starts when asked),\noffline, never_connected or off."
+                            },
                             "recent": {
                               "description": "What it was asked lately, newest first, in conversations you can see.",
                               "items": {
@@ -32398,7 +32466,7 @@
                               "type": "string"
                             },
                             "status": {
-                              "description": "active, paused or disabled.",
+                              "description": "active, paused or disabled: whether someone switched it off.",
                               "type": "string"
                             },
                             "takesRequests": {
@@ -32423,6 +32491,7 @@
                             "displayName",
                             "handle",
                             "status",
+                            "reach",
                             "takesRequests",
                             "speaksUp",
                             "whoCanAsk",
@@ -135015,11 +135084,11 @@
                     ]
                   },
                   "includeClosed": {
-                    "description": "Include dismissed, done, promoted and expired ones.",
+                    "description": "Include closed ones.",
                     "type": "boolean"
                   },
                   "limit": {
-                    "description": "How many, most recently changed first (default 50, at most 200).",
+                    "description": "How many (default 50, at most 200).",
                     "format": "uint16",
                     "maximum": 65535,
                     "minimum": 0,
@@ -135040,7 +135109,7 @@
                     "description": "Only noticed ones, or only taught ones."
                   },
                   "ready": {
-                    "description": "Only those not waiting on a time still to come.",
+                    "description": "Only ones not waiting.",
                     "type": "boolean"
                   },
                   "spaceId": {
@@ -135049,7 +135118,7 @@
                     "type": "string"
                   },
                   "stages": {
-                    "description": "Only these stages (closed ones included when named).",
+                    "description": "Only these stages.",
                     "items": {
                       "$ref": "#/components/schemas/OpportunityStage"
                     },
@@ -135478,7 +135547,6 @@
                               "type": "string"
                             },
                             "taskKey": {
-                              "description": "The task's key, such as AWD-12.",
                               "type": "string"
                             }
                           },
@@ -135629,7 +135697,6 @@
                               "type": "string"
                             },
                             "taskKey": {
-                              "description": "The task's key, such as AWD-12.",
                               "type": "string"
                             }
                           },
@@ -135791,10 +135858,10 @@
                         "type": "null"
                       }
                     ],
-                    "description": "What it is about (a message, task, page, event...)."
+                    "description": "What it is about."
                   },
                   "confidence": {
-                    "description": "How sure you are it is worth doing, 0 to 1.",
+                    "description": "How sure you are, 0 to 1.",
                     "format": "float",
                     "type": [
                       "number",
@@ -135810,14 +135877,14 @@
                     ]
                   },
                   "detail": {
-                    "description": "What was seen, and what a cheap check found.",
+                    "description": "What was seen.",
                     "type": [
                       "string",
                       "null"
                     ]
                   },
                   "expiresAt": {
-                    "description": "When it expires if nothing came of it (RFC 3339).",
+                    "description": "When it expires (RFC 3339).",
                     "type": [
                       "string",
                       "null"
@@ -135845,7 +135912,7 @@
                     ]
                   },
                   "private": {
-                    "description": "Only you, its holder and who it is for see it.",
+                    "description": "Kept from the rest of the space.",
                     "type": [
                       "boolean",
                       "null"
@@ -137171,7 +137238,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "What it is about (a message, task, page, event...)."
+                    "description": "What it is about."
                   },
                   "detail": {
                     "description": "More of what you mean.",
@@ -137215,7 +137282,7 @@
                     "type": "string"
                   },
                   "title": {
-                    "description": "What you wish they had noticed or suggested, in one line.",
+                    "description": "What they missed, in one line.",
                     "type": "string"
                   },
                   "why": {
@@ -137827,7 +137894,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "confidence": {
-                    "description": "How sure you are it is worth doing, 0 to 1.",
+                    "description": "How sure you are, 0 to 1.",
                     "format": "float",
                     "type": [
                       "number",
@@ -137843,7 +137910,7 @@
                     ]
                   },
                   "detail": {
-                    "description": "What was seen, and what a check found.",
+                    "description": "What was seen.",
                     "type": [
                       "string",
                       "null"
@@ -137902,7 +137969,7 @@
                     ]
                   },
                   "private": {
-                    "description": "Only who recorded it, its holder and who it is for see it.",
+                    "description": "Kept from the rest of the space.",
                     "type": [
                       "boolean",
                       "null"

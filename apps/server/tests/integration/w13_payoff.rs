@@ -382,17 +382,6 @@ async fn onboarding_reads_each_step_from_what_exists_for_the_reader() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{used}");
-    let (status, named) = call(
-        setup,
-        &setup.browser,
-        "PUT",
-        &uri,
-        Some("name-it"),
-        json!({"confirm": "workspace"}),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{named}");
-    assert_eq!(named["nextStep"], "roles", "{named}");
     let (status, decided) = call(
         setup,
         &setup.browser,

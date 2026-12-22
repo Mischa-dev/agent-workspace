@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { origins } from '../api/client'
 import { currentQueryScopeGeneration } from '../api/queryScope'
 import { coalesceDeltaBatch } from '../app/streaming'
+import { takeLiveStart } from '../auth/session'
 import { liveEventRegistered } from '../modules/live'
 import {
   dropRemovedConversation,
@@ -154,10 +155,10 @@ export function useRealtimeConnection(): RealtimeContextValue {
     let socket: WebSocket | undefined
     let reconnectTimer: number | undefined
     let streamFrame: number | undefined
-    // The last log position heard, kept across reconnects so the next
-    // ticket resumes from it; the wait for `ready` after `hello`; and when
+    // The last log position heard, starting where the session was read and
+    // kept across reconnects, so the next ticket resumes from it; the wait for `ready` after `hello`; and when
     // the server asked to be called back.
-    let position: string | null = null
+    let position = takeLiveStart()
     let readyTimer: number | undefined
     let plannedDelay: number | undefined
     // Each attempt to connect has a number: an answer that comes back after
@@ -499,8 +500,9 @@ export function useRealtimeConnection(): RealtimeContextValue {
       reconnectTimer = undefined
       setConnection(reconnectAttempt.current === 0 ? 'connecting' : 'retrying')
       const mine = ++attempt
-      // A first connection starts at the log's head, so everything shown is
-      // read again once it is in; one that resumes heard what it missed.
+      // One with nowhere to resume from starts at the log's head, so
+      // everything shown is read again once it is in; one that resumes heard
+      // what it missed.
       const fresh = position === null
       ask(() => !disposed && mine === attempt)
         .then((ticket) => {
@@ -650,6 +652,7 @@ export function useRealtimeConnection(): RealtimeContextValue {
      */
     const durable = (envelope: RealtimeEnvelope) => {
       if (!remember(envelope.eventId)) return
+      window.awStart?.drop()
       const reactions = reactionChange(envelope)
       if (reactions) {
         setReactionUpdates((current) => rememberReactionUpdate(current, reactions))

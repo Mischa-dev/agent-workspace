@@ -143,7 +143,7 @@ fn data_of(value: serde_json::Value) -> Result<serde_json::Value, OpError> {
     Ok(value)
 }
 
-/// What one is about, as written.
+// What one is about, as written.
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schemars(rename = "OpportunityAboutInput")]
@@ -274,13 +274,13 @@ pub struct AboutView {
 #[serde(rename_all = "camelCase")]
 #[schemars(rename = "OpportunityWait")]
 pub struct WaitView {
-    /// When the server wakes it (opportunity.due to its holder).
+    // When the server wakes it (opportunity.due to its holder).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
-    /// An event type its holder watches for.
+    // An event type its holder watches for.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
-    /// A thing its holder watches.
+    // A thing its holder watches.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<String>")]
     pub thing_id: Option<Uuid>,
@@ -413,7 +413,7 @@ pub struct OpportunityRecordInput {
     pub space_id: IdRef,
     /// What might be worth doing, in one line.
     pub title: String,
-    /// What was seen, and what a cheap check found.
+    /// What was seen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// Why it might matter.
@@ -425,7 +425,7 @@ pub struct OpportunityRecordInput {
     /// Where it starts (default noticed).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<Stage>,
-    /// How sure you are it is worth doing, 0 to 1.
+    /// How sure you are, 0 to 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f32>,
     /// Whose agenda it is on: me, an @handle or an id in the space.
@@ -434,10 +434,10 @@ pub struct OpportunityRecordInput {
     /// Who it is for: me, an @handle or an id in the space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub for_account: Option<String>,
-    /// Only you, its holder and who it is for see it.
+    /// Kept from the rest of the space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private: Option<bool>,
-    /// What it is about (a message, task, page, event...).
+    /// What it is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<AboutInput>,
     /// Wait until then (RFC 3339): its holder hears opportunity.due.
@@ -452,7 +452,7 @@ pub struct OpportunityRecordInput {
     /// What it waits for, in words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_note: Option<String>,
-    /// When it expires if nothing came of it (RFC 3339).
+    /// When it expires (RFC 3339).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<String>,
     /// Anything else to keep with it: an object of at most 8 KB.
@@ -610,7 +610,7 @@ pub struct OpportunityTeachInput {
     pub space_id: IdRef,
     /// Who you are teaching: an @handle or id in the space.
     pub holder: String,
-    /// What you wish they had noticed or suggested, in one line.
+    /// What they missed, in one line.
     pub title: String,
     /// More of what you mean.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -621,7 +621,7 @@ pub struct OpportunityTeachInput {
     /// A category of your own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    /// What it is about (a message, task, page, event...).
+    /// What it is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<AboutInput>,
     /// What they may do with ones like it next time.
@@ -714,7 +714,7 @@ pub struct OpportunityListInput {
     /// The space: its id, link or key.
     #[serde(alias = "projectId")]
     pub space_id: IdRef,
-    /// Only these stages (closed ones included when named).
+    /// Only these stages.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stages: Vec<Stage>,
     /// Only those on this agenda: me, an @handle or an id.
@@ -726,13 +726,13 @@ pub struct OpportunityListInput {
     /// Only noticed ones, or only taught ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
-    /// Include dismissed, done, promoted and expired ones.
+    /// Include closed ones.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_closed: bool,
-    /// Only those not waiting on a time still to come.
+    /// Only ones not waiting.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ready: bool,
-    /// How many, most recently changed first (default 50, at most 200).
+    /// How many (default 50, at most 200).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u16>,
     /// nextCursor from the previous page.
@@ -874,7 +874,7 @@ pub struct OpportunityUpdateInput {
     pub stage: Option<Stage>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// What was seen, and what a check found.
+    /// What was seen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
     /// Why it might matter.
@@ -883,14 +883,14 @@ pub struct OpportunityUpdateInput {
     /// A category of your own, such as fix, follow_up or idea.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
-    /// How sure you are it is worth doing, 0 to 1.
+    /// How sure you are, 0 to 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f32>,
     /// Move it to another agenda: me, an @handle or an id; "none" takes it
     /// off every agenda.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holder: Option<String>,
-    /// Only who recorded it, its holder and who it is for see it.
+    /// Kept from the rest of the space.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub private: Option<bool>,
     /// RFC 3339; "" stops waiting on a time.
@@ -1237,7 +1237,7 @@ pub struct Promoted {
     pub opportunity: OpportunityView,
     #[schemars(with = "String")]
     pub task_id: Uuid,
-    /// The task's key, such as AWD-12.
+    // The task's key, such as AWD-12.
     pub task_key: String,
 }
 

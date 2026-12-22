@@ -196,6 +196,15 @@ function hostOf(url: string) {
   }
 }
 
+/** A link into this app: every page of it describes itself the same way, and a thing has a card of its own. */
+function ours(url: string) {
+  try {
+    return new URL(url).origin === window.location.origin
+  } catch {
+    return false
+  }
+}
+
 /** How long Undo is offered before a hidden preview is hidden for everyone; the toast stays as long. */
 const HIDE_DELAY = 8_000
 
@@ -218,7 +227,7 @@ export function LinkPreviews({
   previews: LinkPreview[]
 }) {
   const [hidden, setHidden] = useState<string[]>([])
-  const shown = previews.filter((preview) => !hidden.includes(preview.id) && !pendingHides.has(preview.id))
+  const shown = previews.filter((preview) => !hidden.includes(preview.id) && !pendingHides.has(preview.id) && !ours(preview.url))
   const show = (previewId: string) => setHidden((current) => current.filter((id) => id !== previewId))
   // Hidden here at once; for everyone once Undo has passed, since there's no
   // bringing a preview back after that.

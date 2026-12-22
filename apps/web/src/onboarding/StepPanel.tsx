@@ -2,7 +2,6 @@ import { Suspense, lazy, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
-import { queryKeys } from '../api/queryKeys'
 
 import { aiKeys, getRanking } from '../ai/api'
 import { toastError } from '../app/mutations'
@@ -14,8 +13,7 @@ import { projectKeyPattern, suggestKey } from '../projects/projectKey'
 import type { Project } from '../projects/types'
 import { findPage } from '../settings/registry'
 import type { SettingsGroup } from '../settings/types'
-import { getWorkspace, renameWorkspace, workspaceKeys } from '../settings/workspace/api'
-import { Banner, Button, ButtonLink, EmptyState, ListSkeleton, Row, RowList, SelectField, SettingsSkeleton, TextArea, TextField, describeError, showToast } from '../ui'
+import { Banner, Button, ButtonLink, EmptyState, ListSkeleton, Row, RowList, SelectField, SettingsSkeleton, TextArea, TextField, showToast } from '../ui'
 import { createWorkItem } from '../work-items/api'
 import { onboardingKeys, STEP_TITLES, updateOnboarding, type Onboarding, type OnboardingChange, type OnboardingStepId } from './api'
 import { spaceHref } from '../app/href'
@@ -25,7 +23,6 @@ type GoTo = (step: OnboardingStepId) => void
 
 const INTRO: Record<OnboardingStepId, string> = {
   template: 'Preview the features and layout before you choose. You can change them later.',
-  workspace: 'This is the name everyone in the workspace sees. You can change it later in settings.',
   roles: 'Who can do what here, in plain words, and the role new people start with. Agents acting for someone never do more than that person.',
   project: 'A project holds its own tasks, channels, repositories and agents. Agents start work from a project’s tasks.',
   github: 'Install the GitHub App so agents can read the code and open pull requests. This ticks as soon as GitHub reports the install.',
@@ -78,7 +75,7 @@ function useChange(onboarding: Onboarding) {
 }
 
 function Body({ onGoTo, onboarding, project, projects, step }: PanelProps & { onGoTo: GoTo; step: OnboardingStepId }) {
-  const needsProject = !['template', 'workspace', 'roles', 'project', 'account'].includes(step)
+  const needsProject = !['template', 'roles', 'project', 'account'].includes(step)
   if (needsProject && !project) {
     return (
       <EmptyState
@@ -102,8 +99,6 @@ function Body({ onGoTo, onboarding, project, projects, step }: PanelProps & { on
           {step === 'template' ? <TemplateStep onboarding={onboarding} /> : <RolesStep onboarding={onboarding} />}
         </Suspense>
       )
-    case 'workspace':
-      return <WorkspaceStep onboarding={onboarding} projects={projects} />
     case 'project':
       return <ProjectStep onboarding={onboarding} project={project} projects={projects} />
     case 'github':
@@ -154,64 +149,6 @@ function RunSetupStep({ onboarding, project, projects }: PanelProps) {
         <RunSetup project={project} projects={projects} session={session} workspace={workspace} />
       </Suspense>
     </div>
-  )
-}
-
-/** Just the name: confirming it (changed or not) is what ticks the step. */
-function WorkspaceStep({ onboarding }: Omit<PanelProps, 'project'>) {
-  const queryClient = useQueryClient()
-  const change = useChange(onboarding)
-  const organizationId = onboarding.organizationId
-  const workspace = useQuery({
-    queryKey: workspaceKeys.workspace(organizationId),
-    queryFn: () => getWorkspace(organizationId),
-    enabled: onboarding.canManageWorkspace,
-  })
-  const [typed, setTyped] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const current = workspace.data?.name ?? onboarding.organizationName
-  const name = typed ?? current
-  const renamed = name.trim() !== current
-  const rename = useMutation({
-    mutationFn: (version: number) => renameWorkspace(organizationId, name.trim(), version),
-    onSuccess: (updated) => {
-      queryClient.setQueryData(workspaceKeys.workspace(organizationId), updated)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.session })
-      setTyped(null)
-      change.mutate({ confirm: 'workspace' })
-    },
-    onError: (reason) => setError(describeError(reason).message),
-  })
-  if (!onboarding.canManageWorkspace) {
-    return <p className="aw-onboarding__intro">An owner or admin names the workspace. You’re set to go on.</p>
-  }
-  if (workspace.isPending) return <SettingsSkeleton label="Loading the workspace" sections={1} />
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!name.trim()) {
-      setError('Give the workspace a name.')
-      return
-    }
-    setError(null)
-    if (renamed && workspace.data) rename.mutate(workspace.data.version)
-    else change.mutate({ confirm: 'workspace' })
-  }
-  return (
-    <form className="aw-form aw-onboarding__form" noValidate onSubmit={submit}>
-      <TextField
-        error={error ?? undefined}
-        id="onboarding-workspace-name"
-        label="Workspace name"
-        maxLength={120}
-        onChange={(event) => setTyped(event.target.value)}
-        value={name}
-      />
-      <div className="aw-onboarding__actions">
-        <Button busy={rename.isPending || change.isPending} type="submit" variant="primary">
-          {renamed ? 'Save and continue' : 'Use this name'}
-        </Button>
-      </div>
-    </form>
   )
 }
 

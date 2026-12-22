@@ -41,6 +41,9 @@ __all__ = [
 
 #: Five minutes either way, as the delivery contract asks.
 PUSH_TOLERANCE_SECONDS = 300
+VERSION = "0.1.0"
+#: Said on every request: some proxies refuse Python's own name for itself.
+USER_AGENT = f"agent-workspace-runner/{VERSION}"
 
 
 class PushError(Exception):
@@ -270,7 +273,7 @@ class _HttpErrorBody:
 
 
 def _urllib_open(url: str, headers: Mapping[str, str], timeout: float) -> Opened:
-    request = urllib.request.Request(url, headers=dict(headers), method="GET")
+    request = urllib.request.Request(url, headers={"user-agent": USER_AGENT, **headers}, method="GET")
     try:
         response = urllib.request.urlopen(request, timeout=timeout)
     except urllib.error.HTTPError as error:

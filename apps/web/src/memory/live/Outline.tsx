@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 
 import { Icon } from '../../ui'
 import { headingsOf, showBlock, type OutlineHeading } from './blocks'
@@ -15,8 +15,10 @@ const READING_LINE = 140
  * window has room, and folded above it where it doesn't. A page with fewer
  * than two headings has no outline.
  */
-export function Outline({ editor }: { editor: Editor }) {
-  const [headings, setHeadings] = useState(() => headingsOf(editor.state.doc))
+export function Outline({ editor, title }: { editor: Editor; title: string }) {
+  const [every, setHeadings] = useState(() => headingsOf(editor.state.doc))
+  // A page that opens with its own title again has said it: the list starts after it.
+  const headings = useMemo(() => (every[0]?.text === title.trim() ? every.slice(1) : every), [every, title])
   const [reading, setReading] = useState(0)
   const [open, setOpen] = useState(() => window.matchMedia('(min-width: 1280px)').matches)
   const id = useId()

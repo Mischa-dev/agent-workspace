@@ -119,7 +119,7 @@ impl Origin {
     }
 }
 
-/// How it went.
+// How it went.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "OpportunityOutcome")]
@@ -141,7 +141,7 @@ impl Outcome {
     }
 }
 
-/// Was it worth noticing?
+// Was it worth noticing?
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "FeedbackInterest")]
@@ -151,7 +151,7 @@ pub enum Interest {
     No,
 }
 
-/// Did it come at the right time?
+// Did it come at the right time?
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "FeedbackTiming")]
@@ -161,7 +161,7 @@ pub enum Timing {
     TooLate,
 }
 
-/// Was it done well?
+// Was it done well?
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[schemars(rename = "FeedbackExecution")]
