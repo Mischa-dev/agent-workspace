@@ -24,6 +24,7 @@ import urllib.parse
 import urllib.request
 
 KEPT = "hello-agent.json"  # the server's address and this agent's token, readable only by you
+REST_SECONDS = 600  # how long a project's tasks are left alone after the command failed at one
 
 
 class Refused(Exception):
@@ -96,6 +97,10 @@ def connect(arguments):
     return Workspace(kept["url"], kept["token"])
 
 
+class Stuck(Exception):
+    """The command couldn't do a task, which was handed back."""
+
+
 def think(command, me, prompt):
     """The agent's answer to a prompt: your command's, or the built-in one."""
     if not command:
@@ -135,7 +140,12 @@ def answer(workspace, command, me, request_id):
 
 
 def work(workspace, command, me, space_id):
-    """Take the best ready task, do it, and finish it with a result people can read."""
+    """Take the best ready task, do it, and finish it with a result people can read.
+
+    True when it finished one and there may be more; False when there is none.
+    A task it couldn't do is handed back and raised as Stuck: it is ready again
+    at once, so taking the next one would only take the same one.
+    """
     taken = workspace.call("task_claim_next", spaceId=space_id, note="hello-agent is on it")
     if not taken.get("claimed"):
         return False
@@ -151,7 +161,7 @@ def work(workspace, command, me, space_id):
         print(f"  finished {task['key']} {task['title']}")
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         workspace.call("task_release", taskId=task["id"], handoff=f"hello-agent stopped: {error}"[:300])
-        print(f"  released {task['key']}: {error}")
+        raise Stuck(f"released {task['key']}: {error}") from error
     return True
 
 
@@ -167,6 +177,7 @@ def main():
     workspace = connect(arguments)
 
     cursor = None
+    resting = {}  # a space's tasks are left alone until this time, after one failed
     while True:
         try:
             # The briefing is the one call that says what needs this agent, most pressing first.
@@ -179,8 +190,15 @@ def main():
                     answer(workspace, arguments.command, me, request["requestId"])
             if arguments.tasks:
                 for ready in briefing.get("ready", []):
-                    while work(workspace, arguments.command, me, ready["spaceId"]):
-                        pass
+                    space_id = ready["spaceId"]
+                    if resting.get(space_id, 0) > time.monotonic():
+                        continue
+                    try:
+                        while work(workspace, arguments.command, me, space_id):
+                            pass
+                    except Stuck as stuck:
+                        resting[space_id] = time.monotonic() + REST_SECONDS
+                        print(f"  {stuck}; no more tasks there for {REST_SECONDS // 60} minutes")
             if arguments.once:
                 return
             # Then wait: this call returns as soon as something happens, or after 25 seconds.

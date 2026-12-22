@@ -208,7 +208,9 @@ pub async fn onboarding_for(
                 .await?;
         (
             standing.may(crate::policy::Permission::SettingsManage),
-            standing.may(crate::policy::Permission::AgentsCreate),
+            // Making its one-time setup message takes managing agents too.
+            standing.may(crate::policy::Permission::AgentsCreate)
+                && standing.may(crate::policy::Permission::AgentsManage),
             crate::modules::state::for_member(&mut connection, organization_id, actor_id).await?,
         )
     };
