@@ -22,29 +22,25 @@ function useRouteSpace(): { space: RouteHandle['space'] | undefined; canvas: boo
 }
 
 /**
- * What the route alone says the shell shows (W1.12c): its space's sidebar,
- * so a page that is still loading, or failed, keeps it instead of jumping.
- * A page's own say wins; a canvas (a whiteboard) has no sidebar.
+ * What the route alone says the shell shows (W1.12c): the project it is in,
+ * so a page that is still loading, or failed, keeps it open in the sidebar
+ * instead of jumping. A page's own say wins.
  */
-function useRoutePresence(): { presence: ShellPresence; space: RouteHandle['space'] | undefined } {
+function useRoutePresence(): { canvas: boolean; presence: ShellPresence; space: RouteHandle['space'] | undefined } {
   const { canvas, projectId, space } = useRouteSpace()
   const projects = useProjects()
   const project = projectId ? (projects.data?.projects.find((candidate) => candidate.id === projectId && !candidate.archivedAt) ?? null) : null
   const presence = useMemo<ShellPresence>(() => {
-    if (canvas) return {}
-    if (project) return { project }
-    if (space === 'home') return { home: true }
-    if (space === 'direct') return { direct: true }
-    return {}
-  }, [canvas, project, space])
-  return { presence, space }
+    return project ? { project } : {}
+  }, [project])
+  return { canvas, presence, space }
 }
 
 /**
- * The persistent shell (W1.11): the rail, the sidebar and the panel, mounted
+ * The persistent shell (W1.11): the sidebar and the panel, mounted
  * once around every shell page. Pages say what they need beside them
  * (`useShellPage`, `useShellSpace`, `useShellPanel`); the route says which
- * space they're in. Moving from page to page changes what the shell draws
+ * project they're in. Moving from page to page changes what the shell draws
  * without remounting it, so the sidebar keeps its place and scroll.
  */
 export function ShellLayout() {
@@ -58,13 +54,12 @@ export function ShellLayout() {
     setPagePresence((current) => (samePresence(current, merged) ? current : merged))
   }, [])
   const route = useRoutePresence()
-  // The page names its space once it has loaded it; until then, the route's.
-  const pageNamesSpace = Boolean(pagePresence.project || pagePresence.home || pagePresence.direct)
-  const presence = pageNamesSpace ? pagePresence : { ...route.presence, ...pagePresence }
+  // The page names its project once it has loaded it; until then, the route's.
+  const presence = pagePresence.project ? pagePresence : { ...route.presence, ...pagePresence }
   const outlet = useMemo(() => <Outlet />, [])
   return (
     <ShellPresenceContext.Provider value={register}>
-      <ShellFrame {...presence} space={route.space} user={session.user}>
+      <ShellFrame {...presence} canvas={route.canvas} space={route.space} user={session.user}>
         {outlet}
       </ShellFrame>
       {/* Each page's time to content, for the speed test and telemetry (W1.33). */}

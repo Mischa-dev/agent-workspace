@@ -544,7 +544,7 @@ export function InboxPage() {
     return () => document.removeEventListener('keydown', onKey)
   })
 
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
   const openRow = (item: InboxNotification) => choosingRows ? togglePick(item) : select(item, true)
   const caughtUp = !inbox.isPending && !inbox.isError && notifications.length === 0
   const kinds = CATEGORIES.filter((option) => !option.module || experience.moduleOn(option.module))

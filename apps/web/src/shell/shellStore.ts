@@ -2,8 +2,8 @@ import { createContext, useContext, useId, useLayoutEffect, type ReactNode } fro
 
 import type { ShellPresence } from './ShellFrame'
 
-// W1.11: the persistent shell. `ShellLayout` draws the rail, the sidebar and
-// the panel once around every shell page; each page says what it needs
+// W1.11: the persistent shell. `ShellLayout` draws the sidebar and the panel
+// once around every shell page; each page says what it needs
 // beside it (its space, its panel) through these hooks, and the shell keeps
 // its DOM from page to page.
 
@@ -61,8 +61,8 @@ export function useShellPanel(panel: ReactNode, key?: string, onDismiss?: () => 
   return useShellPresence({ context: panel, contextKey: key, onContextDismiss: onDismiss })
 }
 
-/** The space this page belongs to: a project, Messages or Home. */
-export function useShellSpace(space: Pick<ShellPresence, 'project' | 'direct' | 'home' | 'selectedChannelId' | 'thread'>) {
+/** The project this page belongs to, and what is open in it. */
+export function useShellSpace(space: Pick<ShellPresence, 'project' | 'selectedChannelId' | 'thread'>) {
   return useShellPresence(space)
 }
 

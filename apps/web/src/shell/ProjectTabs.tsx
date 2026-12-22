@@ -25,8 +25,8 @@ export function WorkTabs({ current, projectId }: { current: WorkTab; projectId: 
 export function MemoryTabs({ current, projectId }: { current: 'pages' | 'decisions'; projectId: string }) {
   const experience = useProjectExperience(projectId)
   const base = spaceHref(projectId)
-  const tabs: { id: 'pages' | 'decisions'; part: PartId; label: string; to: string; icon: 'list' | 'check' }[] = [
-    { id: 'pages', part: 'area.pages', label: experience.label('page', 'many'), to: `${base}/pages`, icon: 'list' },
+  const tabs: { id: 'pages' | 'decisions'; part: PartId; label: string; to: string; icon: 'page' | 'check' }[] = [
+    { id: 'pages', part: 'area.pages', label: experience.label('page', 'many'), to: `${base}/pages`, icon: 'page' },
     { id: 'decisions', part: 'area.decisions', label: 'Decisions', to: `${base}/decisions`, icon: 'check' },
   ]
   const shown = tabs.filter((tab) => tab.id === current || experience.shows(tab.part))

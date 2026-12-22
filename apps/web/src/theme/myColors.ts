@@ -1,12 +1,17 @@
 import type { ThemeDocument } from '../api/generated/operations'
 import { CONTRACT_VERSION } from './contract'
-import type { ThemeChoice } from './preferences'
+import { followsDevice, resolvePreset, type ThemeChoice } from './preferences'
 import { isDarkScheme } from './slots'
 
 /** The "My colors" document for colours changed on a built-in theme. */
 export function myColors(chosen: ThemeChoice, overrides: Record<string, string>): ThemeDocument {
-  if (chosen === 'system')
-    return { format: CONTRACT_VERSION, light: { base: 'quiet', tokens: overrides }, dark: { base: 'quiet-dark', tokens: overrides }, css: '' }
+  if (followsDevice(chosen))
+    return {
+      format: CONTRACT_VERSION,
+      light: { base: resolvePreset(chosen, false), tokens: overrides },
+      dark: { base: resolvePreset(chosen, true), tokens: overrides },
+      css: '',
+    }
   const dark = isDarkScheme(chosen)
   return {
     format: CONTRACT_VERSION,

@@ -41,7 +41,7 @@ test('everything off but chat: the project opens on its channels, with nothing e
     })
     await page.goto(path)
     await expect(log.getByRole('link', { name: 'the manifest', exact: true })).toHaveAttribute('href', href)
-    await expect(sidebar.getByRole('link', { name: 'receiving', includeHidden: true })).toBeAttached()
+    await expect(sidebar.getByRole('link', { name: 'receiving', includeHidden: true }).first()).toBeAttached()
     await expect(sidebar.getByRole('link', { name: 'Tasks', exact: true, includeHidden: true })).toHaveCount(0)
     await expect(preview).toHaveCount(0)
     await expect(page.locator('.aw-taskjump')).toHaveCount(0)
@@ -74,7 +74,7 @@ test('everything off but pages: pages open and nothing asks for chat', async ({ 
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
     await expect(page.getByText(body, { exact: true })).toBeVisible()
     const sidebar = page.locator('#project-sidebar')
-    await expect(sidebar.getByRole('link', { name: 'Pages', exact: true, includeHidden: true })).toBeAttached()
+    await expect(sidebar.getByRole('link', { name: 'Docs', exact: true, includeHidden: true })).toBeAttached()
     for (const row of ['Channels', 'Tasks', 'Runs']) {
       await expect(sidebar.getByRole('link', { name: row, exact: true, includeHidden: true })).toHaveCount(0)
     }
