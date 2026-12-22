@@ -40,6 +40,9 @@ export type OnboardingChange = {
 export const onboardingKeys = {
   root: ['onboarding'] as const,
   workspace: (organizationId: string) => ['onboarding', organizationId] as const,
+  /** The first words with the agent; every conversation's when none is named. */
+  hello: (organizationId: string, conversationId?: string | null) =>
+    ['onboarding', organizationId, 'hello', ...(conversationId === undefined ? [] : [conversationId])] as const,
 }
 
 const path = (organizationId: string) => `/api/v1/organizations/${encodeURIComponent(organizationId)}/onboarding`

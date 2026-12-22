@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
-import { requestJson } from '../api/client'
 import { queryKeys } from '../api/queryKeys'
 import { useAuthenticatedSession } from '../auth/session'
+import { saveDisplayName } from '../settings/account/displayName'
 import { accountSettingsHref } from '../settings/paths'
 import { Avatar, Button, TextField, describeError } from '../ui'
 
@@ -15,7 +15,7 @@ export function NameStep({ onNext }: { onNext: () => void }) {
   const [name, setName] = useState(user.displayName)
   const changed = name.trim() !== user.displayName
   const save = useMutation({
-    mutationFn: () => requestJson('/api/v1/account/profile', { method: 'PATCH', json: { displayName: name.trim() } }),
+    mutationFn: () => saveDisplayName(name),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: queryKeys.session })
       onNext()

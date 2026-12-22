@@ -39,9 +39,8 @@ export function SayHi({ agent, done, later, onboarding }: { agent: FirstAgent; d
   const conversationId = opened ?? agent.conversationId
   // One message, one send: trying again reuses it.
   const [requestId, setRequestId] = useState(() => crypto.randomUUID())
-  const timelineKey = [...onboardingKeys.workspace(workspaceId), 'hello', conversationId] as const
   const timeline = useQuery({
-    queryKey: timelineKey,
+    queryKey: onboardingKeys.hello(workspaceId, conversationId),
     queryFn: () => getConversationTimeline(conversationId as string, undefined, 20),
     enabled: Boolean(conversationId),
     refetchInterval: (query) => (query.state.data && answeredIn(messagesOf(query.state.data.entries), user.actorId, agent.accountId) ? 15_000 : 2_500),
@@ -80,7 +79,7 @@ export function SayHi({ agent, done, later, onboarding }: { agent: FirstAgent; d
       setOpened(id)
       setWords('')
       setRequestId(crypto.randomUUID())
-      await queryClient.invalidateQueries({ queryKey: [...onboardingKeys.workspace(workspaceId), 'hello'] })
+      await queryClient.invalidateQueries({ queryKey: onboardingKeys.hello(workspaceId) })
       void queryClient.invalidateQueries({ queryKey: directQueryKey })
     },
   })
