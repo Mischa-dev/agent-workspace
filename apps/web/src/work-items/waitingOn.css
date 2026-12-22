@@ -1,0 +1,26 @@
+/* What a task in review waits on: a mark on its card, a line on its page. */
+.aw-waiting {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-waitingline {
+  margin: 0;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+}
+
+.aw-waitingline a {
+  color: inherit;
+}
+
+.aw-waitingline.is-warning {
+  color: var(--warning);
+}
+
+.aw-waitingline.is-danger {
+  color: var(--danger);
+}

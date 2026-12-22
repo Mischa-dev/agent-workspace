@@ -203,9 +203,9 @@ async fn push_with(state: &agent_workspace_server::AppState, world: &Workspace, 
 }
 
 /// A repository connected in a space, as a code host connection leaves it.
-struct Repository {
-    id: Uuid,
-    installation: Uuid,
+pub(super) struct Repository {
+    pub(super) id: Uuid,
+    pub(super) installation: Uuid,
     installation_number: i64,
     host_id: i64,
     full_name: String,
@@ -215,7 +215,7 @@ fn number() -> i64 {
     i64::from((Uuid::now_v7().as_u128() as u32 % 900_000_000) + 1_000)
 }
 
-async fn connect_repository(
+pub(super) async fn connect_repository(
     world: &Workspace,
     project: &str,
     full_name: &str,
@@ -336,7 +336,7 @@ async fn connect_repository_as(
 }
 
 /// An open pull request the code host's sync would have stored.
-async fn pull_request(
+pub(super) async fn pull_request(
     world: &Workspace,
     project: &str,
     repository: &Repository,
@@ -372,7 +372,7 @@ async fn pull_request(
     id
 }
 
-async fn task(world: &Workspace, project: &str, title: &str) -> Uuid {
+pub(super) async fn task(world: &Workspace, project: &str, title: &str) -> Uuid {
     let (status, made) = world
         .owner
         .browser
@@ -391,7 +391,7 @@ async fn task(world: &Workspace, project: &str, title: &str) -> Uuid {
         .expect("task id")
 }
 
-async fn link(world: &Workspace, project: &str, pull_request: Uuid, task: Uuid) {
+pub(super) async fn link(world: &Workspace, project: &str, pull_request: Uuid, task: Uuid) {
     sqlx::query(
         "INSERT INTO github_pull_request_work_item_links (project_id, github_pull_request_id, \
              work_item_id, source, confirmed, created_by_actor_id) \

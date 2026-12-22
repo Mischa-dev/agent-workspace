@@ -137,6 +137,9 @@ export const opAnswersIn = (op: string, workspaceId: string): Touch => ({
 /** Your sidebar sections (C2.9): they show unread and mentions for the conversations in them, wherever they live. */
 export const sidebarSections: Touch = opAnswers('sidebar_list')
 
+/** What the tasks in review wait on: any change to a task, its pull request or what is live can change it. */
+export const waitingTasks: Touch = opAnswers('task_waiting_list')
+
 /** A dashboard tile over tasks counts them. */
 export const dashboards: Touch = opAnswers('dashboard_get')
 

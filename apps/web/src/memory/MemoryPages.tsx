@@ -73,6 +73,7 @@ import { discussionKey, getDiscussion, type CommentAnchor } from './discussion/a
 import { excerptText } from './excerpt'
 import { PageEmbed } from './embeds/PageEmbed'
 import { pageMenu } from './pageMenu'
+import { useDocMark } from '../docs/useDocMark'
 import { PageImportButton } from './PageTransfer'
 import { pageTree, parentChoices, type TreePage } from './pageTree'
 import type { LiveDiscussion } from './live/LivePage'
@@ -86,6 +87,7 @@ import { TemplateBanner } from '../templates/TemplateBanner'
 
 const MoveToSpaceDialog = lazy(() => import('../docs/MoveToSpaceDialog').then((module) => ({ default: module.MoveToSpaceDialog })))
 const CopyDocDialog = lazy(() => import('../docs/CopyDocDialog').then((module) => ({ default: module.CopyDocDialog })))
+const DocFreshness = lazy(() => import('../docs/DocFreshness'))
 const CodeLinksDialog = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksDialog })))
 const SendCopyDialog = lazy(() => import('../file-sources/FileSourceDialogs').then((module) => ({ default: module.SendCopyDialog })))
 const CodeLinksSection = lazy(() => import('../repositories/CodeLinks').then((module) => ({ default: module.CodeLinksSection })))
@@ -179,7 +181,7 @@ const DECISION_THING = pagesManifest.things.find((thing) => thing.kind === 'deci
 const DECISION_LIST: Piece = { type: 'list', thing: 'decision', fields: ['status', 'decidedAt', 'decidedBy', 'source', 'detail'] }
 
 function pageThing(page: TreePage, base: string): Thing {
-  const tags = [page.isGuide && 'Guide', page.skillDescription && 'Skill', page.stale && 'Not updated in months'].filter(
+  const tags = [page.isGuide && 'Guide', page.skillDescription && 'Skill', page.stale && 'May be out of date'].filter(
     (tag): tag is string => Boolean(tag),
   )
   return {
@@ -434,6 +436,7 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   const [sending, setSending] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [makingChild, setMakingChild] = useState(false)
+  const outdated = useDocMark(projectId, pageId)
   const viewer = useRef<HTMLDivElement>(null)
   const canEdit = Boolean(pages.data?.canEdit)
   // A role that only suggests writes in the same editor; the save waits as a suggestion.
@@ -540,6 +543,10 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
   // The shared set (AWD-340): the link first, then the page itself, where it lives, and what leaves the app.
   const moreItems: MenuEntry[] = pageMenu({
     pageId,
+    outdated:
+      experience.shows('page.freshness') && canEdit && !current.archived && !current.isTemplate && !current.stale
+        ? () => outdated.mutate({ id: pageId, mark: 'out_of_date' }, { onSuccess: () => showToast({ title: 'Marked as out of date' }), onError: (error) => toastError('It wasn’t marked', error) })
+        : null,
     details: canEdit && live ? () => setEditing(true) : null,
     // Whoever can read the page can take a copy, into this space where they write pages or into their own.
     // A template isn't a document of the Docs tree, which is what these two act on.
@@ -639,10 +646,10 @@ function PageDetail({ inChannel = false, pageId, project }: { inChannel?: boolea
           {current.updatedBy ? ` by ${current.updatedBy}` : ''}
         </PageHeader>
       </div>
-      {current.stale ? (
-        <Banner tone="warning" title="Nobody has touched this in months.">
-          Check it’s still right before relying on it.
-        </Banner>
+      {current.stale && !current.archived && experience.shows('page.freshness') ? (
+        <Suspense fallback={null}>
+          <DocFreshness canEdit={canEdit} page={current} />
+        </Suspense>
       ) : null}
       {current.archived ? <Banner tone="offline">This page is archived.</Banner> : null}
       {current.isTemplate && !current.archived ? <TemplateBanner noun="page" spaceId={projectId} /> : null}

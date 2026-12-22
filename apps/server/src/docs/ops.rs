@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{DocEntry, DocKind, Found, MAX_FOLDER_DEPTH, RecentDoc};
+use super::{DocEntry, DocKind, Found, MAX_FOLDER_DEPTH, RecentDoc, upkeep};
 use crate::spaces::moving::Audience;
 use crate::{
     access::{self, Need, Target as AccessTarget},
@@ -30,7 +30,10 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<DocMove>()
         .add::<DocDuplicate>()
         .add::<DocAccessGet>()
-        .add::<DocAccessSet>();
+        .add::<DocAccessSet>()
+        .add::<DocUpkeepGet>()
+        .add::<DocUpkeepSet>()
+        .add::<DocSettingsSet>();
 }
 
 const MAX_TITLE: usize = 200;
@@ -245,6 +248,12 @@ pub struct DocListView {
     /// The kinds you may move, file and restrict here (`folder` among them
     /// when you may make folders).
     pub can_edit: Vec<DocKind>,
+    /// The untouched reports archived by themselves in the last 30 days, up
+    /// to 50.
+    pub put_away: Vec<upkeep::PutAway>,
+    /// After how many days an untouched report is archived by itself; none
+    /// keeps them for good (doc_settings_set).
+    pub reports_kept_days: Option<i32>,
 }
 
 pub struct DocList;
@@ -260,7 +269,8 @@ impl Operation for DocList {
         sheets, whiteboards, collections and dashboards in them, as you may see them. Lists the \
         top of the tree, or one folder (folderId); deep: true lists everything below as well. \
         Each entry has its kind, its title and what it is inside (parentId); restricted means \
-        only named people see it. Open one with its kind's own tool (page_get, sheet_get, \
+        only named people see it, and outOfDate says why one may no longer be right (doc_upkeep_set \
+        says it still is). Open one with its kind's own tool (page_get, sheet_get, \
         whiteboard_get, collection_get, dashboard_get), file it with doc_move, and make a new \
         one with its kind's create tool, then doc_move to put it in a folder.";
 
@@ -316,7 +326,13 @@ impl Operation for DocList {
                     .collect()
             }
         };
-        Ok(DocListView { entries, can_edit })
+        let tx = call.tx().await?;
+        Ok(DocListView {
+            entries,
+            can_edit,
+            put_away: upkeep::put_away_lately(tx, space, viewer).await?,
+            reports_kept_days: upkeep::reports_kept_days(tx, space).await?,
+        })
     }
 }
 
@@ -1651,5 +1667,237 @@ impl Operation for DocAccessSet {
         );
         tree_changed(call, thing.kind, thing.id).await?;
         access_view(call, &thing).await
+    }
+}
+
+// ---------------------------------------------------------------------------
+// doc_upkeep_get (AWD-353)
+
+/// Whether a document may be out of date, and why.
+pub struct DocUpkeepGet;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocUpkeepGetInput {
+    /// The document: its id or link.
+    pub id: IdRef,
+}
+
+impl Targeted for DocUpkeepGetInput {
+    fn target(&self) -> Target {
+        Target::thing("doc", self.id.id())
+    }
+}
+
+impl Operation for DocUpkeepGet {
+    const NAME: &'static str = "doc_upkeep_get";
+    const KIND: OpKind = OpKind::Describe;
+    const MODULE: &'static str = "workspace";
+    const PERMISSION: Option<Perm> = None;
+    const IDEMPOTENCY: Idempotency = Idempotency::None;
+    const TITLE: &'static str = "Whether a document is still right";
+    const DESCRIPTION: &'static str = "Why a page, sheet, whiteboard or collection may be out of \
+        date: another one replaced it, someone said so, it is a report whose work has finished \
+        since, or nobody has changed or checked it in 120 days. page_get says it too. Say it is \
+        still right, or not, with doc_upkeep_set.";
+
+    type Input = DocUpkeepGetInput;
+    type Output = DocUpkeepView;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: DocUpkeepGetInput,
+    ) -> Result<DocUpkeepView, OpError> {
+        let doc = found(call, input.id.id()).await?;
+        let viewer = call.account_id();
+        let tx = call.tx().await?;
+        let changed_at = super::changed_at(tx, doc.id).await?;
+        Ok(DocUpkeepView {
+            id: doc.id,
+            upkeep: upkeep::of(tx, doc.id, changed_at, viewer).await?,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// doc_upkeep_set (AWD-353)
+
+/// Say a document is still right, out of date, or a report.
+pub struct DocUpkeepSet;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocUpkeepSetInput {
+    /// The document: its id or link.
+    pub id: IdRef,
+    /// still_right: you read it and it holds. out_of_date: it no longer
+    /// does. report: it was written once, about a moment, and may be put
+    /// away when nobody touches it. not_report: keep it.
+    pub mark: upkeep::Mark,
+    /// With out_of_date: the document to read instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<IdRef>,
+}
+
+impl Targeted for DocUpkeepSetInput {
+    fn target(&self) -> Target {
+        Target::thing("doc", self.id.id())
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DocUpkeepView {
+    #[schemars(with = "String")]
+    pub id: Uuid,
+    #[serde(flatten)]
+    pub upkeep: upkeep::Upkeep,
+}
+
+impl Operation for DocUpkeepSet {
+    const NAME: &'static str = "doc_upkeep_set";
+    const KIND: OpKind = OpKind::Change;
+    const MODULE: &'static str = "workspace";
+    const PERMISSION: Option<Perm> = None;
+    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const TITLE: &'static str = "Say whether a document is still right";
+    const DESCRIPTION: &'static str = "Keep a space's documents true. After reading one that \
+        says it may be out of date, say it is still_right, which clears that, or fix it with its \
+        own tool. When one is wrong and you can't fix it, mark it out_of_date, with replacedBy \
+        when another document says it better: readers and agents are pointed there. report marks \
+        something written once (findings, a summary, an audit), so it is archived by itself when \
+        nobody touches it; not_report keeps it. Needs a role that can edit that kind of document.";
+    const EMITS: &'static [&'static str] = &["doc.tree_changed"];
+
+    type Input = DocUpkeepSetInput;
+    type Output = DocUpkeepView;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: DocUpkeepSetInput,
+    ) -> Result<DocUpkeepView, OpError> {
+        let doc = found(call, input.id.id()).await?;
+        if matches!(doc.kind, DocKind::Folder | DocKind::Dashboard) {
+            return Err(invalid(
+                "id",
+                "Name a page, sheet, whiteboard or collection: a folder says nothing, and a \
+                 dashboard always shows what is so now.",
+            ));
+        }
+        need_edit(call, doc.kind).await?;
+        let by = call.account_id();
+        let replaced_by = match input.replaced_by.map(IdRef::id) {
+            Some(_) if input.mark != upkeep::Mark::OutOfDate => {
+                return Err(invalid("replacedBy", "Pass it with out_of_date."));
+            }
+            Some(other) if other == doc.id => {
+                return Err(invalid("replacedBy", "A document can't replace itself."));
+            }
+            Some(other) => {
+                let other = found(call, other).await?;
+                if other.kind == DocKind::Folder {
+                    return Err(invalid("replacedBy", "Name a document, not a folder."));
+                }
+                Some(other.id)
+            }
+            None => None,
+        };
+        let tx = call.tx().await?;
+        upkeep::mark(tx, &doc, by, input.mark, replaced_by).await?;
+        let changed_at = super::changed_at(tx, doc.id).await?;
+        let view = upkeep::of(tx, doc.id, changed_at, by).await?;
+        call.audit_target(doc.kind.key(), doc.id, json!({ "mark": input.mark }));
+        tree_changed(call, doc.kind, doc.id).await?;
+        Ok(DocUpkeepView {
+            id: doc.id,
+            upkeep: view,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// doc_settings_set (AWD-353)
+
+/// How long untouched reports stay.
+pub struct DocSettingsSet;
+
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocSettingsSetInput {
+    /// The space (a project): its id, link or key.
+    #[serde(alias = "projectId")]
+    pub space_id: IdRef,
+    /// After how many days, 7 to 365, a report nobody touched is archived by
+    /// itself. Null keeps them for good.
+    pub reports_kept_days: Option<i32>,
+}
+
+impl Targeted for DocSettingsSetInput {
+    fn target(&self) -> Target {
+        Target::Space(self.space_id.id())
+    }
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DocSettingsView {
+    pub reports_kept_days: Option<i32>,
+}
+
+impl Operation for DocSettingsSet {
+    const NAME: &'static str = "doc_settings_set";
+    const KIND: OpKind = OpKind::Change;
+    const MODULE: &'static str = "workspace";
+    const PERMISSION: Option<Perm> = Some(Perm::ProjectsManage);
+    const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
+    const TITLE: &'static str = "Set how long reports are kept";
+    const DESCRIPTION: &'static str = "After how many days a report nobody touched is archived \
+        by itself in a space: 30 unless you change it, or null to keep them for good. Archiving \
+        deletes nothing, a report brought back stays, and pages that aren't reports are never \
+        touched.";
+    const EMITS: &'static [&'static str] = &["doc.tree_changed"];
+
+    type Input = DocSettingsSetInput;
+    type Output = DocSettingsView;
+
+    async fn run(
+        call: &mut OpCall<'_>,
+        input: DocSettingsSetInput,
+    ) -> Result<DocSettingsView, OpError> {
+        let space_id = call.ctx.space_id.ok_or(OpError::Unavailable)?;
+        let workspace_id = call.ctx.workspace_id;
+        let by = call.account_id();
+        if input
+            .reports_kept_days
+            .is_some_and(|days| !(7..=365).contains(&days))
+        {
+            return Err(invalid(
+                "reportsKeptDays",
+                "Keep them 7 to 365 days, or null.",
+            ));
+        }
+        let tx = call.tx().await?;
+        sqlx::query(
+            "INSERT INTO doc_settings (space_id, workspace_id, reports_kept_days, \
+                 updated_by_account_id) VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (space_id) DO UPDATE SET reports_kept_days = EXCLUDED.reports_kept_days, \
+                 updated_by_account_id = EXCLUDED.updated_by_account_id, updated_at = now()",
+        )
+        .bind(space_id)
+        .bind(workspace_id)
+        .bind(input.reports_kept_days)
+        .bind(by)
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::from)?;
+        call.audit_target(
+            "space",
+            space_id,
+            json!({ "reportsKeptDays": input.reports_kept_days }),
+        );
+        tree_changed(call, DocKind::Folder, space_id).await?;
+        Ok(DocSettingsView {
+            reports_kept_days: input.reports_kept_days,
+        })
     }
 }
