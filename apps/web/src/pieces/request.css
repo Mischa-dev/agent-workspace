@@ -106,7 +106,7 @@
 }
 
 .aw-result__changes svg {
-  margin-top: 4px;
+  margin-top: var(--space-1);
   color: var(--content-fg-muted);
 }
 
