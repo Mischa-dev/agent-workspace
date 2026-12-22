@@ -138,11 +138,6 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
         assert!(ids.contains(&id), "{id} in {ids:?}");
     }
 
-    // Setup starts with picking a template, then who gets what.
-    let before = onboarding(&setup).await;
-    assert_eq!(&step_ids(&before)[..3], ["template", "roles", "project"]);
-    assert_eq!(before["nextStep"], "template");
-
     let (status, applied) = apply(&setup, "software_team").await;
     assert_eq!(status, StatusCode::OK, "{applied}");
     let changes = applied["changes"].to_string();
@@ -185,11 +180,6 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
     .await
     .expect("layout");
     assert_eq!(layout, "software_team");
-
-    // The path carries on in the project it made.
-    let after = onboarding(&setup).await;
-    assert_eq!(after["steps"][0]["done"], true, "{after}");
-    assert_eq!(after["projectId"], project.as_str());
 
     // Using it again finds everything there.
     let roles_before = count(
@@ -248,8 +238,8 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
     assert_eq!(status, StatusCode::OK, "{again}");
     assert_eq!(again["changes"], json!([]), "{again}");
 
-    // Chat with my agents: projects go off, and with them every setup step
-    // that belongs to a project. Nothing is deleted.
+    // Chat with my agents: projects go off. Setup's steps stay, and nothing
+    // is deleted.
     let projects_before = count(
         &setup,
         "SELECT count(*) FROM projects WHERE organization_id = $1 AND archived_at IS NULL",
@@ -259,7 +249,7 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
     assert_eq!(status, StatusCode::OK, "{chat}");
     assert!(chat["changes"].to_string().contains("Turned off"), "{chat}");
     let steps = step_ids(&onboarding(&setup).await);
-    assert_eq!(steps, ["template", "roles", "agent"]);
+    assert_eq!(steps, ["name", "agent", "hello"]);
     assert_eq!(
         count(
             &setup,
@@ -270,7 +260,6 @@ async fn a_template_sets_up_the_workspace_and_using_it_again_changes_nothing() {
     );
     let (status, everything) = apply(&setup, "everything").await;
     assert_eq!(status, StatusCode::OK, "{everything}");
-    assert!(step_ids(&onboarding(&setup).await).contains(&"github".to_owned()));
 
     // A template naming a project key someone else holds gets another key.
     let (status, personal) = apply(&setup, "personal").await;

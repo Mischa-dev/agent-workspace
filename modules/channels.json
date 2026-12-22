@@ -19,7 +19,8 @@
     "conversation_agent_settings_set": "change",
     "conversation_agent_settings_list": "query",
     "thread_start": "create",
-    "thread_update": "change"
+    "thread_update": "change",
+    "space_plan_ask": "create"
   },
   "routes": [
     "/api/v1/threads/*",

@@ -29,7 +29,7 @@ fn message() -> impl Strategy<Value = Message> {
 
 fn candidate() -> impl Strategy<Value = Candidate> {
     (
-        any::<[bool; 11]>(),
+        any::<[bool; 12]>(),
         prop::sample::select(SpeaksUp::ALL.to_vec()),
         prop::sample::select(WhoCanAsk::ALL.to_vec()),
     )
@@ -47,6 +47,7 @@ fn candidate() -> impl Strategy<Value = Candidate> {
             speaks_up,
             who_can_ask,
             sender_manages_it: b[10],
+            sender_chosen: b[11],
         })
 }
 

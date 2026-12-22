@@ -41,7 +41,7 @@ Long-poll `client.commands(after, wait)`, fetch each command
 
 | Command | What to do | Acknowledge with |
 |---|---|---|
-| `start` | Start the run for `agent.hostAgentRef` with `input.prompt` | `accepted` and your `hostRunRef`, or `refused` with a reason |
+| `start` | Start the run for `agent.hostAgentRef` with `input.prompt`, keeping to `agent.instructions` (its job here, when its people gave it one) | `accepted` and your `hostRunRef`, or `refused` with a reason |
 | `cancel` | Stop the run | `done` once stopped |
 | `steer` | Pass the message (`messageId`) to the running agent | `accepted` |
 | `answer` | Hand the agent the answer to its request (`answer`) | `accepted` |
@@ -75,6 +75,24 @@ Tell the workspace when one of your agents changes (`client.notice`):
 `agent_profile_changed` (its name), `agent_ref_changed` (a new
 `hostAgentRef`; the same `ref.lineage` means the same agent) and
 `agent_retired` (its runs are interrupted).
+
+## 6. Agents that answer by themselves
+
+A linked computer (`packages/computer-link`) is a host of another shape: its
+agents hear requests and answer them with a sign-in of their own, instead of
+being started once per run. A host does this by describing itself with
+`capabilities.linkedComputer` and each such agent with `"hears": "requests"`.
+Being given an agent then sends the host `action` commands with no run, and:
+
+| Call | What it does |
+|---|---|
+| `GET /api/v1/host/agents` | The agents it was given, with their names and handles |
+| `POST /api/v1/host/agents/credential` | A sign-in for one of them (`hostAgentRef`). A new one ends the one before |
+| `POST /api/v1/host/leave` | Unlinks the computer and ends every sign-in it was given |
+
+An agent can also offer `controls_get` and `controls_set` as actions
+(`needs: "panel"`): the parts of its settings people see on its page. What
+is read and written goes through once and is not kept.
 
 ## Check it
 

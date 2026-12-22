@@ -40,7 +40,7 @@ async fn second_workspace(setup: &Setup, key: &str) -> (Uuid, String) {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", elsewhere),
             Some(&format!("create-elsewhere-{key}")),
-            json!({"key": key, "name": "Theirs"}),
+            json!({"key": key, "name": "Theirs", "shape": {}}),
         ),
     )
     .await;
@@ -173,7 +173,7 @@ async fn historical_aliases_cannot_hide_a_conflicting_task_key() {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", elsewhere),
             Some("foreign-source"),
-            json!({"key": "FROMSRC", "name": "Foreign source"}),
+            json!({"key": "FROMSRC", "name": "Foreign source", "shape": {}}),
         ),
     )
     .await;

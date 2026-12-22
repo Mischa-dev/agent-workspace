@@ -243,6 +243,13 @@ pub struct ProfileUpdate;
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProfileUpdateInput {
+    /// Its name in this workspace, 1 to 80 characters on one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its @handle in this workspace: 2 to 32 lowercase letters, digits, -
+    /// or _. Everything written so far stays linked to it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handle: Option<String>,
     /// What you do, up to 80 characters; "" clears it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -292,6 +299,134 @@ fn line(
     Ok(Some(Some(value.to_owned())))
 }
 
+/// A new name, handle or both, checked.
+#[derive(Debug)]
+struct NewNames {
+    name: Option<String>,
+    handle: Option<String>,
+}
+
+/// What an account was called and is called now, for its history.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Renamed {
+    from_name: String,
+    to_name: String,
+    from_handle: String,
+    to_handle: String,
+}
+
+impl NewNames {
+    fn parse(name: Option<&str>, handle: Option<&str>) -> Result<Self, OpError> {
+        let name = match line(
+            name,
+            80,
+            "name",
+            "Give a name of 1 to 80 characters on one line.",
+        )? {
+            Some(None) => {
+                return Err(OpError::invalid(
+                    "name",
+                    "Give a name of 1 to 80 characters on one line.",
+                ));
+            }
+            name => name.flatten(),
+        };
+        let handle = handle
+            .map(|handle| {
+                crate::workspace::normalize_handle(handle.trim().trim_start_matches('@')).map_err(
+                    |_| {
+                        OpError::invalid(
+                            "handle",
+                            "Use 2 to 32 lowercase letters, digits, - or _, starting with a \
+                             letter or digit.",
+                        )
+                    },
+                )
+            })
+            .transpose()?;
+        Ok(Self { name, handle })
+    }
+
+    /// Renames the account in this workspace; every seat it has here
+    /// follows (`member_profile_reaches_every_space`). Mentions, messages,
+    /// tasks and credentials point at the account, so they stay with it.
+    /// Gives what changed, or `None` when nothing did.
+    async fn write(
+        &self,
+        tx: &mut Transaction<'static, Postgres>,
+        workspace: Uuid,
+        account: Uuid,
+    ) -> Result<Option<Renamed>, OpError> {
+        if self.name.is_none() && self.handle.is_none() {
+            return Ok(None);
+        }
+        let (from_name, from_handle) = sqlx::query_as::<_, (String, String)>(
+            "SELECT display_name, handle FROM organization_actor_profiles \
+             WHERE organization_id = $1 AND actor_id = $2 FOR UPDATE",
+        )
+        .bind(workspace)
+        .bind(account)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(AppError::from)?
+        .ok_or_else(|| OpError::not_found("That account"))?;
+        let to_name = self.name.clone().unwrap_or_else(|| from_name.clone());
+        let to_handle = self.handle.clone().unwrap_or_else(|| from_handle.clone());
+        if to_name == from_name && to_handle == from_handle {
+            return Ok(None);
+        }
+        let taken = || {
+            OpError::invalid(
+                "handle",
+                "Someone here already has that handle. Choose another.",
+            )
+        };
+        if to_handle != from_handle {
+            // Another account's, or a group's: `@handle` reaches one thing.
+            let used = sqlx::query_scalar::<_, bool>(
+                r#"
+                SELECT EXISTS (SELECT 1 FROM organization_actor_profiles
+                               WHERE organization_id = $1 AND actor_id <> $2
+                                 AND lower(handle) = $3)
+                    OR EXISTS (SELECT 1 FROM account_groups
+                               WHERE workspace_id = $1 AND handle = $3)
+                "#,
+            )
+            .bind(workspace)
+            .bind(account)
+            .bind(&to_handle)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(AppError::from)?;
+            if used {
+                return Err(taken());
+            }
+        }
+        sqlx::query(
+            "UPDATE organization_actor_profiles SET display_name = $3, handle = $4 \
+             WHERE organization_id = $1 AND actor_id = $2",
+        )
+        .bind(workspace)
+        .bind(account)
+        .bind(&to_name)
+        .bind(&to_handle)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| match &error {
+            // Taken a moment ago, or by a seat in one of its spaces.
+            sqlx::Error::Database(database) if database.is_unique_violation() => taken(),
+            _ => AppError::from(error).into(),
+        })?;
+        Ok(Some(Renamed {
+            from_name,
+            to_name,
+            from_handle,
+            to_handle,
+        }))
+    }
+}
+
 impl Operation for ProfileUpdate {
     const NAME: &'static str = "profile_update";
     const KIND: OpKind = OpKind::Change;
@@ -299,16 +434,18 @@ impl Operation for ProfileUpdate {
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Update profile";
-    const DESCRIPTION: &'static str = "Change your profile (or an agent's you manage): title, \
-        pronouns, timeZone, a new avatar (avatarBase64: PNG, JPEG, GIF or WebP, at most \
-        256 KB) or removeAvatar, and dmPolicy (anyone, or ask: a first message is a request). \
-        Fields left out stay; \"\" clears one. It shows in every workspace you're in.";
+    const DESCRIPTION: &'static str = "Change your profile (or an agent's you manage): name and \
+        handle here, title, pronouns, timeZone, a new avatar (avatarBase64: PNG, JPEG, GIF or \
+        WebP, at most 256 KB) or removeAvatar, and dmPolicy (anyone, or ask: a first message \
+        is a request). Fields left out stay; \"\" clears one. A name and handle are this \
+        workspace's; the rest shows in every workspace you're in.";
     const EMITS: &'static [&'static str] = &["account.profile_changed"];
 
     type Input = ProfileUpdateInput;
     type Output = ProfileView;
 
     async fn run(call: &mut OpCall<'_>, input: ProfileUpdateInput) -> Result<ProfileView, OpError> {
+        let names = NewNames::parse(input.name.as_deref(), input.handle.as_deref())?;
         let title = line(
             input.title.as_deref(),
             MAX_TITLE,
@@ -383,6 +520,7 @@ impl Operation for ProfileUpdate {
             ));
         }
         let tx = call.tx().await?;
+        let renamed = names.write(tx, workspace, account).await?;
         let (avatar_bytes, avatar_kind) = match &avatar {
             Some((bytes, kind)) => (Some(bytes.as_slice()), Some(*kind)),
             None => (None, None),
@@ -434,14 +572,15 @@ impl Operation for ProfileUpdate {
         .fetch_all(&mut **tx)
         .await
         .map_err(AppError::from)?;
-        for workspace in workspaces {
-            let space = crate::spaces::workspace::ensure(tx, workspace).await?;
+        for other in workspaces {
+            let space = crate::spaces::workspace::ensure(tx, other).await?;
             crate::events::notice::send(
                 tx,
                 space,
                 crate::events::notice::Notice::AccountProfileChanged(
                     crate::events::notice::AccountProfileChangedPayload {
                         account_id: account,
+                        renamed: other == workspace && renamed.is_some(),
                     },
                 ),
             )
@@ -456,7 +595,11 @@ impl Operation for ProfileUpdate {
         .into_iter()
         .flatten()
         .collect();
-        call.audit_target("account", account, json!({ "fields": fields }));
+        let mut facts = json!({ "fields": fields });
+        if let Some(renamed) = renamed {
+            facts["renamed"] = json!(renamed);
+        }
+        call.audit_target("account", account, facts);
         profile(call, account).await
     }
 }

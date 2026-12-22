@@ -122,11 +122,11 @@ export function HostsView({ mode, workspace }: { mode: 'workspace' | 'account'; 
             setCode(null)
             void refresh()
           }}
-          title="Give this code to the host"
-          value={code.code}
+          title="Paste this on the computer"
+          value={code.command}
         >
-          Run the host’s own enrol step with this code and this server’s address. It works once, until{' '}
-          {formatFullDate(code.expiresAt)}, and links a host owned by {code.owner.name}.
+          In a terminal on macOS or Linux. For a host with its own enrol step, give it the code at the end and this server’s address. It works
+          once, until {formatFullDate(code.expiresAt)}, and links a host owned by {code.owner.name}.
         </OneTimeValue>
       )}
       {canLink ? (

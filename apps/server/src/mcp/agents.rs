@@ -140,13 +140,14 @@ pub(crate) struct AgentConnection {
 #[derive(FromRow)]
 struct AgentRow {
     actor_id: Uuid,
-    connection_id: Uuid,
-    home_project_id: Uuid,
+    /// None for an agent a linked host runs with no connection of its own.
+    connection_id: Option<Uuid>,
+    home_project_id: Option<Uuid>,
     name: String,
     handle: String,
     status: String,
-    runtime_kind: String,
-    scopes: Vec<String>,
+    runtime_kind: Option<String>,
+    scopes: Option<Vec<String>>,
     wakeups: bool,
     last_used_at: Option<DateTime<Utc>>,
     last_error_category: Option<String>,
@@ -228,18 +229,29 @@ pub(crate) async fn agent_list(
                        actor.id AS actor_id, connection.id AS connection_id,
                        connection.project_id AS home_project_id,
                        shared.name, shared.handle,
-                       CASE WHEN connection.status = 'active' AND actor.status = 'active'
+                       CASE WHEN COALESCE(connection.status, 'active') = 'active'
+                             AND actor.status = 'active'
                             THEN 'active' ELSE 'disabled' END AS status,
                        connection.runtime_kind, connection.scopes,
                        EXISTS (SELECT 1 FROM agent_connections delivery
                                WHERE delivery.account_id = actor.id
                                  AND delivery.webhook_url IS NOT NULL
                                  AND delivery.state = 'active') AS wakeups,
-                       connection.last_used_at, connection.last_error_category
+                       COALESCE(connection.last_used_at, hosted.seen_at) AS last_used_at,
+                       connection.last_error_category
                 FROM actors actor
-                JOIN external_agent_connections connection
+                LEFT JOIN external_agent_connections connection
                   ON connection.actor_id = actor.id
                  AND connection.status IN ('active', 'disabled')
+                -- One that a linked host runs, such as on the workspace's own
+                -- model, has no connection of its own.
+                LEFT JOIN LATERAL (
+                    SELECT max(machine.last_seen_at) AS seen_at, count(*) > 0 AS runs
+                    FROM host_agents binding
+                    JOIN hosts machine ON machine.id = binding.host_id
+                     AND machine.status <> 'revoked'
+                    WHERE binding.account_id = actor.id AND binding.status <> 'gone'
+                ) hosted ON true
                 JOIN LATERAL (
                     SELECT min(membership.display_name) AS name,
                            min(membership.handle) AS handle
@@ -250,6 +262,7 @@ pub(crate) async fn agent_list(
                 -- Turning an agent off in the web app also disables its actor.
                 WHERE actor.kind = 'external_agent' AND actor.status IN ('active', 'disabled') -- // kind-check: mechanical (this lists agents)
                   AND actor.id <> $2
+                  AND (connection.id IS NOT NULL OR hosted.runs)
                   AND ($3 = '' OR EXISTS (
                       SELECT 1 FROM project_memberships membership
                       WHERE membership.actor_id = actor.id AND membership.enabled
@@ -409,7 +422,7 @@ pub(crate) async fn agent_list(
         // in its workspace, or a named manager.
         let candidates = agents
             .iter()
-            .filter(|agent| managed.contains(&agent.home_project_id))
+            .filter(|agent| agent.home_project_id.is_some_and(|home| managed.contains(&home)))
             .map(|agent| agent.actor_id)
             .collect::<Vec<_>>();
         let managed = {
@@ -422,18 +435,23 @@ pub(crate) async fn agent_list(
         let managed_connections = agents
             .iter()
             .filter(|agent| managed.contains(&agent.actor_id))
-            .map(|agent| agent.connection_id)
+            .filter_map(|agent| agent.connection_id)
             .collect::<Vec<_>>();
         let mut methods = connection_methods(state, &managed_connections).await?;
 
         let agents = agents
             .into_iter()
             .map(|agent| {
-                let connection = managed.contains(&agent.actor_id).then(|| {
-                    let has = |scope: &str| agent.scopes.iter().any(|value| value == scope);
+                let own = agent
+                    .connection_id
+                    .filter(|_| managed.contains(&agent.actor_id));
+                let connection = own.map(|connection_id| {
+                    let has = |scope: &str| {
+                        agent.scopes.iter().flatten().any(|value| value == scope)
+                    };
                     AgentConnection {
-                        runtime: bounded_text(&agent.runtime_kind, 60),
-                        connects_through: methods.remove(&agent.connection_id).unwrap_or_default(),
+                        runtime: bounded_text(agent.runtime_kind.as_deref().unwrap_or_default(), 60),
+                        connects_through: methods.remove(&connection_id).unwrap_or_default(),
                         wakeups: agent.wakeups,
                         access: if has("write") { "full" } else { "read" }.to_owned(),
                         can_request_runs: has("worker_request"),
@@ -472,7 +490,7 @@ async fn managed_projects(
 ) -> Result<HashSet<Uuid>, AppError> {
     let homes = agents
         .iter()
-        .map(|agent| agent.home_project_id)
+        .filter_map(|agent| agent.home_project_id)
         .collect::<HashSet<_>>()
         .into_iter()
         .collect::<Vec<_>>();

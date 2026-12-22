@@ -11,13 +11,18 @@ export type RecentPlace = {
   path: string
   title: string
   at: number
+  /** How much you use it: one for each time you opened it, halved every two weeks since. */
+  weight?: number
 }
 
-const LIMIT = 12
+const LIMIT = 60
+const HALF_LIFE = 14 * 86_400_000
+/** Coming back sooner than this is the same visit. */
+const SAME_VISIT = 5 * 60_000
 const keyFor = (actorId: string) => `aw.recent-places.${actorId}`
 
 /** Pages that are already one keystroke away, or that aren't a place. */
-const SKIPPED = [/^\/home\/?$/, /^\/inbox\/?$/, /^\/later\/?$/, /^\/my-work\/?$/, /^\/search\/?$/, /^\/settings(\/|$)/, /^\/messages\/?$/, /^\/projects\/?$/, /^\/projects\/new\/?$/, /^\/dev\//, /^\/welcome\/?$/, /^\/new-task\/?$/, /^\/share\/?$/]
+const SKIPPED = [/^\/home\/?$/, /^\/inbox\/?$/, /^\/later\/?$/, /^\/jobs\/?$/, /^\/my-work\/?$/, /^\/search\/?$/, /^\/settings(\/|$)/, /^\/messages\/?$/, /^\/projects\/?$/, /^\/projects\/new\/?$/, /^\/dev\//, /^\/welcome\/?$/, /^\/new-task\/?$/, /^\/share\/?$/]
 
 /** Addresses whose title comes from the page once it has loaded. */
 const NAMED_BY_PAGE = [
@@ -40,9 +45,17 @@ export function isRememberedPlace(address: string, title: string, namedByPage: b
   return true
 }
 
-/** Puts `place` first, without duplicates, keeping the newest `LIMIT`. */
+/** How much a place is used, as of `now`. */
+export function usedWeight(place: RecentPlace, now: number): number {
+  return (place.weight ?? 1) * 0.5 ** (Math.max(0, now - place.at) / HALF_LIFE)
+}
+
+/** Puts `place` first, without duplicates, keeping the newest `LIMIT` and counting the visit. */
 export function withPlace(places: RecentPlace[], place: RecentPlace): RecentPlace[] {
-  return [place, ...places.filter((existing) => existing.path !== place.path)].slice(0, LIMIT)
+  const before = places.find((existing) => existing.path === place.path)
+  const used = before ? usedWeight(before, place.at) : 0
+  const weight = before && place.at - before.at < SAME_VISIT ? (before.weight ?? 1) : used + 1
+  return [{ ...place, weight }, ...places.filter((existing) => existing.path !== place.path)].slice(0, LIMIT)
 }
 
 export function readRecentPlaces(actorId: string): RecentPlace[] {

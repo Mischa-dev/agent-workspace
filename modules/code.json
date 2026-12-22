@@ -24,7 +24,11 @@
     "pull_request_get": "describe",
     "code_watch_set": "change",
     "code_watch_list": "query",
-    "code_watch_remove": "change"
+    "code_watch_remove": "change",
+    "release_report": "create",
+    "release_list": "query",
+    "release_address_set": "change",
+    "release_settings_set": "change"
   },
   "routes": [
     "/api/v1/integrations/github/*",
@@ -32,7 +36,7 @@
     "/api/v1/projects/{project_id}/repositories*"
   ],
   "events": {
-    "emits": ["pull_request.checks_failed", "pull_request.checks_passed", "pull_request.checks_changed", "pull_request.merged", "pull_request.closed", "workflow_run.completed", "code_watch.changed"],
+    "emits": ["pull_request.checks_failed", "pull_request.checks_passed", "pull_request.checks_changed", "pull_request.merged", "pull_request.closed", "workflow_run.completed", "code_watch.changed", "release.recorded", "release.settings_changed"],
     "listens": ["run.finished"]
   },
   "notifications": ["checks_failed", "review_requested"],
@@ -68,7 +72,7 @@
     "palette": [],
     "shortcuts": [],
     "slash": [],
-    "setup": ["github", "repository"]
+    "setup": []
   },
   "settings": [],
   "nouns": []

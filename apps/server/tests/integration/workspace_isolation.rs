@@ -250,6 +250,12 @@ const HTTP_EXCLUSIONS: &[(&str, &str)] = &[
          covered in first_run",
     ),
     (
+        "/api/v1/host/agents",
+        "the agents a linked computer was given (AWD-351), signed in with the host's key, \
+         never a person's session; it lists only that computer's agents; covered in \
+         awd351_connect_agents",
+    ),
+    (
         "/api/v1/host/commands",
         "a host's own command queue (A1.12), signed in with the host's key, never a \
          person's session; it lists only that host's commands; covered in a1_host_protocol",
@@ -2124,6 +2130,7 @@ const MCP_CASE_TOOLS: &[&str] = &[
     "saved_search_list",
     "inbox_view_list",
     "place_search",
+    "quick_search",
     "dm_standing_get",
     "account_block_list",
     "package_export",
@@ -3051,6 +3058,13 @@ pub(super) fn mcp_cases(a: &World, b: &World) -> Vec<McpCase> {
         ),
         case(
             "place_search",
+            vec![json!({"q": "a"})],
+            vec![json!({"workspace": b.organization, "q": "a"})],
+            vec![],
+        ),
+        // AWD-348: the quick search window's one search stays there too.
+        case(
+            "quick_search",
             vec![json!({"q": "a"})],
             vec![json!({"workspace": b.organization, "q": "a"})],
             vec![],

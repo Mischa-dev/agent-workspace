@@ -194,7 +194,9 @@ mod tests {
                 })
             );
         }
+        // Neither starts without somewhere to talk.
         assert!(!builtin(SpaceKind::Team).channels.is_empty());
+        assert!(!builtin(SpaceKind::Project).channels.is_empty());
         assert!(builtin(SpaceKind::Team).pages.iter().any(|page| page.guide));
     }
 }

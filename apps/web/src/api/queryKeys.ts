@@ -41,11 +41,6 @@ export const queryKeys = {
   workspaceModules: (organizationId: string) => ['organization', organizationId, 'modules'] as const,
   /** Which project a task key opens. */
   taskKey: (projectId: string, key: string) => ['project', projectId, 'task-key', key] as const,
-  /** Everything the command menu cached for one project. */
-  commandMenu: (projectId: string) => ['project', projectId, 'command-menu'] as const,
-  /** The command menu's task results for one project. */
-  commandMenuTasks: (projectId: string, query: string) =>
-    ['project', projectId, 'command-menu', 'tasks', query] as const,
   navigation: (projectId: string) =>
     ['project', projectId, 'navigation'] as const,
   executionProfiles: (projectId: string) =>
@@ -64,7 +59,6 @@ export const queryKeys = {
     ['project', projectId, 'invitations'] as const,
   externalAgents: (projectId: string) =>
     ['project', projectId, 'external-agents'] as const,
-  agentRecipes: (workspaceId?: string) => ['agent-recipes', workspaceId ?? null] as const,
   sponsoredExecutions: (projectId: string) =>
     ['project', projectId, 'sponsored-executions'] as const,
   githubIntegration: (projectId: string) =>

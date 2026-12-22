@@ -35,7 +35,7 @@ export type Host = {
   createdAt: string
 }
 
-export type EnrolmentCode = { enrolmentId: string; code: string; expiresAt: string; owner: HostOwner }
+export type EnrolmentCode = { enrolmentId: string; code: string; command: string; expiresAt: string; owner: HostOwner }
 
 export const hostKeys = {
   list: (workspaceId: string | null, mineOnly: boolean) => ['hosts', workspaceId ?? 'only', mineOnly ? 'mine' : 'all'] as const,

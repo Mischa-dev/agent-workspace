@@ -146,6 +146,10 @@
   cursor: pointer;
 }
 
+.aw-auth__mode input {
+  accent-color: var(--accent);
+}
+
 .aw-auth__mode label:has(input:checked) {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -174,4 +178,25 @@
   outline: 0;
   border-color: var(--focus-ring);
   box-shadow: 0 0 0 1px var(--focus-ring);
+}
+
+/* What most people never change on the first page of setup. */
+.aw-auth__more > summary {
+  width: max-content;
+  font: var(--t-small);
+  color: var(--content-fg-muted);
+  cursor: pointer;
+}
+
+.aw-auth__more[open] {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.aw-auth__more[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
+.aw-auth__more > .aw-field {
+  margin-top: var(--space-4);
 }

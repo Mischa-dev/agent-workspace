@@ -24,6 +24,7 @@ pub mod members;
 pub mod moving;
 pub mod ops;
 pub mod personal;
+pub mod planning;
 pub mod shape;
 pub mod workspace;
 
