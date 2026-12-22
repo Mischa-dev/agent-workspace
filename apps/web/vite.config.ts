@@ -225,6 +225,9 @@ export default defineConfig({
       '/auth/workos': apiTarget,
       // An agent's one-time setup link (the server answers it, not the app).
       '/connect/agent': apiTarget,
+      // The program a linked computer runs (AWD-351).
+      '/link.sh': apiTarget,
+      '/link.pyz': apiTarget,
     },
   },
   test: {

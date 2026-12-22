@@ -58,6 +58,8 @@ pub(super) struct Known {
     pub tasks_collection: Option<Uuid>,
     /// The project the sidebar has unfolded, on a page that is in no space.
     pub unfolded: Option<Uuid>,
+    /// The workspace's own space, on the page of its agents.
+    pub own_space: Option<Uuid>,
     /// How the person last left this space's tasks: the query their address
     /// would have carried.
     pub remembered: Vec<(String, String)>,
@@ -131,6 +133,10 @@ impl Page {
 
     pub(super) fn shows_tasks(&self) -> bool {
         self.space().is_some() && self.inner.len() == 3 && self.words().ends_with(&["tasks"])
+    }
+
+    pub(super) fn shows_agents(&self) -> bool {
+        self.words() == ["messages", "agents"]
     }
 
     /// Whether the address says nothing about how to show the page, so it
@@ -207,10 +213,16 @@ impl Page {
                     "/api/v1/projects?limit=100&workspaceId={workspace}"
                 )),
             ]),
-            (["messages", "agents"], _) => reads.extend([
-                op("agent_list", json!({ "limit": 100 })),
-                op("agent_home_list", json!({})),
-            ]),
+            (["messages", "agents"], _) => {
+                reads.extend([
+                    op("agent_list", json!({ "limit": 100 })),
+                    op("host_list", json!({})),
+                    op("agent_home_list", json!({})),
+                ]);
+                if let Some(space) = known.own_space {
+                    reads.push(get(format!("/api/v1/projects/{space}/external-agents")));
+                }
+            }
             (["my-work"], _) => reads.push(get("/api/v1/my-work".into())),
             (["dm", conversation], _) => {
                 if let Ok(conversation) = Uuid::parse_str(conversation) {
@@ -429,6 +441,7 @@ mod tests {
             workspace: Some(Uuid::from_u128(2)),
             tasks_collection: Some(Uuid::from_u128(3)),
             unfolded: Some(Uuid::from_u128(4)),
+            own_space: Some(Uuid::from_u128(5)),
             remembered: Vec::new(),
         }
     }

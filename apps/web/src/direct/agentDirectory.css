@@ -113,3 +113,8 @@ html[data-faces='characters'] .aw-agenttile :is(.aw-agenttile__name span, .aw-ag
     grid-column: 1;
   }
 }
+
+/* What follows the tiles (your computers, agents turned off) starts clear of them. */
+.aw-agentgrid + .aw-pagesection {
+  margin-top: var(--space-8);
+}

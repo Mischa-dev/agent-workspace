@@ -42,8 +42,12 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/v1/host/describe", post(describe_route))
         .route("/api/v1/host/heartbeat", post(heartbeat_route))
+        .route("/api/v1/host/leave", post(leave_route))
         .route("/api/v1/host/windows", post(windows_route))
         .route("/api/v1/host/notices", post(notice_route))
+        .route("/api/v1/host/agents", get(given_route))
+        .route("/api/v1/host/agents/credential", post(sign_in_route))
+        .route("/api/v1/host/agents/adopt", post(adopt_agent_route))
         .route("/api/v1/host/agents/register", post(register_route))
         .route("/api/v1/host/runs", post(adopt_route))
         .route("/api/v1/host/runs/{run_id}/model", post(model_route))
@@ -360,6 +364,57 @@ async fn notice_route(
 ) -> Result<Json<protocol::NoticeReply>, HostError> {
     let host = host_caller(&state, &headers).await?;
     Ok(Json(protocol::notice(&state.pool, &host, request).await?))
+}
+
+/// AWD-351: the computer unlinks itself (someone took the link off it).
+async fn leave_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, HostError> {
+    let host = host_caller(&state, &headers).await?;
+    super::linked::leave(&state, &host).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// AWD-351: the agents a linked computer was given.
+async fn given_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<super::linked::GivenAgents>, HostError> {
+    let host = host_caller(&state, &headers).await?;
+    Ok(Json(super::linked::given(&state, &host).await?))
+}
+
+/// AWD-351: a sign-in for one of them, shown once.
+async fn sign_in_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ApiJson(request): ApiJson<super::linked::SignInRequest>,
+) -> Result<Response, HostError> {
+    let host = host_caller(&state, &headers).await?;
+    let signed_in = super::linked::sign_in(&state, &host, request).await?;
+    Ok((
+        StatusCode::CREATED,
+        [(axum::http::header::CACHE_CONTROL, "no-store")],
+        Json(signed_in),
+    )
+        .into_response())
+}
+
+/// AWD-351: an agent already signed in on the computer joins it.
+async fn adopt_agent_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ApiJson(request): ApiJson<super::linked::AdoptAgentRequest>,
+) -> Result<Json<super::linked::AdoptedAgent>, HostError> {
+    let host = host_caller(&state, &headers).await?;
+    // A wrong token is a failed sign-in, whichever call carries it.
+    state.rate_limits.check_mcp_auth(&request.token).await?;
+    let adopted = super::linked::adopt_agent(&state, &host, request).await;
+    if matches!(adopted, Err(HostError::AgentUnknown)) {
+        state.rate_limits.note_mcp_auth_failure().await;
+    }
+    Ok(Json(adopted?))
 }
 
 /// A2.19: the host proposes an agent it made, for a person to approve.

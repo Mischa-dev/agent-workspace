@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
 import { useOp } from '../api/ops'
-import { Button, showToast } from '../ui'
+import { Button, Row, RowList, showToast } from '../ui'
 import type { ModulePanelRef } from '../api/generated/operations'
 import { useHostOffers } from './addPaths'
 import { HostPanel } from './HostPanel'
@@ -27,7 +27,7 @@ export function HostOfferList() {
   if (listed.length === 0) return null
   return (
     <>
-      <ul className="aw-agents__joinable">
+      <RowList label="Agents to start here">
         {listed.map(({ hostId, hostName, offer }) => {
           const id = String(offer.id ?? '')
           const title = typeof offer.title === 'string' ? offer.title : id
@@ -38,53 +38,50 @@ export function HostOfferList() {
           const opening = offer.start as { adds?: boolean } | undefined
           const adds = opening?.adds === true
           return (
-            <li className="aw-agents__joinable-row" key={`${hostId}:${id}`}>
-              <span className="aw-agents__joinable-name">
-                <strong>{title}</strong>{' '}
-                <span className="aw-agents__joinable-handle">
-                  {summary ? `${summary} · ` : ''}
-                  {hostName}
-                </span>
-                {unavailable && <span className="aw-quiet"> {unavailable}</span>}
-              </span>
-              <Button
-                busy={start.isPending && start.variables?.host === hostId && start.variables?.offerId === id}
-                disabled={start.isPending || unavailable !== null}
-                onClick={() =>
-                  start.mutate(
-                    { host: hostId, offerId: id },
-                    {
-                      onError: (error) =>
-                        toastError(adds ? `${title} wasn’t added` : `${hostName} wasn’t reached`, error),
-                      onSuccess: (result) => {
-                        if (result.panel) {
-                          setPage(null)
-                          setPanel({ ref: result.panel, title })
-                          return
-                        }
-                        setPage(result.page ? { hostName, url: result.page } : null)
-                        showToast(
-                          result.accountId
-                            ? {
-                                title: `Added ${title}`,
-                                description: 'It answers its DMs and mentions now.',
-                              }
-                            : {
-                                title: `Sent to ${hostName}`,
-                                description: 'When it’s done, it asks you here to approve the new agent.',
-                              },
-                        )
+            <Row
+              key={`${hostId}:${id}`}
+              meta={[unavailable ?? summary, hostName].filter(Boolean).join(' · ')}
+              title={title}
+              actions={
+                <Button
+                  busy={start.isPending && start.variables?.host === hostId && start.variables?.offerId === id}
+                  disabled={start.isPending || unavailable !== null}
+                  onClick={() =>
+                    start.mutate(
+                      { host: hostId, offerId: id },
+                      {
+                        onError: (error) =>
+                          toastError(adds ? `${title} wasn’t added` : `${hostName} wasn’t reached`, error),
+                        onSuccess: (result) => {
+                          if (result.panel) {
+                            setPage(null)
+                            setPanel({ ref: result.panel, title })
+                            return
+                          }
+                          setPage(result.page ? { hostName, url: result.page } : null)
+                          showToast(
+                            result.accountId
+                              ? {
+                                  title: `Added ${title}`,
+                                  description: 'It answers its DMs and mentions now.',
+                                }
+                              : {
+                                  title: `Sent to ${hostName}`,
+                                  description: 'When it’s done, it asks you here to approve the new agent.',
+                                },
+                          )
+                        },
                       },
-                    },
-                  )
-                }
-              >
-                {adds ? 'Add' : 'Start'}
-              </Button>
-            </li>
+                    )
+                  }
+                >
+                  {adds ? 'Add' : 'Start'}
+                </Button>
+              }
+            />
           )
         })}
-      </ul>
+      </RowList>
       {page && (
         <p className="aw-quiet">
           Carry on at{' '}
