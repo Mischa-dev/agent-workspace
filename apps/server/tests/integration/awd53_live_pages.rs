@@ -176,7 +176,7 @@ async fn create_page(setup: &Setup, project: &str, body: &str) -> String {
             "POST",
             &format!("/api/v1/projects/{project}/pages"),
             None,
-            json!({"title": "Plan", "body": body}),
+            json!({"title": "Release plan", "body": body}),
         ),
     )
     .await;
