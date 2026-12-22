@@ -541,6 +541,16 @@
   },
   {
     "kind": "change",
+    "name": "doc_settings_set",
+    "title": "Set how long reports are kept"
+  },
+  {
+    "kind": "change",
+    "name": "doc_upkeep_set",
+    "title": "Say whether a document is still right"
+  },
+  {
+    "kind": "change",
     "name": "environment_archive",
     "title": "Archive environment"
   },
@@ -1056,6 +1066,21 @@
   },
   {
     "kind": "change",
+    "name": "release_address_set",
+    "title": "Set where the live version is read"
+  },
+  {
+    "kind": "create",
+    "name": "release_report",
+    "title": "Say what went live"
+  },
+  {
+    "kind": "change",
+    "name": "release_settings_set",
+    "title": "Set when finished tasks close"
+  },
+  {
+    "kind": "change",
     "name": "reply_claim",
     "title": "Claim reply request"
   },
@@ -1375,9 +1400,19 @@
     "title": "Set a project's status"
   },
   {
+    "kind": "change",
+    "name": "space_status_update_cancel",
+    "title": "Turn down an offered update"
+  },
+  {
     "kind": "create",
     "name": "space_status_update_create",
     "title": "Post a project update"
+  },
+  {
+    "kind": "create",
+    "name": "space_status_update_propose",
+    "title": "Offer a project update"
   },
   {
     "kind": "create",

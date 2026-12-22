@@ -294,6 +294,13 @@
       "default": true
     },
     {
+      "id": "task.waiting",
+      "group": "task",
+      "label": "What a task waits on",
+      "description": "On a task in review: who or what it waits on, and since when its work is live.",
+      "default": true
+    },
+    {
       "id": "task.runs",
       "group": "task",
       "label": "Runs",
@@ -517,6 +524,14 @@
       "within": ["area.pages", "area.docs"]
     },
     {
+      "id": "page.freshness",
+      "group": "pages",
+      "label": "Documents out of date",
+      "description": "Says when a page or another document may no longer be right, files reports and archives the ones nobody touches.",
+      "default": true,
+      "within": ["area.pages", "area.docs"]
+    },
+    {
       "id": "page.sharing",
       "group": "pages",
       "label": "Sharing a page",
@@ -697,6 +712,13 @@
       "group": "workspace",
       "label": "Later",
       "description": "Saved messages, reminders and messages scheduled to send.",
+      "default": true
+    },
+    {
+      "id": "workspace.jobs",
+      "group": "workspace",
+      "label": "Standing jobs",
+      "description": "What agents do on a schedule, in one place, with how each one last went.",
       "default": true
     },
     {
@@ -887,6 +909,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
         "workspace.inbox_views",
         "workspace.agent_connection"
@@ -959,6 +982,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
         "workspace.inbox_views",
         "workspace.agent_connection"
@@ -1003,6 +1027,7 @@
         "area.files",
         "task.priority",
         "task.delegate",
+        "task.waiting",
         "task.labels",
         "task.custom_fields",
         "task.dates",
@@ -1024,6 +1049,7 @@
         "thing.comments",
         "thing.proposals",
         "workspace.my_work",
+        "workspace.jobs",
         "workspace.agent_connection"
       ],
       "words": {
@@ -1077,6 +1103,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1092,6 +1119,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
         "workspace.inbox_views",
         "workspace.agent_connection"
@@ -1154,6 +1182,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1170,6 +1199,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
         "workspace.inbox_views",
         "workspace.runs",
@@ -1224,6 +1254,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1271,6 +1302,7 @@
         "area.files",
         "task.priority",
         "task.delegate",
+        "task.waiting",
         "task.labels",
         "task.custom_fields",
         "task.milestone",
@@ -1301,6 +1333,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1316,6 +1349,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
         "workspace.inbox_views",
         "workspace.agent_connection"
@@ -1370,6 +1404,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1385,6 +1420,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
         "workspace.inbox_views",
         "workspace.agent_connection"
@@ -1420,6 +1456,7 @@
         "task.type",
         "task.priority",
         "task.delegate",
+        "task.waiting",
         "task.labels",
         "task.custom_fields",
         "task.dates",
@@ -1449,6 +1486,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1465,6 +1503,7 @@
         "workspace.my_work",
         "workspace.threads",
         "workspace.later",
+        "workspace.jobs",
         "workspace.inbox_triage",
         "workspace.inbox_views",
         "workspace.agent_connection"
@@ -1509,6 +1548,7 @@
         "task.dates",
         "task.dependencies",
         "task.criteria",
+        "task.waiting",
         "task.suggestions",
         "talk.task_preview",
         "talk.threads",
@@ -1528,6 +1568,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",
@@ -1562,6 +1603,7 @@
         "area.decisions",
         "task.priority",
         "task.delegate",
+        "task.waiting",
         "task.milestone",
         "task.dates",
         "talk.task_preview",
@@ -1586,6 +1628,7 @@
         "page.links",
         "page.recent_edits",
         "page.move",
+        "page.freshness",
         "page.sharing",
         "page.outline",
         "whiteboard.convert",

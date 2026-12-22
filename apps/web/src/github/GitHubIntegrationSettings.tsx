@@ -228,7 +228,7 @@ export function GitHubAutomationSettings({ projectId, statuses }: { projectId: s
         />
         <Switch
           checked={settings.data.pullRequestMergeEnabled}
-          description={merged.note ?? 'Automation never marks a task done, and never reopens one that’s done or canceled.'}
+          description={merged.note ?? 'One that’s done or canceled is never reopened.'}
           disabled={update.isPending}
           label={`Move linked tasks to ${merged.name} when the pull request merges`}
           onChange={(checked) =>

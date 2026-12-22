@@ -43,8 +43,6 @@ pub const MAX_PAGE_BODY: usize = 200_000;
 pub const MAX_SKILL_DESCRIPTION: usize = 500;
 pub const MAX_DECISION_TITLE: usize = 300;
 pub const MAX_DECISION_DETAIL: usize = 20_000;
-/// A page nobody has touched in this many days is flagged for review.
-pub const STALE_AFTER_DAYS: i32 = 120;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -368,7 +366,7 @@ pub async fn list_pages(
                page.version,
                page.updated_at::text AS updated_at,
                editor.display_name AS updated_by,
-               page.updated_at < now() - make_interval(days => $3) AS stale,
+               doc_out_of_date(page.id, page.updated_at) IS NOT NULL AS stale,
                left(regexp_replace(page.body, '\s+', ' ', 'g'), 240) AS excerpt,
                page.parent_page_id, page.position
         FROM project_pages page
@@ -385,7 +383,6 @@ pub async fn list_pages(
     )
     .bind(project_id)
     .bind(include_archived)
-    .bind(STALE_AFTER_DAYS)
     .fetch_all(crate::db::scoped(pool))
     .await?)
 }
@@ -396,13 +393,13 @@ const PAGE_SELECT: &str = r#"
            page.created_at::text AS created_at, page.updated_at::text AS updated_at,
            editor.display_name AS updated_by,
            page.archived_at IS NOT NULL AS archived,
-           page.updated_at < now() - make_interval(days => $2) AS stale,
+           doc_out_of_date(page.id, page.updated_at) IS NOT NULL AS stale,
            page.parent_page_id
     FROM project_pages page
     LEFT JOIN project_memberships editor
       ON editor.project_id = page.project_id AND editor.actor_id = page.updated_by_actor_id
     WHERE page.id = $1
-      AND (page.memory_for_kind IS DISTINCT FROM 'conversation' OR page_visible_to(page.id, $3))
+      AND (page.memory_for_kind IS DISTINCT FROM 'conversation' OR page_visible_to(page.id, $2))
       -- A page that is a part of a module that's off or archived is hidden
       -- with it (M1.6), as collections are.
       AND module_part_on('page', page.id) AND module_part_on('skill', page.id)
@@ -417,7 +414,6 @@ pub async fn get_page(
 ) -> Result<Option<PageView>, AppError> {
     let Some(mut page) = sqlx::query_as::<_, PageView>(PAGE_SELECT)
         .bind(page_id)
-        .bind(STALE_AFTER_DAYS)
         .bind(viewer)
         .fetch_optional(crate::db::scoped(pool))
         .await?
@@ -653,7 +649,7 @@ pub async fn list_skills(pool: &PgPool, project_id: Uuid) -> Result<Vec<PageSumm
                page.version,
                page.updated_at::text AS updated_at,
                editor.display_name AS updated_by,
-               page.updated_at < now() - make_interval(days => $2) AS stale,
+               doc_out_of_date(page.id, page.updated_at) IS NOT NULL AS stale,
                left(regexp_replace(page.body, '\s+', ' ', 'g'), 240) AS excerpt,
                page.parent_page_id, page.position
         FROM project_pages page
@@ -667,7 +663,6 @@ pub async fn list_skills(pool: &PgPool, project_id: Uuid) -> Result<Vec<PageSumm
         "#,
     )
     .bind(project_id)
-    .bind(STALE_AFTER_DAYS)
     .fetch_all(crate::db::scoped(pool))
     .await?)
 }

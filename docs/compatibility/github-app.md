@@ -132,8 +132,10 @@ resolve exactly one enabled Work Item status with the corresponding semantic
 category and pass the existing Project workflow transition table. Draft or
 closed pull requests, disabled rules, absent explicit links, ambiguous target
 statuses, disallowed transitions, already-targeted items, and terminal or
-archived work become visible bounded skips. Automation never moves work to
-Done and never reopens Done or Canceled work.
+archived work become visible bounded skips. This automation never moves work
+to Done and never reopens Done or Canceled work. Closing a task once its work
+is live is separate (`docs/public-api.md`, "Tasks that close when their work
+is live").
 
 The status update, optimistic Work Item version, Integration Actor activity,
 audit event, outbox invalidation, exact pull-request-version result, and

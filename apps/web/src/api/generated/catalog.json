@@ -1039,6 +1039,20 @@
     "kind": "query",
     "long": false,
     "module": "automations",
+    "name": "automation_job_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List standing jobs"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "automations",
     "name": "automation_list",
     "permission": null,
     "preview": false,
@@ -2688,6 +2702,52 @@
     "preview": false,
     "proposable": false,
     "title": "List recent documents"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_settings_set",
+    "permission": "projects.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Set how long reports are kept"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "describe",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_upkeep_get",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Whether a document is still right"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "doc.tree_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "doc_upkeep_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Say whether a document is still right"
   },
   {
     "automation": true,
@@ -5269,6 +5329,68 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "release.settings_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "code",
+    "name": "release_address_set",
+    "permission": "code.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Set where the live version is read"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "code",
+    "name": "release_list",
+    "permission": "code.view",
+    "preview": false,
+    "proposable": false,
+    "title": "What is live"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "release.recorded"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "code",
+    "name": "release_report",
+    "permission": "code.publish",
+    "preview": false,
+    "proposable": false,
+    "title": "Say what went live"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "release.settings_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "code",
+    "name": "release_settings_set",
+    "permission": "code.manage",
+    "preview": false,
+    "proposable": false,
+    "title": "Set when finished tasks close"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "reply.claimed"
     ],
     "idempotent": true,
@@ -6808,6 +6930,22 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "space.status_changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "tasks",
+    "name": "space_status_update_cancel",
+    "permission": "tasks.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Turn down an offered update"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "space.status_changed",
       "message.created"
     ],
@@ -6820,6 +6958,22 @@
     "preview": false,
     "proposable": false,
     "title": "Post a project update"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "space.status_changed"
+    ],
+    "idempotent": true,
+    "kind": "create",
+    "long": false,
+    "module": "tasks",
+    "name": "space_status_update_propose",
+    "permission": "tasks.edit",
+    "preview": false,
+    "proposable": false,
+    "title": "Offer a project update"
   },
   {
     "automation": true,
@@ -7341,6 +7495,20 @@
     "preview": true,
     "proposable": false,
     "title": "Update many tasks"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "tasks",
+    "name": "task_waiting_list",
+    "permission": "tasks.view",
+    "preview": false,
+    "proposable": false,
+    "title": "What tasks in review wait on"
   },
   {
     "automation": false,
