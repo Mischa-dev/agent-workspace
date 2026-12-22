@@ -223,9 +223,7 @@ function NeedsYouHere({ base, project }: { base: string; project: Project }) {
   const waiting = liveThreads((sidebar.data?.channels ?? []).filter((channel) => !channel.archivedAt)).filter(
     (thread) => WAITING.includes(thread.attention) && !listed.has(legacyPathOf(`${base}/threads/${encodeURIComponent(thread.id)}`)),
   )
-  // The list is the whole count when it fits on one page; past that, the project's count says how many.
-  const unreadTotal = unread.data?.nextCursor ? Math.max(project.attentionCount, notifications.length) : notifications.length
-  const total = unreadTotal + waiting.length
+  const total = notifications.length + waiting.length
   const shownNotifications = notifications.slice(0, SHOWN)
   const shownThreads = waiting.slice(0, Math.max(0, SHOWN - shownNotifications.length))
   const hidden = total - shownNotifications.length - shownThreads.length
@@ -276,7 +274,12 @@ function NeedsYouHere({ base, project }: { base: string; project: Project }) {
           ))}
         </RowList>
       ) : null}
-      {hidden > 0 ? <p className="aw-overview__more">And {hidden} more in the inbox.</p> : null}
+      {/* Only the first page of the inbox is read here, so past it there is no number to give. */}
+      {unread.data?.nextCursor ? (
+        <p className="aw-overview__more">And more in the inbox.</p>
+      ) : hidden > 0 ? (
+        <p className="aw-overview__more">And {hidden} more in the inbox.</p>
+      ) : null}
     </Section>
   )
 }

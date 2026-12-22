@@ -12,6 +12,8 @@ test.use({ storageState: storageStatePath, reducedMotion: 'reduce' })
 
 async function savedAppearance(page: Page, appearance: AppearancePreferences) {
   const writes: string[] = []
+  // A page's first reads come in one answer from the server, which knows nothing of the appearance pretended here.
+  await page.route('**/api/v1/start?*', (route) => route.abort())
   await page.route('**/api/v1/account/appearance', (route) => {
     if (route.request().method() !== 'GET') writes.push(route.request().method())
     return route.fulfill({ json: { appearance, version: 1 } })

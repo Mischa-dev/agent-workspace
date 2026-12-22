@@ -674,6 +674,8 @@ export type QueryEntry = { answer?: AnswerEntry | null; canRun: boolean; connect
 
 export type RaisedRequestOutput = { activityId: string; clientRequestId?: string | null; requestId: string }
 
+export type Reach = "online" | "asleep" | "offline" | "never_connected" | "off"
+
 export type ReactionSummary = { byYou: boolean; count: number; customEmojiId?: string | null; emoji: string; name: string; people: string[] }
 
 export type ReaderAccess = "read" | "write" | "none"
@@ -812,7 +814,7 @@ export type ScopeMember = { accountId: string; displayName?: string | null; you:
 
 export type ScopePermissions = { forApps: string[]; permissions: string[]; role: string; roleId?: string | null; roleName: string }
 
-export type ScopeSpace = { kind: string; name: string; role: string; spaceId: string }
+export type ScopeSpace = { kind: SpaceKind; name: string; role: string; spaceId: string }
 
 export type ScopeView = { approved: boolean; known: boolean; label: string; required: boolean; scope: string; why: string }
 
@@ -1184,11 +1186,11 @@ export type AgentScopeGetOutput = { accountId: string; alsoInOtherWorkspaces: bo
 
 export type AgentSettingsGetInput = { agent: string }
 
-export type AgentSettingsGetOutput = { agent: string; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; recent: RecentAsk[]; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
+export type AgentSettingsGetOutput = { agent: string; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; lastSeenAt?: string | null; reach: Reach; recent: RecentAsk[]; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
 
 export type AgentSettingsSetInput = { agent: string; expectedVersion: number; instructions?: string | null; speaksUp?: string | null; whoCanAsk?: string | null }
 
-export type AgentSettingsSetOutput = { agent: string; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; recent: RecentAsk[]; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
+export type AgentSettingsSetOutput = { agent: string; canEdit: boolean; displayName: string; handle: string; instructions?: string | null; lastSeenAt?: string | null; reach: Reach; recent: RecentAsk[]; speaksUp: string; status: string; takesRequests: boolean; version: number; waiting: number; whoCanAsk: string }
 
 export type AgentSetupGetInput = { account?: string | null; space: string }
 

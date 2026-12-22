@@ -345,7 +345,7 @@ pub(crate) async fn briefing(
             r#"
             SELECT conversation.id::text AS conversation_id,
                    CASE WHEN conversation.kind = 'dm' THEN 'DM'
-                        ELSE COALESCE(project.name || ' / ', '') || conversation.name END
+                        ELSE COALESCE(project.name || ' / ', '') || conversation_title(conversation) END
                        AS conversation,
                    message.id::text AS message_id,
                    COALESCE(author.display_name, 'Someone') AS "from",

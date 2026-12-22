@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
+import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQueryClient, type InfiniteData, type QueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 
 import { requestJson } from '../api/client'
@@ -190,8 +190,8 @@ export function normalizePage(value: unknown): InboxPage {
   }
 }
 
-export function useInbox(view: InboxView, category: InboxCategory, spaces: readonly string[] = []) {
-  return useInfiniteQuery({
+export const inboxQuery = (view: InboxView, category: InboxCategory, spaces: readonly string[] = []) =>
+  infiniteQueryOptions({
     queryKey: inboxKeys.list(view, category, spaces),
     initialPageParam: null as string | null,
     queryFn: async ({ pageParam }) => {
@@ -202,6 +202,9 @@ export function useInbox(view: InboxView, category: InboxCategory, spaces: reado
     },
     getNextPageParam: (page) => page.nextCursor,
   })
+
+export function useInbox(view: InboxView, category: InboxCategory, spaces: readonly string[] = []) {
+  return useInfiniteQuery(inboxQuery(view, category, spaces))
 }
 
 export type InboxUpdate =

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
+import { lazyPart } from '../app/lazyPart'
 import { useWorkspace } from '../app/workspace'
 import { workspaceSettingsPageHref } from '../app/href'
 import type { RouteHandle } from '../app/routes'
@@ -19,8 +20,8 @@ import { useKeyboardViewport } from './useKeyboardViewport'
 import { useSwipe } from './useSwipe'
 
 const PullToRefresh = lazy(() => loadShellLazy().then((module) => ({ default: module.PullToRefresh })))
-const HomeSidebar = lazy(() => loadShellLazy().then((module) => ({ default: module.HomeSidebar })))
-const DirectSidebar = lazy(() => loadShellLazy().then((module) => ({ default: module.DirectSidebar })))
+const HomeSidebar = lazyPart(() => loadShellLazy().then((module) => ({ default: module.HomeSidebar })))
+const DirectSidebar = lazyPart(() => loadShellLazy().then((module) => ({ default: module.DirectSidebar })))
 const BackCloses = lazy(() => loadShellLazy().then((module) => ({ default: module.BackCloses })))
 const PhoneTabs = lazy(() => loadShellLazy().then((module) => ({ default: module.PhoneTabs })))
 const ResizeEdge = lazy(() => loadShellLazy().then((module) => ({ default: module.ResizeEdge })))
@@ -344,22 +345,16 @@ export function ShellFrame({
             selectedChannelId={selectedChannelId}
             thread={thread}
           />
-        ) : direct || home ? (
+        ) : direct ? (
           // These load just after the first paint; the empty column holds the layout still.
-          <Suspense fallback={<div className="aw-sidebar" />}>
-            {direct ? (
-              <DirectSidebar mobileOpen={navOpen} onNavigate={closeDrawers} />
-            ) : (
-              <HomeSidebar mobileOpen={navOpen} onNavigate={closeDrawers} />
-            )}
-          </Suspense>
+          <DirectSidebar mobileOpen={navOpen} onNavigate={closeDrawers} waiting={<div className="aw-sidebar" />} />
+        ) : home ? (
+          <HomeSidebar mobileOpen={navOpen} onNavigate={closeDrawers} waiting={<div className="aw-sidebar" />} />
         ) : navOpen ? (
           // A page with no sidebar of its own (Search, Settings) still gets a
           // useful drawer on a phone: Home's places beside the rail.
           <div className="aw-shell__drawer-sidebar">
-            <Suspense fallback={null}>
-              <HomeSidebar mobileOpen={navOpen} onNavigate={closeDrawers} />
-            </Suspense>
+            <HomeSidebar mobileOpen={navOpen} onNavigate={closeDrawers} />
           </div>
         ) : null}
         {hasSidebar && !contextOpen ? (
