@@ -26,7 +26,7 @@ import { App } from './App'
 describe('App shell and Project navigation', () => {
   installAppShellLifecycle()
 
-  it('renders server-backed rail, attention labels, search, and accessible drawers', async () => {
+  it('renders the server’s projects, attention labels, search, and accessible drawers', async () => {
     installStandardApi()
     const { container } = render(<App />)
 
@@ -50,9 +50,9 @@ describe('App shell and Project navigation', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' })
     await waitFor(() => expect(searchButton).toHaveFocus())
 
-    const projectsButton = await screen.findByRole('button', { name: 'Mischa: open navigation' })
+    const projectsButton = await screen.findByRole('button', { name: 'Home: open navigation' })
     fireEvent.click(projectsButton)
-    expect(screen.getByRole('navigation', { name: 'Spaces' })).toHaveAttribute(
+    expect(screen.getByRole('navigation', { name: 'Sidebar' })).toHaveAttribute(
       'data-mobile-open',
       'true',
     )
@@ -67,7 +67,7 @@ describe('App shell and Project navigation', () => {
     ).toEqual([])
   })
 
-  it('finishes the Project rail when a hard-route location sync cancels its cold read', async () => {
+  it('finishes the list of projects when a hard-route location sync cancels its cold read', async () => {
     const projectCId = '019fb600-0000-7000-8000-000000000006'
     const postgresTimestampProjects = [
       {
@@ -158,9 +158,9 @@ describe('App shell and Project navigation', () => {
       `/w/mischa/s/${projectAId}/threads/${threadId}`,
     )
 
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Spaces' })).getByRole('link', { name: /^Home/ }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Sidebar' })).getByRole('link', { name: /^Home/ }))
     fireEvent.click(
-      await within(screen.getByRole('navigation', { name: 'Spaces' })).findByRole('link', {
+      await within(screen.getByRole('navigation', { name: 'Sidebar' })).findByRole('link', {
         name: 'Beta Project',
       }),
     )
@@ -169,7 +169,7 @@ describe('App shell and Project navigation', () => {
     ).toBeVisible()
     expect(window.location.pathname).toBe(`/w/mischa/s/${projectBId}`)
 
-    fireEvent.click(within(screen.getByRole('navigation', { name: 'Spaces' })).getByRole('link', { name: /^Home/ }))
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Sidebar' })).getByRole('link', { name: /^Home/ }))
     fireEvent.click(
       await screen.findByRole('link', {
         name: 'Agent Workspace, 3 need you',

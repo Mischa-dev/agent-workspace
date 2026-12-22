@@ -28,7 +28,7 @@ export function useReferencedThing(kind: string, id: string) {
 
 const ICONS = {
   task: 'checklist',
-  page: 'list',
+  page: 'page',
   decision: 'check',
   whiteboard: 'whiteboard',
   thread: 'messages',

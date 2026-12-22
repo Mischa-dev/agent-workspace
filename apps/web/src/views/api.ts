@@ -37,6 +37,8 @@ export type TaskView = {
   builtin: string | null
   shared: boolean
   pinned: boolean
+  /** Pinned by the app or your role, not by you: it shows in the sidebar only inside its project. */
+  starter?: boolean
   /** Its place among your pins, then among the views. */
   position: number
   version: number
@@ -69,6 +71,7 @@ function taskView(value: OpOutput<'view_list'>['views'][number]): TaskView {
     builtin: value.builtin ?? null,
     shared: value.shared,
     pinned: value.pinned,
+    starter: value.pinned && value.pinPosition == null,
     position: value.pinned ? (value.pinPosition ?? value.position) : value.position,
     version: value.version,
     listParams: value.listParams ?? null,

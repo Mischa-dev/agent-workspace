@@ -124,8 +124,8 @@ describe('design system', () => {
   })
 
   it('animates without end only what is in flight', () => {
-    // Spinners, a working agent's ring, writing dots, a loading shimmer and a live caret.
-    const looping = new Set(['aw-spin', 'aw-breathe', 'aw-dot', 'aw-shimmer', 'aw-live-caret'])
+    // Spinners, a working agent's ring and its eyes, writing dots, a loading shimmer and a live caret.
+    const looping = new Set(['aw-spin', 'aw-breathe', 'aw-look', 'aw-dot', 'aw-shimmer', 'aw-live-caret'])
     expect(
       violations((d) => /^animation(?:-name)?$/.test(d.property) && /infinite/.test(d.value) && !looping.has(d.value.split(/\s+/)[0])),
     ).toEqual([])

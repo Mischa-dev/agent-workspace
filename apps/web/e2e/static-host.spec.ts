@@ -33,7 +33,7 @@ test('the built app from a static host signs in and talks to the API on another 
 
   await expect(page).toHaveURL(new RegExp(`^${staticOrigin}/(?:w/[^/]+/)?home$`))
   await expect(
-    page.getByRole('navigation', { name: 'Spaces' }).getByRole('link', { name: seeded.projectName }),
+    page.getByRole('navigation', { name: 'Sidebar' }).getByRole('link', { name: seeded.projectName }),
   ).toBeVisible()
   // Every call went to the API's origin, not the static host.
   expect(toApi.some((url) => url.includes('/api/v1/auth/login'))).toBe(true)

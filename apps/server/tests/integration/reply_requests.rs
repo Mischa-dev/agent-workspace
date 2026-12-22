@@ -1228,6 +1228,21 @@ async fn a_queued_ask_is_woken_when_the_one_before_ends_and_a_retry_waits_anew()
     assert_eq!(status, StatusCode::OK, "its owner may still ask: {retried}");
 }
 
+/// A chat's row in the list of chats, as its owner sees it.
+async fn chat_row(owner: &Owner, app: &axum::Router, conversation_id: &str) -> Value {
+    let (status, overview) = owner
+        .call(app, "GET", "/api/v1/direct", None, Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{overview}");
+    overview["conversations"]
+        .as_array()
+        .expect("conversations")
+        .iter()
+        .find(|row| row["id"] == conversation_id)
+        .unwrap_or_else(|| panic!("no {conversation_id} in {overview}"))
+        .clone()
+}
+
 #[tokio::test]
 async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
     let Some(Fixture {
@@ -1357,6 +1372,14 @@ async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
     assert_eq!(interim["outcome"], "ok", "{interim}");
     assert_eq!(agent_messages(&pool, &dm_id).await, 2);
     assert_eq!(statuses(&pool, &[&request_id]).await, ["claimed"]);
+    // The chat's row in the list says what was last said, not what the agent
+    // notes about its own work, and that it is writing.
+    let row = chat_row(&owner, &app, &dm_id).await;
+    assert_eq!(
+        row["last"]["text"], "Mara, can you fix the login bug?",
+        "{row}"
+    );
+    assert_eq!(row["working"], json!([mara.actor_id]), "{row}");
 
     // The final reply closes the request, and the status goes with it.
     let done = mara_mcp
@@ -1368,6 +1391,10 @@ async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
         .await;
     assert_eq!(done["value"]["status"], "replied", "{done}");
     assert_eq!(agent_messages(&pool, &dm_id).await, 3);
+    let row = chat_row(&owner, &app, &dm_id).await;
+    assert_eq!(row["last"]["text"], "Fixed and merged.", "{row}");
+    assert_eq!(row["last"]["authorId"], json!(mara.actor_id), "{row}");
+    assert_eq!(row["working"], json!([]), "{row}");
     // The interim messages show folded as its work; the answer doesn't.
     let interim = sqlx::query_scalar::<_, bool>(
         "SELECT interim FROM messages WHERE conversation_id = $1::uuid \

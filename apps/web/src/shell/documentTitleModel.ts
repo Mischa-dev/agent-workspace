@@ -35,7 +35,7 @@ export function usePageTitle(title: string | null | undefined) {
 const STATIC_TITLES: [RegExp, string][] = [
   [/^\/home\/?$/, 'Home'],
   [/^\/inbox\/?$/, 'Inbox'],
-  [/^\/my-work\/?$/, 'My work'],
+  [/^\/my-work\/?$/, 'My tasks'],
   [/^\/initiatives\/?$/, 'Initiatives'],
   [/^\/later\/?$/, 'Later'],
   [/^\/runs\/?$/, 'Runs'],

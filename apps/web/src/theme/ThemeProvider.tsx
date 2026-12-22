@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import type { ThemeDocument } from '../api/generated/operations'
+import { AgentMarks } from '../ui/identityModel'
 import {
   applyThemeCss,
   documentBase,
@@ -11,18 +12,20 @@ import {
   type CachedTheme,
   type ModeName,
 } from './customTheme'
+import { changedFrom, lookAttributes, lookFrom, readChoices, type Choices } from './looks'
 import {
   DEFAULT_APPEARANCE,
   PANEL_WIDTHS,
   SIDEBAR_WIDTHS,
   clampWidth,
+  isLook,
   readAppearancePreferences,
   resolveMode,
   resolvePreset,
   writeAppearancePreferences,
   type AppearancePreferences,
 } from './preferences'
-import { loadThemeSheets, presetSheet, themeProperties, type ThemePreset } from './slots'
+import { loadThemeSheets, presetChoices, presetSheet, themeProperties, type ThemePreset } from './slots'
 import { ThemeContext, type ThemeContextValue } from './themeContext'
 import { syncThemeColor } from './themeColor'
 
@@ -59,11 +62,26 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // What shows: a previewed preset as it ships, else a previewed or chosen
   // custom document, else the chosen preset with its old colour overrides.
   const shown = useMemo(() => {
-    if (previewPreset) return { preset: previewPreset, properties: {}, css: '' }
+    if (previewPreset) return { preset: previewPreset, properties: {}, css: '', choices: undefined }
     const document = previewed?.document ?? (preferences.customTheme ? customDocument?.document : null)
-    if (document) return { preset: documentBase(document, shownMode), properties: documentProperties(document, shownMode), css: documentCss(document) }
-    return { preset, properties: themeProperties(preferences.overrides), css: '' }
+    if (document)
+      return {
+        preset: documentBase(document, shownMode),
+        properties: documentProperties(document, shownMode),
+        css: documentCss(document),
+        choices: readChoices(document.choices),
+      }
+    return { preset, properties: themeProperties(preferences.overrides), css: '', choices: undefined }
   }, [previewPreset, previewed, preferences.customTheme, preferences.overrides, customDocument, shownMode, preset])
+
+  // A preset or theme being tried out shows as it ships, without the person's own changes.
+  const mine = previewPreset || previewed ? undefined : preferences.choices
+  const look = useMemo(() => lookFrom(presetChoices(shown.preset), shown.choices, mine), [shown, mine])
+
+  const shownLook = useRef(look)
+  useEffect(() => {
+    shownLook.current = look
+  }, [look])
 
   useEffect(() => {
     const query = window.matchMedia?.('(prefers-color-scheme: dark)')
@@ -80,6 +98,10 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.dataset.themePreference = preferences.customTheme ? 'custom' : preferences.theme
     root.dataset.density = preferences.density
     root.dataset.textSize = preferences.textSize
+    for (const [name, value] of lookAttributes(look)) {
+      if (value) root.setAttribute(name, value)
+      else root.removeAttribute(name)
+    }
     for (const name of applied.current) root.style.removeProperty(name)
     applied.current = Object.keys(shown.properties)
     for (const [name, value] of Object.entries(shown.properties)) root.style.setProperty(name, value)
@@ -92,7 +114,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       else root.style.setProperty(name, `${width}px`)
     }
     syncThemeColor()
-  }, [preferences, shown])
+  }, [look, preferences, shown])
 
   // The setters never change, so effects that depend on them (AppearanceSync
   // applying the account's copy) don't re-run, and undo a choice, on every change.
@@ -118,11 +140,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       previewDocument: (document: ThemeDocument | null, mode?: ModeName) => setPreviewed(document ? { document, mode } : null),
       setTheme: (theme: AppearancePreferences['theme']) => {
         cache(null)
-        update((current) => ({ ...current, theme, customTheme: null, overrides: {} }))
+        const choices = isLook(theme) ? {} : changedFrom(shownLook.current)
+        update((current) => ({ ...current, theme, customTheme: null, overrides: {}, choices }))
       },
+      replaceChoices: (choices: Choices) => update((current) => ({ ...current, choices })),
+      setChoice: (id: keyof Choices, value: string | null) =>
+        update((current) => ({ ...current, choices: readChoices({ ...current.choices, [id]: value }) })),
       setCustomTheme: (theme: CachedTheme | null) => {
         cache(theme)
-        update((current) => ({ ...current, customTheme: theme ? { id: theme.id, workspaceId: theme.workspaceId } : null, overrides: {} }))
+        update((current) => ({ ...current, customTheme: theme ? { id: theme.id, workspaceId: theme.workspaceId } : null, overrides: {}, choices: {} }))
       },
       refreshCustomTheme: (theme: CachedTheme) => {
         setCustomDocument((current) => {
@@ -155,11 +181,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       previewPreset,
       shownPreset: shown.preset,
       shownMode,
+      look,
       customDocument: preferences.customTheme ? customDocument : null,
       ...actions,
     }),
-    [preferences, preset, previewPreset, shown.preset, shownMode, customDocument, actions],
+    [preferences, preset, previewPreset, shown.preset, shownMode, look, customDocument, actions],
   )
 
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
+  return (
+    <ThemeContext.Provider value={value}>
+      <AgentMarks.Provider value={look.faces}>{children}</AgentMarks.Provider>
+    </ThemeContext.Provider>
+  )
 }

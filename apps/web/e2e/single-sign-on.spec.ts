@@ -59,7 +59,7 @@ test('links single sign-on, signs in with it, stays signed in, and signs out', a
   await signIn.reload()
   await expect(signIn).toHaveURL(/\/home$/)
   await expect(
-    signIn.getByRole('navigation', { name: 'Spaces' }).getByRole('link', { name: seeded.projectName }),
+    signIn.getByRole('navigation', { name: 'Sidebar' }).getByRole('link', { name: seeded.projectName }),
   ).toBeVisible()
 
   // Signing out ends it here and at WorkOS, so the next check signs this browser out too.

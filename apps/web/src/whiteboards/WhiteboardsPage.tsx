@@ -43,7 +43,7 @@ import './whiteboards.css'
 type View = 'boards' | 'trash'
 
 export function WhiteboardsPage() {
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
   const [view, setView] = useState<View>('boards')
   const [query, setQuery] = useState('')
   const search = useDeferredValue(query)

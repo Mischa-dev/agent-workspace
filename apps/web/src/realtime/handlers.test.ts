@@ -167,7 +167,7 @@ describe('per-event handlers', () => {
       'channel timeline',
     ])
     expect(await replay(event('conversation.reply_requests_changed', { conversationId: CHANNEL }, CHANNEL))).toEqual(
-      sorted(['channel timeline', 'channel why']),
+      sorted(['channel timeline', 'channel why', 'direct']),
     )
     expect(await replay(event('conversation.read', { conversationId: CHANNEL }, CHANNEL))).toEqual(
       sorted(['sidebar', 'rail']),

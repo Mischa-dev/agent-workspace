@@ -114,6 +114,19 @@
   transition: background-color var(--duration-fast) var(--ease-out);
 }
 
+.aw-settings__more {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--content-fg-muted);
+  text-align: start;
+  cursor: pointer;
+}
+
+.aw-settings__more[aria-expanded='true'] > .aw-icon {
+  transform: rotate(180deg);
+}
+
 .aw-settings__link > .aw-icon {
   flex: none;
   color: var(--content-fg-muted);

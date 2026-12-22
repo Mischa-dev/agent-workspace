@@ -17,6 +17,7 @@ import {
   DesignSystemPage,
   ThingRedirect,
   ForgotPasswordPage,
+  AllDocsPage,
   DocsPage,
   HomePage,
   MySpacePage,
@@ -114,6 +115,7 @@ const sessionRoutes: AppRoute[] = [
   // Account settings, and old workspace settings links (they redirect).
   page('/settings/*', SettingsArea, 'settings'),
   page('/home', HomePage, 'home'),
+  page('/docs', AllDocsPage, 'home'),
   page('/my-space', MySpacePage, 'workspace'),
   page('/projects/:projectId/docs', DocsPage, 'project'),
   page('/projects/:projectId/templates', TemplatesPage, 'project'),

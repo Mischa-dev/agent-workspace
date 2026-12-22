@@ -275,7 +275,6 @@ export function DirectConversationPage() {
         ) : undefined,
     contextKey: openThreadId ?? panel ?? undefined,
     contextHistory,
-    direct: true,
     mainClassName: 'aw-main--conversation',
     nested: true,
     onContextDismiss: () => {
@@ -306,7 +305,7 @@ export function DirectConversationPage() {
 
   const otherStatus = shownStatus(statuses.data ?? [], other?.id ?? '')
   // On a phone an open conversation leads with a way back to the list, not the menu.
-  const back = { label: 'Back to messages', to: here('/messages') }
+  const back = { label: 'Back to chats', to: here('/messages') }
   const header = isGroup ? (
     <ConversationHeader
       actions={

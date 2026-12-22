@@ -10,7 +10,7 @@ export type TemplateKind = TemplateEntry['kind']
 export const TEMPLATE_KINDS: readonly TemplateKind[] = ['page', 'sheet', 'whiteboard', 'artifact']
 
 export const KIND_WORDS: Record<TemplateKind, { noun: string; label: string; many: string; icon: IconName; keeps: string }> = {
-  page: { noun: 'page', label: 'Page', many: 'Pages', icon: 'list', keeps: 'Its text and the pictures it shows.' },
+  page: { noun: 'page', label: 'Page', many: 'Pages', icon: 'page', keeps: 'Its text and the pictures it shows.' },
   sheet: { noun: 'sheet', label: 'Sheet', many: 'Sheets', icon: 'table', keeps: 'Its tabs, formulas, formats, rules, named ranges and charts.' },
   whiteboard: { noun: 'whiteboard', label: 'Whiteboard', many: 'Whiteboards', icon: 'whiteboard', keeps: 'Its drawing, with every frame and note.' },
   artifact: { noun: 'artifact', label: 'Artifact', many: 'Artifacts', icon: 'artifact', keeps: 'Its current design, with the polls and forms it declares.' },

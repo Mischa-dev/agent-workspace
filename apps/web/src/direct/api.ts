@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { requestJson } from '../api/client'
-import { callOp } from '../api/ops'
+import { callOp, type OpOutput } from '../api/ops'
 import { queryKeys } from '../api/queryKeys'
 import { useWorkspaceId } from '../app/workspace'
 import { normalizeConversationActor } from '../conversations/sidebarApi'
@@ -24,9 +24,16 @@ export type DirectConversation = {
   lastActivityAt: string
   /** Kept by the current workspace rather than the people's own. */
   kept: boolean
+  /** The newest message, on one line: not an agent's lines about its own work. */
+  last?: { authorId: string; text: string }
+  /** The agents writing an answer here now. */
+  working: string[]
   /** Tells apart a pair's DMs when there is more than one in the list. */
   label?: string
 }
+
+/** Whether an agent can answer right now (`replies/reach.rs`). */
+export type AgentPresence = { reach: OpOutput<'agent_settings_get'>['reach']; lastSeenAt?: string }
 
 export type DirectOverview = {
   projectId: string
@@ -36,6 +43,8 @@ export type DirectOverview = {
   workspaceSpaceId: string
   conversations: DirectConversation[]
   people: ConversationActor[]
+  /** How each agent among them is doing, by its id. */
+  agents: Record<string, AgentPresence>
   capabilities: { startConversation: boolean; manageAgents: boolean }
 }
 
@@ -55,6 +64,11 @@ function actors(value: unknown): ConversationActor[] {
         .map(normalizeConversationActor)
         .filter((actor): actor is ConversationActor => actor !== null)
     : []
+}
+
+function normalizeLast(value: unknown): Pick<DirectConversation, 'last'> {
+  const { authorId, text } = asRecord(value)
+  return typeof authorId === 'string' && typeof text === 'string' ? { last: { authorId, text: text || 'Sent an attachment' } } : {}
 }
 
 function normalizeConversation(value: unknown): DirectConversation | null {
@@ -80,6 +94,8 @@ function normalizeConversation(value: unknown): DirectConversation | null {
     lastActivityAt:
       typeof record.lastActivityAt === 'string' ? record.lastActivityAt : '',
     kept: record.kept === true,
+    ...normalizeLast(record.last),
+    working: Array.isArray(record.working) ? record.working.filter((id): id is string => typeof id === 'string') : [],
     ...(typeof record.label === 'string' && record.label ? { label: record.label } : {}),
   }
 }
@@ -105,6 +121,7 @@ export async function getDirectOverview(workspaceId?: string | null): Promise<Di
           .filter((item): item is DirectConversation => item !== null)
       : [],
     people: actors(root.people),
+    agents: asRecord(root.agents) as Record<string, AgentPresence>,
     capabilities: {
       startConversation: capabilities.startConversation === true,
       manageAgents: capabilities.manageAgents === true,

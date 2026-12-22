@@ -32,6 +32,7 @@ pub mod ops;
 struct ContractFile {
     version: u32,
     presets: Vec<ContractPreset>,
+    choices: Vec<ContractChoice>,
     groups: Vec<ContractGroup>,
     value_functions: Vec<String>,
     css_functions: Vec<String>,
@@ -43,6 +44,17 @@ struct ContractFile {
 struct ContractPreset {
     id: String,
     scheme: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct ContractChoice {
+    id: String,
+    options: Vec<ContractOption>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ContractOption {
+    id: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -64,6 +76,8 @@ pub struct Contract {
     /// Built-in theme id to its scheme (`light` or `dark`).
     presets: BTreeMap<String, String>,
     preset_order: Vec<String>,
+    /// Each choice about the look to what it can be.
+    choices: BTreeMap<String, Vec<String>>,
     tokens: BTreeSet<String>,
     value_functions: BTreeSet<String>,
     css_functions: BTreeSet<String>,
@@ -89,6 +103,14 @@ pub static CONTRACT: LazyLock<Contract> = LazyLock::new(|| {
             .presets
             .into_iter()
             .map(|preset| (preset.id, preset.scheme))
+            .collect(),
+        choices: file
+            .choices
+            .into_iter()
+            .map(|choice| {
+                let options = choice.options.into_iter().map(|option| option.id);
+                (choice.id, options.collect())
+            })
             .collect(),
         tokens: file
             .groups
@@ -143,6 +165,15 @@ pub struct ThemeDocument {
     /// `@import` or `@font-face`) or use backslash escapes.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub css: String,
+    /// How the app is arranged under this theme, by choice: `shell`
+    /// (`sidebar` or `desk`), `side` (`left`, `right`), `home` (`list`,
+    /// `one`), `chat` (`plain`, `bubbles`), `faces` (`letters`,
+    /// `characters`), `color` (`calm`, `vivid`), `corners` (`standard`,
+    /// `crisp`, `round`), `gap` (`standard`, `none`, `wide`), `font`
+    /// (`standard`, `serif`, `mono`) and `motion` (`calm`, `lively`). One
+    /// left out is as the built-in theme it starts from has it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub choices: BTreeMap<String, String>,
 }
 
 /// One mode of a theme.
@@ -208,6 +239,22 @@ impl ThemeDocument {
                 check_value(value).map_err(|problem| {
                     invalid(format!("document.{field}.tokens.{name}"), problem)
                 })?;
+            }
+        }
+        for (id, value) in &self.choices {
+            let field = format!("document.choices.{id}");
+            let Some(options) = contract.choices.get(id) else {
+                let known: Vec<_> = contract.choices.keys().cloned().collect();
+                return Err(invalid(
+                    field,
+                    format!("The choices are {}.", known.join(", ")),
+                ));
+            };
+            if !options.contains(value) {
+                return Err(invalid(
+                    field,
+                    format!("Pick one of {}.", options.join(", ")),
+                ));
             }
         }
         check_css(&self.css).map_err(|problem| invalid("document.css", problem))?;
@@ -613,6 +660,28 @@ mod tests {
                 tokens: BTreeMap::new(),
             },
             css: css.into(),
+            choices: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn a_theme_arranges_the_app_only_by_the_listed_choices() {
+        let with = |id: &str, value: &str| {
+            let mut theme = document("", &[]);
+            theme.choices.insert(id.into(), value.into());
+            theme.check()
+        };
+        assert!(with("shell", "desk").is_ok());
+        assert!(with("faces", "characters").is_ok());
+        assert!(with("shell", "sideways").is_err());
+        assert!(with("layout", "desk").is_err());
+        // Every choice a built-in theme sets is one a custom theme could.
+        let file: serde_json::Value =
+            serde_json::from_str(include_str!("../../web/src/theme/contract.json")).unwrap();
+        for preset in file["presets"].as_array().unwrap() {
+            for (id, value) in preset["choices"].as_object().into_iter().flatten() {
+                assert!(with(id, value.as_str().unwrap()).is_ok(), "{id}: {value}");
+            }
         }
     }
 

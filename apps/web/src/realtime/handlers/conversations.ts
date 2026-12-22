@@ -85,6 +85,8 @@ const replyRequests: Handler = (event) => {
   if (!id) return []
   return [
     conversation(event.projectId, id),
+    // Which agent is writing where, beside its name.
+    direct,
     // Whether a casual group's round is still going.
     room(id),
     // An agent's page lists what it was asked lately.

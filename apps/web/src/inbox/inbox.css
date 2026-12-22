@@ -297,25 +297,30 @@
   font: var(--t-small);
 }
 
+.aw-inbox__card-meta strong {
+  color: var(--content-fg);
+  font: var(--t-ui-strong);
+}
+
+/* A dot between facts, drawn rather than read out. */
+.aw-inbox__card-meta > :is(span, time) + :is(span, time):not(:has(button))::before {
+  content: '·';
+  margin-inline-end: var(--space-2);
+}
+
 .aw-inbox__card-title {
   margin: 0;
   font: var(--t-title);
   overflow-wrap: anywhere;
 }
 
-.aw-inbox__card-when {
-  margin: 0;
-  color: var(--content-fg-muted);
-  font: var(--t-small);
-}
-
 .aw-inbox__quote {
   margin: 0;
   padding: var(--space-3) var(--space-4);
-  border-left: 3px solid var(--content-border);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-lg);
   background: var(--surface-sunken);
   font: var(--t-body);
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 

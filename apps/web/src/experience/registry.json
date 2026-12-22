@@ -141,7 +141,7 @@
       "id": "area.agents",
       "group": "areas",
       "label": "Agents",
-      "description": "The agents in this project, listed in the sidebar and set up in settings.",
+      "description": "The agents in this project, listed on its overview and set up in settings.",
       "default": true
     },
     {

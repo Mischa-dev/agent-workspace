@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest'
 
 import paletteSource from '../shell/CommandPalette.tsx?raw'
 import homeSource from '../projects/HomePage.tsx?raw'
-import homeSidebarSource from '../shell/HomeSidebar.tsx?raw'
-import railSource from '../shell/ProjectRail.tsx?raw'
 import { legacyPathOf } from '../app/href'
 import { routePaths } from '../app/routes'
 import { SLASH_COMMANDS } from '../later/slashCommands'
 import { SETTINGS_PAGES } from '../settings/registry'
+import { placesFor } from '../shell/places'
 import { SHORTCUTS } from '../shell/shortcutSheet'
 import { sidebarRows, WEB_MODULES } from './registry'
 import { MODULE_SLOTS, moduleOf, moduleOfPath, patternScore, type SlotKind } from './slots'
@@ -93,18 +92,17 @@ describe('every entry point names its module', () => {
     for (const section of ['needsYou', 'recent']) expect(homeSource).toContain(`homeOn('${section}')`)
   })
 
-  it('rail and Home sidebar rows that are not layout parts', () => {
+  it('sidebar rows that are not layout parts', () => {
     expectNamed('sidebar', ['rail.home', 'rail.messages', 'rail.projects', 'rail.search', 'rail.settings', 'home.home', 'home.inbox', 'project.overview'])
     // Rows that a module can turn off check it where they're drawn.
     // Home's rows are registrations (M1.4), which show only where their module is on.
     const inboxOff = { shows: () => true, moduleOn: (module: string) => module !== 'inbox' }
     expect(sidebarRows('home', { shows: () => true, moduleOn: () => true }).map((row) => row.label)).toContain('Inbox')
     expect(sidebarRows('home', inboxOff).map((row) => row.label)).not.toContain('Inbox')
-    expect(railSource).toMatch(/moduleOn\('messages'\) \? \(\s*<UtilityTile[^/]*label="Messages"/)
-    expect(railSource).toContain("experience.moduleOn('projects')")
-    // Every other Home sidebar row is a layout part, which follows modules on the server.
-    expect(homeSidebarSource).toContain("sidebarRows('home', experience)")
-    expect(homeSidebarSource.match(/<SidebarLink/g)).toHaveLength(2)
+    const off = (gone: string) => ({ shows: () => true, moduleOn: (module: string) => module !== gone })
+    expect(placesFor(off('messages')).map((place) => place.id)).not.toContain('chats')
+    expect(placesFor(off('agents')).map((place) => place.id)).not.toContain('agents')
+    // Every other row under a place is a layout part, which follows modules on the server.
     for (const module of WEB_MODULES) {
       for (const row of (module.sidebar ?? []).filter((row) => row.space === 'home')) {
         expect(Boolean(row.part) || row.label === 'Inbox', `${module.id}:${row.id}`).toBe(true)
