@@ -143,7 +143,7 @@ function PickAgent({
           {teammate ? `Where should ${teammate.name} run?` : 'Where does your agent run?'}
         </h2>
         <AddAgent
-          onCancel={() => setPlacing(false)}
+          onBack={() => setPlacing(false)}
           onMade={({ accountId, handle, link, name, token }) =>
             made(
               { accountId, name, handle },

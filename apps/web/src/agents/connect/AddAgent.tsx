@@ -26,7 +26,8 @@ export type AddAgentProps = {
    * its message to paste and its hello included, and nothing is said to it.
    */
   onMade?: (agent: Added) => void
-  onCancel?: () => void
+  /** To what came before this, when something did. */
+  onBack?: () => void
   /** Other ways to add one, under the first question and gone once one is being added. */
   others?: ReactNode
 }
@@ -40,7 +41,7 @@ const BY_HAND = ''
  * done when the agent has said hello. Only the body: the page or dialog
  * around it has the heading.
  */
-export function AddAgent({ onCancel, onConnected, onMade, others, preset, spaceId }: AddAgentProps) {
+export function AddAgent({ onBack, onConnected, onMade, others, preset, spaceId }: AddAgentProps) {
   const workspaceId = useWorkspaceId() ?? undefined
   const queryClient = useQueryClient()
   const [stage, setStage] = useState<Stage>('pick')
@@ -155,9 +156,9 @@ export function AddAgent({ onCancel, onConnected, onMade, others, preset, spaceI
       Back
     </Button>
   )
-  const cancel = onCancel ? (
-    <Button disabled={busy} onClick={onCancel} variant="ghost">
-      Cancel
+  const leave = onBack ? (
+    <Button disabled={busy} icon="arrow-left" onClick={onBack} variant="ghost">
+      Back
     </Button>
   ) : null
 
@@ -228,12 +229,12 @@ export function AddAgent({ onCancel, onConnected, onMade, others, preset, spaceI
             <Button busy={busy} type="submit" variant="primary">
               {picks.length === 1 ? `Add ${picks[0].name.trim() || 'it'}` : `Add ${picks.length} agents`}
             </Button>
-            {cancel}
+            {leave}
           </div>
         ) : hosts.data ? (
           <>
             <OtherWays first={!computers.length} onApp={() => setStage('app')} onLink={() => setStage('link')} />
-            {cancel ? <div className="aw-card__actions">{cancel}</div> : null}
+            {leave ? <div className="aw-card__actions">{leave}</div> : null}
           </>
         ) : null}
       </form>
