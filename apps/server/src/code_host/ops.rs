@@ -606,8 +606,9 @@ impl Operation for GitHubAutomationUpdate {
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Update pull request automation";
     const DESCRIPTION: &'static str = "Switch a space's pull request automation: move a task \
-        to review when a pull request that names it opens (pullRequestOpen), and to done when \
-        it merges (pullRequestMerge).";
+        to review when a pull request that names it opens (pullRequestOpen), and to verification \
+        when it merges (pullRequestMerge). When it then closes by itself is \
+        release_settings_set.";
     const EMITS: &'static [&'static str] = &["github.automation_updated"];
 
     type Input = AutomationInput;

@@ -14,10 +14,13 @@ import { showToast, type MenuEntry } from '../ui'
 
 type Item = Extract<MenuEntry, { label: string }>
 
+/** A thing's permanent address with the site in front, for a clipboard or a message. */
+export const thingUrl = (kind: string, id: string) => new URL(thingHref(kind, id), window.location.origin).toString()
+
 /** Copies a thing's permanent address, which survives a rename and a move between spaces. */
 export async function copyThingLink(kind: string, id: string) {
   try {
-    await navigator.clipboard.writeText(new URL(thingHref(kind, id), window.location.origin).toString())
+    await navigator.clipboard.writeText(thingUrl(kind, id))
     showToast({ tone: 'success', title: 'Link copied' })
   } catch (error) {
     toastError('The link wasn’t copied', error)
@@ -30,6 +33,8 @@ export const resourceItem = {
   code: (onSelect: () => void): Item => ({ label: 'Repositories and pull requests', icon: 'branch', onSelect }),
   rename: (onSelect: () => void, label = 'Rename'): Item => ({ label, icon: 'pencil', onSelect }),
   history: (onSelect: () => void): Item => ({ label: 'History', icon: 'clock', onSelect }),
+  outdated: (onSelect: () => void): Item => ({ label: 'Mark as out of date', icon: 'clock', onSelect }),
+  stillRight: (onSelect: () => void): Item => ({ label: 'Still right', icon: 'check', onSelect }),
   copy: (onSelect: () => void): Item => ({ label: 'Make a copy', icon: 'copy', onSelect }),
   move: (onSelect: () => void): Item => ({ label: 'Move', icon: 'folder', onSelect }),
   moveSpace: (onSelect: () => void): Item => ({ label: 'Move to another space', icon: 'arrow-right', onSelect }),

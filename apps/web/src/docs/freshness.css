@@ -1,0 +1,11 @@
+/* A document that may be out of date says so over its text. */
+.aw-freshness {
+  margin-bottom: var(--space-3);
+}
+
+.aw-freshness__actions {
+  display: inline-flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}

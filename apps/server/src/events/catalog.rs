@@ -751,6 +751,23 @@ pub static CODE_WATCH_CHANGED: EventType = signal(
     "Someone's repository watches changed",
 );
 
+/// A version of a space's code went live (AWD-353), read from its address
+/// or reported. The payload names the release; its tasks are read from it.
+pub static RELEASE_RECORDED: EventType = fact(
+    "release.recorded",
+    "code",
+    Some("release"),
+    "A new version went live",
+)
+.automatable();
+/// When finished tasks close, or where the running version is read, changed.
+pub static RELEASE_SETTINGS_CHANGED: EventType = signal(
+    "release.settings_changed",
+    "code",
+    None,
+    "How a space tells what is live changed",
+);
+
 // --- automations -----------------------------------------------------------
 /// An outside service's delivery to an incoming hook checked out (K3.26).
 /// The payload holds the delivery's id; the body stays in its record.
@@ -1237,6 +1254,8 @@ pub fn catalog() -> &'static [&'static EventType] {
         &PULL_REQUEST_CHECKS_CHANGED,
         &WORKFLOW_RUN_COMPLETED,
         &CODE_WATCH_CHANGED,
+        &RELEASE_RECORDED,
+        &RELEASE_SETTINGS_CHANGED,
         &INCOMING_HOOK_RECEIVED,
         &LINK_CREATED,
         &LINK_DELETED,

@@ -81,7 +81,7 @@ pub(crate) struct SpaceUpdate {
 }
 
 /// How far back My work shows an update.
-const UPDATES_WITHIN_DAYS: i32 = 14;
+const UPDATES_WITHIN_DAYS: i32 = super::project_status::OLD_AFTER_DAYS as i32;
 
 /// The latest update of each of `projects` from the last two weeks, that
 /// `reader` can read, newest first.

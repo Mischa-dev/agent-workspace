@@ -24,6 +24,18 @@ export function formatTime(iso: string | null | undefined) {
   return date ? date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
 }
 
+/** A time of day kept as "15:04", the way this reader's clock shows it: "3:04 PM". What isn't one comes back as it is. */
+export function formatClock(time: string) {
+  const [hour, minute] = time.split(':').map(Number)
+  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return time
+  return new Date(2026, 0, 1, hour, minute).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+}
+
+/** A weekday's name from its number, 1 being Monday. */
+export function weekdayName(day: number, length: 'long' | 'short' = 'long') {
+  return new Date(2026, 5, day).toLocaleDateString('en', { weekday: length })
+}
+
 /** "Thursday, October 15, 2026 at 3:04 PM", for tooltips. */
 export function formatFullDate(iso: string | null | undefined) {
   const date = parse(iso)

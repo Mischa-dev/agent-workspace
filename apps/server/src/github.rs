@@ -63,6 +63,7 @@ const PERMITTED_EVENTS: [&str; 7] = [
     "workflow_run",
 ];
 
+pub(crate) mod commits;
 mod connect;
 mod workflow_runs;
 pub(crate) use connect::add_picked_repository_as;
@@ -4463,7 +4464,16 @@ async fn apply_pull_request_work_item_automation(
     .fetch_all(&mut **transaction)
     .await?;
     let target_status = (target_statuses.len() == 1).then(|| target_statuses[0].clone());
-    let mut applied = 0usize;
+    let actor = CommandActor {
+        actor_id: job.integration_actor_id,
+        actor_kind: crate::policy::ActorKind::Integration,
+        project_id: job.project_id,
+        audit: AuditAttribution::Job {
+            job_id: job.job_id,
+            source: "github_automation",
+        },
+    };
+    let mut applied = Vec::new();
     let mut reasons = BTreeSet::new();
     for item in work_items {
         if !enabled {
@@ -4547,15 +4557,6 @@ async fn apply_pull_request_work_item_automation(
         // The move goes through the task command, as a person's would: one
         // version bump, an activity with what changed, the assigned agent's
         // event, watching agents' notes, one audit row and one event.
-        let actor = CommandActor {
-            actor_id: job.integration_actor_id,
-            actor_kind: crate::policy::ActorKind::Integration,
-            project_id: job.project_id,
-            audit: AuditAttribution::Job {
-                job_id: job.job_id,
-                source: "github_automation",
-            },
-        };
         let current = work_item_commands::lock_work_item(transaction, job.project_id, item.id)
             .await?
             .ok_or(AppError::Conflict("work_item", "version"))?;
@@ -4607,10 +4608,14 @@ async fn apply_pull_request_work_item_automation(
         .bind(finalized.activity_id)
         .execute(&mut **transaction)
         .await?;
-        applied += 1;
+        applied.push(item.id);
     }
-    if applied > 0 {
+    if !applied.is_empty() {
         set_pull_request_automation_projection(transaction, job, "applied", None).await?;
+        if pull_request_state == "merged" {
+            // Where finished tasks close at the merge, these do now.
+            crate::code_host::releases::settle_merged(transaction, &actor, &applied).await?;
+        }
     } else {
         let reason = if reasons.len() == 1 {
             reasons.first().copied().unwrap_or("no_eligible_transition")
@@ -5640,7 +5645,7 @@ const MAX_TASK_KEYS: usize = 20;
 /// `claude/awd-59-pr-card` or a title "Fix the board (AWD-7)": a letter, one
 /// to nine more letters or digits, a hyphen and a number, standing on its
 /// own. Upper-cased, in order, each once, at most twenty.
-fn task_keys_in(text: &str) -> Vec<String> {
+pub(crate) fn task_keys_in(text: &str) -> Vec<String> {
     let bytes = text.as_bytes();
     let mut keys = Vec::new();
     let mut index = 0;

@@ -411,6 +411,13 @@ pub(crate) struct PageValue {
     pub version: i64,
     pub updated_at: String,
     pub stale: bool,
+    /// Why it may be out of date, and what to read instead. Check before you
+    /// rely on it, then fix it or say it is still right (doc_upkeep_set).
+    #[serde(flatten)]
+    pub upkeep: crate::docs::upkeep::Upkeep,
+    /// The folder of the Docs tree it is in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     pub archived: bool,
     /// Recent versions, newest first. Restore one with page_update.
     pub history: Vec<RevisionLine>,
@@ -449,6 +456,9 @@ pub(crate) struct PageSaved {
     pub url: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
+    /// The folder of the Docs tree it is in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
     /// Suggested edits waiting on someone (page_suggestion_list reads them).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub pending_suggestions: i64,
@@ -470,6 +480,7 @@ impl From<PageValue> for PageSaved {
             version: page.version,
             url: page.url,
             archived: page.archived,
+            folder: page.folder,
             pending_suggestions: page.pending_suggestions,
             suggestion: page.suggestion,
             idempotent_replay: page.idempotent_replay,
@@ -509,6 +520,32 @@ pub(crate) struct RevisionLine {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
     pub at: String,
+}
+
+/// What is known about a page beside its text, and the folder it is in,
+/// as `viewer` may see them.
+async fn page_upkeep(
+    connection: &mut sqlx::PgConnection,
+    page_id: Uuid,
+    viewer: Uuid,
+) -> Result<(crate::docs::upkeep::Upkeep, Option<String>), AppError> {
+    let Some((changed_at, folder)) =
+        sqlx::query_as::<_, (chrono::DateTime<chrono::Utc>, Option<String>)>(
+            "SELECT page.updated_at, folder.title FROM project_pages page \
+             LEFT JOIN doc_places place ON place.thing_id = page.id \
+             LEFT JOIN doc_folders folder \
+               ON folder.id = place.parent_id AND doc_open_to(folder.id, $2) \
+             WHERE page.id = $1",
+        )
+        .bind(page_id)
+        .bind(viewer)
+        .fetch_optional(&mut *connection)
+        .await?
+    else {
+        return Ok((crate::docs::upkeep::Upkeep::default(), None));
+    };
+    let upkeep = crate::docs::upkeep::of(connection, page_id, changed_at, viewer).await?;
+    Ok((upkeep, folder))
 }
 
 pub(crate) async fn page_get(
@@ -563,6 +600,10 @@ pub(crate) async fn page_get(
         .bind(page_id)
         .fetch_one(crate::db::scoped(&state.pool))
         .await?;
+        let (upkeep, folder) = {
+            let mut connection = crate::db::scoped_tx(&state.pool).await?;
+            page_upkeep(&mut connection, page_id, principal.actor_id).await?
+        };
         Ok::<_, AppError>(ToolResult::ok(PageValue {
             open_comments,
             pending_suggestions,
@@ -584,6 +625,8 @@ pub(crate) async fn page_get(
             version: page.version,
             updated_at: page.updated_at,
             stale: page.stale,
+            upkeep,
+            folder,
             archived: page.archived,
             inside: page
                 .ancestors
@@ -655,6 +698,17 @@ pub(crate) struct PageWriteArguments {
     /// at the top. doc_move moves a page that exists.
     #[serde(default)]
     pub folder_id: Option<String>,
+    /// What a new page is about, in a word or two ("Research", "Billing"):
+    /// it is filed in the Docs folder of that name, made if there is none.
+    /// Use a folder doc_list shows when one fits.
+    #[serde(default)]
+    pub topic: Option<String>,
+    /// A new page written once, about a moment (findings, a summary, an
+    /// audit), rather than kept true. Without a topic it goes to the folder
+    /// its title names, and it is archived by itself when nobody touches it
+    /// for a while.
+    #[serde(default)]
+    pub report: Option<bool>,
     /// Also pin the page to this conversation.
     pub pin_to_conversation_id: Option<String>,
     /// The page's comment thread that asked for this change, if one did:
@@ -736,6 +790,27 @@ pub(crate) async fn page_write(
             "A page inside another page sits where that page does: pass one of folderId and \
              parentPageId.",
         );
+    }
+    let topic = match arguments.topic.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(_) if page_id.is_some() => {
+            return ToolResult::invalid("topic", "Move a page that exists with doc_move.");
+        }
+        Some(_) if folder_id.is_some() || parent_page_id.is_some() => {
+            return ToolResult::invalid("topic", "Pass one of topic, folderId and parentPageId.");
+        }
+        Some(topic)
+            if topic.chars().count() > 60
+                || topic.chars().any(char::is_control)
+                || !topic.chars().any(char::is_alphanumeric) =>
+        {
+            return ToolResult::invalid("topic", "A topic is a word or two, up to 60 characters.");
+        }
+        Some(topic) => Some(topic.to_owned()),
+    };
+    let report = arguments.report == Some(true);
+    if report && page_id.is_some() {
+        return ToolResult::invalid("report", "Mark a page that exists with doc_upkeep_set.");
     }
     let retried = arguments.clone();
     let mut input = PageInput {
@@ -954,6 +1029,33 @@ pub(crate) async fn page_write(
                 {
                     return Ok(refused);
                 }
+                if folder_id.is_none()
+                    && input.parent_page_id.is_none()
+                    && input.is_guide != Some(true)
+                    && (topic.is_some() || report)
+                {
+                    file_by_topic(
+                        &mut transaction,
+                        principal,
+                        project_id,
+                        created,
+                        topic.as_deref(),
+                    )
+                    .await?;
+                }
+                if report
+                    && let Some(page) =
+                        crate::docs::find(&mut transaction, created, principal.actor_id).await?
+                {
+                    crate::docs::upkeep::mark(
+                        &mut transaction,
+                        &page,
+                        principal.actor_id,
+                        crate::docs::upkeep::Mark::Report,
+                        None,
+                    )
+                    .await?;
+                }
                 complete_create(&mut transaction, reservation.as_ref(), created).await?;
                 created
             }
@@ -1060,6 +1162,47 @@ async fn make_in_folder(
     )
     .await?;
     Ok(Ok(()))
+}
+
+/// Files a page just made in the folder its topic names (made when there is
+/// none), or, without one, in the folder its title names if there is one.
+async fn file_by_topic(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    principal: &McpPrincipal,
+    project_id: Uuid,
+    page_id: Uuid,
+    topic: Option<&str>,
+) -> Result<(), AppError> {
+    crate::docs::lock_tree(transaction, project_id).await?;
+    let Some(page) = crate::docs::find(transaction, page_id, principal.actor_id).await? else {
+        // A template isn't in the tree.
+        return Ok(());
+    };
+    let Some(folder) = crate::docs::upkeep::folder_for(
+        transaction,
+        (page.workspace_id, project_id),
+        principal.actor_id,
+        topic,
+        &page.title,
+    )
+    .await?
+    else {
+        return Ok(());
+    };
+    crate::docs::place(transaction, &page, Some(folder.id)).await?;
+    crate::events::emit(
+        transaction,
+        crate::events::NewEvent::thing(
+            &crate::events::catalog::DOC_TREE_CHANGED,
+            project_id,
+            crate::docs::DocKind::Page.key(),
+            page_id,
+        )
+        .workspace(page.workspace_id)
+        .actor(principal.actor_id),
+    )
+    .await
+    .map(|_| ())
 }
 
 /// Keeps an agent's new text for someone else's page as a suggestion: the

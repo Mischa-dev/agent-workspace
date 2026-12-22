@@ -29,7 +29,8 @@ pub fn register_ops(registry: &mut Registry) {
         .add::<AutomationDelete>()
         .add::<AutomationRunStart>()
         .add::<AutomationPreview>()
-        .add::<AutomationHistory>();
+        .add::<AutomationHistory>()
+        .add::<super::standing::JobList>();
 }
 
 /// The caller as the rule functions read it, in the space the call acts in.
