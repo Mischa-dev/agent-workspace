@@ -133,7 +133,7 @@ async fn a_report_files_itself_and_is_put_away_once() {
         json!({ "projectId": work, "title": "Still open" }),
     )
     .await;
-    let task = ok(&task)["id"].as_str().expect("a task").to_owned();
+    let task = ok(&task)["taskId"].as_str().expect("a task").to_owned();
     sqlx::query(
         "INSERT INTO links (workspace_id, from_thing_id, to_thing_id, kind, origin) \
          VALUES ($3, $1::uuid, $2::uuid, 'relates_to', 'explicit')",
@@ -186,7 +186,7 @@ async fn a_report_files_itself_and_is_put_away_once() {
 
     // Brought back, it isn't put away again.
     let version =
-        sqlx::query_scalar::<_, i32>("SELECT version FROM project_pages WHERE id = $1::uuid")
+        sqlx::query_scalar::<_, i64>("SELECT version FROM project_pages WHERE id = $1::uuid")
             .bind(&first)
             .fetch_one(world.pool())
             .await
@@ -510,10 +510,18 @@ async fn a_standing_job_asks_in_a_dm_only_from_your_own_space() {
     .execute(world.pool())
     .await
     .expect("due");
-    sqlx::query("UPDATE jobs SET run_at = now() WHERE kind = 'automations.schedule_sweep'")
-        .execute(world.pool())
-        .await
-        .expect("sweep due");
+    agent_workspace_server::jobs::ensure_recurring(
+        world.pool(),
+        &agent_workspace_server::jobs::default_registry(),
+    )
+    .await
+    .expect("recurring jobs");
+    sqlx::query(
+        "UPDATE background_jobs SET run_at = now() WHERE kind = 'automations.schedule_sweep'",
+    )
+    .execute(world.pool())
+    .await
+    .expect("sweep due");
     run_due_jobs(&world.state).await;
     run_due_jobs(&world.state).await;
     let ran = jobs(&world, "owner").await;

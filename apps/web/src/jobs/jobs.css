@@ -23,3 +23,25 @@
 .aw-job.is-off .aw-avatar {
   opacity: 0.7;
 }
+
+/* The face and the menu stay beside the name, however much a failed job has to say. */
+.aw-jobs .aw-job {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.aw-jobs .aw-job .aw-row__actions {
+  width: auto;
+  padding-left: 0;
+}
+
+/* The dot follows a fact instead of leading the next, so a wrapped line starts with words. */
+.aw-job .aw-row__metaline.aw-wrap > * + *::before {
+  content: none;
+}
+
+.aw-job .aw-row__metaline.aw-wrap > *:not(:last-child)::after {
+  content: '·';
+  margin: 0 var(--space-1-5);
+  color: var(--content-fg-muted);
+}

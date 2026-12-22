@@ -968,10 +968,34 @@ async fn module_off(
     if modules.is_all() {
         return Ok(None);
     }
+    let automations = manifest::get("automations");
+    if let Some(off) = automations.filter(|module| !modules.contains(&module.id)) {
+        return Ok(Some(off));
+    }
+    // What a rule of someone's own space says and asks, it does in their DMs
+    // (`direct_from`), so that is held to what is on in the workspace, not
+    // to the few modules a personal space keeps things of.
+    let own = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1 AND kind = $2)",
+    )
+    .bind(rule.project_id)
+    .bind(crate::spaces::SpaceKind::Personal.stored())
+    .fetch_one(&mut *connection)
+    .await?;
+    let modules = if own {
+        crate::modules::state::for_member(
+            &mut connection,
+            rule.organization_id,
+            rule.owner_actor_id,
+        )
+        .await?
+    } else {
+        modules
+    };
     // A conversation trigger or action in a project needs Channels; in the
     // direct space, Messages.
-    let direct = crate::spaces::kind::holds_messages(rule.project_id);
-    let mut needed = vec![manifest::get("automations")];
+    let direct = own || crate::spaces::kind::holds_messages(rule.project_id);
+    let mut needed = Vec::new();
     if let Ok(trigger) = rule.trigger() {
         needed.push(in_project_kind(
             manifest::of_trigger(trigger.kind()),

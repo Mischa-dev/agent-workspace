@@ -30,27 +30,30 @@ struct DueSource {
 
 /// Asks each address whose time has come, and records a release where the
 /// commit it answers with changed. An address that fails is asked less and
-/// less often, down to once an hour.
+/// less often, down to once an hour. The due few are taken before anything is
+/// joined to them, so a pass costs the same however many projects there are.
 pub async fn check_live(state: &AppState) -> Result<usize, AppError> {
     let due = sqlx::query_as::<_, DueSource>(
         r#"
-        UPDATE code_live_sources source
-        SET next_check_at = now() + make_interval(mins => LEAST(60, 5 * (1 + source.failures)))
-        FROM (
-            SELECT due.repository_id
-            FROM code_live_sources due
-            JOIN repositories repository ON repository.id = due.repository_id
-            JOIN projects space ON space.id = due.space_id
-            WHERE due.next_check_at <= now()
-              AND repository.enabled AND repository.archived_at IS NULL
-              AND space.archived_at IS NULL
-            ORDER BY due.next_check_at
-            LIMIT $1
-            FOR UPDATE OF due SKIP LOCKED
-        ) claimed
-        WHERE source.repository_id = claimed.repository_id
-        RETURNING source.repository_id, source.workspace_id, source.space_id, source.address,
-                  source.set_by_account_id
+        WITH asked AS (
+            UPDATE code_live_sources source
+            SET next_check_at =
+                now() + make_interval(mins => LEAST(60, 5 * (1 + source.failures)))
+            WHERE source.repository_id IN (
+                SELECT repository_id FROM code_live_sources
+                WHERE next_check_at <= now()
+                ORDER BY next_check_at
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING source.repository_id, source.workspace_id, source.space_id,
+                      source.address, source.set_by_account_id
+        )
+        SELECT asked.* FROM asked
+        JOIN repositories repository ON repository.id = asked.repository_id
+        JOIN projects space ON space.id = asked.space_id
+        WHERE repository.enabled AND repository.archived_at IS NULL
+          AND space.archived_at IS NULL
         "#,
     )
     .bind(CHECK_BATCH)

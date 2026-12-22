@@ -264,7 +264,7 @@ function JobRow({
 }) {
   const mark = jobMark(job)
   const href = lastRunHref(job)
-  const place = job.space.yours ? null : job.conversation?.name && job.conversation.kind === 'channel' ? `#${job.conversation.name} in ${job.space.name}` : job.space.name
+  const place = job.space.yours ? 'Your messages' : job.conversation?.name && job.conversation.kind === 'channel' ? `#${job.conversation.name} in ${job.space.name}` : job.space.name
   const last = job.lastRun ? (job.state === 'working' ? `Started ${formatRelative(job.lastRun.at)}` : `Last ran ${formatRelative(job.lastRun.at)}`) : null
   return (
     <Row
