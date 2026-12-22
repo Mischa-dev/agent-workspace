@@ -1397,7 +1397,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 start_args["contentType"] = content_type
             started = self._call("file_upload_start", start_args) or {}
             request = urllib.request.Request(
-                started["url"], data=data, method=started.get("method") or "PUT", headers=started.get("headers") or {}
+                started["url"], data=data, method=started.get("method") or "PUT",
+                # Some proxies refuse Python's own name for itself.
+                headers={"user-agent": "agent-workspace-hermes", **(started.get("headers") or {})},
             )
             with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310  (the server's own link)
                 response.read()

@@ -188,7 +188,7 @@ describe('ProjectRail', () => {
       expect(screen.getByRole('link', { name: 'Viewer Project' })).toBeVisible()
       expect(screen.queryByRole('link', { name: /Beta Project/ })).toBeNull()
       expect(screen.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '/w/acme/home')
-      fireEvent.click(screen.getByRole('button', { name: 'Workspace: Acme Labs, 3 unread in others' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Workspace: Acme Labs, 3 need you in others' }))
       expect(await screen.findByRole('menuitemcheckbox', { name: 'Acme Labs' })).toHaveAttribute('aria-checked', 'true')
       fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Beta, 3 unread' }))
       await waitFor(() => expect(screen.getByLabelText('Current route')).toHaveTextContent('/w/beta/home'))

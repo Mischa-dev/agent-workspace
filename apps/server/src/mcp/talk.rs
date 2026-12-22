@@ -798,7 +798,7 @@ pub(super) async fn list_rows(
     };
     let rows = sqlx::query_as::<_, ConversationRow>(
         r#"
-        SELECT conversation.id, conversation.kind, conversation.name,
+        SELECT conversation.id, conversation.kind, conversation_title(conversation) AS name,
                COALESCE(conversation.project_id, direct_scope_id()) AS project_id,
                COALESCE(project.name, 'Messages') AS project_name,
                conversation.project_id IS NULL AS direct,
@@ -855,7 +855,7 @@ pub(super) async fn list_rows(
                           > COALESCE(read_state.highest_seen_sequence, 0))
           AND ($6::text IS NULL OR (conversation.kind = 'thread'
                                     AND lower(conversation.thread_status) = lower($6)))
-          AND ($7 = '' OR conversation.name ILIKE '%' || $7 || '%'
+          AND ($7 = '' OR conversation_title(conversation) ILIKE '%' || $7 || '%'
                        OR members.names ILIKE '%' || $7 || '%')
           AND ($8::uuid IS NULL OR conversation.id = $8)
           AND ($11::boolean IS NULL

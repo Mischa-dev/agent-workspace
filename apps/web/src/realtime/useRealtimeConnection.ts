@@ -5,6 +5,7 @@ import { origins } from '../api/client'
 import { callOp } from '../api/ops'
 import { currentQueryScopeGeneration } from '../api/queryScope'
 import { coalesceDeltaBatch } from '../app/streaming'
+import { takeLiveStart } from '../auth/session'
 import { hear, NO_REPLIES, parseSteps, setRight, type LiveFrame } from '../conversations/liveReplies'
 import { liveEventRegistered } from '../modules/live'
 import {
@@ -163,10 +164,11 @@ export function useRealtimeConnection(): RealtimeContextValue {
     let replyFrame: number | undefined
     const pendingReplies: LiveFrame[] = []
     const readingReplies = new Set<string>()
-    // The last log position heard, kept across reconnects so the next
-    // ticket resumes from it; the wait for `ready` after `hello`; and when
+    // The last log position heard, starting where the session was read and
+    // kept across reconnects, so the next ticket resumes from it; the wait
+    // for `ready` after `hello`; and when
     // the server asked to be called back.
-    let position: string | null = null
+    let position = takeLiveStart()
     let readyTimer: number | undefined
     let plannedDelay: number | undefined
     // Each attempt to connect has a number: an answer that comes back after
@@ -553,8 +555,9 @@ export function useRealtimeConnection(): RealtimeContextValue {
       reconnectTimer = undefined
       setConnection(reconnectAttempt.current === 0 ? 'connecting' : 'retrying')
       const mine = ++attempt
-      // A first connection starts at the log's head, so everything shown is
-      // read again once it is in; one that resumes heard what it missed.
+      // One with nowhere to resume from starts at the log's head, so
+      // everything shown is read again once it is in; one that resumes heard
+      // what it missed.
       const fresh = position === null
       ask(() => !disposed && mine === attempt)
         .then((ticket) => {

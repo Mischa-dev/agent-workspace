@@ -25,6 +25,8 @@ from typing import Any, Callable, Iterable, Mapping
 
 from .channel import (
     PUSH_TOLERANCE_SECONDS,
+    USER_AGENT,
+    VERSION,
     ChannelRefused,
     Deduper,
     FileCursor,
@@ -96,7 +98,7 @@ Transport = Callable[[str, Mapping[str, str], bytes], HttpResponse]
 
 
 def _urllib_transport(url: str, headers: Mapping[str, str], body: bytes) -> HttpResponse:
-    request = urllib.request.Request(url, data=body, headers=dict(headers), method="POST")
+    request = urllib.request.Request(url, data=body, headers={"user-agent": USER_AGENT, **headers}, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
             return HttpResponse(response.status, {k.lower(): v for k, v in response.headers.items()}, response.read())
@@ -189,7 +191,7 @@ class McpClient:
                 "params": {
                     "protocolVersion": PROTOCOL_VERSION,
                     "capabilities": {},
-                    "clientInfo": {"name": "agent-workspace-runner", "version": "0.1.0"},
+                    "clientInfo": {"name": "agent-workspace-runner", "version": VERSION},
                 },
             }
         )

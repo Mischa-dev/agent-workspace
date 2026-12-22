@@ -44,6 +44,16 @@ an open source licence.
   - One migration moves `oidc_identities` and `workos_identities` into
     `sign_in_identities` and renames the session columns; sign-ins under
     way during the upgrade start again.
+- **The app says only what is so.** An agent's page says whether it can
+  answer (online, asleep, offline since, never connected) and where it
+  works; an alert about an agent that didn't answer says why; every badge
+  counts the same thing, the places that need you; a discussion goes by the
+  name of its task or page; a page load reads everything once; the setup
+  card puts itself away in a workspace that is in use, and no longer asks
+  for the workspace's name twice. One migration (a function, nothing to
+  convert). By hand: update the Python runner and the Hermes plugin where
+  they run, which now name themselves to the server, so a proxy that refuses
+  Python's own client name lets them through.
 - **Search uses its indexes** once the database's administrator runs
   `deploy/redhat/app-role.sql` again (on the Red Hat host,
   `sudo PGDATABASE=agent_workspace deploy/redhat/agent-workspace-app-role`

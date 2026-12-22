@@ -13581,6 +13581,36 @@
         ],
         "type": "object"
       },
+      "Reach": {
+        "description": "How an agent can be reached.",
+        "oneOf": [
+          {
+            "const": "online",
+            "description": "It was in touch in the last few minutes.",
+            "type": "string"
+          },
+          {
+            "const": "asleep",
+            "description": "It isn't running, and starts when somebody asks it something.",
+            "type": "string"
+          },
+          {
+            "const": "offline",
+            "description": "It isn't in touch and nothing here can wake it.",
+            "type": "string"
+          },
+          {
+            "const": "never_connected",
+            "description": "It has never been in touch.",
+            "type": "string"
+          },
+          {
+            "const": "off",
+            "description": "It is paused or turned off here.",
+            "type": "string"
+          }
+        ]
+      },
       "ReactionSummary": {
         "description": "One emoji on a message.",
         "properties": {
@@ -16491,8 +16521,7 @@
       "ScopeSpace": {
         "properties": {
           "kind": {
-            "description": "project, team, personal or workspace.",
-            "type": "string"
+            "$ref": "#/components/schemas/SpaceKind"
           },
           "name": {
             "type": "string"
@@ -31487,6 +31516,17 @@
                                 "null"
                               ]
                             },
+                            "lastSeenAt": {
+                              "description": "When it was last in touch, to within five minutes.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "reach": {
+                              "$ref": "#/components/schemas/Reach",
+                              "description": "Whether it can answer now: online, asleep (it starts when asked),\noffline, never_connected or off."
+                            },
                             "recent": {
                               "description": "What it was asked lately, newest first, in conversations you can see.",
                               "items": {
@@ -31498,7 +31538,7 @@
                               "type": "string"
                             },
                             "status": {
-                              "description": "active, paused or disabled.",
+                              "description": "active, paused or disabled: whether someone switched it off.",
                               "type": "string"
                             },
                             "takesRequests": {
@@ -31523,6 +31563,7 @@
                             "displayName",
                             "handle",
                             "status",
+                            "reach",
                             "takesRequests",
                             "speaksUp",
                             "whoCanAsk",
@@ -31687,6 +31728,17 @@
                                 "null"
                               ]
                             },
+                            "lastSeenAt": {
+                              "description": "When it was last in touch, to within five minutes.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "reach": {
+                              "$ref": "#/components/schemas/Reach",
+                              "description": "Whether it can answer now: online, asleep (it starts when asked),\noffline, never_connected or off."
+                            },
                             "recent": {
                               "description": "What it was asked lately, newest first, in conversations you can see.",
                               "items": {
@@ -31698,7 +31750,7 @@
                               "type": "string"
                             },
                             "status": {
-                              "description": "active, paused or disabled.",
+                              "description": "active, paused or disabled: whether someone switched it off.",
                               "type": "string"
                             },
                             "takesRequests": {
@@ -31723,6 +31775,7 @@
                             "displayName",
                             "handle",
                             "status",
+                            "reach",
                             "takesRequests",
                             "speaksUp",
                             "whoCanAsk",
@@ -31970,6 +32023,17 @@
                                 "null"
                               ]
                             },
+                            "lastSeenAt": {
+                              "description": "When it was last in touch, to within five minutes.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "reach": {
+                              "$ref": "#/components/schemas/Reach",
+                              "description": "Whether it can answer now: online, asleep (it starts when asked),\noffline, never_connected or off."
+                            },
                             "recent": {
                               "description": "What it was asked lately, newest first, in conversations you can see.",
                               "items": {
@@ -31981,7 +32045,7 @@
                               "type": "string"
                             },
                             "status": {
-                              "description": "active, paused or disabled.",
+                              "description": "active, paused or disabled: whether someone switched it off.",
                               "type": "string"
                             },
                             "takesRequests": {
@@ -32006,6 +32070,7 @@
                             "displayName",
                             "handle",
                             "status",
+                            "reach",
                             "takesRequests",
                             "speaksUp",
                             "whoCanAsk",
@@ -32170,6 +32235,17 @@
                                 "null"
                               ]
                             },
+                            "lastSeenAt": {
+                              "description": "When it was last in touch, to within five minutes.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "reach": {
+                              "$ref": "#/components/schemas/Reach",
+                              "description": "Whether it can answer now: online, asleep (it starts when asked),\noffline, never_connected or off."
+                            },
                             "recent": {
                               "description": "What it was asked lately, newest first, in conversations you can see.",
                               "items": {
@@ -32181,7 +32257,7 @@
                               "type": "string"
                             },
                             "status": {
-                              "description": "active, paused or disabled.",
+                              "description": "active, paused or disabled: whether someone switched it off.",
                               "type": "string"
                             },
                             "takesRequests": {
@@ -32206,6 +32282,7 @@
                             "displayName",
                             "handle",
                             "status",
+                            "reach",
                             "takesRequests",
                             "speaksUp",
                             "whoCanAsk",

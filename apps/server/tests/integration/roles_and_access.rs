@@ -6473,7 +6473,7 @@ async fn a_page_save_suggests_or_edits_as_the_role_says() {
             "POST",
             &format!("/api/v1/projects/{work}/pages"),
             None,
-            json!({"title": "Plan", "body": "# Plan\n\nFirst we sketch.\n"}),
+            json!({"title": "Release plan", "body": "# Plan\n\nFirst we sketch.\n"}),
         ),
     )
     .await;
@@ -6526,7 +6526,7 @@ async fn a_page_save_suggests_or_edits_as_the_role_says() {
             "PATCH",
             &format!("/api/v1/pages/{page}"),
             None,
-            json!({"title": "Plan", "body": edited, "isGuide": false, "isTemplate": false,
+            json!({"title": "Release plan", "body": edited, "isGuide": false, "isTemplate": false,
                    "skillDescription": "", "expectedVersion": 1}),
         ),
     )
@@ -6570,7 +6570,7 @@ async fn a_page_save_suggests_or_edits_as_the_role_says() {
             "PATCH",
             &format!("/api/v1/pages/{page}"),
             None,
-            json!({"title": "Plan", "body": edited, "expectedVersion": 1}),
+            json!({"title": "Release plan", "body": edited, "expectedVersion": 1}),
         ),
     )
     .await;

@@ -434,7 +434,7 @@ const INBOX_ITEM_SELECT: &str = r#"
            COALESCE(request.project_id, direct_scope_id())::text AS project_id,
            request.conversation_id::text AS conversation_id,
            conversation.kind AS conversation_kind,
-           conversation.name AS conversation_name,
+           conversation_title(conversation) AS conversation_name,
            COALESCE((
                SELECT string_agg(membership.display_name, ', ' ORDER BY lower(membership.display_name))
                FROM conversation_members member

@@ -790,7 +790,7 @@ const MESSAGES_SQL: &str = r#"
     WITH query AS (SELECT search_tsquery('english', $2) AS q)
     SELECT 'message' AS kind, message.id,
            COALESCE(author.display_name, 'Someone') || ' in ' ||
-               CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation.name END AS title,
+               CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation_title(conversation) END AS title,
            NULL::text AS status,
            CASE WHEN $2 = '' THEN left(message.plain_text, 300)
                 ELSE ts_headline('english', message.plain_text, query.q,
@@ -799,7 +799,7 @@ const MESSAGES_SQL: &str = r#"
            -- A DM or group is kept where its conversation says (ruling R20).
            COALESCE(project.organization_id, conversation.workspace_id) AS workspace_id,
            COALESCE(project.name, 'Messages') AS project_name,
-           conversation.id AS conversation_id, conversation.name AS conversation_name,
+           conversation.id AS conversation_id, conversation_title(conversation) AS conversation_name,
            author.display_name AS author, message.created_at::text AS at,
            CASE WHEN space.direct THEN 'direct'
                 WHEN conversation.kind = 'thread' THEN 'thread' ELSE 'channel' END AS link_kind,
@@ -1147,13 +1147,13 @@ const FILES_SQL: &str = r#"
     )
     SELECT 'file' AS kind, file.id, file.name AS title, NULL::text AS status,
            CASE WHEN file.message_id IS NOT NULL THEN
-                    'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation.name END
+                    'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation_title(conversation) END
                 ELSE 'On ' || project.project_key || '-' || item.number::text || ' ' || item.title
            END AS snippet,
            COALESCE(file.project_id, direct_scope_id()) AS project_id,
            COALESCE(project.organization_id, file.organization_id) AS workspace_id,
            COALESCE(project.name, 'Messages') AS project_name,
-           conversation.id AS conversation_id, conversation.name AS conversation_name,
+           conversation.id AS conversation_id, conversation_title(conversation) AS conversation_name,
            uploader.display_name AS author, file.created_at::text AS at,
            CASE WHEN file.message_id IS NULL THEN 'task'
                 WHEN space.direct THEN 'direct'
@@ -1219,7 +1219,7 @@ const LINKS_SQL: &str = r#"
            link.host || ' · ' || CASE
                WHEN subject.kind IS NOT NULL THEN 'In the comments on a ' || subject.kind
                WHEN link.message_id IS NOT NULL THEN
-                   'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation.name END
+                   'In ' || CASE WHEN conversation.kind = 'dm' THEN 'a DM' ELSE conversation_title(conversation) END
                WHEN link.work_item_id IS NOT NULL THEN
                    'On ' || project.project_key || '-' || item.number::text || ' ' || item.title
                ELSE 'On ' || page.title
@@ -1227,7 +1227,7 @@ const LINKS_SQL: &str = r#"
            COALESCE(link.space_id, direct_scope_id()) AS project_id,
            COALESCE(project.organization_id, conversation.workspace_id) AS workspace_id,
            COALESCE(project.name, 'Messages') AS project_name,
-           conversation.id AS conversation_id, conversation.name AS conversation_name,
+           conversation.id AS conversation_id, conversation_title(conversation) AS conversation_name,
            adder.display_name AS author, link.created_at::text AS at,
            -- A comment's link opens the thing it discusses.
            CASE WHEN link.work_item_id IS NOT NULL THEN 'task'

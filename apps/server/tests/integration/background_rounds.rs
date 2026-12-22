@@ -121,6 +121,19 @@ async fn the_reply_sweep_handles_a_request_in_a_dm() {
     .await
     .expect("notifications");
     assert_eq!(told, 1, "the owner hears once, for their own DM only");
+    // And hears why, in words, rather than "agent unresponsive".
+    let (status, inbox) = send(
+        &world.app,
+        world
+            .owner
+            .browser
+            .request("GET", "/api/v1/inbox", None, json!(null)),
+    )
+    .await;
+    assert!(status.is_success(), "{inbox}");
+    let inbox = inbox.to_string();
+    assert!(inbox.contains("hasn't answered you"), "{inbox}");
+    assert!(!inbox.contains("agent unresponsive"), "{inbox}");
 
     // A later hour, another place: the owner asks the agent in a group
     // and it stays silent there too. That alert is its own, and opens the
