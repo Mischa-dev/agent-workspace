@@ -19,7 +19,6 @@ import { useConversationTools } from '../later/useConversationTools'
 import { useSidebarPlacement } from '../conversations/useSidebarPlacement'
 import { useHomeExperience } from '../experience/layout'
 import { ReplyStatusList } from '../conversations/ReplyStatus'
-import { groupReplyRequests } from '../conversations/replyStatusModel'
 import { StructuredComposer } from '../conversations/StructuredComposer'
 import { AgentsAtWork } from '../conversations/AgentsAtWork'
 import { ThreadBoard } from '../conversations/threadBoard'
@@ -29,6 +28,7 @@ import { useRefreshThreads, useThreads } from '../conversations/threadModel'
 import { ThreadDialog } from '../conversations/ThreadDialog'
 import { ConversationTimeline, OlderMessagesButton, PendingMessages, TimelineEntries, TypingNow } from '../conversations/Timeline'
 import type { ConversationActor, ConversationTimelineEntry, ThreadSummary } from '../conversations/types'
+import { useAgentTalk } from '../conversations/useAgentTalk'
 import { useAutoMarkSeen } from '../conversations/useAutoMarkSeen'
 import { useFirstUnread } from '../conversations/useFirstUnread'
 import { useLiveOlderEntries } from '../conversations/useLiveOlderEntries'
@@ -135,7 +135,6 @@ export function DirectConversationPage({ conversationId: given }: { conversation
     viewerId,
   })
 
-  const requestsByMessage = useMemo(() => groupReplyRequests(valid ? (page?.replyRequests ?? []) : []), [page?.replyRequests, valid])
   const threadsByMessage = useMemo(() => {
     const byMessage = new Map<string, ThreadSummary[]>()
     for (const thread of threads.data ?? []) {
@@ -237,9 +236,21 @@ export function DirectConversationPage({ conversationId: given }: { conversation
   })
 
   // Starring it, or keeping it in a section you named (C2.9).
-  const homeExperience = useHomeExperience()
-  const placement = useSidebarPlacement(conversationId, homeExperience.shows('talk.sidebar_sections'))
-  const workFolded = homeExperience.shows('talk.agent_work')
+  const experience = useHomeExperience()
+  const placement = useSidebarPlacement(conversationId, experience.shows('talk.sidebar_sections'))
+  const workFolded = experience.shows('talk.agent_work')
+  const agents = useAgentTalk({
+    canPost,
+    conversationId,
+    entries,
+    page: valid ? page : null,
+    refetch: timeline.refetch,
+    send: sender.send,
+    showsAnswers: experience.shows('talk.live_answers'),
+    showsModes: experience.shows('talk.while_working'),
+    // A casual group has one Stop, on its own line: it ends the round.
+    stops: !casual,
+  })
   // Whether the agent here has a home in this workspace; one met through
   // another workspace has none here.
   const hasHome = useHasAgentHome(other && actorKind(other.kind) === 'agent' ? other.id : null)
@@ -414,7 +425,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
         olderKey={older.olderCount}
         onLoadOlder={() => void older.loadOlder()}
         referenceLayout={tools.experience}
-        revision={`${page?.highestSequence ?? 0}:${sender.pending.length}:${page?.replyRequests.map((request) => request.status).join(',') ?? ''}`}
+        revision={`${page?.highestSequence ?? 0}:${sender.pending.length}:${page?.replyRequests.map((request) => request.status).join(',') ?? ''}:${agents.liveKey}`}
         stickKey={sender.sent}
         taskJumpLabel={tools.taskJumpLabel}
         unread={unread.unread}
@@ -439,6 +450,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
           foldWork={workFolded}
           entries={entries}
           firstUnreadSequence={unread.firstUnreadSequence}
+          notes={agents.notes}
           onOpenHistory={messageActions.openHistory}
           renderEditor={messageActions.editorFor}
           renderExtras={(entry) =>
@@ -450,7 +462,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
                     onRetry={(requestId) => retryReplyRequest(requestId).then(() => timeline.refetch())}
                     // A casual group has one Stop, on its own line below: it ends the round.
                     onStop={page?.capabilities.sendMessage && !casual ? (requestId) => stopReplyRequest(requestId).then(() => timeline.refetch()) : undefined}
-                    requests={casual ? roomReplyLines(requestsByMessage.get(entry.message.id) ?? []) : (requestsByMessage.get(entry.message.id) ?? [])}
+                    requests={casual ? roomReplyLines(agents.requestsByMessage.get(entry.message.id) ?? []) : (agents.requestsByMessage.get(entry.message.id) ?? [])}
                   />
                 )}
                 {(threadsByMessage.get(entry.message.id) ?? []).map((thread) => {
@@ -467,6 +479,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
           viewerId={viewerId}
         />
         <PendingMessages entries={entries} items={sender.pending} viewer={viewer} />
+        {agents.live}
         {/* Direct messages always say who is typing; layouts are for spaces. */}
         <TypingNow conversationId={conversationId} entries={entries} viewerId={viewerId} />
         {casual && room && page?.capabilities.sendMessage ? (
@@ -477,7 +490,7 @@ export function DirectConversationPage({ conversationId: given }: { conversation
             writing={(page.replyRequests ?? []).some((request) => request.status === 'claimed')}
           />
         ) : casual ? null : (
-          <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(conversationId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} />
+          <AgentsAtWork onStopAll={page?.capabilities.sendMessage ? () => stopAllReplies(conversationId).then(() => timeline.refetch()) : undefined} requests={page?.replyRequests ?? []} rows={experience.shows('talk.live_answers')} />
         )}
       </ConversationTimeline>
       {waitingForContinue ? (
@@ -510,7 +523,9 @@ export function DirectConversationPage({ conversationId: given }: { conversation
           }}
           onEditLast={() => messageActions.editLast(entries)}
           onReplyChange={reply.set}
-          onSubmit={sender.send}
+          onSubmit={agents.submit}
+          toolbar={agents.toolbar}
+          whileWorking={agents.whileWorking}
           replyTo={reply.target}
           placeholder={`Message ${title}`}
           searchActors={searchMembers}

@@ -9,6 +9,12 @@
   margin: 0;
   color: var(--content-fg-muted);
   font: var(--t-ui);
+  overflow-wrap: anywhere;
+}
+
+/* What is being approved is read whole, never scrolled for. */
+.aw-request__detail pre,
+.aw-request__detail pre code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -70,4 +76,50 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+}
+
+/* Work to check: what changed at a glance, then the work itself. */
+.aw-result__changes {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.aw-result__changes h4 {
+  margin: 0;
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-result__changes ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-result__changes li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.aw-result__changes svg {
+  margin-top: var(--space-1);
+  color: var(--content-fg-muted);
+}
+
+.aw-result__work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.aw-request__sendback {
+  grid-column: 1 / -1;
+}
+
+.aw-request__reply .aw-request__sendback .aw-btn {
+  grid-area: auto;
 }

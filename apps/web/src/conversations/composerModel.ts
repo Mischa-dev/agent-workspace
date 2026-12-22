@@ -6,6 +6,7 @@ import type {
   MessageContentV1,
   MessageNode,
   ReplyTarget,
+  WhileWorking,
 } from './types'
 
 export type ComposerSubmission = {
@@ -22,6 +23,8 @@ export type ComposerSubmission = {
   workItems?: ConversationWorkItemChip[]
   /** The message it replies to, quoted above it. */
   replyTo?: ReplyTarget
+  /** With an agent at work: whether it takes this in now or does it next. */
+  whileWorking?: WhileWorking
 }
 
 export type { ComposerLink }

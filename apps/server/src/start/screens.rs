@@ -188,6 +188,7 @@ impl Page {
             ([] | ["home"], _) => reads.extend([
                 get("/api/v1/inbox?view=unread&category=all&limit=50".into()),
                 get("/api/v1/home".into()),
+                op("working_list", json!({})),
                 get("/api/v1/my-work".into()),
                 get("/api/v1/usage".into()),
                 get(format!(
@@ -206,7 +207,10 @@ impl Page {
                     "/api/v1/projects?limit=100&workspaceId={workspace}"
                 )),
             ]),
-            (["messages", "agents"], _) => reads.push(op("agent_list", json!({ "limit": 100 }))),
+            (["messages", "agents"], _) => reads.extend([
+                op("agent_list", json!({ "limit": 100 })),
+                op("agent_home_list", json!({})),
+            ]),
             (["my-work"], _) => reads.push(get("/api/v1/my-work".into())),
             (["dm", conversation], _) => {
                 if let Ok(conversation) = Uuid::parse_str(conversation) {
@@ -228,6 +232,8 @@ impl Page {
                     get(format!("{tasks}/work-items/{task}/timeline?limit=100")),
                     get(format!("{tasks}/work-items/{task}/files")),
                     get(format!("{tasks}/work-items/{task}/readiness")),
+                    op("working_list", json!({ "taskId": task })),
+                    op("request_list", json!({ "taskId": task })),
                 ]);
             }
             (["s", _, "chat", channel], Some(space)) => {
@@ -307,6 +313,8 @@ impl Page {
             op("profile_avatar_list", json!({})),
             op("status_list", json!({ "accounts": [known.account] })),
             op("sidebar_list", json!({})),
+            // The agents pinned in the sidebar (the agent_home module).
+            op("agent_home_pin_list", json!({})),
             op("setting_list", json!({})),
             get("/api/v1/notification-settings".into()),
             get("/api/v1/account/appearance".into()),

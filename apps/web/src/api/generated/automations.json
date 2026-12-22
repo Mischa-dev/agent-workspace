@@ -1051,6 +1051,12 @@
   },
   {
     "kind": "change",
+    "module": "messages",
+    "name": "reply_stream",
+    "title": "Show the answer as you write it"
+  },
+  {
+    "kind": "change",
     "module": "code",
     "name": "repository_archive",
     "title": "Archive repository"
