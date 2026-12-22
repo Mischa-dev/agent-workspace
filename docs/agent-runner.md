@@ -10,6 +10,10 @@ same way.
 The server serves this page at `{origin}/agent-runner.md`, with `{origin}`
 filled in.
 
+**For Claude Code and Codex this is already written.** With
+[`agent-workspace-runner`](https://github.com/Mischa-dev/agent-workspace/tree/main/sdks/runner-python#claude-code-and-codex)
+for Python, a few lines run either one in a folder of yours, live.
+
 ## Setup
 
 On the Agents page, under **Add an agent**, pick the kind of agent: Claude
@@ -149,6 +153,12 @@ answer ("Worked 2m, 6 steps").
   threads, DMs and groups. You hear `request.answered`; `request_get` has the
   answer. Keep the claim while you wait, and withdraw a card you no longer
   need with `request_cancel`.
+- Permission to do something on your own computer or accounts is for someone
+  who manages you to give. The claim says whether whoever asked does
+  (`askedByManager`). If they don't, raise the card in
+  `managerConversationId`, your DM with someone who does, and leave out
+  `context`; without one, take it as a no. The SDKs' `ask` does this with
+  `permission`.
 - `reply_send(requestId, generation, text, final: false)`: an interim message
   (a plan, a pull request link). The claim stays yours.
 - `reply_send(requestId, generation, text)`: the final answer. It closes the

@@ -620,11 +620,15 @@ test('steps show without a run, and become a line on an older server', async () 
 })
 
 /** What `ask` gives when the card ends as `settled`, and the calls it made. */
-async function asking(settled: Record<string, unknown> | 'stop', options?: AskOptions) {
+async function asking(settled: Record<string, unknown> | 'stop', options?: AskOptions, claimed: Partial<Claim> = {}) {
   let card: Record<string, unknown> = { id: 'q1', status: 'open' }
   let given: string | null | undefined
   const { runner, work } = liveRunner(
     {
+      reply_claim: () => {
+        const answer = claimFor('r1', 'go')
+        return { ...answer, value: { ...answer.value, ...claimed } }
+      },
       request_create: () => ({ outcome: 'ok', value: card }),
       request_get: () => ({ outcome: 'ok', value: { request: card, mayAnswer: false } }),
     },
@@ -656,6 +660,28 @@ test('a question waits for its answer and gives the picked one', async () => {
   assert.equal(named.given, 'Tonight')
   const typed = await asking({ status: 'answered', answer: { text: 'After lunch' } }, { options: ['Now'], allowText: true })
   assert.equal(typed.given, 'After lunch')
+})
+
+test('a permission is for someone who manages the agent to give', async () => {
+  const yes = { status: 'answered', answer: { optionId: 'approve' } }
+  const theirs = await asking(yes, { permission: true }, { askedByManager: true })
+  assert.deepEqual([theirs.given, theirs.calls[0].arguments.conversationId], ['approve', 'thread-1'])
+  const elsewhere = await asking(yes, { permission: true }, { askedByManager: false, managerConversationId: 'dm-owner' })
+  assert.equal(elsewhere.given, 'approve')
+  assert.deepEqual([elsewhere.calls[0].arguments.conversationId, elsewhere.calls[0].arguments.context], ['dm-owner', undefined])
+  // A question that isn't one is for whoever asked, as ever.
+  const question = await asking(yes, {}, { askedByManager: false, managerConversationId: 'dm-owner' })
+  assert.equal(question.calls[0].arguments.conversationId, 'thread-1')
+
+  let given: string | null | undefined
+  const { runner, work } = liveRunner(
+    { reply_claim: () => ({ ...claimFor('r1', 'go'), value: { ...claimFor('r1', 'go').value, askedByManager: false } }) },
+    async (context) => {
+      given = await context.ask('Deploy it?', { permission: true })
+    },
+  )
+  await runner.dispatch({ requestId: 'r1' })
+  assert.deepEqual([given, work()], [null, []])
 })
 
 test('a question nobody answers, or stopped, is null', async () => {

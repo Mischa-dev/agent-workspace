@@ -49,8 +49,9 @@ turn's answer goes back as the reply in that thread.
 - **Approvals and questions.** When OpenClaw wants a command or a plugin
   approved, the conversation shows a card with Allow once, Always allow and
   Deny. An `ask_user` question with choices shows as buttons, with room for an
-  answer in one's own words. Whoever may answer in the conversation can;
-  OpenClaw is told who did. `/approve` typed in a message does nothing.
+  answer in one's own words, for whoever asked. Only someone who manages the
+  agent can approve: when someone else asked, the card goes to the agent's DM
+  with a manager, and without one the answer is no. OpenClaw is told who did. `/approve` typed in a message does nothing.
 - **A message sent while it works.** "Tell it now" goes to OpenClaw at once,
   which steers it into the run (`messages.queue` decides), and the run's answer
   covers it. "Do next" waits until the work before it is done.

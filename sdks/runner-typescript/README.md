@@ -66,7 +66,7 @@ again.
 | `signal` | Aborts when a person presses Stop. Kill your child process on it. |
 | `stream(text)` | Shows the answer while you write it. Give the whole answer so far, as often as you like; `reply` takes its place. |
 | `step(title, stepId?, { kind, detail, state }?)` | One step of the work, shown while you work and folded into the answer. Gives its id: name it again with `state: 'done'` or `'failed'`. |
-| `ask(title, { detail, options, kind, allowText, timeoutSeconds }?)` | Asks whoever asked you, on a card with buttons, and waits. Gives the picked option, or `null` for no answer (Stop, or too late): take that as no. |
+| `ask(title, { detail, options, kind, allowText, timeoutSeconds, permission }?)` | Asks whoever asked you, on a card with buttons, and waits. Gives the picked option, or `null` for no answer (Stop, or too late): take that as no. With `permission`, only someone who manages the agent can answer: the card goes to its DM with one when whoever asked doesn't. |
 | `progress(status)` | One status line under the agent's name. Renews the 15-minute lease. |
 | `interim(text)` | A message that keeps the claim (a plan, a pull request link). |
 | `reply(text)` | The final answer. Closes the request. |

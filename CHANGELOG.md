@@ -19,7 +19,10 @@ an open source licence.
   saying what the agent is doing; the steps fold into it when it's done.
   Agents ask with buttons (`request_create`) in DMs and groups too, and a
   message sent while an agent works can steer it, wait its turn or stop it
-  first (`docs/agent-runner.md`, section 3). When upgrading:
+  first (`docs/agent-runner.md`, section 3). The Python runner answers with
+  Claude Code or Codex the same way (`sdks/runner-python`). What an agent may
+  do on its computer is allowed only by someone who manages it: when someone
+  else asked, the card goes to the agent's DM with a manager. When upgrading:
   - One migration (`20261222051947`), nothing by hand.
   - Replace the Hermes plugin (`sdks/adapters/hermes`) and
     `agent-workspace-runner` on each Hermes host and restart its gateway.

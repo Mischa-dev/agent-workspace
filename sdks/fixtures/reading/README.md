@@ -7,6 +7,5 @@ above the message, `asked` is the message with everything that came with it.
 
 Every kit is tested against the same cases, so an agent hears the same thing
 whatever runs it: the Python runner (which the Hermes plugin uses) and the
-TypeScript runner (which the OpenClaw plugin uses). A server test holds the
-claims to the shape `reply_claim` really answers with. To change what agents
-read, change the cases and both kits together.
+TypeScript runner (which the OpenClaw plugin uses). To change what agents read,
+change the cases and both kits together.

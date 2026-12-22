@@ -48,7 +48,10 @@ Optional settings:
   Allow once, Allow for this chat, Always allow, Deny. Hermes's questions
   (the clarify tool) show their choices as buttons, with room to write
   something else, and a command that asks first (`/new`) is a card too. The
-  card asks whoever asked the agent, on the web, the phone and their Home. A
+  card asks whoever asked the agent, on the web, the phone and their Home.
+  Only someone who manages the agent can allow a command: when someone else
+  asked, the card goes to the agent's DM with a manager, and without one the
+  answer is no (`/approve` and `/yolo` from anyone else are turned down). A
   typed answer (`/approve`, or a message for a question) works as well, and
   the card goes. So does one Hermes stops waiting for: it waits for an
   approval 60 seconds unless `approvals.timeout` in Hermes's config says
