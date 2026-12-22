@@ -305,7 +305,8 @@ pub struct ServerFirstLookSet;
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ServerFirstLookSetInput {
-    /// The account to ask, such as an agent; null for nobody.
+    /// The account to ask, such as an agent (it must take reply requests);
+    /// null for nobody.
     #[serde(default)]
     pub account: Option<IdRef>,
 }
@@ -330,8 +331,8 @@ impl Operation for ServerFirstLookSet {
     const PERMISSION: Option<Perm> = None;
     const IDEMPOTENCY: Idempotency = Idempotency::Dispatcher;
     const TITLE: &'static str = "Set who looks at server problems first";
-    const DESCRIPTION: &'static str = "Have an agent (or anyone) look at a new problem with the \
-        server before the people who run it are told. They get a message from you in your DM \
+    const DESCRIPTION: &'static str = "Have an agent, or another account that takes reply \
+        requests, look at a new problem with the server before the people who run it are told. They get a message from you in your DM \
         asking for the likely cause, and the operators are told anyway when no answer comes \
         within half an hour. It gives them no new rights beyond reading the list. Leave account \
         out or pass null for nobody. Only for the accounts that run the server.";
@@ -356,18 +357,28 @@ impl Operation for ServerFirstLookSet {
                     "You're told anyway. Pick someone else, or nobody.",
                 ));
             }
-            let member = sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS (SELECT 1 FROM organization_memberships member \
+            let takes_requests = sqlx::query_scalar::<_, bool>(
+                "SELECT actor.accepts_reply_requests FROM organization_memberships member \
                  JOIN actors actor ON actor.id = member.actor_id AND actor.status = 'active' \
-                 WHERE member.organization_id = $1 AND member.actor_id = $2 AND member.enabled)",
+                 WHERE member.organization_id = $1 AND member.actor_id = $2 AND member.enabled",
             )
             .bind(workspace)
             .bind(account)
-            .fetch_one(&mut **tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(AppError::from)?;
-            if !member {
-                return Err(OpError::not_found("That account"));
+            match takes_requests {
+                None => return Err(OpError::not_found("That account")),
+                // Its answer is known by the request it answers; without
+                // one the operators would always wait the full time.
+                Some(false) => {
+                    return Err(OpError::invalid(
+                        "account",
+                        "That account doesn't take reply requests, so nobody could tell when it \
+                         has answered. Pick one that does, such as an agent.",
+                    ));
+                }
+                Some(true) => {}
             }
         }
         sqlx::query(

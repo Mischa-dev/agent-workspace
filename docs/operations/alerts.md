@@ -22,12 +22,13 @@ where in Settings › Account › Notifications, "Problems with the server".
 These are the accounts with the server role, and the sign-in names in
 `AGENT_WORKSPACE_OPERATOR_LOGINS`.
 
-"Who looks first" on the Server page picks someone to ask before that,
-usually an agent. They get one message, from the person who picked them, with
-what is wrong and what the server said, and are asked for the likely cause.
-The operators are told when they answer, or after 30 minutes when they don't.
-Picking someone gives them the right to read the list and no other: what an
-agent can do about a problem depends on the tools it already has.
+"Who looks first" on the Server page picks an agent to ask before that (or,
+through the API, any account that takes reply requests). It gets one
+message, from the person who picked it, with what is wrong and what the
+server said, and is asked for the likely cause. The operators are told when
+it answers, or after 30 minutes when it doesn't. Being picked gives it the
+right to read the list and no other: what an agent can do about a problem
+depends on the tools it already has.
 
 "Hide" keeps a known problem off the list until it is over. Agents and
 scripts have the same three things: `server_problem_list`,

@@ -179580,7 +179580,7 @@
     },
     "/api/v2/w/{workspace}/ops/server_first_look_set": {
       "post": {
-        "description": "Have an agent (or anyone) look at a new problem with the server before the people who run it are told. They get a message from you in your DM asking for the likely cause, and the operators are told anyway when no answer comes within half an hour. It gives them no new rights beyond reading the list. Leave account out or pass null for nobody. Only for the accounts that run the server.",
+        "description": "Have an agent, or another account that takes reply requests, look at a new problem with the server before the people who run it are told. They get a message from you in your DM asking for the likely cause, and the operators are told anyway when no answer comes within half an hour. It gives them no new rights beyond reading the list. Leave account out or pass null for nobody. Only for the accounts that run the server.",
         "operationId": "server_first_look_set",
         "parameters": [
           {
@@ -179611,7 +179611,7 @@
                 "properties": {
                   "account": {
                     "default": null,
-                    "description": "The account to ask, such as an agent; null for nobody.",
+                    "description": "The account to ask, such as an agent (it must take reply requests);\nnull for nobody.",
                     "maxLength": 2048,
                     "type": [
                       "string",

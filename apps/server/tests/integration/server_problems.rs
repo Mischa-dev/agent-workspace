@@ -303,6 +303,24 @@ async fn an_agent_looks_first_and_the_operator_hears_either_way() {
         .await;
     assert_eq!(status, StatusCode::OK, "{set}");
     assert_eq!(set["firstLook"]["accountId"], json!(rook.actor), "{set}");
+    // Someone whose answer the server couldn't recognize isn't taken, and
+    // rook stays.
+    let (status, refused) = world
+        .owner
+        .browser
+        .op_in(
+            &world.app,
+            world.organization,
+            "server_first_look_set",
+            json!({"account": world.people["lena"].actor}),
+        )
+        .await;
+    assert!(status.is_client_error(), "{refused}");
+    assert!(refused.to_string().contains("reply requests"), "{refused}");
+    assert_eq!(
+        problems(&world).await["firstLook"]["accountId"],
+        json!(rook.actor)
+    );
 
     dead_job(pool, "push.deliver").await;
     look(&world).await;
