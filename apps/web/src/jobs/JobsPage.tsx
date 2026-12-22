@@ -40,6 +40,8 @@ import { JobDialog } from './JobDialog'
 import { READY_MADE, fixText, jobMark, lastRunHref, asksOnly, type Job, type ReadyMade } from './jobModel'
 import './jobs.css'
 
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+
 type Open = { dialog: 'new'; ready?: ReadyMade } | { dialog: 'edit' | 'delete' | 'fix'; job: Job }
 
 /**
@@ -208,9 +210,8 @@ export function JobsPage() {
                     </span>
                   }
                   meta={
-                    <span className="aw-row__metaline aw-wrap">
-                      <span>{ready.gives}</span>
-                      <span>{describeSchedule({ ...ready.schedule, timezone: zone }, zone)}</span>
+                    <span className="aw-wrap">
+                      {ready.gives}, {lowerFirst(describeSchedule({ ...ready.schedule, timezone: zone }, zone))}
                     </span>
                   }
                   title={ready.name}

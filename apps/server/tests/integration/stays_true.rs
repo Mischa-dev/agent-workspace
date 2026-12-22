@@ -19,7 +19,13 @@ use super::{
 };
 
 async fn entry(world: &Workspace, who: &str, space: &str, id: &str) -> Value {
-    let tree = op(world, who, "doc_list", json!({ "spaceId": space })).await;
+    let tree = op(
+        world,
+        who,
+        "doc_list",
+        json!({ "spaceId": space, "deep": true }),
+    )
+    .await;
     ok(&tree)["entries"]
         .as_array()
         .expect("entries")

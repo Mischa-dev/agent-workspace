@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { opQuery, useOp } from '../api/ops'
 import { toastError } from '../app/mutations'
 import { useWorkspaceId } from '../app/workspace'
-import { Banner, Button, Dialog, SegmentedControl, Section, StatusChip, TextArea, TextField, describeError, showToast } from '../ui'
+import { Banner, Button, Dialog, SegmentedControl, Section, StatusChip, TextArea, TextField, describeError, formatRelative, showToast } from '../ui'
 import { DatePicker, formatDateLabel } from '../ui/pickers'
 import { relativeDay } from '../ui/time'
 import { AskAgent } from '../pieces/AskAgent'
@@ -44,7 +44,7 @@ export default function ProjectStatus({ projectId, projectName }: { projectId: s
           <>
             {data.old && !data.offer ? (
               <Button onClick={() => setAsking(true)} size="sm" variant="ghost">
-                Ask for a fresh one
+                Ask for an update
               </Button>
             ) : null}
             <Button icon="plus" onClick={() => setPosting({})} size="sm" variant="secondary">
@@ -81,7 +81,7 @@ export default function ProjectStatus({ projectId, projectName }: { projectId: s
         )}
       </div>
       {posting ? <PostUpdateDialog current={data.health as Health | undefined} offer={posting.offer} onClose={() => setPosting(null)} projectId={projectId} workspaceId={workspaceId} /> : null}
-      {asking ? <AskAgent onClose={() => setAsking(false)} text={freshText(projectName)} title="Ask for a fresh update" /> : null}
+      {asking ? <AskAgent onClose={() => setAsking(false)} text={freshText(projectName)} title="Ask for an update" /> : null}
     </Section>
   )
 }
@@ -96,10 +96,10 @@ function OfferedUpdateCard({ offer, onEdit, projectId, workspaceId }: { offer: O
   const decline = useOp('space_status_update_cancel', { workspaceId, invalidates: ['space_status_get'] })
   const busy = post.isPending || decline.isPending
   return (
-    <div aria-label="An update to post" className="aw-card aw-project-offer" role="group">
+    <div aria-label="An update to post" className="aw-project-offer" role="group">
       <div className="aw-project-offer__head">
         <span className="aw-project-status__fact">
-          {offer.offeredBy?.name ?? 'Someone'} offers this update, {relativeDay(offer.offeredAt)}
+          {offer.offeredBy?.name ?? 'Someone'} offered this {formatRelative(offer.offeredAt)}
         </span>
         <StatusChip tone={healthTone(offer.health)}>{offer.healthLabel}</StatusChip>
       </div>

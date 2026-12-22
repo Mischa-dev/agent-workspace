@@ -142,10 +142,11 @@ async fn a_reported_release_closes_what_nothing_holds() {
     let going = task(&world, "WORK", "Still going").await;
     let later = task(&world, "WORK", "Finished later").await;
     give(&world, finished, rook.actor).await;
+    let (_, version) = standing(&world, partly).await;
     owner(
         &world,
         "task_criteria_update",
-        json!({ "taskId": partly, "operations": [
+        json!({ "taskId": partly, "expectedVersion": version, "operations": [
             { "op": "add", "text": "It works", "completed": true },
             { "op": "add", "text": "Someone looked" },
         ] }),

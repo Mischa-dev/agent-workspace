@@ -115,15 +115,20 @@ export function JobDialog({ job, onClose, onSaved, ready }: { job?: Job; onClose
       <TextField data-autofocus={!ready && !job ? true : undefined} label="Name" maxLength={100} onChange={(event) => setName(event.target.value)} required value={name} />
       {/* A job stays in the space it was made in, so only a new one asks. */}
       {job ? null : (
-        <SegmentedControl<Place>
-          label="Where you’re answered"
-          onChange={setPlace}
-          options={[
-            { value: 'dm', label: 'In your messages' },
-            { value: 'channel', label: 'In a project’s channel' },
-          ]}
-          value={place}
-        />
+        <div className="aw-field">
+          <span aria-hidden="true" className="aw-field__label">
+            Where you’re answered
+          </span>
+          <SegmentedControl<Place>
+            label="Where you’re answered"
+            onChange={setPlace}
+            options={[
+              { value: 'dm', label: 'In your messages' },
+              { value: 'channel', label: 'In a project’s channel' },
+            ]}
+            value={place}
+          />
+        </div>
       )}
       {(about && !job) || place === 'channel' ? (
         <div className="aw-rule-inline">
