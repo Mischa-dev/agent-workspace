@@ -190,6 +190,8 @@ export type ChartSummary = { across?: string | null; by: string; measure?: Summa
 
 export type ChartWrite = { field?: string | null; measure?: MeasureOp | null; style?: ChartStyle | null }
 
+export type Check = { fix?: string | null; id: string; remedy?: Remedy | null; says: string; state: Standing }
+
 export type ChipTone = "muted" | "agent" | "warning" | "success" | "danger"
 
 export type Choice = "keep_mine" | "take_theirs"
@@ -716,6 +718,8 @@ export type RelationRef = { kind: string; task: TaskRef }
 
 export type RelationsValue = { changed: boolean; relations: RelationRef[]; task: ChangedTask; version: number }
 
+export type Remedy = "turn_on" | "new_setup_message" | "settings"
+
 export type RemoveParts = "archive" | "keep"
 
 export type ReorderedTask = { boardPosition: number; id: string; key: string; version: number }
@@ -924,6 +928,8 @@ export type SpaceView = { archived: boolean; description: string; icon?: string 
 
 export type SpaceVisibility = "members" | "workspace"
 
+export type Standing = "ok" | "waiting" | "problem"
+
 export type StartCallInput = { authHeader?: string | null; headers?: Record<string, string> | null; secret?: string | null }
 
 export type StartCallView = { authHeader: string; headers: Record<string, string> }
@@ -979,6 +985,8 @@ export type TaskOverview = { blocked?: TaskLine[]; byStatus: StatusCount[]; clai
 export type TaskRef = { finished: boolean; id: string; key: string; status: string; statusGroup?: string; title: string }
 
 export type TaskSummary = { archived?: boolean; assignee?: string | null; blocked: boolean; boardPosition: number; claimedBy?: string | null; criteriaDone?: number | null; criteriaTotal?: number | null; dueDate?: string | null; fields?: Record<string, unknown> | null; id: string; key: string; labels?: string[]; milestone?: string | null; openBlockerCount?: number; overdue?: boolean; priority: string; project: string; ready?: boolean; status: string; statusGroup: string; title: string; type: string; updatedAt: string; version: number }
+
+export type Teammate = { handle: string; id: string; instructions: string; name: string; plansProjects?: boolean; starters: string[]; summary: string; title: string }
 
 export type TemplateEntry = { id: string; inputs?: unknown; kind: ThingKind; library: TemplateLibrary; module: string; spaceId?: string | null; spaceName?: string | null; startWith: string; summary: string; title: string; updatedAt?: string | null; usable: boolean; version: number; whyNot?: string | null }
 
@@ -1154,7 +1162,11 @@ export type AgentActionRunInput = { account?: string | null; actionId: string; h
 
 export type AgentActionRunOutput = { commandId: string; panel?: ModulePanelRef | null; reply?: Record<string, unknown> | null; state: string }
 
-export type AgentCreateInput = { connectionName?: string | null; displayName: string; handle?: string | null; joins?: string[]; ownerAccountId?: string | null; roleId?: string | null; scopes?: string[] | null; setup?: AgentSetup | null }
+export type AgentConnectionGetInput = { agent?: string | null }
+
+export type AgentConnectionGetOutput = { agent: string; checks: Check[]; displayName: string; handle: string; reach: Reach; state: Standing }
+
+export type AgentCreateInput = { connectionName?: string | null; displayName: string; handle?: string | null; instructions?: string | null; joins?: string[]; ownerAccountId?: string | null; roleId?: string | null; scopes?: string[] | null; setup?: AgentSetup | null; teammate?: string | null }
 
 export type AgentCreateOutput = { accountId: string; connectionId: string; credential?: string | null; credentialExpiresAt?: string | null; link?: SetupLink | null; spaceId: string }
 
@@ -1178,7 +1190,7 @@ export type AgentOfferListInput = Record<string, never>
 
 export type AgentOfferListOutput = { offers: Offer[] }
 
-export type AgentOfferStartInput = { host: string; name?: string | null; offerId: string; roleId?: string | null }
+export type AgentOfferStartInput = { host: string; name?: string | null; offerId: string; roleId?: string | null; teammate?: string | null }
 
 export type AgentOfferStartOutput = { accountId?: string | null; commandId?: string | null; page?: string | null; panel?: ModulePanelRef | null }
 
@@ -2854,6 +2866,10 @@ export type SpacePersonalGetInput = Record<string, never>
 
 export type SpacePersonalGetOutput = { archived: boolean; description: string; icon?: string | null; id: string; key: string; kind: StoredKind; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; url: string; version: number; visibility: SpaceVisibility; workspaceId: string }
 
+export type SpacePlanAskInput = { about?: string | null; account: string; spaceId: string }
+
+export type SpacePlanAskOutput = { added: boolean; conversationId: string; messageId: string }
+
 export type SpaceRestoreInput = { expectedVersion?: number | null; spaceId: string }
 
 export type SpaceRestoreOutput = { archived: boolean; description: string; icon?: string | null; id: string; key: string; kind: StoredKind; name: string; parentId?: string | null; peopleFromParent: boolean; role?: string | null; url: string; version: number; visibility: SpaceVisibility; workspaceId: string }
@@ -3009,6 +3025,10 @@ export type TaskWakeListOutput = { taskId: string; wakes: WakeView[] }
 export type TaskWatchSetInput = { taskId: string; watching?: boolean | null }
 
 export type TaskWatchSetOutput = { changed: boolean; task: TaskRef; watchers: WatcherRef[]; watching: boolean }
+
+export type TeammateListInput = Record<string, never>
+
+export type TeammateListOutput = { teammates: Teammate[] }
 
 export type TemplateCreateInput = { acceptanceCriteria?: string[] | null; description?: string | null; estimate?: number | null; labels?: string[] | null; name?: string | null; priority?: string | null; projectId: string; subtasks?: TemplateSubtask[] | null; title?: string | null; type?: string | null }
 
@@ -3307,6 +3327,7 @@ export type Operations = {
   activity_list: { input: ActivityListInput; output: ActivityListOutput }
   agent_action_get: { input: AgentActionGetInput; output: AgentActionGetOutput }
   agent_action_run: { input: AgentActionRunInput; output: AgentActionRunOutput }
+  agent_connection_get: { input: AgentConnectionGetInput; output: AgentConnectionGetOutput }
   agent_create: { input: AgentCreateInput; output: AgentCreateOutput }
   agent_hello_ask: { input: AgentHelloAskInput; output: AgentHelloAskOutput }
   agent_history_list: { input: AgentHistoryListInput; output: AgentHistoryListOutput }
@@ -3732,6 +3753,7 @@ export type Operations = {
   space_member_update: { input: SpaceMemberUpdateInput; output: SpaceMemberUpdateOutput }
   space_overview_get: { input: SpaceOverviewGetInput; output: SpaceOverviewGetOutput }
   space_personal_get: { input: SpacePersonalGetInput; output: SpacePersonalGetOutput }
+  space_plan_ask: { input: SpacePlanAskInput; output: SpacePlanAskOutput }
   space_restore: { input: SpaceRestoreInput; output: SpaceRestoreOutput }
   space_status_get: { input: SpaceStatusGetInput; output: SpaceStatusGetOutput }
   space_status_set: { input: SpaceStatusSetInput; output: SpaceStatusSetOutput }
@@ -3771,6 +3793,7 @@ export type Operations = {
   task_update_many: { input: TaskUpdateManyInput; output: TaskUpdateManyOutput }
   task_wake_list: { input: TaskWakeListInput; output: TaskWakeListOutput }
   task_watch_set: { input: TaskWatchSetInput; output: TaskWatchSetOutput }
+  teammate_list: { input: TeammateListInput; output: TeammateListOutput }
   template_create: { input: TemplateCreateInput; output: TemplateCreateOutput }
   template_list: { input: TemplateListInput; output: TemplateListOutput }
   template_update: { input: TemplateUpdateInput; output: TemplateUpdateOutput }

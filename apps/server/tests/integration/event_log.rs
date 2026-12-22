@@ -160,7 +160,7 @@ async fn log_db(name: &str) -> Option<(super::support::db::Db, Uuid)> {
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", owner.organization_id),
             Some("log-project"),
-            json!({"key": "LOG", "name": "Log"}),
+            json!({"key": "LOG", "name": "Log", "shape": {}}),
         ),
     )
     .await;

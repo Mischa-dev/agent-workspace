@@ -1350,6 +1350,11 @@
     "title": "Change someone's role in a space"
   },
   {
+    "kind": "create",
+    "name": "space_plan_ask",
+    "title": "Ask someone to plan a project"
+  },
+  {
     "kind": "change",
     "name": "space_restore",
     "title": "Restore a space"

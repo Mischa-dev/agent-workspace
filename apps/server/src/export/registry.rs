@@ -238,7 +238,7 @@ pub const DECLARATIONS: &[ExportDecl] = &[
             KindDecl {
                 kind: "onboarding_progress",
                 table: "onboarding_progress",
-                references: &[("actor_id", "actors"), ("project_id", "projects")],
+                references: &[("actor_id", "actors")],
                 text_references: &[],
                 exclude: &[],
             },

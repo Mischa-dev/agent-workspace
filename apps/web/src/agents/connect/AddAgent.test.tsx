@@ -121,7 +121,23 @@ describe('adding an agent', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add Mara' }))
     expect(await screen.findByText(new RegExp(url))).toBeVisible()
     expect(screen.getByText('Waiting for it to sign in')).toBeVisible()
-    expect(calls.find((call) => call.op === 'agent_settings_set')?.input).toMatchObject({ agent: 'a1', instructions: 'Be kind.' })
+    expect(calls.find((call) => call.op === 'agent_create')?.input).toMatchObject({ handle: 'mara', instructions: 'Be kind.' })
+  })
+
+  it('hands the new agent over unsaid to when the page around it goes on from there', async () => {
+    const url = 'https://workspace.test/connect/agent/abc'
+    const calls = serve({
+      host_list: { hosts: [] },
+      agent_recipe_list: { recipes: [{ id: 'first', title: 'First app' }] },
+      agent_create: { accountId: 'a1', link: { url, app: 'first', expiresAt: '2036-01-01T00:00:00Z' } },
+    })
+    const made = vi.fn()
+    show({ onMade: made, preset: { name: 'Researcher', handle: 'researcher', teammate: 'researcher' } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose the app' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Researcher' }))
+    await waitFor(() => expect(made).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ accountId: 'a1', link: expect.objectContaining({ url }) })))
+    expect(calls.find((call) => call.op === 'agent_create')?.input).toMatchObject({ handle: 'researcher', teammate: 'researcher' })
+    expect(calls.some((call) => call.op === 'agent_hello_ask')).toBe(false)
   })
 
   it('with nothing linked leads to linking a computer', async () => {

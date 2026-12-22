@@ -130,6 +130,8 @@ export async function createProject(input: {
   key: string
   name: string
   icon?: string
+  /** What it's about, in a few sentences. */
+  description?: string
   templateId?: string
   /** The project it goes inside, and whether it takes that project's people. */
   parentId?: string
@@ -142,6 +144,7 @@ export async function createProject(input: {
       key: input.key,
       name: input.name,
       ...(input.icon ? { icon: input.icon } : {}),
+      ...(input.description ? { description: input.description } : {}),
       ...(input.templateId ? { templateId: input.templateId } : {}),
       ...(input.parentId ? { parentId: input.parentId, people: input.people ?? 'parent' } : {}),
     },

@@ -69,7 +69,7 @@ pub(crate) async fn create_project(setup: &Setup, key: &str, name: &str) -> Stri
             "POST",
             &format!("/api/v2/w/{}/ops/space_create", setup.organization_id),
             Some(&format!("create-{key}")),
-            json!({"key": key, "name": name}),
+            json!({"key": key, "name": name, "shape": {}}),
         ),
     )
     .await;

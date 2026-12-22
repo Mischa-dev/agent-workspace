@@ -718,7 +718,7 @@ async fn an_agent_that_may_create_projects_makes_one() {
         &ivy.token,
         &ivy.session,
         "space_create",
-        json!({"key": "IVY", "name": "Ivy space", "clientRequestId": "ivy-space"}),
+        json!({"key": "IVY", "name": "Ivy space", "clientRequestId": "ivy-space", "shape": {}}),
     )
     .await;
     assert_eq!(made["outcome"], "ok", "{made}");

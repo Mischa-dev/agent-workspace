@@ -21,6 +21,8 @@ export type NewAgent = {
   handle: string
   setup: OpInput<'agent_create'>['setup'] | null
   instructions?: string
+  /** A ready-made teammate it starts as, by id, with that one's job. */
+  teammate?: string
   /** A project it joins, beside the workspace itself. */
   spaceId?: string
 }
@@ -28,9 +30,9 @@ export type NewAgent = {
 /**
  * Make an agent, put it where it runs and say hello to it. `requestId`
  * stays the same when the same agent is tried again, so a dropped
- * connection never makes two.
+ * connection never makes two. Without `hello` nothing is said to it yet.
  */
-export async function addAgent(agent: NewAgent, workspaceId: string | undefined, requestId: string): Promise<Added> {
+export async function addAgent(agent: NewAgent, workspaceId: string | undefined, requestId: string, hello = true): Promise<Added> {
   const made = await callOp(
     'agent_create',
     {
@@ -38,6 +40,8 @@ export async function addAgent(agent: NewAgent, workspaceId: string | undefined,
       handle: agent.handle.trim(),
       ...(agent.setup ? { setup: agent.setup } : {}),
       ...(agent.spaceId ? { joins: [agent.spaceId] } : {}),
+      ...(agent.teammate ? { teammate: agent.teammate } : {}),
+      ...(agent.instructions?.trim() ? { instructions: agent.instructions } : {}),
     },
     { workspaceId, requestId },
   )
@@ -48,25 +52,15 @@ export async function addAgent(agent: NewAgent, workspaceId: string | undefined,
     link = (await callOp('agent_place_set', { agent: accountId, setup: agent.setup }, { workspaceId })).link ?? null
   }
   let missing: string | null = null
-  const after = async (what: string, step: () => Promise<unknown>) => {
+  let asked: Added['hello'] = null
+  if (hello) {
     try {
-      await step()
+      asked = await callOp('agent_hello_ask', { agent: accountId }, { workspaceId, requestId: newRequestId() })
     } catch (error) {
-      missing ??= isApiError(error) ? `${what} ${error.message}` : what
+      missing = isApiError(error) ? `We couldn’t say hello to it. ${error.message}` : 'We couldn’t say hello to it.'
     }
   }
-  const { instructions } = agent
-  if (instructions?.trim()) {
-    await after('Its instructions weren’t saved.', async () => {
-      const settings = await callOp('agent_settings_get', { agent: accountId }, { workspaceId })
-      await callOp('agent_settings_set', { agent: accountId, expectedVersion: settings.version, instructions }, { workspaceId })
-    })
-  }
-  let hello: Added['hello'] = null
-  await after('We couldn’t say hello to it.', async () => {
-    hello = await callOp('agent_hello_ask', { agent: accountId }, { workspaceId, requestId: newRequestId() })
-  })
-  return { accountId, name: agent.name.trim(), handle: agent.handle.trim(), link, token: made.credential ?? null, missing, hello }
+  return { accountId, name: agent.name.trim(), handle: agent.handle.trim(), link, token: made.credential ?? null, missing, hello: asked }
 }
 
 /** Whether a refusal is about the handle, so it can be said beside it. */
