@@ -22,6 +22,16 @@ test('a workspace set up as Friends shows chat and nothing about tasks, projects
     await expect(friendsShape.getByText('This workspace')).toBeVisible()
   }
 
+  // Home's inbox is the person's, from every workspace they are in, and other specs leave tasks and agents in it:
+  // show only what this workspace has to say. The page's first answer (`/api/v1/start`) holds the inbox too.
+  const listed = await page.request.get(`/api/v1/projects?limit=100&workspaceId=${friends.id}`)
+  const own = new Set(((await listed.json()) as { projects: { id: string }[] }).projects.map((project) => project.id))
+  await page.route('**/api/v1/start?*', (route) => route.abort())
+  await page.route('**/api/v1/inbox?*', async (route) => {
+    const response = await route.fetch()
+    const inbox = (await response.json()) as { notifications: { projectId: string }[] }
+    await route.fulfill({ response, json: { ...inbox, notifications: inbox.notifications.filter((item) => own.has(item.projectId)) } })
+  })
   for (const address of ['home', 'messages']) {
     await page.goto(`/w/${friends.slug}/${address}`)
     await page.waitForLoadState('networkidle')
@@ -36,5 +46,5 @@ test('a workspace set up as Friends shows chat and nothing about tasks, projects
   }
   await page.goto(`/w/${friends.slug}/messages`)
   // Starting a conversation is right there, above the ones you have.
-  await expect(page.locator('main').getByRole('link', { name: 'New message' })).toBeVisible()
+  await expect(page.locator('main').getByRole('link', { name: 'New message' }).first()).toBeVisible()
 })

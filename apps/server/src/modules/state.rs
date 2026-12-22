@@ -724,6 +724,11 @@ impl ProjectModules {
         })
     }
 
+    /// Of `projects`, the ones that show as places of their own.
+    pub fn with_places(&self, projects: &[Uuid]) -> Vec<Uuid> {
+        self.with(projects, "projects")
+    }
+
     /// The modules on in one of them; all when it isn't one of them.
     pub fn of(&self, project_id: Uuid) -> ModuleSet {
         self.projects

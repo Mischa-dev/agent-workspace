@@ -65,7 +65,6 @@ const SEEDED: Array<[string, QueryKey, unknown?]> = [
   ['task links', fileKeys.links('task', TASK), [{ id: RUN, messageId: SHEET }]],
   ['page links', fileKeys.links('page', SHEET)],
   ['planning', aiKeys.suggestions(P, {})],
-  ['command menu', queryKeys.commandMenuTasks(P, 'lau')],
   ['channel card', queryKeys.thing('channel', CHANNEL)],
   ['task card', queryKeys.thing('task', TASK)],
   ['referenced in', queryKeys.thingReferences('page', SHEET)],
@@ -192,7 +191,7 @@ describe('per-event handlers', () => {
   it('a task made, changed or moved refetches what shows it besides the patched lists', async () => {
     for (const type of ['task.created', 'task.updated', 'task.placement_changed']) {
       expect(await replay(event(type, { workItemId: TASK, version: 3 })), type).toEqual(
-        sorted(['task history', 'my work', 'task card', 'referenced in', 'planning', 'command menu', 'channel timeline']),
+        sorted(['task history', 'my work', 'task card', 'referenced in', 'planning', 'channel timeline']),
       )
     }
   })

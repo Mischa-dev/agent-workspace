@@ -132,9 +132,9 @@ impl Operation for SearchAnswer {
     const IDEMPOTENCY: Idempotency = Idempotency::None;
     const HELD_SPACE_BY_DEFAULT: bool = true;
     const TITLE: &'static str = "Answer from search";
-    const DESCRIPTION: &'static str = "Answer a question from what search finds for you in \
-        this workspace, citing each statement's sources by number ([1] is the first source). \
-        It reads only what you can see, and uses the workspace's model, so it fails when the \
+    const DESCRIPTION: &'static str = "Answer a question from what you can find in \
+        this workspace, by meaning as well as by words, citing each statement's sources by number \
+        ([1] is the first source); related lists the rest of what fits. It reads only what you can see, and uses the workspace's model, so it fails when the \
         workspace has none set up. Narrow it with search filters in the question or a space \
         (projectId).";
 

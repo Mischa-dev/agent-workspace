@@ -54,6 +54,15 @@ an open source licence.
   - One migration moves `oidc_identities` and `workos_identities` into
     `sign_in_identities` and renames the session columns; sign-ins under
     way during the upgrade start again.
+- **One search that finds it.** The quick search window (Ctrl or ⌘ K) shows
+  real results as you type: chats, people, agents, projects, tasks, docs and
+  the messages with the words in them, in one list, with the places you use
+  most first and newer before older. The search page searches as you type
+  too. A question can be answered from what you can see, found by what it
+  means as well as by its words, with links to its sources. An answer now
+  asks the workspace's model twice: once, with the question alone, for other
+  words to search by, and once to write it. Agents get the same search as the
+  tool `quick_search`. No migration, nothing to do by hand.
 - **Problems with the server are told in the app**
   (`docs/operations/alerts.md`): background work that keeps failing, live
   updates running late, a backup that failed or didn't run, a disk filling
