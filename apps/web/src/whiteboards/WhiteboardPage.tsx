@@ -405,7 +405,7 @@ function Board({ viewerId, whiteboardId }: { viewerId: string; whiteboardId: str
               ...(whiteboard.projectId && !whiteboard.deleted && projectExperience.shows('whiteboard.convert')
                 ? [
                     { label: 'Make tasks from notes', icon: 'checklist' as const, onSelect: () => void notesToTasks(whiteboard.projectId as string) },
-                    { label: 'Make a page from board', icon: 'list' as const, onSelect: () => void toPage(whiteboard.projectId as string) },
+                    { label: 'Make a page from board', icon: 'page' as const, onSelect: () => void toPage(whiteboard.projectId as string) },
                   ]
                 : []),
               // A board in a space is saved as a template by copying it into a library (place, below);

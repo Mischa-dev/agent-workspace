@@ -1,0 +1,589 @@
+/* What the sidebar holds: its header, rows, projects and foot. Loads with it (Sidebar.tsx);
+   the column itself is in styles/shell.css, so the page never jumps. */
+.aw-sidebar__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  height: calc(var(--size-header) + var(--sheet-gap));
+  padding: var(--sheet-gap) var(--space-2) 0;
+}
+
+.aw-sidebar__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+  min-width: 0;
+  height: var(--size-control-lg);
+  margin: 0 auto 0 0;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--sidebar-fg-strong);
+  font: var(--t-heading);
+  text-align: left;
+}
+
+.aw-sidebar__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-sidebar__title > .aw-icon {
+  flex: none;
+  color: var(--sidebar-fg-muted);
+}
+
+button.aw-sidebar__title:hover,
+button.aw-sidebar__title[aria-expanded="true"] {
+  background: var(--sidebar-hover);
+}
+
+.aw-sidebar__actions {
+  display: flex;
+  gap: var(--space-half);
+}
+
+.aw-sidebar__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2) 0 var(--space-4);
+  scrollbar-width: thin;
+  scrollbar-color: var(--sidebar-border) transparent;
+}
+
+.aw-sidebar__note {
+  margin: var(--space-2) var(--space-4);
+  font: var(--t-small);
+  color: var(--sidebar-fg-muted);
+}
+
+/* You, at its foot. */
+.aw-sidebar__me {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  padding: var(--space-2);
+}
+
+.aw-sidebar__account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  height: var(--size-control-lg);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--r-fg-strong);
+  font: var(--t-ui-strong);
+  text-align: left;
+}
+
+.aw-sidebar__account:hover,
+.aw-sidebar__account[aria-expanded="true"] {
+  background: var(--r-hover);
+}
+
+.aw-sidebar__face {
+  position: relative;
+  display: grid;
+  flex: none;
+}
+
+.aw-sidebar__status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--r-fg-muted);
+  font: var(--t-small);
+}
+
+/* Narrowed to its places: one icon each, named on hover. */
+.aw-rail {
+  background: var(--rail-bg);
+  color: var(--rail-fg);
+}
+
+.aw-rail .aw-sidebar__header,
+.aw-rail .aw-sidebar__me {
+  flex-direction: column;
+  height: auto;
+  gap: var(--space-1);
+}
+
+.aw-rail .aw-sidebar__actions {
+  flex-direction: column;
+}
+
+.aw-rail .aw-sidebar__title,
+.aw-rail .aw-sidebar__account {
+  flex: none;
+  justify-content: center;
+  width: var(--size-control-lg);
+  margin: 0;
+  padding: 0;
+}
+
+.aw-rail :is(.aw-sidebar__name, .aw-sidebar__status, .aw-sidebar__title > .aw-icon, .aw-item .aw-rowlabel) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.aw-rail .aw-item {
+  position: relative;
+  justify-content: center;
+  width: var(--size-control-lg);
+  height: var(--size-control-lg);
+  margin: 0 auto;
+  padding: 0;
+  color: var(--rail-fg);
+}
+
+.aw-rail .aw-item__lead {
+  color: inherit;
+}
+
+.aw-rail .aw-item:hover {
+  background: var(--rail-tile);
+}
+
+.aw-rail .aw-item.is-active,
+.aw-rail .aw-item.is-active:hover {
+  background: var(--rail-tile-active);
+  color: var(--on-accent);
+}
+
+.aw-rail .aw-item__trail {
+  position: absolute;
+  top: 0;
+  right: 0;
+  max-width: none;
+}
+
+.aw-rail .aw-item.is-unread:not(:has(.aw-badge))::after {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--badge-bg);
+  content: '';
+}
+
+.aw-section {
+  margin-top: var(--space-3);
+}
+
+.aw-section__head {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 var(--space-2);
+}
+
+.aw-section__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--sidebar-fg-muted);
+  font: var(--t-ui-strong);
+  text-align: left;
+}
+
+.aw-section__toggle:hover {
+  color: var(--sidebar-fg-strong);
+}
+
+.aw-section__caret {
+  transition: rotate var(--duration-fast) var(--ease-out);
+}
+
+.aw-section__toggle[aria-expanded="false"] .aw-section__caret {
+  rotate: -90deg;
+}
+
+.aw-section__add {
+  opacity: 0;
+  transition: opacity var(--duration-fast);
+}
+
+.aw-section__head:hover .aw-section__add,
+.aw-section__head:focus-within .aw-section__add {
+  opacity: 1;
+}
+
+.aw-section__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-section__list.aw-sidebar__top {
+  display: grid;
+  gap: 1px;
+}
+
+/* A project in the sidebar: its row, and unfolded, its places under it. */
+.aw-tree {
+  position: relative;
+}
+
+.aw-tree.is-dragging {
+  opacity: 0.4;
+}
+
+.aw-tree.is-drop-before::after,
+.aw-tree.is-drop-after::after {
+  position: absolute;
+  right: var(--space-2);
+  left: var(--space-2);
+  height: 2px;
+  background: var(--accent);
+  content: '';
+  pointer-events: none;
+}
+
+.aw-tree.is-drop-before::after {
+  top: -1px;
+}
+
+.aw-tree.is-drop-after::after {
+  bottom: -1px;
+}
+
+.aw-tree__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.aw-tree__row > .aw-item {
+  flex: 1;
+}
+
+.aw-tree__row.is-current > .aw-item {
+  color: var(--sidebar-fg-strong);
+  font-weight: var(--weight-semibold);
+}
+
+/* Its menu and fold take the end of the row when a pointer or the keyboard is
+   on it, where the count is otherwise. */
+.aw-tree__row > .aw-iconbtn {
+  position: absolute;
+  right: var(--space-3);
+  opacity: 0;
+}
+
+.aw-tree__row > .aw-tree__menu {
+  right: calc(var(--space-3) + var(--size-control-sm));
+}
+
+.aw-tree__fold .aw-icon {
+  transition: rotate var(--duration-fast) var(--ease-out);
+}
+
+.aw-tree__fold[aria-expanded="true"] .aw-icon {
+  rotate: 90deg;
+}
+
+.aw-tree__row:is(:hover, :focus-within) > .aw-iconbtn,
+.aw-tree__row > .aw-iconbtn[aria-expanded="true"].aw-tree__menu {
+  opacity: 1;
+}
+
+.aw-tree__row:is(:hover, :focus-within) > .aw-item {
+  padding-right: calc(2 * var(--size-control-sm) + var(--space-2));
+}
+
+.aw-tree__row:is(:hover, :focus-within) > .aw-item .aw-badge {
+  display: none;
+}
+
+/* One hairline from the project down to its last place. */
+.aw-tree__places {
+  position: relative;
+  padding-bottom: var(--space-2);
+}
+
+.aw-tree__places::before {
+  position: absolute;
+  top: 0;
+  bottom: var(--space-3);
+  left: calc(var(--space-2) + var(--space-2-5) + 10px);
+  width: 1px;
+  background: var(--sidebar-border);
+  content: '';
+}
+
+.aw-tree__places .aw-item {
+  width: calc(100% - var(--space-2) - var(--space-8));
+  margin-left: var(--space-8);
+}
+
+.aw-tree__places .aw-item--nested {
+  padding-left: var(--space-8);
+}
+
+.aw-tree__places .aw-item--nested::before {
+  left: 18px;
+}
+
+.aw-tree__name {
+  margin: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-8) + var(--space-2-5));
+  color: var(--sidebar-fg-muted);
+  font: var(--t-caption);
+}
+
+.aw-tree__loading {
+  height: var(--size-row);
+  margin: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--sidebar-hover);
+  animation: aw-breathe 1.4s ease-in-out infinite;
+}
+
+.aw-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: calc(100% - 2 * var(--space-2));
+  height: var(--size-row);
+  margin: 0 var(--space-2);
+  padding: 0 var(--space-2) 0 var(--space-2-5);
+  border-radius: var(--radius-sm);
+  color: var(--sidebar-fg);
+  font: var(--t-ui);
+  text-decoration: none;
+}
+
+.aw-item:hover {
+  background: var(--sidebar-hover);
+}
+
+/* A sidebar row being dragged, and a line where it would land. */
+.aw-item.is-dragging {
+  opacity: 0.5;
+}
+
+.aw-dropline {
+  position: relative;
+}
+
+.aw-dropline::after {
+  position: absolute;
+  right: var(--space-2);
+  left: var(--space-2);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  content: '';
+  pointer-events: none;
+}
+
+.aw-dropline.is-before::after {
+  top: -1px;
+}
+
+.aw-dropline.is-after::after {
+  bottom: -1px;
+}
+
+.aw-item__lead {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  color: var(--sidebar-fg-muted);
+}
+
+.aw-item__trail {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  flex: 0 0 auto;
+  max-width: 58%;
+}
+
+.aw-item__meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--t-caption);
+  color: var(--sidebar-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.aw-item.is-unread {
+  color: var(--sidebar-fg-strong);
+  font-weight: var(--weight-bold);
+}
+
+.aw-item.is-unread .aw-item__lead {
+  color: var(--sidebar-fg-strong);
+}
+
+.aw-item.is-active,
+.aw-item.is-active:hover {
+  background: var(--sidebar-active-bg);
+  color: var(--sidebar-active-fg);
+}
+
+.aw-item.is-active .aw-item__lead,
+.aw-item.is-active .aw-item__meta,
+.aw-item.is-active .aw-attn--done {
+  color: var(--sidebar-active-fg);
+}
+
+.aw-item--nested {
+  position: relative;
+  height: 28px;
+  padding-left: 38px;
+  font-size: calc(13px * var(--text-scale));
+}
+
+.aw-item--nested::before {
+  content: "";
+  position: absolute;
+  left: 19px;
+  top: 3px;
+  width: 10px;
+  height: 11px;
+  border-left: 1.5px solid var(--sidebar-fg-muted);
+  border-bottom: 1.5px solid var(--sidebar-fg-muted);
+  border-bottom-left-radius: var(--radius-sm);
+  opacity: 0.55;
+}
+
+.aw-attn {
+  display: inline-flex;
+  align-items: center;
+}
+
+.aw-attn--needs {
+  height: 18px;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-full);
+  font: var(--t-tag);
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  white-space: nowrap;
+}
+
+.aw-attn--failed {
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--danger);
+  color: var(--on-danger);
+}
+
+.aw-attn--done {
+  color: var(--sidebar-fg-muted);
+}
+
+/* Messages sidebar while it loads */
+.aw-sidebar__skeleton {
+  padding: 0 var(--space-2);
+}
+
+/* A row in your own sidebar sections (C2.9) being dragged, and a line where it would land. */
+.aw-sidebar__placed {
+  position: relative;
+}
+
+.aw-sidebar__placed.is-dragging {
+  opacity: 0.4;
+}
+
+.aw-sidebar__placed.is-drop-before::after,
+.aw-sidebar__placed.is-drop-after::after {
+  position: absolute;
+  right: var(--space-2);
+  left: var(--space-2);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--rail-indicator);
+  content: '';
+  pointer-events: none;
+}
+
+.aw-sidebar__placed.is-drop-before::after {
+  top: -1px;
+}
+
+.aw-sidebar__placed.is-drop-after::after {
+  bottom: -1px;
+}
+
+/* Touch screens: bigger rows and no hover-only controls. */
+@media (pointer: coarse) {
+  .aw-item,
+  .aw-item--nested {
+    height: 44px;
+  }
+
+  .aw-section__head {
+    height: 44px;
+  }
+
+  .aw-section__toggle {
+    height: 44px;
+  }
+
+  .aw-sidebar__actions .aw-iconbtn,
+  .aw-tree__row > .aw-iconbtn,
+  .aw-section__add {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .aw-tree__row > .aw-iconbtn {
+    right: 0;
+    opacity: 1;
+  }
+
+  .aw-tree__row > .aw-tree__menu {
+    right: 44px;
+  }
+
+  .aw-tree__row > .aw-item,
+  .aw-tree__row:is(:hover, :focus-within) > .aw-item {
+    padding-right: 88px;
+  }
+
+  .aw-tree__row:is(:hover, :focus-within) > .aw-item .aw-badge {
+    display: inline-flex;
+  }
+
+  .aw-sidebar__slim {
+    display: none;
+  }
+}
+
+@media (hover: none) {
+  .aw-section__add {
+    opacity: 1;
+  }
+}

@@ -202,7 +202,7 @@ export function SearchPage() {
   })
   const hits = results.data ?? []
   const oneProject = Boolean(projectId) || hits.every((hit) => hit.projectId === hits[0]?.projectId)
-  useShellPage({ home: !scope, mainClassName: 'aw-main--page', project: scope })
+  useShellPage({ mainClassName: 'aw-main--page', project: scope })
   const mobile = useMobileWidth()
   const filters = queryFilters(query)
   const shortcuts = QUICK_FILTERS.filter((quick) => !quick.module || experience.moduleOn(quick.module))

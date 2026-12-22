@@ -313,7 +313,7 @@
   flex: 1;
   min-width: 0;
   color: var(--content-fg);
-  font: var(--t-ui-strong);
+  font: var(--t-ui);
   text-decoration: none;
 }
 

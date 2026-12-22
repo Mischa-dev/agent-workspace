@@ -14145,6 +14145,64 @@
         ],
         "type": "object"
       },
+      "RecentDoc": {
+        "description": "A document as a list across spaces names it: where it is, when it last\nchanged and who changed it.",
+        "properties": {
+          "excerpt": {
+            "description": "How a page starts, as Markdown.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocKind"
+          },
+          "restricted": {
+            "description": "Only the people named on it, or on what it is inside, can see it.",
+            "type": "boolean"
+          },
+          "spaceId": {
+            "description": "The space it is in.",
+            "type": "string"
+          },
+          "spaceName": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "updatedById": {
+            "description": "Who changed it last, when that is known.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedByName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "spaceId",
+          "spaceName",
+          "restricted",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
       "RecipeView": {
         "properties": {
           "id": {
@@ -19691,6 +19749,13 @@
         "additionalProperties": false,
         "description": "A theme: its light and dark modes, and CSS for both.",
         "properties": {
+          "choices": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "How the app is arranged under this theme, by choice: `shell`\n(`sidebar` or `desk`), `side` (`left`, `right`), `home` (`list`,\n`one`), `chat` (`plain`, `bubbles`), `faces` (`letters`,\n`characters`), `color` (`calm`, `vivid`), `corners` (`standard`,\n`crisp`, `round`), `gap` (`standard`, `none`, `wide`), `font`\n(`standard`, `serif`, `mono`) and `motion` (`calm`, `lively`). One\nleft out is as the built-in theme it starts from has it.",
+            "type": "object"
+          },
           "css": {
             "description": "Extra CSS, applied in both modes. It may target the published part\nnames (classes such as `aw-card`, see the contract) and use the\ntokens as `var(--name)`; it can't load anything (no `url()`,\n`@import` or `@font-face`) or use backslash escapes.",
             "type": "string"
@@ -88053,6 +88118,370 @@
           "workspace"
         ],
         "x-operation-kind": "change"
+      }
+    },
+    "/api/v2/w/{workspace}/ops/doc_recent_list": {
+      "post": {
+        "description": "The pages, sheets, whiteboards, collections and dashboards of every space you are in, the latest change first, with the space each one is in and who changed it last. Narrow to one space (spaceId), by kinds or by words in the title (query). For one space's folders and everything in them, use doc_list.",
+        "operationId": "doc_recent_list",
+        "parameters": [
+          {
+            "description": "The workspace the operation acts in, by id or slug. A target in another workspace is not found.",
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "kinds": {
+                    "description": "Only these kinds: page, sheet, whiteboard, collection, dashboard.\nLeft out, all of them.",
+                    "items": {
+                      "$ref": "#/components/schemas/DocKind"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "limit": {
+                    "description": "How many, 60 by default and 200 at most.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "query": {
+                    "description": "Only documents with these words in their title.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "spaceId": {
+                    "description": "Only this space (a project): its id, link or key. Left out, every\nspace you are in.",
+                    "maxLength": 2048,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "title": "DocRecentListInput",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "docs": {
+                              "description": "Newest change first.",
+                              "items": {
+                                "$ref": "#/components/schemas/RecentDoc"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "docs"
+                          ],
+                          "title": "DocRecentListView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Done: outcome ok, with the value."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "paused": {
+                          "const": false
+                        },
+                        "pendingReview": {
+                          "const": false
+                        },
+                        "preview": {
+                          "type": "boolean"
+                        },
+                        "replaySafe": {
+                          "type": "boolean"
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        },
+                        "requestId": {
+                          "type": "string"
+                        },
+                        "value": {
+                          "properties": {
+                            "docs": {
+                              "description": "Newest change first.",
+                              "items": {
+                                "$ref": "#/components/schemas/RecentDoc"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "docs"
+                          ],
+                          "title": "DocRecentListView",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "details": {
+                          "type": "object"
+                        },
+                        "field": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "module": {
+                          "type": "string"
+                        },
+                        "outcome": {
+                          "enum": [
+                            "unauthenticated",
+                            "not_found",
+                            "invalid_request",
+                            "permission_denied",
+                            "conflict",
+                            "rate_limited",
+                            "limit_reached",
+                            "workspace_suspended",
+                            "too_large",
+                            "temporarily_unavailable"
+                          ]
+                        },
+                        "retryCategory": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "message",
+                        "retryCategory"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "paused": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "paused"
+                          ]
+                        },
+                        {
+                          "properties": {
+                            "pendingReview": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "pendingReview"
+                          ]
+                        }
+                      ],
+                      "properties": {
+                        "outcome": {
+                          "const": "ok"
+                        },
+                        "value": {
+                          "properties": {
+                            "requestId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "paused",
+                                "pending_review"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "value"
+                      ]
+                    }
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Refused or failed: the outcome says why, and the status follows it."
+          }
+        },
+        "summary": "List recent documents",
+        "tags": [
+          "workspace"
+        ],
+        "x-operation-kind": "query"
       }
     },
     "/api/v2/w/{workspace}/ops/environment_archive": {

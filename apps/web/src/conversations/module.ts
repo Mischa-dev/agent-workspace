@@ -45,5 +45,4 @@ export default {
       loading: 'the thread',
     },
   ],
-  phone: { id: 'chat', space: 'project', rank: 20, part: 'area.chat', icon: 'hash', label: 'Chat', path: '' },
 } satisfies WebModule

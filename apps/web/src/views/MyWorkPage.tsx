@@ -91,12 +91,12 @@ export function MyWorkPage() {
     />
   ) : undefined
 
-  useShellPage({ context: panel, contextKey: shown?.id, home: true, mainClassName: 'aw-main--page', onContextDismiss: closeTask })
+  useShellPage({ context: panel, contextKey: shown?.id, mainClassName: 'aw-main--page', onContextDismiss: closeTask })
 
   return (
     <>
       <div className="aw-page aw-mywork" ref={pageRef}>
-        <PageHeader icon="checklist" title="My work" />
+        <PageHeader title="My tasks" />
         {work.isPending ? <ListSkeleton label="Loading your work" rows={6} /> : null}
         {work.isError ? <ErrorState error={work.error} onRetry={() => void work.refetch()} title="Your work didn’t load" /> : null}
         {empty ? (

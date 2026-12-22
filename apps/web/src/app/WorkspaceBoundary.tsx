@@ -4,6 +4,7 @@ import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom'
 
 import { queryKeys } from '../api/queryKeys'
 import { useAuthenticatedSession, type OrganizationSummary } from '../auth/session'
+import { AgentMoodsProvider } from '../profiles/AgentMoodsProvider'
 import { AvatarSourcesProvider } from '../profiles/AvatarSourcesProvider'
 import { useOnlineMark } from '../realtime/realtimeContext'
 import { useProject, useProjects } from '../projects/hooks'
@@ -56,7 +57,9 @@ export function WorkspaceProvider() {
     <WorkspaceContext.Provider value={workspace}>
       <AvatarSourcesProvider workspaceId={workspace?.id}>
         <AvatarPresence.Provider value={useOnlineMark}>
-          <Outlet />
+          <AgentMoodsProvider>
+            <Outlet />
+          </AgentMoodsProvider>
           {/* Shortcuts and the palette follow the workspace in the address, so they live inside it. */}
           <CommandCenter />
           <Suspense fallback={null}>

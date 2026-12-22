@@ -1,0 +1,115 @@
+/* Every agent as a tile: who it is, what it is doing, and a way to talk to it. */
+.aw-agentgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: var(--space-3);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aw-agenttile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(40px, 1fr) auto;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  padding: var(--space-4);
+  border: 1px solid var(--content-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+}
+
+.aw-agenttile__name {
+  grid-column: 2 / -1;
+  display: grid;
+  min-width: 0;
+}
+
+.aw-agenttile__name strong {
+  overflow: hidden;
+  font: var(--t-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-agenttile__name a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.aw-agenttile__name a:hover {
+  text-decoration: underline;
+}
+
+.aw-agenttile__name span,
+.aw-agenttile__now,
+.aw-agenttile__facts {
+  color: var(--content-fg-muted);
+  font: var(--t-small);
+}
+
+.aw-agenttile__now,
+.aw-agenttile__facts {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.aw-agenttile__facts {
+  grid-column-end: -2;
+}
+
+.aw-agenttile__facts > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aw-agenttile__now {
+  align-self: start;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.aw-agenttile__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+}
+
+@media (hover: hover) {
+  .aw-agenttile:hover {
+    border-color: var(--control-border);
+  }
+}
+
+/* As characters, the tile is the agent's own colour, and where there is room the face leads. */
+html[data-faces='characters'] .aw-agenttile {
+  border-color: transparent;
+  background: color-mix(in oklab, var(--who) var(--who-wash), var(--surface-raised));
+}
+
+html[data-faces='characters'] .aw-agenttile :is(.aw-agenttile__name span, .aw-agenttile__now, .aw-agenttile__facts) {
+  color: var(--content-fg);
+}
+
+@media (min-width: 641px) {
+  html[data-faces='characters'] .aw-agenttile {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(40px, 1fr) auto auto;
+    justify-items: start;
+    padding: var(--space-5);
+  }
+
+  html[data-faces='characters'] .aw-agenttile > .aw-avatar {
+    --av-size: 96px !important;
+  }
+
+  html[data-faces='characters'] .aw-agenttile > * {
+    grid-column: 1;
+  }
+}

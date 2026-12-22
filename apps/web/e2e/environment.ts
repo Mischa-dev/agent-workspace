@@ -6,7 +6,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 
 export const webRoot = path.resolve(here, '..')
 export const repoRoot = path.resolve(webRoot, '../..')
-export const outputRoot = path.join(webRoot, 'e2e-output')
+/** `E2E_RUN` names a folder of its own, for a second run beside the first (with its own ports and database). */
+export const outputRoot = path.join(webRoot, 'e2e-output', process.env.E2E_RUN ?? '')
 export const screenshotDir = path.join(outputRoot, 'screenshots')
 export const storageStatePath = path.join(outputRoot, 'state', 'signed-in.json')
 

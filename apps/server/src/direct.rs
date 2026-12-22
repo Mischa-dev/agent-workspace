@@ -87,7 +87,27 @@ struct DirectOverview {
     workspace_space_id: Option<Uuid>,
     conversations: Vec<DirectConversationItem>,
     people: Vec<ActorView>,
+    /// How each agent among them is doing, by its id.
+    agents: std::collections::BTreeMap<Uuid, AgentPresence>,
     capabilities: DirectCapabilities,
+}
+
+/// Whether an agent can answer right now, for its face in a list.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AgentPresence {
+    reach: crate::replies::reach::Reach,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_seen_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// The newest message of a chat, as one line of its row.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LastMessage {
+    author_id: Uuid,
+    /// Its text on one line, cut short; empty for one that is only files.
+    text: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -103,6 +123,10 @@ struct DirectConversationItem {
     #[serde(flatten)]
     counts: crate::conversations::UnreadCounts,
     last_activity_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last: Option<LastMessage>,
+    /// The agents writing an answer here right now.
+    working: Vec<Uuid>,
     /// Kept in this workspace (R20), rather than the people's own.
     kept: bool,
     /// Tells apart a pair's DMs when the list has more than one (R31): the
@@ -133,6 +157,9 @@ struct DirectConversationRow {
     kept: bool,
     workspace_id: Uuid,
     workspace_name: Option<String>,
+    last_author_id: Option<Uuid>,
+    last_text: Option<String>,
+    working: Vec<Uuid>,
 }
 
 #[derive(Debug, FromRow)]
@@ -191,7 +218,15 @@ async fn direct_overview(
             conversation.dm_key,
             conversation.kept,
             conversation.workspace_id,
-            home.name AS workspace_name
+            home.name AS workspace_name,
+            newest.author_actor_id AS last_author_id,
+            newest.line AS last_text,
+            ARRAY(
+                SELECT DISTINCT request.agent_actor_id
+                FROM reply_requests request
+                WHERE request.conversation_id = conversation.id
+                  AND request.status = 'claimed' AND request.lease_expires_at > now()
+            ) AS working
         FROM conversation_members me
         JOIN conversations conversation ON conversation.id = me.conversation_id
         LEFT JOIN organizations home ON home.id = conversation.workspace_id
@@ -205,6 +240,24 @@ async fn direct_overview(
             ORDER BY entry.sequence DESC
             LIMIT 1
         ) last_entry ON true
+        -- What was last said: not an agent's lines about its own work. The
+        -- marks that start a line (lists, headings, quotes) go before the
+        -- lines are joined, since they mean nothing in the middle of one.
+        LEFT JOIN LATERAL (
+            SELECT message.author_actor_id,
+                   left(regexp_replace(
+                       regexp_replace(
+                           left(message.plain_text, 600),
+                           '(^|\n)\s*([-*+>]|#{1,6}|\d+[.)])\s+', ' ', 'g'
+                       ),
+                       '\s+', ' ', 'g'
+                   ), 160) AS line
+            FROM messages message
+            WHERE message.conversation_id = conversation.id
+              AND message.removed_at IS NULL AND NOT message.interim
+            ORDER BY message.created_at DESC, message.id DESC
+            LIMIT 1
+        ) newest ON true
         LEFT JOIN LATERAL (
             SELECT jsonb_agg(
                 jsonb_build_object(
@@ -301,6 +354,11 @@ async fn direct_overview(
                 counts,
                 read_state,
                 last_activity_at: row.last_activity_at,
+                last: row.last_author_id.map(|author_id| LastMessage {
+                    author_id,
+                    text: row.last_text.unwrap_or_default().trim().to_owned(),
+                }),
+                working: row.working,
                 kept: row.kept,
                 label,
             })
@@ -335,7 +393,8 @@ async fn direct_overview(
     .await?
     .into_iter()
     .map(ActorView::from)
-    .collect();
+    .collect::<Vec<_>>();
+    let agents = agents_among(&mut transaction, organization_id, &conversations, &people).await?;
     let standing =
         crate::roles::standing(&mut transaction, organization_id, principal.actor_id).await?;
     let capabilities = DirectCapabilities {
@@ -349,8 +408,46 @@ async fn direct_overview(
         workspace_space_id,
         conversations,
         people,
+        agents,
         capabilities,
     }))
+}
+
+/// How the agents in these chats, and the ones a chat could start with, are
+/// doing.
+async fn agents_among(
+    transaction: &mut Transaction<'_, Postgres>,
+    workspace_id: Uuid,
+    conversations: &[DirectConversationItem],
+    people: &[ActorView],
+) -> Result<std::collections::BTreeMap<Uuid, AgentPresence>, AppError> {
+    let ids = conversations
+        .iter()
+        .flat_map(|conversation| &conversation.members)
+        .chain(people)
+        .filter(|actor| actor.kind != "human") // kind-check: mechanical (only an agent has a reach)
+        .map(|actor| actor.id)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    if ids.is_empty() {
+        return Ok(std::collections::BTreeMap::new());
+    }
+    Ok(
+        crate::replies::reach::reach_of(transaction, workspace_id, &ids)
+            .await?
+            .into_iter()
+            .map(|(id, reached)| {
+                (
+                    id,
+                    AgentPresence {
+                        reach: reached.reach,
+                        last_seen_at: reached.seen_at,
+                    },
+                )
+            })
+            .collect(),
+    )
 }
 
 /// Whether the account may start a DM or group with anyone: its role in

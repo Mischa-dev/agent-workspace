@@ -17,7 +17,7 @@ import { AssistantTurnOn } from './AssistantTurnOn'
  * "Ask" passes its words in history state, and they're sent there first.
  */
 export function AssistantPage() {
-  useShellPage({ home: true, mainClassName: 'aw-main--page' })
+  useShellPage({ mainClassName: 'aw-main--page' })
   const navigate = useNavigate()
   // Words from the command menu come in history state, which a link can't
   // set, so nothing is sent as you unless you typed it here.
