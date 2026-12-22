@@ -10,8 +10,12 @@ import { seededValue, storageStatePath, webOrigin } from './environment'
 
 test.use({ storageState: storageStatePath })
 
-/** Requests that aren't part of what a page shows. */
-const ASIDE = /^\/api\/(v1\/start|v2\/live\/|v1\/telemetry|v1\/auth\/csrf)/
+/**
+ * Requests that aren't part of what a page shows, and the details of the
+ * request the inbox happens to open first: its card is drawn from the inbox's
+ * own answer meanwhile, and which one it is isn't known before that.
+ */
+const ASIDE = /^\/api\/(v1\/start|v2\/live\/|v1\/telemetry|v1\/auth\/csrf|v2\/(w\/[^/]+\/)?ops\/request_get$)/
 
 /** A read as both sides name it, whatever order its parameters come in. */
 function named(method: string, address: string) {
