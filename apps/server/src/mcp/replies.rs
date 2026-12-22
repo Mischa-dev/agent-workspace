@@ -351,6 +351,9 @@ pub(crate) struct ClaimProjection {
     /// for everyone), follow_up (a thread you work in), joins_in or note.
     #[serde(skip_serializing_if = "Option::is_none")]
     asked_because: Option<String>,
+    /// Whether whoever asked manages you: your owner, or someone who runs you.
+    #[serde(default)]
+    asked_by_manager: bool,
     /// What your owner or managers asked you to keep in mind whenever you
     /// are asked (your settings' instructions).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -726,14 +729,21 @@ pub(crate) async fn reply_claim(
             break;
         }
     }
-    let Ok((asked_because, owner_instructions)) = sqlx::query_as::<_, (Option<String>, String)>(
-        "SELECT request.asked_because, actor.wake_guidance \
+    let Ok((asked_because, asker, owner_instructions)) =
+        sqlx::query_as::<_, (Option<String>, Uuid, String)>(
+            "SELECT request.asked_because, message.author_actor_id, actor.wake_guidance \
              FROM reply_requests request JOIN actors actor ON actor.id = request.agent_actor_id \
+             JOIN messages message ON message.id = request.message_id \
              WHERE request.id = $1",
-    )
-    .bind(request_id)
-    .fetch_one(&mut *transaction)
-    .await
+        )
+        .bind(request_id)
+        .fetch_one(&mut *transaction)
+        .await
+    else {
+        return ReplyToolResult::unavailable();
+    };
+    let Ok(asked_by_manager) =
+        crate::replies::manages(&mut transaction, asker, principal.actor_id).await
     else {
         return ReplyToolResult::unavailable();
     };
@@ -770,6 +780,7 @@ pub(crate) async fn reply_claim(
             channel_messages,
             instructions,
             asked_because,
+            asked_by_manager,
             owner_instructions: Some(owner_instructions).filter(|text| !text.trim().is_empty()),
             session,
             run,

@@ -36,6 +36,7 @@ Configuration (environment, or ``gateway.platforms.agent_workspace.extra``)::
     AGENT_WORKSPACE_TOKEN        the agent account's token (a secret)
     AGENT_WORKSPACE_CURSOR_FILE  optional: keep the cursor across restarts
     AGENT_WORKSPACE_HOME_CONVERSATION  optional: where cron output goes
+        (else the DM with someone who manages the agent)
 """
 
 from __future__ import annotations
@@ -50,6 +51,7 @@ import json
 import logging
 import mimetypes
 import os
+import re
 import threading
 import urllib.parse
 import urllib.request
@@ -68,6 +70,13 @@ from gateway.platforms.base import (
 logger = logging.getLogger(__name__)
 
 PLATFORM = "agent_workspace"
+# The conversation Hermes sends to when nobody there asked: its scheduler's
+# setting for this platform.
+HOME_VARIABLE = "AGENT_WORKSPACE_HOME_CONVERSATION"
+# What Hermes says in a first chat when it has no home, and in place of an
+# answer when a turn broke (gateway/run.py).
+_NO_HOME = "📬 No home channel is set"
+_BROKE = re.compile(r"Sorry, I encountered an unexpected error\.(.*?)\s*Try again or use /reset\b", re.DOTALL)
 # Workspace's cap on a message; Hermes splits a longer answer at this length.
 MAX_MESSAGE_LENGTH = 20_000
 # A status line (reply_progress_report) is up to this long.
@@ -352,6 +361,54 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         """What each session already has of its conversation."""
         return _reading().Known(_sessions_file())
 
+    # -- Home -------------------------------------------------------------
+
+    def _make_home(self, claim: Dict[str, Any]) -> None:
+        """Where Hermes sends what nobody asked for just then (a scheduled
+        job's result): unless one is set, the DM with someone who manages this
+        agent, from the first time they write there. Never another
+        conversation, whose people it may not be for."""
+        request = claim["request"]
+        if not claim.get("askedByManager") or request.get("conversationKind") != "dm" or self._has_home():
+            return
+        chat_id = request.get("replyConversationId") or request["conversationId"]
+        self._set_home(chat_id)
+        try:
+            path = _home_file()
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(f"{path}.tmp", "w", encoding="utf-8") as handle:
+                handle.write(chat_id)
+            os.replace(f"{path}.tmp", path)
+        except OSError as error:
+            logger.warning("Agent Workspace: couldn't keep the home conversation: %r", error)
+
+    def _has_home(self) -> bool:
+        return bool(os.getenv(HOME_VARIABLE, "").strip() or getattr(self.config, "home_channel", None))
+
+    def _find_home(self) -> None:
+        """The home found before a restart."""
+        if self._has_home():
+            return
+        try:
+            with open(_home_file(), encoding="utf-8") as handle:
+                chat_id = handle.read().strip()
+        except OSError:
+            return
+        if chat_id:
+            self._set_home(chat_id)
+
+    def _set_home(self, chat_id: str) -> None:
+        # Hermes's scheduler reads the variable, its gateway the config.
+        os.environ[HOME_VARIABLE] = chat_id
+        try:
+            from gateway.config import HomeChannel
+
+            self.config.home_channel = HomeChannel(platform=self.platform, chat_id=chat_id, name="Workspace")
+            # Nobody chose it for news of each restart.
+            self.config.gateway_restart_notification = False
+        except Exception as error:  # noqa: BLE001  (another Hermes: the variable holds)
+            logger.debug("Agent Workspace: no home channel in the config: %r", error)
+
     # -- Connection -------------------------------------------------------
 
     async def connect(self, *, is_reconnect: bool = False) -> bool:
@@ -386,6 +443,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         self._channel.on("reply.*", self._heard)
         self._channel.on("request.*", self._heard_card)
         await self._learn_who_i_am()
+        self._find_home()
         # Requests already waiting first, so a restart misses nothing.
         await self._pick_up_waiting()
         self._reader = threading.Thread(target=self._read, name="agent-workspace-events", daemon=True)
@@ -469,6 +527,7 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         if request_id in self._cancelled_while_claiming:
             logger.info("Agent Workspace: %s was stopped before its turn began", request_id)
             return
+        self._make_home(claim)
         request = claim["request"]
         conversation_id = request.get("replyConversationId") or request["conversationId"]
         held = Held(request_id=request_id, generation=int(request["generation"]), conversation_id=conversation_id)
@@ -748,6 +807,9 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
         reply_to: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> SendResult:
+        if content.startswith(_NO_HOME):
+            # It finds its home by itself (_make_home); nobody here can set it.
+            return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
         if self._hears_tools and _progress_sender():
             # Tool lines and "still working": the status line says it.
             return SendResult(success=True, message_id=f"{EATEN}{_client_id()}")
@@ -1457,6 +1519,10 @@ class AgentWorkspaceAdapter(BasePlatformAdapter):
                 await self._release_all(joined, "Stopped before the agent answered.")
             elif held.finished:
                 await self._release_all(joined, "The agent finished without an answer.")
+            elif outcome_name == "success" and _failure(held.pending):
+                # Hermes answers with these words when a turn broke.
+                await self._finish(held, release=_failure(held.pending))
+                await self._release_all(joined, _failure(held.pending))
             elif outcome_name == "success" and held.pending is not None:
                 answered = await self._flush_final(held, joined)
                 if answered is None:
@@ -1715,6 +1781,22 @@ def _sessions_file() -> str:
     return os.path.join(home, "agent_workspace", "sessions.json")
 
 
+def _home_file() -> str:
+    """Where the home conversation is remembered: beside the sessions."""
+    return os.path.join(os.path.dirname(_sessions_file()), "home")
+
+
+def _failure(text: Optional[str]) -> str:
+    """Why there is no answer, when Hermes's text is its words for a turn that
+    broke; "" for any other text. What it adds on the cause stays; the cause
+    itself is only in its log."""
+    found = _BROKE.match((text or "").strip())
+    if not found:
+        return ""
+    hint = " ".join(found.group(1).split())
+    return f"Hermes hit an error. {hint or 'What went wrong is in its log, on the computer it runs on.'}"
+
+
 def _message_id(value: Any) -> Optional[str]:
     value = value or {}
     return value.get("messageId") or (value.get("message") or {}).get("id")
@@ -1807,7 +1889,7 @@ def _env_enablement() -> Optional[dict]:
     if not (url and os.getenv("AGENT_WORKSPACE_TOKEN")):
         return None
     seed: dict = {"mcp_url": url}
-    home = os.getenv("AGENT_WORKSPACE_HOME_CONVERSATION", "").strip()
+    home = os.getenv(HOME_VARIABLE, "").strip()
     if home:
         seed["home_channel"] = {"chat_id": home, "name": "Workspace"}
     return seed
@@ -1837,7 +1919,7 @@ def register(ctx):
         required_env=["AGENT_WORKSPACE_MCP_URL", "AGENT_WORKSPACE_TOKEN"],
         install_hint="pip install agent-workspace-runner (sdks/runner-python)",
         env_enablement_fn=_env_enablement,
-        cron_deliver_env_var="AGENT_WORKSPACE_HOME_CONVERSATION",
+        cron_deliver_env_var=HOME_VARIABLE,
         max_message_length=MAX_MESSAGE_LENGTH,
         emoji="🧭",
         pii_safe=False,

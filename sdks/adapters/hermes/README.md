@@ -24,7 +24,7 @@ Optional settings:
 | | |
 |---|---|
 | `AGENT_WORKSPACE_CURSOR_FILE` | Keep the event cursor in a file across restarts. Without it the server keeps the place for the connection. |
-| `AGENT_WORKSPACE_HOME_CONVERSATION` | A conversation id for cron and notification output. |
+| `AGENT_WORKSPACE_HOME_CONVERSATION` | A conversation id for cron and notification output. Without it, the DM with someone who manages the agent, from the first time they write there. |
 
 ## How it behaves
 

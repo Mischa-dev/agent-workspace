@@ -6,6 +6,7 @@ the delivery fixtures' envelope, as the stream carries it.
 """
 
 import asyncio
+import dataclasses
 import copy
 import enum
 import importlib.util
@@ -42,6 +43,14 @@ def _install_gateway():
 
     class Platform(str):
         pass
+
+    @dataclasses.dataclass
+    class HomeChannel:
+        platform: str
+        chat_id: str
+        name: str
+
+    config.HomeChannel = HomeChannel
 
     class MessageType(enum.Enum):
         TEXT = "text"
@@ -235,6 +244,8 @@ class FakeWorkspace:
         self.authors = {}
         # Fields of a request's claim, by request id, where not the default.
         self.requests = {}
+        # Added to a request's claim, beside its request.
+        self.claims = {}
         # A server from before reply_send's alsoAnswers.
         self.before_also_answers = False
         # A server from before reply_stream and steps.
@@ -278,6 +289,7 @@ class FakeWorkspace:
                         **self.message_extras.get(arguments["requestId"], {})}],
                     "instructions": "",
                     "session": None,
+                    **self.claims.get(arguments["requestId"], {}),
                 }
             )
         if name == "file_get" and arguments.get("link"):
@@ -379,6 +391,52 @@ class PluginCase(unittest.IsolatedAsyncioTestCase):
 
 
 class PluginTest(PluginCase):
+    async def test_scheduled_work_goes_to_the_dm_of_someone_who_manages_the_agent(self):
+        home = lambda: os.environ.get("AGENT_WORKSPACE_HOME_CONVERSATION")  # noqa: E731
+        dm = {"conversationKind": "dm"}
+        # Not a channel, and not someone else's DM.
+        self.workspace.claims["r1"] = {"askedByManager": True}
+        self.workspace.requests["r2"] = {**dm, "conversationId": "dm-guest", "replyConversationId": "dm-guest"}
+        for request in ("r1", "r2"):
+            await self.hear(reply_event("reply.requested", request, f"e-{request}"))
+            self.assertIsNone(home())
+        # Hermes's notice about it is not for the conversation.
+        notice = await self.adapter.send("dm-guest", "📬 No home channel is set for Agent_Workspace. A home channel is…")
+        self.assertTrue(notice.success)
+        self.assertEqual(self.workspace.named("message_send") + self.workspace.named("reply_send"), [])
+
+        self.workspace.requests["r3"] = {**dm, "conversationId": "dm-owner", "replyConversationId": "dm-owner"}
+        self.workspace.claims["r3"] = {"askedByManager": True}
+        await self.hear(reply_event("reply.requested", "r3", "e-r3"))
+        self.assertEqual(home(), "dm-owner")
+        self.assertEqual(self.adapter.config.home_channel.chat_id, "dm-owner")
+
+        # It is remembered, and one that is set stands.
+        del os.environ["AGENT_WORKSPACE_HOME_CONVERSATION"]
+        again = await self.start()
+        self.assertEqual((home(), again.config.home_channel.chat_id), ("dm-owner", "dm-owner"))
+        await again.disconnect()
+        os.environ["AGENT_WORKSPACE_HOME_CONVERSATION"] = "chosen"
+        self.workspace.requests["r4"] = self.workspace.requests["r3"]
+        self.workspace.claims["r4"] = {"askedByManager": True}
+        await self.hear(reply_event("reply.requested", "r4", "e-r4"))
+        self.assertEqual(home(), "chosen")
+
+    async def test_a_turn_that_broke_gives_the_request_back_and_says_why(self):
+        words = "Sorry, I encountered an unexpected error.{}\nTry again or use /reset to start a fresh session."
+        reasons = {
+            "": "Hermes hit an error. What went wrong is in its log, on the computer it runs on.",
+            " Your plan's usage limit has been reached. It resets in ~3h.": (
+                "Hermes hit an error. Your plan's usage limit has been reached. It resets in ~3h."
+            ),
+        }
+        for number, (hint, reason) in enumerate(reasons.items()):
+            await self.hear(reply_event("reply.requested", f"r{number}", f"e{number}"))
+            await self.adapter.send(CONVERSATION, words.format(hint))
+            await self.adapter.on_processing_complete(self.adapter.handled[number], Outcome.SUCCESS)
+            self.assertEqual(self.workspace.named("reply_release")[number]["reason"], reason)
+        self.assertEqual(self.workspace.named("reply_send"), [])
+
     async def test_a_request_becomes_one_message_from_the_person_who_asked(self):
         await self.hear(reply_event("reply.requested", "r1", "e1"))
         await self.hear(reply_event("reply.requested", "r1", "e1-again"))

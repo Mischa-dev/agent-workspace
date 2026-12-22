@@ -1651,6 +1651,43 @@ pub(crate) struct RetryOutcome {
     pub(crate) agent_actor_id: Uuid,
 }
 
+/// Whether someone manages an agent, as `access::may_manage_account` says and
+/// `candidates` reads for many at once: its owner, a named manager, or for one
+/// a workspace owns, whoever manages every agent there.
+pub(crate) async fn manages(
+    connection: &mut PgConnection,
+    manager: Uuid,
+    agent: Uuid,
+) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar::<_, bool>(
+        r#"
+        SELECT actor.owner_account_id IS NOT DISTINCT FROM $2 OR EXISTS (
+                   -- A named manager still holding `agents.manage` in a
+                   -- workspace the agent is in.
+                   SELECT 1 FROM account_managers manager
+                   JOIN organization_memberships agent_in
+                     ON agent_in.actor_id = manager.account_id
+                   JOIN organization_memberships holder
+                     ON holder.organization_id = agent_in.organization_id
+                    AND holder.actor_id = manager.manager_account_id AND holder.enabled
+                    AND role_allows(holder.role, holder.role_id, 'agents.manage')
+                   WHERE manager.account_id = actor.id AND manager.manager_account_id = $2
+               ) OR EXISTS (
+                   SELECT 1 FROM organization_memberships holder
+                   WHERE holder.organization_id = actor.owner_workspace_id
+                     AND holder.actor_id = $2 AND holder.enabled
+                     AND role_allows(holder.role, holder.role_id, 'agents.manage_any')
+               )
+        FROM actors actor WHERE actor.id = $1
+        "#,
+    )
+    .bind(agent)
+    .bind(manager)
+    .fetch_optional(connection)
+    .await?
+    .unwrap_or(false))
+}
+
 /// Put an expired, released or stopped request back in the agent's inbox
 /// and wake it, for someone who may post in its conversation. Someone who
 /// can't see the conversation gets the same answer as for a request that
@@ -1677,28 +1714,12 @@ pub(crate) async fn retry_request_in(
     // agent removed from a group would otherwise hold a pending request it
     // can never see. Requests about a removed message were withdrawn when it
     // was removed; the update below refuses them anyway.
-    let (answerable, who_can_ask, asker_manages_it) = sqlx::query_as::<_, (bool, String, bool)>(
+    let (answerable, who_can_ask) = sqlx::query_as::<_, (bool, String)>(
         r#"
         SELECT actor.status = 'active'
                AND (request.project_id IS NULL OR COALESCE(membership.enabled, false))
                AND conversation_visible_to(request.conversation_id, request.agent_actor_id),
-               actor.who_can_ask,
-               (actor.owner_account_id IS NOT DISTINCT FROM $2 OR EXISTS (
-                   -- A named manager still holding `agents.manage` in a
-                   -- workspace the agent is in.
-                   SELECT 1 FROM account_managers manager
-                   JOIN organization_memberships agent_in
-                     ON agent_in.actor_id = manager.account_id
-                   JOIN organization_memberships holder
-                     ON holder.organization_id = agent_in.organization_id
-                    AND holder.actor_id = manager.manager_account_id AND holder.enabled
-                    AND role_allows(holder.role, holder.role_id, 'agents.manage')
-                   WHERE manager.account_id = actor.id AND manager.manager_account_id = $2
-               ) OR EXISTS (
-                   SELECT 1 FROM organization_memberships holder
-                   WHERE holder.organization_id = actor.owner_workspace_id
-                     AND holder.actor_id = $2 AND holder.enabled
-                     AND role_allows(holder.role, holder.role_id, 'agents.manage_any')))
+               actor.who_can_ask
         FROM reply_requests request
         JOIN actors actor ON actor.id = request.agent_actor_id
         LEFT JOIN project_memberships membership
@@ -1708,7 +1729,6 @@ pub(crate) async fn retry_request_in(
         "#,
     )
     .bind(request_id)
-    .bind(actor_id)
     .fetch_one(&mut **transaction)
     .await?;
     if !answerable {
@@ -1722,7 +1742,7 @@ pub(crate) async fn retry_request_in(
     if !wakes::may_ask(
         wakes::WhoCanAsk::parse(&who_can_ask).unwrap_or_default(),
         author_answers(transaction, actor_id).await?,
-        asker_manages_it,
+        manages(transaction, actor_id, agent_actor_id).await?,
     ) {
         return Err(AppError::Conflict(
             "reply request",
