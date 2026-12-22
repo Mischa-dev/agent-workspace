@@ -56,6 +56,7 @@ export const PART_IDS = [
   'talk.sidebar_sections',
   'talk.replies',
   'talk.typing',
+  'talk.alerts_offer',
   'talk.channel_memory',
   'thing.comments',
   'thing.proposals',

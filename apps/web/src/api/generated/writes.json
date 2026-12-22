@@ -1236,6 +1236,16 @@
   },
   {
     "kind": "change",
+    "name": "server_first_look_set",
+    "title": "Set who looks at server problems first"
+  },
+  {
+    "kind": "change",
+    "name": "server_problem_hide",
+    "title": "Hide a server problem"
+  },
+  {
+    "kind": "change",
     "name": "session_bind",
     "title": "Bind agent session"
   },

@@ -6022,6 +6022,52 @@
     "automation": true,
     "destructive": false,
     "emits": [
+      "server_first_look.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "server_first_look_set",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Set who looks at server problems first"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
+      "notification.changed"
+    ],
+    "idempotent": true,
+    "kind": "change",
+    "long": false,
+    "module": "workspace",
+    "name": "server_problem_hide",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "Hide a server problem"
+  },
+  {
+    "automation": false,
+    "destructive": false,
+    "emits": [],
+    "idempotent": false,
+    "kind": "query",
+    "long": false,
+    "module": "workspace",
+    "name": "server_problem_list",
+    "permission": null,
+    "preview": false,
+    "proposable": false,
+    "title": "List the server's problems"
+  },
+  {
+    "automation": true,
+    "destructive": false,
+    "emits": [
       "conversation.reply_requests_changed"
     ],
     "idempotent": true,

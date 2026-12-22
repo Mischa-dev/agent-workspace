@@ -50,8 +50,9 @@ function page(
 const manager = ({ workspace }: SettingsVisibility) => can(workspace, 'settings.manage')
 const auditor = ({ workspace }: SettingsVisibility) => can(workspace, 'settings.audit')
 const exporter = ({ workspace }: SettingsVisibility) => can(workspace, 'workspace.export')
-/** Runs the server this workspace is on (the server checks the rest). */
-const serverOperator = (context: SettingsVisibility) => manager(context) && context.session.user.capabilities.serverStatus === true
+/** Runs the server this workspace is on, whatever their role in it: its problems are told to them (the server checks the rest). */
+const serverOperator = ({ session }: SettingsVisibility) => session.user.capabilities.serverStatus === true
+const managingOperator = (context: SettingsVisibility) => manager(context) && serverOperator(context)
 const manageProject = ({ project }: SettingsVisibility) => project?.capabilities.manage === true
 const projectWriter = ({ project }: SettingsVisibility) => can(project, 'tasks.edit')
 const launchesRuns = ({ project }: SettingsVisibility) => can(project, 'runs.launch')
@@ -88,7 +89,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
   page('workspace', 'usage', 'Usage', 'activity', ['usage', 'plan', 'limits', 'quota', 'storage', 'seats', 'people', 'emails', 'spend', 'billing'], () => import('./workspace/UsagePage'), { visible: manager }),
   page('workspace', 'audit-log', 'Audit log', ScrollText, ['history', 'activity', 'who changed', 'events'], () => import('./workspace/AuditLogPage'), { visible: auditor }),
   page('workspace', 'server', 'Server', Server, ['version', 'commit', 'backup', 'backups', 'health', 'preflight', 'disk', 'migrations', 'self-hosting'], () => import('./workspace/ServerPage'), { visible: serverOperator }),
-  page('workspace', 'sign-in', 'Sign-in', LogIn, ['sign in', 'login', 'single sign-on', 'sso', 'oidc', 'openid', 'identity', 'provider', 'link', 'unlink', 'locked out'], () => import('./workspace/SignInPage'), { visible: serverOperator }),
+  page('workspace', 'sign-in', 'Sign-in', LogIn, ['sign in', 'login', 'single sign-on', 'sso', 'oidc', 'openid', 'identity', 'provider', 'link', 'unlink', 'locked out'], () => import('./workspace/SignInPage'), { visible: managingOperator }),
   // Project
   page('project', 'general', 'General', 'settings', ['about', 'archive', 'key', 'name'], () => import('./project/GeneralPage')),
   page('project', 'layout', 'Layout', PanelsTopLeft, ['layout', 'presets', 'hide', 'show', 'simplify', 'roles', 'people', 'words', 'rename', 'sidebar', 'bug reporting', 'personal'], () => import('./project/LayoutPage')),

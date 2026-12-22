@@ -199,6 +199,12 @@ pub static NOTIFICATION_KEYWORDS_CHANGED: EventType = signal(
     None,
     "Someone's keyword alerts changed",
 );
+pub static SERVER_FIRST_LOOK_CHANGED: EventType = signal(
+    "server_first_look.changed",
+    "workspace",
+    None,
+    "Who looks at problems with the server first changed",
+);
 pub static SIDEBAR_CHANGED: EventType = signal(
     "sidebar.changed",
     "messages",
@@ -1162,6 +1168,7 @@ pub fn catalog() -> &'static [&'static EventType] {
         &CONVERSATION_PINS_CHANGED,
         &MESSAGE_DRAFT_CHANGED,
         &NOTIFICATION_KEYWORDS_CHANGED,
+        &SERVER_FIRST_LOOK_CHANGED,
         &SIDEBAR_CHANGED,
         &SAVED_SEARCHES_CHANGED,
         &FOLLOWS_CHANGED,

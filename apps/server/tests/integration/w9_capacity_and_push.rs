@@ -447,6 +447,93 @@ async fn a_plan_with_only_a_weekly_window_alerts_its_owner_once_with_ready_tasks
     assert_eq!(again["outcome"], "no_credit");
 }
 
+/// A DM is in no space. Sending its push once looked the workspace up from
+/// the space, found no row and failed, so a phone never heard of any DM or
+/// group: the notification was in the inbox and nothing else said so. Run
+/// as a role row rules bind, as the live server is.
+#[tokio::test]
+async fn a_dm_reaches_the_phone_with_reply_on_it() {
+    let Some(fixture) = fixture("w9_push_dm").await else {
+        return;
+    };
+    let setup = &fixture.setup;
+    let project = create_project(setup, "PDM", "Push DM").await;
+    let (mara_id, mara) = add_person(setup, &[&project], "mara").await;
+    let (status, device) = call(
+        setup,
+        &mara,
+        "POST",
+        "/api/v1/push/subscriptions",
+        Some("mara-phone"),
+        json!({
+            // No such host, so the attempt to send it ends here.
+            "endpoint": "https://nowhere.invalid.push.services.mozilla.com/send/dm",
+            "keys": device_keys(),
+            "organizationId": setup.organization_id,
+        }),
+    )
+    .await;
+    assert!(status.is_success(), "{device}");
+    let (status, dm) = call(
+        setup,
+        &setup.browser,
+        "POST",
+        "/api/v1/direct/dms",
+        None,
+        json!({"actorId": mara_id}),
+    )
+    .await;
+    assert!(status.is_success(), "{dm}");
+    let dm = dm["conversation"]["id"].as_str().expect("DM");
+    say(
+        setup,
+        &setup.browser,
+        dm,
+        "dm-push",
+        json!({"version": 1, "nodes": [{"type": "text", "text": "The build is ready"}]}),
+    )
+    .await;
+    drain(setup).await;
+
+    let schema = sqlx::query_scalar::<_, String>("SELECT current_schema()::text")
+        .fetch_one(&setup.pool)
+        .await
+        .expect("schema");
+    let mut state = fixture.state.clone();
+    if let Some(role) = crate::support::db::row_rules_role(&setup.pool, &schema).await {
+        let url = std::env::var("AGENT_WORKSPACE_DATABASE_URL").expect("database");
+        state.pool = crate::support::db::schema_pool_as(&url, &schema, role).await;
+    }
+    jobs::run_due(&state, &push_jobs(), &options())
+        .await
+        .expect("run pushes");
+    let attempted = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM push_receipts receipt \
+         JOIN notifications n ON n.id = receipt.notification_id \
+         WHERE n.recipient_actor_id = $1 AND n.kind = 'direct_message'",
+    )
+    .bind(mara_id)
+    .fetch_one(&setup.pool)
+    .await
+    .expect("receipts");
+    let job = sqlx::query_as::<_, (String, Option<String>)>(
+        "SELECT state, last_error FROM background_jobs WHERE kind = $1",
+    )
+    .bind(push::DELIVER_KIND)
+    .fetch_all(&setup.pool)
+    .await
+    .expect("jobs");
+    assert_eq!(attempted, 1, "the DM's push goes to her phone: {job:?}");
+    let offered = sqlx::query_scalar::<_, Vec<String>>(
+        "SELECT actions FROM notification_action_tokens WHERE actor_id = $1",
+    )
+    .bind(mara_id)
+    .fetch_one(&setup.pool)
+    .await
+    .expect("the push's buttons");
+    assert_eq!(offered, ["reply", "read"]);
+}
+
 #[tokio::test]
 async fn push_devices_stay_encrypted_follow_settings_and_lose_access_with_the_project() {
     let Some(fixture) = fixture("w9_push").await else {

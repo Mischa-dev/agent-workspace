@@ -1,6 +1,7 @@
 import { here, legacyPathOf } from '../app/href'
 import { useState, type FormEvent } from 'react'
 
+import { AlertsOffer } from '../alerts/AlertsOffer'
 import { localDraftOwner, readLocal, writeLocal } from '../app/localDrafts'
 import { callOp } from '../api/ops'
 import { toastError } from '../app/mutations'
@@ -116,7 +117,7 @@ export function NotificationDetail({
       </div>
       <p className="aw-inbox__card-meta">
         <StatusChip icon={KIND_ICON[item.kind] ?? 'info'}>{item.projectName}</StatusChip>
-        {item.subject.title === item.title || item.subject.title === item.request?.title ? null : <span>{item.subject.title}</span>}
+        {[item.title, item.request?.title, item.projectName].includes(item.subject.title) ? null : <span>{item.subject.title}</span>}
         <IconButton className="aw-inbox__close" icon="x" label="Close preview" onClick={onBack} />
       </p>
       {!requestTitle ? <h2 className="aw-inbox__card-title" id="inbox-detail-title">{item.title}</h2> : null}
@@ -145,6 +146,7 @@ export function NotificationDetail({
       ) : preview && !saysNothingNew(preview, item) ? (
         <blockquote className="aw-inbox__quote">{preview}</blockquote>
       ) : null}
+      {item.request?.status === 'open' ? <AlertsOffer approving key={`alerts:${item.request.id}`} /> : null}
       {item.replyConversationId && !item.request && view !== 'archived' ? (
         <ReplyInPlace conversationId={item.replyConversationId} key={item.id} onSent={onReplied} to={item.actor?.name ?? null} />
       ) : null}
