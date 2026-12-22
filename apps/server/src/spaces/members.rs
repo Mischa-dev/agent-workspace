@@ -272,6 +272,21 @@ fn refused(error: AppError) -> OpError {
     }
 }
 
+/// Adds an account new to the workspace to a project or team space as a
+/// member, by the rules of `space_member_add`.
+pub(crate) async fn add_new(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    caller: Uuid,
+    space: Uuid,
+    account: Uuid,
+) -> Result<(), OpError> {
+    managed_space(tx, space).await?;
+    memberships::add_member(tx, caller, space, account, "member", None)
+        .await
+        .map_err(refused)?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // space_member_add
 

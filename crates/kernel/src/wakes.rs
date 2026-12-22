@@ -66,17 +66,20 @@ pub enum WhoCanAsk {
     Anyone,
     /// Only accounts that aren't asked to answer themselves: people.
     People,
+    /// Only the accounts chosen for it, with its owner and managers.
+    Chosen,
     /// Only the account's owner and the people who manage it.
     Owner,
 }
 
 impl WhoCanAsk {
-    pub const ALL: [Self; 3] = [Self::Anyone, Self::People, Self::Owner];
+    pub const ALL: [Self; 4] = [Self::Anyone, Self::People, Self::Chosen, Self::Owner];
 
     pub const fn key(self) -> &'static str {
         match self {
             Self::Anyone => "anyone",
             Self::People => "people",
+            Self::Chosen => "chosen",
             Self::Owner => "owner",
         }
     }
@@ -132,6 +135,8 @@ pub struct Candidate {
     pub who_can_ask: WhoCanAsk,
     /// The sender is the account's owner or one of its managers.
     pub sender_manages_it: bool,
+    /// The sender is one of the accounts chosen to ask it.
+    pub sender_chosen: bool,
 }
 
 /// Why an account was asked; stored on the request.
@@ -232,16 +237,23 @@ pub const fn sender_allowed(candidate: &Candidate, message: &Message) -> bool {
         candidate.who_can_ask,
         message.asker_answers,
         candidate.sender_manages_it,
+        candidate.sender_chosen,
     )
 }
 
 /// Whether an account's Who can ask setting lets someone ask it: by a
 /// message, or by pressing Ask again or Continue. `asker_answers` is whether
 /// the asker takes reply requests itself (an answerer, not a person).
-pub const fn may_ask(who_can_ask: WhoCanAsk, asker_answers: bool, asker_manages_it: bool) -> bool {
+pub const fn may_ask(
+    who_can_ask: WhoCanAsk,
+    asker_answers: bool,
+    asker_manages_it: bool,
+    asker_chosen: bool,
+) -> bool {
     match who_can_ask {
         WhoCanAsk::Anyone => true,
         WhoCanAsk::People => !asker_answers,
+        WhoCanAsk::Chosen => asker_manages_it || asker_chosen,
         WhoCanAsk::Owner => asker_manages_it,
     }
 }
@@ -382,6 +394,7 @@ mod tests {
             speaks_up: SpeaksUp::WhenAsked,
             who_can_ask: WhoCanAsk::Anyone,
             sender_manages_it: false,
+            sender_chosen: false,
         }
     }
 
@@ -460,6 +473,25 @@ mod tests {
             ..owner_only
         };
         assert!(decide(&message(Place::Dm), &managed).asked());
+        // Being chosen counts only where choosing does.
+        let chosen = Candidate {
+            sender_chosen: true,
+            ..owner_only
+        };
+        assert!(!decide(&message(Place::Dm), &chosen).asked());
+        let chosen_only = Candidate {
+            who_can_ask: WhoCanAsk::Chosen,
+            ..chosen
+        };
+        assert!(decide(&message(Place::Dm), &chosen_only).asked());
+        let not_chosen = Candidate {
+            sender_chosen: false,
+            ..chosen_only
+        };
+        assert_eq!(
+            decide(&message(Place::Dm), &not_chosen),
+            Outcome::Skip(Skip::SenderNotAllowed)
+        );
         let people_only = Candidate {
             who_can_ask: WhoCanAsk::People,
             named: true,
