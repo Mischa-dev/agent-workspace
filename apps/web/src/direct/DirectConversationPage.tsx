@@ -6,6 +6,8 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { isApiError } from '../api/errors'
 import { queryKeys } from '../api/queryKeys'
 import { toastError } from '../app/mutations'
+import { AlertsOffer } from '../alerts/AlertsOffer'
+import { waitingOn } from '../alerts/whenToOffer'
 import { useAuthenticatedSession } from '../auth/session'
 import { continueConversation, getConversationTimeline, retryReplyRequest, stopAllReplies, stopReplyRequest } from '../conversations/api'
 import { ConversationHeader } from '../conversations/ConversationHeader'
@@ -471,6 +473,7 @@ export function DirectConversationPage() {
           They’ll wait here until someone steps in.
         </Banner>
       ) : null}
+      <AlertsOffer key={`alerts:${conversationId}`} waitingFor={waitingOn(page?.replyRequests ?? [], entries, viewerId)} />
       {!isGroup && standing.data ? <DmStandingBar conversationId={conversationId} name={title} standing={standing.data} /> : null}
       {canPost ? (
         <StructuredComposer

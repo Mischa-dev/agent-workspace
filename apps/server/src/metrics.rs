@@ -10,15 +10,14 @@
 //! content of the file named by `AGENT_WORKSPACE_METRICS_TOKEN_PATH`. Without
 //! that file it answers only in development.
 //!
-//! [`alert`] is how the server tells an operator something needs them. It
-//! goes to the log (target `agent_workspace::alert`, level error) and to any
-//! sink installed with [`install_alert_sink`], which is where notifications
-//! (N1) plug in once they're on main.
+//! [`alert`] writes something an operator should know to the log (target
+//! `agent_workspace::alert`, level error) and counts it. Telling the
+//! operators in the app is `server_problems`.
 
 use std::{
     collections::{BTreeMap, HashMap},
     fmt::Write as _,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -217,23 +216,7 @@ pub struct Alert {
     pub detail: String,
 }
 
-/// Where alerts go besides the log. Notifications (N1) install one.
-pub trait AlertSink: Send + Sync {
-    fn send(&self, alert: &Alert);
-}
-
-fn sinks() -> &'static Mutex<Vec<Arc<dyn AlertSink>>> {
-    static SINKS: OnceLock<Mutex<Vec<Arc<dyn AlertSink>>>> = OnceLock::new();
-    SINKS.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-pub fn install_alert_sink(sink: Arc<dyn AlertSink>) {
-    if let Ok(mut sinks) = sinks().lock() {
-        sinks.push(sink);
-    }
-}
-
-/// Raise an alert. The same key and subject alerts at most once an hour.
+/// Log an alert. The same key and subject alerts at most once an hour.
 pub fn alert(alert: Alert) {
     static RECENT: OnceLock<Mutex<HashMap<(&'static str, String), Instant>>> = OnceLock::new();
     let recent = RECENT.get_or_init(|| Mutex::new(HashMap::new()));
@@ -256,13 +239,6 @@ pub fn alert(alert: Alert) {
         detail = alert.detail,
         "operator alert"
     );
-    let sinks = sinks()
-        .lock()
-        .map(|sinks| sinks.clone())
-        .unwrap_or_default();
-    for sink in sinks {
-        sink.send(&alert);
-    }
 }
 
 pub fn router() -> Router<AppState> {
@@ -757,40 +733,28 @@ async fn report_client_timings(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Recurring check: alert when realtime delivery or agent wakeups have
-/// fallen behind.
-pub async fn health_check(state: &AppState) -> Result<(), AppError> {
-    let gauges = sqlx::query_as::<_, (f64, i64)>(&format!(
+/// How the event log and the wake-ups sent from it stand, for
+/// `server_problems`.
+#[derive(sqlx::FromRow)]
+pub(crate) struct EventGauges {
+    pub lag_seconds: f64,
+    pub parked: i64,
+    /// Wake-ups to agents that failed three times or more.
+    pub webhooks_failing: i64,
+}
+
+pub(crate) async fn event_gauges(pool: &sqlx::PgPool) -> Result<EventGauges, AppError> {
+    Ok(sqlx::query_as::<_, EventGauges>(&format!(
         r#"
         SELECT
-            {EVENTS_LAG},
+            {EVENTS_LAG} AS lag_seconds,
+            (SELECT count(*) FROM event_consumer_failures WHERE resolved_at IS NULL) AS parked,
             (SELECT count(*) FROM deliveries
-             WHERE state = 'pending' AND attempts >= 3)
+             WHERE state = 'pending' AND attempts >= 3) AS webhooks_failing
         "#
     ))
-    .fetch_one(crate::db::scoped(&state.pool))
-    .await?;
-    if gauges.0 > 300.0 {
-        alert(Alert {
-            key: "events_lag",
-            subject: "events".to_owned(),
-            detail: format!(
-                "Live updates are {} minutes behind: the event log isn't keeping up.",
-                (gauges.0 / 60.0).round()
-            ),
-        });
-    }
-    if gauges.1 > 0 {
-        alert(Alert {
-            key: "agent_webhooks_failing",
-            subject: "agent_webhooks".to_owned(),
-            detail: format!(
-                "{} agent wakeup webhooks have failed three times or more.",
-                gauges.1
-            ),
-        });
-    }
-    Ok(())
+    .fetch_one(crate::db::scoped(pool))
+    .await?)
 }
 
 #[cfg(test)]
@@ -856,14 +820,6 @@ mod tests {
 
     #[test]
     fn repeated_alerts_are_held_back() {
-        struct Count(Mutex<u32>);
-        impl AlertSink for Count {
-            fn send(&self, _: &Alert) {
-                *self.0.lock().expect("count") += 1;
-            }
-        }
-        let count = Arc::new(Count(Mutex::new(0)));
-        install_alert_sink(count.clone());
         for _ in 0..3 {
             alert(Alert {
                 key: "test_repeat",
@@ -876,6 +832,7 @@ mod tests {
             subject: "two".to_owned(),
             detail: "Something else broke.".to_owned(),
         });
-        assert_eq!(*count.0.lock().expect("count"), 2);
+        let logged = registry().alerts.lock().expect("alerts")["test_repeat"];
+        assert_eq!(logged, 2);
     }
 }

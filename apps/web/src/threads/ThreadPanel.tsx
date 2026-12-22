@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useRef } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 
+import { AlertsOffer } from '../alerts/AlertsOffer'
+import { waitingOn } from '../alerts/whenToOffer'
 import { requestJson } from '../api/client'
 import { queryKeys } from '../api/queryKeys'
 import { retryReplyRequest, stopReplyRequest } from '../conversations/api'
@@ -309,6 +311,7 @@ export function ThreadPanel({
           </div>
         ) : null}
       </ConversationTimeline>
+      <AlertsOffer key={`alerts:${threadId}`} waitingFor={waitingOn(timeline?.replyRequests ?? [], entries, viewer.actorId)} />
       {canPost ? (
         <StructuredComposer
           draftKey={threadId}

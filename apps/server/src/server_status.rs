@@ -17,11 +17,13 @@ use std::path::{Path, PathBuf};
 use axum::{Json, Router, extract::State, routing::get};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
     AppState,
     auth::AuthenticatedActor,
+    config::AppConfig,
     error::{ApiPath, AppError},
     health::BUILD_COMMIT,
     jobs,
@@ -51,20 +53,42 @@ pub async fn is_operator(
     state: &AppState,
     principal: &AuthenticatedActor,
 ) -> Result<bool, AppError> {
-    if state
-        .config
+    runs_the_server(state, principal.actor_id).await
+}
+
+/// [`is_operator`], for a caller known by its account.
+pub async fn runs_the_server(state: &AppState, account: Uuid) -> Result<bool, AppError> {
+    let mut connection = crate::db::scoped_tx(&state.pool).await?;
+    Ok(operators(&mut connection, &state.config)
+        .await?
+        .contains(&account))
+}
+
+/// Every active account that runs the server: the logins its configuration
+/// names and the accounts holding the role.
+pub(crate) async fn operators(
+    connection: &mut PgConnection,
+    config: &AppConfig,
+) -> Result<Vec<Uuid>, AppError> {
+    let logins = config
         .operator_logins
         .iter()
-        .any(|login| login.eq_ignore_ascii_case(&principal.login_name))
-    {
-        return Ok(true);
-    }
-    Ok(sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM server_roles WHERE account_id = $1 AND role = $2)",
+        .map(|login| login.to_ascii_lowercase())
+        .collect::<Vec<_>>();
+    Ok(sqlx::query_scalar::<_, Uuid>(
+        r#"
+        SELECT actor.id FROM actors actor
+        WHERE actor.status = 'active' AND (
+            EXISTS (SELECT 1 FROM server_roles held
+                    WHERE held.account_id = actor.id AND held.role = $1)
+            OR EXISTS (SELECT 1 FROM users account
+                       WHERE account.actor_id = actor.id AND account.login_name = ANY($2)))
+        ORDER BY actor.id
+        "#,
     )
-    .bind(principal.actor_id)
     .bind(OPERATOR)
-    .fetch_one(crate::db::scoped(&state.pool))
+    .bind(&logins)
+    .fetch_all(connection)
     .await?)
 }
 
