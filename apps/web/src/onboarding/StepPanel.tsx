@@ -5,9 +5,7 @@ import { Link } from 'react-router-dom'
 import { aiKeys, getRanking } from '../ai/api'
 import { toastError } from '../app/mutations'
 import { apiUrl } from '../api/client'
-import { CopyLine } from '../auth/ConnectedApps'
 import { useAuthenticatedSession } from '../auth/session'
-import { ExternalAgentSettings } from '../external-agents/ExternalAgentSettings'
 import { QuickLaunch } from '../launch/QuickLaunch'
 import { useCreateProject } from '../projects/hooks'
 import { ProjectIconPicker } from '../projects/ProjectIconPicker'
@@ -113,7 +111,11 @@ function Body({ onGoTo, onboarding, project, projects, step }: PanelProps & { on
     case 'tasks':
       return <TasksStep onboarding={onboarding} project={project as Project} />
     case 'agent':
-      return <AgentStep onboarding={onboarding} project={project} projects={projects} />
+      return (
+        <Suspense fallback={<SettingsSkeleton label="Loading" sections={1} />}>
+          <AgentStep onboarding={onboarding} project={project} projects={projects} />
+        </Suspense>
+      )
     case 'launch':
       return <LaunchStep onGoTo={onGoTo} project={project as Project} />
   }
@@ -139,6 +141,12 @@ function Embedded({ group, id, onboarding, project, projects, after }: PanelProp
 const TemplateStep = lazy(() => import('../workspace-templates/SetupSteps').then((module) => ({ default: module.TemplateStep })))
 const RolesStep = lazy(() => import('../workspace-templates/SetupSteps').then((module) => ({ default: module.RolesStep })))
 
+// What the agent step and the hand-over show is fetched when they open, so
+// opening setup doesn't wait on the agent settings.
+const CopyLine = lazy(() => import('../auth/ConnectedApps').then((module) => ({ default: module.CopyLine })))
+const ExternalAgentSettings = lazy(() =>
+  import('../external-agents/ExternalAgentSettings').then((module) => ({ default: module.ExternalAgentSettings })),
+)
 const RunSetup = lazy(() => import('../settings/project/RunsPage').then((module) => ({ default: module.RunSetup })))
 
 /** Where runs work and the defaults they start with: the setup part of the project's Runs and models settings. */
@@ -418,6 +426,14 @@ function AgentStep(props: PanelProps) {
  * the agent the person connected, and where its work will show.
  */
 export function HandOver({ project }: { project: Project | null }) {
+  return (
+    <Suspense fallback={<SettingsSkeleton label="Loading" sections={1} />}>
+      <HandOverBody project={project} />
+    </Suspense>
+  )
+}
+
+function HandOverBody({ project }: { project: Project | null }) {
   const place = project ? project.name : 'your project'
   return (
     <div className="aw-onboarding__stack">

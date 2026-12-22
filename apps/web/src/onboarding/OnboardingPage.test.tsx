@@ -123,7 +123,7 @@ describe('OnboardingPage', () => {
     vi.mocked(getOnboarding).mockResolvedValue({ ...all, complete: true })
     renderPage()
     expect(await screen.findByRole('heading', { name: 'Over to your agent' })).toBeInTheDocument()
-    expect(screen.getByText(`Check my Agent Workspace: call briefing_get, then pick up a task in ${project.name}.`)).toBeInTheDocument()
+    expect(await screen.findByText(`Check my Agent Workspace: call briefing_get, then pick up a task in ${project.name}.`)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: `Open ${project.name}` })).toBeInTheDocument()
     // Nothing here offers to start a run.
     expect(screen.queryByText(/Start agents from any task/)).not.toBeInTheDocument()
@@ -133,7 +133,7 @@ describe('OnboardingPage', () => {
     vi.mocked(getOnboarding).mockResolvedValue(onboarding(['project']))
     renderPage()
     expect(await screen.findByRole('heading', { name: 'Connect an agent' })).toBeInTheDocument()
-    expect(screen.getByText(/Connect to my Agent Workspace: fetch .*\/connect\.md and follow part A/)).toBeInTheDocument()
+    expect(await screen.findByText(/Connect to my Agent Workspace: fetch .*\/connect\.md and follow part A/)).toBeInTheDocument()
     vi.mocked(updateOnboarding).mockResolvedValue(onboarding(['project']))
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }))
     await waitFor(() => expect(updateOnboarding).toHaveBeenCalledWith(organizationId, { skip: 'agent' }))
