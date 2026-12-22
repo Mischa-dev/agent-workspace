@@ -52,6 +52,7 @@
   padding: var(--space-6);
   border-radius: var(--radius-lg);
   background: color-mix(in oklab, var(--card) var(--who-wash), var(--surface-raised));
+  --content-fg-muted: color-mix(in oklab, var(--content-fg) 86%, transparent);
 }
 
 .aw-deck__face {

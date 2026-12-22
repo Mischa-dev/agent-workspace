@@ -335,8 +335,8 @@
     },
     {
       "id": "color",
-      "label": "Agent colours",
-      "hint": "Whether the frame takes the colour of the agent you are with.",
+      "label": "Agent colors",
+      "hint": "Whether the frame takes the color of the agent you are with.",
       "options": [
         {
           "id": "calm",
@@ -523,7 +523,7 @@
     },
     {
       "id": "swatches",
-      "label": "Label and avatar colours",
+      "label": "Label and avatar colors",
       "kind": "color",
       "tokens": [
         "swatch-indigo",

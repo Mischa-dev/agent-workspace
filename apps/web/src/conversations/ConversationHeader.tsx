@@ -35,7 +35,7 @@ export function ConversationHeader({
 }) {
   const face = (
     <>
-      {lead ?? (icon ? <Icon className="aw-convhead__glyph" name={icon} size={18} /> : null)}
+      {lead ?? (icon ? <Icon className={icon === 'hash' || icon === 'lock' ? 'aw-convhead__glyph is-channel' : 'aw-convhead__glyph'} name={icon} size={18} /> : null)}
       <span className="aw-convhead__name">{title}</span>
       {tag}
       {menu?.length ? <Icon className="aw-convhead__caret" name="chevron-down" size={14} /> : null}

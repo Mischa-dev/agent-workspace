@@ -289,7 +289,6 @@
 
 .aw-inbox__card-meta {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin: 0;
@@ -300,6 +299,19 @@
 .aw-inbox__card-meta strong {
   color: var(--content-fg);
   font: var(--t-ui-strong);
+}
+
+/* One line: the longer facts give way before who asked and when. */
+.aw-inbox__card-meta > * {
+  flex: none;
+}
+
+.aw-inbox__card-meta > span:not(.aw-avatar, .aw-inbox__card-kind) {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A dot between facts, drawn rather than read out. */

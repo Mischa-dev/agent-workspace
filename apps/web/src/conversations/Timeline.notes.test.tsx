@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TimelineEntries } from './Timeline'
 import type { ConversationActor, ConversationTimelineEntry } from './types'
@@ -103,6 +103,10 @@ describe('working notes in a timeline', () => {
     expect(screen.getByText('Then I take write.rs.')).toBeTruthy()
   })
 })
+
+// Noon, so that "20 minutes ago" is never yesterday and a day line never splits a box.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 22, 12) })
+afterAll(() => vi.useRealTimers())
 
 /** The same entry written a few minutes ago, or `minutes` ago. */
 function recent(item: ConversationTimelineEntry, minutes = 3 - item.sequence * 0.5): ConversationTimelineEntry {

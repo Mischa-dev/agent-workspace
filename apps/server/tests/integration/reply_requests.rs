@@ -1386,13 +1386,17 @@ async fn agents_report_progress_and_post_interim_messages_on_one_claim() {
         .tool(
             &app,
             "reply_send",
-            json!({ "requestId": request_id, "generation": generation, "text": "Fixed and merged." }),
+            json!({ "requestId": request_id, "generation": generation, "text": "**Fixed** and merged:\n\n- the cookie\n- a test" }),
         )
         .await;
     assert_eq!(done["value"]["status"], "replied", "{done}");
     assert_eq!(agent_messages(&pool, &dm_id).await, 3);
     let row = chat_row(&owner, &app, &dm_id).await;
-    assert_eq!(row["last"]["text"], "Fixed and merged.", "{row}");
+    // On one line, without the marks a list is written with.
+    assert_eq!(
+        row["last"]["text"], "**Fixed** and merged: the cookie a test",
+        "{row}"
+    );
     assert_eq!(row["last"]["authorId"], json!(mara.actor_id), "{row}");
     assert_eq!(row["working"], json!([]), "{row}");
     // The interim messages show folded as its work; the answer doesn't.

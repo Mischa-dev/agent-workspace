@@ -128,7 +128,7 @@ export function NotificationDetail({
         ) : (
           <Icon name={KIND_ICON[item.kind] ?? 'info'} size={16} />
         )}
-        {item.request ? <span>{eventLabel(item.request.kind)}</span> : null}
+        {item.request ? <span className="aw-inbox__card-kind">{eventLabel(item.request.kind)}</span> : null}
         <span>{item.projectName}</span>
         {about ? <span>{about}</span> : null}
         <time dateTime={item.at} title={formatFullDate(item.at)}>

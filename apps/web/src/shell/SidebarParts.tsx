@@ -1,5 +1,5 @@
-import { Children, isValidElement, useEffect, useId, useRef, useState, type LiHTMLAttributes, type ReactElement, type ReactNode } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Children, isValidElement, useId, useState, type LiHTMLAttributes, type ReactElement, type ReactNode } from 'react'
+import { Link, NavLink } from 'react-router-dom'
 
 import { Avatar, Badge, Dots, Icon, IconButton, Menu, RowLabel, type ActorKind, type IconName, type MenuEntry } from '../ui'
 
@@ -77,21 +77,6 @@ function AttentionMark({ kind }: { kind: SidebarAttention }) {
   )
 }
 
-/** The row you are on comes into view when it is further down a long sidebar, as after a link or a reload. */
-function useInView(active?: boolean) {
-  const { pathname } = useLocation()
-  const link = useRef<HTMLAnchorElement>(null)
-  useEffect(() => {
-    if (link.current?.getAttribute('aria-current') !== 'page') return
-    const list = link.current.closest('.aw-sidebar__scroll')
-    if (!list) return
-    const row = link.current.getBoundingClientRect()
-    const view = list.getBoundingClientRect()
-    if (row.top < view.top || row.bottom > view.bottom) list.scrollTop += row.top - view.top - (view.height - row.height) / 2
-  }, [active, pathname])
-  return link
-}
-
 /** One row: a link with an icon or avatar, bold when unread, with optional state on the right. */
 export function SidebarLink({
   active,
@@ -139,7 +124,6 @@ export function SidebarLink({
   to: string
   unread?: boolean
 }) {
-  const link = useInView(active)
   const rowClass = (isActive: boolean) =>
     ['aw-item', isActive ? 'is-active' : '', unread || badge ? 'is-unread' : '', nested ? 'aw-item--nested' : ''].filter(Boolean).join(' ')
   const content = (
@@ -164,11 +148,11 @@ export function SidebarLink({
     <li data-attention={dataAttention} {...row}>
       {/* NavLink only marks its own path current, so a row that holds other pages marks itself. */}
       {active === undefined ? (
-        <NavLink className={({ isActive }) => rowClass(isActive)} end={end} onClick={onNavigate} onFocus={onIntent} onPointerEnter={onIntent} ref={link} to={to}>
+        <NavLink className={({ isActive }) => rowClass(isActive)} end={end} onClick={onNavigate} onFocus={onIntent} onPointerEnter={onIntent} to={to}>
           {content}
         </NavLink>
       ) : (
-        <Link aria-current={active ? 'page' : undefined} className={rowClass(active)} onClick={onNavigate} onFocus={onIntent} onPointerEnter={onIntent} ref={link} to={to}>
+        <Link aria-current={active ? 'page' : undefined} className={rowClass(active)} onClick={onNavigate} onFocus={onIntent} onPointerEnter={onIntent} to={to}>
           {content}
         </Link>
       )}

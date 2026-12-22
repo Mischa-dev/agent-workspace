@@ -87,24 +87,29 @@
   }
 }
 
-/* As characters, the tile is the agent's own colour and the face leads. */
+/* As characters, the tile is the agent's own colour, and where there is room the face leads. */
 html[data-faces='characters'] .aw-agenttile {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(40px, 1fr) auto auto;
-  justify-items: start;
-  padding: var(--space-5);
   border-color: transparent;
   background: color-mix(in oklab, var(--who) var(--who-wash), var(--surface-raised));
-}
-
-html[data-faces='characters'] .aw-agenttile > .aw-avatar {
-  --av-size: 96px !important;
 }
 
 html[data-faces='characters'] .aw-agenttile :is(.aw-agenttile__name span, .aw-agenttile__now, .aw-agenttile__facts) {
   color: var(--content-fg);
 }
 
-html[data-faces='characters'] .aw-agenttile > * {
-  grid-column: 1;
+@media (min-width: 641px) {
+  html[data-faces='characters'] .aw-agenttile {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(40px, 1fr) auto auto;
+    justify-items: start;
+    padding: var(--space-5);
+  }
+
+  html[data-faces='characters'] .aw-agenttile > .aw-avatar {
+    --av-size: 96px !important;
+  }
+
+  html[data-faces='characters'] .aw-agenttile > * {
+    grid-column: 1;
+  }
 }

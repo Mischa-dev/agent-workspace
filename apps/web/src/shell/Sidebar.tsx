@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { here, legacyPathOf } from '../app/href'
@@ -21,6 +21,37 @@ import { WorkspaceMenu } from './WorkspaceMenu'
 
 const SidebarChats = lazy(() => loadShellLazy().then((module) => ({ default: module.SidebarChats })))
 const SidebarSections = lazy(() => import('../conversations/SidebarSections'))
+
+/** How long the rows may still be arriving after a page opens. */
+const SETTLES_IN = 3000
+
+/** Keeps the row you are on in view while a long sidebar fills in, as after a link or a reload, until you scroll it. */
+function useCurrentInView(pathname: string) {
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const box = list.current
+    if (!box) return undefined
+    const show = () => {
+      const rows = box.querySelectorAll('[aria-current="page"]')
+      const row = rows[rows.length - 1]?.getBoundingClientRect()
+      const view = box.getBoundingClientRect()
+      if (row && (row.top < view.top || row.bottom > view.bottom)) box.scrollTop += row.top - view.top - (view.height - row.height) / 2
+    }
+    const rows = new MutationObserver(show)
+    const stop = () => rows.disconnect()
+    show()
+    rows.observe(box, { childList: true, subtree: true })
+    const timer = window.setTimeout(stop, SETTLES_IN)
+    const theirs = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+    for (const event of theirs) box.addEventListener(event, stop, { passive: true })
+    return () => {
+      stop()
+      window.clearTimeout(timer)
+      for (const event of theirs) box.removeEventListener(event, stop)
+    }
+  }, [pathname])
+  return list
+}
 
 /**
  * The one sidebar, the same on every page: the five places, your projects by
@@ -67,6 +98,7 @@ export function Sidebar({
   const current = /^\/messages\/(?!new\b|agents\b)[^/]/.test(at) ? null : placeOf(at)
   const unreadChats = direct.data?.conversations.some((conversation) => conversation.unread && !conversation.muted) ?? false
   const chatsOn = experience.moduleOn('messages')
+  const list = useCurrentInView(location.pathname)
   return (
     <nav
       aria-label="Sidebar"
@@ -105,7 +137,7 @@ export function Sidebar({
           ) : null}
         </div>
       </header>}
-      <div className="aw-sidebar__scroll">
+      <div className="aw-sidebar__scroll" ref={list}>
         {desk ? null : <ul className="aw-section__list aw-sidebar__top">
           {placesFor(experience).map((place) => (
             <SidebarLink

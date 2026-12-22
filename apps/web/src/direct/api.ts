@@ -7,6 +7,7 @@ import { useWorkspaceId } from '../app/workspace'
 import { normalizeConversationActor } from '../conversations/sidebarApi'
 import type { ConversationActor } from '../conversations/types'
 import { useWorkspaceExperience } from '../experience/layout'
+import { plainPreview } from '../ui/text'
 
 export type DirectConversation = {
   id: string
@@ -68,7 +69,7 @@ function actors(value: unknown): ConversationActor[] {
 
 function normalizeLast(value: unknown): Pick<DirectConversation, 'last'> {
   const { authorId, text } = asRecord(value)
-  return typeof authorId === 'string' && typeof text === 'string' ? { last: { authorId, text: text || 'Sent an attachment' } } : {}
+  return typeof authorId === 'string' && typeof text === 'string' ? { last: { authorId, text: plainPreview(text) || 'Sent an attachment' } } : {}
 }
 
 function normalizeConversation(value: unknown): DirectConversation | null {

@@ -25,6 +25,8 @@ html[data-color="vivid"] .aw-shell {
   --frame-who: var(--who, var(--face-iris));
   --frame-bg: color-mix(in oklab, var(--frame-who) var(--who-wash), var(--sidebar-bg));
   --sidebar-hover: color-mix(in oklab, var(--frame-who) 26%, transparent);
+  /* Quiet words are mixed from the full ones, so they read on any colour. */
+  --sidebar-fg-muted: color-mix(in oklab, var(--sidebar-fg) 86%, transparent);
   background: var(--frame-bg);
   transition: --frame-who var(--duration-fade) var(--ease-out);
 }

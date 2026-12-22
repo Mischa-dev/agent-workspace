@@ -240,10 +240,18 @@ async fn direct_overview(
             ORDER BY entry.sequence DESC
             LIMIT 1
         ) last_entry ON true
-        -- What was last said: not an agent's lines about its own work.
+        -- What was last said: not an agent's lines about its own work. The
+        -- marks that start a line (lists, headings, quotes) go before the
+        -- lines are joined, since they mean nothing in the middle of one.
         LEFT JOIN LATERAL (
             SELECT message.author_actor_id,
-                   left(regexp_replace(left(message.plain_text, 600), '\s+', ' ', 'g'), 160) AS line
+                   left(regexp_replace(
+                       regexp_replace(
+                           left(message.plain_text, 600),
+                           '(^|\n)\s*([-*+>]|#{1,6}|\d+[.)])\s+', ' ', 'g'
+                       ),
+                       '\s+', ' ', 'g'
+                   ), 160) AS line
             FROM messages message
             WHERE message.conversation_id = conversation.id
               AND message.removed_at IS NULL AND NOT message.interim

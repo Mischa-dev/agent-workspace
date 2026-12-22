@@ -677,10 +677,12 @@ mod tests {
         assert!(with("layout", "desk").is_err());
         // Every choice a built-in theme sets is one a custom theme could.
         let file: serde_json::Value =
-            serde_json::from_str(include_str!("../../web/src/theme/contract.json")).unwrap();
-        for preset in file["presets"].as_array().unwrap() {
+            serde_json::from_str(include_str!("../../web/src/theme/contract.json"))
+                .expect("the contract is JSON");
+        for preset in file["presets"].as_array().expect("presets") {
             for (id, value) in preset["choices"].as_object().into_iter().flatten() {
-                assert!(with(id, value.as_str().unwrap()).is_ok(), "{id}: {value}");
+                let option = value.as_str().expect("an option");
+                assert!(with(id, option).is_ok(), "{id}: {option}");
             }
         }
     }
