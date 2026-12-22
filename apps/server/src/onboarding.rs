@@ -118,7 +118,9 @@ struct Known {
 }
 
 /// The agents here the person may talk to, with their DM and whether the
-/// agent has answered something they said in it.
+/// agent has answered something they said in it. A working note, a message
+/// sent on the way to an answer and a removed one aren't answers, as in the
+/// chat setup shows.
 async fn known_agents(
     pool: &PgPool,
     organization_id: Uuid,
@@ -139,10 +141,12 @@ async fn known_agents(
                 SELECT 1 FROM messages answer
                 WHERE answer.conversation_id = conversation.id
                   AND answer.author_actor_id = actor.id
+                  AND answer.removed_at IS NULL AND answer.register <> 'note' AND NOT answer.interim
                   AND EXISTS (
                       SELECT 1 FROM messages said
                       WHERE said.conversation_id = conversation.id
-                        AND said.author_actor_id = $2 AND said.created_at < answer.created_at)
+                        AND said.author_actor_id = $2 AND said.removed_at IS NULL
+                        AND said.created_at < answer.created_at)
             ) AS answered
             FROM conversation_members mine
             JOIN conversation_members its

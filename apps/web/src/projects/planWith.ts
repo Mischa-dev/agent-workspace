@@ -19,7 +19,8 @@ export function usePlanners(workspaceId: string, enabled = true) {
     enabled: enabled && Boolean(workspaceId),
     staleTime: 60_000,
   })
-  const active = (agents.data?.agents ?? []).filter((agent) => agent.status === 'active')
+  // Turned off, it offers nobody, whatever another page has already loaded.
+  const active = (enabled ? (agents.data?.agents ?? []) : []).filter((agent) => agent.status === 'active')
   // The list offers the next free handle, so "project-manager-2" means the first is taken: by the one here.
   const base = teammates.data?.teammates.find((teammate) => teammate.plansProjects)?.handle.replace(/-\d+$/, '')
   const suggested = active.find((agent) => base && agent.handle.replace(/-\d+$/, '') === base) ?? active.find((agent) => agent.lastCheckIn) ?? active[0]

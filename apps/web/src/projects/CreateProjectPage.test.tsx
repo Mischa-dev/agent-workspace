@@ -37,7 +37,12 @@ vi.mock('../views/api', () => ({
 const asked = vi.hoisted(() => ({ askToPlan: vi.fn(), planners: [] as { id: string; name: string }[] }))
 vi.mock('./planWith', () => ({
   askToPlan: asked.askToPlan,
-  usePlanners: () => ({ loaded: true, planners: asked.planners, suggestedId: asked.planners[0]?.id ?? '' }),
+  usePlanners: (_workspace: string, enabled = true) => ({ loaded: true, planners: enabled ? asked.planners : [], suggestedId: asked.planners[0]?.id ?? '' }),
+}))
+const layout = vi.hoisted(() => ({ hides: [] as string[] }))
+vi.mock('../experience/layout', async (original) => ({
+  ...(await original<typeof import('../experience/layout')>()),
+  useWorkspaceExperience: () => ({ shows: (part: string) => !layout.hides.includes(part) }),
 }))
 vi.mock('../experience/PresetPicker', () => ({ default: () => null }))
 vi.mock('../shell/shellStore', () => ({ useShellPage: vi.fn() }))
@@ -101,5 +106,20 @@ describe('CreateProjectPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
     await waitFor(() => expect(created.mutateAsync).toHaveBeenCalledTimes(2))
     expect(asked.askToPlan).toHaveBeenCalledTimes(1)
+  })
+  it('asks nobody to plan it where the layout hides that', async () => {
+    asked.planners = [{ id: 'pam', name: 'Project manager' }]
+    asked.askToPlan.mockReset()
+    created.mutateAsync.mockReset()
+    created.mutateAsync.mockResolvedValue({ id: 'new', navigation: { version: 1 } })
+    layout.hides = ['talk.plan_with']
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(page(workspaces[0] as OrganizationSummary, client))
+    expect(screen.queryByLabelText('Plan it with')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'Quiet' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
+    await waitFor(() => expect(created.mutateAsync).toHaveBeenCalledTimes(1))
+    expect(asked.askToPlan).not.toHaveBeenCalled()
+    layout.hides = []
   })
 })

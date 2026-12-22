@@ -216,6 +216,7 @@ export function ChannelPage() {
   const canStartThread = canPost && threadsShown
   // Nobody has said anything in this project's chat yet: an agent can help plan it.
   const unplanned =
+    channelExperience.shows('talk.plan_with') &&
     canPost &&
     !isPrivate &&
     !page?.conversation.workingNotes &&

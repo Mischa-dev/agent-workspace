@@ -74,12 +74,14 @@ async fn call(world: &Workspace, agent: &Agent, name: &str, arguments: Value) ->
     answer["value"].clone()
 }
 
-/// The agent takes the one thing it is asked, as its app would: its inbox, then a claim.
-async fn claim(world: &Workspace, agent: &Agent) -> Value {
+/// The agent takes the one thing it is asked, as its app would: its inbox,
+/// then a claim. The request's id, and what the claim answers.
+async fn claim(world: &Workspace, agent: &Agent) -> (Value, Value) {
     let inbox = call(world, agent, "inbox_list", json!({})).await;
     let request = inbox["requests"][0]["requestId"].clone();
     assert!(request.is_string(), "{inbox}");
-    call(world, agent, "reply_claim", json!({"requestId": request})).await
+    let claimed = call(world, agent, "reply_claim", json!({"requestId": request})).await;
+    (request, claimed)
 }
 
 /// The person's DM with the agent, and what they say in it.
@@ -185,17 +187,36 @@ async fn setup_is_three_steps_read_from_what_happened() {
         "{connected}"
     );
 
-    // Saying hi isn't done until it answers, and an agent writing first
-    // isn't an answer.
+    // Saying hi isn't done until it answers.
     let conversation = say(&world, owner, rook.actor, "Hi! What can you help with?").await;
     let asked = setup(&world, owner, None).await;
     assert_eq!(asked["nextStep"], "hello", "{asked}");
     assert_eq!(asked["agent"]["conversationId"], conversation, "{asked}");
+
+    // Nor is a working note, or what it says on the way to an answer: the
+    // chat in setup shows neither.
     call(
         &world,
         rook,
         "message_send",
-        json!({"conversationId": conversation, "text": "Hi! Give me a task."}),
+        json!({"conversationId": conversation, "text": "Reading the guide.", "note": true}),
+    )
+    .await;
+    let (request, _) = claim(&world, rook).await;
+    call(
+        &world,
+        rook,
+        "reply_send",
+        json!({"requestId": request, "text": "One moment.", "final": false}),
+    )
+    .await;
+    let waiting = setup(&world, owner, None).await;
+    assert_eq!(waiting["nextStep"], "hello", "{waiting}");
+    call(
+        &world,
+        rook,
+        "reply_send",
+        json!({"requestId": request, "text": "Hi! Give me a task."}),
     )
     .await;
     let answered = setup(&world, owner, None).await;
@@ -350,7 +371,7 @@ async fn a_ready_made_teammate_reads_its_job_when_it_is_asked() {
             .any(|step| step["id"] == "answer" && step["state"] == "waiting"),
         "{own}"
     );
-    let claimed = claim(&world, rook).await;
+    let (_, claimed) = claim(&world, rook).await;
     assert!(
         claimed
             .to_string()
@@ -413,7 +434,7 @@ async fn a_project_is_planned_with_an_agent_from_its_first_message() {
     assert_eq!(said[0].0, owner.actor, "it is the person who asks");
     assert!(said[0].1.contains("Six raised beds by May."), "{said:?}");
     // The agent is asked to answer, as anyone mentioned there is.
-    let claimed = claim(&world, rook).await;
+    let (_, claimed) = claim(&world, rook).await;
     assert!(claimed.to_string().contains("Six raised beds"), "{claimed}");
 
     // Someone who can't add people can ask who is there, and nobody else;

@@ -66,11 +66,12 @@ export function CreateProjectPage() {
   }
   // A layout that hides projects inside projects hides these two fields too.
   // Coming from a project's "New project inside" shows them whatever the workspace's layout says.
-  const hidden = !useWorkspaceExperience(organizationId).shows('area.subprojects')
+  const experience = useWorkspaceExperience(organizationId)
+  const hidden = !experience.shows('area.subprojects')
   const nests = !hidden || Boolean(asked)
   // Who plans it with you: the suggested agent until you choose, or nobody.
   const [planId] = useState(newIdempotencyKey)
-  const { planners, suggestedId } = usePlanners(organizationId)
+  const { planners, suggestedId } = usePlanners(organizationId, experience.shows('talk.plan_with'))
   const planner = planners.find((candidate) => candidate.id === (chosenPlanner ?? suggestedId))
   // A project can go inside any project of this workspace you manage.
   const projects = useProjects()

@@ -87,7 +87,7 @@
   "web": { "folder": "agents" },
   "slots": {
     "pages": ["/messages/agents", "/messages/agents/:accountId", "/assistant"],
-    "parts": ["area.agents", "workspace.agent_directory", "talk.agent_mentions", "workspace.hosts", "workspace.budgets", "workspace.start_calls", "task.wakes", "workspace.assistant"],
+    "parts": ["area.agents", "workspace.agent_directory", "talk.agent_mentions", "talk.plan_with", "workspace.hosts", "workspace.budgets", "workspace.start_calls", "task.wakes", "workspace.assistant"],
     "sidebar": [],
     "home": [],
     "settings": ["project/agents", "workspace/hosts", "account/hosts", "account/webhooks"],
