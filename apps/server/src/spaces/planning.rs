@@ -70,7 +70,7 @@ pub struct SpacePlanAsked {
 
 /// What the message says after the name of who it is to.
 fn words(about: Option<&str>) -> String {
-    let about = about.map_or_else(String::new, |about| format!("\n\nWhat it's about: {about}"));
+    let about = about.map_or_else(String::new, |about| format!("\n\nWhat it’s about: {about}"));
     format!(
         " could you help me plan this project?{about}\n\nAsk me what you need to know first. Then \
          suggest a few tasks to start with, and add them once I say yes."

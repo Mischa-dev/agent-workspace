@@ -4,8 +4,9 @@
   max-width: var(--size-page-reading);
 }
 
+/* Steps have room around them to be pressed; the marks still line up with the page. */
 .aw-onboarding__steps {
-  margin-bottom: var(--space-6);
+  margin: 0 calc(-1 * var(--space-2)) var(--space-6);
 }
 
 .aw-onboarding__steps ol {
@@ -286,6 +287,10 @@ button.aw-onboarding__step:hover {
 }
 
 @media (max-width: 640px) {
+  .aw-onboarding__steps {
+    margin-inline: calc(-1 * var(--space-1));
+  }
+
   .aw-onboarding__steps ol {
     gap: var(--space-1);
   }
@@ -318,7 +323,14 @@ button.aw-onboarding__step:hover {
     width: 100%;
     justify-content: flex-start;
     height: auto;
+    min-height: 44px;
+    padding-block: var(--space-2);
     white-space: normal;
     text-align: left;
   }
+}
+
+/* The panel’s own gap is enough under the message. */
+.aw-onboarding__panel > .aw-token {
+  margin-bottom: 0;
 }

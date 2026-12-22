@@ -208,7 +208,7 @@ fn judge(facts: &Facts, now: DateTime<Utc>) -> Vec<Check> {
             None => Check::new(
                 "host",
                 Waiting,
-                format!("{host}, the host it runs on, hasn't connected yet."),
+                format!("{host}, the host it runs on, hasn’t connected yet."),
             ),
         }),
         None if facts.has_connection => checks.push(setup(facts, now)),
@@ -248,7 +248,7 @@ fn setup(facts: &Facts, now: DateTime<Utc>) -> Check {
     use Standing::{Ok, Problem, Waiting};
     if !facts.has_token {
         return Check::new("setup", Problem, "Its token no longer works.")
-            .fix("Make a new setup message and paste it into the agent's app.")
+            .fix("Make a new setup message and paste it into the agent’s app.")
             .remedy(Remedy::NewSetupMessage);
     }
     match facts.link {
@@ -267,13 +267,13 @@ fn setup(facts: &Facts, now: DateTime<Utc>) -> Check {
                 span(link.expires_at - now)
             ),
         )
-        .fix("Paste it into the agent's app and send it."),
+        .fix("Paste it into the agent’s app and send it."),
         Some(_) => Check::new(
             "setup",
             Problem,
             "The setup message ran out before anyone used it.",
         )
-        .fix("Make a new one and paste it into the agent's app.")
+        .fix("Make a new one and paste it into the agent’s app.")
         .remedy(Remedy::NewSetupMessage),
         None if facts.seen_at.is_some() => Check::new("setup", Ok, "Its app is set up."),
         None => Check::new("setup", Ok, "Its token is made."),
@@ -294,7 +294,7 @@ fn contact(facts: &Facts, now: DateTime<Utc>) -> Check {
             Check::new(
                 "contact",
                 Problem,
-                format!("It isn't running, and nothing here can wake it.{ago}"),
+                format!("It isn’t running, and nothing here can wake it.{ago}"),
             )
             .fix("Start it where it runs, then ask it again.")
         }
@@ -305,7 +305,7 @@ fn contact(facts: &Facts, now: DateTime<Utc>) -> Check {
                     "contact",
                     Problem,
                     format!(
-                        "Its app has had its token for {}, and hasn't connected.",
+                        "Its app has had its token for {}, and hasn’t connected.",
                         span(now - opened)
                     ),
                 )
@@ -313,8 +313,8 @@ fn contact(facts: &Facts, now: DateTime<Utc>) -> Check {
                     "Restart the app so it reads its new settings, then say something to it there.",
                 ),
                 Some(_) => Check::new("contact", Waiting, "Waiting for it to connect."),
-                None => Check::new("contact", Waiting, "It hasn't connected yet.")
-                    .fix("Put its token in the agent's app, or make a setup message that does it.")
+                None => Check::new("contact", Waiting, "It hasn’t connected yet.")
+                    .fix("Put its token in the agent’s app, or make a setup message that does it.")
                     .remedy(Remedy::NewSetupMessage),
             }
         }
@@ -331,12 +331,12 @@ fn answer(name: &str, ask: &Ask, now: DateTime<Utc>) -> Option<Check> {
         "pending" if waited < PATIENCE => Check::new(
             "answer",
             Waiting,
-            "It was asked, and hasn't picked it up yet.",
+            "It was asked, and hasn’t picked it up yet.",
         ),
         "pending" | "expired" => Check::new(
             "answer",
             Problem,
-            format!("It was asked {} ago and hasn't picked it up.", span(waited)),
+            format!("It was asked {} ago and hasn’t picked it up.", span(waited)),
         )
         .fix(
             "Open its app and tell it to check Agent Workspace. It answers by itself once it is \

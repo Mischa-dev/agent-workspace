@@ -60,6 +60,8 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
   const errorRef = useRef<HTMLDivElement>(null)
   const [linkCode] = useState(takeCodeFromLink)
   const [code, setCode] = useState(linkCode)
+  // A link brings the code with it; the field shows only when there's one to type or correct.
+  const [askForCode, setAskForCode] = useState(!linkCode)
   const [displayName, setDisplayName] = useState('')
   const [typedLogin, setLoginName] = useState<string | null>(null)
   const [password, setPassword] = useState('')
@@ -97,6 +99,7 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
       if (way === 'new') openApp(here('/welcome'))
       else await queryClient.invalidateQueries({ queryKey: setupKeys.status })
     } catch (reason) {
+      setAskForCode(true)
       setError(describe(reason, 'Setup didn’t go through. Try again.'))
     } finally {
       setBusy(false)
@@ -107,7 +110,7 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
     <AuthLayout
       intro={
         linkCode
-          ? 'Nobody has an account on this server yet. Your link filled in the setup code, so make the first account.'
+          ? 'Nobody has an account on this server yet. Yours is the first, and it runs this server.'
           : 'Nobody has an account on this server yet. On the server, run “agent-workspace-server setup-link” for a link that fills in the code, or copy it from the file named setup-code in the server’s data folder.'
       }
       title="Set up this server"
@@ -120,19 +123,21 @@ function FirstAccount({ shapes }: { shapes: SetupShape[] }) {
       )}
       {way === 'new' ? <StepPath active="name" steps={[...FIRST_STEPS]} /> : null}
       <form className="aw-auth__form" onSubmit={submit}>
-        <TextField
-          autoComplete="off"
-          autoFocus={!linkCode}
-          disabled={busy}
-          id="setup-code"
-          label="Setup code"
-          maxLength={128}
-          mono
-          onChange={(event) => setCode(event.target.value)}
-          required
-          spellCheck={false}
-          value={code}
-        />
+        {askForCode ? (
+          <TextField
+            autoComplete="off"
+            autoFocus
+            disabled={busy}
+            id="setup-code"
+            label="Setup code"
+            maxLength={128}
+            mono
+            onChange={(event) => setCode(event.target.value)}
+            required
+            spellCheck={false}
+            value={code}
+          />
+        ) : null}
         <TextField
           autoComplete="name"
           autoFocus={Boolean(linkCode)}

@@ -7,6 +7,7 @@ import { here } from '../app/href'
 import { useAuthenticatedSession } from '../auth/session'
 import { getConversationTimeline, sendConversationMessage } from '../conversations/api'
 import { buildMessageContent } from '../conversations/composerModel'
+import { markConversationSeen } from '../conversations/sidebarApi'
 import { MessageContent } from '../conversations/MessageContent'
 import { describeReplyRequest } from '../conversations/replyStatusModel'
 import type { ConversationMessage } from '../conversations/types'
@@ -59,6 +60,12 @@ export function SayHi({ agent, done, later, onboarding }: { agent: FirstAgent; d
   useEffect(() => {
     if (answered && !done) void queryClient.invalidateQueries({ queryKey: onboardingKeys.workspace(workspaceId), exact: true })
   }, [answered, done, queryClient, workspaceId])
+
+  // Read here is read: the first answer isn't news again on Home.
+  const seen = answered ? Math.max(...(timeline.data?.entries ?? []).map((entry) => entry.sequence)) : 0
+  useEffect(() => {
+    if (conversationId && seen) void markConversationSeen({ conversationId, highestSeenSequence: seen }).catch(() => undefined)
+  }, [conversationId, seen])
 
   const send = useMutation({
     mutationFn: async () => {
@@ -127,15 +134,20 @@ export function SayHi({ agent, done, later, onboarding }: { agent: FirstAgent; d
         </ol>
       ) : null}
       {slow && asked?.status !== 'claimed' ? <ConnectionCheck accountId={agent.accountId} name={agent.name} /> : null}
-      {answered ? (
+      {mine ? (
         <div className="aw-onboarding__actions">
-          <ButtonLink to={here(`/messages/${encodeURIComponent(conversationId ?? '')}`)} variant="primary">
+          <ButtonLink to={here(`/messages/${encodeURIComponent(conversationId ?? '')}`)} variant={answered ? 'primary' : 'secondary'}>
             Open the chat
           </ButtonLink>
+          {answered || done ? null : (
+            <Button busy={later.busy} onClick={() => later.onLater('hello')} variant="ghost">
+              Later
+            </Button>
+          )}
         </div>
       ) : (
         <form className="aw-onboarding__form" onSubmit={submit}>
-          {starters.length && !mine ? (
+          {starters.length ? (
             <div aria-label="Things to say" className="aw-hello__starters" role="group">
               {starters.map((starter) => (
                 <Button

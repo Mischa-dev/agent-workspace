@@ -16,7 +16,7 @@ import { onboardingKeys, type FirstAgent, type Onboarding } from './api'
 export type Later = { busy: boolean; onLater: (step: 'agent' | 'hello') => void }
 
 /** What someone pastes into the agent's app: shown once, and only here. */
-type Message = { accountId: string; text: string; expiresAt: string }
+type Message = { accountId: string; app: string; text: string; expiresAt: string }
 
 /** Where the agent runs when nobody has to install anything. */
 const HERE = 'here'
@@ -43,7 +43,7 @@ async function newMessage(workspaceId: string, accountId: string, app: string): 
   if (!connection) throw new Error('Make its setup message from the agent’s settings.')
   const { setupLink } = await createExternalAgentSetupLink(workspaceSpaceId, connection.id, connection.version, app)
   if (!setupLink) throw new Error('No setup message was made. Try again.')
-  return { accountId, text: setupMessage(connection.handle, setupLink.url), expiresAt: setupLink.expiresAt }
+  return { accountId, app, text: setupMessage(connection.handle, setupLink.url), expiresAt: setupLink.expiresAt }
 }
 
 /**
@@ -272,6 +272,7 @@ function Arriving({
   const [picked, setPicked] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
   const app = picked ?? recipes.data?.[0]?.id ?? 'other'
+  const place = message && message.app !== 'other' ? recipes.data?.find((recipe) => recipe.id === message.app)?.title : null
   const make = useMutation({
     mutationFn: () => newMessage(organizationId, agent.accountId, app),
     onSuccess: (made) => {
@@ -295,11 +296,11 @@ function Arriving({
           copyLabel="Copy message"
           icon="link"
           onDone={() => onMessage(null)}
-          title={`Paste this to ${agent.name}`}
+          title={`Paste this in ${place ?? 'the agent’s app'}`}
           value={message.text}
         >
-          Send it in the app {agent.name} runs in. It works once, until {formatTime(message.expiresAt)}, and can’t be shown again
-          after you close it.
+          Send it as a message there, and {agent.name} sets itself up. It works once, until {formatTime(message.expiresAt)}, and
+          can’t be shown again after you close it.
         </OneTimeValue>
       ) : null}
       <ConnectionCheck accountId={agent.accountId} name={agent.name} onNewSetupMessage={() => setAsking(true)} />
@@ -337,7 +338,7 @@ function Arriving({
             Say hi
           </Button>
         ) : message || asking ? null : (
-          <Button onClick={() => setAsking(true)} variant="primary">
+          <Button onClick={() => setAsking(true)}>
             New setup message
           </Button>
         )}

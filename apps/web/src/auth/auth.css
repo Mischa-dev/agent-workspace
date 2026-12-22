@@ -146,6 +146,10 @@
   cursor: pointer;
 }
 
+.aw-auth__mode input {
+  accent-color: var(--accent);
+}
+
 .aw-auth__mode label:has(input:checked) {
   border-color: var(--accent);
   background: var(--accent-soft);

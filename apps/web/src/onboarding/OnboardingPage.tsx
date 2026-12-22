@@ -89,13 +89,11 @@ function Path({ onboarding }: { onboarding: Onboarding }) {
     <>
       <PageHeader
         actions={
-          <ButtonLink
-            title={onboarding.complete ? undefined : 'Setup waits on Home until it’s done'}
-            to={here('/home')}
-            variant={active === 'next' ? 'primary' : 'ghost'}
-          >
-            {onboarding.complete ? 'Go to Home' : 'Finish later'}
-          </ButtonLink>
+          onboarding.complete ? (
+            <ButtonLink to={here('/home')} variant={active === 'next' ? 'primary' : 'secondary'}>
+              Go to Home
+            </ButtonLink>
+          ) : undefined
         }
         icon="home"
         title={
