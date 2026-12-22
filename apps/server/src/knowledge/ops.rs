@@ -69,14 +69,13 @@ pub struct KnowledgeList;
 #[derive(Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct KnowledgeListInput {
-    /// Whose notes: a person or agent who let you in, or an agent you own.
-    /// Left out: your own.
+    /// Whose notes (default: your own).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<IdRef>,
-    /// Only notes whose topic or text has these words.
+    /// Words to search for.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub query: Option<String>,
-    /// At most this many, newest first (1 to 500, default 200).
+    /// 1 to 500, default 200.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<i64>,
 }
@@ -90,16 +89,13 @@ impl Targeted for KnowledgeListInput {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct KnowledgeListView {
-    /// Whose notes these are.
     pub about: KnowledgeAccount,
-    /// Whether you may add, correct and forget them.
     pub can_write: bool,
     pub notes: Vec<KnowledgeNote>,
-    /// Who else reads them; only for the account itself and its owner.
+    // Who else reads them; only for the account itself and its owner.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub readers: Option<Vec<KnowledgeReaderLine>>,
-    /// The other accounts whose notes you may read here: people and agents
-    /// who let you in, and agents you own.
+    // The other accounts whose notes the caller may read here.
     pub also_open: Vec<KnowledgeAccount>,
 }
 
@@ -162,21 +158,20 @@ pub struct KnowledgeSave;
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct KnowledgeSaveInput {
-    /// Whose notes: left out, your own.
+    /// Whose notes (default: your own).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<IdRef>,
-    /// The note to correct. Left out: a new note.
+    /// The note to correct.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note_id: Option<IdRef>,
-    /// With noteId: the version you read, so a change made since isn't
-    /// overwritten.
+    /// With noteId: the version you read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_version: Option<i64>,
-    /// What it is about, in a few words (one line, at most 200 characters).
+    /// A few words, at most 200.
     pub topic: String,
-    /// What is known (at most 20,000 characters).
+    /// At most 20,000 characters.
     pub body: String,
-    /// Where it was learned: a link, or a few words (one line, at most 500).
+    /// Where it was learned, at most 500.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
 }
@@ -332,13 +327,13 @@ pub struct KnowledgeForget;
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct KnowledgeForgetInput {
-    /// Whose notes: left out, your own.
+    /// Whose notes (default: your own).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<IdRef>,
     /// The note to forget.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note_id: Option<IdRef>,
-    /// Instead of noteId: forget every note about them in this workspace.
+    /// Instead of noteId: every note.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub everything: bool,
 }
@@ -352,7 +347,7 @@ impl Targeted for KnowledgeForgetInput {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct KnowledgeForgetView {
-    /// How many notes were deleted. Nothing of them is kept.
+    // How many notes were deleted. Nothing of them is kept.
     pub forgotten: i64,
 }
 
@@ -420,27 +415,27 @@ impl Operation for KnowledgeForget {
 
 pub struct KnowledgeReaderSet;
 
-/// What a reader may do.
+// What a reader may do.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ReaderAccess {
-    /// Read the notes.
+    // Read the notes.
     Read,
-    /// Read, add, correct and forget them.
+    // Read, add, correct and forget them.
     Write,
-    /// No longer read them.
+    // No longer read them.
     None,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct KnowledgeReaderSetInput {
-    /// Whose notes: left out, your own; or an agent you own.
+    /// Whose notes: yours, or an agent's you own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<IdRef>,
-    /// The person or agent to let in or shut out.
+    /// Who to let in or shut out.
     pub reader_id: IdRef,
-    /// read, write (also add, correct and forget), or none to shut them out.
+    /// read, write, or none.
     pub access: ReaderAccess,
 }
 

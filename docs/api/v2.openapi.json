@@ -8850,7 +8850,6 @@
             "type": "string"
           },
           "kind": {
-            "description": "person, agent or app: a label to show, never a reason to allow.",
             "type": "string"
           },
           "name": {
@@ -8867,7 +8866,6 @@
       "KnowledgeNote": {
         "properties": {
           "about": {
-            "description": "Whose notes it is in.",
             "type": "string"
           },
           "body": {
@@ -8880,7 +8878,6 @@
             "type": "string"
           },
           "source": {
-            "description": "Where it was learned, if anyone said.",
             "type": [
               "string",
               "null"
@@ -8900,8 +8897,7 @@
               {
                 "type": "null"
               }
-            ],
-            "description": "Who wrote it last."
+            ]
           },
           "version": {
             "format": "int64",
@@ -8922,7 +8918,6 @@
       "KnowledgeReaderLine": {
         "properties": {
           "access": {
-            "description": "read, or write (read, add, correct and forget).",
             "type": "string"
           },
           "account": {
@@ -13756,24 +13751,12 @@
         "type": "object"
       },
       "ReaderAccess": {
-        "description": "What a reader may do.",
-        "oneOf": [
-          {
-            "const": "read",
-            "description": "Read the notes.",
-            "type": "string"
-          },
-          {
-            "const": "write",
-            "description": "Read, add, correct and forget them.",
-            "type": "string"
-          },
-          {
-            "const": "none",
-            "description": "No longer read them.",
-            "type": "string"
-          }
-        ]
+        "enum": [
+          "read",
+          "write",
+          "none"
+        ],
+        "type": "string"
       },
       "ReadyLine": {
         "properties": {
@@ -113887,7 +113870,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "about": {
-                    "description": "Whose notes: left out, your own.",
+                    "description": "Whose notes (default: your own).",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -113895,7 +113878,7 @@
                     ]
                   },
                   "everything": {
-                    "description": "Instead of noteId: forget every note about them in this workspace.",
+                    "description": "Instead of noteId: every note.",
                     "type": "boolean"
                   },
                   "noteId": {
@@ -113946,7 +113929,6 @@
                         "value": {
                           "properties": {
                             "forgotten": {
-                              "description": "How many notes were deleted. Nothing of them is kept.",
                               "format": "int64",
                               "type": "integer"
                             }
@@ -114090,7 +114072,6 @@
                         "value": {
                           "properties": {
                             "forgotten": {
-                              "description": "How many notes were deleted. Nothing of them is kept.",
                               "format": "int64",
                               "type": "integer"
                             }
@@ -114233,7 +114214,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "about": {
-                    "description": "Whose notes: a person or agent who let you in, or an agent you own.\nLeft out: your own.",
+                    "description": "Whose notes (default: your own).",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -114241,7 +114222,7 @@
                     ]
                   },
                   "limit": {
-                    "description": "At most this many, newest first (1 to 500, default 200).",
+                    "description": "1 to 500, default 200.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -114249,7 +114230,7 @@
                     ]
                   },
                   "query": {
-                    "description": "Only notes whose topic or text has these words.",
+                    "description": "Words to search for.",
                     "type": [
                       "string",
                       "null"
@@ -114295,18 +114276,15 @@
                         "value": {
                           "properties": {
                             "about": {
-                              "$ref": "#/components/schemas/KnowledgeAccount",
-                              "description": "Whose notes these are."
+                              "$ref": "#/components/schemas/KnowledgeAccount"
                             },
                             "alsoOpen": {
-                              "description": "The other accounts whose notes you may read here: people and agents\nwho let you in, and agents you own.",
                               "items": {
                                 "$ref": "#/components/schemas/KnowledgeAccount"
                               },
                               "type": "array"
                             },
                             "canWrite": {
-                              "description": "Whether you may add, correct and forget them.",
                               "type": "boolean"
                             },
                             "notes": {
@@ -114316,7 +114294,6 @@
                               "type": "array"
                             },
                             "readers": {
-                              "description": "Who else reads them; only for the account itself and its owner.",
                               "items": {
                                 "$ref": "#/components/schemas/KnowledgeReaderLine"
                               },
@@ -114468,18 +114445,15 @@
                         "value": {
                           "properties": {
                             "about": {
-                              "$ref": "#/components/schemas/KnowledgeAccount",
-                              "description": "Whose notes these are."
+                              "$ref": "#/components/schemas/KnowledgeAccount"
                             },
                             "alsoOpen": {
-                              "description": "The other accounts whose notes you may read here: people and agents\nwho let you in, and agents you own.",
                               "items": {
                                 "$ref": "#/components/schemas/KnowledgeAccount"
                               },
                               "type": "array"
                             },
                             "canWrite": {
-                              "description": "Whether you may add, correct and forget them.",
                               "type": "boolean"
                             },
                             "notes": {
@@ -114489,7 +114463,6 @@
                               "type": "array"
                             },
                             "readers": {
-                              "description": "Who else reads them; only for the account itself and its owner.",
                               "items": {
                                 "$ref": "#/components/schemas/KnowledgeReaderLine"
                               },
@@ -114650,7 +114623,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "about": {
-                    "description": "Whose notes: left out, your own; or an agent you own.",
+                    "description": "Whose notes: yours, or an agent's you own.",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -114659,10 +114632,10 @@
                   },
                   "access": {
                     "$ref": "#/components/schemas/ReaderAccess",
-                    "description": "read, write (also add, correct and forget), or none to shut them out."
+                    "description": "read, write, or none."
                   },
                   "readerId": {
-                    "description": "The person or agent to let in or shut out.",
+                    "description": "Who to let in or shut out.",
                     "maxLength": 2048,
                     "type": "string"
                   }
@@ -115009,7 +114982,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "about": {
-                    "description": "Whose notes: left out, your own.",
+                    "description": "Whose notes (default: your own).",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -115017,11 +114990,11 @@
                     ]
                   },
                   "body": {
-                    "description": "What is known (at most 20,000 characters).",
+                    "description": "At most 20,000 characters.",
                     "type": "string"
                   },
                   "expectedVersion": {
-                    "description": "With noteId: the version you read, so a change made since isn't\noverwritten.",
+                    "description": "With noteId: the version you read.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -115029,7 +115002,7 @@
                     ]
                   },
                   "noteId": {
-                    "description": "The note to correct. Left out: a new note.",
+                    "description": "The note to correct.",
                     "maxLength": 2048,
                     "type": [
                       "string",
@@ -115037,14 +115010,14 @@
                     ]
                   },
                   "source": {
-                    "description": "Where it was learned: a link, or a few words (one line, at most 500).",
+                    "description": "Where it was learned, at most 500.",
                     "type": [
                       "string",
                       "null"
                     ]
                   },
                   "topic": {
-                    "description": "What it is about, in a few words (one line, at most 200 characters).",
+                    "description": "A few words, at most 200.",
                     "type": "string"
                   }
                 },
@@ -115091,7 +115064,6 @@
                         "value": {
                           "properties": {
                             "about": {
-                              "description": "Whose notes it is in.",
                               "type": "string"
                             },
                             "body": {
@@ -115104,7 +115076,6 @@
                               "type": "string"
                             },
                             "source": {
-                              "description": "Where it was learned, if anyone said.",
                               "type": [
                                 "string",
                                 "null"
@@ -115124,8 +115095,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "Who wrote it last."
+                              ]
                             },
                             "version": {
                               "format": "int64",
@@ -115277,7 +115247,6 @@
                         "value": {
                           "properties": {
                             "about": {
-                              "description": "Whose notes it is in.",
                               "type": "string"
                             },
                             "body": {
@@ -115290,7 +115259,6 @@
                               "type": "string"
                             },
                             "source": {
-                              "description": "Where it was learned, if anyone said.",
                               "type": [
                                 "string",
                                 "null"
@@ -115310,8 +115278,7 @@
                                 {
                                   "type": "null"
                                 }
-                              ],
-                              "description": "Who wrote it last."
+                              ]
                             },
                             "version": {
                               "format": "int64",

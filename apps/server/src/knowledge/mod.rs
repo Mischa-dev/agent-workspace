@@ -43,7 +43,7 @@ pub struct KnowledgeAccount {
     #[schemars(with = "String")]
     pub id: Uuid,
     pub name: String,
-    /// person, agent or app: a label to show, never a reason to allow.
+    // person, agent or app: a label to show, never a reason to allow.
     pub kind: String,
 }
 
@@ -52,17 +52,17 @@ pub struct KnowledgeAccount {
 pub struct KnowledgeNote {
     #[schemars(with = "String")]
     pub id: Uuid,
-    /// Whose notes it is in.
+    // Whose notes it is in.
     #[schemars(with = "String")]
     pub about: Uuid,
     pub topic: String,
     pub body: String,
-    /// Where it was learned, if anyone said.
+    // Where it was learned, if anyone said.
     pub source: Option<String>,
     pub version: i64,
     pub created_at: String,
     pub updated_at: String,
-    /// Who wrote it last.
+    // Who wrote it last.
     pub updated_by: Option<KnowledgeAccount>,
 }
 
@@ -70,7 +70,7 @@ pub struct KnowledgeNote {
 #[serde(rename_all = "camelCase")]
 pub struct KnowledgeReaderLine {
     pub account: KnowledgeAccount,
-    /// read, or write (read, add, correct and forget).
+    // read, or write (read, add, correct and forget).
     pub access: String,
     pub since: String,
 }
