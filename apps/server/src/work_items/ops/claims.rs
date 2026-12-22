@@ -730,10 +730,23 @@ pub struct TaskFinishInput {
     /// task, so its watchers are told.
     pub result: String,
     /// done (the default): the task moves to its finished status. review:
-    /// it moves to review for someone to check. failed: it stays open and
-    /// is marked blocked with your result as the reason.
+    /// it moves to review, and whoever asked for it gets a card with
+    /// Approve and Send back. failed: it stays open and is marked blocked
+    /// with your result as the reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<String>,
+    /// With outcome review: what changed, up to 20 short lines, so it can be
+    /// checked at a glance.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<String>,
+    /// Files to go with the result (up to 10), uploaded first with
+    /// file_upload to this task.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachment_ids: Vec<String>,
+    /// External links to go with the result (up to 10), such as a pull
+    /// request: an http or https url and an optional title each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<crate::link_attachments::LinkAttachmentInput>,
 }
 
 impl Targeted for TaskFinishInput {
@@ -755,8 +768,42 @@ pub struct TaskFinished {
     pub version: i64,
     /// Whether a claim of yours was released.
     pub released: bool,
+    /// The card that asks for it to be checked (outcome review). You hear
+    /// what they say as a comment on the task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_request_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+}
+
+/// Who checks a task's result: whoever made the task, or else whoever has
+/// it, when that isn't the one who did the work; with the task's title.
+async fn who_checks(
+    pool: &sqlx::PgPool,
+    space: uuid::Uuid,
+    task_id: uuid::Uuid,
+    worker: uuid::Uuid,
+) -> Result<Option<(uuid::Uuid, String)>, OpError> {
+    Ok(sqlx::query_as::<_, (uuid::Uuid, String)>(
+        r#"
+        SELECT membership.actor_id, task.title
+        FROM task_rows task
+        JOIN project_memberships membership
+          ON membership.project_id = task.project_id AND membership.enabled
+         AND membership.actor_id IN (task.created_by_actor_id, task.assignee_actor_id)
+         AND membership.actor_id <> $3
+        JOIN actors actor ON actor.id = membership.actor_id AND actor.status = 'active'
+        WHERE task.id = $1 AND task.project_id = $2
+        ORDER BY membership.actor_id = task.created_by_actor_id DESC
+        LIMIT 1
+        "#,
+    )
+    .bind(task_id)
+    .bind(space)
+    .bind(worker)
+    .fetch_optional(crate::db::scoped(pool))
+    .await
+    .map_err(crate::error::AppError::from)?)
 }
 
 impl Operation for TaskFinish {
@@ -775,7 +822,7 @@ impl Operation for TaskFinish {
         moves on (outcome done, review or failed) through whatever statuses lie between, and \
         your claim is released. Refused while someone else holds the task. To stop without a \
         result, use task_release with a handoff.";
-    const EMITS: &'static [&'static str] = &["task.commented", "task.updated"];
+    const EMITS: &'static [&'static str] = &["task.commented", "task.updated", "request.raised"];
 
     type Input = TaskFinishInput;
     type Output = TaskFinished;
@@ -791,6 +838,12 @@ impl Operation for TaskFinish {
         let outcome = input.outcome.as_deref().unwrap_or("done");
         if !matches!(outcome, "done" | "review" | "failed") {
             return Err(OpError::invalid("outcome", "Pass done, review or failed."));
+        }
+        if !input.changes.is_empty() && outcome != "review" {
+            return Err(OpError::invalid(
+                "changes",
+                "Say what changed with outcome review, for whoever checks it.",
+            ));
         }
         let task_id = input.task_id.id();
         let space = space_of(call)?;
@@ -823,8 +876,8 @@ impl Operation for TaskFinish {
                 text: Some(result.clone()),
                 content: None,
             },
-            None,
-            None,
+            (!input.attachment_ids.is_empty()).then_some(input.attachment_ids),
+            (!input.links.is_empty()).then_some(input.links),
             None,
             None,
         )
@@ -878,6 +931,30 @@ impl Operation for TaskFinish {
             }
             (walked.version, None)
         };
+        // The card is a write of its own, made before the claim's end opens
+        // this call's transaction.
+        let mut review_request_id = None;
+        if outcome == "review"
+            && let Some((asks, title)) = who_checks(pool, space, task_id, actor).await?
+            && let Ok(comment) = posted.result_id.parse::<uuid::Uuid>()
+        {
+            review_request_id = crate::requests::results::hand_in(
+                call.state,
+                call.ctx.caller.clone(),
+                call.ctx.edge.clone(),
+                &format!("review-{comment}"),
+                crate::requests::results::HandIn {
+                    title,
+                    changes: input.changes,
+                    message_id: comment,
+                    conversation_id: None,
+                    task: Some((space, task_id)),
+                    asks,
+                },
+            )
+            .await
+            .map(|id| id.to_string());
+        }
         let tx = call.tx().await?;
         let released = matches!(
             claims::release(tx, space, task_id, actor, via, None, Releaser::Holder)
@@ -892,6 +969,7 @@ impl Operation for TaskFinish {
             result_comment_id: posted.result_id,
             version,
             released,
+            review_request_id,
             url: url.or(posted.url),
         })
     }

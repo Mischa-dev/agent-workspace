@@ -65,6 +65,8 @@ pub const VERBS: &[(OpKind, &[&str])] = &[
     (
         OpKind::Change,
         &[
+            // An answer shown as it is written (AWD-350).
+            "stream",
             "update",
             "update_many",
             "link_many",

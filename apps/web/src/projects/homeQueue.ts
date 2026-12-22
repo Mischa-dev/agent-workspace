@@ -3,8 +3,7 @@ import { useState } from 'react'
 import homeClaims from 'virtual:modules/slots/home'
 
 import { toastError } from '../app/mutations'
-import { here } from '../app/href'
-import { conversationTitle, useDirectOverview } from '../direct/api'
+import { answersWhere, useWorking, type WorkingAnswer } from '../conversations/working'
 import { useHomeExperience } from '../experience/layout'
 import { needsYou, useInbox, useUpdateInbox, type InboxNotification, type InboxUpdate, type SnoozeTarget } from '../inbox/api'
 import { FAILURE_KINDS, notificationTitle, saysNothingNew } from '../inbox/kinds'
@@ -14,7 +13,7 @@ import { plainPreview, showToast, type ActorKind } from '../ui'
 import { actorKind } from '../ui/identityModel'
 import { homeQueries } from './homeQueries'
 
-/** Somebody at work for you right now: in a chat, or on a run. */
+/** Somebody at work right now: answering, on a task, or on a run. */
 export type AtWork = {
   key: string
   who: { id: string; name: string; kind: ActorKind }
@@ -24,6 +23,8 @@ export type AtWork = {
   state: string | null
   since: string | null
   href: string
+  /** An answer being written: it opens into its live view. */
+  answer?: WorkingAnswer
 }
 
 const RUN_STATES: Record<string, string> = {
@@ -33,28 +34,38 @@ const RUN_STATES: Record<string, string> = {
   recovering: 'Recovering',
 }
 
-/** Everyone at work now: agents answering in your chats, then runs in every project you can open. */
-export function useAtWork(viewerId: string) {
+/** Everyone at work now, where you can see it: agents answering, then tasks they took up, then runs. */
+export function useAtWork() {
   const home = useQuery(homeQueries.working)
-  const direct = useDirectOverview()
-  const answering: AtWork[] = (direct.data?.conversations ?? []).flatMap((conversation) =>
-    conversation.working.flatMap((id) => {
-      const agent = conversation.members.find((member) => member.id === id)
-      return agent
-        ? [
-            {
-              key: `${conversation.id}:${id}`,
-              who: { id, name: agent.displayName, kind: actorKind(agent.kind) },
-              on: conversation.kind === 'dm' ? 'Answering you' : `Answering in ${conversationTitle(conversation, viewerId)}`,
-              state: null,
-              since: null,
-              href: here(`/messages/${encodeURIComponent(conversation.id)}`),
-            },
-          ]
-        : []
-    }),
-  )
-  const running: AtWork[] = (home.data?.working ?? []).map((run) => ({
+  const working = useWorking().data
+  const answers = working?.answers ?? []
+  const answering: AtWork[] = answers.map((answer) => ({
+    key: answer.requestId,
+    who: { id: answer.agent.id, name: answer.agent.name, kind: actorKind(answer.agent.kind) },
+    on: answer.asked.text ? plainPreview(answer.asked.text, 80) : `Answering ${answersWhere(answer)}`,
+    state: answer.waiting ? 'Waiting for an answer' : null,
+    since: answer.startedAt,
+    href: answer.href,
+    answer,
+  }))
+  const runs = home.data?.working ?? []
+  // A task someone took up, unless their answer or run on it is already here.
+  const claimed: AtWork[] = (working?.tasks ?? [])
+    .filter(
+      ({ task, worker }) =>
+        actorKind(worker.kind) !== 'person' &&
+        !answers.some((answer) => answer.agent.id === worker.id && answer.task?.id === task.id) &&
+        !runs.some((run) => run.task?.id === task.id),
+    )
+    .map(({ href, note, startedAt, task, worker }) => ({
+      key: `task:${task.id}`,
+      who: { id: worker.id, name: worker.name, kind: actorKind(worker.kind) },
+      on: task.title,
+      state: note ?? null,
+      since: startedAt,
+      href,
+    }))
+  const running: AtWork[] = runs.map((run) => ({
     key: run.id,
     who: { id: run.agent?.id ?? run.harness ?? run.id, name: run.agent?.name ?? run.harnessName ?? 'Agent', kind: 'agent' },
     on: run.task?.title ?? run.threadName,
@@ -63,7 +74,7 @@ export function useAtWork(viewerId: string) {
     href: run.href,
   }))
   return {
-    items: [...answering, ...running],
+    items: [...answering, ...claimed, ...running],
     more: Math.max(0, (home.data?.workingTotal ?? 0) - (home.data?.working.length ?? 0)),
     queued: home.data?.queuedLaunches ?? 0,
     pending: home.isPending,
@@ -96,11 +107,13 @@ export function useHomeQueue() {
   const triage = experience.shows('workspace.inbox_triage')
   // undefined: nothing picked yet, so the first that needs you is open; null: Today was picked.
   const [picked, setPicked] = useState<InboxNotification | null | undefined>(undefined)
+  // An agent's work, open instead of an item.
+  const [watching, setWatching] = useState<WorkingAnswer | null>(null)
   const loaded = (inboxOn && inbox.data?.pages[0]?.notifications) || []
   const items = picked && !loaded.some((item) => item.id === picked.id) ? [picked, ...loaded] : loaded
   const needs = (triage ? items.filter(needsYou) : [...items]).sort((left, right) => urgency(left) - urgency(right))
   const news = triage ? items.filter((item) => !needsYou(item)) : []
-  const open = picked === undefined ? null : picked && (items.find((item) => item.id === picked.id) ?? picked)
+  const open = picked === undefined || watching ? null : picked && (items.find((item) => item.id === picked.id) ?? picked)
 
   const change = (body: InboxUpdate, failed: string, done?: { title: string; undo: InboxUpdate['action'] }) =>
     update.mutate(body, {
@@ -129,13 +142,19 @@ export function useHomeQueue() {
     needs,
     news,
     open,
-    untouched: picked === undefined,
+    untouched: picked === undefined && !watching,
     unread: (inboxOn && inbox.data?.pages[0]?.unreadCount) || 0,
+    watching,
+    watch: setWatching,
     pick: (item: InboxNotification | null) => {
+      setWatching(null)
       setPicked(item)
       if (item && !item.read) change({ action: 'read', ids: [item.id] }, 'It wasn’t marked read')
     },
-    close: () => setPicked(null),
+    close: () => {
+      setWatching(null)
+      setPicked(null)
+    },
     toggleRead: (item: InboxNotification) => {
       setPicked(item)
       change({ action: item.read ? 'unread' : 'read', ids: [item.id] }, item.read ? 'It wasn’t marked unread' : 'It wasn’t marked read')

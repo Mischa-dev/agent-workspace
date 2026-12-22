@@ -1096,6 +1096,11 @@
   },
   {
     "kind": "change",
+    "name": "reply_stream",
+    "title": "Show the answer as you write it"
+  },
+  {
+    "kind": "change",
     "name": "repository_archive",
     "title": "Archive repository"
   },

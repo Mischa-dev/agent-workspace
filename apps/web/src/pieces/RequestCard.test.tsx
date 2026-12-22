@@ -54,6 +54,9 @@ it('retries the same answer once per id and uses a fresh id for an edited note',
   const receipt = { ...question, status: 'answered', answer: { label: 'Approved', text: 'After the second pass.' } }
   send.mockRejectedValueOnce(new Error('Try again')).mockRejectedValueOnce(new Error('Try again')).mockResolvedValueOnce(receipt)
   render(<RequestCard canAnswer onAnswered={answered} request={question} />)
+  // The answers come first; writing is one press away.
+  expect(screen.queryByRole('textbox')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Add a note…' }))
   const note = screen.getByRole('textbox', { name: 'Or answer in your own words' })
   const button = screen.getByRole('button', { name: 'Approve' })
   fireEvent.change(note, { target: { value: 'After the first pass.' } })
@@ -163,4 +166,39 @@ it('refreshes a conflict instead of letting a stale answer be sent again', async
   expect(answered).not.toHaveBeenCalled()
   expect(send.mock.calls.map(([name]) => name)).toEqual(['request_get', 'request_respond', 'request_get'])
   client.clear()
+})
+
+const result: RequestCardData = {
+  id: 'cover-review',
+  title: 'The new cover',
+  kind: 'result',
+  status: 'open',
+  options: [{ id: 'approve', label: 'Approve', style: 'approve' }, { id: 'send_back', label: 'Send back', style: 'deny' }],
+  allowText: true,
+  changes: ['A larger title', 'A small one for phones'],
+  messageId: 'm-1',
+}
+
+it('shows what changed, and asks what should change before work goes back', async () => {
+  const receipt = { ...result, status: 'answered', answer: { optionId: 'send_back', text: 'Use the blue one' } }
+  send.mockResolvedValueOnce(receipt)
+  const { rerender } = render(<RequestCard canAnswer request={result} />)
+  expect(screen.getByRole('list', { name: 'What changed' })).toHaveTextContent('A larger title')
+  expect(screen.getByText('Ready to check')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Send back' }))
+  expect(send).not.toHaveBeenCalled()
+  const words = screen.getByRole('textbox', { name: 'What should change?' })
+  expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Send back' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Send back' }))
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Use the blue one' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Send back' }))
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+  expect(send.mock.calls[0]?.[1]).toMatchObject({ optionId: 'send_back', text: 'Use the blue one' })
+  expect(words).not.toBeInTheDocument()
+
+  rerender(<RequestCard canAnswer={false} request={receipt} />)
+  expect(await screen.findByText('Sent back: Use the blue one')).toBeVisible()
 })
