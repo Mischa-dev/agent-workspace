@@ -11,10 +11,13 @@ export type WorkingAnswer = OpOutput<'working_list'>['answers'][number]
 /** How often the list is read again, for what no event announces. */
 export const LOOK_AGAIN_MS = 30_000
 
+/** The read behind `useWorking`; Home's is asked for before Home is opened (`app/Ahead.tsx`). */
+export const workingQuery = (workspaceId: string | null | undefined, input: { spaceId?: string; taskId?: string } = {}) => opQuery('working_list', input, { workspaceId: workspaceId ?? undefined })
+
 /** Who is working now, among the conversations and tasks you can see. */
 export function useWorking(input: { spaceId?: string; taskId?: string } = {}, enabled = true) {
-  const workspaceId = useWorkspaceId() ?? undefined
-  return useQuery({ ...opQuery('working_list', input, { workspaceId }), enabled, refetchInterval: LOOK_AGAIN_MS })
+  const workspaceId = useWorkspaceId()
+  return useQuery({ ...workingQuery(workspaceId, input), enabled, refetchInterval: LOOK_AGAIN_MS })
 }
 
 const PLACES: Record<string, string> = {

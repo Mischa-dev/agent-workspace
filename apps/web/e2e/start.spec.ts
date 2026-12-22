@@ -43,6 +43,7 @@ async function askedAlone(page: Page, address: string, shown: (page: Page) => Lo
   return asked
     // Writes, such as remembering where someone is, wait for nothing.
     .filter((request) => request.method() === 'GET' || request.url().includes('/ops/'))
+    .filter((request) => request.resourceType() !== 'image')
     .filter((request) => !ASIDE.test(new URL(request.url()).pathname))
     .map((request) => named(request.method(), request.url()))
     .filter((name) => !listed.has(name))
