@@ -10,7 +10,7 @@ import {
   plainPreview,
 } from '../ui'
 import type { groupBySubject, InboxNotification, InboxView } from './api'
-import { FAILURE_KINDS, KIND_ICON, notificationTitle } from './kinds'
+import { FAILURE_KINDS, KIND_ICON, notificationTitle, saysNothingNew } from './kinds'
 import { useSwipe } from './useSwipe'
 
 /** When a snoozed row comes back, short enough for the time column. */
@@ -100,7 +100,7 @@ function NotificationRow({
 }) {
   const preview = plainPreview(item.preview, 240)
   const subject = showProject && item.subject.title && !item.title.includes(item.subject.title) ? item.subject.title : null
-  const detail = [subject, preview !== item.title && preview !== subject ? preview : null].filter(Boolean).join(' · ')
+  const detail = [subject, saysNothingNew(preview, item) ? null : preview].filter(Boolean).join(' · ')
   const kindTone = FAILURE_KINDS.has(item.kind) ? ' is-failure' : ''
   // C2.31: on a touch screen, swipe left to archive (restore in Archived), right to read or unread.
   const swipe = useSwipe({ onLeft: onArchive, onRight: view === 'archived' ? undefined : onRead })

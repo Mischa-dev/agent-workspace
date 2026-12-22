@@ -5,7 +5,6 @@ import { requestJson } from '../api/client'
 
 export type OnboardingStepId =
   | 'template'
-  | 'workspace'
   | 'roles'
   | 'project'
   | 'github'
@@ -32,7 +31,7 @@ export type Onboarding = {
 
 export type OnboardingChange = {
   projectId?: string
-  confirm?: 'workspace' | 'roles'
+  confirm?: 'roles'
   skip?: 'agent'
   unskip?: 'agent'
   dismissed?: boolean
@@ -52,7 +51,6 @@ export const updateOnboarding = (organizationId: string, change: OnboardingChang
 
 export const STEP_TITLES: Record<OnboardingStepId, string> = {
   template: 'Choose what it’s for',
-  workspace: 'Name your workspace',
   roles: 'Decide who gets what',
   project: 'Create a project',
   github: 'Connect GitHub',

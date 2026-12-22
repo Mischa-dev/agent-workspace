@@ -170,6 +170,11 @@ struct SessionResponse {
     authenticated: bool,
     user: Option<SessionUser>,
     organizations: Vec<OrganizationSummary>,
+    /// Where the event log stood before anything else was read, so a page
+    /// that loads after this hears what changed since, and doesn't have to
+    /// read everything again once its live connection is up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    position: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -733,8 +738,13 @@ async fn session_response(
             authenticated: false,
             user: None,
             organizations: Vec::new(),
+            position: None,
         });
     };
+    let position = crate::db::scoped_one(&state.pool, async |connection| {
+        crate::events::head(connection).await
+    })
+    .await?;
     let mut organizations = crate::db::scoped_one(&state.pool, async |connection| {
         sqlx::query_as::<_, OrganizationSummary>(
             r#"
@@ -785,6 +795,7 @@ async fn session_response(
             },
         }),
         organizations,
+        position: Some(position.to_string()),
     })
 }
 

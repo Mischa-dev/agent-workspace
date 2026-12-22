@@ -29,6 +29,7 @@ import {
   formatRelative,
   showToast,
 } from '../ui'
+import { AgentReach } from './AgentReach'
 import { BECAUSE_WORDS, STATUS_WORDS } from './replyWords'
 import './agents.css'
 
@@ -88,7 +89,6 @@ export function AgentPage() {
 
 function AgentDetails({ settings }: { settings: Settings }) {
   const name = settings.displayName
-  const active = settings.status === 'active'
   const startCallShown = useHomeExperience().shows('workspace.start_calls')
   return (
     <>
@@ -103,9 +103,7 @@ function AgentDetails({ settings }: { settings: Settings }) {
       >
         <span className="aw-agentpage__sub">
           <ActorTag kind="agent" /> @{settings.handle}
-          <StatusChip icon={active ? 'circle-check' : 'circle-minus'} tone={active ? 'success' : 'muted'}>
-            {active ? 'Active' : 'Turned off'}
-          </StatusChip>
+          <AgentReach lastSeenAt={settings.lastSeenAt} reach={settings.reach} />
           {settings.waiting ? (
             <span>
               {settings.waiting === 1 ? '1 request waiting' : `${settings.waiting} requests waiting`}
@@ -113,6 +111,13 @@ function AgentDetails({ settings }: { settings: Settings }) {
           ) : null}
         </span>
       </PageHeader>
+      {settings.reach === 'offline' || settings.reach === 'never_connected' ? (
+        <Banner title={settings.reach === 'offline' ? `${name} isn’t running.` : `${name} has never connected.`} tone="warning">
+          {settings.reach === 'offline'
+            ? 'Nothing here can wake it, so what you send waits until it’s started again.'
+            : 'What you send waits until it’s set up.'}
+        </Banner>
+      ) : null}
       {!settings.takesRequests ? (
         <Banner tone="info">{name} doesn’t take reply requests, so nobody asks it. It can still read and post.</Banner>
       ) : null}

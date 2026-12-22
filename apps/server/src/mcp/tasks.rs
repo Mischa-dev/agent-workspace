@@ -2095,7 +2095,7 @@ pub(crate) async fn task_open(
         let conversations = sqlx::query_as::<_, LinkedItem>(
             r#"
             SELECT 'conversation' AS kind, conversation.id::text AS id,
-                   CASE WHEN conversation.kind = 'dm' THEN 'DM' ELSE conversation.name END AS title,
+                   CASE WHEN conversation.kind = 'dm' THEN 'DM' ELSE conversation_title(conversation) END AS title,
                    CASE WHEN conversation.kind = 'thread' THEN conversation.thread_status END AS status,
                    COALESCE(conversation.thread_outcome, '') AS text
             FROM (

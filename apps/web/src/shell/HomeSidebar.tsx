@@ -3,18 +3,18 @@ import { lazy, Suspense } from 'react'
 import { useWorkspace, useWorkspaceHref } from '../app/workspace'
 import { useHomeExperience } from '../experience/layout'
 import { rowLabel, sidebarRows } from '../modules/registry'
-import { useInboxUnread } from './homeSpace'
+import { useNeedsYouBadge } from './homeSpace'
 import { SidebarFrame, SidebarLink } from './SidebarParts'
 
 const SidebarSections = lazy(() => import('../conversations/SidebarSections'))
 
 /** The Home space's sidebar: your inbox, work and saved things across every project. Its rows are the modules' registrations (M1.4) and follow the workspace's layout. */
 export function HomeSidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNavigate: () => void }) {
-  const inboxUnread = useInboxUnread() ?? 0
+  const needsYou = useNeedsYouBadge() ?? 0
   const experience = useHomeExperience()
   const href = useWorkspaceHref()
   const workspace = useWorkspace()
-  const badges = { inbox: inboxUnread }
+  const badges = { inbox: needsYou }
   return (
     <SidebarFrame id="project-sidebar" label="Home navigation" mobileOpen={mobileOpen} title={workspace?.name ?? 'Home'}>
       <ul className="aw-section__list aw-sidebar__top">
