@@ -2155,6 +2155,7 @@ pub const DECLARATIONS: &[ExportDecl] = &[
                     ("raised_via_host_id", "hosts"),
                     ("run_id", "runs"),
                     ("conversation_id", "conversations"),
+                    ("message_id", "messages"),
                     ("work_item_id", "work_items"),
                     ("answered_by_account_id", "actors"),
                 ],
